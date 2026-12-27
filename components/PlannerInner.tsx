@@ -654,11 +654,11 @@ function PlannerShell() {
       const target = event.target as HTMLElement | null;
       if (target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand(event.shiftKey ? 'redo' : 'undo');
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand('redo');
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -668,18 +668,18 @@ function PlannerShell() {
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;
         window.dispatchEvent(new CustomEvent('planner-save'));
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
         if (document.querySelector('[role="dialog"]')) return;
         event.preventDefault();
         executePlannerEditCommand('duplicate');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
         if (document.querySelector('[role="dialog"]')) return;
         if (window.getSelection()?.toString()) return;
         event.preventDefault();
         executePlannerEditCommand('copy');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
         if (document.querySelector('[role="dialog"]')) return;
         event.preventDefault();
         executePlannerEditCommand('paste');
@@ -729,7 +729,7 @@ function PlannerShell() {
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
         if (document.querySelector('[role="dialog"]')) return;
         const state = usePlannerStore.getState();
-        if (state.readOnlyShare) return;
+        if (!selectPlannerCapabilities(state).canEditGraphElements) return;
         if (state.selectedNodes.length > 0 || state.selectedEdges.length > 0) {
           event.preventDefault();
           void confirmDeleteSelection();

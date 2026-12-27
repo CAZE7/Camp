@@ -1,4 +1,5 @@
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { getMemoizedSingleLineProjection } from '../../../lib/domain/singleLineProjection';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 
@@ -46,6 +47,12 @@ export function executePlannerEditCommand(
   options?: ExecutePlannerEditCommandOptions
 ): boolean {
   const before = usePlannerStore.getState();
+  const capabilities = selectPlannerCapabilities(before);
+  if (command === 'undo' || command === 'redo') {
+    if (!capabilities.canMutatePlan) return false;
+  } else if (!capabilities.canEditGraphElements) {
+    return false;
+  }
 
   switch (command) {
     case 'undo':
@@ -168,7 +175,7 @@ function countExpandedSingleLineEdges(state: ReturnType<typeof usePlannerStore.g
  */
 export async function confirmDeleteSelection(): Promise<boolean> {
   const current = usePlannerStore.getState();
-  if (current.readOnlyShare) return false;
+  if (!selectPlannerCapabilities(current).canEditGraphElements) return false;
   const totalSelected = current.selectedNodes.length + current.selectedEdges.length;
   if (totalSelected === 0) return false;
 
@@ -180,7 +187,7 @@ export async function confirmDeleteSelection(): Promise<boolean> {
   if (!confirmed) return false;
 
   const latest = usePlannerStore.getState();
-  if (latest.readOnlyShare) return false;
+  if (!selectPlannerCapabilities(latest).canEditGraphElements) return false;
   if (latest.selectedNodes.length === 0 && latest.selectedEdges.length === 0) return false;
 
   latest.deleteSelected();

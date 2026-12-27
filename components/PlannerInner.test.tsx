@@ -794,6 +794,64 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     expect(plannerState.pasteClipboard).toHaveBeenCalledTimes(1);
   });
 
+  it('ignoriert Delete, Backspace und Ctrl+D/C/V in Stromkreise- und Einlinien-Ansicht, lässt aber Undo/Redo/Save aktiv', () => {
+    const previousPlanView = plannerState.planView;
+    const previousViewMode = plannerState.viewMode;
+    const onSaveEvent = vi.fn();
+    window.addEventListener('planner-save', onSaveEvent);
+
+    try {
+      render(<PlannerInner />);
+      plannerState.viewMode = 'electric';
+      plannerState.selectedNodes = [{ id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: {} }];
+
+      for (const planView of ['circuits', 'single-line'] as const) {
+        vi.clearAllMocks();
+        plannerState.planView = planView;
+
+        const delEvent = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true });
+        document.dispatchEvent(delEvent);
+        expect(delEvent.defaultPrevented).toBe(false);
+
+        const bsEvent = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
+        document.dispatchEvent(bsEvent);
+        expect(bsEvent.defaultPrevented).toBe(false);
+
+        const dupEvent = new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(dupEvent);
+        expect(dupEvent.defaultPrevented).toBe(false);
+
+        const copyEvent = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(copyEvent);
+        expect(copyEvent.defaultPrevented).toBe(false);
+
+        const pasteEvent = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(pasteEvent);
+        expect(pasteEvent.defaultPrevented).toBe(false);
+
+        expect(plannerState.deleteSelected).not.toHaveBeenCalled();
+        expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+        expect(plannerState.copySelected).not.toHaveBeenCalled();
+        expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+
+        // Workspace-level undo/redo/save remain active.
+        const undoEvent = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(undoEvent);
+        expect(undoEvent.defaultPrevented).toBe(true);
+        expect(plannerState.undo).toHaveBeenCalledTimes(1);
+
+        const saveEvent = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(saveEvent);
+        expect(saveEvent.defaultPrevented).toBe(true);
+        expect(onSaveEvent).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      window.removeEventListener('planner-save', onSaveEvent);
+      plannerState.planView = previousPlanView;
+      plannerState.viewMode = previousViewMode;
+    }
+  });
+
   it('ignoriert Ctrl+D/C/V in Eingabefeldern und bei offenem Dialog', () => {
     render(
       <div>
