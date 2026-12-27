@@ -13,7 +13,10 @@
  * Kein React, keine App-Importe (ARCHITECTURE-RULES Rule A/B).
  */
 
+import { SITE_BASE_PATH, siteUrl } from '../site';
 import manifest from './pins.manifest.json';
+
+export const PINTEREST_CREATE_PIN_BASE_URL = 'https://www.pinterest.com/pin/create/button/';
 
 export type PinLayout = 'cheatsheet' | 'blueprint' | 'calculator';
 
@@ -52,4 +55,17 @@ export const PIN_CARDS: readonly PinCard[] = manifest.pins.map((entry) => ({
 /** Liefert alle generierten Pinterest-Pin-Karten, die einer Route zugeordnet sind. */
 export function pinCardsForPath(path: string): readonly PinCard[] {
   return PIN_CARDS.filter((card) => card.route === path);
+}
+
+/**
+ * Erzeugt eine cookiefreie Pinterest-Save-Intent-URL (`pinterest.com/pin/create/button/`)
+ * für eine Pin-Karte ohne externes Skript (`pinit.js`).
+ */
+export function buildPinterestSaveUrl(pin: PinCard, basePath: string = SITE_BASE_PATH): string {
+  const params = new URLSearchParams({
+    url: siteUrl(pin.route, basePath),
+    media: siteUrl(`/pins/${pin.filename}`, basePath),
+    description: pin.pinDescription,
+  });
+  return `${PINTEREST_CREATE_PIN_BASE_URL}?${params.toString()}`;
 }
