@@ -305,17 +305,18 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await expectNoBlockingAxe(page);
 
     const items = contextMenu.getByRole('menuitem');
+    const enabledItems = contextMenu.locator('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])');
     expect(await items.count()).toBeGreaterThanOrEqual(7);
-    await expect(items.first()).toBeFocused();
+    await expect(enabledItems.first()).toBeFocused();
 
     await page.keyboard.press('ArrowDown');
-    await expect(items.nth(1)).toBeFocused();
+    await expect(enabledItems.nth(1)).toBeFocused();
 
     await page.keyboard.press('End');
-    await expect(items.last()).toBeFocused();
+    await expect(enabledItems.last()).toBeFocused();
 
     await page.keyboard.press('Home');
-    await expect(items.first()).toBeFocused();
+    await expect(enabledItems.first()).toBeFocused();
 
     await page.keyboard.press('Escape');
     await expect(contextMenu).toBeHidden();
