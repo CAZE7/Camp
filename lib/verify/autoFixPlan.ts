@@ -16,6 +16,7 @@
 import { FUSE_MAX_UNPROTECTED_LENGTH_M, STANDARD_FUSE_SIZES, VDE_SIZES, selectFuseSize } from '../electrical';
 import { cableIzFor } from '../cableConditions';
 import type { CableEdgeData } from '../domain/cableEdgeData';
+import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
 import type { Node } from '../domain/graph';
 import { findingDedupeKey, type PlannerErrorSeverity } from '../planner/plannerError';
 import { mm2 } from '../units';
@@ -597,7 +598,11 @@ export function computeAutoFixPlan(
       const currentIz = effectiveIzForEdge(context, edge.id, currentMm2);
       if (currentIz === null) continue;
 
+      const isFusedBusbarSlotEdge =
+        resolveFusedBusbarPlusSlotForEdge(edge, nodesById.get(edge.source), nodesById.get(edge.target)) !==
+        null;
       const hasOwnFuse =
+        !isFusedBusbarSlotEdge &&
         typeof edge.data.fuseSize === 'number' &&
         Number.isFinite(edge.data.fuseSize) &&
         edge.data.fuseSize > 0;
@@ -682,7 +687,11 @@ export function computeAutoFixPlan(
       if (event.ruleId !== 'AMP-003-source-protection-position') continue;
       const edge = workingEdgeById.get(event.entity.id);
       if (!edge?.data) continue;
+      const isFusedBusbarSlotEdge =
+        resolveFusedBusbarPlusSlotForEdge(edge, nodesById.get(edge.source), nodesById.get(edge.target)) !==
+        null;
       const hasOwnFuse =
+        !isFusedBusbarSlotEdge &&
         typeof edge.data.fuseSize === 'number' &&
         Number.isFinite(edge.data.fuseSize) &&
         edge.data.fuseSize > 0;

@@ -1,7 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { resolveConsumer230vEfficiency } from '../../../lib/domain/converterEfficiency';
-import { readFusedBusbarSlotForHandle } from '../../../lib/domain/fusedBusbar';
+import { resolveFusedBusbarPlusSlotForEdge } from '../../../lib/domain/fusedBusbar';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { getEdgeDomain } from '../../../lib/electrical';
 import { isHeaterConsumer } from '../../../lib/energyBalance';
@@ -116,19 +116,17 @@ function findClosestCircuitProtection(
     for (const current of frontier) {
       for (const { neighborId, edge } of adjacency.get(current) ?? []) {
         const node = nodeById.get(neighborId);
-        if (node?.type === 'fusedBusbar') {
-          const handleId = edge.source === neighborId ? edge.sourceHandle : edge.targetHandle;
-          const slot = readFusedBusbarSlotForHandle(
-            node.data as Record<string, unknown> | undefined,
-            handleId
-          );
-          if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
-            foundProtections.push({
-              nodeId: node.id,
-              rating: slot.rating,
-              fuseType: slot.fuseType,
-            });
-          }
+        const resolvedSlot = resolveFusedBusbarPlusSlotForEdge(
+          edge,
+          nodeById.get(edge.source),
+          nodeById.get(edge.target)
+        );
+        if (resolvedSlot && resolvedSlot.node.id === neighborId) {
+          foundProtections.push({
+            nodeId: resolvedSlot.node.id,
+            rating: resolvedSlot.slot.rating,
+            fuseType: resolvedSlot.slot.fuseType,
+          });
         }
         if (visited.has(neighborId)) continue;
         visited.add(neighborId);
@@ -258,13 +256,17 @@ export function deriveCircuitTable(
         : (refEdge?.data?.edgeDomain ??
           getEdgeDomain(sourceType, targetType, refEdge?.sourceHandle, refEdge?.targetHandle));
 
-    // Sicherungsdaten aus der primären Zuleitung, vorgelagertem Sicherungskasten oder fusedBusbar-Slot.
+    // Sicherungsdaten aus fusedBusbar-Slot (Single Source of Truth), primärer Zuleitung oder vorgelagertem Sicherungskasten.
+    const refSlot = refEdge
+      ? resolveFusedBusbarPlusSlotForEdge(refEdge, nodeById.get(refEdge.source), nodeById.get(refEdge.target))
+      : null;
     const refFuse =
-      typeof refEdge?.data?.fuseSize === 'number' &&
+      refSlot?.slot.rating ??
+      (typeof refEdge?.data?.fuseSize === 'number' &&
       Number.isFinite(refEdge.data.fuseSize) &&
       refEdge.data.fuseSize > 0
         ? refEdge.data.fuseSize
-        : null;
+        : null);
     const protection = findClosestCircuitProtection(
       consumer.id,
       circuitNodeIds,
@@ -274,7 +276,11 @@ export function deriveCircuitTable(
     );
     const fuseSizeA = refFuse ?? protection?.rating ?? null;
     const fuseType =
-      (typeof refEdge?.data?.fuseType === 'string' ? refEdge.data.fuseType : null) ??
+      (refSlot
+        ? refSlot.slot.fuseType
+        : typeof refEdge?.data?.fuseType === 'string'
+          ? refEdge.data.fuseType
+          : null) ??
       protection?.fuseType ??
       null;
     const acKind = refEdge?.data?.acProtection?.kind ?? null;

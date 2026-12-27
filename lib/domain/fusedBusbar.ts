@@ -92,6 +92,23 @@ export function readFusedBusbarSlots(data: Record<string, unknown> | undefined):
   return FUSED_BUSBAR_SLOTS.map((slot) => readFusedBusbarSlot(data, slot));
 }
 
+export interface FusedBusbarEdgeLike {
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+}
+
+export interface FusedBusbarNodeLike {
+  id: string;
+  type?: string | null;
+  data?: unknown;
+}
+
+export interface ResolvedFusedBusbarSlot<TNode extends FusedBusbarNodeLike = FusedBusbarNodeLike> {
+  node: TNode;
+  endpoint: 'source' | 'target';
+  slot: FusedBusbarSlotConfig & { rating: number; polarity: 'plus' };
+}
+
 export function readFusedBusbarSlotForHandle(
   data: Record<string, unknown> | undefined,
   handleId: string | null | undefined
@@ -102,4 +119,50 @@ export function readFusedBusbarSlotForHandle(
     ...readFusedBusbarSlot(data, parsed.slot),
     polarity: parsed.polarity,
   };
+}
+
+/**
+ * Liefert alle aktiven `slot-N-plus`-Sicherungen eines `fusedBusbar`-Knotens
+ * an den beiden Endpunkten einer DC-Plus-Leitung (Quelle zuerst, dann Ziel).
+ */
+export function resolveFusedBusbarPlusSlotsForEdge<TNode extends FusedBusbarNodeLike>(
+  edge: FusedBusbarEdgeLike,
+  sourceNode: TNode | undefined,
+  targetNode: TNode | undefined
+): ResolvedFusedBusbarSlot<TNode>[] {
+  const resolved: ResolvedFusedBusbarSlot<TNode>[] = [];
+  const endpoints: Array<{
+    node: TNode | undefined;
+    handleId: string | null | undefined;
+    endpoint: 'source' | 'target';
+  }> = [
+    { node: sourceNode, handleId: edge.sourceHandle, endpoint: 'source' },
+    { node: targetNode, handleId: edge.targetHandle, endpoint: 'target' },
+  ];
+
+  for (const { node, handleId, endpoint } of endpoints) {
+    if (node?.type !== 'fusedBusbar') continue;
+    const slot = readFusedBusbarSlotForHandle(node.data as Record<string, unknown> | undefined, handleId);
+    if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
+      resolved.push({
+        node,
+        endpoint,
+        slot: { ...slot, rating: slot.rating, polarity: 'plus' },
+      });
+    }
+  }
+
+  return resolved;
+}
+
+/**
+ * Liefert die aktive `slot-N-plus`-Sicherung samt zugehörigem `fusedBusbar`-Knoten
+ * für eine DC-Plus-Leitung (Quelle bevorzugt vor Ziel), oder `null`.
+ */
+export function resolveFusedBusbarPlusSlotForEdge<TNode extends FusedBusbarNodeLike>(
+  edge: FusedBusbarEdgeLike,
+  sourceNode: TNode | undefined,
+  targetNode: TNode | undefined
+): ResolvedFusedBusbarSlot<TNode> | null {
+  return resolveFusedBusbarPlusSlotsForEdge(edge, sourceNode, targetNode)[0] ?? null;
 }

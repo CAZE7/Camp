@@ -2186,4 +2186,51 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(f4Minus?.fromPolarity).toBe('F4-');
     expect(f4Minus?.fuseLabel).toBe('—');
   });
+
+  it('resolves target-side and source-side fusedBusbar slot fuses in buildCableSchedule and overrides stale edge mirrors', () => {
+    const nodes: Node[] = [
+      {
+        id: 'dist-1',
+        type: 'fusedBusbar',
+        position: { x: 250, y: 0 },
+        data: {
+          label: 'Victron Lynx Distributor',
+          rating: 1000,
+          slot1Rating: 20,
+          slot1FuseType: 'mega',
+          slot2Rating: 50,
+          slot2FuseType: 'mega',
+        },
+      },
+      { id: 'cons-1', type: 'consumer', position: { x: 500, y: 0 }, data: { label: 'Kühlbox', watts: 60 } },
+      { id: 'mppt-1', type: 'mpptController', position: { x: 0, y: 120 }, data: { label: 'MPPT', amps: 30 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-slot1-no-mirror',
+        source: 'dist-1',
+        target: 'cons-1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 10, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-slot2-target-stale',
+        source: 'mppt-1',
+        target: 'dist-1',
+        sourceHandle: 'plus',
+        targetHandle: 'slot-2-plus',
+        data: { length: 1, crossSection: 25, edgeDomain: 'DC_12V', fuseSize: 15, fuseType: 'ato' },
+      },
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    const row1 = schedule.find((r) => r.edgeId === 'e-slot1-no-mirror');
+    expect(row1?.fuseSizeA).toBe(20);
+    expect(row1?.fuseLabel).toBe('20 A MEGA');
+
+    const row2 = schedule.find((r) => r.edgeId === 'e-slot2-target-stale');
+    expect(row2?.fuseSizeA).toBe(50);
+    expect(row2?.fuseLabel).toBe('50 A MEGA');
+  });
 });
