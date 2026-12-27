@@ -26,6 +26,7 @@ export function countPendingHandoffs(handoff: SizingHandoffState | undefined): n
   if (handoff.roofSolar || handoff.solar) count += 1;
   if (handoff.heater) count += 1;
   if (handoff.inverter) count += 1;
+  if (handoff.ladebooster) count += 1;
   if (handoff.cable) count += 1;
   if (handoff.voltageDrop) count += 1;
   return count;
@@ -56,6 +57,12 @@ export function listQueuedNonSolarHandoffs(
     items.push({
       key: 'inverter',
       label: `Wechselrichter: ${Math.round(handoff.inverter.continuousWatts)} W (${Math.round(handoff.inverter.systemVoltageV)} V)`,
+    });
+  }
+  if (handoff.ladebooster) {
+    items.push({
+      key: 'ladebooster',
+      label: `Ladebooster: ${handoff.ladebooster.deviceClass} (${Math.round(handoff.ladebooster.sizedCurrentA)} A)`,
     });
   }
   if (handoff.heater) {

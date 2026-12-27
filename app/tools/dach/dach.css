@@ -32,3 +32,17 @@
 .react-flow-wrapper .react-flow__controls-button svg {
   fill: currentColor;
 }
+.react-flow-wrapper .react-flow__attribution a {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+}
+@media (max-width: 1023px) {
+  .react-flow-wrapper .react-flow__panel.react-flow__attribution.bottom.right {
+    top: 0;
+    right: 0;
+    bottom: auto;
+    left: auto;
+    height: fit-content;
+  }
+}

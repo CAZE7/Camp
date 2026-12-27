@@ -20,9 +20,9 @@ export type RechnerEintrag = {
 export const RECHNER_LEISTE_HEADING = 'Direkt rechnen';
 
 export const RECHNER_LEISTE_SUBTITLE =
-  'Sieben Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.';
+  'Acht Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.';
 
-/** Die sieben Rechner, die den Weg von der Frage zur Zahl abkürzen. */
+/** Die acht Rechner, die den Weg von der Frage zur Zahl abkürzen. */
 export const RECHNER_LEISTE: readonly RechnerEintrag[] = [
   {
     href: '/camper-elektrik/kabelquerschnitt/',
@@ -48,6 +48,11 @@ export const RECHNER_LEISTE: readonly RechnerEintrag[] = [
     href: '/rechner/wechselrichter/',
     label: 'Wechselrichter',
     detail: 'Dauerleistung, Anlaufspitze und DC-Eingangsstrom bestimmen.',
+  },
+  {
+    href: '/rechner/ladebooster/',
+    label: 'Ladebooster',
+    detail: 'Ladestrom, Geräteklasse und Lichtmaschinenlast für deine Batterie.',
   },
   {
     href: '/tools/heizung/',

@@ -414,3 +414,19 @@ export function serializeInverterSizingQuery(values: InverterSizingQueryInput): 
   });
   return toQueryString(params);
 }
+
+export interface LadeboosterSizingQueryInput {
+  batteryAh: number;
+  chemistry: LadeboosterChemistry;
+  driveHours: number;
+  alternatorA: number;
+}
+
+export function serializeLadeboosterSizingQuery(values: LadeboosterSizingQueryInput): string {
+  const params = new URLSearchParams();
+  params.set('batteryAh', String(values.batteryAh));
+  params.set('chemistry', values.chemistry);
+  params.set('driveHours', String(values.driveHours));
+  params.set('alternatorA', String(values.alternatorA));
+  return toQueryString(params);
+}

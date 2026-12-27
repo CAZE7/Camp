@@ -84,6 +84,29 @@ describe('SeoPage', () => {
     }
   });
 
+  it('rendert section.links mit variant="primary" als primären Button, Standard-Links bleiben Fließtext', () => {
+    const mitPrimaryLink: SeoPageContent = {
+      ...SEITE,
+      sections: [
+        {
+          id: 'oeffnen',
+          heading: 'Vorlage direkt im Planer nutzen',
+          links: [
+            { href: '/planer/?template=kastenwagen', label: 'Im Planer öffnen', variant: 'primary' },
+            { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen dimensionieren' },
+          ],
+        },
+      ],
+    };
+
+    render(<SeoPage page={mitPrimaryLink} />);
+
+    const primaryLink = screen.getByRole('link', { name: 'Im Planer öffnen' });
+    const plainLink = screen.getByRole('link', { name: 'Sicherungen dimensionieren' });
+    expect(primaryLink.className).toBe(buttonVariants({ variant: 'default' }));
+    expect(plainLink.className).not.toContain('bg-primary');
+  });
+
   it('beschreibt die Seite in genau einer Hauptüberschrift', () => {
     render(<SeoPage page={SEITE} />);
 
@@ -296,14 +319,9 @@ describe('SeoPage', () => {
     ]);
   });
 
-  it('gibt WebApplication.potentialAction auf allen 5 SeoPage-Rechnerseiten aus und lässt es auf /camper-elektrik/batterie/ weg', () => {
-    // `/camper-elektrik/ladebooster/` hängt seinen WebApplication-Knoten als dedizierte
-    // Route über `extraJsonLdNodes` an (geprüft in `app/camper-elektrik/ladebooster/page.test.tsx`).
-    const seoPageCalculators = ELECTRICAL_CALCULATOR_DEEP_LINKS.filter(
-      (spec) => spec.pagePath !== '/camper-elektrik/ladebooster/'
-    );
-    expect(seoPageCalculators).toHaveLength(5);
-    for (const spec of seoPageCalculators) {
+  it('gibt WebApplication.potentialAction auf allen 6 SeoPage-Rechnerseiten aus und lässt es auf /camper-elektrik/batterie/ weg', () => {
+    expect(ELECTRICAL_CALCULATOR_DEEP_LINKS).toHaveLength(6);
+    for (const spec of ELECTRICAL_CALCULATOR_DEEP_LINKS) {
       const contentPage = CONTENT_PAGES.find((entry) => entry.path === spec.pagePath);
       expect(contentPage, `Content-Seite fehlt für ${spec.pagePath}`).toBeDefined();
       const graph = jsonLdFor(contentPage!);
@@ -370,6 +388,6 @@ describe('SeoPage', () => {
     }
 
     const rechnerHub = CONTENT_PAGES.find((entry) => entry.path === '/rechner/')!;
-    expect(rechnerHub.itemList).toHaveLength(7);
+    expect(rechnerHub.itemList).toHaveLength(8);
   });
 });

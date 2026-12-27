@@ -64,6 +64,7 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
       '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter.',
     aliases: ['24v', '24v-autark'],
     href: '/planer/?template=autark-24v',
+    detailPath: '/beispiele/autark-24v/',
   },
   {
     id: 'autark-48v',
@@ -72,6 +73,7 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
       '48-V-Bordnetz für maximale Leistung bei dünneren Kabeln: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter.',
     aliases: ['48v', 'expedition-48v', '48v-autark'],
     href: '/planer/?template=autark-48v',
+    detailPath: '/beispiele/expedition-48v/',
   },
   {
     id: 'nvs-230v',
@@ -80,6 +82,7 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
       'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät vor der Umschaltung, verriegelte 16-A-NVS, 200 Ah LiFePO4 und 600 W Wechselrichter.',
     aliases: ['nvs', 'netzvorrangschaltung'],
     href: '/planer/?template=nvs-230v',
+    detailPath: '/beispiele/netzvorrangschaltung-230v/',
   },
   {
     id: 'ebl-retrofit',
@@ -88,5 +91,15 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
       'Serien-Wohnmobil mit Elektroblock (Schaudt EBL, CBE DS300): 200 Ah LiFePO4 mit Smart Shunt, 30 A Ladebooster, 200 W Solar mit MPPT, 230-V-Ladegerät und EBL-Verteilung.',
     aliases: ['ebl', 'schaudt-ebl'],
     href: '/planer/?template=ebl-retrofit',
+    detailPath: '/beispiele/ebl-nachruestung/',
+  },
+  {
+    id: 'powerstation-hybrid',
+    label: 'Powerstation Hybrid',
+    description:
+      'Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800 W Alternator Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang.',
+    aliases: ['powerstation', 'ecoflow'],
+    href: '/planer/?template=powerstation-hybrid',
+    detailPath: '/beispiele/powerstation-hybrid/',
   },
 ];

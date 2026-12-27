@@ -10,6 +10,7 @@
 
 import type { BatteryChemistry } from './batterySizing';
 import type { CableSizing, VoltageDropResult } from './cableSizing';
+import type { LadeboosterChemistry } from './ladeboosterSizing';
 
 export interface BatteryHandoff {
   recommendedNominalAh: number;
@@ -84,12 +85,26 @@ export interface InverterHandoff {
   updatedAt: number;
 }
 
+export interface LadeboosterHandoff {
+  sizedCurrentA: number;
+  targetCurrentA: number;
+  deviceClass: string;
+  totalAlternatorLoadA: number;
+  alternatorUtilizationPercent: number;
+  alternatorA: number;
+  batteryAh: number;
+  chemistry: LadeboosterChemistry;
+  driveHours: number;
+  updatedAt: number;
+}
+
 export interface SizingHandoffState {
   battery?: BatteryHandoff;
   solar?: SolarHandoff;
   roofSolar?: RoofSolarHandoff;
   heater?: HeaterHandoff;
   inverter?: InverterHandoff;
+  ladebooster?: LadeboosterHandoff;
   voltageDrop?: VoltageDropHandoff;
   cable?: CableHandoff;
 }
@@ -99,6 +114,7 @@ export type SizingHandoffKey = keyof SizingHandoffState;
 export const EMPTY_SIZING_HANDOFF: SizingHandoffState = {};
 
 const VALID_CHEMISTRIES: ReadonlySet<string> = new Set(['LiFePO4', 'AGM', 'Gel', 'Blei']);
+const VALID_LADEBOOSTER_CHEMISTRIES: ReadonlySet<string> = new Set(['lifepo4', 'lead']);
 const VALID_FUEL_TYPES: ReadonlySet<string> = new Set(['Diesel', 'Gas', 'Elektro']);
 const VALID_VERDICTS: ReadonlySet<string> = new Set(['ziel', 'planungsgrenze', 'verstoss', 'kritisch']);
 const VALID_CRITERIA: ReadonlySet<string> = new Set(['voltageDrop', 'ampacity', 'standardMinimum']);
@@ -299,6 +315,38 @@ function sanitizeInverter(raw: unknown): InverterHandoff | undefined {
   };
 }
 
+function sanitizeLadebooster(raw: unknown): LadeboosterHandoff | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (
+    !isPositiveFinite(raw.sizedCurrentA) ||
+    !isPositiveFinite(raw.targetCurrentA) ||
+    typeof raw.deviceClass !== 'string' ||
+    raw.deviceClass.trim().length === 0 ||
+    !isPositiveFinite(raw.totalAlternatorLoadA) ||
+    !isNonNegativeFinite(raw.alternatorUtilizationPercent) ||
+    !isPositiveFinite(raw.alternatorA) ||
+    !isPositiveFinite(raw.batteryAh) ||
+    typeof raw.chemistry !== 'string' ||
+    !VALID_LADEBOOSTER_CHEMISTRIES.has(raw.chemistry) ||
+    !isPositiveFinite(raw.driveHours) ||
+    !isNonNegativeFinite(raw.updatedAt)
+  ) {
+    return undefined;
+  }
+  return {
+    sizedCurrentA: raw.sizedCurrentA,
+    targetCurrentA: raw.targetCurrentA,
+    deviceClass: raw.deviceClass.trim(),
+    totalAlternatorLoadA: raw.totalAlternatorLoadA,
+    alternatorUtilizationPercent: raw.alternatorUtilizationPercent,
+    alternatorA: raw.alternatorA,
+    batteryAh: raw.batteryAh,
+    chemistry: raw.chemistry as LadeboosterChemistry,
+    driveHours: raw.driveHours,
+    updatedAt: raw.updatedAt,
+  };
+}
+
 /**
  * Validiert ein persistiertes `sizingHandoff`-Objekt defensiv (Rule N).
  * Ungültige Einträge werden entfernt, gültige bleiben unverändert erhalten.
@@ -316,6 +364,8 @@ export function sanitizeSizingHandoff(raw: unknown): SizingHandoffState {
   if (heater) out.heater = heater;
   const inverter = sanitizeInverter(raw.inverter);
   if (inverter) out.inverter = inverter;
+  const ladebooster = sanitizeLadebooster(raw.ladebooster);
+  if (ladebooster) out.ladebooster = ladebooster;
   const voltageDrop = sanitizeVoltageDrop(raw.voltageDrop);
   if (voltageDrop) out.voltageDrop = voltageDrop;
   const cable = sanitizeCable(raw.cable);

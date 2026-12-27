@@ -12,8 +12,8 @@ const CONNECTABLE_ELECTRIC_SPECS = BUILTIN_COMPONENT_SPECS.filter(
 );
 
 describe('ElectricTerminal — unified domain handles across all 18 electric nodes', () => {
-  it('covers all 18 connectable electric components', () => {
-    expect(CONNECTABLE_ELECTRIC_SPECS).toHaveLength(18);
+  it('covers all 19 connectable electric components', () => {
+    expect(CONNECTABLE_ELECTRIC_SPECS).toHaveLength(19);
   });
 
   it.each(CONNECTABLE_ELECTRIC_SPECS.map((spec) => [spec.id, spec] as const))(

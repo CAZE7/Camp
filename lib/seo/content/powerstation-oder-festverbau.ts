@@ -339,6 +339,12 @@ export const POWERSTATION_ODER_FESTVERBAU_CONTENT: SeoPageContent = {
       },
       links: [
         {
+          href: '/planer/?template=powerstation-hybrid',
+          label: 'Powerstation-Hybrid-Setup im Planer öffnen',
+          description:
+            'Fertiges Beispiel mit EcoFlow DELTA 2 Max, 200 W Solar, Alternator Charger, 12-V-Verteiler und 230-V-Prüfung.',
+        },
+        {
           href: '/rechner/batteriekapazitaet/',
           label: 'Batteriekapazität berechnen',
           description: 'Tagesbedarf in Wh und Autarkietage in konkrete Ah umrechnen.',

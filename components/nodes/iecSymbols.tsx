@@ -15,6 +15,7 @@ export type IecSymbolIcon = React.FC<IecSymbolProps>;
 
 export type NodeSymbolKind =
   | 'battery'
+  | 'powerstation'
   | 'charger'
   | 'mpptController'
   | 'dcdcCharger'
@@ -326,8 +327,20 @@ export function IecConduitIcon(props: IecSymbolProps) {
   );
 }
 
+/** Powerstation: tragbares All-in-One-Gehäuse mit Batterie- und Blitz-Symbol. */
+export function IecPowerstationIcon(props: IecSymbolProps) {
+  return (
+    <IecSvg {...props} symbolKind="powerstation">
+      <rect x="4" y="6" width="16" height="13" rx="2" vectorEffect="non-scaling-stroke" />
+      <path d="M8 6 V4 H16 V6" vectorEffect="non-scaling-stroke" />
+      <path d="M13 9 L10 13 H12.5 L11 16 L14 12 H11.5 Z" vectorEffect="non-scaling-stroke" />
+    </IecSvg>
+  );
+}
+
 export const IEC_SYMBOLS: Readonly<Record<NodeSymbolKind, IecSymbolIcon>> = {
   battery: IecBatteryIcon,
+  powerstation: IecPowerstationIcon,
   charger: IecChargerIcon,
   mpptController: IecMpptControllerIcon,
   dcdcCharger: IecDcdcChargerIcon,

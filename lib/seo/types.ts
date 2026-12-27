@@ -102,6 +102,8 @@ export type ContentLink = {
   href: string;
   label: string;
   description?: RichText;
+  /** Optionale Darstellung als primärer Handlungsbutton statt Fließtext-Link. */
+  variant?: 'default' | 'primary';
 };
 
 /** Ein Abschnitt der Seite: genau eine `h2`, wahlweise mit Inhaltsteilen. */
@@ -128,7 +130,12 @@ export type ContentSection = {
 
 /** Kennung der eingebauten Rechner (Zuordnung erfolgt in `components/rechner`). */
 export type CalculatorId =
-  'spannungsabfall' | 'batteriekapazitaet' | 'solaranlage' | 'kabelquerschnitt' | 'wechselrichter';
+  | 'spannungsabfall'
+  | 'batteriekapazitaet'
+  | 'solaranlage'
+  | 'kabelquerschnitt'
+  | 'wechselrichter'
+  | 'ladebooster';
 
 /** Frage/Antwort-Paar — dieselbe Zeichenkette für Anzeige und strukturierte Daten. */
 export type FaqEntry = {

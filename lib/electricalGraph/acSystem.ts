@@ -43,6 +43,8 @@ import {
   ELECTROBLOCK_AC_TARGET_HANDLES,
   INVERTER_AC_SOURCE_HANDLES,
   INVERTER_AC_TARGET_HANDLES,
+  POWERSTATION_AC_SOURCE_HANDLES,
+  POWERSTATION_AC_TARGET_HANDLES,
   TRANSFER_SWITCH_AC_SOURCE_HANDLES,
   TRANSFER_SWITCH_AC_TARGET_HANDLES,
   handleDomain,
@@ -123,6 +125,11 @@ export function acEndpointRole(
     if (INVERTER_AC_SOURCE_HANDLES.includes(handleId ?? '')) return 'emit';
     return 'pass';
   }
+  if (nodeType === 'powerstation') {
+    if (handleType === 'target' && POWERSTATION_AC_TARGET_HANDLES.includes(handleId ?? '')) return 'consume';
+    if (handleType === 'source' && POWERSTATION_AC_SOURCE_HANDLES.includes(handleId ?? '')) return 'emit';
+    return 'pass';
+  }
   if (nodeType === 'acBatteryCharger') {
     return handleType === 'target' && AC_BATTERY_CHARGER_AC_TARGET_HANDLES.includes(handleId ?? '')
       ? 'consume'
@@ -151,9 +158,9 @@ export function isInterlockedTransferSwitch(node: Node | undefined): boolean {
   return (node.data as { interlocked?: unknown } | undefined)?.interlocked === true;
 }
 
-/** Ist der Knoten ein Kombi-Wechselrichter mit integriertem Transferschalter? */
+/** Ist der Knoten ein Kombi-Wechselrichter (oder eine Powerstation) mit integriertem Transferschalter? */
 export function isCombiTransferInverter(node: Node | undefined): boolean {
-  if (!node || node.type !== 'inverter') return false;
+  if (!node || (node.type !== 'inverter' && node.type !== 'powerstation')) return false;
   return (node.data as { hasTransferSwitch?: unknown } | undefined)?.hasTransferSwitch === true;
 }
 
@@ -194,7 +201,7 @@ function analyzeAcSystem(nodes: readonly Node[], edges: readonly Edge[]): AcSyst
   const changeoverBoundaryIds = new Set<string>();
   for (const node of sortedNodes) {
     if (node.type === 'shorePower') sources.push({ id: node.id, kind: 'shore', label: labelOfNode(node) });
-    if (node.type === 'inverter') {
+    if (node.type === 'inverter' || node.type === 'powerstation') {
       sources.push({ id: node.id, kind: 'inverter', label: labelOfNode(node) });
       if (isCombiTransferInverter(node)) changeoverBoundaryIds.add(node.id);
     }
@@ -205,9 +212,11 @@ function analyzeAcSystem(nodes: readonly Node[], edges: readonly Edge[]): AcSyst
     if (node.type === 'consumer230v' || node.type === 'acBatteryCharger' || node.type === 'electroblock') {
       loads.push({ id: node.id, label: labelOfNode(node), type: node.type });
     }
-    // Der Wechselrichter zählt zusätzlich als Verbraucher SEINES Eingangs —
-    // der Landstromkreis speist ihn. Er steht deshalb in beiden Listen.
-    if (node.type === 'inverter') loads.push({ id: node.id, label: labelOfNode(node), type: 'inverter' });
+    // Wechselrichter und Powerstations zählen zusätzlich als Verbraucher IHRES Eingangs —
+    // der Landstromkreis speist sie. Sie stehen deshalb in beiden Listen.
+    if (node.type === 'inverter' || node.type === 'powerstation') {
+      loads.push({ id: node.id, label: labelOfNode(node), type: node.type });
+    }
   }
   loads.sort((left, right) => compareIds(left.id, right.id) || compareIds(left.type, right.type));
 
@@ -261,7 +270,9 @@ function analyzeAcSystem(nodes: readonly Node[], edges: readonly Edge[]): AcSyst
         const nextId = link.to;
         const nextNode = byId.get(nextId);
         const nextType = nextNode?.type;
-        const isLoad = nextType !== undefined && (loadTypes.has(nextType) || nextType === 'inverter');
+        const isLoad =
+          nextType !== undefined &&
+          (loadTypes.has(nextType) || nextType === 'inverter' || nextType === 'powerstation');
         if (!isLoad && changeoverBoundaryIds.has(nextId)) {
           // Eine verriegelte Netzvorrangschaltung (ATS) trennt die speisenden
           // Quellen (Landstrom / WR) vom gemeinsamen Ausgangskreis. Sie ist
@@ -308,7 +319,7 @@ function analyzeAcSystem(nodes: readonly Node[], edges: readonly Edge[]): AcSyst
   const conflicts: AcAssignmentConflict[] = [];
 
   for (const load of loads) {
-    if (sourceIds.has(load.id) && load.type !== 'inverter') continue;
+    if (sourceIds.has(load.id) && load.type !== 'inverter' && load.type !== 'powerstation') continue;
     const node = byId.get(load.id);
     const declared = safeText((node?.data as { acSourceId?: unknown } | undefined)?.acSourceId).trim();
     const reached = [...(reachedBy.get(load.id) ?? new Set<string>())].sort(compareIds);
@@ -348,9 +359,9 @@ function analyzeAcSystem(nodes: readonly Node[], edges: readonly Edge[]): AcSyst
       sourceOfLoad.set(load.id, reached[0]!);
       continue;
     }
-    // Ein Wechselrichter ohne Landstrom-Einspeisung ist der Normalfall —
+    // Ein Wechselrichter / eine Powerstation ohne Landstrom-Einspeisung ist der Normalfall —
     // das ist kein Konflikt, sondern „kein Netzeingang".
-    if (load.type !== 'inverter') {
+    if (load.type !== 'inverter' && load.type !== 'powerstation') {
       sourceOfLoad.set(load.id, null);
       conflicts.push({
         kind: 'no-source',

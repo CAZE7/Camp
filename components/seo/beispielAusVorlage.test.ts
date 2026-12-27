@@ -1,22 +1,51 @@
 import { describe, expect, it } from 'vitest';
 
 import { verifyPlan } from '@/lib/verify';
+import { AUTARK_24V_CONTENT } from '@/lib/seo/content/beispiele/autark-24v';
 import { AUTARKER_KASTENWAGEN_CONTENT } from '@/lib/seo/content/beispiele/autarker-kastenwagen';
+import { EBL_NACHRUESTUNG_CONTENT } from '@/lib/seo/content/beispiele/ebl-nachruestung';
+import { EXPEDITION_48V_CONTENT } from '@/lib/seo/content/beispiele/expedition-48v';
 import { BEISPIELE_HUB } from '@/lib/seo/content/beispiele/hub';
 import { GROSSES_AUTARK_CONTENT } from '@/lib/seo/content/beispiele/grosses-autark-setup';
+import { NETZVORRANGSCHALTUNG_230V_CONTENT } from '@/lib/seo/content/beispiele/netzvorrangschaltung-230v';
+import { POWERSTATION_HYBRID_CONTENT } from '@/lib/seo/content/beispiele/powerstation-hybrid';
 import { WOCHENEND_CAMPER_CONTENT } from '@/lib/seo/content/beispiele/wochenend-camper';
+import type { SeoPageContent } from '@/lib/seo/types';
 
 import { PLANNER_TEMPLATES, TEMPLATES_DICT } from '../planner/templates';
-import { bauteilTabelle, leitungsTabelle, mitVorlagenTabellen, tagesenergieWh } from './beispielAusVorlage';
+import {
+  bauteilTabelle,
+  leitungsTabelle,
+  mitVorlagenTabellen,
+  tagesenergieWh,
+  vorlagenKennwerte,
+  type BeispielVorlageId,
+} from './beispielAusVorlage';
+
+const ALLE_DETAILSEITEN: readonly { id: BeispielVorlageId; page: SeoPageContent }[] = [
+  { id: 'minimalist', page: WOCHENEND_CAMPER_CONTENT },
+  { id: 'kastenwagen', page: AUTARKER_KASTENWAGEN_CONTENT },
+  { id: 'autark', page: GROSSES_AUTARK_CONTENT },
+  { id: 'autark-24v', page: AUTARK_24V_CONTENT },
+  { id: 'autark-48v', page: EXPEDITION_48V_CONTENT },
+  { id: 'nvs-230v', page: NETZVORRANGSCHALTUNG_230V_CONTENT },
+  { id: 'ebl-retrofit', page: EBL_NACHRUESTUNG_CONTENT },
+  { id: 'powerstation-hybrid', page: POWERSTATION_HYBRID_CONTENT },
+];
 
 describe('Beispielseiten aus den Planer-Vorlagen', () => {
-  it('rechnet die Tagesenergie als Watt mal Stunden der Verbraucher', () => {
+  it('rechnet die Tagesenergie als Watt mal Stunden der Verbraucher für alle 8 Vorlagen', () => {
     expect(tagesenergieWh('minimalist')).toBe(512);
     expect(tagesenergieWh('kastenwagen')).toBe(880);
     expect(tagesenergieWh('autark')).toBe(1010);
+    expect(tagesenergieWh('autark-24v')).toBe(1260);
+    expect(tagesenergieWh('autark-48v')).toBe(1660);
+    expect(tagesenergieWh('nvs-230v')).toBe(500);
+    expect(tagesenergieWh('ebl-retrofit')).toBe(780);
+    expect(tagesenergieWh('powerstation-hybrid')).toBe(810);
   });
 
-  it('übernimmt Länge, Querschnitt und Sicherung aus dem Graphen', () => {
+  it('übernimmt Länge, Querschnitt und Sicherung aus dem Graphen für alle 7 Vorlagen', () => {
     const wochenende = leitungsTabelle('minimalist');
     expect(wochenende.rows[0]).toEqual(['Batterie + → Sicherungskasten', '0,2 m', '16 mm²', '25 A Class T']);
 
@@ -37,36 +66,63 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
     expect(autark.rows.find((row) => row[0] === 'Wechselrichter → 230-V-Verbraucher')?.[3]).toBe(
       'FI/LS (RCBO) B10, Typ B, 6 kA'
     );
+
+    const nvs = leitungsTabelle('nvs-230v');
+    expect(nvs.rows.find((row) => row[0] === 'Landstrom → Netzvorrangschaltung (NVS)')?.[3]).toBe(
+      'LS-Schalter (MCB) B16, 2-polig, 6 kA'
+    );
+    expect(nvs.rows.find((row) => row[0] === 'Bordbatterie − → Minus-Sammelschiene')?.[2]).toBe('70 mm²');
+
+    const ebl = bauteilTabelle('ebl-retrofit');
+    expect(ebl.rows.find((row) => row[0] === 'Elektroblock (EBL)')?.[1]).toContain('Trennrelais deaktiviert');
+
+    for (const { id } of ALLE_DETAILSEITEN) {
+      expect(bauteilTabelle(id).rows.length, id).toBeGreaterThan(0);
+      expect(leitungsTabelle(id).rows.length, id).toBeGreaterThan(0);
+      expect(vorlagenKennwerte(id).dailyEnergyWh, id).toBe(tagesenergieWh(id));
+    }
   });
 
-  it('setzt die Tagesenergie in den sichtbaren Text und lässt keinen Platzhalter stehen', () => {
-    const page = mitVorlagenTabellen(GROSSES_AUTARK_CONTENT, 'autark');
-    const text = JSON.stringify(page);
-    expect(text).toContain('1.010 Wh');
-    expect(text).toContain('70,5 A');
-    expect(text).not.toContain('92,7');
-    expect(text).not.toContain('{{tagesWh}}');
-    expect(page.faq?.find((entry) => entry.question.startsWith('Wie groß'))?.answer).toContain('1.010 Wh');
+  it('setzt die Tagesenergie in den sichtbaren Text aller 7 Detailseiten und lässt keinen Platzhalter stehen', () => {
+    const autarkPage = mitVorlagenTabellen(GROSSES_AUTARK_CONTENT, 'autark');
+    const autarkText = JSON.stringify(autarkPage);
+    expect(autarkText).toContain('1.010 Wh');
+    expect(autarkText).toContain('70,5 A');
+    expect(autarkText).not.toContain('92,7');
+    expect(autarkPage.faq?.find((entry) => entry.question.startsWith('Wie groß'))?.answer).toContain(
+      '1.010 Wh'
+    );
+
+    for (const { id, page } of ALLE_DETAILSEITEN) {
+      const rendered = mitVorlagenTabellen(page, id);
+      expect(JSON.stringify(rendered), id).not.toContain('{{tagesWh}}');
+      expect(rendered.sections.find((s) => s.id === 'bauteile')?.table?.rows.length, id).toBeGreaterThan(0);
+      expect(rendered.sections.find((s) => s.id === 'verkabelung')?.table?.rows.length, id).toBeGreaterThan(
+        0
+      );
+    }
   });
 
-  it('verlinkt jede Karte mit dem href der Vorlage', () => {
+  it('verlinkt jede Karte und Detailseite mit href, detailPath und primärem Planer-Button', () => {
     const hub = JSON.stringify(BEISPIELE_HUB);
     for (const template of PLANNER_TEMPLATES) {
       expect(hub).toContain(template.href);
+      expect(template.detailPath, template.id).toBeDefined();
+      expect(hub).toContain(template.detailPath!);
     }
-    expect(
-      WOCHENEND_CAMPER_CONTENT.sections.find((section) => section.id === 'oeffnen')?.links?.[0]?.href
-    ).toBe(PLANNER_TEMPLATES.find((template) => template.id === 'minimalist')?.href);
-    expect(
-      AUTARKER_KASTENWAGEN_CONTENT.sections.find((section) => section.id === 'oeffnen')?.links?.[0]?.href
-    ).toBe(PLANNER_TEMPLATES.find((template) => template.id === 'kastenwagen')?.href);
-    expect(
-      GROSSES_AUTARK_CONTENT.sections.find((section) => section.id === 'oeffnen')?.links?.[0]?.href
-    ).toBe(PLANNER_TEMPLATES.find((template) => template.id === 'autark')?.href);
+
+    for (const { id, page } of ALLE_DETAILSEITEN) {
+      const template = PLANNER_TEMPLATES.find((entry) => entry.id === id);
+      expect(template, id).toBeDefined();
+      expect(page.path, id).toBe(template?.detailPath);
+      const openLink = page.sections.find((section) => section.id === 'oeffnen')?.links?.[0];
+      expect(openLink?.href, id).toBe(template?.href);
+      expect(openLink?.variant, id).toBe('primary');
+    }
   });
 
   it('behauptet keinen geprüften Aufbau, solange eine Vorlage Fehlschläge hätte', () => {
-    for (const id of ['minimalist', 'kastenwagen', 'autark'] as const) {
+    for (const { id } of ALLE_DETAILSEITEN) {
       const template = TEMPLATES_DICT[id]!;
       const report = verifyPlan({
         nodes: template.nodes,
@@ -76,12 +132,7 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
       expect(report.verdict, id).not.toBe('NON_COMPLIANT');
       expect(report.coverage.failed, id).toBe(0);
     }
-    const sichtbar = JSON.stringify([
-      BEISPIELE_HUB,
-      WOCHENEND_CAMPER_CONTENT,
-      AUTARKER_KASTENWAGEN_CONTENT,
-      GROSSES_AUTARK_CONTENT,
-    ]);
+    const sichtbar = JSON.stringify([BEISPIELE_HUB, ...ALLE_DETAILSEITEN.map((entry) => entry.page)]);
     expect(sichtbar).not.toContain('geprüfter Aufbau');
     expect(sichtbar).not.toContain('ohne Befund');
   });

@@ -22,7 +22,8 @@ const HANDLE_BASE_STYLE: React.CSSProperties = {
 export function getTerminalDotColor(nodeType: string, handleId: string, handleType: HandleType): string {
   const domain = handleDomain(nodeType, handleId, handleType);
   if (domain === 'AC_230V') return 'var(--wire-ac)';
-  if (handleId === 'minus' || handleId.endsWith('-minus')) return 'var(--wire-dc-minus)';
+  if (handleId === 'minus' || handleId.endsWith('-minus') || handleId.endsWith('_minus'))
+    return 'var(--wire-dc-minus)';
   if (domain === 'Solar') return 'var(--wire-solar)';
   return 'var(--wire-dc)';
 }
@@ -35,6 +36,16 @@ export function getTerminalPinLabel(nodeType: string, handleId: string, handleTy
   if (nodeType === 'transferSwitch') {
     if (handleId === 'ac_shore_in') return 'Land';
     if (handleId === 'ac_inv_in') return 'WR';
+    if (handleId === 'ac_out') return '230V';
+  }
+  if (nodeType === 'powerstation') {
+    if (handleId === 'pv_plus') return 'PV+';
+    if (handleId === 'pv_minus') return 'PV−';
+    if (handleId === 'dc_in_plus') return 'DC+';
+    if (handleId === 'dc_in_minus') return 'DC−';
+    if (handleId === 'ac_in') return 'AC-In';
+    if (handleId === 'dc_out_plus') return '12V+';
+    if (handleId === 'dc_out_minus') return '12V−';
     if (handleId === 'ac_out') return '230V';
   }
   if (nodeType === 'fusedBusbar') {
@@ -65,6 +76,16 @@ export function getTerminalAccessibleLabel(
     if (handleId === 'ac_shore_in') return 'Land – Landstrom 230V';
     if (handleId === 'ac_inv_in') return 'WR – Wechselrichter 230V';
     if (handleId === 'ac_out') return '230V';
+  }
+  if (nodeType === 'powerstation') {
+    if (handleId === 'pv_plus') return 'PV+ Solar Plus';
+    if (handleId === 'pv_minus') return 'PV− Solar Minus';
+    if (handleId === 'dc_in_plus') return 'DC-In Plus – Ladeeingang';
+    if (handleId === 'dc_in_minus') return 'DC-In Minus – Ladeeingang';
+    if (handleId === 'ac_in') return 'AC-In – 230V Landstrom';
+    if (handleId === 'dc_out_plus') return '12V Out Plus – DC-Ausgang';
+    if (handleId === 'dc_out_minus') return '12V Out Minus – DC-Ausgang';
+    if (handleId === 'ac_out') return '230V Out – AC-Ausgang';
   }
   if (nodeType === 'fusedBusbar') {
     const slot = parseFusedBusbarSlotHandle(handleId);

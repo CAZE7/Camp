@@ -24,6 +24,7 @@ export const CANONICAL_PLANNER_TEMPLATE_IDS = [
   'autark-48v',
   'nvs-230v',
   'ebl-retrofit',
+  'powerstation-hybrid',
 ] as const;
 
 export type CanonicalPlannerTemplateId = (typeof CANONICAL_PLANNER_TEMPLATE_IDS)[number];
@@ -166,7 +167,7 @@ export const TOOL_DEEP_LINKS = [
     id: 'ladebooster-sizing',
     kind: 'calculator',
     name: 'Ladestrom-Rechner (Ladebooster)',
-    pagePath: '/camper-elektrik/ladebooster/',
+    pagePath: '/rechner/ladebooster/',
     queryTemplate:
       '?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}',
     exampleQuery: '?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180',

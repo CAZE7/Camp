@@ -181,7 +181,11 @@ export function evaluateConnection(input: ConnectionRulesInput): ConnectionEvalu
     // direkt ein 12-V-Gerät. Zulässig sind Solar↔Solar (Strings) und
     // Solar→MPPT-PV-Eingang (bzw. Alt-Typ `charger`). AUDIT ELE-002.
     if (
-      (sourceSolar && !solarPair && targetNode.type !== 'mpptController' && targetNode.type !== 'charger') ||
+      (sourceSolar &&
+        !solarPair &&
+        targetNode.type !== 'mpptController' &&
+        targetNode.type !== 'powerstation' &&
+        targetNode.type !== 'charger') ||
       (targetSolar && !solarPair)
     ) {
       return { allowed: false, reason: 'solar-requires-mppt' };
