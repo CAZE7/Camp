@@ -295,7 +295,7 @@
         ["Powerstation", "2048 Wh LiFePO4 · 2400 W AC (IT-Netz)"],
         ["Lichtmaschine", "800 W Alternator Charger (50 A · 25 mm²)"],
         ["Solaranlage", "200 Wp Modul (38 V Voc · 60 V Limit)"],
-        ["12-V-Abgang", "30 A Anderson → Sicherungskasten → Kühlbox"],
+        ["12-V-Abgang", "30 A Anderson -> Sicherungskasten -> Kühlbox"],
         ["230-V-Abgang", "Einzelverbraucher 1200 W (FI/LS Typ B)"]
       ],
       "bullets": [
