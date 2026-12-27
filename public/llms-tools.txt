@@ -118,7 +118,7 @@ Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Span
 
 ### Kabelquerschnitt und Absicherung berechnen
 
-Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 70 mm².
+Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 185 mm².
 
 Gerechnet wird mit 3 % zulässigem Spannungsfall, κ = 58 m/(Ω·mm²) für Kupfer und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.
 
@@ -215,7 +215,7 @@ Der Rechner dimensioniert mit 3 % der Nennspannung, bei 12 V also mit 0,36 V. F�
 
 #### Wie berechnet man den Kabelquerschnitt für Kupferleitungen?
 
-Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 mm².
+Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm².
 
 #### Wie tief dürfen LiFePO4- und AGM-Batterien entladen werden?
 
@@ -325,7 +325,7 @@ Nein. Der Planer ist eine Web-Anwendung: Er öffnet sich im Browser, es gibt nic
 
 #### Wie berechnet der Planer den Kabelquerschnitt?
 
-Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 70 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
+Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 185 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
 
 #### Trennrelais oder Ladebooster — was gehört in den Schaltplan?
 
