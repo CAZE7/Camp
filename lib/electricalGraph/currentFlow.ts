@@ -941,11 +941,13 @@ function buildFlowNet(
           const acInLimit = numberField(data, 'acInputLimitAmps');
           const invDemand = inverterAcInputDemandOf(node);
           const acLoad =
-            invDemand !== null && invDemand > 0
-              ? invDemand
-              : acInLimit !== null && acInLimit > 0
-                ? acInLimit
-                : null;
+            invDemand === null
+              ? null
+              : invDemand > 0
+                ? invDemand
+                : acInLimit !== null && acInLimit > 0
+                  ? acInLimit
+                  : null;
           return {
             ...base,
             nodeId: node.id,
