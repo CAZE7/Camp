@@ -68,7 +68,7 @@ export const SOLAR_PARALLEL_VMP_MISMATCH_RATIO = 0.05;
 const isSolarType = (type: string | undefined): boolean => type === 'solar' || type === 'roofSolar';
 
 const isMpptOrChargerType = (type: string | undefined): boolean =>
-  type === 'mpptController' || type === 'charger';
+  type === 'mpptController' || type === 'powerstation' || type === 'charger';
 
 const isPvPassthroughType = (type: string | undefined): boolean =>
   isSolarType(type) || type === 'fuse' || type === 'conduit';

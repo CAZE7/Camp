@@ -768,6 +768,7 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
         acBatteryCharger: ['acSourceId'],
         inverter: ['acSourceId'],
         electroblock: ['acSourceId'],
+        powerstation: ['acSourceId'],
         conduit: ['assignedEdges'],
       };
 

@@ -33,6 +33,7 @@ const CARD_BADGE: Record<BeispielVorlageId, string> = {
   'autark-48v': '48 V · Schwerlast',
   'nvs-230v': '12 V · 230 V NVS',
   'ebl-retrofit': '12 V · EBL-Nachrüstung',
+  'powerstation-hybrid': '12 V · Powerstation Hybrid',
 };
 
 const CARD_GUIDES: Partial<Record<BeispielVorlageId, readonly BeispieleCardLink[]>> = {
@@ -44,6 +45,9 @@ const CARD_GUIDES: Partial<Record<BeispielVorlageId, readonly BeispieleCardLink[
   ],
   'nvs-230v': [{ href: '/camper-elektrik/netzvorrangschaltung/', label: 'NVS-Ratgeber' }],
   'ebl-retrofit': [{ href: '/camper-elektrik/ebl-integration/', label: 'EBL-Leitfaden' }],
+  'powerstation-hybrid': [
+    { href: '/camper-elektrik/powerstation-oder-festverbau/', label: 'Powerstation vs. Festverbau' },
+  ],
 };
 
 function formatNumber(value: number): string {

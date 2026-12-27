@@ -147,7 +147,9 @@ export function resolveConsumer230vInverter(
   if (acSourceId.length > 0) {
     const explicitSource = nodeById.get(acSourceId);
     if (explicitSource) {
-      return explicitSource.type === 'inverter' ? explicitSource : undefined;
+      return explicitSource.type === 'inverter' || explicitSource.type === 'powerstation'
+        ? explicitSource
+        : undefined;
     }
   }
 
@@ -163,9 +165,17 @@ export function resolveConsumer230vInverter(
       edgeData?.edgeDomain ??
       edgeDomainOf(sourceNode?.type, targetNode?.type, edge.sourceHandle, edge.targetHandle);
     if (domain !== 'AC_230V') return false;
-    // Landstrom-Eingang (`ac_in`) eines Wechselrichters speist den WR, nicht umgekehrt.
-    if (targetNode?.type === 'inverter' && edge.targetHandle === 'ac_in') return false;
-    if (sourceNode?.type === 'inverter' && edge.sourceHandle === 'ac_in') return false;
+    // Landstrom-Eingang (`ac_in`) eines Wechselrichters / einer Powerstation speist den WR, nicht umgekehrt.
+    if (
+      (targetNode?.type === 'inverter' || targetNode?.type === 'powerstation') &&
+      edge.targetHandle === 'ac_in'
+    )
+      return false;
+    if (
+      (sourceNode?.type === 'inverter' || sourceNode?.type === 'powerstation') &&
+      edge.sourceHandle === 'ac_in'
+    )
+      return false;
     return true;
   };
 
@@ -173,7 +183,7 @@ export function resolveConsumer230vInverter(
   const inverters: Node[] = [];
   for (const id of reachable) {
     const candidate = nodeById.get(id);
-    if (candidate?.type === 'inverter') {
+    if (candidate?.type === 'inverter' || candidate?.type === 'powerstation') {
       inverters.push(candidate);
     }
   }

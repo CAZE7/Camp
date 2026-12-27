@@ -13,6 +13,7 @@ import { EBL_NACHRUESTUNG_CONTENT } from './beispiele/ebl-nachruestung';
 import { EXPEDITION_48V_CONTENT } from './beispiele/expedition-48v';
 import { GROSSES_AUTARK_CONTENT } from './beispiele/grosses-autark-setup';
 import { NETZVORRANGSCHALTUNG_230V_CONTENT } from './beispiele/netzvorrangschaltung-230v';
+import { POWERSTATION_HYBRID_CONTENT } from './beispiele/powerstation-hybrid';
 import { WOCHENEND_CAMPER_CONTENT } from './beispiele/wochenend-camper';
 import { AC_230V_CONTENT } from './230v';
 import { AGM_CONTENT } from './agm';
@@ -82,6 +83,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   EXPEDITION_48V_CONTENT,
   NETZVORRANGSCHALTUNG_230V_CONTENT,
   EBL_NACHRUESTUNG_CONTENT,
+  POWERSTATION_HYBRID_CONTENT,
   RECHNER_HUB_CONTENT,
   SPANNUNGSABFALL_12V_CONTENT,
   BATTERIEKAPAZITAET_CONTENT,

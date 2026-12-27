@@ -112,6 +112,16 @@ export const SOLAR_PANEL_NODE_TYPES: readonly string[] = ['solar', 'roofSolar'];
  */
 export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   battery: ['plus', 'minus'],
+  powerstation: [
+    'pv_plus',
+    'pv_minus',
+    'dc_in_plus',
+    'dc_in_minus',
+    'ac_in',
+    'dc_out_plus',
+    'dc_out_minus',
+    'ac_out',
+  ],
   shunt: ['minus'],
   busbar: ['plus', 'minus'],
   fusedBusbar: FUSED_BUSBAR_ALL_HANDLES,
@@ -219,7 +229,8 @@ export function componentBehavior(node: Node): ComponentBehavior {
           : null;
       return { kind: 'SOURCE', carrier: 'ac', role: 'shore-entry', nominalVoltageV, declaredSystemForm };
     }
-    case 'inverter': {
+    case 'inverter':
+    case 'powerstation': {
       const bond = stringField(data, 'neutralEarthBond');
       const neutralEarthBond = bond === 'always' || bond === 'dynamic' || bond === 'never' ? bond : null;
       return {
@@ -354,8 +365,25 @@ export function portKey(nodeId: string, handleId: string | null, role: PortRole)
   return `${nodeId}::${role}::${handleId ?? '(ohne-handle)'}`;
 }
 
-const PLUS_LIKE = new Set(['plus', 'ac_out', 'L', 'ac', 'output', ...FUSED_BUSBAR_PLUS_HANDLES]);
-const MINUS_LIKE = new Set(['minus', 'output_n', ...FUSED_BUSBAR_MINUS_HANDLES]);
+const PLUS_LIKE = new Set([
+  'plus',
+  'pv_plus',
+  'dc_in_plus',
+  'dc_out_plus',
+  'ac_out',
+  'L',
+  'ac',
+  'output',
+  ...FUSED_BUSBAR_PLUS_HANDLES,
+]);
+const MINUS_LIKE = new Set([
+  'minus',
+  'pv_minus',
+  'dc_in_minus',
+  'dc_out_minus',
+  'output_n',
+  ...FUSED_BUSBAR_MINUS_HANDLES,
+]);
 const NEUTRAL_LIKE = new Set(['N', 'neutral', 'n']);
 
 /**
@@ -372,11 +400,14 @@ export function polarityOfHandle(nodeType: string, handleId: string | null, role
   if (handleId === 'in' || handleId === 'out') return 'none';
   if (handleId === 'PE' || handleId === 'pe' || handleId === 'earth') return 'protective-earth';
   if (NEUTRAL_LIKE.has(handleId)) return 'neutral';
-  if (handleId === 'ac_in' || handleId === 'ac_shore_in' || handleId === 'ac_inv_in') return 'line';
+  if (handleId === 'ac_in' || handleId === 'ac_out' || handleId === 'ac_shore_in' || handleId === 'ac_inv_in')
+    return 'line';
   if (PLUS_LIKE.has(handleId)) {
     const isAcSide =
       nodeType === 'shorePower' || nodeType === 'consumer230v' || nodeType === 'transferSwitch';
-    const isInverterOutput = nodeType === 'inverter' && role === 'source' && handleId !== 'minus';
+    const isInverterOutput =
+      (nodeType === 'inverter' && role === 'source' && handleId !== 'minus') ||
+      (nodeType === 'powerstation' && role === 'source' && handleId === 'ac_out');
     const isAcChargerInput =
       (nodeType === 'acBatteryCharger' &&
         role === 'target' &&

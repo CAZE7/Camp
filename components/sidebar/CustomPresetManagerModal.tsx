@@ -40,6 +40,7 @@ const TYPE_LABELS: Record<CustomPresetNodeType, string> = {
   mainSwitch: 'Batterie-Hauptschalter',
   transferSwitch: 'Netzvorrangschaltung (ATS)',
   shorePower: 'Landstromeinspeisung',
+  powerstation: 'Powerstation',
   pump: 'Wasserpumpe',
 };
 

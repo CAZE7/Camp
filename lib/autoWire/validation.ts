@@ -67,7 +67,9 @@ export function reachesHouseBattery(
   edges: readonly Pick<Edge, 'source' | 'target'>[]
 ): boolean {
   const reachable = reachableNodeIds(fromId, edges);
-  return nodes.some((node) => reachable.has(node.id) && isHouseBattery(node));
+  return nodes.some(
+    (node) => reachable.has(node.id) && (isHouseBattery(node) || node.type === 'powerstation')
+  );
 }
 
 export function isSolarEdge(edge: CableEdge, nodeMap: Map<string, Node>): boolean {

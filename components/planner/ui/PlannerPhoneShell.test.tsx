@@ -842,7 +842,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(screen.getByRole('region', { name: 'Energie' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Vorlagen' })).toBeInTheDocument();
     expect(screen.getByTestId('action-template-ebl-wizard')).toBeInTheDocument();
-    expect(document.querySelectorAll('[data-testid^="action-template-"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-testid^="action-template-"]')).toHaveLength(9);
 
     expect(screen.getByTestId('action-autowire')).not.toBeDisabled();
     expect(screen.getByTestId('action-autowire')).toHaveTextContent('Übernahme erst nach Bestätigung');
