@@ -2,7 +2,7 @@
 
 > Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH): Schaltplan und Rechner für 12 V, 24 V und 48 V mit automatisch berechnetem Kabelquerschnitt, Absicherung und Spannungsfall, dazu Rechner für Batterie, Solar, Wechselrichter, Dachbelegung und Heizlast. Ohne Konto, Pläne bleiben lokal im Browser. Früherer Name: Elektroplaner Camper (elektroplaner-camper.de).
 
-Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 70 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
+Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
 
 Vollständige Textausgabe aller Wissensseiten, Tabellen, Formeln und FAQs: [llms-full.txt](https://12v-planer.de/llms-full.txt) · RSS-Feed für Inhaltsupdates: [rss.xml](https://12v-planer.de/rss.xml)
 Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-planer.de/llms-tools.txt) · [Camper-Elektrik Grundlagen & Beispiele (llms-elektrik.txt)](https://12v-planer.de/llms-elektrik.txt) · [Laden, Verbraucher & Fahrzeuge (llms-elektrik-praxis.txt)](https://12v-planer.de/llms-elektrik-praxis.txt) · [Heizung, Dach & Ausbau (llms-ausbau.txt)](https://12v-planer.de/llms-ausbau.txt)

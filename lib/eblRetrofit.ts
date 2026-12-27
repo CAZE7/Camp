@@ -284,17 +284,22 @@ function boosterCableSpec(amps: EblBoosterAmps): { crossSection: number; fuseSiz
   return { crossSection: 25, fuseSize: 50 };
 }
 
-function inverterCableSpec(watts: EblInverterWatts): { crossSection: number; fuseSize: number } {
-  if (watts >= 2000) return { crossSection: 70, fuseSize: 125 };
-  return { crossSection: 50, fuseSize: 100 };
+function inverterCableSpec(watts: EblInverterWatts): { crossSection: number; fuseSize?: number } {
+  // 2000 W (I_b ≈ 185,2 A): voller Hauptstrang-Querschnitt 185 mm² (I_z = 205,8 A),
+  // direkt über die 200-A-Class-T-Hauptsicherung geschützt (vermeidet eine
+  // unselektive 200-A-→-200-A-Kaskade bei voller Querschnittsgleichheit).
+  if (watts >= 2000) return { crossSection: 185 };
+  // 1200 W (I_b ≈ 111,1 A): 95 mm² (I_z = 140,7 A) mit 125-A-Class-T (200/125 = 1,60:1).
+  if (watts >= 1200) return { crossSection: 95, fuseSize: 125 };
+  return { crossSection: 50, fuseSize: 80 };
 }
 
 function mainBackboneSpec(
   inverterWatts: EblInverterWatts,
   boosterAmps: EblBoosterAmps
 ): { crossSection: number; fuseSize: number } {
-  if (inverterWatts >= 2000) return { crossSection: 70, fuseSize: 125 };
-  if (inverterWatts >= 1200) return { crossSection: 70, fuseSize: 125 };
+  if (inverterWatts >= 2000) return { crossSection: 185, fuseSize: 200 };
+  if (inverterWatts >= 1200) return { crossSection: 185, fuseSize: 200 };
   if (boosterAmps >= 70) return { crossSection: 70, fuseSize: 100 };
   return { crossSection: 50, fuseSize: 80 };
 }
@@ -340,6 +345,7 @@ function makeAcEdge(params: {
   length: number;
   label?: string;
   withRcbo?: boolean;
+  fuseSize?: number;
 }): PlannerEdge<CableEdgeData> {
   return {
     id: params.id,
@@ -354,7 +360,7 @@ function makeAcEdge(params: {
       edgeDomain: 'AC_230V',
       ...(params.withRcbo
         ? {
-            fuseSize: 16,
+            fuseSize: params.fuseSize ?? 16,
             acProtection: {
               kind: 'rcbo',
               characteristic: 'B',
@@ -586,7 +592,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         designator: 'T1',
         watts: config.inverterWatts,
         efficiency: 90,
-        hasIntegratedRcd: true,
+        hasRcd: true,
       },
     });
   }
@@ -884,9 +890,9 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         targetHandle: 'plus',
         length: 1.0,
         crossSection: invSpec.crossSection,
-        fuseSize: invSpec.fuseSize,
-        fuseType: 'classT',
-        fuseOffset: 0.2,
+        ...(invSpec.fuseSize !== undefined
+          ? { fuseSize: invSpec.fuseSize, fuseType: 'classT' as const, fuseOffset: 0.2 }
+          : {}),
       }),
       makeDcEdge({
         id: 'e-busminus-to-inverter',
@@ -926,6 +932,8 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
           sourceHandle: 'ac_out',
           targetHandle: 'plus',
           length: 3.0,
+          withRcbo: true,
+          fuseSize: 10,
         })
       );
     } else {

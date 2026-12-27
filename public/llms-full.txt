@@ -2,7 +2,7 @@
 
 > Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH): Schaltplan und Rechner für 12 V, 24 V und 48 V mit automatisch berechnetem Kabelquerschnitt, Absicherung und Spannungsfall, dazu Rechner für Batterie, Solar, Wechselrichter, Dachbelegung und Heizlast. Ohne Konto, Pläne bleiben lokal im Browser. Früherer Name: Elektroplaner Camper (elektroplaner-camper.de).
 
-Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 70 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
+Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
 
 Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-Feed: [rss.xml](https://12v-planer.de/rss.xml)
 Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-planer.de/llms-tools.txt) · [Camper-Elektrik Grundlagen & Beispiele (llms-elektrik.txt)](https://12v-planer.de/llms-elektrik.txt) · [Laden, Verbraucher & Fahrzeuge (llms-elektrik-praxis.txt)](https://12v-planer.de/llms-elektrik-praxis.txt) · [Heizung, Dach & Ausbau (llms-ausbau.txt)](https://12v-planer.de/llms-ausbau.txt)
@@ -162,6 +162,10 @@ Der Spannungsfall bestimmt nur, wie viel Spannung am Verbraucher ankommt. Zusät
 | 35,0 mm² | 111 A | 77,7 A | 63 A |
 | 50,0 mm² | 136 A | 95,2 A | 80 A |
 | 70,0 mm² | 172 A | 120,4 A | 100 A |
+| 95,0 mm² | 201 A | 140,7 A | 125 A |
+| 120,0 mm² | 232 A | 162,4 A | 160 A |
+| 150,0 mm² | 258 A | 180,6 A | 160 A |
+| 185,0 mm² | 294 A | 205,8 A | 200 A |
 
 Hinweis zur Tabelle: Die Design-Belastbarkeit ist der Tabellenwert mit dem Derating 0,7; sie deckt Umgebungstemperaturen über 30 °C und Bündelung pauschal ab. Die letzte Spalte ist die größte Sicherung, die den Leiter nach diesem Modell noch schützt — nicht die Sicherung, die zu einem Verbraucher passt.
 
@@ -1375,7 +1379,7 @@ Ob eine geplante oder bereits verlegte Leitung die Grenze einhält, prüfst du i
 
 Plane mit höchstens 3 % Spannungsfall (0,36 V bei 12 V), setze für L die einfache Länge von der Batterie bis zum Verbraucher ein — der Faktor 2 in der Formel berücksichtigt Hin- und Rückleiter — und runde auf die nächste Normgröße auf. Bei empfindlichen Verbrauchern wie einer Kompressor-Kühlbox, einem Funkgerät oder einem Laderegler sind 2 % (0,24 V) die bessere Zielmarke.
 
-Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, von 10 A bis 150 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit nach DIN VDE 0298-4 maßgeblich. 120,4 A ist die Grenze des Modells.
+Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, von 10 A bis 150 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit nach DIN VDE 0298-4 maßgeblich. 205,8 A ist die Grenze des Modells.
 
 *Gewählter Kabelquerschnitt in mm² bei 12 V und höchstens 3 % Spannungsfall (0,36 V), gerechnet mit κ = 58 m/(Ω·mm²). L ist die einfache Länge; Hin- und Rückleiter stecken im Faktor 2 der Formel. Aufgerundet auf die nächste Normgröße.*
 
@@ -1389,11 +1393,11 @@ Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, 
 | 40 A | 16* | 16* | 16 | 25 | 35 | 50 |
 | 50 A | 25* | 25* | 25* | 25 | 50 | 50 |
 | 63 A | 25* | 25* | 25 | 35 | 50 | 70 |
-| 80 A | 50* | 50* | 50* | 50 | 70 | 95‡ |
-| 100 A | 70* | 70* | 70* | 70* | 95‡ | —† |
-| 150 A | über 70 mm², bitte Fachbetrieb hinzuziehen |  |  |  |  |  |
+| 80 A | 50* | 50* | 50* | 50 | 70 | 95 |
+| 100 A | 70* | 70* | 70* | 70* | 95 | —† |
+| 150 A | 120* | 120* | 120* | 120* | —† | —† |
 
-Hinweis zur Tabelle: Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm² im Planer (120,4 A, Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Bei 100 A über 10 m reicht auch 95 mm² nicht (0,363 V, 3,02 %).
+Hinweis zur Tabelle: Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm² im Planer (205,8 A, Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Bei 100 A über 10 m reicht auch 95 mm² nicht (0,363 V, 3,02 %).
 
 ### Wie dick muss das Kabel sein?
 
@@ -1459,6 +1463,10 @@ Normverweis: DIN VDE 0100-721 verlangt für die Leitungen im Fahrzeug mindestens
 | 35,0 mm² | 111 A | 77,7 A | 63 A |
 | 50,0 mm² | 136 A | 95,2 A | 80 A |
 | 70,0 mm² | 172 A | 120,4 A | 100 A |
+| 95,0 mm² | 201 A | 140,7 A | 125 A |
+| 120,0 mm² | 232 A | 162,4 A | 160 A |
+| 150,0 mm² | 258 A | 180,6 A | 160 A |
+| 185,0 mm² | 294 A | 205,8 A | 200 A |
 
 Hinweis zur Tabelle: „Größte Sicherung" schützt den Leiter. Ein Verbraucher mit 8 A bekommt nicht automatisch eine 8-A-Sicherung, sondern die kleinste Größe, die den Betriebsstrom führt und unter der Leitungsgrenze bleibt.
 
@@ -2682,7 +2690,7 @@ Auch die 230-V-Seite sollte nicht ignoriert werden: Ein langes, dünnes Ausgangs
 | --- | --- | --- | --- | --- |
 | 500 W | 49 A | 25,0 mm² | 50 A | 0,85 % |
 | 1.000 W | 98 A | 70,0 mm² | 100 A | 0,60 % |
-| 2.000 W | 196 A | außerhalb der Normreihe | — | — |
+| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
 | 3.000 W | 294 A | außerhalb der Normreihe | — | — |
 
 Hinweis zur Tabelle: Der Querschnitt folgt dem Spannungsfall, die Sicherung der Leitungsgrenze. Die Tabelle nennt die größte zulässige Sicherung des Modells, nicht eine 125-%-Reserve für Dauerlast: Bei 1.000 W (98 A) liegt die 100-A-Sicherung bereits sehr nah am Dauerstrom; für Dauerlast ist mehr Reserve oder ein 24-V-System sinnvoll. Bei 2.000 W und 3.000 W reicht die modellierte Normreihe bis 70 mm² nicht; die Tabelle weist das aus. Dann sind 24 V oder eine größere, fachlich ausgelegte Leitung nötig — zum Beispiel zwei parallele Leitungen mit gleicher Länge und getrennter Absicherung. Die konkrete Ausführung plant eine Fachkraft.
@@ -2931,8 +2939,8 @@ Die vollständige Topologie mit Landstrom, vorgelagertem 230-V-Ladegerät, verri
 | --- | --- | --- | --- | --- |
 | 600 W | 2,6 A | 59 A | 25,0 mm² | 60 A |
 | 1.000 W | 4,3 A | 98 A | 70,0 mm² | 100 A |
-| 1.500 W | 6,5 A | 147 A | außerhalb der Normreihe | — |
-| 2.000 W | 8,7 A | 196 A | außerhalb der Normreihe | — |
+| 1.500 W | 6,5 A | 147 A | 120,0 mm² | 160 A |
+| 2.000 W | 8,7 A | 196 A | 185,0 mm² | 200 A |
 
 Hinweis zur Tabelle: Berechnet mit denselben Funktionen wie im Planer (`sizeCable`, `dischargeFloorVoltage`, `VDE_INVERTER_EFFICIENCY`). Ab 2.000 W überschreitet der 12-V-Eingangsstrom die modellierte Normreihe bis 70 mm² — dann sind ein 24-V-Bordnetz oder eine fachlich ausgelegte Sonderleitung nötig.
 
@@ -3089,8 +3097,8 @@ Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter 
 | --- | --- | --- | --- | --- |
 | 500 W | 49 A | 25,0 mm² | 50 A | 0,85 % |
 | 1.000 W | 98 A | 70,0 mm² | 100 A | 0,60 % |
-| 1.800 W | 176 A | außerhalb der Normreihe (> 70 mm²) | — | — |
-| 2.000 W | 196 A | außerhalb der Normreihe (> 70 mm²) | — | — |
+| 1.800 W | 176 A | 150,0 mm² | 160 A | 0,51 % |
+| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
 
 Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 70 mm² ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
 
@@ -3219,7 +3227,7 @@ Ein Camper-Schaltplan wird von der Quelle aus gelesen — nicht von den Verbrauc
 
 ### Jede Leitung braucht drei Angaben
 
-Ein Plan ohne Querschnitt ist eine Skizze. Jede Leitung trägt den Querschnitt aus der Normreihe (1,5 · 2,5 · 4,0 · 6,0 · 10,0 · 16,0 · 25,0 · 35,0 · 50,0 · 70,0 mm²), die Länge in Metern und die zugehörige Sicherung. Erst diese drei Angaben machen den Plan nachrechenbar.
+Ein Plan ohne Querschnitt ist eine Skizze. Jede Leitung trägt den Querschnitt aus der Normreihe (1,5 · 2,5 · 4,0 · 6,0 · 10,0 · 16,0 · 25,0 · 35,0 · 50,0 · 70,0 · 95,0 · 120,0 · 150,0 · 185,0 mm²), die Länge in Metern und die zugehörige Sicherung. Erst diese drei Angaben machen den Plan nachrechenbar.
 
 Die Länge ist dabei keine Schätzung, sondern das Ergebnis der Verlegeplanung entlang der Trassen: Der Weg von der Batterie zum Heck des Fahrzeugs ist fast immer deutlich länger als die Luftlinie.
 

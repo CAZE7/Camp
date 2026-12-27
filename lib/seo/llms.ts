@@ -330,11 +330,48 @@ export const LLMS_DATA_DATASETS = [
     file: 'water-rules.json',
     label: 'Wasser-Prüfregeln & Hydraulik-Konstanten (water-rules.json)',
     description: `Alle ${WATER_RULE_MATRIX.length} deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (${WATER_PIPE_INNER_DIAMETERS[0]}–${WATER_PIPE_INNER_DIAMETERS[WATER_PIPE_INNER_DIAMETERS.length - 1]} mm), Mindest-Abwasserverhältnis (${Math.round(MIN_GRAY_TO_FRESH_RATIO * 100)} %), Druckleitungs-Staffelung (v ≤ ${MAX_PRESSURE_PIPE_VELOCITY_MPS.toFixed(1).replace('.', ',')} m/s) und Energiebilanz-Kopplungsformel.`,
+    variableMeasured: [
+      'Wasser-Prüfregel-ID',
+      'Rohr-Innendurchmesser (mm)',
+      'Strömungsgeschwindigkeit (m/s)',
+      'Grauwasser-/Frischwasser-Verhältnis (%)',
+      'Schweregrad und Abhilfe',
+      'Energiebilanz-Kopplungsformel',
+    ],
+    measurementTechnique:
+      'Direkter Export der deterministischen Wasser-Prüfregelmatrix (WATER_RULE_MATRIX) und Hydraulik-Konstanten aus dem Wasserplaner-Modul des 12V-Planers',
+    keywords: [
+      'Camper-Wasseranlage',
+      'Hydraulikregeln',
+      'Frischwasser',
+      'Grauwasser',
+      'Druckwasserpumpe',
+      'Winterfestigkeit',
+    ],
   },
   {
     file: 'ebl-retrofit-catalog.json',
     label: 'EBL-Umrüstungs-Katalog & OEM-Modelle (ebl-retrofit-catalog.json)',
     description: `${EBL_MODELS.length} OEM-Elektroblock-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) mit Serien-Ladeströmen, internem Trennrelais-/Shunt-Status, Nachrüstoptionen (LiFePO4, Ladebooster, Solar, Wechselrichter) und Herstellerhandbuch-Hinweisen.`,
+    variableMeasured: [
+      'OEM-Elektroblock-Modell',
+      'Serien-Ladestrom (A)',
+      'Internes Trennrelais',
+      'Interner Shunt',
+      'Nachrüstoptionen',
+      'Herstellerhandbuch-Hinweise',
+    ],
+    measurementTechnique:
+      'Kuratierter Katalog unterstützter Serien-Elektroblöcke (Schaudt, CBE, Nordelettronica) und Umrüst-Presets aus dem EBL-Nachrüstmodul des 12V-Planers',
+    keywords: [
+      'EBL-Nachrüstung',
+      'Schaudt EBL',
+      'CBE DS300',
+      'Nordelettronica NE355',
+      'LiFePO4',
+      'Ladebooster',
+      'Elektroblock',
+    ],
   },
 ] as const;
 
