@@ -92,6 +92,11 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain(`${PLANNER_TEMPLATES.length} Vorlagen`);
     expect(output).toContain('DIN VDE 0298-4');
     expect(output).toContain('llms-full.txt');
+    expect(output).toContain('Wechselrichter, Ladebooster, Dachbelegung');
+    expect(output).toContain('Ladebooster-Auslegung');
+    expect(LLMS_TOPIC_BUNDLES[0]!.description).toContain(
+      `alle ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner`
+    );
     expect(checkCapabilityParity('public/llms.txt', output)).toEqual([]);
   });
 
@@ -438,6 +443,11 @@ describe('generateLlmsFullTxt', () => {
     expect(
       checkCapabilityParity('public/llms-full.txt', injectedTemplateDrift).map((finding) => finding.rule)
     ).toContain('capability-template-parity');
+
+    const injectedCalculatorDrift = `${full}\nEinstieg, alle fünf Elektro-Rechner und JSON-Datensätze.`;
+    expect(
+      checkCapabilityParity('public/llms-full.txt', injectedCalculatorDrift).map((finding) => finding.rule)
+    ).toContain('capability-calculator-parity');
   });
 });
 

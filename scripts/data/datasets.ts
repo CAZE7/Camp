@@ -133,6 +133,7 @@ import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID, TEMPLATES_DICT } from '../../co
 import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
   BATTERY_BOUNDS,
+  CABLE_SIZING_BOUNDS,
   HEIZUNG_BOUNDS,
   INVERTER_BOUNDS,
   SOLAR_BOUNDS,
@@ -288,15 +289,15 @@ export function buildCapabilitiesDataset(buildId: string) {
             type: 'number',
             unit: 'A',
             required: true,
-            bounds: { min: VOLTAGE_DROP_BOUNDS.currentA.min, max: maxDesignCurrentA },
-            description: 'Betriebsstrom der Leitung in Ampere.',
+            bounds: CABLE_SIZING_BOUNDS.currentA,
+            description: `Betriebsstrom der Leitung in Ampere (Eingabegrenze bis ${CABLE_SIZING_BOUNDS.currentA.max} A; modellierter Dauerstrom bis ${maxDesignCurrentA} A bei ${MAX_STANDARD_CROSS_SECTION_MM2} mm² und ${Math.round(DERATE_FACTOR * 100)} % Derating).`,
           },
           {
             name: 'lengthM',
             type: 'number',
             unit: 'm',
             required: true,
-            bounds: VOLTAGE_DROP_BOUNDS.lengthM,
+            bounds: CABLE_SIZING_BOUNDS.lengthM,
             description: 'Einfache Leitungslänge in Metern (Hin- und Rückleitung = 2 × L).',
           },
           {
@@ -448,9 +449,11 @@ export function buildCapabilitiesDataset(buildId: string) {
             type: 'number',
             unit: 'h',
             required: false,
+            urlParam: false,
             default: DEFAULT_CHARGE_WINDOW_HOURS,
             bounds: { min: 0.5, max: 24 },
-            description: 'Ladefenster pro Tag in Stunden.',
+            description:
+              'Ladefenster pro Tag in Stunden (nur Bibliotheksparameter, kein URL-Query-Parameter).',
           },
         ],
         outputs: [
@@ -566,6 +569,16 @@ export function buildCapabilitiesDataset(buildId: string) {
         datasetUrl: siteUrl('/data/battery-solar-constants.json'),
         inputs: [
           {
+            name: 'loads[].name',
+            type: 'string',
+            unit: 'text',
+            required: false,
+            urlParam: true,
+            maxLength: 60,
+            description:
+              'Optionale Bezeichnung eines gleichzeitig laufenden 230-V-Verbrauchers (max. 60 Zeichen).',
+          },
+          {
             name: 'loads[].watts',
             type: 'number',
             unit: 'W',
@@ -602,9 +615,11 @@ export function buildCapabilitiesDataset(buildId: string) {
             type: 'number',
             unit: '1',
             required: false,
+            urlParam: false,
             default: VDE_INVERTER_EFFICIENCY,
             bounds: { min: 0.01, max: 1 },
-            description: 'Wirkungsgrad des Wechselrichters.',
+            description:
+              'Wirkungsgrad des Wechselrichters (nur Bibliotheksparameter, kein URL-Query-Parameter).',
           },
         ],
         outputs: [

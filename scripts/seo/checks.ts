@@ -26,6 +26,7 @@ import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
 import { LICENSE_ALLOWED_ORIGINS } from '../../lib/seo/datasetMeta';
 import {
+  CALCULATOR_DEEP_LINKS,
   LLMS_FULL_FLAGSHIP_MAX_START_RATIO,
   LLMS_INTENT_ROUTING_HEADING,
   LLMS_STATIC_TOOLS_HEADING,
@@ -2028,9 +2029,19 @@ const STALE_70MM2_CEILING_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
+ * Veraltete Anzahl-Angaben für das alte 5-Rechner-Modell (vor dem Ladebooster-Rechner).
+ * Bewusst schmal auf den Rechner-Kontext beschränkt, damit legitime Nennungen
+ * von „5 Passes“ (Prüfregeln) oder anderen Fünfer-Gruppen niemals fehlschlagen.
+ */
+const STALE_FIVE_CALCULATOR_PATTERNS: readonly RegExp[] = [
+  /\b(?:alle\s+)?(?:fünf|5)\s+(?:eigenständige[n]?\s+)?(?:Elektro-)?Rechner(?:n)?\b/gi,
+];
+
+/**
  * Prüft HTML- oder Markdown-/llms-Artefakte auf veraltete Fähigkeitsangaben,
  * die den kanonischen `SYSTEM_VOLTAGES` (`lib/cableSizing.ts`),
- * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`) oder der modellierten
+ * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`),
+ * `CALCULATOR_DEEP_LINKS` (`lib/seo/llms.ts`) oder der modellierten
  * Querschnitts-/Stromobergrenze (`MAX_STANDARD_CROSS_SECTION_MM2`) widersprechen.
  */
 export function checkCapabilityParity(
@@ -2040,9 +2051,15 @@ export function checkCapabilityParity(
     checkStaleVoltages?: boolean;
     checkStaleTemplates?: boolean;
     checkStaleAmpacityCeiling?: boolean;
+    checkStaleCalculators?: boolean;
   } = {}
 ): Finding[] {
-  const { checkStaleVoltages = true, checkStaleTemplates = true, checkStaleAmpacityCeiling = true } = options;
+  const {
+    checkStaleVoltages = true,
+    checkStaleTemplates = true,
+    checkStaleAmpacityCeiling = true,
+    checkStaleCalculators = true,
+  } = options;
   const findings: Finding[] = [];
 
   if (checkStaleVoltages && SYSTEM_VOLTAGES.length > 2) {
@@ -2097,6 +2114,25 @@ export function checkCapabilityParity(
             file,
             rule: 'capability-ampacity-ceiling-parity',
             message: `Veraltete Querschnitts-/Strom-Obergrenze "${snippet}" gefunden (kanonisch: bis ${canonicalCeiling}).`,
+          });
+        }
+      }
+    }
+  }
+
+  if (checkStaleCalculators && CALCULATOR_DEEP_LINKS.length > 5) {
+    const matched = new Set<string>();
+    for (const pattern of STALE_FIVE_CALCULATOR_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-calculator-parity',
+            message: `Veraltete Rechner-Anzahl "${snippet}" gefunden (kanonisch: ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner).`,
           });
         }
       }
