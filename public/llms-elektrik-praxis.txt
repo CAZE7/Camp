@@ -90,7 +90,7 @@ Die folgende Tabelle aus dem Leitungsmodell zeigt, warum ein großer 230-V-Verbr
 
 ### Rechenvergleich: DC-Zuleitung eines 12-V-Wechselrichters (1,5 m)
 
-Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter ersetzen möchte, sollte den DC-Eingangsstrom nicht unterschätzen. Schon ab 1 800 W verlässt die Zuleitung im 12-V-Modell die genormte Tabellenreihe bis 70 mm².
+Wer eine Powerstation der 1 800-W- oder 2 000-W-Klasse durch einen festen 12-V-Wechselrichter ersetzen möchte, sollte den DC-Eingangsstrom nicht unterschätzen. Schon 1 800 W (~176 A, 150,0 mm²) und 2 000 W (~196 A, 185 mm²) liegen am oberen Rand der modellierten Normreihe (1,5 bis 185 mm², max. 205,8 A); noch höhere Lasten (etwa 3 000 W) überschreiten die Reihe vollständig.
 
 *Modellrechnung: DC-Zuleitung am 12-V-Festverbau über 1,5 m einfache Länge (Wirkungsgrad 0,85; U_min 12,0 V)*
 
@@ -101,7 +101,7 @@ Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter 
 | 1.800 W | 176 A | 150,0 mm² | 160 A | 0,51 % |
 | 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
 
-Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 70 mm² ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
+Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 185 mm² (205,8 A) ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
 
 ### Powerstation im Fahrzeug sicher laden: vier Wege im Vergleich
 
@@ -867,7 +867,7 @@ Die Zuleitung zum Booster ist der anspruchsvollste Teil der Anlage: Sie führt d
 | 50 A | 4 m | 25,0 mm² | 2,3 % | 50 A | Strombelastbarkeit |
 | 50 A | 6 m | 35,0 mm² | 2,5 % | 50 A | Spannungsfall |
 
-Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 25,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 70 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
+Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 25,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 185 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
 
 #### Welche Grenze den Querschnitt bestimmt
 

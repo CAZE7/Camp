@@ -20,7 +20,8 @@
 
 import { JSDOM } from 'jsdom';
 
-import { SYSTEM_VOLTAGES } from '../../lib/cableSizing';
+import { formatMaxCrossSectionLabel, formatMaxDesignCurrentLabel } from '../../lib/ampacityFormat';
+import { MAX_STANDARD_CROSS_SECTION_MM2, SYSTEM_VOLTAGES } from '../../lib/cableSizing';
 import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
 import { LICENSE_ALLOWED_ORIGINS } from '../../lib/seo/datasetMeta';
@@ -2009,16 +2010,38 @@ const STALE_THREE_TEMPLATE_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
+ * Veraltete Obergrenzen-Aussagen für das alte 70-mm²-/120,4-A-Modell.
+ * Bewusst schmal formuliert, damit sachlich korrekte Aussagen über einen
+ * einzelnen 70-mm²-Leiter (z. B. „70 mm² (Design-Belastbarkeit 120,4 A)“
+ * oder Tabellenzeilen für 70,0 mm²) niemals fehlschlagen.
+ */
+const STALE_70MM2_CEILING_PATTERNS: readonly RegExp[] = [
+  /\b1[,.]5\s*(?:bis|–|-)\s*70(?:[,.]0)?\s*mm²/gi,
+  /\b(?:Normreihe|Tabellenreihe|Belastbarkeitsreihe|Reihe|Leitung)\s+(?:bis|endet\s+bei)\s+70(?:[,.]0)?\s*mm²/gi,
+  /\b(?:Oberhalb\s+von|Über|Mehr\s+als)\s+70(?:[,.]0)?\s*mm²/gi,
+  /(?:^|[\s(])(?:>|&gt;)\s*70(?:[,.]0)?\s*mm²/gi,
+  /\b(?:Design-Grenze|Modellgrenze|Modellstufe|Obergrenze)\s*(?:von|ist|\()?\s*70(?:[,.]0)?\s*mm²/gi,
+  /\b50\s*[·/,]\s*70(?:[,.]0)?\s*mm²(?!\s*[·/,]\s*95)/gi,
+  /\b(?:Oberhalb\s+von|Modellgrenze|Design-Grenze)[^.\n]{0,60}120[,.]4\s*A\b/gi,
+  /\b70(?:[,.]0)?\s*mm²\s*(?:oder|\/)\s*120[,.]4\s*A\b/gi,
+];
+
+/**
  * Prüft HTML- oder Markdown-/llms-Artefakte auf veraltete Fähigkeitsangaben,
- * die den kanonischen `SYSTEM_VOLTAGES` (`lib/cableSizing.ts`) oder
- * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`) widersprechen.
+ * die den kanonischen `SYSTEM_VOLTAGES` (`lib/cableSizing.ts`),
+ * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`) oder der modellierten
+ * Querschnitts-/Stromobergrenze (`MAX_STANDARD_CROSS_SECTION_MM2`) widersprechen.
  */
 export function checkCapabilityParity(
   file: string,
   content: string,
-  options: { checkStaleVoltages?: boolean; checkStaleTemplates?: boolean } = {}
+  options: {
+    checkStaleVoltages?: boolean;
+    checkStaleTemplates?: boolean;
+    checkStaleAmpacityCeiling?: boolean;
+  } = {}
 ): Finding[] {
-  const { checkStaleVoltages = true, checkStaleTemplates = true } = options;
+  const { checkStaleVoltages = true, checkStaleTemplates = true, checkStaleAmpacityCeiling = true } = options;
   const findings: Finding[] = [];
 
   if (checkStaleVoltages && SYSTEM_VOLTAGES.length > 2) {
@@ -2053,6 +2076,26 @@ export function checkCapabilityParity(
             file,
             rule: 'capability-template-parity',
             message: `Veraltete Vorlagen-Anzahl "${snippet}" gefunden (kanonisch: ${PLANNER_TEMPLATES.length} Vorlagen).`,
+          });
+        }
+      }
+    }
+  }
+
+  if (checkStaleAmpacityCeiling && MAX_STANDARD_CROSS_SECTION_MM2 > 70) {
+    const matched = new Set<string>();
+    const canonicalCeiling = `${formatMaxCrossSectionLabel()} / ${formatMaxDesignCurrentLabel()}`;
+    for (const pattern of STALE_70MM2_CEILING_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-ampacity-ceiling-parity',
+            message: `Veraltete Querschnitts-/Strom-Obergrenze "${snippet}" gefunden (kanonisch: bis ${canonicalCeiling}).`,
           });
         }
       }
