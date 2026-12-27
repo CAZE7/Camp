@@ -1216,6 +1216,37 @@ function enumeratePaths(
   return paths;
 }
 
+/**
+ * Lineare BFS-Erreichbarkeitsprüfung von `start` zu einem `isTerminus`-Knoten
+ * über `canPass`-Zwischenknoten, optional unter Auslassung von `excludedEdgeId`.
+ * Besucht jeden Knoten höchstens einmal (kein Backtracking).
+ */
+function canReach(
+  net: FlowNet,
+  start: string,
+  isTerminus: (nodeId: string) => boolean,
+  canPass: (nodeId: string) => boolean,
+  excludedEdgeId?: string
+): boolean {
+  if (isTerminus(start)) return false;
+  const visited = new Set<string>([start]);
+  const queue: string[] = [start];
+  for (let head = 0; head < queue.length; head++) {
+    const current = queue[head];
+    if (current === undefined) continue;
+    for (const edge of net.adjacency.get(current) ?? []) {
+      if (excludedEdgeId !== undefined && edge.edgeId === excludedEdgeId) continue;
+      const next = edge.other;
+      if (visited.has(next)) continue;
+      visited.add(next);
+      if (!net.members.has(next)) continue;
+      if (isTerminus(next)) return true;
+      if (canPass(next)) queue.push(next);
+    }
+  }
+  return false;
+}
+
 // ============================================================================
 // 5. FLUSSMODELL
 // ============================================================================
@@ -1698,17 +1729,37 @@ function runNetFlows(
     const totalSupply = fixedSources.reduce((sum, id) => sum + (net.members.get(id)?.supply ?? 0), 0);
     const totalDemand = sinks.reduce((sum, id) => sum + (net.members.get(id)?.loadDemand ?? 0), 0);
 
-    /** Erreicht die flexible Quelle `flexId` die Last `sinkId` OHNE Knoten `avoidId`? */
-    const hasBypass = (sinkId: string, avoidId: string): boolean =>
-      flexibleSources.some(
-        (flexId) =>
-          enumeratePaths(
-            net,
-            sinkId,
-            (nodeId) => nodeId === flexId,
-            (nodeId) => passThrough(nodeId) && nodeId !== avoidId
-          ).length > 0
+    /** Erreicht eine flexible Quelle die Last `sinkId` OHNE Knoten `avoidId`? */
+    const hasBypassCache = new Map<string, boolean>();
+    const hasBypass = (sinkId: string, avoidId: string): boolean => {
+      if (flexibleSources.length === 0) return false;
+      const key = `${sinkId}\0${avoidId}`;
+      const cached = hasBypassCache.get(key);
+      if (cached !== undefined) return cached;
+      const result = canReach(
+        net,
+        sinkId,
+        (nodeId) => nodeId !== sinkId && isFlexible(nodeId),
+        (nodeId) => passThrough(nodeId) && nodeId !== avoidId
       );
+      hasBypassCache.set(key, result);
+      return result;
+    };
+
+    const mandatorySumCache = new Map<string, number>();
+    const mandatorySumFor = (sinkId: string): number => {
+      const cached = mandatorySumCache.get(sinkId);
+      if (cached !== undefined) return cached;
+      const total = fixedSources.reduce((sum, id) => {
+        const m = net.members.get(id);
+        if (m === undefined || m.supply === null || !(m.supply > 0)) return sum;
+        if (hasBypass(sinkId, id)) return sum;
+        const reaches = canReach(net, id, (nodeId) => nodeId === sinkId, passThrough);
+        return reaches ? sum + m.supply : sum;
+      }, 0);
+      mandatorySumCache.set(sinkId, total);
+      return total;
+    };
 
     for (const sourceId of fixedSources) {
       const member = net.members.get(sourceId);
@@ -1747,16 +1798,11 @@ function runNetFlows(
             const sinkMember = net.members.get(sinkId);
             const demand = sinkMember?.loadDemand ?? null;
             if (demand === null || !(demand > 0)) continue;
+            if (hasBypass(sinkId, sourceId)) continue;
             const paths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
             if (paths.length === 0) continue;
-            if (hasBypass(sinkId, sourceId)) continue;
             // Alle Pflichtquellen dieser Last: Pro-Rata nach Versorgungsfähigkeit.
-            const mandatorySum = fixedSources.reduce((sum, id) => {
-              const m = net.members.get(id);
-              if (m === undefined || m.supply === null || !(m.supply > 0)) return sum;
-              const reaches = enumeratePaths(net, id, (nodeId) => nodeId === sinkId, passThrough).length > 0;
-              return reaches && !hasBypass(sinkId, id) ? sum + m.supply : sum;
-            }, 0);
+            const mandatorySum = mandatorySumFor(sinkId);
             const amount = demand * (mandatorySum > 0 ? supply / mandatorySum : 1);
             if (!(amount > 1e-9)) continue;
             applyFlow(
@@ -1836,30 +1882,27 @@ function runNetFlows(
  */
 function undeterminedEdge(net: FlowNet, edgeId: string): boolean {
   const nullSinks: string[] = [];
-  const flexibleSources: string[] = [];
+  let hasFlexibleSource = false;
   for (const [nodeId, member] of net.members) {
     if (member.isSink && member.loadDemand === null) nullSinks.push(nodeId);
-    if (member.isFlexibleSource) flexibleSources.push(nodeId);
+    if (member.isFlexibleSource) hasFlexibleSource = true;
   }
-  if (nullSinks.length === 0 || flexibleSources.length === 0) return false;
+  if (nullSinks.length === 0 || !hasFlexibleSource) return false;
+
+  const isFlexible = (nodeId: string): boolean => net.members.get(nodeId)?.isFlexibleSource === true;
+  const canPass = (nodeId: string): boolean => {
+    const member = net.members.get(nodeId);
+    return member !== undefined && !member.isFlexibleSource && !member.isSink;
+  };
 
   for (const sinkId of nullSinks) {
-    let anySourceReachable = false;
-    for (const sourceId of flexibleSources) {
-      const paths = enumeratePaths(
-        net,
-        sinkId,
-        (nodeId) => nodeId === sourceId,
-        (nodeId) => {
-          const member = net.members.get(nodeId);
-          return member !== undefined && !member.isFlexibleSource && !member.isSink;
-        }
-      ).filter((path) => !path.edges.includes(edgeId));
-      if (paths.length > 0) {
-        anySourceReachable = true;
-        break;
-      }
-    }
+    const anySourceReachable = canReach(
+      net,
+      sinkId,
+      (nodeId) => nodeId !== sinkId && isFlexible(nodeId),
+      canPass,
+      edgeId
+    );
     if (!anySourceReachable) return true;
   }
   return false;
@@ -2108,20 +2151,21 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     const altLoadFlow = flow?.altLoadFlow ?? 0;
     const known = Math.max(loadFlow, chargeFlow, altLoadFlow);
 
-    const netOfCable = netContaining(plusNet, minusNet, acNet, edge.id);
-    const undetermined = netOfCable ? undeterminedEdge(netOfCable, edge.id) : true;
-
     let operatingCurrent: number | null;
     let method: string;
     if (known > 1e-9) {
       operatingCurrent = roundCurrent(known);
       method = 'flow-model';
-    } else if (undetermined) {
-      operatingCurrent = null;
-      method = 'undetermined';
     } else {
-      operatingCurrent = 0;
-      method = 'no-flow';
+      const netOfCable = netContaining(plusNet, minusNet, acNet, edge.id);
+      const undetermined = netOfCable ? undeterminedEdge(netOfCable, edge.id) : true;
+      if (undetermined) {
+        operatingCurrent = null;
+        method = 'undetermined';
+      } else {
+        operatingCurrent = 0;
+        method = 'no-flow';
+      }
     }
 
     const assumptions: string[] = [];
