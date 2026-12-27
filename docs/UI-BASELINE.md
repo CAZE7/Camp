@@ -241,14 +241,17 @@ gestrichelte Umrandung in Oxid — dieselbe Farbe, die der Engstellen-Halo bis
 heute drei Stellen: Backbone-Umrandung, Routing-Halo (`--error`) und Selektions-
 Glow. Welche gemeint ist, ergibt sich aus dem Bild allein nicht.
 
-**Durchgeführter Refresh (2026-12-27, nach PR #909)** — PR #909 (`21479da9`)
-hat `/tools/heizung/` auf ein zweispaltiges Desktop-Layout mit sticky
-Ergebnis-Leiste (und kompakter Ergebnis-Leiste auf Tablet/Mobil) umgestellt,
-ohne die Pixel-Baselines nachzuziehen (5–9 % Diff gegen die 2-%-Schwelle).
-Aktualisiert wurden ausschließlich die acht Linux-Aufnahmen
-`route-heizung-{light,dark}-{desktop-1440,tablet-768,mobile-375,touch-pixel5}-linux.png`
-in `tests/e2e/visual.spec.ts-snapshots/`; alle übrigen 40 Routen-Bilder und
-die DE-Pixel-Baselines blieben unverändert.
+**Durchgeführter Refresh (2026-12-27, nach PR #909 & PR #928)** — PR #909
+(`21479da9`) hat `/tools/heizung/` auf ein zweispaltiges Desktop-Layout mit
+sticky Ergebnis-Leiste (und kompakter Ergebnis-Leiste auf Tablet/Mobil)
+umgestellt (5–9 % Diff gegen die 2-%-Schwelle), und PR #928 (`b26e9c16`) hat
+den `base-ui`-Select auf `/tools/heizung/` und `/tools/dach/` durch
+`NativeSelect` ersetzt (4–5 % Diff auf `tablet-768` bzw.
+`mobile-375`/`touch-pixel5`). Aktualisiert wurden ausschließlich die betroffenen
+Linux-Aufnahmen (`route-heizung-*` sowie
+`route-dach-{light,dark}-{mobile-375,touch-pixel5}-linux.png`) in
+`tests/e2e/visual.spec.ts-snapshots/`; alle übrigen Routen-Bilder und die
+DE-Pixel-Baselines blieben unverändert.
 
 ## 5. Lokale Nicht-Pixel-Gates
 
