@@ -66,9 +66,31 @@ export function assertInteractiveApprovalAllowed(
   }
 }
 
+/**
+ * Normalizes a pin destination URL for deduplication by stripping all `utm_*`
+ * query parameters and sorting remaining query parameters deterministically.
+ */
+export function normalizePinDestinationForDedup(destinationUrl: string): string {
+  const trimmed = destinationUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return trimmed;
+  }
+
+  const keptEntries = [...parsed.searchParams.entries()]
+    .filter(([key]) => !key.toLowerCase().startsWith('utm_'))
+    .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+
+  const normalizedSearch = new URLSearchParams(keptEntries).toString();
+  return `${parsed.origin}${parsed.pathname}${normalizedSearch ? `?${normalizedSearch}` : ''}`;
+}
+
 function normalizePinKey(boardKey: string, destinationUrl: string, title: string): string {
   const normalizedTitle = title.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-  return `${boardKey}::${destinationUrl.trim()}::${normalizedTitle}`;
+  const normalizedUrl = normalizePinDestinationForDedup(destinationUrl);
+  return `${boardKey}::${normalizedUrl}::${normalizedTitle}`;
 }
 
 export function computePlanDigest(

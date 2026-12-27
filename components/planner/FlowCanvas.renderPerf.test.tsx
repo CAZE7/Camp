@@ -478,6 +478,244 @@ describe('FlowCanvas render-count and isolation regressions', () => {
     expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe(plusOffsetAt175);
   });
 
+  it('batches all handle getBoundingClientRect reads before any inline style writes', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    const { container } = render(<FlowCanvas />);
+    const canvas = container.querySelector<HTMLElement>('.react-flow');
+    expect(canvas).not.toBeNull();
+
+    const makeRect = (top: number, left: number): DOMRect => ({
+      top,
+      bottom: top + 8,
+      left,
+      right: left + 8,
+      width: 8,
+      height: 8,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    });
+
+    const handlePlus = document.createElement('div');
+    handlePlus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handlePlus.dataset.nodeid = 'node-0';
+    handlePlus.dataset.handleid = 'plus';
+    handlePlus.style.setProperty('--planner-hit-offset-x', '12px');
+    handlePlus.style.setProperty('--planner-hit-offset-y', '-5px');
+
+    const handleMinus = document.createElement('div');
+    handleMinus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handleMinus.dataset.nodeid = 'node-0';
+    handleMinus.dataset.handleid = 'minus';
+    handleMinus.style.setProperty('--planner-hit-offset-y', '5px');
+
+    const handleAnchor = document.createElement('div');
+    handleAnchor.className = 'react-flow__handle react-flow__handle-right source';
+    handleAnchor.dataset.nodeid = 'node-0';
+    handleAnchor.dataset.handleid = 'anchor';
+    handleAnchor.style.setProperty('--planner-hit-offset-x', '8px');
+    handleAnchor.style.setProperty('--planner-hit-offset-y', '8px');
+
+    const handleTopA = document.createElement('div');
+    handleTopA.className = 'react-flow__handle react-flow__handle-top connectable target';
+    handleTopA.dataset.nodeid = 'node-1';
+    handleTopA.dataset.handleid = 'in-a';
+    handleTopA.style.setProperty('--planner-hit-offset-y', '9px');
+
+    const handleTopB = document.createElement('div');
+    handleTopB.className = 'react-flow__handle react-flow__handle-top connectable target';
+    handleTopB.dataset.nodeid = 'node-1';
+    handleTopB.dataset.handleid = 'in-b';
+
+    const allHandles = [handlePlus, handleMinus, handleAnchor, handleTopA, handleTopB];
+    allHandles.forEach((h) => canvas!.appendChild(h));
+
+    const events: Array<'read' | 'write'> = [];
+    vi.spyOn(handlePlus, 'getBoundingClientRect').mockImplementation(() => {
+      events.push('read');
+      return makeRect(100, 200);
+    });
+    vi.spyOn(handleMinus, 'getBoundingClientRect').mockImplementation(() => {
+      events.push('read');
+      return makeRect(110, 200);
+    });
+    vi.spyOn(handleTopA, 'getBoundingClientRect').mockImplementation(() => {
+      events.push('read');
+      return makeRect(50, 100);
+    });
+    vi.spyOn(handleTopB, 'getBoundingClientRect').mockImplementation(() => {
+      events.push('read');
+      return makeRect(50, 112);
+    });
+
+    allHandles.forEach((handle) => {
+      const origSet = handle.style.setProperty.bind(handle.style);
+      const origRemove = handle.style.removeProperty.bind(handle.style);
+      vi.spyOn(handle.style, 'setProperty').mockImplementation((prop, val, priority) => {
+        events.push('write');
+        return origSet(prop, val, priority);
+      });
+      vi.spyOn(handle.style, 'removeProperty').mockImplementation((prop) => {
+        events.push('write');
+        return origRemove(prop);
+      });
+    });
+
+    act(() => {
+      setMockZoom(0.5);
+    });
+
+    const readCount = events.filter((e) => e === 'read').length;
+    const writeCount = events.filter((e) => e === 'write').length;
+    expect(readCount).toBe(4);
+    expect(writeCount).toBeGreaterThan(0);
+    expect(events.lastIndexOf('read')).toBeLessThan(events.indexOf('write'));
+
+    // Stale orthogonal and non-connectable offsets were cleared in the write pass
+    expect(handleAnchor.style.getPropertyValue('--planner-hit-offset-x')).toBe('');
+    expect(handleAnchor.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-x')).toBe('');
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe('');
+    expect(handleTopA.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+    expect(handleTopA.style.getPropertyValue('--planner-hit-offset-x')).not.toBe('');
+  });
+
+  it('clears stale offsets on separation, side switch, or non-connectable transition and skips unchanged frames', async () => {
+    const queuedFrames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      queuedFrames.push(cb);
+      return queuedFrames.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    const flushFrames = () => {
+      while (queuedFrames.length > 0) {
+        const cb = queuedFrames.shift();
+        cb?.(0);
+      }
+    };
+
+    const { container } = render(<FlowCanvas />);
+    const canvas = container.querySelector<HTMLElement>('.react-flow');
+    expect(canvas).not.toBeNull();
+    flushFrames();
+
+    const makeRect = (top: number, left: number): DOMRect => ({
+      top,
+      bottom: top + 8,
+      left,
+      right: left + 8,
+      width: 8,
+      height: 8,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    });
+
+    let rectPlus = makeRect(100, 200);
+    let rectMinus = makeRect(110, 200);
+
+    const handlePlus = document.createElement('div');
+    handlePlus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handlePlus.dataset.nodeid = 'node-0';
+    handlePlus.dataset.handleid = 'plus';
+    const handleMinus = document.createElement('div');
+    handleMinus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handleMinus.dataset.nodeid = 'node-0';
+    handleMinus.dataset.handleid = 'minus';
+    canvas!.appendChild(handlePlus);
+    canvas!.appendChild(handleMinus);
+
+    const plusRectSpy = vi.spyOn(handlePlus, 'getBoundingClientRect').mockImplementation(() => rectPlus);
+    const minusRectSpy = vi.spyOn(handleMinus, 'getBoundingClientRect').mockImplementation(() => rectMinus);
+
+    act(() => {
+      setMockZoom(0.5);
+    });
+    await Promise.resolve();
+    flushFrames();
+
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe('');
+    expect(handleMinus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe('');
+
+    // Re-running with unchanged positions and zoom performs zero redundant style writes
+    // and zero redundant ARIA attribute writes
+    const plusSetStyleSpy = vi.spyOn(handlePlus.style, 'setProperty');
+    const plusRemoveStyleSpy = vi.spyOn(handlePlus.style, 'removeProperty');
+    const minusSetStyleSpy = vi.spyOn(handleMinus.style, 'setProperty');
+    const minusRemoveStyleSpy = vi.spyOn(handleMinus.style, 'removeProperty');
+    const plusSetAttrSpy = vi.spyOn(handlePlus, 'setAttribute');
+    const plusRemoveAttrSpy = vi.spyOn(handlePlus, 'removeAttribute');
+
+    // Trigger both a DOM mutation and a zoom tick before the next animation frame
+    plusRectSpy.mockClear();
+    minusRectSpy.mockClear();
+    const dummy = document.createElement('div');
+    canvas!.appendChild(dummy);
+    await Promise.resolve();
+    act(() => {
+      setMockZoom(0.5);
+    });
+    expect(queuedFrames).toHaveLength(1);
+    flushFrames();
+
+    // Coalesced into a single pass, with zero redundant style or ARIA writes
+    expect(plusRectSpy).toHaveBeenCalledTimes(1);
+    expect(minusRectSpy).toHaveBeenCalledTimes(1);
+    expect(plusSetStyleSpy).not.toHaveBeenCalled();
+    expect(plusRemoveStyleSpy).not.toHaveBeenCalled();
+    expect(minusSetStyleSpy).not.toHaveBeenCalled();
+    expect(minusRemoveStyleSpy).not.toHaveBeenCalled();
+    expect(plusSetAttrSpy).not.toHaveBeenCalled();
+    expect(plusRemoveAttrSpy).not.toHaveBeenCalled();
+
+    // 1) Separating handles beyond HANDLE_HIT_TARGET_SCREEN_PX clears stale offsets
+    rectPlus = makeRect(100, 200);
+    rectMinus = makeRect(200, 200);
+    act(() => {
+      setMockZoom(0.6);
+    });
+    flushFrames();
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+    expect(handleMinus.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+
+    // 2) Switching from vertical (right) to horizontal (top) clears the orthogonal axis
+    rectPlus = makeRect(100, 200);
+    rectMinus = makeRect(110, 200);
+    act(() => {
+      setMockZoom(0.5);
+    });
+    flushFrames();
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe('');
+
+    handlePlus.classList.remove('react-flow__handle-right');
+    handlePlus.classList.add('react-flow__handle-top');
+    handleMinus.classList.remove('react-flow__handle-right');
+    handleMinus.classList.add('react-flow__handle-top');
+    rectPlus = makeRect(100, 200);
+    rectMinus = makeRect(100, 210);
+    act(() => {
+      setMockZoom(0.75);
+    });
+    flushFrames();
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-x')).not.toBe('');
+
+    // 3) Becoming non-connectable clears remaining inline offsets
+    handlePlus.classList.remove('connectable');
+    act(() => {
+      setMockZoom(0.8);
+    });
+    flushFrames();
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-x')).toBe('');
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+  });
+
   it('does not re-run markErrorEdgesZIndex on node/edge hover while preserving error edge zIndex', () => {
     // High load + long thin cable triggers voltage drop > 3 % -> ERROR_EDGE_Z_INDEX
     const nodes: Node[] = [

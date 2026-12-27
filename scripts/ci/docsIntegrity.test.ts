@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { buildMainRulesetPayload } from '../maintenance/syncMainRuleset';
+import { buildMainRulesetPayload, REQUIRED_STATUS_CHECK_CONTEXTS } from '../maintenance/syncMainRuleset';
 
 /**
  * Doku-Integrität: Der ADR-Index darf nicht auseinanderlaufen.
@@ -239,8 +239,18 @@ describe('docs/CI.md — Repository Ruleset & Merge Queue auf main', () => {
     expect(ciDoc).toContain('"merge_method": "SQUASH"');
     expect(ciDoc).not.toContain('"merge_method": "MERGE"');
     expect(ciDoc).toContain('"strict_required_status_checks_policy": true');
+    for (const context of REQUIRED_STATUS_CHECK_CONTEXTS) {
+      expect(ciDoc, `docs/CI.md nennt Pflicht-Check "${context}" nicht`).toContain(context);
+    }
     expect(ciDoc).toContain('Quality Gate / Typecheck, Tests & Build');
     expect(ciDoc).toContain('Quality Gate / End-to-End (Playwright)');
+    expect(ciDoc).toContain('Quality Gate / Workflow & Shell Lint');
+    expect(ciDoc).toContain('Quality Gate / Requirements-Matrix Konsistenzcheck');
+    expect(ciDoc).toContain('CodeQL (javascript-typescript)');
+    expect(ciDoc).toContain('CodeQL (actions)');
+    expect(ciDoc).toContain('Quality Gate / Visuelles Gate (Pixel & Lighthouse)');
+    expect(ciDoc).toContain('run-visual: false');
+    expect(ciDoc).toContain('TEST-005');
     expect(ciDoc).toContain('merge_group');
   });
 
@@ -261,5 +271,8 @@ describe('docs/CI.md — Repository Ruleset & Merge Queue auf main', () => {
     expect(ciDoc).toContain('npm run maintenance:sync-main-ruleset -- --dry-run');
     expect(ciDoc).toContain('npm run maintenance:sync-main-ruleset -- --execute');
     expect(agents).toContain('npm run maintenance:sync-main-ruleset -- --dry-run');
+    expect(agents).toContain(
+      'npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts scripts/maintenance/syncMainRuleset.test.ts'
+    );
   });
 });
