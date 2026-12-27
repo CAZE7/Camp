@@ -99,7 +99,7 @@ describe('queryParams parser functions', () => {
     });
   });
 
-  it('parst Solaranlagen-Parameter inkl. winterDesign-Boolean', () => {
+  it('parst Solaranlagen-Parameter inkl. Region, Monat und winter/winterDesign-Fallback', () => {
     expect(
       parseSolarSizingQuery(
         '?dailyEnergyWh=1000&yieldKwhPerKwpDay=3.5&systemVoltageV=48&panelWatts=200&winterDesign=true&deratePercent=10',
@@ -111,12 +111,27 @@ describe('queryParams parser functions', () => {
       voltage: '48',
       panelRaw: '200',
       winter: true,
+      region: 'central_europe',
+      month: 12,
       derateRaw: '10',
     });
-    expect(parseSolarSizingQuery('?winterDesign=1', SYSTEM_VOLTAGES)).toMatchObject({ winter: true });
+    expect(parseSolarSizingQuery('?winter=1', SYSTEM_VOLTAGES)).toMatchObject({
+      winter: true,
+      region: 'central_europe',
+      month: 12,
+    });
+    expect(parseSolarSizingQuery('?winterDesign=1', SYSTEM_VOLTAGES)).toMatchObject({
+      winter: true,
+      region: 'central_europe',
+      month: 12,
+    });
     expect(parseSolarSizingQuery('?winterDesign=0', SYSTEM_VOLTAGES)).toMatchObject({ winter: false });
     expect(parseSolarSizingQuery('?winterDesign=maybe', SYSTEM_VOLTAGES)).toMatchObject({
       winter: undefined,
+    });
+    expect(parseSolarSizingQuery('?region=southern_europe&month=11', SYSTEM_VOLTAGES)).toMatchObject({
+      region: 'southern_europe',
+      month: 11,
     });
   });
 
@@ -211,18 +226,18 @@ describe('Calculator URL query hydration on mount', () => {
     expect(screen.getByRole('status').textContent).toContain('Empfohlene Nennkapazität');
   });
 
-  it('hydriert SolaranlageRechner aus URL-Parametern inkl. Winterfall', () => {
-    setUrlSearch(
-      '?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=24&panelWatts=200&winterDesign=true&deratePercent=10'
-    );
+  it('hydriert SolaranlageRechner aus URL-Parametern inkl. winter=1 Fallback auf Mitteleuropa Dezember (0,63)', () => {
+    setUrlSearch('?dailyEnergyWh=1000&systemVoltageV=24&panelWatts=200&winter=1');
     render(<SolaranlageRechner />);
 
     expect((screen.getByLabelText('Panel in Wp') as HTMLInputElement).value).toBe('200');
-    expect(
-      (screen.getByLabelText('Winterfall auslegen (35 % des Sommerertrags)') as HTMLInputElement).checked
-    ).toBe(true);
+    expect((screen.getByLabelText('Reiseregion (Flachdach)') as HTMLSelectElement).value).toBe(
+      'central_europe'
+    );
+    expect((screen.getByLabelText('Zielmonat') as HTMLSelectElement).value).toBe('12');
     expect(screen.getByRole('status').textContent).toContain('Nötige Modulleistung');
-    expect(screen.getByRole('status').textContent).toContain('Winter (35 %)');
+    expect(screen.getByRole('status').textContent).toContain('0,63 kWh/kWp/Tag');
+    expect(screen.getByRole('status').textContent).toContain('Mitteleuropa (48°N) · Dezember');
   });
 
   it('hydriert WechselrichterRechner aus URL-Parametern und fällt bei ungültigen Parametern sicher zurück', () => {
@@ -292,6 +307,8 @@ describe('queryParams serializers, defaults, presets, URL sync, and copy-link', 
       panelRaw: '200',
       derateRaw: '10',
       winter: true,
+      region: 'central_europe',
+      month: 12,
     });
 
     const inverter = serializeInverterSizingQuery({

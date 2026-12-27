@@ -569,16 +569,17 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       }
       await expect(region).toBeVisible();
 
-      // WCAG 2.2 SC 2.5.8: Zielgrößen >= 24x24 px für Solar-Presets, Manuell-Toggle und Landstrom-Schalter
-      const presetButtons = region.getByRole('group', { name: 'Solarertrag-Preset' }).getByRole('button');
-      const presetCount = await presetButtons.count();
-      expect(presetCount).toBe(4);
-      for (let i = 0; i < presetCount; i += 1) {
-        const box = await presetButtons.nth(i).boundingBox();
-        expect(box).not.toBeNull();
-        expect(box!.width).toBeGreaterThanOrEqual(24);
-        expect(box!.height).toBeGreaterThanOrEqual(24);
-      }
+      // WCAG 2.2 SC 2.5.8: Zielgrößen >= 24x24 px für Reiseregion, Manuell-Toggle und Landstrom-Schalter
+      const regionSelect = region.getByRole('combobox', { name: 'Reiseregion' });
+      const regionSelectBox = await regionSelect.boundingBox();
+      expect(regionSelectBox).not.toBeNull();
+      expect(regionSelectBox!.width).toBeGreaterThanOrEqual(24);
+      expect(regionSelectBox!.height).toBeGreaterThanOrEqual(24);
+
+      const monthButtons = region
+        .getByRole('group', { name: 'Jahresverlauf Januar bis Dezember' })
+        .getByRole('button');
+      expect(await monthButtons.count()).toBe(12);
 
       const manualToggle = region.getByRole('button', { name: 'Manuell' });
       await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
@@ -587,9 +588,9 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       expect(manualBox!.width).toBeGreaterThanOrEqual(24);
       expect(manualBox!.height).toBeGreaterThanOrEqual(24);
       await manualToggle.click();
-      const presetToggle = region.getByRole('button', { name: 'Preset' });
-      await expect(presetToggle).toHaveAttribute('aria-expanded', 'true');
-      await presetToggle.click();
+      const regionToggle = region.getByRole('button', { name: 'Region' });
+      await expect(regionToggle).toHaveAttribute('aria-expanded', 'true');
+      await regionToggle.click();
       await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
 
       // WCAG 2.2 SC 4.1.2 (stabiler Name, Zustand über aria-checked) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
@@ -631,8 +632,8 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
         ).toEqual([]);
       };
 
-      // Zustand 1: Selbsttragend (über Sommer + Fahrzeit absichern)
-      await region.getByRole('button', { name: 'Sommer' }).click();
+      // Zustand 1: Selbsttragend (über Juni + Fahrzeit absichern)
+      await region.getByTestId('eb-month-6').click();
       const netRow = region.getByTestId('eb-net-row');
       if (!(await netRow.textContent())?.includes('Selbsttragend')) {
         await region.locator('#eb-driving-hours').fill('6');
@@ -640,9 +641,9 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       await expect(netRow).toContainText('Autarkie: Selbsttragend');
       await expectNoAxeViolations('self_sustaining');
 
-      // Zustand 2: Defizit (Winter Flachdach ohne Fahrt/Landstrom)
+      // Zustand 2: Defizit (Dezember Flachdach ohne Fahrt/Landstrom)
       await region.locator('#eb-driving-hours').fill('0');
-      await region.getByRole('button', { name: 'Winter Flachdach' }).click();
+      await region.getByTestId('eb-month-12').click();
       await expect(netRow).toContainText(/Autarkie: .* Tage/);
       await expectNoAxeViolations('deficit');
     });

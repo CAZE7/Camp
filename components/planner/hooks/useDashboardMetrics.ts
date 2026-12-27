@@ -13,13 +13,17 @@ import {
   DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
   resolveConsumer230vEfficiency,
 } from '../../../lib/domain/converterEfficiency';
-import {
-  VDE_SOLAR_WINTER_REDUCTION,
-  VDE_SOLAR_VMP_VOLTAGE,
-  VDE_CHARGE_DERATING_FACTOR,
-} from '@/lib/vde-standards';
+import { VDE_SOLAR_VMP_VOLTAGE, VDE_CHARGE_DERATING_FACTOR } from '@/lib/vde-standards';
 import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
 import { solarArrayTopologyOf, solarVmpOf } from '../../../lib/solar';
+import {
+  DEFAULT_SOLAR_REGION_ID,
+  defaultMonthForSeason,
+  getMonthlySolarFactor,
+  REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY,
+  type SolarMonth,
+  type SolarRegionId,
+} from '@/lib/solarIrradiance';
 
 import {
   calculateEnergyBalance,
@@ -87,13 +91,36 @@ let cachedElectricalRevision: number | null = null;
 const baseMetricsCache = new Map<string, BaseMetricsCacheEntry>();
 let baseMetricsComputeCount = 0;
 
+function resolveSolarFactor(
+  season: 'summer' | 'winter',
+  scenario?: {
+    regionId?: SolarRegionId;
+    month?: SolarMonth;
+    solarPresetId?: SolarYieldPresetId;
+    manualYieldKwhPerKwpDay?: number;
+  }
+): number {
+  const manualYield = scenario?.manualYieldKwhPerKwpDay;
+  if (manualYield !== undefined && Number.isFinite(manualYield) && manualYield >= 0) {
+    return Math.min(1, manualYield / REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY);
+  }
+  const regionId = scenario?.regionId;
+  const month = scenario?.month;
+  const solarPresetId = scenario?.solarPresetId;
+  const usesPresetOnly = regionId === undefined && month === undefined && solarPresetId !== undefined;
+  const rawSolarFactor = usesPresetOnly
+    ? solarFactorForPreset(solarPresetId)
+    : getMonthlySolarFactor(regionId ?? DEFAULT_SOLAR_REGION_ID, month ?? defaultMonthForSeason(season));
+  return Number.isFinite(rawSolarFactor) && rawSolarFactor >= 0 ? rawSolarFactor : 1;
+}
+
 function computeBaseDashboardMetrics(
   nodes: Node[],
   edges: Edge[],
   waterNodes: Node[],
   season: 'summer' | 'winter',
   calculatedSolarWatts: number,
-  solarPresetId: SolarYieldPresetId
+  solarFactor: number
 ): ComputedBaseDashboardMetrics {
   baseMetricsComputeCount += 1;
 
@@ -128,14 +155,6 @@ function computeBaseDashboardMetrics(
   const nominalCapacityAh = batteryStats.nominalCapacityAh;
 
   const autarkyStr = calculateAutarky(usableCapacityAh, dailyConsumptionAh);
-
-  const rawSolarFactor = solarFactorForPreset(solarPresetId);
-  const solarFactor =
-    Number.isFinite(rawSolarFactor) && rawSolarFactor >= 0
-      ? rawSolarFactor
-      : isWinter
-        ? VDE_SOLAR_WINTER_REDUCTION
-        : 1;
 
   const { totalSolarAmps, totalSolarVoltage, seasonalSolarWatts } = calculateSolarMetrics(
     categories.solarNodes,
@@ -196,13 +215,14 @@ export function getMemoizedBaseDashboardMetrics(
   solarPresetId: SolarYieldPresetId,
   electricalRevision?: number
 ): BaseDashboardMetricsResult {
+  const solarFactor = resolveSolarFactor(season, { solarPresetId });
   return getMemoizedBaseDashboardMetricsInternal(
     nodes,
     edges,
     waterNodes,
     season,
     calculatedSolarWatts,
-    solarPresetId,
+    solarFactor,
     electricalRevision
   ).metrics;
 }
@@ -213,11 +233,11 @@ function getMemoizedBaseDashboardMetricsInternal(
   waterNodes: Node[],
   season: 'summer' | 'winter',
   calculatedSolarWatts: number,
-  solarPresetId: SolarYieldPresetId,
+  solarFactor: number,
   electricalRevision?: number
 ): ComputedBaseDashboardMetrics {
   if (typeof electricalRevision !== 'number') {
-    return computeBaseDashboardMetrics(nodes, edges, waterNodes, season, calculatedSolarWatts, solarPresetId);
+    return computeBaseDashboardMetrics(nodes, edges, waterNodes, season, calculatedSolarWatts, solarFactor);
   }
 
   if (cachedElectricalRevision !== electricalRevision) {
@@ -225,7 +245,7 @@ function getMemoizedBaseDashboardMetricsInternal(
     cachedElectricalRevision = electricalRevision;
   }
 
-  const cacheKey = `${season}|${calculatedSolarWatts}|${solarPresetId}`;
+  const cacheKey = `${season}|${calculatedSolarWatts}|${solarFactor}`;
   const cached = baseMetricsCache.get(cacheKey);
   if (
     cached &&
@@ -243,7 +263,7 @@ function getMemoizedBaseDashboardMetricsInternal(
     waterNodes,
     season,
     calculatedSolarWatts,
-    solarPresetId
+    solarFactor
   );
   baseMetricsCache.set(cacheKey, {
     nodeCount: nodes.length,
@@ -406,11 +426,23 @@ export function useDashboardMetrics(
     debouncedRevision,
   ]);
 
-  const solarPresetId = balanceScenario?.solarPresetId ?? defaultPresetForSeason(season);
+  const solarPresetId = balanceScenario?.solarPresetId;
+  const regionId = balanceScenario?.regionId;
+  const month = balanceScenario?.month;
   const manualYieldKwhPerKwpDay = balanceScenario?.manualYieldKwhPerKwpDay;
   const drivingHoursOverride = balanceScenario?.drivingHoursOverride;
   const shoreChargingEnabled = balanceScenario?.shoreChargingEnabled;
   const shoreHoursOverride = balanceScenario?.shoreHoursOverride;
+
+  const effectiveRegionId = regionId ?? DEFAULT_SOLAR_REGION_ID;
+  const effectiveMonth = month ?? defaultMonthForSeason(season);
+  const usesPresetOnly = regionId === undefined && month === undefined && solarPresetId !== undefined;
+  const solarFactor = resolveSolarFactor(season, {
+    regionId,
+    month,
+    solarPresetId,
+    manualYieldKwhPerKwpDay,
+  });
 
   const baseResult = useMemo(
     () =>
@@ -420,7 +452,7 @@ export function useDashboardMetrics(
         debouncedWaterNodes,
         season,
         calculatedSolarWatts,
-        solarPresetId,
+        solarFactor,
         debouncedRevision
       ),
     [
@@ -429,7 +461,7 @@ export function useDashboardMetrics(
       debouncedWaterNodes,
       season,
       calculatedSolarWatts,
-      solarPresetId,
+      solarFactor,
       debouncedRevision,
     ]
   );
@@ -445,13 +477,23 @@ export function useDashboardMetrics(
       waterNodes: debouncedWaterNodes,
       systemVoltage: baseResult.metrics.systemVoltage,
       calculatedSolarWatts,
-      scenario: {
-        solarPresetId,
-        manualYieldKwhPerKwpDay,
-        drivingHoursOverride,
-        shoreChargingEnabled,
-        shoreHoursOverride,
-      },
+      scenario: usesPresetOnly
+        ? {
+            solarPresetId,
+            manualYieldKwhPerKwpDay,
+            drivingHoursOverride,
+            shoreChargingEnabled,
+            shoreHoursOverride,
+          }
+        : {
+            regionId: effectiveRegionId,
+            month: effectiveMonth,
+            solarPresetId: solarPresetId ?? defaultPresetForSeason(season),
+            manualYieldKwhPerKwpDay,
+            drivingHoursOverride,
+            shoreChargingEnabled,
+            shoreHoursOverride,
+          },
       precomputed: baseResult.precomputed,
     });
 
@@ -466,7 +508,11 @@ export function useDashboardMetrics(
     debouncedNodes,
     debouncedEdges,
     debouncedWaterNodes,
+    season,
     calculatedSolarWatts,
+    usesPresetOnly,
+    effectiveRegionId,
+    effectiveMonth,
     solarPresetId,
     manualYieldKwhPerKwpDay,
     drivingHoursOverride,

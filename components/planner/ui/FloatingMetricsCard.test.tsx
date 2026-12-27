@@ -4,10 +4,15 @@ import { create } from 'zustand';
 import { FloatingMetricsCard } from './FloatingMetricsCard';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
 import type { SolarYieldPresetId } from '../../../lib/energyBalance';
+import type { SolarMonth, SolarRegionId } from '../../../lib/solarIrradiance';
 
 interface OverrideStoreState {
   energyBalancePresetId: SolarYieldPresetId | null;
   setEnergyBalancePresetId: (presetId: SolarYieldPresetId | null) => void;
+  energyBalanceRegionId: SolarRegionId;
+  setEnergyBalanceRegionId: (regionId: SolarRegionId) => void;
+  energyBalanceMonth: SolarMonth | null;
+  setEnergyBalanceMonth: (month: SolarMonth | null) => void;
   energyBalanceManualYieldOpen: boolean;
   setEnergyBalanceManualYieldOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   energyBalanceManualYieldInput: string;
@@ -23,6 +28,10 @@ interface OverrideStoreState {
 const useOverrideStore = create<OverrideStoreState>((set) => ({
   energyBalancePresetId: null,
   setEnergyBalancePresetId: (presetId) => set({ energyBalancePresetId: presetId }),
+  energyBalanceRegionId: 'central_europe',
+  setEnergyBalanceRegionId: (regionId) => set({ energyBalanceRegionId: regionId }),
+  energyBalanceMonth: null,
+  setEnergyBalanceMonth: (month) => set({ energyBalanceMonth: month }),
   energyBalanceManualYieldOpen: false,
   setEnergyBalanceManualYieldOpen: (open) =>
     set((state) => ({
@@ -46,6 +55,8 @@ const useOverrideStore = create<OverrideStoreState>((set) => ({
 function resetOverrideStore() {
   useOverrideStore.setState({
     energyBalancePresetId: null,
+    energyBalanceRegionId: 'central_europe',
+    energyBalanceMonth: null,
     energyBalanceManualYieldOpen: false,
     energyBalanceManualYieldInput: '',
     energyBalanceDrivingHoursOverride: undefined,
@@ -116,7 +127,7 @@ describe('FloatingMetricsCard', () => {
     const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveTextContent('Energiebilanz');
-    expect(toggle).toHaveTextContent('Sommer');
+    expect(toggle).toHaveTextContent('Jun · Mitteleuropa');
     expect(screen.queryByText('Autarkie')).not.toBeInTheDocument();
     expect(screen.queryByText('Tagesverbrauch')).not.toBeInTheDocument();
 
@@ -239,7 +250,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     });
   });
 
-  it('zeigt im Sommer-Preset Selbsttragend + 100% SoC und markiert im Winter-Flachdach-Preset den ersten Entladegrenze-Tag', () => {
+  it('zeigt im Juni Selbsttragend + 12 Monatsbalken und markiert im Dezember den ersten Entladegrenze-Tag', () => {
     render(<FloatingMetricsCard />);
     const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
     expect(toggle).toHaveTextContent('Selbsttragend');
@@ -249,54 +260,66 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('4,20 kWh/kWp/Tag');
 
-    // Wechsel auf Winter Flachdach (15 %) → Defizit, Pille synchronisiert & Entladegrenze markiert
-    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
-    expect(toggle).toHaveTextContent('Winter Flachdach');
+    // 12 Monatsbalken (Jan–Dez) im Jahresverlauf
+    const chart = screen.getByTestId('eb-monthly-chart');
+    const monthButtons = chart.querySelectorAll('button[data-month]');
+    expect(monthButtons).toHaveLength(12);
+
+    // Klick auf Dezember → 0,63 kWh/kWp/Tag, Defizit, Pille & 5-Tage-SoC aktualisiert
+    const decButton = chart.querySelector('button[data-month="12"]') as HTMLButtonElement;
+    fireEvent.click(decButton);
+    expect(toggle).toHaveTextContent('Dez · Mitteleuropa');
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
     expect(screen.getByTestId('eb-dod-breach-note')).toHaveTextContent(
       /Entladegrenze \(10 % Ladezustand\) erreicht an Tag/
     );
 
-    // Fahrzeit-Slider + Landstrom-Toggle erhöhen die Tagesladung sofort
+    // Fahrzeit-Slider erhöht die Tagesladung sofort
     fireEvent.change(screen.getByLabelText('Fahrzeit (Ladebooster)'), { target: { value: '2' } });
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
   });
 
-  it('synchronisiert das Pillen-Label mit dem aktiven Preset und zeigt Manuell nur bei gültiger Eingabe', () => {
+  it('synchronisiert das Pillen-Label mit Region/Monat und zeigt Manuell nur bei gültiger Eingabe', () => {
     render(<FloatingMetricsCard />);
     const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
-    expect(toggle).toHaveTextContent('Sommer');
+    expect(toggle).toHaveTextContent('Jun · Mitteleuropa');
     fireEvent.click(toggle);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Übergang' }));
-    expect(toggle).toHaveTextContent('Übergang');
+    const chart = screen.getByTestId('eb-monthly-chart');
+    fireEvent.click(chart.querySelector('button[data-month="11"]') as HTMLButtonElement);
+    expect(toggle).toHaveTextContent('Nov · Mitteleuropa');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,95 kWh/kWp/Tag');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
-    expect(toggle).toHaveTextContent('Winter Flachdach');
+    fireEvent.click(chart.querySelector('button[data-month="12"]') as HTMLButtonElement);
+    expect(toggle).toHaveTextContent('Dez · Mitteleuropa');
 
-    // Manuell öffnen mit leerer Eingabe → Pille bleibt beim aktiven Preset
+    // Manuell öffnen mit leerer Eingabe → Pille bleibt bei Region/Monat
     fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
-    expect(toggle).toHaveTextContent('Winter Flachdach');
+    expect(toggle).toHaveTextContent('Dez · Mitteleuropa');
 
-    // Ungültige (negative) Eingabe → Pille bleibt beim aktiven Preset
+    // Ungültige (negative) Eingabe → Pille bleibt bei Region/Monat
     const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
     fireEvent.change(manualInput, { target: { value: '-2' } });
-    expect(toggle).toHaveTextContent('Winter Flachdach');
+    expect(toggle).toHaveTextContent('Dez · Mitteleuropa');
 
     // Gültige manuelle Eingabe → Pille zeigt „Manuell“
     fireEvent.change(manualInput, { target: { value: '1.5' } });
     expect(toggle).toHaveTextContent('Manuell');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('1,50 kWh/kWp/Tag · Manuell');
 
-    // Zurück auf Preset-Auswahl → Pille folgt wieder dem Preset
-    fireEvent.click(screen.getByRole('button', { name: 'Winter Süd' }));
-    expect(toggle).toHaveTextContent('Winter Süd');
+    // Wechsel der Reiseregion → Pille folgt wieder Region/Monat
+    fireEvent.change(screen.getByLabelText('Reiseregion'), { target: { value: 'southern_europe' } });
+    expect(toggle).toHaveTextContent('Dez · Südeuropa');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('1,80 kWh/kWp/Tag');
   });
 
   it('behält Szenario-Overrides über Unmount und Remount (z. B. mobiler Tab-Wechsel) bei', () => {
     const { unmount } = render(<FloatingMetricsCard mobile />);
     fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
+    const chart = screen.getByTestId('eb-monthly-chart');
+    fireEvent.click(chart.querySelector('button[data-month="12"]') as HTMLButtonElement);
+    fireEvent.change(screen.getByLabelText('Reiseregion'), { target: { value: 'northern_germany' } });
     fireEvent.change(screen.getByLabelText('Fahrzeit (Ladebooster)'), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('switch', { name: 'Landstrom' }));
 
@@ -304,10 +327,10 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
 
     render(<FloatingMetricsCard mobile />);
     const toggleAfterRemount = screen.getByRole('button', { name: /Energiebilanz/ });
-    expect(toggleAfterRemount).toHaveTextContent('Winter Flachdach');
+    expect(toggleAfterRemount).toHaveTextContent('Dez · Norddeutschland');
 
     fireEvent.click(toggleAfterRemount);
-    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,44 kWh/kWp/Tag');
     expect((screen.getByLabelText('Fahrzeit (Ladebooster)') as HTMLInputElement).value).toBe('2.5');
     const restoredSwitch = screen.getByRole('switch', { name: 'Landstrom' });
     expect(restoredSwitch).toHaveAttribute('aria-checked', 'true');
@@ -358,7 +381,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     const manualToggle = screen.getByRole('button', { name: 'Manuell' });
     expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(manualToggle);
-    expect(screen.getByRole('button', { name: 'Preset' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Region' })).toHaveAttribute('aria-expanded', 'true');
     const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
     fireEvent.change(manualInput, { target: { value: '0.5' } });
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,50 kWh/kWp/Tag');
@@ -578,9 +601,9 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
       expect(column).toHaveAttribute('data-dod-breach');
     });
 
-    // Szenario-Wechsel auf Winter Flachdach aktualisiert Live-Status und Chart-aria-label inkl. Entladegrenze-Tag
-    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
-    expect(liveStatus).toHaveTextContent(/Szenario Winter Flachdach/);
+    // Szenario-Wechsel auf Dezember (Mitteleuropa) aktualisiert Live-Status und Chart-aria-label inkl. Entladegrenze-Tag
+    fireEvent.click(screen.getByTestId('eb-month-12'));
+    expect(liveStatus).toHaveTextContent(/Szenario Dezember Mitteleuropa/);
     expect(liveStatus).toHaveTextContent(/Netto-Bilanz/);
     expect(liveStatus).toHaveTextContent(/Autarkie .* Tage/);
     expect(liveStatus).toHaveTextContent(/Entladegrenze \(10 % Ladezustand\) erreicht an Tag/);

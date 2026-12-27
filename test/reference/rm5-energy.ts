@@ -337,7 +337,7 @@ export interface RefSolarSizingResult {
 export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingResult {
   const {
     dailyEnergyWh,
-    yieldKwhPerKwpDay = REF_DEFAULT_YIELD_KWH_PER_KWP_DAY,
+    yieldKwhPerKwpDay,
     systemVoltageV,
     panelWatts = 100,
     winterDesign = false,
@@ -345,7 +345,10 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
     mpptEfficiency = REF_DEFAULT_MPPT_EFFICIENCY,
   } = input;
 
-  if (!(dailyEnergyWh > 0) || !(yieldKwhPerKwpDay > 0) || !(systemVoltageV > 0) || !(panelWatts > 0)) {
+  const baseYieldKwhPerKwpDay =
+    yieldKwhPerKwpDay !== undefined ? yieldKwhPerKwpDay : winterDesign ? 0.63 : 4.2;
+
+  if (!(dailyEnergyWh > 0) || !(baseYieldKwhPerKwpDay > 0) || !(systemVoltageV > 0) || !(panelWatts > 0)) {
     throw new RangeError('refSizeSolarArray: positive Eingaben erforderlich');
   }
   if (!(deratePercent >= 0 && deratePercent <= 70)) {
@@ -355,8 +358,8 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
     throw new RangeError(`refSizeSolarArray: MPPT-Wirkungsgrad (0, 1] (${mpptEfficiency})`);
   }
 
-  const seasonFactor = winterDesign ? REF_SOLAR_WINTER_REDUCTION : 1;
-  const effectiveYieldKwhPerKwpDay = yieldKwhPerKwpDay * seasonFactor * (1 - deratePercent / 100);
+  const seasonFactor = baseYieldKwhPerKwpDay / 4.2;
+  const effectiveYieldKwhPerKwpDay = baseYieldKwhPerKwpDay * (1 - deratePercent / 100);
   const yieldWhPerKwpDay = effectiveYieldKwhPerKwpDay * 1000;
   const requiredPeakWatts = (dailyEnergyWh / yieldWhPerKwpDay) * REF_KWP_WATTS * REF_CHARGE_DERATING_FACTOR;
   const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));

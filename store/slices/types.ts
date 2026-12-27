@@ -17,6 +17,7 @@ import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/
 import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
 import type { AlignMode, DistributeMode } from '../../lib/planner/alignDistribute';
 import type { SolarYieldPresetId } from '../../lib/energyBalance';
+import type { SolarMonth, SolarRegionId } from '../../lib/solarIrradiance';
 
 export type ReconnectEdgeResult =
   | { status: 'reconnected'; unlockedRoute: boolean }
@@ -211,6 +212,10 @@ export interface PlannerState {
    */
   energyBalancePresetId: SolarYieldPresetId | null;
   setEnergyBalancePresetId: (presetId: SolarYieldPresetId | null) => void;
+  energyBalanceRegionId: SolarRegionId;
+  setEnergyBalanceRegionId: (regionId: SolarRegionId) => void;
+  energyBalanceMonth: SolarMonth | null;
+  setEnergyBalanceMonth: (month: SolarMonth | null) => void;
   energyBalanceManualYieldOpen: boolean;
   setEnergyBalanceManualYieldOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   energyBalanceManualYieldInput: string;

@@ -25,6 +25,19 @@ import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
 import { summarizeHouseBankCapacity } from './electricalGraph/houseBankCapacity';
 import { safeText } from './safeText';
 import { solarVmpOf } from './solar';
+import {
+  DEFAULT_SOLAR_REGION_ID,
+  DEFAULT_SUMMER_MONTH,
+  getMonthlyFlatRoofYield,
+  getSolarRegion,
+  isWinterMonth,
+  MONTH_INITIALS_DE,
+  MONTH_LABELS_DE,
+  MONTH_SHORT_LABELS_DE,
+  SOLAR_MONTHS,
+  type SolarMonth,
+  type SolarRegionId,
+} from './solarIrradiance';
 import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
 import {
   isElectricBoilerHeatSource,
@@ -117,9 +130,38 @@ export function solarFactorForPreset(presetId: SolarYieldPresetId): number {
   return Math.min(1, activeYield / summerYield);
 }
 
+function regionAndMonthForPreset(presetId: SolarYieldPresetId): {
+  regionId: SolarRegionId;
+  month: SolarMonth;
+} {
+  switch (presetId) {
+    case 'winter_flat_roof':
+      return { regionId: 'central_europe', month: 12 };
+    case 'winter_southern_eu':
+      return { regionId: 'southern_europe', month: 12 };
+    case 'transition_central_eu':
+      return { regionId: 'central_europe', month: 3 };
+    case 'summer_central_eu':
+    default:
+      return { regionId: 'central_europe', month: 6 };
+  }
+}
+
+function presetForRegionMonth(regionId: SolarRegionId, month: SolarMonth): SolarYieldPresetId {
+  if (regionId === 'southern_europe' && isWinterMonth(month)) return 'winter_southern_eu';
+  if (isWinterMonth(month)) return 'winter_flat_roof';
+  if (month >= 5 && month <= 8) return 'summer_central_eu';
+  return 'transition_central_eu';
+}
+
 export interface EnergyBalanceScenario {
-  solarPresetId: SolarYieldPresetId;
-  /** Optionaler manueller Tagesertrag in kWh/kWp/Tag (überschreibt das Preset). */
+  /** Optionales Legacy-Preset (Fallback, wenn `regionId` und `month` nicht gesetzt sind). */
+  solarPresetId?: SolarYieldPresetId;
+  /** Europäische Reiseregion (Standard: `'central_europe'`). */
+  regionId?: SolarRegionId;
+  /** Ausgewählter Monat 1–12 (Standard: aus `solarPresetId` oder 6 = Juni). */
+  month?: SolarMonth;
+  /** Optionaler manueller Tagesertrag in kWh/kWp/Tag (überschreibt Region/Monat). */
   manualYieldKwhPerKwpDay?: number;
   /** Optionale globale Fahrzeit in h/Tag für B2B-Ladebooster (undefined → Node-Feld `hours`). */
   drivingHoursOverride?: number;
@@ -208,10 +250,36 @@ export interface DaySocPoint {
 
 export type EnergyBalanceStatus = 'no_consumption' | 'self_sustaining' | 'deficit';
 
+export interface MonthlyAutonomyEntry {
+  month: SolarMonth;
+  monthLabel: string;
+  monthShortLabel: string;
+  monthInitial: string;
+  /** Flachdach-Ertrag in kWh/kWp/Tag für diesen Monat in der aktiven Region. */
+  yieldKwhPerKwpDay: number;
+  dailySolarWh: number;
+  dailySolarAh: number;
+  dailyConsumptionAh: number;
+  dailyRechargeAh: number;
+  netBalanceAh: number;
+  netBalanceWh: number;
+  status: EnergyBalanceStatus;
+  isSelfSustaining: boolean;
+  /** Effektive Netto-Autarkietage (null bei fehlendem Verbrauch oder selbsttragender Bilanz). */
+  autonomyDays: number | null;
+}
+
 export interface EnergyBalanceAssumptions {
   presetId: SolarYieldPresetId;
   presetLabel: string;
   presetCaption: string;
+  regionId: SolarRegionId;
+  regionLabel: string;
+  regionLatitudeLabel: string;
+  month: SolarMonth;
+  monthLabel: string;
+  monthShortLabel: string;
+  mountingType: 'Flachdach';
   yieldKwhPerKwpDay: number;
   isManualYield: boolean;
   installedSolarWp: number;
@@ -252,6 +320,8 @@ export interface EnergyBalanceResult {
   fiveDaySoc: readonly [DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint];
   /** Erster Tag (1–5), an dem die DoD-Grenze erreicht/unterschritten wird, oder null. */
   firstDodBreachDay: number | null;
+  /** 12-Monats-Autarkieübersicht (Jan–Dez) für die aktive europäische Reiseregion. */
+  monthlyAutonomy: readonly MonthlyAutonomyEntry[];
   /** Hinweise auf mögliche Doppelzählung gekoppelter Wasserlasten mit manuellen E-Verbrauchern. */
   duplicateWaterLoads: readonly DuplicateWaterLoadNotice[];
   /** Transparente Modellannahmen (Regel M). */
@@ -519,7 +589,33 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       ? input.systemVoltage
       : FALLBACK_SYSTEM_VOLTAGE;
 
-  const preset = getSolarYieldPreset(input.scenario.solarPresetId);
+  const usesRegionalMonth = input.scenario.regionId !== undefined || input.scenario.month !== undefined;
+  let regionId: SolarRegionId;
+  let month: SolarMonth;
+  let preset: SolarYieldPreset;
+  let baseYieldKwhPerKwpDay: number;
+  let isWinter: boolean;
+
+  if (usesRegionalMonth) {
+    regionId = input.scenario.regionId ?? DEFAULT_SOLAR_REGION_ID;
+    month =
+      input.scenario.month ??
+      (input.scenario.solarPresetId
+        ? regionAndMonthForPreset(input.scenario.solarPresetId).month
+        : DEFAULT_SUMMER_MONTH);
+    preset = getSolarYieldPreset(input.scenario.solarPresetId ?? presetForRegionMonth(regionId, month));
+    baseYieldKwhPerKwpDay = getMonthlyFlatRoofYield(regionId, month);
+    isWinter = regionId !== 'southern_europe' && isWinterMonth(month);
+  } else {
+    preset = getSolarYieldPreset(input.scenario.solarPresetId ?? 'summer_central_eu');
+    const mapped = regionAndMonthForPreset(preset.id);
+    regionId = mapped.regionId;
+    month = mapped.month;
+    baseYieldKwhPerKwpDay = preset.yieldKwhPerKwpDay;
+    isWinter = preset.isWinter;
+  }
+
+  const regionProfile = getSolarRegion(regionId);
   const manualYield =
     input.scenario.manualYieldKwhPerKwpDay !== undefined &&
     Number.isFinite(input.scenario.manualYieldKwhPerKwpDay) &&
@@ -527,10 +623,9 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       ? input.scenario.manualYieldKwhPerKwpDay
       : undefined;
   const isManualYield = manualYield !== undefined;
-  const effectiveYieldKwhPerKwpDay = isManualYield ? manualYield : preset.yieldKwhPerKwpDay;
+  const effectiveYieldKwhPerKwpDay = isManualYield ? manualYield : baseYieldKwhPerKwpDay;
 
-  const canReusePrecomputed =
-    input.precomputed !== undefined && input.precomputed.isWinter === preset.isWinter;
+  const canReusePrecomputed = input.precomputed !== undefined && input.precomputed.isWinter === isWinter;
 
   const {
     breakdown: consumption,
@@ -539,7 +634,7 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
     duplicateWaterLoads,
   } = canReusePrecomputed
     ? input.precomputed!.consumption
-    : computeConsumption(input.nodes, input.edges, input.waterNodes ?? [], sysVoltage, preset.isWinter);
+    : computeConsumption(input.nodes, input.edges, input.waterNodes ?? [], sysVoltage, isWinter);
 
   const battery = canReusePrecomputed
     ? input.precomputed!.battery
@@ -702,6 +797,61 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
     };
   }) as [DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint];
 
+  // 12-Monats-Autarkieübersicht (Jan–Dez) für die aktive Reiseregion
+  const altConsumptionData = computeConsumption(
+    input.nodes,
+    input.edges,
+    input.waterNodes ?? [],
+    sysVoltage,
+    !isWinter
+  );
+  const altBattery = computeBatteryStats(input.nodes, altConsumptionData.breakdown.totalAh, sysVoltage);
+
+  const monthlyAutonomy: MonthlyAutonomyEntry[] = SOLAR_MONTHS.map((m) => {
+    const mIsWinter = regionId !== 'southern_europe' && isWinterMonth(m);
+    const mConsumption = mIsWinter === isWinter ? consumption : altConsumptionData.breakdown;
+    const mBattery = mIsWinter === isWinter ? battery : altBattery;
+    const mYield = getMonthlyFlatRoofYield(regionId, m);
+    const mSolarWh = installedSolarWp * mYield * mpptEfficiency;
+    const mSolarAh = mSolarWh / sysVoltage;
+    const mTotalRechargeAh = mSolarAh + b2bDrivingAh + shoreAcAh;
+    const mNetAh = mTotalRechargeAh - mConsumption.totalAh;
+    const mNetWh = mNetAh * sysVoltage;
+
+    let mStatus: EnergyBalanceStatus;
+    let mAutonomyDays: number | null;
+    if (mConsumption.totalAh <= 0) {
+      mStatus = 'no_consumption';
+      mAutonomyDays = null;
+    } else if (mNetAh >= 0) {
+      mStatus = 'self_sustaining';
+      mAutonomyDays = null;
+    } else {
+      mStatus = 'deficit';
+      mAutonomyDays = mBattery.usableCapacityAh > 0 ? mBattery.usableCapacityAh / -mNetAh : 0;
+    }
+
+    return {
+      month: m,
+      monthLabel: MONTH_LABELS_DE[m],
+      monthShortLabel: MONTH_SHORT_LABELS_DE[m],
+      monthInitial: MONTH_INITIALS_DE[m],
+      yieldKwhPerKwpDay: mYield,
+      dailySolarWh: mSolarWh,
+      dailySolarAh: mSolarAh,
+      dailyConsumptionAh: mConsumption.totalAh,
+      dailyRechargeAh: mTotalRechargeAh,
+      netBalanceAh: mNetAh,
+      netBalanceWh: mNetWh,
+      status: mStatus,
+      isSelfSustaining: mStatus === 'self_sustaining',
+      autonomyDays: mAutonomyDays,
+    };
+  });
+
+  const activeMonthLabel = MONTH_LABELS_DE[month];
+  const activeMonthShortLabel = MONTH_SHORT_LABELS_DE[month];
+
   return {
     status,
     consumption,
@@ -714,11 +864,27 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
     batterySummary: battery.batterySummary,
     fiveDaySoc: socPoints,
     firstDodBreachDay,
+    monthlyAutonomy,
     duplicateWaterLoads,
     assumptions: {
       presetId: preset.id,
-      presetLabel: isManualYield ? 'Manueller Ertrag' : preset.label,
-      presetCaption: isManualYield ? 'Benutzerdefiniert' : preset.caption,
+      presetLabel: isManualYield
+        ? 'Manueller Ertrag'
+        : usesRegionalMonth
+          ? `${regionProfile.label} · ${activeMonthLabel}`
+          : preset.label,
+      presetCaption: isManualYield
+        ? 'Manuell'
+        : usesRegionalMonth
+          ? `${activeMonthLabel} · Flachdach`
+          : preset.caption,
+      regionId,
+      regionLabel: regionProfile.label,
+      regionLatitudeLabel: regionProfile.latitudeLabel,
+      month,
+      monthLabel: activeMonthLabel,
+      monthShortLabel: activeMonthShortLabel,
+      mountingType: 'Flachdach',
       yieldKwhPerKwpDay: effectiveYieldKwhPerKwpDay,
       isManualYield,
       installedSolarWp,
