@@ -318,7 +318,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(serializePublishBatch(batchA)).toBe(serializePublishBatch(batchB));
     expect(batchA.boards).toHaveLength(6);
     expect(batchA.pins).toHaveLength(PIN_CARDS.length);
-    expect(batchA.pins).toHaveLength(14);
+    expect(batchA.pins).toHaveLength(15);
 
     // Blueprint templates without dedicated /beispiele/ pages use /planer/?template=<id>
     const pin24v = batchA.pins.find((pin) => pin.imageUrl.endsWith('/pins/blueprint-autark-24v.png'));
@@ -331,7 +331,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(plan.valid).toBe(true);
     expect(plan.issues).toEqual([]);
     expect(plan.boards).toHaveLength(6);
-    expect(plan.pinsToPublish).toHaveLength(14);
+    expect(plan.pinsToPublish).toHaveLength(15);
     expect(plan.deferredPins).toHaveLength(0);
   });
 
