@@ -2,10 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   assertInteractiveApprovalAllowed,
+  buildDachPublishBatch,
   buildPublishPlan,
   CANONICAL_DESTINATION_PATHS,
   computePlanDigest,
+  DACH_BOARDS,
+  DACH_BOARD_SLUGS,
   executeApprovedPublish,
+  getDachBoardBySlug,
+  MANIFEST_PIN_FILENAMES,
   MAX_BOARD_DESCRIPTION_LENGTH,
   MAX_BOARD_NAME_LENGTH,
   MAX_PIN_ALT_TEXT_LENGTH,
@@ -13,11 +18,16 @@ import {
   MAX_PIN_TITLE_LENGTH,
   MAX_PINS_PER_RUN_HARD_CAP,
   normalizeBoardName,
+  normalizePinDestinationForDedup,
   PINTEREST_API_V5_BASE_URL,
   PinterestV5Client,
   REQUIRED_COMPOSIO_READ_TOOLS,
   REQUIRED_COMPOSIO_TOOLS,
   REQUIRED_OAUTH_SCOPES,
+  resolveDachBoardForRoute,
+  serializePublishBatch,
+  VALID_PLANNER_TEMPLATE_KEYS,
+  validateBoardDraft,
   validateImageUrl,
   validateOAuthScopes,
   validatePinDestinationUrl,
@@ -27,6 +37,7 @@ import {
   type PinterestTransport,
   type PublishBatchInput,
 } from './index';
+import { PIN_CARDS } from '../seo/pinCards';
 
 function createMockTransport(
   initialBoards: PinterestBoard[] = [],
@@ -123,54 +134,215 @@ describe('Pinterest OAuth scopes and composio:PINTEREST catalog verification', (
 });
 
 describe('Canonical 12v-planer.de destination URL and draft validation', () => {
-  it('validates canonical SITEMAP_ROUTES URLs and preserves query parameters', () => {
+  it('validates canonical SITEMAP_ROUTES URLs with required UTM parameters and valid ?template= keys', () => {
     expect(CANONICAL_DESTINATION_PATHS.has('/planer/')).toBe(true);
     expect(CANONICAL_DESTINATION_PATHS.has('/elektrik-planung/')).toBe(true);
+    expect(VALID_PLANNER_TEMPLATE_KEYS.has('kastenwagen')).toBe(true);
+    expect(VALID_PLANNER_TEMPLATE_KEYS.has('wochenende')).toBe(true);
 
-    expect(validatePinDestinationUrl('https://12v-planer.de/planer/?template=kastenwagen')).toEqual({
+    expect(
+      validatePinDestinationUrl(
+        'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen'
+      )
+    ).toEqual({
       valid: true,
-      canonicalUrl: 'https://12v-planer.de/planer/?template=kastenwagen',
+      canonicalUrl:
+        'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
       routePath: '/planer/',
     });
 
-    expect(validatePinDestinationUrl('https://12v-planer.de/elektrik-planung/')).toEqual({
+    // Template alias (`wochenende` for `minimalist`) is also accepted on `/planer/`
+    expect(
+      validatePinDestinationUrl(
+        'https://12v-planer.de/planer/?template=wochenende&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen'
+      )
+    ).toMatchObject({
       valid: true,
-      canonicalUrl: 'https://12v-planer.de/elektrik-planung/',
+      routePath: '/planer/',
+    });
+
+    expect(
+      validatePinDestinationUrl(
+        'https://12v-planer.de/elektrik-planung/?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner'
+      )
+    ).toEqual({
+      valid: true,
+      canonicalUrl:
+        'https://12v-planer.de/elektrik-planung/?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner',
       routePath: '/elektrik-planung/',
     });
   });
 
   it('rejects empty, malformed, non-HTTPS, wrong-host, credentialed, ported, hashed, and non-sitemap routes', () => {
+    const validUtm = 'utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen';
     expect(validatePinDestinationUrl('')).toMatchObject({ valid: false });
     expect(validatePinDestinationUrl('not-a-url')).toMatchObject({ valid: false });
-    expect(validatePinDestinationUrl('http://12v-planer.de/planer/')).toMatchObject({ valid: false });
-    expect(validatePinDestinationUrl('https://caze7.github.io/Camp/planer/')).toMatchObject({ valid: false });
-    expect(validatePinDestinationUrl('https://user:pass@12v-planer.de/planer/')).toMatchObject({
+    expect(validatePinDestinationUrl(`http://12v-planer.de/planer/?${validUtm}`)).toMatchObject({
       valid: false,
     });
-    expect(validatePinDestinationUrl('https://12v-planer.de:8443/planer/')).toMatchObject({ valid: false });
-    expect(validatePinDestinationUrl('https://12v-planer.de/planer/#plan=abc')).toMatchObject({
+    expect(validatePinDestinationUrl(`https://caze7.github.io/Camp/planer/?${validUtm}`)).toMatchObject({
+      valid: false,
+    });
+    expect(validatePinDestinationUrl(`https://user:pass@12v-planer.de/planer/?${validUtm}`)).toMatchObject({
+      valid: false,
+    });
+    expect(validatePinDestinationUrl(`https://12v-planer.de:8443/planer/?${validUtm}`)).toMatchObject({
+      valid: false,
+    });
+    expect(validatePinDestinationUrl(`https://12v-planer.de/planer/?${validUtm}#plan=abc`)).toMatchObject({
       valid: false,
     });
     // noindex / redirect / internal / missing trailing slash
-    expect(validatePinDestinationUrl('https://12v-planer.de/ki-assistent/')).toMatchObject({ valid: false });
-    expect(validatePinDestinationUrl('https://12v-planer.de/ueber-werft/')).toMatchObject({ valid: false });
-    expect(validatePinDestinationUrl('https://12v-planer.de/design-system/')).toMatchObject({ valid: false });
-    expect(validatePinDestinationUrl('https://12v-planer.de/planer')).toMatchObject({ valid: false });
+    expect(validatePinDestinationUrl(`https://12v-planer.de/ki-assistent/?${validUtm}`)).toMatchObject({
+      valid: false,
+    });
+    expect(validatePinDestinationUrl(`https://12v-planer.de/ueber-werft/?${validUtm}`)).toMatchObject({
+      valid: false,
+    });
+    expect(validatePinDestinationUrl(`https://12v-planer.de/design-system/?${validUtm}`)).toMatchObject({
+      valid: false,
+    });
+    expect(validatePinDestinationUrl(`https://12v-planer.de/planer?${validUtm}`)).toMatchObject({
+      valid: false,
+    });
   });
 
-  it('validates image URLs require valid HTTPS', () => {
-    expect(validateImageUrl('https://12v-planer.de/og/elektrik-planung.png')).toEqual({
+  it('rejects missing or invalid UTM parameters and invalid or misplaced ?template= parameters', () => {
+    const cases: readonly { url: string; expectedMessage: string }[] = [
+      {
+        url: 'https://12v-planer.de/elektrik-planung/',
+        expectedMessage: 'utm_source=pinterest',
+      },
+      {
+        url: 'https://12v-planer.de/elektrik-planung/?utm_source=reddit&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner',
+        expectedMessage: 'utm_source=pinterest',
+      },
+      {
+        url: 'https://12v-planer.de/elektrik-planung/?utm_source=pinterest&utm_medium=cpc&utm_campaign=kabel-sicherungen-rechner',
+        expectedMessage: 'utm_medium=organic',
+      },
+      {
+        url: 'https://12v-planer.de/elektrik-planung/?utm_source=pinterest&utm_medium=organic',
+        expectedMessage: 'utm_campaign',
+      },
+      {
+        url: 'https://12v-planer.de/elektrik-planung/?utm_source=pinterest&utm_medium=organic&utm_campaign=unknown-board',
+        expectedMessage: 'utm_campaign',
+      },
+      {
+        url: 'https://12v-planer.de/planer/?template=does-not-exist&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+        expectedMessage: 'Unknown planner template',
+      },
+      {
+        url: 'https://12v-planer.de/elektrik-planung/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner',
+        expectedMessage: 'only allowed on "/planer/"',
+      },
+    ];
+
+    for (const testCase of cases) {
+      const result = validatePinDestinationUrl(testCase.url);
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.reason).toContain(testCase.expectedMessage);
+      }
+    }
+  });
+
+  it('validates image URLs require manifest-backed vertical /pins/*.png assets on 12v-planer.de', () => {
+    expect(MANIFEST_PIN_FILENAMES.has('blueprint-kastenwagen.png')).toBe(true);
+    expect(validateImageUrl('https://12v-planer.de/pins/blueprint-kastenwagen.png')).toEqual({
       valid: true,
-      url: 'https://12v-planer.de/og/elektrik-planung.png',
+      url: 'https://12v-planer.de/pins/blueprint-kastenwagen.png',
     });
+
+    // Rejects landscape /og/*.png assets
+    const ogResult = validateImageUrl('https://12v-planer.de/og/elektrik-planung.png');
+    expect(ogResult.valid).toBe(false);
+    if (!ogResult.valid) {
+      expect(ogResult.reason).toContain('/pins/<filename>.png');
+    }
+
+    // Rejects unknown /pins/*.png not in pins.manifest.json
+    const unknownPinResult = validateImageUrl('https://12v-planer.de/pins/not-in-manifest.png');
+    expect(unknownPinResult.valid).toBe(false);
+    if (!unknownPinResult.valid) {
+      expect(unknownPinResult.reason).toContain('pins.manifest.json');
+    }
+
+    // Rejects empty, malformed, HTTP, wrong host, query/hash, credentials, port
     expect(validateImageUrl('')).toMatchObject({ valid: false });
     expect(validateImageUrl('bad-url')).toMatchObject({ valid: false });
-    expect(validateImageUrl('http://12v-planer.de/og/elektrik-planung.png')).toMatchObject({ valid: false });
+    expect(validateImageUrl('http://12v-planer.de/pins/blueprint-kastenwagen.png')).toMatchObject({
+      valid: false,
+    });
+    expect(validateImageUrl('https://example.com/pins/blueprint-kastenwagen.png')).toMatchObject({
+      valid: false,
+    });
+    expect(validateImageUrl('https://12v-planer.de/pins/blueprint-kastenwagen.png?v=1')).toMatchObject({
+      valid: false,
+    });
+    expect(validateImageUrl('https://user:pass@12v-planer.de/pins/blueprint-kastenwagen.png')).toMatchObject({
+      valid: false,
+    });
+    expect(validateImageUrl('https://12v-planer.de:8443/pins/blueprint-kastenwagen.png')).toMatchObject({
+      valid: false,
+    });
   });
 
   it('normalizes board names across Unicode, whitespace, and case', () => {
     expect(normalizeBoardName('  Camper   12V\tElektrik ')).toBe('camper 12v elektrik');
+  });
+});
+
+describe('DACH board catalog and deterministic batch generator', () => {
+  it('defines 6 German DACH boards that all satisfy validateBoardDraft (<= 50 chars)', () => {
+    expect(DACH_BOARDS).toHaveLength(6);
+    expect(DACH_BOARD_SLUGS.size).toBe(6);
+
+    DACH_BOARDS.forEach((board, index) => {
+      expect(board.name.length).toBeLessThanOrEqual(MAX_BOARD_NAME_LENGTH);
+      expect(validateBoardDraft(board, index)).toEqual([]);
+      expect(getDachBoardBySlug(board.slug)).toEqual(board);
+    });
+
+    expect(resolveDachBoardForRoute('/camper-elektrik/kabelquerschnitt/')?.slug).toBe(
+      'kabel-sicherungen-rechner'
+    );
+    expect(resolveDachBoardForRoute('/beispiele/wochenend-camper/')?.slug).toBe('beispiel-schaltplaene');
+  });
+
+  it('generates a deterministic PublishBatchInput from pins.manifest.json that passes buildPublishPlan with zero issues', async () => {
+    const batchA = buildDachPublishBatch();
+    const batchB = buildDachPublishBatch();
+
+    expect(serializePublishBatch(batchA)).toBe(serializePublishBatch(batchB));
+    expect(batchA.boards).toHaveLength(6);
+    expect(batchA.pins).toHaveLength(PIN_CARDS.length);
+    expect(batchA.pins).toHaveLength(14);
+
+    // Blueprint templates without dedicated /beispiele/ pages use /planer/?template=<id>
+    const pin24v = batchA.pins.find((pin) => pin.imageUrl.endsWith('/pins/blueprint-autark-24v.png'));
+    expect(pin24v?.destinationUrl).toBe(
+      'https://12v-planer.de/planer/?template=autark-24v&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen'
+    );
+
+    const mock = createMockTransport();
+    const plan = await buildPublishPlan(batchA, mock.transport, { maxPinsPerRun: 25 });
+    expect(plan.valid).toBe(true);
+    expect(plan.issues).toEqual([]);
+    expect(plan.boards).toHaveLength(6);
+    expect(plan.pinsToPublish).toHaveLength(14);
+    expect(plan.deferredPins).toHaveLength(0);
+  });
+
+  it('throws on unknown templateId or unmapped route in buildDachPublishBatch', () => {
+    const sampleCard = PIN_CARDS[0]!;
+    expect(() =>
+      buildDachPublishBatch([{ ...sampleCard, id: 'bad-template', templateId: 'nonexistent-template' }])
+    ).toThrow(/unknown planner templateId/);
+    expect(() =>
+      buildDachPublishBatch([{ ...sampleCard, id: 'bad-route', route: '/unmapped-route/' }])
+    ).toThrow(/no DACH board mapping/);
   });
 });
 
@@ -188,8 +360,9 @@ describe('Guarded dry-run planner and human-approved executor', () => {
         boardName: 'Camper 12V Elektrik',
         title: '12V Schaltplan kostenlos erstellen',
         description: 'Kabelquerschnitt, Sicherung und Spannungsfall im Browser planen.',
-        destinationUrl: 'https://12v-planer.de/planer/?template=kastenwagen',
-        imageUrl: 'https://12v-planer.de/og/elektrik-planung.png',
+        destinationUrl:
+          'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+        imageUrl: 'https://12v-planer.de/pins/blueprint-kastenwagen.png',
         altText: '12V-Planer Schaltplan',
       },
     ],
@@ -250,7 +423,7 @@ describe('Guarded dry-run planner and human-approved executor', () => {
     expect(mock.createPin).toHaveBeenCalledWith(
       expect.objectContaining({
         boardId: 'existing-board-42',
-        link: 'https://12v-planer.de/planer/?template=kastenwagen',
+        link: 'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
       })
     );
     expect(result.boardsReused).toEqual([{ boardName: 'Camper 12V Elektrik', boardId: 'existing-board-42' }]);
@@ -306,14 +479,22 @@ describe('Guarded dry-run planner and human-approved executor', () => {
     expect(result.logs[0]?.kind).toBe('board_updated');
   });
 
-  it('skips already-published pins on retry and publishes only remaining approved pins', async () => {
+  it('skips already-published pins on retry (including across differing UTM query params) and detects UTM-variant intra-batch duplicates', async () => {
+    expect(
+      normalizePinDestinationForDedup(
+        'https://12v-planer.de/planer/?utm_campaign=old&template=kastenwagen&utm_source=pinterest&utm_medium=organic'
+      )
+    ).toBe('https://12v-planer.de/planer/?template=kastenwagen');
+    expect(normalizePinDestinationForDedup('not-a-valid-url')).toBe('not-a-valid-url');
+
     const existingBoards: PinterestBoard[] = [{ id: 'b-1', name: 'Camper 12V Elektrik', privacy: 'PUBLIC' }];
     const existingPins: PinterestPin[] = [
       {
         id: 'pin-already-1',
         boardId: 'b-1',
         title: '12V Schaltplan kostenlos erstellen',
-        link: 'https://12v-planer.de/planer/?template=kastenwagen',
+        // Different utm_campaign and query param order than the incoming draft
+        link: 'https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=legacy-wave&template=kastenwagen',
       },
     ];
     const mock = createMockTransport(existingBoards, existingPins);
@@ -324,15 +505,17 @@ describe('Guarded dry-run planner and human-approved executor', () => {
           boardName: 'Camper 12V Elektrik',
           title: '12V Schaltplan kostenlos erstellen',
           description: 'Bereits veröffentlicht.',
-          destinationUrl: 'https://12v-planer.de/planer/?template=kastenwagen',
-          imageUrl: 'https://12v-planer.de/og/elektrik-planung.png',
+          destinationUrl:
+            'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+          imageUrl: 'https://12v-planer.de/pins/blueprint-kastenwagen.png',
         },
         {
           boardName: 'Camper 12V Elektrik',
           title: 'Dach-Planer für Solarpanels',
           description: 'Solarpanels und Dachluken maßstabsgetreu platzieren.',
-          destinationUrl: 'https://12v-planer.de/tools/dach/',
-          imageUrl: 'https://12v-planer.de/og/dach.png',
+          destinationUrl:
+            'https://12v-planer.de/tools/dach/?utm_source=pinterest&utm_medium=organic&utm_campaign=dach-heizung-rechner',
+          imageUrl: 'https://12v-planer.de/pins/rechner-solaranlage.png',
         },
       ],
     };
@@ -341,8 +524,37 @@ describe('Guarded dry-run planner and human-approved executor', () => {
     expect(plan.valid).toBe(true);
     expect(plan.skippedPins).toHaveLength(1);
     expect(plan.skippedPins[0]?.existingPinId).toBe('pin-already-1');
+    expect(plan.skippedPins[0]?.reason).toBe('already_exists');
     expect(plan.pinsToPublish).toHaveLength(1);
     expect(plan.pinsToPublish[0]?.title).toBe('Dach-Planer für Solarpanels');
+
+    // Intra-batch duplicate detection strips utm_* parameters as well
+    const dupBatchPlan = await buildPublishPlan(
+      {
+        boards: [{ name: 'Camper 12V Elektrik', privacy: 'PUBLIC' }],
+        pins: [
+          {
+            boardName: 'Camper 12V Elektrik',
+            title: 'Kabelquerschnitt',
+            description: 'Erster Entwurf.',
+            destinationUrl:
+              'https://12v-planer.de/camper-elektrik/kabelquerschnitt/?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner',
+            imageUrl: 'https://12v-planer.de/pins/kabelquerschnitt-12v.png',
+          },
+          {
+            boardName: 'Camper 12V Elektrik',
+            title: 'Kabelquerschnitt',
+            description: 'Zweiter Entwurf mit anderer UTM-Kampagne.',
+            destinationUrl:
+              'https://12v-planer.de/camper-elektrik/kabelquerschnitt/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+            imageUrl: 'https://12v-planer.de/pins/kabelquerschnitt-12v.png',
+          },
+        ],
+      },
+      createMockTransport().transport
+    );
+    expect(dupBatchPlan.valid).toBe(false);
+    expect(dupBatchPlan.issues.some((issue) => issue.message.includes('Duplicate pin draft'))).toBe(true);
 
     const result = await executeApprovedPublish(
       plan,
@@ -372,22 +584,25 @@ describe('Guarded dry-run planner and human-approved executor', () => {
           boardName: 'Camper Elektrik',
           title: 'Pin 1',
           description: 'Beschreibung 1',
-          destinationUrl: 'https://12v-planer.de/planer/',
-          imageUrl: 'https://12v-planer.de/og/elektrik-planung.png',
+          destinationUrl:
+            'https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+          imageUrl: 'https://12v-planer.de/pins/schaltplan-checkliste.png',
         },
         {
           boardName: 'Camper Elektrik',
           title: 'Pin 2',
           description: 'Beschreibung 2',
-          destinationUrl: 'https://12v-planer.de/tools/dach/',
-          imageUrl: 'https://12v-planer.de/og/dach.png',
+          destinationUrl:
+            'https://12v-planer.de/tools/dach/?utm_source=pinterest&utm_medium=organic&utm_campaign=dach-heizung-rechner',
+          imageUrl: 'https://12v-planer.de/pins/rechner-solaranlage.png',
         },
         {
           boardName: 'Camper Elektrik',
           title: 'Pin 3',
           description: 'Beschreibung 3',
-          destinationUrl: 'https://12v-planer.de/tools/heizung/',
-          imageUrl: 'https://12v-planer.de/og/heizung.png',
+          destinationUrl:
+            'https://12v-planer.de/tools/heizung/?utm_source=pinterest&utm_medium=organic&utm_campaign=dach-heizung-rechner',
+          imageUrl: 'https://12v-planer.de/pins/rechner-spannungsabfall.png',
         },
       ],
     };
@@ -515,29 +730,33 @@ describe('Guarded dry-run planner and human-approved executor', () => {
             boardName: 'Unknown Board',
             title: 't'.repeat(MAX_PIN_TITLE_LENGTH + 1),
             description: 'd'.repeat(MAX_PIN_DESCRIPTION_LENGTH + 1),
-            destinationUrl: 'https://12v-planer.de/planer/',
-            imageUrl: 'https://12v-planer.de/og/elektrik-planung.png',
+            destinationUrl:
+              'https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+            imageUrl: 'https://12v-planer.de/pins/schaltplan-checkliste.png',
           },
           {
             boardName: 'Missing Board',
             title: 'Valid Pin Missing Board',
             description: 'Valid description',
-            destinationUrl: 'https://12v-planer.de/planer/',
-            imageUrl: 'https://12v-planer.de/og/elektrik-planung.png',
+            destinationUrl:
+              'https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+            imageUrl: 'https://12v-planer.de/pins/schaltplan-checkliste.png',
           },
           {
             boardName: 'Dup Board',
             title: 'Same Pin',
             description: 'Desc',
-            destinationUrl: 'https://12v-planer.de/planer/',
-            imageUrl: 'https://12v-planer.de/og/elektrik-planung.png',
+            destinationUrl:
+              'https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+            imageUrl: 'https://12v-planer.de/pins/schaltplan-checkliste.png',
           },
           {
             boardName: 'Dup Board',
             title: 'Same Pin',
             description: 'Desc',
-            destinationUrl: 'https://12v-planer.de/planer/',
-            imageUrl: 'https://12v-planer.de/og/elektrik-planung.png',
+            destinationUrl:
+              'https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+            imageUrl: 'https://12v-planer.de/pins/schaltplan-checkliste.png',
           },
         ],
       },

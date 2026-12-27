@@ -7,8 +7,11 @@
  * point to non-canonical hosts, redirects, internal routes, or noindex pages.
  */
 
+import { PLANNER_TEMPLATES } from '../planner/templateCatalog';
 import { SITEMAP_ROUTES } from '../seo/inventory';
+import { PIN_CARDS } from '../seo/pinCards';
 import { SITE_HOST, SITE_ORIGIN, siteUrl } from '../site';
+import { DACH_BOARD_SLUGS } from './dachCatalog';
 import type { BoardDraft, PinDraft, ValidationIssue } from './types';
 
 export const MAX_BOARD_NAME_LENGTH = 50;
@@ -20,6 +23,12 @@ export const MAX_PIN_ALT_TEXT_LENGTH = 500;
 export const CANONICAL_DESTINATION_PATHS: ReadonlySet<string> = new Set(
   SITEMAP_ROUTES.map((route) => route.path)
 );
+
+export const VALID_PLANNER_TEMPLATE_KEYS: ReadonlySet<string> = new Set(
+  PLANNER_TEMPLATES.flatMap((template) => [template.id, ...template.aliases])
+);
+
+export const MANIFEST_PIN_FILENAMES: ReadonlySet<string> = new Set(PIN_CARDS.map((card) => card.filename));
 
 /**
  * Normalizes a board name for idempotent lookup across `LIST_BOARDS` and local
@@ -42,10 +51,10 @@ export type DestinationUrlValidation =
 
 /**
  * Validates that a pin destination URL targets a canonical, indexable
- * `https://12v-planer.de` route from `SITEMAP_ROUTES`.
- *
- * Optional query parameters (such as `?template=kastenwagen` on `/planer/`)
- * are preserved on the canonical URL, while hash fragments are rejected.
+ * `https://12v-planer.de` route from `SITEMAP_ROUTES`, carries the mandatory
+ * DACH UTM parameters (`utm_source=pinterest`, `utm_medium=organic`, and a
+ * known DACH board slug in `utm_campaign`), and only uses valid `?template=`
+ * keys on `/planer/`.
  */
 export function validatePinDestinationUrl(rawUrl: string): DestinationUrlValidation {
   const trimmed = rawUrl.trim();
@@ -90,6 +99,49 @@ export function validatePinDestinationUrl(rawUrl: string): DestinationUrlValidat
     };
   }
 
+  const utmSources = parsed.searchParams.getAll('utm_source');
+  if (utmSources.length !== 1 || utmSources[0] !== 'pinterest') {
+    return {
+      valid: false,
+      reason: `Destination URL must include utm_source=pinterest (received "${utmSources.join(', ')}").`,
+    };
+  }
+
+  const utmMedia = parsed.searchParams.getAll('utm_medium');
+  if (utmMedia.length !== 1 || utmMedia[0] !== 'organic') {
+    return {
+      valid: false,
+      reason: `Destination URL must include utm_medium=organic (received "${utmMedia.join(', ')}").`,
+    };
+  }
+
+  const utmCampaigns = parsed.searchParams.getAll('utm_campaign');
+  const utmCampaign = utmCampaigns[0] ?? '';
+  if (utmCampaigns.length !== 1 || !utmCampaign || !DACH_BOARD_SLUGS.has(utmCampaign)) {
+    return {
+      valid: false,
+      reason: `Destination URL must include utm_campaign matching a known DACH board slug (received "${utmCampaigns.join(', ')}").`,
+    };
+  }
+
+  if (parsed.searchParams.has('template')) {
+    if (parsed.pathname !== '/planer/') {
+      return {
+        valid: false,
+        reason: `Query parameter "template" is only allowed on "/planer/" (received route "${parsed.pathname}").`,
+      };
+    }
+
+    const templateValues = parsed.searchParams.getAll('template');
+    const templateKey = templateValues[0]?.trim() ?? '';
+    if (templateValues.length !== 1 || !templateKey || !VALID_PLANNER_TEMPLATE_KEYS.has(templateKey)) {
+      return {
+        valid: false,
+        reason: `Unknown planner template "${templateValues.join(', ')}" in ?template= query parameter.`,
+      };
+    }
+  }
+
   const base = siteUrl(parsed.pathname, '');
   const canonicalUrl = parsed.search ? `${base}${parsed.search}` : base;
 
@@ -117,6 +169,40 @@ export function validateImageUrl(
 
   if (parsed.protocol !== 'https:') {
     return { valid: false, reason: `Image URL must use https:// (received ${parsed.protocol}).` };
+  }
+
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'Image URL must not contain embedded credentials.' };
+  }
+
+  if (parsed.port) {
+    return { valid: false, reason: `Image URL must not specify a custom port (${parsed.port}).` };
+  }
+
+  if (parsed.hostname !== SITE_HOST) {
+    return {
+      valid: false,
+      reason: `Image URL host must be "${SITE_HOST}" (expected origin ${SITE_ORIGIN}, received "${parsed.hostname}").`,
+    };
+  }
+
+  if (parsed.search || parsed.hash) {
+    return { valid: false, reason: 'Image URL must not contain query parameters or URL fragments.' };
+  }
+
+  if (!parsed.pathname.startsWith('/pins/') || !parsed.pathname.endsWith('.png')) {
+    return {
+      valid: false,
+      reason: `Image URL must point to a vertical /pins/<filename>.png asset (received "${parsed.pathname}").`,
+    };
+  }
+
+  const filename = parsed.pathname.slice('/pins/'.length);
+  if (!filename || filename.includes('/') || !MANIFEST_PIN_FILENAMES.has(filename)) {
+    return {
+      valid: false,
+      reason: `Pin image "${filename}" is not listed in lib/seo/pins.manifest.json.`,
+    };
   }
 
   return { valid: true, url: parsed.href };

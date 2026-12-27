@@ -14,6 +14,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     waterNodes,
     edges,
     waterEdges,
+    rawElectricalRevision,
     electricalRevision,
     viewMode,
     planView,
@@ -46,6 +47,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       waterNodes: state.waterNodes,
       edges: state.edges,
       waterEdges: state.waterEdges,
+      rawElectricalRevision: state.electricalRevision,
       electricalRevision: state.electricalRevision ?? 0,
       viewMode: state.viewMode,
       planView: state.planView ?? 'detail',
@@ -121,7 +123,10 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     return expanded.size > domainSelectedEdges.length ? expanded.size : undefined;
   }, [singleLineProjection, domainSelectedEdges]);
 
-  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts, undefined, waterNodes);
+  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts, undefined, waterNodes, {
+    electricalRevision: rawElectricalRevision,
+    includeEnergyBalance: false,
+  });
   const handleChangeIntent = React.useCallback(
     (id: string, intent: 'auto' | 'user' | 'locked') => {
       const waypoints = intent === 'locked' ? getCableRoute(id)?.waypoints : undefined;
