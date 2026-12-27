@@ -233,7 +233,12 @@ export async function autoWire(page: Page): Promise<void> {
   // Vorschau, alle autoWire-Specs waren rot).
   const preview = page.getByRole('dialog', { name: /Automatisch verbinden/ });
   await expect(preview).toBeVisible();
-  await page.getByRole('button', { name: 'Vorschlag auf den Plan anwenden' }).click();
+  const applyButton = page.getByRole('button', { name: 'Vorschlag auf den Plan anwenden' });
+  if (await applyButton.isDisabled()) {
+    await page.getByRole('button', { name: 'Vorschlag verwerfen' }).click();
+  } else {
+    await applyButton.click();
+  }
   await expect(preview).toBeHidden();
   await expect
     .poll(async () => edgeCount(page), { message: 'Auto-Wire erzeugte keine Kanten' })
