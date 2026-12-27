@@ -1596,6 +1596,7 @@ export function FlowCanvas() {
     };
   }, [isDarkPlanner]);
 
+  const canConnectNodes = interaction.nodesConnectable && capabilities.canEditDetailTopology;
   const canReconnectEdges = interaction.edgesReconnectable && !isSingleLineView;
 
   const handleIsValidConnection = React.useCallback(
@@ -1697,16 +1698,16 @@ export function FlowCanvas() {
   const handleConnect = React.useCallback(
     (connection: Connection) => {
       connectionAttempt.current = false;
-      if (readOnlyShare) return;
+      if (readOnlyShare || isSingleLineView) return;
       onConnect(connection);
       showConnectionFeedback('Verbindung erstellt.', 2200);
     },
-    [onConnect, readOnlyShare, showConnectionFeedback]
+    [isSingleLineView, onConnect, readOnlyShare, showConnectionFeedback]
   );
 
   const handleConnectEnd = React.useCallback<OnConnectEnd>(
     (_event, connectionState) => {
-      if (readOnlyShare) {
+      if (readOnlyShare || isSingleLineView) {
         connectionAttempt.current = false;
         return;
       }
@@ -1746,7 +1747,7 @@ export function FlowCanvas() {
 
       showConnectionFeedback(GENERIC_CONNECTION_ERROR, 4000);
     },
-    [evaluateConnection, readOnlyShare, showConnectionFeedback]
+    [evaluateConnection, isSingleLineView, readOnlyShare, showConnectionFeedback]
   );
 
   // AUDIT D3: Ein voller/blockierter localStorage brach den Debounce-Flush
@@ -1866,7 +1867,7 @@ export function FlowCanvas() {
               onEdgesChange={viewMode === 'water' ? onWaterEdgesChange : onEdgesChange}
               onConnect={handleConnect}
               onConnectStart={() => {
-                if (readOnlyShare || reconnectingEdgeRef.current) return;
+                if (readOnlyShare || isSingleLineView || reconnectingEdgeRef.current) return;
                 connectionAttempt.current = true;
                 showConnectionFeedback(
                   'Verbindung gestartet: Ziehe zum passenden Anschluss oder tippe ihn an.',
@@ -1914,7 +1915,7 @@ export function FlowCanvas() {
               preventScrolling={interaction.preventScrolling}
               connectionRadius={interaction.connectionRadius}
               nodesDraggable={interaction.nodesDraggable}
-              nodesConnectable={interaction.nodesConnectable}
+              nodesConnectable={canConnectNodes}
               nodeDragThreshold={interaction.nodeDragThreshold}
               selectionOnDrag={interaction.selectionOnDrag}
               selectionKeyCode={interaction.selectionKeyCode}

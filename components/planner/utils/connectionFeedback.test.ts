@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { ConnectionRejectionReason } from '../../../lib/connectionRules';
 import {
   CONNECTION_REJECTION_MESSAGES,
+  SINGLE_LINE_WIRING_HINT,
   connectionRejectionMessage,
   sameHandleDirectionMessage,
 } from './connectionFeedback';
@@ -40,5 +41,10 @@ describe('connectionFeedback', () => {
     expect(sameHandleDirectionMessage('source')).toContain('Eingang');
     expect(sameHandleDirectionMessage('target')).toContain('Eingang');
     expect(sameHandleDirectionMessage('target')).toContain('Ausgang');
+  });
+
+  it('verweist im Einlinien-Hinweis auf den Detailplan', () => {
+    expect(SINGLE_LINE_WIRING_HINT.trim().length).toBeGreaterThan(10);
+    expect(SINGLE_LINE_WIRING_HINT).toContain('Detailplan');
   });
 });

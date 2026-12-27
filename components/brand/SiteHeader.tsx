@@ -64,7 +64,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
         setOpenForPath(null);
       }
     };
-    const mq = window.matchMedia?.('(min-width: 640px)');
+    const mq = window.matchMedia?.('(min-width: 768px)');
     const onMedia = (e: MediaQueryListEvent) => {
       if (e.matches) setOpenForPath(null);
     };
@@ -99,7 +99,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
       <div className="mx-auto flex h-12 max-w-5xl items-center justify-between gap-4 px-5">
         <div className="flex items-center gap-2">
           <Mark inverted={inverted} />
-          <nav className="hidden items-center sm:flex" aria-label="Hauptnavigation">
+          <nav className="hidden items-center md:flex" aria-label="Hauptnavigation">
             {NAV.map((item) => {
               const active = isActive(pathname, item.href);
               return (
@@ -128,7 +128,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
         <div className="flex items-center gap-1">
           <Link
             href="/planer"
-            className="hidden min-h-11 items-center bg-oxide px-3 py-2 text-sm font-medium text-on-signal transition-colors hover:bg-oxide/90 sm:inline-flex"
+            className="hidden min-h-11 items-center bg-oxide px-3 py-2 text-sm font-medium text-on-signal transition-colors hover:bg-oxide/90 md:inline-flex"
           >
             Planer öffnen
           </Link>
@@ -136,7 +136,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
             ref={toggleButtonRef}
             type="button"
             className={cn(
-              'inline-flex h-12 min-w-11 flex-col items-center justify-center gap-1 p-2 sm:hidden',
+              'inline-flex h-12 min-w-11 flex-col items-center justify-center gap-1 p-2 md:hidden',
               inverted ? 'text-paper' : 'text-ink'
             )}
             aria-label={open ? 'Menü schließen' : 'Menü öffnen'}
@@ -155,7 +155,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
         <nav
           id="site-mobile-nav"
           className={cn(
-            'border-t sm:hidden',
+            'border-t md:hidden',
             inverted ? 'border-on-signal/10 bg-soot' : 'border-rule bg-surface-canvas'
           )}
           aria-label="Mobilnavigation"
@@ -185,7 +185,7 @@ export function SiteHeader({ tone = 'paper' }: { tone?: 'paper' | 'soot' }) {
                 </li>
               );
             })}
-            <li className="sm:hidden">
+            <li className="md:hidden">
               <Link
                 href="/planer"
                 onClick={close}

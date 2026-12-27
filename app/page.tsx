@@ -76,7 +76,7 @@ export default function Home() {
   return (
     <PageShell
       variant="article"
-      mainClassName="container-page w-full px-4 pt-4 pb-24 md:px-5 md:pt-8 md:pb-12"
+      mainClassName="container-page w-full px-4 pt-4 pb-8 md:px-5 md:pt-8 md:pb-12"
     >
       <PageStructuredData path="/" collectionItems={homeCollectionItems()} />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">

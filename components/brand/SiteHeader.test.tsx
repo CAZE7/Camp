@@ -139,30 +139,45 @@ describe('SiteHeader', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('schließt #site-mobile-nav, wenn der Viewport auf >= 640 px verbreitert wird', () => {
+  it('schließt #site-mobile-nav, wenn der Viewport auf >= 768 px verbreitert wird', () => {
     let mediaChangeListener: ((event: MediaQueryListEvent) => void) | null = null;
+    const matchMediaMock = vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        mediaChangeListener = listener;
+      },
+      removeEventListener: vi.fn(),
+    }));
     Object.defineProperty(window, 'matchMedia', {
       writable: true,
       configurable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: false,
-        media: query,
-        addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
-          mediaChangeListener = listener;
-        },
-        removeEventListener: vi.fn(),
-      })),
+      value: matchMediaMock,
     });
 
     render(<SiteHeader />);
 
+    const desktopNav = screen.getByRole('navigation', { name: 'Hauptnavigation' });
+    expect(desktopNav.className).toContain('md:flex');
+    expect(desktopNav.className).not.toContain('sm:flex');
+
+    const desktopPlanerLink = screen.getByRole('link', { name: 'Planer öffnen' });
+    expect(desktopPlanerLink.className).toContain('md:inline-flex');
+    expect(desktopPlanerLink.className).not.toContain('sm:inline-flex');
+
     const toggle = screen.getByRole('button', { name: 'Menü öffnen' });
+    expect(toggle.className).toContain('md:hidden');
+    expect(toggle.className).not.toContain('sm:hidden');
+
     fireEvent.click(toggle);
-    expect(document.getElementById('site-mobile-nav')).not.toBeNull();
+    const mobileNav = screen.getByRole('navigation', { name: 'Mobilnavigation' });
+    expect(mobileNav.className).toContain('md:hidden');
+    expect(mobileNav.className).not.toContain('sm:hidden');
+    expect(matchMediaMock).toHaveBeenCalledWith('(min-width: 768px)');
     expect(mediaChangeListener).not.toBeNull();
 
     act(() => {
-      mediaChangeListener?.({ matches: true, media: '(min-width: 640px)' } as MediaQueryListEvent);
+      mediaChangeListener?.({ matches: true, media: '(min-width: 768px)' } as MediaQueryListEvent);
     });
 
     expect(document.getElementById('site-mobile-nav')).toBeNull();

@@ -23,6 +23,8 @@ import { safeText } from './safeText'; // AUDIT T1
 import { getSystemVoltage } from './vde-standards';
 import { compareIds } from './sortOrder';
 import { verifyPlan } from './verify';
+import { evaluateConnection } from './connectionRules';
+import { buildBom } from '../components/planner/utils/bom';
 
 function n(id: string, type: string, data: Record<string, unknown> = {}, position = { x: 0, y: 0 }): Node {
   return { id, type, position, data };
@@ -2598,7 +2600,7 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
         out.edges.find((ed) => ed.source === 'acChg' && ed.target === 'lynx' && ed.sourceHandle === 'minus')
       ).toMatchObject({ sourceHandle: 'minus', targetHandle: 'minus' });
 
-      // Role-matched dual-pole slots with fusedBusbar as source
+      // Role-matched dual-pole slots: loads from fusedBusbar source slots, chargers into fusedBusbar target slots
       const invPlus = out.edges.find(
         (ed) => ed.source === 'lynx' && ed.target === 'inv' && ed.targetHandle === 'plus'
       );
@@ -2611,24 +2613,24 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
       expect(invPlus?.data?.fuseType).toBe('mega');
 
       const dcdcPlus = out.edges.find(
-        (ed) => ed.source === 'lynx' && ed.target === 'dcdc' && ed.targetHandle === 'plus'
+        (ed) => ed.source === 'dcdc' && ed.target === 'lynx' && ed.sourceHandle === 'plus'
       );
       const dcdcMinus = out.edges.find(
-        (ed) => ed.source === 'lynx' && ed.target === 'dcdc' && ed.targetHandle === 'minus'
+        (ed) => ed.source === 'dcdc' && ed.target === 'lynx' && ed.sourceHandle === 'minus'
       );
-      expect(dcdcPlus).toMatchObject({ sourceHandle: 'slot-2-plus', targetHandle: 'plus' });
-      expect(dcdcMinus).toMatchObject({ sourceHandle: 'slot-2-minus', targetHandle: 'minus' });
+      expect(dcdcPlus).toMatchObject({ sourceHandle: 'plus', targetHandle: 'slot-2-plus' });
+      expect(dcdcMinus).toMatchObject({ sourceHandle: 'minus', targetHandle: 'slot-2-minus' });
       expect(dcdcPlus?.data?.fuseSize).toBe(60);
       expect(dcdcPlus?.data?.fuseType).toBe('mega');
 
       const mpptPlus = out.edges.find(
-        (ed) => ed.source === 'lynx' && ed.target === 'mppt' && ed.targetHandle === 'plus'
+        (ed) => ed.source === 'mppt' && ed.target === 'lynx' && ed.sourceHandle === 'plus'
       );
       const mpptMinus = out.edges.find(
-        (ed) => ed.source === 'lynx' && ed.target === 'mppt' && ed.targetHandle === 'minus'
+        (ed) => ed.source === 'mppt' && ed.target === 'lynx' && ed.sourceHandle === 'minus'
       );
-      expect(mpptPlus).toMatchObject({ sourceHandle: 'slot-3-plus', targetHandle: 'plus' });
-      expect(mpptMinus).toMatchObject({ sourceHandle: 'slot-3-minus', targetHandle: 'minus' });
+      expect(mpptPlus).toMatchObject({ sourceHandle: 'plus', targetHandle: 'slot-3-plus' });
+      expect(mpptMinus).toMatchObject({ sourceHandle: 'minus', targetHandle: 'slot-3-minus' });
       expect(mpptPlus?.data?.fuseSize).toBe(50);
       expect(mpptPlus?.data?.fuseType).toBe('mega');
 
@@ -2685,12 +2687,16 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
 
       const out = performAutoWiring(nodes)!;
 
-      // 4 branches allocated to slots 1..4; 5th branch (fuse box) overflows to pass-through plus
+      // 4 branches allocated to slots 1..4 (source or target side of lynx); 5th branch (fuse box) overflows to pass-through plus
       const slottedBranches = out.edges.filter(
-        (ed) => ed.source === 'lynx' && /^slot-[1-4]-plus$/.test(ed.sourceHandle ?? '')
+        (ed) =>
+          (ed.source === 'lynx' && /^slot-[1-4]-plus$/.test(ed.sourceHandle ?? '')) ||
+          (ed.target === 'lynx' && /^slot-[1-4]-plus$/.test(ed.targetHandle ?? ''))
       );
       expect(slottedBranches).toHaveLength(4);
-      expect(new Set(slottedBranches.map((ed) => ed.sourceHandle)).size).toBe(4);
+      expect(
+        new Set(slottedBranches.map((ed) => (ed.source === 'lynx' ? ed.sourceHandle : ed.targetHandle))).size
+      ).toBe(4);
 
       const overflowFb = out.edges.find((ed) => ed.source === 'lynx' && ed.target === 'fb');
       expect(overflowFb).toMatchObject({ sourceHandle: 'plus', targetHandle: 'plus' });
@@ -2773,6 +2779,251 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
       expect(edges[2]?.data?.fuseSize).toBe(10);
       expect(edges[2]?.data?.fuseType).toBe('mega');
       expect(edges[2]?.data?.fuseWarning).toBe(true);
+    });
+
+    it('emits valid charger->fusedBusbar slot edges with zero evaluateConnection rejections, clean AMP-003, and single BOM slot counting', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', role: 'house', capacity: 200, chemistry: 'LiFePO4' }),
+        n('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 80,
+          chemistry: 'AGM',
+        }),
+        n('lynx', 'fusedBusbar', defaultLynxData),
+        n('pv', 'solar', { label: 'Solarmodul', watts: 300, voc: 40, vmp: 33, isc: 10 }),
+        n('mppt', 'mpptController', { label: 'MPPT Solar', amps: 30 }),
+        n('dcdc', 'dcdcCharger', { label: 'Ladebooster', amps: 30 }),
+        n('inv', 'inverter', { label: 'Wechselrichter', watts: 1000 }),
+        n('c1', 'consumer', { label: 'Kühlbox', watts: 60 }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+      expect(out).not.toBeNull();
+
+      // Every emitted edge passes evaluateConnection
+      const nodeById = new Map(out.nodes.map((nd) => [nd.id, nd]));
+      const rejections = out.edges
+        .map((ed) => ({
+          edge: ed,
+          result: evaluateConnection({
+            connection: {
+              source: ed.source,
+              target: ed.target,
+              sourceHandle: ed.sourceHandle ?? null,
+              targetHandle: ed.targetHandle ?? null,
+            },
+            getNode: (id) => nodeById.get(id),
+            viewMode: 'electric',
+            activeEdges: out.edges,
+            ignoreEdgeId: ed.id,
+          }),
+        }))
+        .filter(({ result }) => !result.allowed);
+      expect(rejections).toEqual([]);
+
+      // MPPT -> fusedBusbar slot-3, solar -> MPPT target
+      expect(
+        out.edges.find((ed) => ed.source === 'mppt' && ed.target === 'lynx' && ed.sourceHandle === 'plus')
+      ).toMatchObject({ sourceHandle: 'plus', targetHandle: 'slot-3-plus' });
+      expect(
+        out.edges.find((ed) => ed.source === 'mppt' && ed.target === 'lynx' && ed.sourceHandle === 'minus')
+      ).toMatchObject({ sourceHandle: 'minus', targetHandle: 'slot-3-minus' });
+      const mpptIncoming = out.edges.filter((ed) => ed.target === 'mppt');
+      expect(mpptIncoming.length).toBeGreaterThanOrEqual(2);
+      expect(mpptIncoming.every((ed) => ed.source === 'pv')).toBe(true);
+
+      // DCDC -> fusedBusbar slot-2, starterBattery -> DCDC target
+      expect(
+        out.edges.find((ed) => ed.source === 'dcdc' && ed.target === 'lynx' && ed.sourceHandle === 'plus')
+      ).toMatchObject({ sourceHandle: 'plus', targetHandle: 'slot-2-plus' });
+      expect(
+        out.edges.find((ed) => ed.source === 'dcdc' && ed.target === 'lynx' && ed.sourceHandle === 'minus')
+      ).toMatchObject({ sourceHandle: 'minus', targetHandle: 'slot-2-minus' });
+      const dcdcIncoming = out.edges.filter((ed) => ed.target === 'dcdc');
+      expect(dcdcIncoming.length).toBeGreaterThanOrEqual(2);
+      expect(dcdcIncoming.every((ed) => ed.source === 'starter')).toBe(true);
+
+      // AMP-003 does not emit CRITICAL_SAFETY violations on charger->fusedBusbar slot edges
+      const verification = verifyPlan({ nodes: out.nodes, edges: out.edges });
+      const chargerIds = new Set(
+        out.edges.filter((ed) => ed.source === 'mppt' || ed.source === 'dcdc').map((ed) => ed.id)
+      );
+      const amp003ChargerViolations = verification.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-003-source-protection-position' &&
+          ev.entity.kind === 'edge' &&
+          chargerIds.has(ev.entity.id)
+      );
+      expect(amp003ChargerViolations).toEqual([]);
+
+      // BOM counts each occupied slot fuse once (no duplicate inline fuses for slot-2 or slot-3)
+      const bom = buildBom({ nodes: out.nodes, edges: out.edges, waterNodes: [], waterEdges: [] });
+      const mega60 = bom.fuses?.find((f) => f.fuseType === 'mega' && f.ratingA === 60);
+      const mega50 = bom.fuses?.find((f) => f.fuseType === 'mega' && f.ratingA === 50);
+      expect(mega60?.count).toBe(1);
+      expect(mega50?.count).toBe(1);
+
+      // Idempotency preserved on repeat run
+      const run2 = performAutoWiring(out.nodes, out.edges)!;
+      expect(
+        run2.edges.map((ed) => `${ed.source}:${ed.sourceHandle}->${ed.target}:${ed.targetHandle}`)
+      ).toEqual(out.edges.map((ed) => `${ed.source}:${ed.sourceHandle}->${ed.target}:${ed.targetHandle}`));
+    });
+
+    it('allocates a free fusedBusbar target slot to acBatteryCharger when available without breaking slot priority', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('lynx', 'fusedBusbar', defaultLynxData),
+        n('inv', 'inverter', { label: 'Wechselrichter', watts: 1000 }),
+        n('acChg', 'acBatteryCharger', { label: 'Landstrom-Lader', amps: 20 }),
+        n('fb', 'fuse', { label: '12V Sicherungskasten', rating: 40 }),
+        n('c1', 'consumer', { label: 'Kühlbox', watts: 60 }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+      const acPlus = out.edges.find(
+        (ed) => ed.source === 'acChg' && ed.target === 'lynx' && ed.sourceHandle === 'plus'
+      );
+      const acMinus = out.edges.find(
+        (ed) => ed.source === 'acChg' && ed.target === 'lynx' && ed.sourceHandle === 'minus'
+      );
+      expect(acPlus).toMatchObject({ sourceHandle: 'plus', targetHandle: 'slot-3-plus' });
+      expect(acMinus).toMatchObject({ sourceHandle: 'minus', targetHandle: 'slot-3-minus' });
+      expect(acPlus?.data?.fuseSize).toBe(50);
+      expect(acPlus?.data?.fuseType).toBe('mega');
+      expect(out.report.conflicts.some((c) => c.kind === 'fused-busbar-slot-overflow')).toBe(false);
+    });
+  });
+
+  describe('Auto-Wire · electroblock (EBL)', () => {
+    it('verdrahtet ein manuell platziertes electroblock mit DC-Sammelschienen und einer einzelnen Landstromdose auf ac_in', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('bp', 'busbar', { label: 'Plus-Sammelschiene', role: 'positive', rating: 250 }),
+        n('bm', 'busbar', { label: 'Minus-Sammelschiene', role: 'negative', rating: 250 }),
+        n('shore', 'shorePower', { label: 'Landstrom CEE', rating: 16 }),
+        n('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+      expect(out).not.toBeNull();
+
+      const dcPlus = out.edges.find(
+        (ed) =>
+          ed.source === 'ebl' &&
+          ed.target === 'bp' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'plus'
+      );
+      const dcMinus = out.edges.find(
+        (ed) =>
+          ed.source === 'ebl' &&
+          ed.target === 'bm' &&
+          ed.sourceHandle === 'minus' &&
+          ed.targetHandle === 'minus'
+      );
+      const acFeed = out.edges.find(
+        (ed) =>
+          ed.source === 'shore' &&
+          ed.target === 'ebl' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'ac_in'
+      );
+
+      expect(dcPlus).toBeDefined();
+      expect(dcPlus?.type).toBe('cableEdge');
+      expect(dcMinus).toBeDefined();
+      expect(dcMinus?.type).toBe('cableEdge');
+      expect(acFeed).toBeDefined();
+      expect(acFeed?.type).toBe('cableEdge');
+      expect(acFeed?.data?.edgeDomain).toBe('AC_230V');
+      expect(out.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-001')).toEqual([]);
+    });
+
+    it('verdrahtet ein electroblock über einen freien Slot eines fusedBusbar', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('lynx', 'fusedBusbar', {
+          label: 'Victron Lynx Distributor',
+          rating: 1000,
+          slot1Rating: 250,
+          slot1FuseType: 'mega',
+          slot1Label: 'Wechselrichter',
+          slot2Rating: 60,
+          slot2FuseType: 'mega',
+          slot2Label: 'Ladebooster',
+          slot3Rating: 50,
+          slot3FuseType: 'mega',
+          slot3Label: 'EBL / Lader',
+          slot4Rating: 40,
+          slot4FuseType: 'mega',
+          slot4Label: '12V Verbraucher',
+        }),
+        n('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+      expect(out).not.toBeNull();
+
+      const slotPlus = out.edges.find(
+        (ed) =>
+          ed.source === 'lynx' &&
+          ed.target === 'ebl' &&
+          ed.sourceHandle?.startsWith('slot-') &&
+          ed.sourceHandle.endsWith('-plus') &&
+          ed.targetHandle === 'plus'
+      );
+      const slotMinus = out.edges.find(
+        (ed) =>
+          ed.source === 'lynx' &&
+          ed.target === 'ebl' &&
+          ed.sourceHandle?.startsWith('slot-') &&
+          ed.sourceHandle.endsWith('-minus') &&
+          ed.targetHandle === 'minus'
+      );
+
+      expect(slotPlus).toBeDefined();
+      expect(slotMinus).toBeDefined();
+    });
+
+    it('speist electroblock:ac_in niemals aus einem Wechselrichter (kein Rückkopplungskreis)', () => {
+      const nodesWithoutShore = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('inv', 'inverter', { label: 'Wechselrichter 2000W', watts: 2000 }),
+        n('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      ];
+
+      const outWithoutShore = performAutoWiring(nodesWithoutShore)!;
+      expect(outWithoutShore.edges.some((ed) => ed.target === 'ebl' && ed.targetHandle === 'ac_in')).toBe(
+        false
+      );
+
+      const nodesWithBoth = [
+        ...nodesWithoutShore,
+        n('shore', 'shorePower', { label: 'Landstrom CEE', rating: 16 }),
+      ];
+      const outWithBoth = performAutoWiring(nodesWithBoth)!;
+      const eblAcEdges = outWithBoth.edges.filter((ed) => ed.target === 'ebl' && ed.targetHandle === 'ac_in');
+      expect(eblAcEdges).toHaveLength(1);
+      expect(eblAcEdges[0]?.source).toBe('shore');
+    });
+
+    it('meldet AUTO-AC-001 statt zu raten, wenn mehrere Landstromquellen ohne acSourceId vorliegen', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('shore1', 'shorePower', { label: 'Landstrom CEE 1', rating: 16 }),
+        n('shore2', 'shorePower', { label: 'Landstrom CEE 2', rating: 16 }),
+        n('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+      expect(out.edges.some((ed) => ed.target === 'ebl' && ed.targetHandle === 'ac_in')).toBe(false);
+      expect(
+        out.report.conflicts.some(
+          (conflict) => conflict.ruleId === 'AUTO-AC-001' && conflict.nodeIds.includes('ebl')
+        )
+      ).toBe(true);
     });
   });
 });
