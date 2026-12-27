@@ -569,16 +569,17 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       }
       await expect(region).toBeVisible();
 
-      // WCAG 2.2 SC 2.5.8: Zielgrößen >= 24x24 px für Solar-Presets, Manuell-Toggle und Landstrom-Schalter
-      const presetButtons = region.getByRole('group', { name: 'Solarertrag-Preset' }).getByRole('button');
-      const presetCount = await presetButtons.count();
-      expect(presetCount).toBe(4);
-      for (let i = 0; i < presetCount; i += 1) {
-        const box = await presetButtons.nth(i).boundingBox();
-        expect(box).not.toBeNull();
-        expect(box!.width).toBeGreaterThanOrEqual(24);
-        expect(box!.height).toBeGreaterThanOrEqual(24);
-      }
+      // WCAG 2.2 SC 2.5.8: Zielgrößen >= 24x24 px für Reiseregion, Manuell-Toggle und Landstrom-Schalter
+      const regionSelect = region.getByRole('combobox', { name: 'Reiseregion' });
+      const regionSelectBox = await regionSelect.boundingBox();
+      expect(regionSelectBox).not.toBeNull();
+      expect(regionSelectBox!.width).toBeGreaterThanOrEqual(24);
+      expect(regionSelectBox!.height).toBeGreaterThanOrEqual(24);
+
+      const monthButtons = region
+        .getByRole('group', { name: 'Jahresverlauf Januar bis Dezember' })
+        .getByRole('button');
+      expect(await monthButtons.count()).toBe(12);
 
       const manualToggle = region.getByRole('button', { name: 'Manuell' });
       await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
@@ -587,9 +588,9 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       expect(manualBox!.width).toBeGreaterThanOrEqual(24);
       expect(manualBox!.height).toBeGreaterThanOrEqual(24);
       await manualToggle.click();
-      const presetToggle = region.getByRole('button', { name: 'Preset' });
-      await expect(presetToggle).toHaveAttribute('aria-expanded', 'true');
-      await presetToggle.click();
+      const regionToggle = region.getByRole('button', { name: 'Region' });
+      await expect(regionToggle).toHaveAttribute('aria-expanded', 'true');
+      await regionToggle.click();
       await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
 
       // WCAG 2.2 SC 2.5.3 (Label in Name) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
