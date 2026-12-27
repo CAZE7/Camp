@@ -176,6 +176,12 @@ export interface ConduitCircuitSummary {
   circuitCount: number;
   /** IDs der belasteten Leitungen im Leerrohr (ohne reine PE-/Masse-Potentialausgleichsleiter). */
   loadedEdgeIds: string[];
+  /** IDs der belasteten 230-V-AC-Leitungen (Band II) im Leerrohr. */
+  acEdgeIds: string[];
+  /** IDs der belasteten DC-/Solar-Leitungen (Band I) im Leerrohr. */
+  dcEdgeIds: string[];
+  /** `true`, wenn sowohl AC- als auch DC-Leitungen gemeinsam im Leerrohr liegen. */
+  hasMixedVoltageBands: boolean;
 }
 
 function edgePairKey(source: string, target: string): string {
@@ -217,7 +223,13 @@ export function countDistinctConduitCircuits(
   nodes: readonly ConduitLikeNode[]
 ): ConduitCircuitSummary {
   if (edges.length === 0) {
-    return { circuitCount: 0, loadedEdgeIds: [] };
+    return {
+      circuitCount: 0,
+      loadedEdgeIds: [],
+      acEdgeIds: [],
+      dcEdgeIds: [],
+      hasMixedVoltageBands: false,
+    };
   }
 
   const nodeTypeById = new Map<string, string | undefined>();
@@ -232,7 +244,23 @@ export function countDistinctConduitCircuits(
   }
 
   if (loadedEdges.length === 0) {
-    return { circuitCount: 0, loadedEdgeIds: [] };
+    return {
+      circuitCount: 0,
+      loadedEdgeIds: [],
+      acEdgeIds: [],
+      dcEdgeIds: [],
+      hasMixedVoltageBands: false,
+    };
+  }
+
+  const acEdgeIds: string[] = [];
+  const dcEdgeIds: string[] = [];
+  for (const edge of loadedEdges) {
+    if (isAcEdgeLike(edge)) {
+      acEdgeIds.push(edge.id);
+    } else {
+      dcEdgeIds.push(edge.id);
+    }
   }
 
   const matched = new Set<string>();
@@ -307,6 +335,9 @@ export function countDistinctConduitCircuits(
   return {
     circuitCount,
     loadedEdgeIds: loadedEdges.map((e) => e.id),
+    acEdgeIds,
+    dcEdgeIds,
+    hasMixedVoltageBands: acEdgeIds.length > 0 && dcEdgeIds.length > 0,
   };
 }
 

@@ -24,7 +24,12 @@ import {
   type CableConditionFields,
   type CableConditionPatch,
 } from '../../lib/cableConditions';
-import { getEdgeDomain, getSingleConductorModelLimit, groupFactor } from '../../lib/electrical';
+import {
+  VDE_GROUP_FACTORS_MAX_N,
+  getEdgeDomain,
+  getSingleConductorModelLimit,
+  groupFactor,
+} from '../../lib/electrical';
 import { formatFixedComma } from '../nodes/formatNumber';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { type CableEdgeData } from '../edges/CableEdge';
@@ -2470,6 +2475,7 @@ export function ConduitInspector({
     .filter((edge): edge is Edge => edge !== undefined);
   const { circuitCount, loadedEdgeIds } = countDistinctConduitCircuits(assignedEdgeObjects, safeNodes);
 
+  const clampedBundlingN = Math.min(Math.max(circuitCount, 2), VDE_GROUP_FACTORS_MAX_N);
   const unbundledEntries: Array<{
     edgeId: string;
     conditions: ReturnType<typeof resolveCableConditions>;
@@ -2489,7 +2495,7 @@ export function ConduitInspector({
       try {
         const conditions = resolveCableConditions(fields);
         if (conditions.manufacturerIzA !== undefined) continue;
-        if (conditions.bundledCircuits <= 1) {
+        if (conditions.bundledCircuits < clampedBundlingN) {
           unbundledEntries.push({ edgeId, conditions });
         }
       } catch {
@@ -2498,8 +2504,8 @@ export function ConduitInspector({
     }
   }
 
-  const clampedBundlingN = Math.min(Math.max(circuitCount, 2), 9);
   const bundlingFactor = groupFactor(clampedBundlingN);
+  const hasPartiallyBundled = unbundledEntries.some((entry) => entry.conditions.bundledCircuits > 1);
   const handleApplyBundling = () => {
     if (!onChangeCableConditions || unbundledEntries.length === 0) return;
     for (const { edgeId, conditions } of unbundledEntries) {
@@ -2665,7 +2671,9 @@ export function ConduitInspector({
               <div className="min-w-0 flex-1">
                 <div className="font-semibold">Thermische Häufung prüfen</div>
                 <p className="mt-1 leading-relaxed">
-                  {circuitCount} Stromkreise im Leerrohr werden derzeit einzeln bewertet (n = 1).
+                  {hasPartiallyBundled
+                    ? `${unbundledEntries.length} Leitung(en) im Leerrohr (${circuitCount} Stromkreise) sind mit weniger als n = ${clampedBundlingN} Häufungs-Stromkreisen bewertet.`
+                    : `${circuitCount} Stromkreise im Leerrohr werden derzeit einzeln bewertet (n = 1).`}
                 </p>
                 <button
                   type="button"
