@@ -810,3 +810,86 @@ test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2
     expect(focusedInMain).toBe(true);
   });
 });
+
+test.describe('axe & Tastatur: CustomPresetManagerModal', () => {
+  test('CustomPresetManagerModal erfüllt Fokus, Listbox-Semantik und axe-Gate leer und befüllt', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await dismissOnboarding(page);
+
+    const width = page.viewportSize()?.width ?? 0;
+    if (width < 768) {
+      await page.getByTestId('nav-tab-bauteile').click();
+      const phoneAdd = page.getByTestId('phone-add');
+      if (await phoneAdd.isVisible()) {
+        await phoneAdd.click();
+      } else {
+        await page.getByTestId('phone-add-battery').click();
+      }
+      await expect(page.getByTestId('sidebar')).toBeVisible();
+    }
+
+    const manageBtn = page.getByTestId('sidebar-manage-custom-presets');
+    await manageBtn.scrollIntoViewIfNeeded();
+    await manageBtn.click();
+
+    const modal = page.getByTestId('custom-preset-manager-modal');
+    await expect(modal).toBeVisible();
+
+    // Initial focus must land on the first visible control, not the hidden file input
+    await expect(page.getByTestId('custom-preset-import-btn')).toBeFocused();
+    await expect(modal.getByRole('listbox')).toHaveCount(0);
+
+    const expectNoBlockingModalAxe = async () => {
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .exclude('.react-flow')
+        .analyze();
+      const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+      expect(
+        blocking,
+        blocking
+          .map(
+            (v) =>
+              `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                .map((n) => String(n.target).slice(0, 120))
+                .join('\n  → ')}`
+          )
+          .join('\n')
+      ).toEqual([]);
+    };
+
+    // Empty state axe check
+    await expectNoBlockingModalAxe();
+
+    // Populate two presets and verify listbox semantics + arrow-key navigation
+    await page.getByTestId('custom-preset-label').fill('Alpha 280Ah');
+    await page.getByTestId('custom-preset-save').click();
+    await expect(modal.getByRole('status')).toContainText('gespeichert');
+
+    await page.getByTestId('custom-preset-new').click();
+    await page.getByTestId('custom-preset-label').fill('Beta 100Ah');
+    await page.getByTestId('custom-preset-save').click();
+    await expect(modal.getByRole('status')).toContainText('gespeichert');
+
+    const listbox = modal.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+    await expect(listbox).toBeVisible();
+    const options = listbox.getByRole('option');
+    await expect(options).toHaveCount(2);
+
+    await options.first().focus();
+    await expect(options.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(1)).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(options.first()).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(options.nth(1)).toBeFocused();
+
+    // Populated state axe check
+    await expectNoBlockingModalAxe();
+  });
+});

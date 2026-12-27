@@ -7,7 +7,8 @@ export { RECHNER_LEISTE };
 
 /**
  * components/seo/RechnerLeiste.tsx — die Schnellzugriffsleiste auf die
- * Einzelrechner (Kabelquerschnitt, Batterie, Solar, Spannungsfall, Heizlast, Dach).
+ * Einzelrechner (Kabelquerschnitt, Batterie, Solar, Spannungsfall,
+ * Wechselrichter, Heizlast, Dach).
  *
  * Warum als eigene Komponente: Dieselbe Leiste steht an mehreren Einstiegen
  * (Startseite, Themen-Hub `/camper-elektrik/`, Rechner-Übersicht `/rechner/`

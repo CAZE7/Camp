@@ -7,6 +7,7 @@ import { formatFixedDe } from '@/components/nodes/formatNumber';
 import {
   CalculatorField,
   CalculatorMetricList,
+  CalculatorPresetStrip,
   CalculatorResultPanel,
   CalculatorShell,
   SystemVoltageSelect,
@@ -17,13 +18,19 @@ import {
   parseCalculatorInput,
   rangeMessage,
 } from '@/components/rechner/inputBounds';
-import { parseSolarSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
+import {
+  parseSolarSizingQuery,
+  serializeSolarSizingQuery,
+  useLocationSearch,
+  useSyncCalculatorQuery,
+} from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { SYSTEM_VOLTAGES, allowedVoltageDropFor } from '@/lib/cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 import {
   DEFAULT_SOLAR_REGION_ID,
   DEFAULT_SUMMER_MONTH,
+  DEFAULT_WINTER_MONTH,
   formatAutarkMonthRange,
   getMonthlyFlatRoofYield,
   getSolarRegion,
@@ -55,6 +62,48 @@ function panelCountLabel(count: number): string {
 
 const ERROR_ID = 'solar-fehler';
 
+const SOLAR_PRESETS: readonly {
+  readonly id: string;
+  readonly label: string;
+  readonly energyWh: number;
+  readonly regionId: SolarRegionId;
+  readonly month: SolarMonth;
+  readonly voltage: string;
+  readonly panelWatts: number;
+  readonly deratePercent: number;
+}[] = [
+  {
+    id: 'wochenende',
+    label: 'Wochenend-Camper (600 Wh · Sommer)',
+    energyWh: 600,
+    regionId: DEFAULT_SOLAR_REGION_ID,
+    month: DEFAULT_SUMMER_MONTH,
+    voltage: '12',
+    panelWatts: 100,
+    deratePercent: 0,
+  },
+  {
+    id: 'reisefahrzeug',
+    label: 'Reisefahrzeug (1.000 Wh · Sommer)',
+    energyWh: 1000,
+    regionId: DEFAULT_SOLAR_REGION_ID,
+    month: DEFAULT_SUMMER_MONTH,
+    voltage: '12',
+    panelWatts: 100,
+    deratePercent: 0,
+  },
+  {
+    id: 'ganzjahr',
+    label: 'Ganzjahres-Camper (1.200 Wh · Winter)',
+    energyWh: 1200,
+    regionId: DEFAULT_SOLAR_REGION_ID,
+    month: DEFAULT_WINTER_MONTH,
+    voltage: '12',
+    panelWatts: 200,
+    deratePercent: 10,
+  },
+];
+
 export function SolaranlageRechner() {
   const search = useLocationSearch();
   const hydrated = useMemo(() => parseSolarSizingQuery(search, SYSTEM_VOLTAGES, SOLAR_REGION_IDS), [search]);
@@ -67,7 +116,7 @@ export function SolaranlageRechner() {
   const [panelOverride, setPanelRaw] = useState<string | undefined>(undefined);
   const [derateOverride, setDerateRaw] = useState<string | undefined>(undefined);
 
-  const energyRaw = energyOverride ?? hydrated.energyRaw ?? '';
+  const energyRaw = energyOverride ?? hydrated.energyRaw ?? '1000';
   const regionId: SolarRegionId = regionOverride ?? hydrated.region ?? DEFAULT_SOLAR_REGION_ID;
   const month: SolarMonth = monthOverride ?? hydrated.month ?? DEFAULT_SUMMER_MONTH;
   const regionalYield = getMonthlyFlatRoofYield(regionId, month);
@@ -83,6 +132,15 @@ export function SolaranlageRechner() {
   const voltage = voltageOverride ?? hydrated.voltage ?? '12';
   const panelRaw = panelOverride ?? hydrated.panelRaw ?? '100';
   const derateRaw = derateOverride ?? hydrated.derateRaw ?? '0';
+
+  const hasUserEdited =
+    energyOverride !== undefined ||
+    regionOverride !== undefined ||
+    monthOverride !== undefined ||
+    yieldOverride !== undefined ||
+    voltageOverride !== undefined ||
+    panelOverride !== undefined ||
+    derateOverride !== undefined;
 
   const energy = parseCalculatorInput(energyRaw);
   const yieldPerKwp = parseCalculatorInput(yieldRaw);
@@ -123,6 +181,22 @@ export function SolaranlageRechner() {
     };
   }
 
+  const shareQuery =
+    state.kind === 'result' && energy !== null && yieldPerKwp !== null && panelWatts !== null
+      ? serializeSolarSizingQuery({
+          dailyEnergyWh: energy,
+          region: regionId,
+          month,
+          ...(isManualYieldMode ? { yieldKwhPerKwpDay: yieldPerKwp } : {}),
+          systemVoltageV,
+          panelWatts,
+          deratePercent: derate,
+          ...(isWinterMonth(month) ? { winterDesign: true } : {}),
+        })
+      : null;
+
+  useSyncCalculatorQuery(shareQuery, hasUserEdited);
+
   const isInvalid = state.kind === 'invalid';
   const energyInvalid = isInvalid && (energy === null || !isWithinBounds(energy, SOLAR_BOUNDS.energyWh));
   const yieldInvalid =
@@ -145,6 +219,30 @@ export function SolaranlageRechner() {
     <CalculatorShell
       inputs={
         <>
+          <CalculatorPresetStrip
+            presets={SOLAR_PRESETS.map((preset) => ({
+              id: preset.id,
+              label: preset.label,
+              active:
+                energy === preset.energyWh &&
+                regionId === preset.regionId &&
+                month === preset.month &&
+                !isManualYieldMode &&
+                voltage === preset.voltage &&
+                panelWatts === preset.panelWatts &&
+                derate === preset.deratePercent,
+              onSelect: () => {
+                setEnergyRaw(String(preset.energyWh));
+                setRegionId(preset.regionId);
+                setMonth(preset.month);
+                setYieldOverride(null);
+                setVoltage(preset.voltage);
+                setPanelRaw(String(preset.panelWatts));
+                setDerateRaw(String(preset.deratePercent));
+              },
+            }))}
+          />
+
           <CalculatorField
             id="solar-energie"
             label="Tagesbedarf in Wattstunden"
@@ -387,6 +485,7 @@ export function SolaranlageRechner() {
 
               <SizingHandoffFooter
                 summary={`Übergibt ${formatFixedDe(state.result.recommendedPeakWatts, 0)} Wp (${panelCountLabel(state.result.panelCount)} ${formatFixedDe(state.result.panelWatts, 0)} Wp) an den Schaltplan oder Dach-Planer.`}
+                shareQuery={shareQuery ?? ''}
                 onTransfer={() => {
                   useAppStore.getState().setSizingHandoff('solar', {
                     recommendedPeakWatts: state.result.recommendedPeakWatts,

@@ -240,7 +240,13 @@ export function PhoneCanvasTools({
       data-testid="phone-search"
       onClick={() => {
         setSheetOpen(false);
-        window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+        window.dispatchEvent(
+          new CustomEvent(
+            usePlannerStore.getState().isCanvasSearchOpen
+              ? CLOSE_CANVAS_SEARCH_EVENT
+              : OPEN_CANVAS_SEARCH_EVENT
+          )
+        );
       }}
       aria-label="Im Plan suchen"
       aria-pressed={isCanvasSearchOpen}

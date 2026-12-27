@@ -1,9 +1,13 @@
 import React from 'react';
-import { render, act } from '@testing-library/react';
+import { render, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Edge, Node, NodeProps, NodeTypes } from '@xyflow/react';
 import { FlowCanvas } from './FlowCanvas';
+import * as errorEdgesModule from './utils/errorEdges';
 import { ERROR_EDGE_Z_INDEX } from './utils/errorEdges';
+import { resetSingleLineProjectionCache } from './utils/singleLineProjection';
+import * as currentFlow from '../../lib/electricalGraph/currentFlow';
+import type { PathResult } from '../edges/utils/pathfinding';
 import type { PlannerState } from '../../store/usePlannerStore';
 import type { AppState } from '../../lib/store';
 
@@ -25,6 +29,7 @@ function setMockZoom(zoom: number) {
 }
 
 let mockCoarsePointer = true;
+let mockCableRoutes = new Map<string, PathResult>();
 
 // Reactive planner store
 let plannerState: PlannerState;
@@ -92,16 +97,13 @@ vi.mock('./hooks/useDashboardMetrics', () => ({
   }),
 }));
 
-vi.mock('../edges/utils/cableRouteStore', () => {
-  const emptyRoutes = new Map();
-  return {
-    CableRouteSync: () => null,
-    useCableRoute: () => undefined,
-    useCableRoutes: () => emptyRoutes,
-    publishCableRoutes: vi.fn(),
-    getCableRoute: () => undefined,
-  };
-});
+vi.mock('../edges/utils/cableRouteStore', () => ({
+  CableRouteSync: () => null,
+  useCableRoute: (id: string) => mockCableRoutes.get(id),
+  useCableRoutes: () => mockCableRoutes,
+  publishCableRoutes: vi.fn(),
+  getCableRoute: (id: string) => mockCableRoutes.get(id),
+}));
 
 vi.mock('../../store/usePlannerStore', () => {
   const usePlannerStore = <T,>(selector: (state: PlannerState) => T): T => {
@@ -280,6 +282,8 @@ describe('FlowCanvas render-count and isolation regressions', () => {
     metrics.calculatePathVoltageDropCalls = 0;
     currentZoom = 1;
     mockCoarsePointer = true;
+    mockCableRoutes = new Map<string, PathResult>();
+    resetSingleLineProjectionCache();
     plannerState = createInitialPlannerState(buildPlan25Nodes());
   });
 
@@ -474,6 +478,244 @@ describe('FlowCanvas render-count and isolation regressions', () => {
     expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe(plusOffsetAt175);
   });
 
+  it('batches all handle getBoundingClientRect reads before any inline style writes', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    const { container } = render(<FlowCanvas />);
+    const canvas = container.querySelector<HTMLElement>('.react-flow');
+    expect(canvas).not.toBeNull();
+
+    const makeRect = (top: number, left: number): DOMRect => ({
+      top,
+      bottom: top + 8,
+      left,
+      right: left + 8,
+      width: 8,
+      height: 8,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    });
+
+    const handlePlus = document.createElement('div');
+    handlePlus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handlePlus.dataset.nodeid = 'node-0';
+    handlePlus.dataset.handleid = 'plus';
+    handlePlus.style.setProperty('--planner-hit-offset-x', '12px');
+    handlePlus.style.setProperty('--planner-hit-offset-y', '-5px');
+
+    const handleMinus = document.createElement('div');
+    handleMinus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handleMinus.dataset.nodeid = 'node-0';
+    handleMinus.dataset.handleid = 'minus';
+    handleMinus.style.setProperty('--planner-hit-offset-y', '5px');
+
+    const handleAnchor = document.createElement('div');
+    handleAnchor.className = 'react-flow__handle react-flow__handle-right source';
+    handleAnchor.dataset.nodeid = 'node-0';
+    handleAnchor.dataset.handleid = 'anchor';
+    handleAnchor.style.setProperty('--planner-hit-offset-x', '8px');
+    handleAnchor.style.setProperty('--planner-hit-offset-y', '8px');
+
+    const handleTopA = document.createElement('div');
+    handleTopA.className = 'react-flow__handle react-flow__handle-top connectable target';
+    handleTopA.dataset.nodeid = 'node-1';
+    handleTopA.dataset.handleid = 'in-a';
+    handleTopA.style.setProperty('--planner-hit-offset-y', '9px');
+
+    const handleTopB = document.createElement('div');
+    handleTopB.className = 'react-flow__handle react-flow__handle-top connectable target';
+    handleTopB.dataset.nodeid = 'node-1';
+    handleTopB.dataset.handleid = 'in-b';
+
+    const allHandles = [handlePlus, handleMinus, handleAnchor, handleTopA, handleTopB];
+    allHandles.forEach((h) => canvas!.appendChild(h));
+
+    const events: Array<'read' | 'write'> = [];
+    vi.spyOn(handlePlus, 'getBoundingClientRect').mockImplementation(() => {
+      events.push('read');
+      return makeRect(100, 200);
+    });
+    vi.spyOn(handleMinus, 'getBoundingClientRect').mockImplementation(() => {
+      events.push('read');
+      return makeRect(110, 200);
+    });
+    vi.spyOn(handleTopA, 'getBoundingClientRect').mockImplementation(() => {
+      events.push('read');
+      return makeRect(50, 100);
+    });
+    vi.spyOn(handleTopB, 'getBoundingClientRect').mockImplementation(() => {
+      events.push('read');
+      return makeRect(50, 112);
+    });
+
+    allHandles.forEach((handle) => {
+      const origSet = handle.style.setProperty.bind(handle.style);
+      const origRemove = handle.style.removeProperty.bind(handle.style);
+      vi.spyOn(handle.style, 'setProperty').mockImplementation((prop, val, priority) => {
+        events.push('write');
+        return origSet(prop, val, priority);
+      });
+      vi.spyOn(handle.style, 'removeProperty').mockImplementation((prop) => {
+        events.push('write');
+        return origRemove(prop);
+      });
+    });
+
+    act(() => {
+      setMockZoom(0.5);
+    });
+
+    const readCount = events.filter((e) => e === 'read').length;
+    const writeCount = events.filter((e) => e === 'write').length;
+    expect(readCount).toBe(4);
+    expect(writeCount).toBeGreaterThan(0);
+    expect(events.lastIndexOf('read')).toBeLessThan(events.indexOf('write'));
+
+    // Stale orthogonal and non-connectable offsets were cleared in the write pass
+    expect(handleAnchor.style.getPropertyValue('--planner-hit-offset-x')).toBe('');
+    expect(handleAnchor.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-x')).toBe('');
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe('');
+    expect(handleTopA.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+    expect(handleTopA.style.getPropertyValue('--planner-hit-offset-x')).not.toBe('');
+  });
+
+  it('clears stale offsets on separation, side switch, or non-connectable transition and skips unchanged frames', async () => {
+    const queuedFrames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      queuedFrames.push(cb);
+      return queuedFrames.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    const flushFrames = () => {
+      while (queuedFrames.length > 0) {
+        const cb = queuedFrames.shift();
+        cb?.(0);
+      }
+    };
+
+    const { container } = render(<FlowCanvas />);
+    const canvas = container.querySelector<HTMLElement>('.react-flow');
+    expect(canvas).not.toBeNull();
+    flushFrames();
+
+    const makeRect = (top: number, left: number): DOMRect => ({
+      top,
+      bottom: top + 8,
+      left,
+      right: left + 8,
+      width: 8,
+      height: 8,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    });
+
+    let rectPlus = makeRect(100, 200);
+    let rectMinus = makeRect(110, 200);
+
+    const handlePlus = document.createElement('div');
+    handlePlus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handlePlus.dataset.nodeid = 'node-0';
+    handlePlus.dataset.handleid = 'plus';
+    const handleMinus = document.createElement('div');
+    handleMinus.className = 'react-flow__handle react-flow__handle-right connectable source';
+    handleMinus.dataset.nodeid = 'node-0';
+    handleMinus.dataset.handleid = 'minus';
+    canvas!.appendChild(handlePlus);
+    canvas!.appendChild(handleMinus);
+
+    const plusRectSpy = vi.spyOn(handlePlus, 'getBoundingClientRect').mockImplementation(() => rectPlus);
+    const minusRectSpy = vi.spyOn(handleMinus, 'getBoundingClientRect').mockImplementation(() => rectMinus);
+
+    act(() => {
+      setMockZoom(0.5);
+    });
+    await Promise.resolve();
+    flushFrames();
+
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe('');
+    expect(handleMinus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe('');
+
+    // Re-running with unchanged positions and zoom performs zero redundant style writes
+    // and zero redundant ARIA attribute writes
+    const plusSetStyleSpy = vi.spyOn(handlePlus.style, 'setProperty');
+    const plusRemoveStyleSpy = vi.spyOn(handlePlus.style, 'removeProperty');
+    const minusSetStyleSpy = vi.spyOn(handleMinus.style, 'setProperty');
+    const minusRemoveStyleSpy = vi.spyOn(handleMinus.style, 'removeProperty');
+    const plusSetAttrSpy = vi.spyOn(handlePlus, 'setAttribute');
+    const plusRemoveAttrSpy = vi.spyOn(handlePlus, 'removeAttribute');
+
+    // Trigger both a DOM mutation and a zoom tick before the next animation frame
+    plusRectSpy.mockClear();
+    minusRectSpy.mockClear();
+    const dummy = document.createElement('div');
+    canvas!.appendChild(dummy);
+    await Promise.resolve();
+    act(() => {
+      setMockZoom(0.5);
+    });
+    expect(queuedFrames).toHaveLength(1);
+    flushFrames();
+
+    // Coalesced into a single pass, with zero redundant style or ARIA writes
+    expect(plusRectSpy).toHaveBeenCalledTimes(1);
+    expect(minusRectSpy).toHaveBeenCalledTimes(1);
+    expect(plusSetStyleSpy).not.toHaveBeenCalled();
+    expect(plusRemoveStyleSpy).not.toHaveBeenCalled();
+    expect(minusSetStyleSpy).not.toHaveBeenCalled();
+    expect(minusRemoveStyleSpy).not.toHaveBeenCalled();
+    expect(plusSetAttrSpy).not.toHaveBeenCalled();
+    expect(plusRemoveAttrSpy).not.toHaveBeenCalled();
+
+    // 1) Separating handles beyond HANDLE_HIT_TARGET_SCREEN_PX clears stale offsets
+    rectPlus = makeRect(100, 200);
+    rectMinus = makeRect(200, 200);
+    act(() => {
+      setMockZoom(0.6);
+    });
+    flushFrames();
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+    expect(handleMinus.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+
+    // 2) Switching from vertical (right) to horizontal (top) clears the orthogonal axis
+    rectPlus = makeRect(100, 200);
+    rectMinus = makeRect(110, 200);
+    act(() => {
+      setMockZoom(0.5);
+    });
+    flushFrames();
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).not.toBe('');
+
+    handlePlus.classList.remove('react-flow__handle-right');
+    handlePlus.classList.add('react-flow__handle-top');
+    handleMinus.classList.remove('react-flow__handle-right');
+    handleMinus.classList.add('react-flow__handle-top');
+    rectPlus = makeRect(100, 200);
+    rectMinus = makeRect(100, 210);
+    act(() => {
+      setMockZoom(0.75);
+    });
+    flushFrames();
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-x')).not.toBe('');
+
+    // 3) Becoming non-connectable clears remaining inline offsets
+    handlePlus.classList.remove('connectable');
+    act(() => {
+      setMockZoom(0.8);
+    });
+    flushFrames();
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-x')).toBe('');
+    expect(handlePlus.style.getPropertyValue('--planner-hit-offset-y')).toBe('');
+  });
+
   it('does not re-run markErrorEdgesZIndex on node/edge hover while preserving error edge zIndex', () => {
     // High load + long thin cable triggers voltage drop > 3 % -> ERROR_EDGE_Z_INDEX
     const nodes: Node[] = [
@@ -528,5 +770,256 @@ describe('FlowCanvas render-count and isolation regressions', () => {
 
     // Voltage drop calculation was NOT re-run on any hover transition
     expect(metrics.calculatePathVoltageDropCalls).toBe(callsAfterMount);
+  });
+
+  it('skips markErrorEdgesZIndex on every drag frame in detail view when edges have explicit lengths', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-error',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 10 },
+      },
+    ];
+    plannerState = { ...createInitialPlannerState(nodes, edges), electricalRevision: 1 };
+    const markSpy = vi.spyOn(errorEdgesModule, 'markErrorEdgesZIndex');
+
+    render(<FlowCanvas />);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+    const markCallsAfterMount = markSpy.mock.calls.length;
+    const dropCallsAfterMount = metrics.calculatePathVoltageDropCalls;
+    expect(markCallsAfterMount).toBeGreaterThan(0);
+
+    // 30 drag frames update node positions without bumping electricalRevision
+    for (let frame = 1; frame <= 30; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'consumer-1' ? { ...node, position: { x: 300 + frame * 10, y: frame * 5 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    expect(markSpy).toHaveBeenCalledTimes(markCallsAfterMount);
+    expect(metrics.calculatePathVoltageDropCalls).toBe(dropCallsAfterMount);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+
+    // An electrical edit increments electricalRevision and recomputes error edges
+    act(() => {
+      const nextNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, data: { ...node.data, watts: 12 } } : node
+      );
+      updatePlannerState({ nodes: nextNodes, electricalRevision: 2 });
+    });
+    expect(markSpy).toHaveBeenCalledTimes(markCallsAfterMount + 1);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBeUndefined();
+  });
+
+  it('skips markErrorEdgesZIndex on drag frames when edges rely on cached cableRoutes', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 10, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-routed',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5 },
+      },
+    ];
+    mockCableRoutes = new Map<string, PathResult>([
+      [
+        'cable-routed',
+        {
+          path: 'M 0,0 L 1000,0',
+          waypoints: [
+            { x: 0, y: 0 },
+            { x: 1000, y: 0 },
+          ],
+          labelX: 500,
+          labelY: 0,
+          offsetX: 0,
+          offsetY: 0,
+          length: 1000,
+          bends: 0,
+          crossings: 0,
+          usedSearch: 'astar',
+        },
+      ],
+    ]);
+    plannerState = { ...createInitialPlannerState(nodes, edges), electricalRevision: 1 };
+    const markSpy = vi.spyOn(errorEdgesModule, 'markErrorEdgesZIndex');
+
+    render(<FlowCanvas />);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+    const markCallsAfterMount = markSpy.mock.calls.length;
+
+    for (let frame = 1; frame <= 15; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'consumer-1' ? { ...node, position: { x: 10 + frame * 12, y: 0 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    expect(markSpy).toHaveBeenCalledTimes(markCallsAfterMount);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+  });
+
+  it('reuses canonical getCableCurrents cache and skips markErrorEdgesZIndex during single-line view drags', async () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-plus',
+        source: 'bat',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 10 },
+      },
+      {
+        id: 'e-minus',
+        source: 'bat',
+        target: 'c1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 10 },
+      },
+    ];
+
+    // Warm up canonical cache before mounting single-line view
+    const warmModel = currentFlow.getCableCurrents(nodes, edges);
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+
+    plannerState = {
+      ...createInitialPlannerState(nodes, edges),
+      planView: 'single-line',
+      electricalRevision: 1,
+    };
+    const markSpy = vi.spyOn(errorEdgesModule, 'markErrorEdgesZIndex');
+
+    render(<FlowCanvas />);
+
+    // Wait for async singleLineProjector import to settle and bundle the two edges into one
+    await waitFor(() => {
+      expect(metrics.lastEdgesProp).toHaveLength(1);
+    });
+
+    // Single-line evaluation hit canonical modelCache (same model object, 0 extra solves)
+    // and marked the error edge identically to detail view
+    expect(currentsSpy).toHaveBeenCalled();
+    for (const result of currentsSpy.mock.results) {
+      expect(result.value).toBe(warmModel);
+    }
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+
+    const markCallsAfterProjection = markSpy.mock.calls.length;
+    const dropCallsAfterProjection = metrics.calculatePathVoltageDropCalls;
+
+    for (let frame = 1; frame <= 20; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'c1' ? { ...node, position: { x: 300 + frame * 10, y: frame * 4 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    expect(markSpy).toHaveBeenCalledTimes(markCallsAfterProjection);
+    expect(metrics.calculatePathVoltageDropCalls).toBe(dropCallsAfterProjection);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+  });
+
+  it('recomputes endpoint-distance fallback edges during drag when neither length nor cableRoutes exist', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 10, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-unrouted',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5 },
+      },
+    ];
+    plannerState = { ...createInitialPlannerState(nodes, edges), electricalRevision: 1 };
+
+    render(<FlowCanvas />);
+    // 10 px = 0.1 m -> under 3 % voltage drop limit
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBeUndefined();
+
+    // Drag consumer far away (1000 px = 10 m) -> exceeds 3 % voltage drop limit
+    act(() => {
+      const farNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, position: { x: 1000, y: 0 } } : node
+      );
+      updatePlannerState({ nodes: farNodes });
+    });
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+
+    // Drag consumer back close (10 px = 0.1 m) -> clears error zIndex
+    act(() => {
+      const nearNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, position: { x: 10, y: 0 } } : node
+      );
+      updatePlannerState({ nodes: nearNodes });
+    });
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBeUndefined();
   });
 });

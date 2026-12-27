@@ -68,9 +68,10 @@ function send(response, status, body, headers = {}) {
 }
 
 const server = createServer((request, response) => {
-  const url = new URL(request.url ?? '/', `http://localhost:${port}`);
+  let url;
   let pathname;
   try {
+    url = new URL(request.url ?? '/', `http://localhost:${port}`);
     pathname = decodeURIComponent(url.pathname);
   } catch {
     send(response, 400, 'Bad Request', { 'content-type': 'text/plain; charset=utf-8' });

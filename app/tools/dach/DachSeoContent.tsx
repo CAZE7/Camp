@@ -2,6 +2,8 @@ import Link from 'next/link';
 
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { SAFE_MARGIN_ROWS } from '@/lib/seo/staticContent/dach';
 import { vehicleTemplates } from '@/lib/vehicleTemplates';
 
@@ -25,6 +27,8 @@ function formatAreaM2(lengthM: number, widthM: number): string {
  * (identisch zum `FAQPage`-JSON-LD).
  */
 export function DachSeoContent() {
+  const pinCards = pinCardsForPath('/tools/dach/');
+
   return (
     <div className="border-t border-rule bg-paper text-ink">
       <div className="mx-auto w-full max-w-5xl space-y-12 px-5 py-12">
@@ -187,6 +191,8 @@ export function DachSeoContent() {
             <FaqAkkordeon entries={DACH_FAQ} />
           </div>
         </section>
+
+        <PinPreviewSection pins={pinCards} />
 
         <ContentRevisionStamp path="/tools/dach/" className="border-t border-rule pt-4" />
       </div>
