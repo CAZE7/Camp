@@ -1127,12 +1127,12 @@ describe('Inspector Component', () => {
 
       fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
       expect(screen.getByTestId('inspector-save-preset-voltage-12')).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByTestId('inspector-save-preset-voltage-24')).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByTestId('inspector-save-preset-voltage-48')).toHaveAttribute('aria-pressed', 'true');
-
-      // 48 V abwählen → [12, 24]
-      fireEvent.click(screen.getByTestId('inspector-save-preset-voltage-48'));
+      expect(screen.getByTestId('inspector-save-preset-voltage-24')).toHaveAttribute('aria-pressed', 'false');
       expect(screen.getByTestId('inspector-save-preset-voltage-48')).toHaveAttribute('aria-pressed', 'false');
+
+      // 24 V zusätzlich aktivieren → [12, 24]
+      fireEvent.click(screen.getByTestId('inspector-save-preset-voltage-24'));
+      expect(screen.getByTestId('inspector-save-preset-voltage-24')).toHaveAttribute('aria-pressed', 'true');
 
       fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
 
@@ -1144,6 +1144,199 @@ describe('Inspector Component', () => {
 
       window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
       resetCustomPresetsCacheForTests();
+    });
+
+    it('wählt bei einem 24-V-Wechselrichter nur 24 V vor, erhält das Speicher-Banner über Knoten-Updates und lässt es schließen', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      try {
+        let currentNode: PlannerFlowNode = {
+          id: 'inv-24',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Victron MultiPlus 24/2000',
+            continuousPower: 1600,
+            watts: 1600,
+            nominalVoltage: 24,
+            systemVoltageV: 24,
+            efficiency: 93,
+          },
+        };
+        const onUpdateNodeData = vi.fn((_id: string, patch: Record<string, unknown>) => {
+          currentNode = {
+            ...currentNode,
+            data: { ...currentNode.data, ...patch },
+          };
+        });
+
+        const { rerender } = render(
+          <Inspector selectedNode={currentNode} nodes={[currentNode]} onUpdateNodeData={onUpdateNodeData} />
+        );
+
+        fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
+        expect(screen.getByTestId('inspector-save-preset-voltage-12')).toHaveAttribute(
+          'aria-pressed',
+          'false'
+        );
+        expect(screen.getByTestId('inspector-save-preset-voltage-24')).toHaveAttribute(
+          'aria-pressed',
+          'true'
+        );
+        expect(screen.getByTestId('inspector-save-preset-voltage-48')).toHaveAttribute(
+          'aria-pressed',
+          'false'
+        );
+
+        fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
+
+        // Simuliert das sofortige Knoten-Update aus dem Store nach onUpdateNodeData
+        rerender(
+          <Inspector selectedNode={currentNode} nodes={[currentNode]} onUpdateNodeData={onUpdateNodeData} />
+        );
+
+        const banner = screen.getByTestId('inspector-save-custom-preset-status');
+        expect(banner).toHaveTextContent('„Victron MultiPlus 24/2000“ unter Eigene Modelle gespeichert.');
+
+        // Schließen-Button blendet das Banner aus
+        fireEvent.click(screen.getByTestId('inspector-save-custom-preset-status-dismiss'));
+        expect(screen.queryByTestId('inspector-save-custom-preset-status')).not.toBeInTheDocument();
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
+    it('zeigt ein beständiges Bestätigungsbanner nach Zurücksetzen auf Modellwerte und löscht es erst bei Knotenwechsel', () => {
+      let currentNode: PlannerFlowNode = {
+        id: 'mppt-reset-banner',
+        type: 'mpptController',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Mein Solarregler',
+          presetId: 'victron-smartsolar-mppt-100-30',
+          manufacturer: 'Victron Energy',
+          model: 'SmartSolar MPPT 100/30',
+          amps: 45,
+          maxPvVoltage: 100,
+          maxPvIsc: 35,
+          startupVoltageOffset: 5,
+          efficiency: 98,
+        },
+      };
+      const otherNode: PlannerFlowNode = {
+        id: 'shunt-other',
+        type: 'shunt',
+        position: { x: 200, y: 0 },
+        data: { label: 'Shunt', rating: 500 },
+      };
+      const onUpdateNodeData = vi.fn((_id: string, patch: Record<string, unknown>) => {
+        currentNode = {
+          ...currentNode,
+          data: { ...currentNode.data, ...patch },
+        };
+      });
+
+      const { rerender } = render(
+        <Inspector
+          selectedNode={currentNode}
+          nodes={[currentNode, otherNode]}
+          onUpdateNodeData={onUpdateNodeData}
+        />
+      );
+
+      fireEvent.click(screen.getByTestId('inspector-preset-reset'));
+      rerender(
+        <Inspector
+          selectedNode={currentNode}
+          nodes={[currentNode, otherNode]}
+          onUpdateNodeData={onUpdateNodeData}
+        />
+      );
+
+      expect(screen.getByTestId('inspector-save-custom-preset-status')).toHaveTextContent(
+        'Auf Modellwerte von „Victron SmartSolar MPPT 100/30“ zurückgesetzt.'
+      );
+
+      // Wechsel auf anderen Knoten setzt das Banner zurück
+      rerender(
+        <Inspector
+          selectedNode={otherNode}
+          nodes={[currentNode, otherNode]}
+          onUpdateNodeData={onUpdateNodeData}
+        />
+      );
+      expect(screen.queryByTestId('inspector-save-custom-preset-status')).not.toBeInTheDocument();
+    });
+
+    it('bewahrt den showIncompatiblePresets-Toggle bei Feld-Updates am selben Knoten und synchronisiert systemVoltageV im InverterInspector', () => {
+      const battery12v: PlannerFlowNode = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '12V Batterie', capacity: 100, chemistry: 'AGM', nominalVoltage: 12 },
+      };
+      let inverterNode: PlannerFlowNode = {
+        id: 'inv-sync',
+        type: 'inverter',
+        position: { x: 240, y: 0 },
+        data: {
+          label: 'Wechselrichter',
+          continuousPower: 1200,
+          watts: 1200,
+          nominalVoltage: 12,
+          systemVoltageV: 12,
+        },
+      };
+      const onUpdateNodeData = vi.fn((_id: string, patch: Record<string, unknown>) => {
+        inverterNode = {
+          ...inverterNode,
+          data: { ...inverterNode.data, ...patch },
+        };
+      });
+
+      const { rerender } = render(
+        <Inspector
+          selectedNode={inverterNode}
+          nodes={[battery12v, inverterNode]}
+          onUpdateNodeData={onUpdateNodeData}
+        />
+      );
+
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      const toggleBtn = screen.getByTestId('hardware-preset-toggle-incompatible');
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
+
+      // Nennspannung im InverterInspector ändern → synchronisiert systemVoltageV
+      const voltageInput = screen.getByLabelText(/Nennspannung \(V\)/i);
+      fireEvent.change(voltageInput, { target: { value: '24' } });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('inv-sync', {
+        nominalVoltage: 24,
+        systemVoltageV: 24,
+      });
+
+      // Rerender mit aktualisiertem Knoten darf den Inkompatibilitäts-Toggle nicht zurücksetzen
+      rerender(
+        <Inspector
+          selectedNode={inverterNode}
+          nodes={[battery12v, inverterNode]}
+          onUpdateNodeData={onUpdateNodeData}
+        />
+      );
+      expect(screen.getByTestId('hardware-preset-toggle-incompatible')).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+
+      // Leeren der Nennspannung löscht auch systemVoltageV
+      fireEvent.change(screen.getByLabelText(/Nennspannung \(V\)/i), { target: { value: '' } });
+      expect(onUpdateNodeData).toHaveBeenLastCalledWith('inv-sync', {
+        nominalVoltage: undefined,
+        systemVoltageV: undefined,
+      });
     });
   });
 

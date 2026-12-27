@@ -18,6 +18,7 @@ import {
 } from './bom';
 import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
 import { createCustomPreset } from '../../../lib/domain/customPresets';
+import { buildEblRetrofitPlan, DEFAULT_EBL_RETROFIT_CONFIG } from '../../../lib/eblRetrofit';
 import { PX_PER_METER } from '../../../lib/units';
 import { getSystemVoltage } from '../../../lib/vde-standards';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
@@ -1982,5 +1983,26 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(exactItem?.count).toBe(1);
     expect(customizedItem).toBeDefined();
     expect(customizedItem?.count).toBe(1);
+  });
+
+  it('löst alle EBL-Leitungsenden in buildCableSchedule und buildBom ohne unknown-Warnungen oder unknown-Kabelschuh-Buckets auf', () => {
+    const plan = buildEblRetrofitPlan(DEFAULT_EBL_RETROFIT_CONFIG);
+    const nodes = plan.nodes as Node[];
+    const edges = plan.edges as Edge<CableEdgeData>[];
+
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    const eblRows = schedule.filter((row) => row.fromNodeId === 'ebl-block' || row.toNodeId === 'ebl-block');
+
+    expect(eblRows.length).toBeGreaterThanOrEqual(4);
+    for (const row of eblRows) {
+      expect(row.fromTerminal?.kind, `fromTerminal von ${row.edgeId}`).not.toBe('unknown');
+      expect(row.toTerminal?.kind, `toTerminal von ${row.edgeId}`).not.toBe('unknown');
+      expect(row.warningReason ?? '', `Warnungen von ${row.edgeId}`).not.toContain(
+        'Anschlussart am Gerät prüfen'
+      );
+    }
+
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+    expect(bom.cableLugs?.some((lug) => lug.kind === 'unknown')).toBe(false);
   });
 });

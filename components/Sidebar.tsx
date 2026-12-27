@@ -17,6 +17,7 @@ import { CategorySection } from './sidebar/CategorySection';
 import { ComponentTile } from './sidebar/ComponentTile';
 import { CustomPresetManagerModal } from './sidebar/CustomPresetManagerModal';
 import { SidebarSearch } from './sidebar/SidebarSearch';
+import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
 import { usePlannerStore } from '../store/usePlannerStore';
 
 interface SidebarProps {
@@ -58,7 +59,19 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const brandSelectRef = useRef<HTMLSelectElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchAnnounceTimerRef = useRef<number | null>(null);
-  const planNodes = usePlannerStore((state) => state.nodes ?? []);
+  const electricalRevision = usePlannerStore((state) => state.electricalRevision);
+  // Fallback für isolierte Unit-Test-Mocks ohne `electricalRevision`: im
+  // produktiven Store ist `electricalRevision` immer eine Zahl, sodass dort
+  // keine Subscription auf `state.nodes` entsteht.
+  const fallbackNodes = usePlannerStore((state) =>
+    typeof state.electricalRevision === 'number' ? null : (state.nodes ?? [])
+  );
+  const derivedSystemVoltage = useMemo(() => {
+    if (mode !== 'electric') return 12;
+    const nodes = fallbackNodes ?? usePlannerStore.getState().nodes ?? [];
+    return getDisplaySystemVoltage(nodes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Systemspannung wird gezielt bei Änderungen von electricalRevision (bzw. fallbackNodes in Teil-Mocks) neu abgeleitet.
+  }, [mode, electricalRevision, fallbackNodes]);
   const activeComponents = useComponentCatalog(mode);
   const {
     systemVoltage,
@@ -70,7 +83,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     renamePreset,
   } = useUnifiedPresetCatalog({
     mode,
-    nodes: planNodes,
+    systemVoltage: derivedSystemVoltage,
     includeIncompatible: showIncompatiblePresets,
   });
   const manufacturers = useMemo(() => {
@@ -100,28 +113,43 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     };
   }, []);
 
-  const filteredComponents = isBrandFiltered
-    ? []
-    : activeComponents.filter((item) => matchesCatalogSearch(item, searchTerm));
-  const filteredDevices =
-    mode === 'electric' && !isBrandFiltered
-      ? deviceAssistant.filter((item) => matchesCatalogSearch(item, searchTerm))
-      : [];
-  const filteredPresets = hardwarePresets.filter((item) => {
-    if (effectiveBrand && normalizePresetManufacturer(item.manufacturer ?? '') !== effectiveBrand) {
-      return false;
-    }
-    return matchesCatalogSearch(item, searchTerm);
-  });
-  const filteredCustomPresets = customPresets.filter((item) => {
-    if (effectiveBrand && normalizePresetManufacturer(item.manufacturer ?? '') !== effectiveBrand) {
-      return false;
-    }
-    return matchesCatalogSearch(item, searchTerm);
-  });
+  const filteredComponents = useMemo(
+    () => (isBrandFiltered ? [] : activeComponents.filter((item) => matchesCatalogSearch(item, searchTerm))),
+    [isBrandFiltered, activeComponents, searchTerm]
+  );
+  const filteredDevices = useMemo(
+    () =>
+      mode === 'electric' && !isBrandFiltered
+        ? deviceAssistant.filter((item) => matchesCatalogSearch(item, searchTerm))
+        : [],
+    [mode, isBrandFiltered, searchTerm]
+  );
+  const filteredPresets = useMemo(
+    () =>
+      hardwarePresets.filter((item) => {
+        if (effectiveBrand && normalizePresetManufacturer(item.manufacturer ?? '') !== effectiveBrand) {
+          return false;
+        }
+        return matchesCatalogSearch(item, searchTerm);
+      }),
+    [hardwarePresets, effectiveBrand, searchTerm]
+  );
+  const filteredCustomPresets = useMemo(
+    () =>
+      customPresets.filter((item) => {
+        if (effectiveBrand && normalizePresetManufacturer(item.manufacturer ?? '') !== effectiveBrand) {
+          return false;
+        }
+        return matchesCatalogSearch(item, searchTerm);
+      }),
+    [customPresets, effectiveBrand, searchTerm]
+  );
 
-  const { categories, byCategory } = groupByCategory(filteredComponents);
-  const { categories: presetCategories, byCategory: presetsByCategory } = groupByCategory(filteredPresets);
+  const { categories, byCategory } = useMemo(() => groupByCategory(filteredComponents), [filteredComponents]);
+  const { categories: presetCategories, byCategory: presetsByCategory } = useMemo(
+    () => groupByCategory(filteredPresets),
+    [filteredPresets]
+  );
 
   const defaultOpen = DEFAULT_OPEN_CATEGORY[mode];
   const isCatOpen = (category: string) =>

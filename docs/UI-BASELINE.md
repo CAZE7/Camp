@@ -250,6 +250,16 @@ Aktualisiert wurden ausschließlich die acht Linux-Aufnahmen
 in `tests/e2e/visual.spec.ts-snapshots/`; alle übrigen 40 Routen-Bilder und
 die DE-Pixel-Baselines blieben unverändert.
 
+**Durchgeführter Refresh (2026-12-27, nach PR #928)** — PR #928 (`b26e9c16`)
+hat `@base-ui/react/select` auf `/tools/dach/` und `/tools/heizung/` durch
+`NativeSelect` (`min-h-11`) ersetzt, was sechs Linux-Aufnahmen über die
+2-%-Schwelle verschob (4–5 % Diff, visuell ohne Clipping/Überlappung geprüft).
+Aktualisiert wurden ausschließlich die sechs betroffenen Linux-Aufnahmen
+`route-heizung-{light,dark}-tablet-768-linux.png` sowie
+`route-dach-{light,dark}-{mobile-375,touch-pixel5}-linux.png` in
+`tests/e2e/visual.spec.ts-snapshots/`; alle übrigen Routen-Bilder und die
+DE-Pixel-Baselines blieben unverändert.
+
 ## 5. Lokale Nicht-Pixel-Gates
 
 Auch ohne Playwright-Browser schützen diese schnellen Checks die Baseline:

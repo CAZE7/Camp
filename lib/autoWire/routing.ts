@@ -1,4 +1,5 @@
 import type { Node } from '../domain/graph'; // ARCH-001
+import { createCableEdge } from '../domain/cableEdgeData';
 import { BUILTIN_COMPONENT_DEFAULTS } from '../domain/componentDefaults';
 import {
   FUSED_BUSBAR_SLOTS,
@@ -129,13 +130,12 @@ export function addDcEdge(
   const key = `${sourceId}|${targetId}|${sourceHandle}|${targetHandle}`;
   if (existingConnections.has(key)) return null;
   existingConnections.add(key);
-  const edge: CableEdge = {
+  const edge: CableEdge = createCableEdge({
     id: nextAutoEdgeId(edgeIdRef, 'e-auto-'),
     source: sourceId,
     target: targetId,
     sourceHandle,
     targetHandle,
-    type: 'cableEdge',
     // AUDIT D2: Herkunft als DATENFELD, nicht als ID-Präfix — AutoWire
     // erkennt seine eigenen Kanten am Flag wieder und ersetzt nur die.
     //
@@ -144,7 +144,7 @@ export function addDcEdge(
     // Messwert. Sie muss als solche erkennbar sein — sonst zeigt der Inspector
     // sie wie eine Nutzereingabe an.
     data: { length, lengthIsAssumption: true, edgeDomain: domain, autoWired: true },
-  };
+  });
   newEdges.push(edge);
   dcEdges.push(edge);
   return edge;
@@ -299,15 +299,14 @@ export function addDcSeriesEdge(
   const reverseKey = `${targetId}|${sourceId}|minus|plus`;
   if (existingConnections.has(forwardKey) || existingConnections.has(reverseKey)) return null;
   existingConnections.add(forwardKey);
-  const edge: CableEdge = {
+  const edge: CableEdge = createCableEdge({
     id: nextAutoEdgeId(edgeIdRef, 'e-auto-'),
     source: sourceId,
     target: targetId,
     sourceHandle: 'plus',
     targetHandle: 'minus',
-    type: 'cableEdge',
     data: { length, lengthIsAssumption: true, edgeDomain: 'DC_12V', autoWired: true },
-  };
+  });
   newEdges.push(edge);
   dcEdges.push(edge);
   return edge;
@@ -327,17 +326,18 @@ export function addAcEdge(
   const key = `${sourceId}|${targetId}|${sourceHandle}|${targetHandle}`;
   if (existingConnections.has(key)) return;
   existingConnections.add(key);
-  newEdges.push({
-    id: nextAutoEdgeId(edgeIdRef, 'e-auto-ac-'),
-    source: sourceId,
-    target: targetId,
-    sourceHandle,
-    targetHandle,
-    type: 'cableEdge',
-    // AUDIT D2: s. addDcEdge — Flag statt String-Präfix.
-    // `lengthIsAssumption`: s. addDcEdge.
-    data: { length, lengthIsAssumption: true, crossSection, edgeDomain: 'AC_230V', autoWired: true },
-  });
+  newEdges.push(
+    createCableEdge({
+      id: nextAutoEdgeId(edgeIdRef, 'e-auto-ac-'),
+      source: sourceId,
+      target: targetId,
+      sourceHandle,
+      targetHandle,
+      // AUDIT D2: s. addDcEdge — Flag statt String-Präfix.
+      // `lengthIsAssumption`: s. addDcEdge.
+      data: { length, lengthIsAssumption: true, crossSection, edgeDomain: 'AC_230V', autoWired: true },
+    })
+  );
 }
 
 export type Rails = { plus: Node; minus: Node };
