@@ -1025,9 +1025,29 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
       const ratio = contrastRatio(colorOf(block, 'control-border'), colorOf(block, surface));
       expect(ratio, `--control-border auf --${surface} (${theme})`).toBeGreaterThanOrEqual(3);
     });
+
+    it(`[${theme}] Switch deaktiviert: Thumb (--control-border) auf Spur (--surface-raised) ≥ 3:1 (WCAG 1.4.11)`, () => {
+      const ratio = contrastRatio(colorOf(block, 'control-border'), colorOf(block, 'surface-raised'));
+      expect(ratio, `Switch-Thumb --control-border auf --surface-raised (${theme})`).toBeGreaterThanOrEqual(
+        3
+      );
+    });
+
+    it.each(SURFACES)(
+      `[${theme}] Switch aktiviert: Spur (--primary) auf --%s ≥ 3:1 (WCAG 1.4.11)`,
+      (surface) => {
+        const ratio = contrastRatio(colorOf(block, 'primary'), colorOf(block, surface));
+        expect(ratio, `Switch-Spur --primary auf --${surface} (${theme})`).toBeGreaterThanOrEqual(3);
+      }
+    );
+
+    it(`[${theme}] Switch aktiviert: Thumb (--primary-foreground) auf Spur (--primary) ≥ 3:1 (WCAG 1.4.11)`, () => {
+      const ratio = contrastRatio(colorOf(block, 'primary-foreground'), colorOf(block, 'primary'));
+      expect(ratio, `Switch-Thumb --primary-foreground auf --primary (${theme})`).toBeGreaterThanOrEqual(3);
+    });
   }
 
-  it('verbietet border-rule auf Formularfeldern (<input>, <select>, DecimalInput, SelectTrigger)', () => {
+  it('verbietet border-rule auf Formularfeldern (<input>, <select>, DecimalInput, SelectTrigger, SwitchPrimitive.Root)', () => {
     const ROOTS = ['app', 'components'] as const;
     const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
     const CONTROL_TAGS = new Set([
@@ -1036,6 +1056,7 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
       'DecimalInput',
       'SelectTrigger',
       'SelectPrimitive.Trigger',
+      'SwitchPrimitive.Root',
     ]);
     const BORDER_RULE_CLASS = /(?:^|[\s"'`:])border-rule(?=$|[\s"'`/])/;
     const offenders: string[] = [];
@@ -1087,6 +1108,47 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     }
 
     expect(offenders, `Formularfelder mit border-rule (WCAG 1.4.11):\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('erzwingt kontrastreiche Kanten- und Thumb-Tokens auf SwitchPrimitive.Root und SwitchPrimitive.Thumb', () => {
+    const file = 'components/ui/switch.tsx';
+    const src = readFileSync(resolve(process.cwd(), file), 'utf8');
+    const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+    let rootClassName = '';
+    let thumbClassName = '';
+
+    const visit = (node: ts.Node) => {
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const tagName = node.tagName.getText(sf);
+        if (tagName === 'SwitchPrimitive.Root' || tagName === 'SwitchPrimitive.Thumb') {
+          for (const prop of node.attributes.properties) {
+            if (ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer) {
+              const text = prop.initializer.getText(sf);
+              if (tagName === 'SwitchPrimitive.Root') rootClassName = text;
+              if (tagName === 'SwitchPrimitive.Thumb') thumbClassName = text;
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+
+    expect(rootClassName, 'SwitchPrimitive.Root muss className definieren').not.toBe('');
+    expect(rootClassName).toContain('data-unchecked:border-control-border');
+    expect(rootClassName).toContain('data-checked:border-transparent');
+    expect(rootClassName).toContain('data-unchecked:bg-surface-raised');
+    expect(rootClassName).toContain('data-checked:bg-primary');
+    // Kein unbedingtes border-transparent und kein kantenloser oder kontrastarmer Off-Zustand
+    expect(rootClassName).not.toMatch(/(?:^|[\s"'`])border-transparent(?=$|[\s"'`/])/);
+    expect(rootClassName).not.toMatch(/(?:^|[\s"'`:])border-(?:rule|0|none)(?=$|[\s"'`/])/);
+    expect(rootClassName).not.toContain('data-unchecked:border-transparent');
+    expect(rootClassName).not.toContain('data-unchecked:bg-input');
+
+    expect(thumbClassName, 'SwitchPrimitive.Thumb muss className definieren').not.toBe('');
+    expect(thumbClassName).toContain('data-unchecked:bg-control-border');
+    expect(thumbClassName).toContain('data-checked:bg-primary-foreground');
   });
 });
 
