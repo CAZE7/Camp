@@ -1,12 +1,11 @@
 'use client';
 
 import type React from 'react';
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
   Cpu,
-  Droplets,
   Home,
   Layers,
   LayoutTemplate,
@@ -15,7 +14,6 @@ import {
   SlidersHorizontal,
   Workflow,
   X,
-  Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -24,6 +22,7 @@ import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../st
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { useAppStore } from '../../../lib/store';
 import { SaveIndicator } from './SaveIndicator';
+import { PlannerDomainTablist } from './PlannerDomainTablist';
 import {
   PlannerMessageSlot,
   resolvePlannerMessage,
@@ -428,48 +427,31 @@ function PhonePartsList({
   const list = viewMode === 'water' ? waterNodes : nodes;
   const wires = viewMode === 'water' ? waterEdges : edges;
   const isWater = viewMode === 'water';
+  const partsBaseId = useId();
+  const partsPanelId = `${partsBaseId}-panel`;
+  const partsTabPrefix = `${partsBaseId}-tab`;
+  const activePartsTabId = `${partsTabPrefix}-${viewMode}`;
 
   const domainSwitcher = (
-    <div
-      role="tablist"
-      aria-label="Planbereich"
-      data-testid="phone-parts-domain-switch"
-      className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-1.5"
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={!isWater}
-        data-testid="phone-parts-viewmode-electric"
-        onClick={() => setViewMode('electric')}
-        className={`cad-btn min-h-11 flex-1 justify-center gap-1.5 ${
-          !isWater ? 'cad-btn--active' : 'cad-btn--line'
-        }`}
-      >
-        <Zap size={16} aria-hidden="true" />
-        <span>Elektrik</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={isWater}
-        data-testid="phone-parts-viewmode-water"
-        onClick={() => setViewMode('water')}
-        className={`cad-btn min-h-11 flex-1 justify-center gap-1.5 ${
-          isWater ? 'cad-btn--active' : 'cad-btn--line'
-        }`}
-      >
-        <Droplets size={16} aria-hidden="true" />
-        <span>Wasser</span>
-      </button>
-    </div>
+    <PlannerDomainTablist
+      variant="phone-parts"
+      viewMode={viewMode}
+      onSelectViewMode={setViewMode}
+      panelId={partsPanelId}
+      idPrefix={partsTabPrefix}
+    />
   );
 
   if (list.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         {domainSwitcher}
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <div
+          id={partsPanelId}
+          role="tabpanel"
+          aria-labelledby={activePartsTabId}
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+        >
           <h2 className="text-base font-semibold text-foreground">
             {!capabilities.canMutatePlan
               ? 'Keine Bauteile im geteilten Plan'
@@ -502,70 +484,77 @@ function PhonePartsList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {domainSwitcher}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <h2 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-          {viewMode === 'water' ? 'Wasser' : 'Elektrik'} · {list.length}{' '}
-          {list.length === 1 ? 'Bauteil' : 'Bauteile'} · {wires.length}{' '}
-          {wires.length === 1 ? 'Leitung' : 'Leitungen'}
-        </h2>
-        {capabilities.canMutatePlan && (
-          <button
-            type="button"
-            onClick={onOpenCatalog}
-            className="cad-btn cad-btn--line min-h-11"
-            data-testid="phone-add"
-          >
-            Hinzufügen
-          </button>
-        )}
-      </div>
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <ul
-          data-testid="phone-parts-list"
-          className="min-h-0 flex-1 scroll-pb-6 divide-y divide-border overflow-y-auto overscroll-contain pb-6"
-        >
-          {list.map((node) => {
-            const selected = selectedNodes.some((entry) => entry.id === node.id);
-            const typeLabel = labelOfType(node.type, 'Bauteil');
-            const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
-            return (
-              <li key={node.id}>
-                <button
-                  type="button"
-                  data-testid={`phone-part-${node.id}`}
-                  aria-current={selected ? 'true' : undefined}
-                  onClick={() => {
-                    setSelectedNodes([node]);
-                    setSelectedEdges([]);
-                    onOpenDetail();
-                  }}
-                  className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                    selected ? 'bg-accent' : ''
-                  }`}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
-                    <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
-                  </span>
-                  <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface-panel to-transparent"
-        />
-      </div>
-      <p
-        className="shrink-0 border-t border-border px-3 py-2 text-xs text-ink-soft"
-        data-testid="phone-selection-hint"
+      <div
+        id={partsPanelId}
+        role="tabpanel"
+        aria-labelledby={activePartsTabId}
+        className="flex min-h-0 flex-1 flex-col"
       >
-        {selectedNodes.length === 0
-          ? 'Zeile antippen öffnet die Eigenschaften.'
-          : `${selectedNodes.length} Element${selectedNodes.length === 1 ? '' : 'e'} gewählt.`}
-      </p>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+          <h2 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+            {viewMode === 'water' ? 'Wasser' : 'Elektrik'} · {list.length}{' '}
+            {list.length === 1 ? 'Bauteil' : 'Bauteile'} · {wires.length}{' '}
+            {wires.length === 1 ? 'Leitung' : 'Leitungen'}
+          </h2>
+          {capabilities.canMutatePlan && (
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              className="cad-btn cad-btn--line min-h-11"
+              data-testid="phone-add"
+            >
+              Hinzufügen
+            </button>
+          )}
+        </div>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <ul
+            data-testid="phone-parts-list"
+            className="min-h-0 flex-1 scroll-pb-6 divide-y divide-border overflow-y-auto overscroll-contain pb-6"
+          >
+            {list.map((node) => {
+              const selected = selectedNodes.some((entry) => entry.id === node.id);
+              const typeLabel = labelOfType(node.type, 'Bauteil');
+              const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
+              return (
+                <li key={node.id}>
+                  <button
+                    type="button"
+                    data-testid={`phone-part-${node.id}`}
+                    aria-current={selected ? 'true' : undefined}
+                    onClick={() => {
+                      setSelectedNodes([node]);
+                      setSelectedEdges([]);
+                      onOpenDetail();
+                    }}
+                    className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                      selected ? 'bg-accent' : ''
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
+                      <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
+                    </span>
+                    <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface-panel to-transparent"
+          />
+        </div>
+        <p
+          className="shrink-0 border-t border-border px-3 py-2 text-xs text-ink-soft"
+          data-testid="phone-selection-hint"
+        >
+          {selectedNodes.length === 0
+            ? 'Zeile antippen öffnet die Eigenschaften.'
+            : `${selectedNodes.length} Element${selectedNodes.length === 1 ? '' : 'e'} gewählt.`}
+        </p>
+      </div>
     </div>
   );
 }

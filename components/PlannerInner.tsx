@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { ReactFlowProvider } from '@xyflow/react';
 import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
@@ -799,6 +799,11 @@ function PlannerShell() {
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomain = usePlannerStore((state) => state.toggleDomain);
   const activeDomains = useMemo(() => new Set(activeDomainList), [activeDomainList]);
+  const canvasPanelId = `${useId()}-canvas-panel`;
+  const [activeCanvasDomainTabId, setActiveCanvasDomainTabId] = useState<string | null>(null);
+  const handleActiveCanvasDomainTabIdChange = useCallback((tabId: string | null) => {
+    setActiveCanvasDomainTabId(tabId);
+  }, []);
 
   /**
    * Dokument-Sperre: Der Planer IST das Dokument auf `/planer/`, kein Abschnitt
@@ -869,7 +874,10 @@ function PlannerShell() {
       */}
       {!phoneChrome && (
         <div data-testid="planner-desktop-chrome" className="flex shrink-0 flex-col">
-          <PlannerDashboard />
+          <PlannerDashboard
+            domainPanelId={canvasPanelId}
+            onActiveDomainTabIdChange={handleActiveCanvasDomainTabIdChange}
+          />
         </div>
       )}
       {phoneChrome && <PlannerPhoneHeader projectName={projectName} />}
@@ -915,6 +923,8 @@ function PlannerShell() {
               onOpenDetail={openPhoneDetail}
               activeDomains={activeDomains}
               onToggleDomain={toggleDomain}
+              domainPanelId={canvasPanelId}
+              onActiveDomainTabIdChange={handleActiveCanvasDomainTabIdChange}
             />
           )}
           {/*
@@ -929,6 +939,12 @@ function PlannerShell() {
           */}
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             <div
+              id={canvasPanelId}
+              role="tabpanel"
+              aria-labelledby={activeCanvasDomainTabId ?? undefined}
+              aria-label={
+                activeCanvasDomainTabId ? undefined : viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan'
+              }
               data-testid="planner-canvas-surface"
               className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
               inert={
