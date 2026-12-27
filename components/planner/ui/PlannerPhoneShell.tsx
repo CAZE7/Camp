@@ -864,6 +864,26 @@ function PhoneMoreView({
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Ausgabe</p>
           {row('Stückliste', '', actions.openBom, 'action-bom')}
           {row(
+            'Kabelplan',
+            viewMode === 'water'
+              ? 'Nur im Elektrikplan verfügbar'
+              : 'Leitungsliste, Querschnitte und Kabelschuhe',
+            () => {
+              if (viewMode === 'water') return;
+              if (typeof actions.toggleKabelplan === 'function') {
+                actions.toggleKabelplan();
+                return;
+              }
+              const current = usePlannerStore.getState();
+              if (current.planView === 'circuits') {
+                current.setPlanView?.(current.lastCanvasView ?? 'detail');
+              }
+              current.setKabelplanOpen?.(true);
+            },
+            'action-kabelplan',
+            viewMode === 'water'
+          )}
+          {row(
             'Plan als Bild exportieren',
             'PNG, für Foren und Doku',
             () => void actions.exportImage(),

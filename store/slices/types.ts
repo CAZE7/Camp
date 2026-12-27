@@ -252,6 +252,8 @@ export interface PlannerState {
 
   /** Darstellungsart Detailplan / Einlinien / Stromkreise — siehe `PlanView`. */
   planView: PlanView;
+  /** Zuletzt aktive Zeichenflächen-Ansicht (für Rückkehr aus `circuits`). */
+  lastCanvasView: Exclude<PlanView, 'circuits'>;
   setPlanView: (view: PlanView) => void;
 
   /**

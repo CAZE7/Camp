@@ -4,7 +4,7 @@ import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import type { PlannerFlowNode } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { KabelplanDrawer } from './KabelplanDrawer';
+import { computeMaxDrawerHeight, KabelplanDrawer } from './KabelplanDrawer';
 
 const nodesFixture: PlannerFlowNode[] = [
   {
@@ -119,6 +119,7 @@ describe('KabelplanDrawer', () => {
       store.setSelectedNodes([]);
       store.setSelectedEdges([]);
       store.setHighlightedEdgeId(null);
+      store.setPlanView('detail');
       store.setKabelplanOpen(true);
     });
   });
@@ -311,5 +312,85 @@ describe('KabelplanDrawer', () => {
       ]);
     });
     expect(screen.getByTestId('kabelplan-filter-DC_12V')).toHaveTextContent('48 V DC');
+  });
+
+  it('wechselt beim Zeilenklick aus der Stromkreis-Ansicht zurück zur letzten Schaltplan-Ansicht vor focusElement', () => {
+    const focusListener = vi.fn();
+    window.addEventListener('planner-focus-element', focusListener);
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.setPlanView('single-line');
+      store.setPlanView('circuits');
+    });
+    expect(usePlannerStore.getState().planView).toBe('circuits');
+    expect(usePlannerStore.getState().lastCanvasView).toBe('single-line');
+
+    render(<KabelplanDrawer />);
+    fireEvent.click(screen.getByTestId('kabelplan-row-e-dc-main'));
+
+    expect(usePlannerStore.getState().planView).toBe('single-line');
+    expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-dc-main');
+    expect(focusListener).toHaveBeenCalledTimes(1);
+    window.removeEventListener('planner-focus-element', focusListener);
+  });
+
+  it('begrenzt die Drawer-Höhe relativ zur Fensterhöhe und aktualisiert die Grenze bei Resize', () => {
+    expect(computeMaxDrawerHeight(600)).toBe(240);
+    expect(computeMaxDrawerHeight(600, 436)).toBe(216);
+    expect(computeMaxDrawerHeight(1600)).toBe(560);
+
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 600 });
+    try {
+      render(<KabelplanDrawer />);
+      const drawer = screen.getByTestId('kabelplan-drawer');
+      const handle = screen.getByTestId('kabelplan-resize-handle');
+
+      expect(Number(handle.getAttribute('aria-valuemax'))).toBe(240);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(240);
+      expect(drawer.style.height).toBe('240px');
+      expect(drawer.style.maxHeight).toBe('240px');
+
+      // ArrowUp darf die Obergrenze nicht überschreiten.
+      fireEvent.keyDown(handle, { key: 'ArrowUp' });
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(240);
+
+      // Vergrößern auf 1000 px erweitert das Limit, anschließendes Verkleinern klemmt wieder.
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 1000 });
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(Number(handle.getAttribute('aria-valuemax'))).toBe(400);
+      fireEvent.keyDown(handle, { key: 'ArrowUp' });
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(264);
+
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 520 });
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(Number(handle.getAttribute('aria-valuemax'))).toBe(208);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(208);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        writable: true,
+        value: originalInnerHeight,
+      });
+    }
+  });
+
+  it('rendert im phoneSheet-Modus als Vollflächen-Blatt ohne Größenregler und meldet Zeilenauswahl', () => {
+    const onSelectRowMobile = vi.fn();
+    render(<KabelplanDrawer phoneSheet onSelectRowMobile={onSelectRowMobile} />);
+
+    const drawer = screen.getByTestId('kabelplan-drawer');
+    expect(drawer).toHaveAttribute('data-phone-sheet', 'true');
+    expect(screen.queryByTestId('kabelplan-resize-handle')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('kabelplan-row-e-dc-main'));
+    expect(onSelectRowMobile).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('kabelplan-close'));
+    expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
   });
 });

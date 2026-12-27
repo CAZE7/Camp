@@ -2,6 +2,7 @@
 
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Cable,
   Camera,
   Check,
   ClipboardPaste,
@@ -135,6 +136,8 @@ export interface PlannerActions {
   saveProject: () => void;
   openProject: () => Promise<void>;
   openBom: () => void;
+  toggleKabelplan: () => void;
+  kabelplanDisabled: boolean;
   openWarnings: () => void;
   /** Kabelwege optimieren — dieselbe Sperrbedingung wie der Menüeintrag. */
   runOptimizeRouting: () => void;
@@ -239,6 +242,11 @@ export function usePlannerActions({
     setSidebarOpen,
     isInspectorOpen,
     setInspectorOpen,
+    isKabelplanOpen,
+    setKabelplanOpen,
+    storeToggleKabelplan,
+    setPlanView,
+    lastCanvasView,
     focusMode,
     setFocusMode,
   } = usePlannerStore(
@@ -285,6 +293,11 @@ export function usePlannerActions({
         setSidebarOpen: state.setSidebarOpen,
         isInspectorOpen: state.isInspectorOpen,
         setInspectorOpen: state.setInspectorOpen,
+        isKabelplanOpen: state.isKabelplanOpen ?? false,
+        setKabelplanOpen: state.setKabelplanOpen,
+        storeToggleKabelplan: state.toggleKabelplan,
+        setPlanView: state.setPlanView,
+        lastCanvasView: state.lastCanvasView ?? 'detail',
         focusMode: state.focusMode,
         setFocusMode: state.setFocusMode,
       };
@@ -702,6 +715,24 @@ export function usePlannerActions({
   const layoutDisabled = !contentCapabilities.canLayoutPlan || isCircuitsView;
   const optimizeRoutingDisabled =
     !contentCapabilities.canOptimizeRoutingPlan || optimizeRoutingCommandDisabled || isCircuitsView;
+  const kabelplanDisabled = !domainCapabilities.hasKabelplan;
+
+  const toggleKabelplan = useCallback(() => {
+    const current = usePlannerStore.getState();
+    if (!selectDomainCapabilities(current).hasKabelplan) return;
+    if (current.planView === 'circuits') {
+      const targetView = current.lastCanvasView ?? lastCanvasView ?? 'detail';
+      (current.setPlanView ?? setPlanView)?.(targetView);
+      (current.setKabelplanOpen ?? setKabelplanOpen)?.(true);
+      return;
+    }
+    const toggle = current.toggleKabelplan ?? storeToggleKabelplan;
+    if (typeof toggle === 'function') {
+      toggle();
+    } else {
+      (current.setKabelplanOpen ?? setKabelplanOpen)?.(!isKabelplanOpen);
+    }
+  }, [isKabelplanOpen, lastCanvasView, setKabelplanOpen, setPlanView, storeToggleKabelplan]);
 
   const menus = useMemo<PlannerMenus>(
     () => ({
@@ -962,6 +993,15 @@ export function usePlannerActions({
               checked: isInspectorOpen,
               run: () => setInspectorOpen(!isInspectorOpen),
             },
+            {
+              label: 'Kabelplan',
+              icon: Cable,
+              testId: 'action-kabelplan-menu',
+              checked: domainCapabilities.hasKabelplan && isKabelplanOpen,
+              disabled: kabelplanDisabled,
+              title: kabelplanDisabled ? 'Kabelplan — nur im Elektrikplan verfügbar' : undefined,
+              run: toggleKabelplan,
+            },
           ],
         },
       ],
@@ -1187,7 +1227,9 @@ export function usePlannerActions({
       isCircuitsView,
       isSingleLineView,
       isInspectorOpen,
+      isKabelplanOpen,
       isSidebarOpen,
+      kabelplanDisabled,
       layoutDisabled,
       onFeedback,
       openBom,
@@ -1212,6 +1254,7 @@ export function usePlannerActions({
       setTrunkMode,
       setViewMode,
       toggleBackboneGrouping,
+      toggleKabelplan,
       trunkMode,
       viewMode,
     ]
@@ -1234,6 +1277,7 @@ export function usePlannerActions({
         label: 'Ausgabe',
         items: [
           menus.datei[0]!.items[0]!,
+          menus.ansicht[menus.ansicht.length - 1]!.items[2]!,
           menus.datei[0]!.items[1]!,
           menus.datei[0]!.items[3]!,
           {
@@ -1341,6 +1385,8 @@ export function usePlannerActions({
     saveProject,
     openProject,
     openBom,
+    toggleKabelplan,
+    kabelplanDisabled,
     openWarnings,
     openShortcuts,
     openCatalog,
