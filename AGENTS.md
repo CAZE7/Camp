@@ -96,6 +96,7 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
 - Workflow-/Merge-Queue- & Doku-Gate (CI-Parität): `npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts`
 - Ruleset-/Merge-Queue-Drift-Check (lokal, Repo-Admin/`gh`): `npm run maintenance:sync-main-ruleset -- --dry-run` (Anwenden: `--execute`)
 - E2E: einmalig `npm run e2e:install`, dann `npm run e2e` (einzelner CI-Shard lokal: `npx playwright test --grep-invert "hält die Baseline" --shard=1/4`)
+- Pixel-Gate (CI-Parität): `npx playwright test --grep "hält die Baseline"` (nach Layout-Änderungen an Routen in `tests/e2e/visual.spec.ts` Linux-Snapshots über `.github/workflows/baselines.yml` aktualisieren)
 - **Git-Hooks** (`core.hooksPath = scripts/git-hooks`, eingerichtet durch
   `postinstall` bzw. manuell via `node scripts/git-hooks/install-hooks.mjs`):
   - `pre-commit`: prüft Node.js 22+, Prettier + ESLint auf gestagten Dateien
