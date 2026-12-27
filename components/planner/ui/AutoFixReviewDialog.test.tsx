@@ -184,7 +184,7 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
     expect(domainCriticalCount).toBe(5);
     expect(plan.initialSummary.criticalCount).toBe(domainCriticalCount);
     expect(plan.simulatedSummary.criticalCount).toBe(0);
-    expect(plan.remainingManualItems).toHaveLength(4);
+    expect(plan.remainingManualItems).toHaveLength(2);
 
     // Auch nach Simulation stimmt die deduplizierte Hinweisanzahl mit buildDomainWarnings überein
     const simulatedDomainWarnings = buildDomainWarnings({
@@ -214,8 +214,10 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
     );
 
     expect(screen.getByTestId('auto-fix-before-summary')).toHaveTextContent('5 kritische Fehler');
-    expect(screen.getByTestId('auto-fix-simulated-verdict')).not.toHaveTextContent(/kritisch|nicht sicher/i);
-    expect(screen.getByTestId('auto-fix-manual-items')).toHaveTextContent('Verbleibende manuelle Punkte (4)');
+    expect(screen.getByTestId('auto-fix-simulated-verdict')).toHaveTextContent(
+      /Nach Übernahme: Keine kritischen Fehler · 0 Verstöße/
+    );
+    expect(screen.getByTestId('auto-fix-manual-items')).toHaveTextContent('Verbleibende manuelle Punkte (2)');
 
     const battPlusCard = screen.getByTestId('auto-fix-edge-card-e-batt-plus');
     expect(battPlusCard.querySelectorAll('li')).toHaveLength(2);
@@ -223,7 +225,7 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
       /Behebt Überlastung: Betriebsstrom .* bleibt sicher unter der neuen Belastbarkeit/
     );
     expect(battPlusCard).toHaveTextContent(
-      /Koordiniert Sicherungsschutz: .* bleibt unter der zulässigen Belastbarkeit/
+      /Sichert Leitungsschutz: .* bleibt unter der zulässigen Belastbarkeit/
     );
     expect(battPlusCard.textContent).not.toMatch(/höchstens|mindestens|I_[bnz]|[≤≥]/);
   });
