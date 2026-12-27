@@ -431,6 +431,58 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
       // 6) Sicherer Einzel-Endpunkt-Fallback ohne `edges`
       expect(solarEdgeFuseFloorOf([p1, mppt], { source: 'p1', target: 'm1' })).toBeCloseTo(15.625, 4);
       expect(solarEdgeFuseFloorOf([conduit, mppt], { source: 'c1', target: 'm1' })).toBe(0);
+
+      // 7) Kanten-Matching ohne `id` (Vorwärts-, Rückwärtsrichtung, mit/ohne Handles) & Fallbacks
+      expect(
+        solarEdgeFuseFloorOf(
+          [p1, mppt],
+          { source: 'p1', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+          [wiredEdge('e1', 'p1', 'plus', 'm1', 'plus')]
+        )
+      ).toBeCloseTo(15.625, 4);
+      expect(
+        solarEdgeFuseFloorOf(
+          [p1, mppt],
+          { source: 'm1', target: 'p1', sourceHandle: 'plus', targetHandle: 'plus' },
+          [wiredEdge('e1', 'p1', 'plus', 'm1', 'plus')]
+        )
+      ).toBeCloseTo(15.625, 4);
+      expect(
+        solarEdgeFuseFloorOf([p1, mppt], { source: 'm1', target: 'p1' }, [
+          wiredEdge('e1', 'p1', 'plus', 'm1', 'plus'),
+        ])
+      ).toBeCloseTo(15.625, 4);
+      // Kante nicht im Graphen -> Fallback
+      expect(
+        solarEdgeFuseFloorOf(
+          [p1, mppt],
+          { source: 'p1', target: 'm1', sourceHandle: 'minus', targetHandle: 'minus' },
+          [wiredEdge('e1', 'p1', 'plus', 'm1', 'plus')]
+        )
+      ).toBeCloseTo(15.625, 4);
+      // Kein Panel erreicht einen Sink (nur Panel <-> Conduit) -> Fallback
+      expect(
+        solarEdgeFuseFloorOf([p1, conduit], { source: 'p1', target: 'c1' }, [
+          wiredEdge('e1', 'p1', 'plus', 'c1', 'in'),
+        ])
+      ).toBeCloseTo(15.625, 4);
+    });
+
+    it('solarDropBasisVoltageOf deckt fehlenden Kontext, MPPT-Kanten und Array-Fallback ab', () => {
+      const p1 = panel('p1', { watts: 200, vmp: 22 });
+      const conduit: Node = { id: 'c1', type: 'conduit', position: { x: 100, y: 0 }, data: {} };
+      const mppt: Node = { id: 'm1', type: 'mpptController', position: { x: 200, y: 0 }, data: {} };
+      const edges = [wiredEdge('e1', 'p1', 'plus', 'c1', 'in'), wiredEdge('e2', 'c1', 'out', 'm1', 'plus')];
+
+      expect(solarDropBasisVoltageOf()).toBe(18);
+      expect(solarDropBasisVoltageOf({ nodes: [], edges: [] })).toBe(18);
+      expect(solarDropBasisVoltageOf({ nodes: [p1, conduit, mppt], edges })).toBe(22);
+      expect(
+        solarDropBasisVoltageOf({ nodes: [p1, conduit, mppt], edges, edge: { source: 'c1', target: 'p1' } })
+      ).toBe(22);
+      expect(
+        solarDropBasisVoltageOf({ nodes: [p1, conduit, mppt], edges, edge: { source: 'c1', target: 'm1' } })
+      ).toBe(22);
     });
   });
 });

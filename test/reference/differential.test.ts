@@ -35,9 +35,13 @@ import {
 import { voltageDrop as productionVoltageDrop, volts } from '../../lib/units';
 import { copperResistivityAt, voltageDropVolts } from '../../lib/verify/physics';
 import {
+  FUSE_TYPES,
   batteryShortCircuitCurrentA,
   bankEquivalentRiMilliOhm,
   bankShortCircuitCurrentA,
+  breakingCapacityAOf,
+  isFuseTypeRatedForVoltage,
+  maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
 } from '../../lib/shortCircuit';
 import {
@@ -99,7 +103,15 @@ import {
 import {
   refBankRi,
   refBankShortCircuitCurrent,
+  refFuseBreakingCapacityA,
+  refFuseMaxVoltageV,
+  refIsFuseRatedForVoltage,
   refShortCircuitAtFuse,
+  refTopologyBankRi,
+  refTopologyBankShortCircuitCurrent,
+  refTopologyBankVoltage,
+  refTopologyShortCircuitAtFuse,
+  type RefBankConfig,
   type RefBatteryBlock,
 } from './rm3-shortcircuit';
 import {
@@ -780,6 +792,135 @@ describe('RM-3 — Kurzschlussstrom: Produktiv ↔ Referenz', () => {
       expect(Number.isFinite(actual)).toBe(true);
       expect(expected).toBeGreaterThan(0);
     }
+  });
+
+  it('24-V- und 48-V-Serienbänke (2S1P, 4S1P): U_bank = Ns·U_block und R_i = Σ R_i stimmen exakt', () => {
+    for (const [seriesCount, systemVoltageV] of [
+      [2, 25.6],
+      [4, 51.2],
+    ] as const) {
+      const bankData = {
+        ...block,
+        bankId: `house-${seriesCount}s`,
+        bankTopology: 'series',
+        bankSeries: seriesCount,
+        bankParallel: 1,
+      };
+      const nodes = Array.from({ length: seriesCount }, (_, i) => batteryNode(`s${i + 1}`, bankData));
+      const refs = Array.from({ length: seriesCount }, (_, i) => refBlock(`s${i + 1}`, block));
+      const cfg: RefBankConfig = { topology: 'series', seriesCount, parallelCount: 1 };
+
+      expect(refTopologyBankVoltage(refs, systemVoltageV, cfg)).toBeCloseTo(seriesCount * 12.8, 9);
+      expect(bankEquivalentRiMilliOhm(nodes)!).toBeCloseTo(refTopologyBankRi(refs, cfg)!, 9);
+      expect(bankShortCircuitCurrentA(nodes, systemVoltageV)!).toBeCloseTo(
+        refTopologyBankShortCircuitCurrent(refs, systemVoltageV, cfg)!,
+        9
+      );
+      expect(shortCircuitAtFuseA(nodes, 0, 25, systemVoltageV)!).toBeCloseTo(
+        refTopologyShortCircuitAtFuse(refs, 0, 25, systemVoltageV, cfg)!,
+        9
+      );
+    }
+  });
+
+  it('24-V- und 48-V-Serien-Parallel-Bänke (2S2P, 4S2P): (Ns / Np) · R_i und I_k stimmen exakt', () => {
+    for (const [seriesCount, parallelCount, systemVoltageV] of [
+      [2, 2, 25.6],
+      [4, 2, 51.2],
+    ] as const) {
+      const total = seriesCount * parallelCount;
+      const bankData = {
+        ...block,
+        bankId: `house-${seriesCount}s${parallelCount}p`,
+        bankTopology: 'series-parallel',
+        bankSeries: seriesCount,
+        bankParallel: parallelCount,
+      };
+      const nodes = Array.from({ length: total }, (_, i) => batteryNode(`sp${i + 1}`, bankData));
+      const refs = Array.from({ length: total }, (_, i) => refBlock(`sp${i + 1}`, block));
+      const cfg: RefBankConfig = { topology: 'series-parallel', seriesCount, parallelCount };
+
+      expect(bankEquivalentRiMilliOhm(nodes)!).toBeCloseTo((seriesCount / parallelCount) * 3, 9);
+      expect(bankEquivalentRiMilliOhm(nodes)!).toBeCloseTo(refTopologyBankRi(refs, cfg)!, 9);
+      expect(bankShortCircuitCurrentA(nodes, systemVoltageV)!).toBeCloseTo(
+        refTopologyBankShortCircuitCurrent(refs, systemVoltageV, cfg)!,
+        9
+      );
+      // Mit 0,2 m / 35 mm² Leitung: Differenz nur die dokumentierte κ-Rundung (<= 1 %)
+      const prodFuse = shortCircuitAtFuseA(nodes, 0.2, 35, systemVoltageV)!;
+      const refFuse = refTopologyShortCircuitAtFuse(refs, 0.2, 35, systemVoltageV, cfg)!;
+      expect(Math.abs(prodFuse - refFuse) / refFuse).toBeLessThanOrEqual(0.01);
+    }
+  });
+
+  it('uneinheitliche Blöcke in series-parallel und unassigned Mehrbatterie-Bank liefern beidseitig null', () => {
+    const baseSp = {
+      ...block,
+      bankId: 'house-mixed',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const mixedRiNodes = [
+      batteryNode('a', baseSp),
+      batteryNode('b', baseSp),
+      batteryNode('c', baseSp),
+      batteryNode('d', { ...baseSp, capacity: 200 }),
+    ];
+    const mixedRiRefs = [
+      refBlock('a', block),
+      refBlock('b', block),
+      refBlock('c', block),
+      refBlock('d', { ...block, capacity: 200 }),
+    ];
+    const cfg: RefBankConfig = { topology: 'series-parallel', seriesCount: 2, parallelCount: 2 };
+    expect(bankEquivalentRiMilliOhm(mixedRiNodes)).toBeNull();
+    expect(refTopologyBankRi(mixedRiRefs, cfg)).toBeNull();
+    expect(bankShortCircuitCurrentA(mixedRiNodes, 25.6)).toBeNull();
+    expect(refTopologyBankShortCircuitCurrent(mixedRiRefs, 25.6, cfg)).toBeNull();
+
+    // Gemischte Blockspannung in series -> null auf beiden Seiten
+    const mixedVNodes = [
+      batteryNode('v1', { ...block, bankId: 's', bankTopology: 'series', bankSeries: 2, bankParallel: 1 }),
+      batteryNode('v2', {
+        ...block,
+        nominalVoltage: 12.0,
+        bankId: 's',
+        bankTopology: 'series',
+        bankSeries: 2,
+        bankParallel: 1,
+      }),
+    ];
+    const mixedVRefs = [refBlock('v1', block), refBlock('v2', { ...block, nominalVoltage: 12.0 })];
+    const cfgSeries: RefBankConfig = { topology: 'series', seriesCount: 2, parallelCount: 1 };
+    expect(bankShortCircuitCurrentA(mixedVNodes, 25.6)).toBeNull();
+    expect(refTopologyBankShortCircuitCurrent(mixedVRefs, 25.6, cfgSeries)).toBeNull();
+
+    // Unassigned Mehrbatterie-Hausbank -> null (Regel M)
+    const unassigned = [batteryNode('u1', block), batteryNode('u2', block)];
+    expect(bankEquivalentRiMilliOhm(unassigned)).toBeNull();
+    expect(bankShortCircuitCurrentA(unassigned, 12.8)).toBeNull();
+  });
+
+  it('DC-Sicherungsspannungsgrenzen (32 V / 58 V / 160 V) und MRBF-Bänder (10 / 5 / 2 kA) stimmen exakt', () => {
+    const testVoltages = [12.8, 16, 16.01, 25.6, 32, 32.01, 51.2, 58, 58.01, 160, 160.01];
+    for (const fuseType of FUSE_TYPES) {
+      expect(maxVoltageVOfFuseType(fuseType), fuseType).toBe(refFuseMaxVoltageV(fuseType));
+      for (const v of testVoltages) {
+        expect(isFuseTypeRatedForVoltage(fuseType, v), `${fuseType} @ ${v} V`).toBe(
+          refIsFuseRatedForVoltage(fuseType, v)
+        );
+        expect(breakingCapacityAOf(fuseType, undefined, v), `${fuseType} AIC @ ${v} V`).toBe(
+          refFuseBreakingCapacityA(fuseType, v)
+        );
+      }
+    }
+
+    // Explizite MRBF-Spannungsbänder
+    expect(breakingCapacityAOf('mrbf', undefined, 14.4)).toBe(10_000);
+    expect(breakingCapacityAOf('mrbf', undefined, 25.6)).toBe(5_000);
+    expect(breakingCapacityAOf('mrbf', undefined, 51.2)).toBe(2_000);
+    expect(breakingCapacityAOf('mrbf', undefined, 60)).toBeNull();
   });
 });
 

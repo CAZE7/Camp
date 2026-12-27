@@ -508,4 +508,129 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
 
     expect(harsh.data?.fuseWarning).toBe(true);
   });
+
+  it('sizeDcEdges löst tiefe Spannungsfall-Ketten per Nacherschleife auf und setzt dropWarning bei unlösbarem Pfad', () => {
+    // 1) Unrealisierbarer Pfad (100 m @ 100 A -> selbst MAX_CROSS_SECTION reißt 3-%-Limit) -> dropWarning = true
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('bb', 'busbar', { rating: 250, role: 'positive' }),
+      n('load', 'consumer', { watts: 1200 }), // 100 A @ 12 V
+    ];
+    const e1 = dcEdge('e1', 'bat', 'bb', 50, { crossSection: 10 });
+    const e2 = dcEdge('e2', 'bb', 'load', 50, { crossSection: 10 });
+    const em = minusEdge('em', 'load', 'bat', 50, { crossSection: 10 });
+    sizeDcEdges([e1, e2, em], nodes, [e1, e2, em], volts(12.8));
+    expect(e1.data?.crossSection).toBeGreaterThanOrEqual(70);
+    expect(e2.data?.crossSection).toBeGreaterThanOrEqual(70);
+    expect(e1.data?.dropWarning).toBe(true);
+    expect(e2.data?.dropWarning).toBe(true);
+
+    // 2) Übergrößer Nutzerquerschnitt (> MAX_CROSS_SECTION) bleibt erhalten
+    const big = dcEdge('e-big', 'bat', 'load', 1, { crossSection: 240 });
+    sizeDcEdges([big], nodes, [big], volts(12.8));
+    expect(big.data?.crossSection).toBe(240);
+  });
+
+  it('applyFuseSizes deckt mainSwitch-Synchronisierung, fusedBusbar-Slots, Nicht-Norm-Querschnitt und Selektivitäts-Anhebung ab', () => {
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('sw', 'mainSwitch', { rating: 250 }),
+      n('fb', 'fusedBusbar', {
+        rating: 400,
+        slot1Rating: 40,
+        slot1FuseType: 'midi',
+        slot1MaxVoltageV: 32,
+        slot1BreakingCapacityA: 2000,
+        slot2Rating: 10,
+        slot2FuseType: 'ato',
+      }),
+      n('load1', 'consumer', { watts: 240 }), // 20 A
+      n('load2', 'consumer', { watts: 240 }), // 20 A (> slot2Rating 10 A -> fuseWarning!)
+    ];
+    const eBatSw = dcEdge('e-bat-sw', 'bat', 'sw', 0.5, { crossSection: 35, fuseSize: 20 });
+    const eSwFb: CableEdge = {
+      id: 'e-sw-fb',
+      source: 'sw',
+      target: 'fb',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 3, fuseSize: 50, fuseType: 'mega' },
+    };
+    const eSlot1: CableEdge = {
+      id: 'e-slot1',
+      source: 'fb',
+      target: 'load1',
+      sourceHandle: 'slot-1-plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+    };
+    const eSlot2: CableEdge = {
+      id: 'e-slot2',
+      source: 'fb',
+      target: 'load2',
+      sourceHandle: 'slot-2-plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 3 },
+    };
+    const edges = [eBatSw, eSwFb, eSlot1, eSlot2];
+
+    applyFuseSizes(edges, nodes, volts(12.8), new Map(nodes.map((x) => [x.id, x])), edges);
+
+    // mainSwitch -> fusedBusbar: keine doppelte Sicherung, Querschnitt >= Upstream (35 mm²)
+    expect(eSwFb.data?.fuseSize).toBeUndefined();
+    expect(eSwFb.data?.fuseType).toBeUndefined();
+    expect(eSwFb.data?.crossSection).toBeGreaterThanOrEqual(35);
+
+    // fusedBusbar Slot 1 (40 A >= 20 A, 16 mm² trägt 40 A) -> ok, Overrides übernommen
+    expect(eSlot1.data?.fuseSize).toBe(40);
+    expect(eSlot1.data?.fuseType).toBe('midi');
+    expect(eSlot1.data?.fuseMaxVoltageV).toBe(32);
+    expect(eSlot1.data?.fuseBreakingCapacity).toBe(2000);
+    expect(eSlot1.data?.fuseWarning).toBe(false);
+
+    // fusedBusbar Slot 2 (10 A < 20 A) -> fuseWarning = true, 3 mm² auf 4 mm² angehoben
+    expect(eSlot2.data?.crossSection).toBe(4);
+    expect(eSlot2.data?.fuseSize).toBe(10);
+    expect(eSlot2.data?.fuseWarning).toBe(true);
+  });
+
+  it('sizeAcEdges deckt >MAX_CROSS_SECTION-Bestandskabel, Nicht-Norm-Querschnitte und erschwerte Verlegebedingungen ab', () => {
+    const nodes: Node[] = [
+      n('shore', 'shorePower', { rating: 16 }),
+      n('load1', 'consumer230v', { watts: 2300 }),
+      n('load2', 'consumer230v', { watts: 1150 }),
+    ];
+    const acBig: CableEdge = {
+      id: 'ac-big',
+      source: 'shore',
+      target: 'load1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'AC_230V', length: 2, crossSection: 240 },
+    };
+    const acHarsh: CableEdge = {
+      id: 'ac-harsh',
+      source: 'shore',
+      target: 'load2',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 2,
+        installationCondition: 'custom',
+        ambientC: 55,
+        bundledCircuits: 3,
+      },
+    };
+    const edges = [acBig, acHarsh];
+    sizeAcEdges(edges, nodes);
+
+    expect(acBig.data?.crossSection).toBe(240);
+    expect(acBig.data?.fuseSize).toBe(16);
+    expect(acBig.data?.fuseWarning).toBe(false);
+
+    expect(acHarsh.data?.crossSection).toBeGreaterThanOrEqual(4);
+    expect(acHarsh.data?.fuseSize).toBe(16);
+  });
 });

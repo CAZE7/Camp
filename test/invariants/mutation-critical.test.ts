@@ -51,7 +51,26 @@ import { effectiveSurgeMultiplier, sizeInverter } from '../../lib/inverterSizing
 import { sizeSolarArray } from '../../lib/solarSizing';
 import { csvCell, edgeLengthOf, lengthsDiverge } from '../../components/planner/utils/bom';
 import { deriveCircuitTable } from '../../components/planner/utils/circuitTable';
-import type { Node } from '../../lib/domain/graph';
+import {
+  analyzeConduitAssignments,
+  countDistinctConduitCircuits,
+  estimateConduitLength,
+  pruneConduitNodes,
+} from '../../lib/conduitAssignments';
+import {
+  bankEquivalentRiMilliOhm,
+  bankShortCircuitCurrentA,
+  breakingCapacityAOf,
+  isFuseTypeRatedForVoltage,
+  maxVoltageVOfFuseType,
+  shortCircuitAtFuseA,
+} from '../../lib/shortCircuit';
+import { checkBreakingCapacity, checkBusbarAmpacity, checkShuntAmpacity } from '../../lib/verify/ampacity';
+import { verificationOptions, type PassContext } from '../../lib/verify/context';
+import { buildConductionGraph } from '../../lib/verify/graph';
+import { fixtureEdge, fixtureNode } from '../../lib/verify/planFixtures';
+import { runPass2 } from '../../lib/verify/topology';
+import type { Edge, Node } from '../../lib/domain/graph';
 import type { Edge as ReactFlowEdge, Node as ReactFlowNode } from '@xyflow/react';
 import type { CableEdgeData } from '../../components/edges/CableEdge';
 
@@ -494,6 +513,436 @@ describe('G4 — Erweiterte kritische Mutanten (BOM, CircuitTable, EnergyBalance
   });
 });
 
+function verifyContextOf(nodes: Node[], edges: Edge[]): PassContext {
+  return {
+    nodes,
+    edges,
+    graph: buildConductionGraph(nodes, edges),
+    options: verificationOptions(),
+  };
+}
+
+describe('G4 — Neue Sicherheitsregeln (AMP-010, AMP-011, DC-Spannungsgrenzen, TOPO-007/008, Leerrohr, Serien-Parallel-Bank)', () => {
+  /**
+   * AMP-010-busbar-ampacity (lib/verify/ampacity.ts:1758-1892):
+   * Mutant: `railCurrentA > ratingA + EPSILON_A` zu `>=` oder EPSILON entfernt;
+   * fehlendes `rating` / `branchFuseRating` -> PASS statt UNPROVABLE;
+   * `positiveOutgoing.length > fuseSlots` zu `>=`; Plus+Minus doppelt gezählt statt `Math.max`.
+   */
+  it('AMP-010-busbar-ampacity: EPSILON_A-Kante, Doppelzählungsschutz, Sicherungsplätze und Fail-Safe', () => {
+    const buildBusbarPlan = (busbarData: Record<string, unknown>, loadWatts: number, extraLoads = 0) => {
+      const nodes: Node[] = [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bb1', 'busbar', { label: 'Sammelschiene', ...busbarData }),
+        fixtureNode('load1', 'consumer', { label: 'Last 1', watts: loadWatts, hours: 1 }),
+      ];
+      const edges: Edge[] = [
+        fixtureEdge('e-in-p', 'bat1', 'plus', 'bb1', 'plus', {
+          crossSection: 35,
+          length: 0.5,
+          fuseSize: 150,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-out-p1', 'bb1', 'plus', 'load1', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 150,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-out-m1', 'load1', 'minus', 'bb1', 'minus', { crossSection: 35, length: 1 }),
+        fixtureEdge('e-in-m', 'bb1', 'minus', 'bat1', 'minus', { crossSection: 35, length: 0.5 }),
+      ];
+      for (let i = 0; i < extraLoads; i += 1) {
+        const id = `extra-${i}`;
+        nodes.push(fixtureNode(id, 'consumer', { label: `Extra ${i}`, watts: 12.8, hours: 1 }));
+        edges.push(
+          fixtureEdge(`e-xp-${i}`, 'bb1', 'plus', id, 'plus', {
+            crossSection: 2.5,
+            length: 1,
+            fuseSize: 10,
+            fuseType: 'ato',
+          }),
+          fixtureEdge(`e-xm-${i}`, id, 'minus', 'bb1', 'minus', { crossSection: 2.5, length: 1 })
+        );
+      }
+      return verifyContextOf(nodes, edges);
+    };
+
+    // Exakte EPSILON_A-Kante: 1200 W / 12 V = 100 A === rating 100 A -> PASS (dual zählt nicht 200 A!)
+    const exactDual = checkBusbarAmpacity(buildBusbarPlan({ rating: 100, role: 'dual' }, 1200));
+    expect(exactDual.status).toBe('PASS');
+
+    // Knapp oberhalb EPSILON_A: 100.01 A > 100 A -> FAIL (VIOLATION)
+    const overDual = checkBusbarAmpacity(buildBusbarPlan({ rating: 100, role: 'dual' }, 1200.12));
+    expect(overDual.status).toBe('FAIL');
+    expect(overDual.events[0]?.ruleId).toBe('AMP-010-busbar-ampacity');
+    expect(overDual.events[0]?.kind).toBe('VIOLATION');
+
+    // Fehlendes rating -> UNPROVABLE (nie stilles PASS)
+    const missingRating = checkBusbarAmpacity(buildBusbarPlan({ role: 'dual' }, 128));
+    expect(missingRating.status).toBe('UNPROVABLE');
+    expect(missingRating.events[0]?.kind).toBe('UNVERIFIABLE');
+
+    // Fused-Busbar ohne branchFuseRating -> UNPROVABLE
+    const missingBranchFuse = checkBusbarAmpacity(
+      buildBusbarPlan({ rating: 200, fused: true, fuseSlots: 2 }, 128)
+    );
+    expect(missingBranchFuse.status).toBe('UNPROVABLE');
+
+    // Sicherungsplätze: exakt 2 Abgänge bei 2 Plätzen -> PASS; 3 Abgänge -> FAIL
+    const exactSlots = checkBusbarAmpacity(
+      buildBusbarPlan({ rating: 200, fused: true, branchFuseRating: 100, fuseSlots: 2 }, 128, 1)
+    );
+    expect(exactSlots.status).toBe('PASS');
+    const tooManySlots = checkBusbarAmpacity(
+      buildBusbarPlan({ rating: 200, fused: true, branchFuseRating: 100, fuseSlots: 2 }, 128, 2)
+    );
+    expect(tooManySlots.status).toBe('FAIL');
+    expect(tooManySlots.events[0]?.unit).toBe('Abgänge');
+  });
+
+  /**
+   * AMP-011-shunt-ampacity (lib/verify/ampacity.ts:1898-1989):
+   * Mutant: `shuntCurrentA > ratingA + EPSILON_A` zu `>=` oder EPSILON entfernt;
+   * `Math.max(batterySide, loadSide)` zu Summe (Doppelzählung);
+   * fehlendes `rating` -> PASS statt UNPROVABLE.
+   */
+  it('AMP-011-shunt-ampacity: EPSILON_A-Kante, Seiten-Maximum und Fail-Safe bei fehlendem Nennstrom', () => {
+    const buildShuntPlan = (shuntData: Record<string, unknown>, loadWatts: number) => {
+      const nodes: Node[] = [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('sh1', 'shunt', { label: 'SmartShunt', ...shuntData }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: loadWatts, hours: 1 }),
+      ];
+      const edges: Edge[] = [
+        fixtureEdge('e-p', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 150,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-m1', 'load1', 'minus', 'sh1', 'minus_load', { crossSection: 35, length: 1 }),
+        fixtureEdge('e-m2', 'sh1', 'minus_bat', 'bat1', 'minus', { crossSection: 35, length: 0.5 }),
+      ];
+      return verifyContextOf(nodes, edges);
+    };
+
+    // Exakt 100 A === rating 100 A -> PASS (batterySide und loadSide nicht summiert!)
+    expect(checkShuntAmpacity(buildShuntPlan({ rating: 100 }, 1200)).status).toBe('PASS');
+
+    // 100.01 A > 100 A -> FAIL
+    const over = checkShuntAmpacity(buildShuntPlan({ rating: 100 }, 1200.12));
+    expect(over.status).toBe('FAIL');
+    expect(over.events[0]?.ruleId).toBe('AMP-011-shunt-ampacity');
+    expect(over.events[0]?.kind).toBe('VIOLATION');
+
+    // Fehlendes rating -> UNPROVABLE
+    const noRating = checkShuntAmpacity(buildShuntPlan({}, 128));
+    expect(noRating.status).toBe('UNPROVABLE');
+    expect(noRating.events[0]?.kind).toBe('UNVERIFIABLE');
+  });
+
+  /**
+   * DC-Sicherungsspannungsgrenzen & MRBF-Spannungsbänder
+   * (lib/verify/ampacity.ts:978-993, lib/shortCircuit.ts:392-435):
+   * Mutant: `systemVoltageV > maxVoltageV` zu `>=`; MRBF-Bänder 16/32/58 V verschoben
+   * oder oberhalb `maxVoltageV` nicht `null` zurückgegeben.
+   */
+  it('DC-Sicherungsspannungsgrenzen: striktes > maxVoltageV und MRBF-Bänder 10/5/2 kA', () => {
+    // Katalog-Spannungsgrenzen
+    for (const ft of ['ato', 'midi', 'mega', 'anl'] as const) {
+      expect(maxVoltageVOfFuseType(ft)).toBe(32);
+      expect(isFuseTypeRatedForVoltage(ft, 32)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 32.01)).toBe(false);
+      expect(breakingCapacityAOf(ft, undefined, 32)).not.toBeNull();
+      expect(breakingCapacityAOf(ft, undefined, 32.01)).toBeNull();
+    }
+
+    // MRBF-Spannungsbänder (16 V -> 10 kA, 32 V -> 5 kA, 58 V -> 2 kA, > 58 V -> null)
+    expect(maxVoltageVOfFuseType('mrbf')).toBe(58);
+    expect(breakingCapacityAOf('mrbf', undefined, 16)).toBe(10_000);
+    expect(breakingCapacityAOf('mrbf', undefined, 16.01)).toBe(5_000);
+    expect(breakingCapacityAOf('mrbf', undefined, 32)).toBe(5_000);
+    expect(breakingCapacityAOf('mrbf', undefined, 32.01)).toBe(2_000);
+    expect(breakingCapacityAOf('mrbf', undefined, 58)).toBe(2_000);
+    expect(breakingCapacityAOf('mrbf', undefined, 58.01)).toBeNull();
+    expect(isFuseTypeRatedForVoltage('mrbf', 58)).toBe(true);
+    expect(isFuseTypeRatedForVoltage('mrbf', 58.01)).toBe(false);
+
+    // Class T bis 160 V DC
+    expect(maxVoltageVOfFuseType('classT')).toBe(160);
+    expect(breakingCapacityAOf('classT', undefined, 160)).toBe(20_000);
+    expect(breakingCapacityAOf('classT', undefined, 160.01)).toBeNull();
+
+    // AMP-004 checkBreakingCapacity: 32-V-ANL in 48-V-System (51.2 V) -> VIOLATION wegen Spannungsgrenze
+    const nodes48: Node[] = [
+      fixtureNode('bat1', 'battery', {
+        label: '48V Bat',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        internalResistance: 20,
+      }),
+      fixtureNode('load1', 'consumer', { label: 'Last', watts: 512, hours: 1 }),
+    ];
+    const edgesAnl48: Edge[] = [
+      fixtureEdge('e-p', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 16,
+        length: 0.2,
+        fuseSize: 20,
+        fuseType: 'anl',
+      }),
+      fixtureEdge('e-m', 'load1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 0.2 }),
+    ];
+    const failAnl = checkBreakingCapacity(verifyContextOf(nodes48, edgesAnl48));
+    expect(failAnl.status).toBe('FAIL');
+    expect(failAnl.events[0]?.allowedLimit).toBe(32);
+    expect(failAnl.events[0]?.unit).toBe('V');
+
+    // Gegenprobe: exakt 32 V Nominalspannung mit ANL (I_k = 32 / 0.02 = 1600 A <= 6000 A) -> PASS
+    const nodes32: Node[] = [
+      fixtureNode('bat1', 'battery', {
+        label: '32V Bat',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 32,
+        internalResistance: 20,
+      }),
+      fixtureNode('load1', 'consumer', { label: 'Last', watts: 320, hours: 1 }),
+    ];
+    expect(checkBreakingCapacity(verifyContextOf(nodes32, edgesAnl48)).status).toBe('PASS');
+  });
+
+  /**
+   * TOPO-007-ebl-trennrelais-loop (lib/verify/topology.ts:1094-1128):
+   * Mutant: Bedingung `!ebl.hasInternalTrennrelais || ebl.trennrelaisDisabled || ebl.trennrelaisMode !== 'active'`
+   * invertiert oder Booster-Prüfung entfernt.
+   */
+  it('TOPO-007-ebl-trennrelais-loop: aktives Trennrelais + Ladebooster => FAIL, stillgelegt => PASS', () => {
+    const runTopo007 = (eblData: Record<string, unknown>, includeBooster: boolean) => {
+      const nodes: Node[] = [
+        fixtureNode('ebl1', 'electroblock', { label: 'EBL 99', ...eblData }),
+        ...(includeBooster ? [fixtureNode('dcdc1', 'dcdcCharger', { label: 'Orion 30A', rating: 30 })] : []),
+      ];
+      const checks = runPass2(buildConductionGraph(nodes, []));
+      return checks.find((c) => c.ruleId === 'TOPO-007-ebl-trennrelais-loop')!;
+    };
+
+    // Aktives Trennrelais + Ladebooster -> FAIL
+    const activeConflict = runTopo007(
+      { hasInternalTrennrelais: true, trennrelaisDisabled: false, trennrelaisMode: 'active' },
+      true
+    );
+    expect(activeConflict.status).toBe('FAIL');
+    expect(activeConflict.events[0]?.entity.id).toBe('ebl1');
+
+    // Stillgelegt -> PASS
+    expect(
+      runTopo007({ hasInternalTrennrelais: true, trennrelaisDisabled: true, trennrelaisMode: 'active' }, true)
+        .status
+    ).toBe('PASS');
+
+    // Eingeschleift (`booster-loop`) -> PASS
+    expect(
+      runTopo007(
+        { hasInternalTrennrelais: true, trennrelaisDisabled: false, trennrelaisMode: 'booster-loop' },
+        true
+      ).status
+    ).toBe('PASS');
+
+    // Ohne Ladebooster -> PASS
+    expect(
+      runTopo007(
+        { hasInternalTrennrelais: true, trennrelaisDisabled: false, trennrelaisMode: 'active' },
+        false
+      ).status
+    ).toBe('PASS');
+  });
+
+  /**
+   * TOPO-008-ebl-internal-shunt-conflict (lib/verify/topology.ts:1138-1187):
+   * Mutant: `shuntRouting !== 'internal'` ignoriert, externer Shunt oder Wechselrichter nicht erkannt.
+   */
+  it('TOPO-008-ebl-internal-shunt-conflict: interner Shunt mit externem Shunt oder Wechselrichter => FAIL', () => {
+    const runTopo008 = (eblData: Record<string, unknown>, extraNode?: Node) => {
+      const nodes: Node[] = [
+        fixtureNode('ebl1', 'electroblock', { label: 'EBL 99', ...eblData }),
+        ...(extraNode ? [extraNode] : []),
+      ];
+      const checks = runPass2(buildConductionGraph(nodes, []));
+      return checks.find((c) => c.ruleId === 'TOPO-008-ebl-internal-shunt-conflict')!;
+    };
+
+    // Interner Shunt + externer Shunt -> FAIL
+    expect(
+      runTopo008(
+        { hasInternalShunt: true, shuntRouting: 'internal' },
+        fixtureNode('sh1', 'shunt', { label: 'SmartShunt', rating: 500 })
+      ).status
+    ).toBe('FAIL');
+
+    // Interner Shunt + Wechselrichter -> FAIL
+    expect(
+      runTopo008(
+        { hasInternalShunt: true, shuntRouting: 'internal' },
+        fixtureNode('inv1', 'inverter', { label: 'MultiPlus', watts: 2000 })
+      ).status
+    ).toBe('FAIL');
+
+    // Externes Shunt-Routing -> PASS
+    expect(
+      runTopo008(
+        { hasInternalShunt: true, shuntRouting: 'external' },
+        fixtureNode('sh1', 'shunt', { label: 'SmartShunt', rating: 500 })
+      ).status
+    ).toBe('PASS');
+
+    // Kein interner Shunt -> PASS
+    expect(
+      runTopo008(
+        { hasInternalShunt: false, shuntRouting: 'internal' },
+        fixtureNode('sh1', 'shunt', { label: 'SmartShunt', rating: 500 })
+      ).status
+    ).toBe('PASS');
+  });
+
+  /**
+   * Leerrohr-Bündelung (lib/conduitAssignments.ts:1-352):
+   * Mutant: Hin-/Rückleiter als 2 Stromkreise gezählt; PE/Masse als belasteter Stromkreis gezählt;
+   * `Math.max` in `estimateConduitLength` zu Summe oder `Math.min`; fehlende Länge -> 0 statt `null`.
+   */
+  it('conduitAssignments.ts: Stromkreis-Paarung, Masse-Ausschluss, Längen-Maximum und Regel Q/M', () => {
+    // Bereinigung + Referenzstabilität (Regel Q)
+    const cleanAnalysis = analyzeConduitAssignments(['e1', 'e2'], new Set(['e1', 'e2']));
+    expect(cleanAnalysis.needsCleanup).toBe(false);
+    const dirtyAnalysis = analyzeConduitAssignments(['e1', '', 'e1', 'missing', 42], new Set(['e1']));
+    expect(dirtyAnalysis.needsCleanup).toBe(true);
+    expect(dirtyAnalysis.validEdgeIds).toEqual(['e1']);
+    expect(dirtyAnalysis.invalidEntryCount).toBe(2);
+    expect(dirtyAnalysis.duplicateCount).toBe(1);
+    expect(dirtyAnalysis.missingEdgeIds).toEqual(['missing']);
+
+    const cleanNodes = [{ id: 'c1', type: 'conduit', data: { assignedEdges: ['e1'] } }];
+    expect(pruneConduitNodes(cleanNodes, [{ id: 'e1' }])).toBe(cleanNodes);
+
+    // 1 Plus + 1 Minus zum selben Verbraucher = 1 Stromkreis; 2 Plus + 1 Minus = 2 Stromkreise; Ground = 0
+    const nodes = [
+      { id: 'bb1', type: 'busbar' },
+      { id: 'l1', type: 'consumer' },
+      { id: 'gnd1', type: 'ground' },
+    ];
+    const singlePair = countDistinctConduitCircuits(
+      [
+        { id: 'ep', source: 'bb1', target: 'l1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'em', source: 'l1', target: 'bb1', sourceHandle: 'minus', targetHandle: 'minus' },
+        { id: 'eg', source: 'bb1', target: 'gnd1', sourceHandle: 'minus', targetHandle: 'ground' },
+      ],
+      nodes
+    );
+    expect(singlePair.circuitCount).toBe(1);
+    expect(singlePair.loadedEdgeIds).toEqual(['ep', 'em']);
+
+    const asymmetric = countDistinctConduitCircuits(
+      [
+        { id: 'ep1', source: 'bb1', target: 'l1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'ep2', source: 'bb1', target: 'l1', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'em1', source: 'l1', target: 'bb1', sourceHandle: 'minus', targetHandle: 'minus' },
+      ],
+      nodes
+    );
+    expect(asymmetric.circuitCount).toBe(2);
+
+    // Konservative Länge = Maximum (nicht Summe, nicht Minimum); ohne bekannte Länge -> null (Regel M)
+    const lenMap = new Map<string, number | null>([
+      ['e1', 2.5],
+      ['e2', 4.0],
+      ['e3', null],
+    ]);
+    const est = estimateConduitLength(['e1', 'e2', 'e3'], (id) => lenMap.get(id));
+    expect(est.meters).toBe(4.0);
+    expect(est.measuredCableCount).toBe(2);
+    expect(est.hasMissingCableLengths).toBe(true);
+
+    const noLengths = estimateConduitLength(['e3'], (id) => lenMap.get(id));
+    expect(noLengths.meters).toBeNull();
+    expect(noLengths.hasMissingCableLengths).toBe(true);
+  });
+
+  /**
+   * Serien-Parallel-Batteriebänke (lib/shortCircuit.ts:241-371):
+   * Mutant: `unassigned` still als `parallel` gerechnet; `(Ns / Np) * Ri` gedreht zu `(Np / Ns) * Ri`;
+   * `Ns * U_block` vergessen; uneinheitliches Block-Ri in `series-parallel` durchgelassen.
+   */
+  it('shortCircuit.ts: unassigned-Verweigerung, 24/48-V-Serien-Parallel-Formel und Block-Einheitlichkeit', () => {
+    const bat = (id: string, data: Record<string, unknown>): Node => fixtureNode(id, 'battery', data);
+
+    // Unassigned Mehrbatterie-Hausbank -> strikt null (kein stiller Parallel-Fallback!)
+    const unassigned = [
+      bat('b1', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      bat('b2', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+    ];
+    expect(bankEquivalentRiMilliOhm(unassigned)).toBeNull();
+    expect(bankShortCircuitCurrentA(unassigned, 12.8)).toBeNull();
+    expect(shortCircuitAtFuseA(unassigned, 0.2, 16, 12.8)).toBeNull();
+
+    // 2S2P (24 V): Ns=2, Np=2, Ri_block=3 mΩ -> Ri_bank = (2/2)*3 = 3 mΩ, U_bank = 25.6 V
+    const bank2s2p = [1, 2, 3, 4].map((i) =>
+      bat(`b${i}`, {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'house-24',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      })
+    );
+    expect(bankEquivalentRiMilliOhm(bank2s2p)).toBeCloseTo(3, 9);
+    expect(bankShortCircuitCurrentA(bank2s2p, 25.6)).toBeCloseTo(25.6 / 0.003, 9);
+
+    // 4S2P (48 V): Ns=4, Np=2, Ri_block=3 mΩ -> Ri_bank = (4/2)*3 = 6 mΩ (NICHT (2/4)*3 = 1.5 mΩ!), U_bank = 51.2 V
+    const bank4s2p = [1, 2, 3, 4, 5, 6, 7, 8].map((i) =>
+      bat(`b${i}`, {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'house-48',
+        bankTopology: 'series-parallel',
+        bankSeries: 4,
+        bankParallel: 2,
+      })
+    );
+    expect(bankEquivalentRiMilliOhm(bank4s2p)).toBeCloseTo(6, 9);
+    expect(bankShortCircuitCurrentA(bank4s2p, 51.2)).toBeCloseTo(51.2 / 0.006, 9);
+
+    // Uneinheitliches Block-Ri in series-parallel -> null (keine Mittelung)
+    const nonUniformRi = [
+      ...bank2s2p.slice(0, 3),
+      bat('b4', {
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'house-24',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(nonUniformRi)).toBeNull();
+    expect(bankShortCircuitCurrentA(nonUniformRi, 25.6)).toBeNull();
+  });
+});
+
 describe('G4 — Bilanz des Gates', () => {
   it('jeder hier geprüfte kritische Mutant hat einen benannten Detektor', () => {
     // Selbstauskunft des Gates: die Zahl der geprüften Klassen. Sinkt sie,
@@ -512,8 +961,15 @@ describe('G4 — Bilanz des Gates', () => {
       'solar-sizing-grenzen-und-skalierung',
       'inverter-sizing-anlauf-und-wirkungsgrad',
       'ac-protection-failsafe-und-pe-tabelle',
+      'amp010-busbar-ampacity-grenze-und-failsafe',
+      'amp011-shunt-ampacity-grenze-und-failsafe',
+      'dc-fuse-voltage-limits-und-mrbf-baender',
+      'topo007-ebl-trennrelais-loop',
+      'topo008-ebl-internal-shunt-conflict',
+      'conduit-bundling-stromkreise-und-laenge',
+      'series-parallel-battery-bank-grenzen',
     ];
-    expect(klassen).toHaveLength(13);
-    expect(new Set(klassen).size).toBe(13);
+    expect(klassen).toHaveLength(20);
+    expect(new Set(klassen).size).toBe(20);
   });
 });
