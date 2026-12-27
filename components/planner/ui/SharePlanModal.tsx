@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, FileText, Lock, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { buildShareUrl, type ShareLinkMode } from '../../../store/sharePlan';
 import { bomToForumMarkdown } from '../utils/bom';
@@ -164,48 +165,36 @@ export function SharePlanModal() {
               >
                 Freigabe-Modus
               </span>
-              <div
-                role="radiogroup"
+              <RadioCardGroup<ShareLinkMode>
+                value={mode}
+                onChange={(nextMode) => {
+                  setMode(nextMode);
+                  clearCopied('url');
+                }}
                 aria-labelledby="share-mode-label"
                 className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-2"
               >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === 'readonly'}
+                <RadioCardOption
+                  value="readonly"
                   data-testid="share-mode-ro"
-                  onClick={() => {
-                    setMode('readonly');
-                    clearCopied('url');
-                  }}
-                  className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-sm ${
-                    mode === 'readonly'
-                      ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                  unselectedClassName="text-muted-foreground hover:text-foreground"
                 >
                   <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Nur-Lese-Link (für Foren)
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === 'editable'}
+                </RadioCardOption>
+                <RadioCardOption
+                  value="editable"
                   data-testid="share-mode-edit"
-                  onClick={() => {
-                    setMode('editable');
-                    clearCopied('url');
-                  }}
-                  className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-sm ${
-                    mode === 'editable'
-                      ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                  unselectedClassName="text-muted-foreground hover:text-foreground"
                 >
                   <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Bearbeitbarer Link
-                </button>
-              </div>
+                </RadioCardOption>
+              </RadioCardGroup>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {mode === 'readonly'
                   ? 'Ideal für Forenbeiträge: Helfer sehen deinen Plan schreibgeschützt, ohne dass ihr eigener lokaler Plan überschrieben wird.'

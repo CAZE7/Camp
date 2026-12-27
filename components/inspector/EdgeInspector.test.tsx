@@ -152,6 +152,64 @@ describe('V2-INTENT-002: Verbindlichkeit', () => {
     expect(onChangeIntent).toHaveBeenCalledWith('edge-1', 'locked');
   });
 
+  it('unterstützt Roving-tabIndex und Pfeil-/Home-/End-Tasten in der Verbindlichkeits-Radiogroup', () => {
+    const onChangeIntent = vi.fn();
+    render(
+      <EdgeInspector
+        edge={edge({ autoWired: true })}
+        onChangeLength={vi.fn()}
+        onChangeIntent={onChangeIntent}
+      />
+    );
+
+    const autoBtn = screen.getByTestId('edge-intent-auto');
+    const userBtn = screen.getByTestId('edge-intent-user');
+    const lockedBtn = screen.getByTestId('edge-intent-locked');
+
+    expect(autoBtn).toHaveAttribute('tabindex', '0');
+    expect(userBtn).toHaveAttribute('tabindex', '-1');
+    expect(lockedBtn).toHaveAttribute('tabindex', '-1');
+
+    autoBtn.focus();
+    fireEvent.keyDown(autoBtn, { key: 'ArrowRight' });
+    expect(userBtn).toHaveFocus();
+    expect(onChangeIntent).toHaveBeenLastCalledWith('edge-1', 'user');
+
+    fireEvent.keyDown(userBtn, { key: 'End' });
+    expect(lockedBtn).toHaveFocus();
+    expect(onChangeIntent).toHaveBeenLastCalledWith('edge-1', 'locked');
+
+    fireEvent.keyDown(lockedBtn, { key: 'Home' });
+    expect(autoBtn).toHaveFocus();
+    expect(onChangeIntent).toHaveBeenLastCalledWith('edge-1', 'auto');
+  });
+
+  it('schützt im readOnly-Modus vor Änderungen bei Tastatur- und Klick-Interaktion', () => {
+    const onChangeIntent = vi.fn();
+    render(
+      <EdgeInspector
+        edge={edge({ autoWired: true })}
+        onChangeLength={vi.fn()}
+        onChangeIntent={onChangeIntent}
+        readOnly
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Automatik & Routing/i }));
+    const group = screen.getByRole('radiogroup', { name: 'Verbindlichkeit' });
+    expect(group).toHaveAttribute('aria-readonly', 'true');
+
+    const autoBtn = screen.getByTestId('edge-intent-auto');
+    const userBtn = screen.getByTestId('edge-intent-user');
+    expect(autoBtn).toHaveAttribute('tabindex', '0');
+    expect(userBtn).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.keyDown(autoBtn, { key: 'ArrowRight' });
+    fireEvent.click(userBtn);
+    expect(autoBtn).toHaveAttribute('aria-checked', 'true');
+    expect(onChangeIntent).not.toHaveBeenCalled();
+  });
+
   it('zeigt „Verlauf zurücksetzen“ sofort ohne Aufklappen von „Automatik & Routing“ und setzt auf Automatik zurück', () => {
     const onChangeIntent = vi.fn();
     const { rerender } = render(
