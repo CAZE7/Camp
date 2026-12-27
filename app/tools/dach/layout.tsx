@@ -1,3 +1,5 @@
+import './dach.css';
+
 import type { Metadata } from 'next';
 
 import { metadataForPage } from '@/app/seoMetadata';

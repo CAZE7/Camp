@@ -1293,3 +1293,95 @@ describe('WCAG 2.2 SC 2.4.11 — SiteHeader-Höhentoken & scroll-padding-top', (
     expect(suppressesMainFocusOutline).toBe(true);
   });
 });
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Tailwind v4 Source-Scoping & Route-CSS-Extraktion
+ *
+ * `app/globals.css` wird im Root-Layout für alle exportierten Routen geladen.
+ * Ein nacktes `@import 'tailwindcss'` ohne `source(none)` lässt Tailwind v4
+ * das gesamte Repository (inkl. `docs/`, `.agents/`, `scripts/`, `tests/`,
+ * `*.test.*` und `*.dev.tsx`) scannen und bläht das globale CSS unnötig auf.
+ * Zudem gehören einseitige Routen-Regeln (`.road-trip-animation`,
+ * `.react-flow-wrapper`) in ihre jeweiligen Routen-Stylesheets.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('Tailwind v4 Source-Scoping & Route-CSS-Extraktion', () => {
+  it("deklariert @import 'tailwindcss' source(none) in app/globals.css", () => {
+    const tailwindImports: string[] = [];
+    ast.walkAtRules('import', (atRule) => {
+      if (/['"]tailwindcss['"]/.test(atRule.params)) {
+        tailwindImports.push(atRule.params.trim());
+      }
+    });
+
+    expect(tailwindImports.length).toBeGreaterThanOrEqual(1);
+    for (const params of tailwindImports) {
+      expect(params, `Unscoped Tailwind-Import in app/globals.css: ${params}`).toMatch(
+        /\bsource\(\s*none\s*\)/
+      );
+    }
+  });
+
+  it('beschränkt @source auf produktive app/ und components/ Quellen und schließt Tests & Dev-Routen aus', () => {
+    const includes: string[] = [];
+    const excludes: string[] = [];
+
+    ast.walkAtRules('source', (atRule) => {
+      const params = atRule.params.trim();
+      const notMatch = params.match(/^not\s+['"]([^'"]+)['"]$/);
+      if (notMatch?.[1]) {
+        excludes.push(notMatch[1]);
+        return;
+      }
+      const incMatch = params.match(/^['"]([^'"]+)['"]$/);
+      if (incMatch?.[1]) {
+        includes.push(incMatch[1]);
+      }
+    });
+
+    expect(includes).toContain('../app');
+    expect(includes).toContain('../components');
+
+    // Keine positiven @source-Quellen auf Doku, Agenten, Skripte, Tests oder Repo-Root
+    const forbiddenIncludes = includes.filter(
+      (src) =>
+        src === '..' || src === '../' || /(?:^|\/)(?:docs|\.agents|scripts|tests|test)(?:\/|$)/.test(src)
+    );
+    expect(forbiddenIncludes, `Unzulässige @source-Pfade: ${forbiddenIncludes.join(', ')}`).toEqual([]);
+
+    // Explizite @source not Ausschlüsse für Tests und Dev-Routen
+    expect(excludes).toEqual(
+      expect.arrayContaining([
+        '../app/**/*.test.*',
+        '../app/**/*.spec.*',
+        '../app/**/*.dev.tsx',
+        '../app/design-system',
+        '../app/visual-lab',
+        '../components/**/*.test.*',
+        '../components/**/*.spec.*',
+        '../components/**/*.dev.tsx',
+      ])
+    );
+  });
+
+  it('hält routenspezifische Regeln für camper-ausbauguide und tools/dach aus app/globals.css fern', () => {
+    const leakedSelectors: string[] = [];
+    ast.walkRules((rule) => {
+      if (rule.selector.includes('.road-trip-animation') || rule.selector.includes('.react-flow-wrapper')) {
+        leakedSelectors.push(rule.selector);
+      }
+    });
+    expect(
+      leakedSelectors,
+      `Routenspezifische Selektoren in app/globals.css: ${leakedSelectors.join(', ')}`
+    ).toEqual([]);
+
+    const roadTripCss = readFileSync(
+      resolve(process.cwd(), 'app/guides/camper-ausbauguide/road-trip-animation.css'),
+      'utf8'
+    );
+    expect(roadTripCss).toContain('.road-trip-animation .road-trip-camper');
+
+    const dachCss = readFileSync(resolve(process.cwd(), 'app/tools/dach/dach.css'), 'utf8');
+    expect(dachCss).toContain('.react-flow-wrapper .react-flow__controls');
+  });
+});
