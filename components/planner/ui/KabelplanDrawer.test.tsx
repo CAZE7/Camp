@@ -393,4 +393,64 @@ describe('KabelplanDrawer', () => {
     fireEvent.click(screen.getByTestId('kabelplan-close'));
     expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
   });
+
+  it('trennt Warnungen- und Hinweise-Filter und zeigt Statusgründe sichtbar in der Tabelle', () => {
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.setEdges([
+        ...edgesFixture,
+        {
+          id: 'e-solar-hint',
+          source: 'pv-1',
+          target: 'mppt-1',
+          sourceHandle: 'plus',
+          targetHandle: 'pv-in',
+          type: 'cableEdge',
+          data: { edgeDomain: 'Solar', length: 3.0, lengthIsAssumption: true, crossSection: 6 },
+        },
+      ]);
+    });
+
+    render(<KabelplanDrawer />);
+
+    expect(screen.getByTestId('kabelplan-filter-warnings')).toHaveTextContent('Warnungen (1)');
+    expect(screen.getByTestId('kabelplan-filter-hints')).toHaveTextContent('Hinweise (1)');
+
+    // Sichtbare Status-Badges ohne Hover
+    expect(screen.getByTestId('kabelplan-status-e-dc-fridge')).toHaveTextContent(/Spannungsfall|Querschnitt/);
+    expect(screen.getByTestId('kabelplan-status-e-solar-hint')).toHaveTextContent(
+      'Länge ist Planungsannahme'
+    );
+
+    // Hinweise-Filter zeigt nur Hinweis-Zeilen (nicht Warnungen)
+    fireEvent.click(screen.getByTestId('kabelplan-filter-hints'));
+    expect(screen.getByTestId('kabelplan-row-e-solar-hint')).toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-row-e-dc-fridge')).not.toBeInTheDocument();
+
+    // Warnungen-Filter zeigt nur elektrische Warnungen
+    fireEvent.click(screen.getByTestId('kabelplan-filter-warnings'));
+    expect(screen.getByTestId('kabelplan-row-e-dc-fridge')).toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-row-e-solar-hint')).not.toBeInTheDocument();
+  });
+
+  it('rendert im phoneSheet-Modus gestapelte Karten mit horizontal scrollbarer Filterleiste und Inline-Bearbeitung', () => {
+    render(<KabelplanDrawer phoneSheet />);
+
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByTestId('kabelplan-card-list')).toBeInTheDocument();
+    expect(screen.getByTestId('kabelplan-mobile-filters')).toBeInTheDocument();
+
+    const fridgeCard = screen.getByTestId('kabelplan-row-e-dc-fridge');
+    expect(fridgeCard).toHaveTextContent('-W02');
+    expect(fridgeCard).toHaveTextContent('Sicherungskasten');
+    expect(fridgeCard).toHaveTextContent('Kompressor-Kühlschrank');
+    expect(fridgeCard).toHaveTextContent('15 A ATO');
+    expect(within(fridgeCard).getByTestId('kabelplan-status-e-dc-fridge')).toBeInTheDocument();
+
+    const lengthInput = within(fridgeCard).getByTestId('kabelplan-length-e-dc-fridge');
+    fireEvent.focus(lengthInput);
+    fireEvent.change(lengthInput, { target: { value: '3,5' } });
+    fireEvent.blur(lengthInput);
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-fridge')?.data?.length).toBe(3.5);
+  });
 });

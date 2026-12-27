@@ -182,6 +182,8 @@ export interface CableScheduleRow {
   terminationSummary: string;
   hasWarning: boolean;
   warningReason?: string;
+  hasHint?: boolean;
+  hintReason?: string;
 }
 
 export interface BomData {
@@ -569,12 +571,14 @@ export function buildCableSchedule(
     if (fromTerminal.kind === 'unknown' || toTerminal.kind === 'unknown') {
       warningReasons.push('Anschlussart am Gerät prüfen');
     }
+
+    const hintReasons: string[] = [];
     if (lengthInfo.source === 'fallback') {
-      warningReasons.push('Länge fehlt (Platzhalter)');
+      hintReasons.push('Länge fehlt (Platzhalter)');
     } else if (lengthIsAssumption) {
-      warningReasons.push('Länge ist Planungsannahme');
+      hintReasons.push('Länge ist Planungsannahme');
     } else if (lengthsDiverge(lengthInfo)) {
-      warningReasons.push('Länge weicht von Route ab');
+      hintReasons.push('Länge weicht von Route ab');
     }
 
     return {
@@ -609,6 +613,8 @@ export function buildCableSchedule(
       terminationSummary,
       hasWarning: warningReasons.length > 0,
       ...(warningReasons.length > 0 ? { warningReason: warningReasons[0] } : {}),
+      hasHint: hintReasons.length > 0,
+      ...(hintReasons.length > 0 ? { hintReason: hintReasons[0] } : {}),
     };
   });
 }
