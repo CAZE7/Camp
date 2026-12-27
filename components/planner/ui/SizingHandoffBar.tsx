@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
 import { formatHeaterVoltageLabel } from '@/lib/heaterCatalog';
 import {
-  checkHandoffVoltageCompatibility,
   effectiveSolarHandoff,
   findUndersizedMpptControllers,
   isHeaterConsumerNode,
@@ -16,7 +15,12 @@ import {
   type SizingHandoffState,
   type VoltageConflictPolicy,
 } from '@/lib/sizingHandoff';
-import { effectiveCableCrossSectionHandoff, listEligibleDcCableEdges } from '@/lib/sizingHandoffPlanner';
+import { MAX_STANDARD_CROSS_SECTION_MM2 } from '@/lib/cableSizing';
+import {
+  listEligibleDcCableEdges,
+  resolveEdgeFuseUpdate,
+  resolveSizingHandoffForSchematic,
+} from '@/lib/sizingHandoffPlanner';
 import { getSystemVoltage } from '@/lib/vde-standards';
 import type { PlannerFlowNode } from '@/components/nodes/types';
 import type { ApplySizingHandoffOptions } from '@/store/slices/types';
@@ -57,16 +61,18 @@ export function SizingHandoffBar({
     [handoff, calculatedSolarWatts]
   );
 
-  const voltageCompatibility = useMemo(
-    () =>
-      checkHandoffVoltageCompatibility(
-        handoff,
-        nodes.length > 0 ? Number(getSystemVoltage(nodes as PlannerFlowNode[])) : null
-      ),
-    [handoff, nodes]
+  const schematicVoltageV = useMemo(
+    () => (nodes.length > 0 ? Number(getSystemVoltage(nodes as PlannerFlowNode[])) : null),
+    [nodes]
   );
 
-  const cableTarget = useMemo(() => effectiveCableCrossSectionHandoff(handoff), [handoff]);
+  const resolvedHandoff = useMemo(
+    () => resolveSizingHandoffForSchematic(handoff, schematicVoltageV, voltagePolicy),
+    [handoff, schematicVoltageV, voltagePolicy]
+  );
+
+  const voltageCompatibility = resolvedHandoff.voltageCompatibility;
+  const cableTarget = resolvedHandoff.cable;
 
   const eligibleCableEdges = useMemo(
     () => (cableTarget ? listEligibleDcCableEdges(edges, nodes) : []),
@@ -82,6 +88,16 @@ export function SizingHandoffBar({
     return eligibleCableEdges.find((edge) => edge.selected)?.id ?? eligibleCableEdges[0]?.id ?? '';
   }, [cableTarget, eligibleCableEdges, userPickedEdgeId]);
 
+  const selectedTargetEdge = useMemo(
+    () => (selectedTargetEdgeId ? edges.find((edge) => edge.id === selectedTargetEdgeId) : undefined),
+    [edges, selectedTargetEdgeId]
+  );
+
+  const selectedEdgeFuseUpdate = useMemo(() => {
+    if (!cableTarget || cableTarget.exceedsStandardRange || !selectedTargetEdge) return null;
+    return resolveEdgeFuseUpdate(selectedTargetEdge.data?.fuseSize, cableTarget);
+  }, [cableTarget, selectedTargetEdge]);
+
   const nodePreviewItems = useMemo(() => {
     const items: Array<{
       key: string;
@@ -91,18 +107,20 @@ export function SizingHandoffBar({
       isNew: boolean;
     }> = [];
 
-    if (handoff.battery) {
-      const existingBattery =
-        nodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter') ??
-        nodes.find((n) => n.type === 'battery');
+    if (resolvedHandoff.battery) {
+      const bat = resolvedHandoff.battery;
+      const existingBattery = nodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter');
       const currentAh =
         typeof existingBattery?.data?.capacity === 'number' ? existingBattery.data.capacity : null;
-      const nextText = `${formatFixedDe(handoff.battery.recommendedNominalAh, 0)} Ah ${handoff.battery.chemistry}`;
+      const nextText = `${formatFixedDe(bat.effectiveNominalAh, 0)} Ah ${bat.chemistry}`;
+      const suffix = bat.converted
+        ? `(${formatFixedDe(bat.effectiveVoltageV, 1)} V · umgerechnet aus ${formatFixedDe(bat.sourceNominalAh, 0)} Ah @ ${formatFixedDe(bat.sourceVoltageV, 0)} V)`
+        : `(${formatFixedDe(bat.effectiveVoltageV, 0)} V)`;
       items.push({
         key: 'battery',
         label: 'Batterie',
         detail: currentAh !== null ? `${formatFixedDe(currentAh, 0)} Ah → ${nextText}` : `neu: ${nextText}`,
-        suffix: `(${formatFixedDe(handoff.battery.systemVoltageV, 0)} V)`,
+        suffix,
         isNew: !existingBattery,
       });
     }
@@ -160,27 +178,46 @@ export function SizingHandoffBar({
     }
 
     return items;
-  }, [handoff, nodes, solarTarget]);
+  }, [handoff, nodes, resolvedHandoff.battery, solarTarget]);
 
   const cableReferenceItems = useMemo(() => {
     const items: Array<{ key: string; label: string; detail: string }> = [];
     if (handoff.cable) {
-      items.push({
-        key: 'cable',
-        label: 'Kabelquerschnitt',
-        detail: `${formatFixedDe(handoff.cable.crossSectionMm2, 1)} mm²${handoff.cable.fuseA !== null ? ` · ${formatFixedDe(handoff.cable.fuseA, 0)} A` : ''}`,
-      });
+      const isResolvedCable = cableTarget?.source === 'cable';
+      if (isResolvedCable && cableTarget.recomputed && !cableTarget.exceedsStandardRange) {
+        items.push({
+          key: 'cable',
+          label: 'Kabelquerschnitt',
+          detail: `${formatFixedDe(cableTarget.crossSectionMm2, 1)} mm²${cableTarget.fuseA !== null ? ` · ${formatFixedDe(cableTarget.fuseA, 0)} A` : ''} (neu berechnet für ${formatFixedDe(cableTarget.effectiveVoltageV ?? voltageCompatibility.schematicVoltageV, 1)} V, statt ${formatFixedDe(handoff.cable.crossSectionMm2, 1)} mm²)`,
+        });
+      } else {
+        const displayFuseA = isResolvedCable ? cableTarget.fuseA : handoff.cable.fuseA;
+        items.push({
+          key: 'cable',
+          label: 'Kabelquerschnitt',
+          detail: `${formatFixedDe(handoff.cable.crossSectionMm2, 1)} mm²${displayFuseA !== null ? ` · ${formatFixedDe(displayFuseA, 0)} A` : ''}${handoff.cable.systemVoltageV !== undefined ? ` (${formatFixedDe(handoff.cable.systemVoltageV, 0)} V)` : ''}`,
+        });
+      }
     }
     if (handoff.voltageDrop) {
-      const rec = handoff.voltageDrop.recommendedCrossSectionMm2;
-      items.push({
-        key: 'voltageDrop',
-        label: 'Spannungsfall',
-        detail: `${formatFixedDe(handoff.voltageDrop.crossSectionMm2, 1)} mm² (${formatFixedDe(handoff.voltageDrop.dropPercent, 1)} %)${rec !== null ? ` · empf. ${formatFixedDe(rec, 1)} mm²` : ''}`,
-      });
+      const isResolvedDrop = cableTarget?.source === 'voltageDrop';
+      if (isResolvedDrop && cableTarget.recomputed && !cableTarget.exceedsStandardRange) {
+        items.push({
+          key: 'voltageDrop',
+          label: 'Spannungsfall',
+          detail: `${formatFixedDe(cableTarget.crossSectionMm2, 1)} mm²${cableTarget.fuseA !== null ? ` · ${formatFixedDe(cableTarget.fuseA, 0)} A` : ''} (neu berechnet für ${formatFixedDe(cableTarget.effectiveVoltageV ?? voltageCompatibility.schematicVoltageV, 1)} V)`,
+        });
+      } else {
+        const rec = handoff.voltageDrop.recommendedCrossSectionMm2;
+        items.push({
+          key: 'voltageDrop',
+          label: 'Spannungsfall',
+          detail: `${formatFixedDe(handoff.voltageDrop.crossSectionMm2, 1)} mm² (${formatFixedDe(handoff.voltageDrop.dropPercent, 1)} %)${rec !== null ? ` · empf. ${formatFixedDe(rec, 1)} mm²` : ''}${handoff.voltageDrop.systemVoltageV !== undefined ? ` (${formatFixedDe(handoff.voltageDrop.systemVoltageV, 0)} V)` : ''}`,
+        });
+      }
     }
     return items;
-  }, [handoff]);
+  }, [cableTarget, handoff, voltageCompatibility.schematicVoltageV]);
 
   const totalItemCount = nodePreviewItems.length + cableReferenceItems.length;
 
@@ -197,7 +234,9 @@ export function SizingHandoffBar({
 
   if (totalItemCount === 0) return null;
 
-  const willUpdateCableEdge = Boolean(cableTarget && selectedTargetEdgeId.length > 0);
+  const willUpdateCableEdge = Boolean(
+    cableTarget && !cableTarget.exceedsStandardRange && selectedTargetEdgeId.length > 0
+  );
   const hasMutations = nodePreviewItems.length > 0 || willUpdateCableEdge;
   const schematicNominalV =
     voltageCompatibility.schematicVoltageClass === '12V'
@@ -359,6 +398,49 @@ export function SizingHandoffBar({
             </span>
           )}
         </div>
+      )}
+
+      {/* Cable Exceeds Standard Range Warning */}
+      {cableTarget?.exceedsStandardRange && (
+        <p
+          data-testid="sizing-handoff-cable-exceeds-range"
+          className="text-warn mx-3.5 mb-2 flex items-start gap-1.5"
+          role="alert"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            Bei {schematicVoltageDisplay} V überschreitet diese Leitung (
+            {formatFixedDe(cableTarget.currentA, 0)} A, {formatFixedDe(cableTarget.lengthM, 1)} m) die{' '}
+            {MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe
+            {cableTarget.requiredCrossSectionMm2 !== undefined
+              ? ` (erf. ${formatFixedDe(cableTarget.requiredCrossSectionMm2, 1)} mm²)`
+              : ''}
+            . Das Zielkabel wird nicht verändert — bitte auf {targetVoltageDisplay} V umstellen oder Leitung
+            aufteilen.
+          </span>
+        </p>
+      )}
+
+      {/* Fuse Change Preview / Warning */}
+      {selectedEdgeFuseUpdate?.changed && selectedEdgeFuseUpdate.nextFuseSize !== null && (
+        <p
+          data-testid="sizing-handoff-fuse-change"
+          className={
+            selectedEdgeFuseUpdate.clamped
+              ? 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-ink-soft'
+          }
+          role={selectedEdgeFuseUpdate.clamped ? 'alert' : undefined}
+        >
+          {selectedEdgeFuseUpdate.clamped && (
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span>
+            {selectedEdgeFuseUpdate.previousFuseSize !== null
+              ? `Sicherung wird angepasst: ${formatFixedDe(selectedEdgeFuseUpdate.previousFuseSize, 0)} A → ${formatFixedDe(selectedEdgeFuseUpdate.nextFuseSize, 0)} A${selectedEdgeFuseUpdate.maxSafeFuseA !== null ? ` (max. ${formatFixedDe(selectedEdgeFuseUpdate.maxSafeFuseA, 0)} A für ${formatFixedDe(cableTarget!.crossSectionMm2, 1)} mm²)` : ''}`
+              : `Sicherung wird auf ${formatFixedDe(selectedEdgeFuseUpdate.nextFuseSize, 0)} A gesetzt`}
+          </span>
+        </p>
       )}
 
       {/* Undersized MPPT Warning */}

@@ -32,6 +32,13 @@ export interface ApplySizingHandoffOptions {
   targetEdgeId?: string | null;
 }
 
+export interface SizingHandoffFuseAdjustment {
+  edgeId: string;
+  previousFuseSize: number | null;
+  nextFuseSize: number;
+  clamped: boolean;
+}
+
 export interface SizingHandoffApplyResult {
   appliedCount: number;
   updatedNodeIds: string[];
@@ -41,6 +48,8 @@ export interface SizingHandoffApplyResult {
   voltageConflict: boolean;
   appliedVoltagePolicy: VoltageConflictPolicy | null;
   preservedVehicleId: string | null;
+  cableSkippedExceedsStandardRange: boolean;
+  adjustedFuseEdges: SizingHandoffFuseAdjustment[];
 }
 
 /** Wasserleitung mit ihrer Datenform (Rohrtyp, Länge). */

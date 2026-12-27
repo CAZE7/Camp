@@ -1527,6 +1527,55 @@ describe('ConduitInspector — VDE-Rohrgrößen und ungesetzter Typ', () => {
     const preview = screen.getByTestId('conduit-bom-preview');
     expect(preview).toHaveTextContent('Leerrohr EN 20 · ca. 4,0 m (aus Kabelstrecken geschätzt)');
   });
+
+  it('zeigt Häufungs-Hinweis auch bei unterbewerteter Häufung (n = 2 bei 5 Stromkreisen) und hebt auf n = 5 an', () => {
+    const onChangeCableConditions = vi.fn();
+    const nodes = [
+      { id: 'fuse', type: 'fuse' as const, position: { x: 0, y: 0 }, data: { label: 'Sicherungskasten' } },
+      ...[1, 2, 3, 4, 5].map((i) => ({
+        id: `c${i}`,
+        type: 'consumer' as const,
+        position: { x: 100 * i, y: 0 },
+        data: { label: `Last ${i}` },
+      })),
+    ];
+    const edges = [1, 2, 3, 4, 5].map((i) => ({
+      id: `e${i}`,
+      source: 'fuse',
+      target: `c${i}`,
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        edgeDomain: 'DC_12V' as const,
+        crossSection: 2.5,
+        length: 2,
+        installationCondition: 'custom' as const,
+        bundledCircuits: 2,
+      },
+    }));
+
+    render(
+      <ConduitInspector
+        node={conduitNode({ conduitType: 'EN 32', assignedEdges: ['e1', 'e2', 'e3', 'e4', 'e5'] })}
+        onChangeCableConditions={onChangeCableConditions}
+        nodes={nodes}
+        edges={edges}
+      />
+    );
+
+    const advisory = screen.getByTestId('conduit-bundling-advisory');
+    expect(advisory).toHaveTextContent(/weniger als n = 5/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /Häufungsfaktor anwenden/i }));
+    expect(onChangeCableConditions).toHaveBeenCalledTimes(5);
+    expect(onChangeCableConditions).toHaveBeenCalledWith(
+      'e1',
+      expect.objectContaining({
+        installationCondition: 'custom',
+        bundledCircuits: 5,
+      })
+    );
+  });
 });
 
 describe('BatteryInspector & ChargerInspector — Lichtmaschine, Euro 6 D+ & Ein-/Ausgangsstrom', () => {

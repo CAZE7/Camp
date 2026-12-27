@@ -23,19 +23,20 @@ import {
 } from './toolDeepLinks';
 
 describe('lib/seo/toolDeepLinks — einheitliche Deep-Link-Registry', () => {
-  it('deckt exakt die 8 kanonischen parametrisierten Werkzeuge ab (5 Rechner + 3 Flaggschiff-Tools)', () => {
-    expect(TOOL_DEEP_LINKS).toHaveLength(8);
+  it('deckt exakt die 9 kanonischen parametrisierten Werkzeuge ab (6 Rechner + 3 Flaggschiff-Tools)', () => {
+    expect(TOOL_DEEP_LINKS).toHaveLength(9);
     expect(TOOL_DEEP_LINKS.map((spec) => spec.id)).toEqual([
       'cable-sizing',
       'voltage-drop',
       'battery-sizing',
       'solar-sizing',
       'inverter-sizing',
+      'ladebooster-sizing',
       'heat-load',
       'wiring-planner',
       'roof-planner',
     ]);
-    expect(ELECTRICAL_CALCULATOR_DEEP_LINKS).toHaveLength(5);
+    expect(ELECTRICAL_CALCULATOR_DEEP_LINKS).toHaveLength(6);
     expect(FLAGSHIP_TOOL_DEEP_LINKS).toHaveLength(3);
     expect(CALCULATOR_DEEP_LINKS).toBe(ELECTRICAL_CALCULATOR_DEEP_LINKS);
   });

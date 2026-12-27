@@ -35,11 +35,29 @@ function createMemorySnapshotStore(options?: {
   available?: boolean;
   failOnOpen?: boolean;
   failOnPut?: boolean;
-}): ProjectSnapshotStore & { records: Map<string, PlannerProjectContent> } {
+  failOnGet?: boolean;
+  failOnDelete?: boolean;
+}): ProjectSnapshotStore & {
+  records: Map<string, PlannerProjectContent>;
+  failOnPut: boolean;
+  failOnGet: boolean;
+  failOnDelete: boolean;
+  failPutOnCall?: number;
+} {
   const records = new Map<string, PlannerProjectContent>();
   const available = options?.available ?? true;
-  return {
+  let putCallCount = 0;
+  const mockStore: ProjectSnapshotStore & {
+    records: Map<string, PlannerProjectContent>;
+    failOnPut: boolean;
+    failOnGet: boolean;
+    failOnDelete: boolean;
+    failPutOnCall?: number;
+  } = {
     records,
+    failOnPut: options?.failOnPut ?? false,
+    failOnGet: options?.failOnGet ?? false,
+    failOnDelete: options?.failOnDelete ?? false,
     isAvailable: () => available,
     openCheck: () => {
       if (!available || options?.failOnOpen) {
@@ -48,19 +66,25 @@ function createMemorySnapshotStore(options?: {
       return Promise.resolve();
     },
     get: (id) => {
+      if (mockStore.failOnGet) return Promise.reject(new Error('Read failed'));
       const found = records.get(id);
       return Promise.resolve(found ? sanitizePlannerProjectContent(found) : null);
     },
     put: (id, content) => {
-      if (options?.failOnPut) return Promise.reject(new Error('Write failed'));
+      putCallCount += 1;
+      if (mockStore.failOnPut || mockStore.failPutOnCall === putCallCount) {
+        return Promise.reject(new Error('Write failed'));
+      }
       records.set(id, sanitizePlannerProjectContent(content));
       return Promise.resolve();
     },
     delete: (id) => {
+      if (mockStore.failOnDelete) return Promise.reject(new Error('Delete failed'));
       records.delete(id);
       return Promise.resolve();
     },
   };
+  return mockStore;
 }
 
 function batteryNode(id: string, capacity = 200): PlannerFlowNode {
@@ -422,5 +446,122 @@ describe('ProjectLibrary — IndexedDB Multi-Project Store', () => {
     expect(usePlannerStore.getState().nodes.map((n) => n.id)).toEqual(['shared-bat']);
 
     usePlannerStore.getState().exitReadOnlyShare();
+  });
+
+  it('wechselt bei Laufzeit-Fehler in snapshotStore.put während flushActiveProject sauber in den Fallback-Modus', async () => {
+    const manifestStorage = createMemoryStorage();
+    const snapshotStore = createMemorySnapshotStore();
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+    await useProjectLibraryStore.getState().initialize();
+
+    usePlannerStore.setState({ nodes: [batteryNode('b-runtime-fail')] });
+    snapshotStore.failOnPut = true;
+
+    const flushed = await useProjectLibraryStore.getState().flushActiveProject();
+    expect(flushed).toBe(false);
+
+    const state = useProjectLibraryStore.getState();
+    expect(state.storageMode).toBe('fallback');
+    expect(state.fallbackNotice).toBe(INDEXEDDB_FALLBACK_NOTICE);
+    expect(state.busy).toBe(false);
+  });
+
+  it('wechselt bei Laufzeit-Fehler in snapshotStore.put während createProject in den Fallback-Modus und setzt busy zurück', async () => {
+    const manifestStorage = createMemoryStorage();
+    const snapshotStore = createMemorySnapshotStore();
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+    await useProjectLibraryStore.getState().initialize();
+
+    // Aufruf 1 war initialize(), Aufruf 2 ist flushActiveProject(), Aufruf 3 ist das neue Projekt in commitNewActiveProject().
+    snapshotStore.failPutOnCall = 3;
+
+    const created = await useProjectLibraryStore.getState().createProject('Schlägt fehl');
+    expect(created).toBeNull();
+
+    const state = useProjectLibraryStore.getState();
+    expect(state.storageMode).toBe('fallback');
+    expect(state.fallbackNotice).toBe(INDEXEDDB_FALLBACK_NOTICE);
+    expect(state.busy).toBe(false);
+    expect(state.projects).toHaveLength(1);
+  });
+
+  it('behandelt fehlende Snapshots (snapshotStore.get === null) ohne Wechsel in den Fallback-Modus', async () => {
+    const manifestStorage = createMemoryStorage();
+    const snapshotStore = createMemorySnapshotStore();
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+    await useProjectLibraryStore.getState().initialize();
+
+    const firstId = useProjectLibraryStore.getState().activeProjectId!;
+    const second = await useProjectLibraryStore.getState().createProject('Zweites Projekt');
+    expect(second).not.toBeNull();
+
+    // Snapshot des inaktiven Projekts entfernen (gibt null zurück, wirft aber keinen Fehler).
+    snapshotStore.records.delete(firstId);
+
+    const switched = await useProjectLibraryStore.getState().switchProject(firstId);
+    expect(switched).toBe(false);
+    expect(useProjectLibraryStore.getState().storageMode).toBe('indexeddb');
+    expect(useProjectLibraryStore.getState().fallbackNotice).toBeNull();
+    expect(useProjectLibraryStore.getState().busy).toBe(false);
+    expect(useProjectLibraryStore.getState().activeProjectId).toBe(second!.id);
+
+    const duplicated = await useProjectLibraryStore.getState().duplicateProject(firstId, 'Kopie');
+    expect(duplicated).toBeNull();
+    expect(useProjectLibraryStore.getState().storageMode).toBe('indexeddb');
+    expect(useProjectLibraryStore.getState().fallbackNotice).toBeNull();
+    expect(useProjectLibraryStore.getState().busy).toBe(false);
+  });
+
+  it('sichert bei initialize() einen fehlenden aktiven Snapshot nach, ohne in den Fallback-Modus zu wechseln', async () => {
+    const manifestStorage = createMemoryStorage();
+    const snapshotStore = createMemorySnapshotStore();
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+    await useProjectLibraryStore.getState().initialize();
+
+    const activeId = useProjectLibraryStore.getState().activeProjectId!;
+    snapshotStore.records.delete(activeId);
+
+    usePlannerStore.setState({ nodes: [batteryNode('b-resync', 180)] });
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+    await useProjectLibraryStore.getState().initialize();
+
+    const state = useProjectLibraryStore.getState();
+    expect(state.initialized).toBe(true);
+    expect(state.storageMode).toBe('indexeddb');
+    expect(state.fallbackNotice).toBeNull();
+    expect(state.busy).toBe(false);
+    expect(state.projects[0]?.nodeCount).toBe(1);
+    expect(snapshotStore.records.get(activeId)?.nodes.map((n) => n.id)).toEqual(['b-resync']);
+  });
+
+  it('setzt busy bei snapshotStore.get- und snapshotStore.delete-Fehlern zuverlässig auf false zurück', async () => {
+    const manifestStorage = createMemoryStorage();
+    const snapshotStore = createMemorySnapshotStore();
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+    await useProjectLibraryStore.getState().initialize();
+
+    const firstId = useProjectLibraryStore.getState().activeProjectId!;
+    const second = await useProjectLibraryStore.getState().createProject('Projekt 2');
+    expect(second).not.toBeNull();
+
+    // Fehler bei switchProject (snapshotStore.get lehnt ab)
+    snapshotStore.failOnGet = true;
+    const switched = await useProjectLibraryStore.getState().switchProject(firstId);
+    expect(switched).toBe(false);
+    expect(useProjectLibraryStore.getState().storageMode).toBe('fallback');
+    expect(useProjectLibraryStore.getState().busy).toBe(false);
+
+    // Frischer Store für deleteProject-Fehler (snapshotStore.delete lehnt ab)
+    const manifestStorage2 = createMemoryStorage();
+    const snapshotStore2 = createMemorySnapshotStore();
+    configureProjectLibraryForTests({ snapshotStore: snapshotStore2, manifestStorage: manifestStorage2 });
+    await useProjectLibraryStore.getState().initialize();
+
+    const activeId = useProjectLibraryStore.getState().activeProjectId!;
+    snapshotStore2.failOnDelete = true;
+    const deleted = await useProjectLibraryStore.getState().deleteProject(activeId);
+    expect(deleted).toBe(false);
+    expect(useProjectLibraryStore.getState().storageMode).toBe('fallback');
+    expect(useProjectLibraryStore.getState().busy).toBe(false);
   });
 });

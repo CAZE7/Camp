@@ -17,6 +17,7 @@ import { FUSE_MAX_UNPROTECTED_LENGTH_M, STANDARD_FUSE_SIZES, VDE_SIZES, selectFu
 import { cableIzFor } from '../cableConditions';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import type { Node } from '../domain/graph';
+import { findingDedupeKey, type PlannerErrorSeverity } from '../planner/plannerError';
 import { mm2 } from '../units';
 
 import {
@@ -139,8 +140,32 @@ function cloneEdges(edges: readonly PlanEdge[]): PlanEdge[] {
   }));
 }
 
+function auditEventDedupeKey(event: AuditEvent): string {
+  const severity: PlannerErrorSeverity =
+    event.kind === 'UNVERIFIABLE' ? 'info' : event.severity === 'CRITICAL_SAFETY' ? 'critical' : 'warning';
+  return findingDedupeKey({
+    ruleId: event.ruleId,
+    severity,
+    nodeIds: event.entity.kind === 'node' ? [event.entity.id] : [],
+    edgeIds: event.entity.kind === 'edge' ? [event.entity.id] : [],
+  });
+}
+
+function dedupeActiveEvents(report: VerificationReport): AuditEvent[] {
+  const seen = new Set<string>();
+  const out: AuditEvent[] = [];
+  for (const event of report.events) {
+    if (isCoverageEvent(event)) continue;
+    const key = auditEventDedupeKey(event);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(event);
+  }
+  return out;
+}
+
 function summarizeReport(report: VerificationReport): AutoFixReportSummary {
-  const activeEvents = report.events.filter((event) => !isCoverageEvent(event));
+  const activeEvents = dedupeActiveEvents(report);
   let criticalCount = 0;
   let violationCount = 0;
   let incompleteCount = 0;
@@ -165,17 +190,15 @@ function summarizeReport(report: VerificationReport): AutoFixReportSummary {
 }
 
 function extractManualItems(report: VerificationReport): AutoFixManualItem[] {
-  return report.events
-    .filter((event) => !isCoverageEvent(event))
-    .map((event) => ({
-      ruleId: event.ruleId,
-      entityKind: event.entity.kind,
-      entityId: event.entity.id,
-      severity: event.severity,
-      kind: event.kind,
-      message: event.message,
-      remedy: event.autoFixRemedy,
-    }));
+  return dedupeActiveEvents(report).map((event) => ({
+    ruleId: event.ruleId,
+    entityKind: event.entity.kind,
+    entityId: event.entity.id,
+    severity: event.severity,
+    kind: event.kind,
+    message: event.message,
+    remedy: event.autoFixRemedy,
+  }));
 }
 
 /** Nächster größerer Normquerschnitt in `VDE_SIZES` (max. 70 mm²), sonst `null`. */
@@ -483,7 +506,9 @@ export function computeAutoFixPlan(
         edge.data.crossSection = target.size;
         const tracker = getTracker(trackers, edge.id);
         tracker.ruleIds.add(event.ruleId);
-        tracker.reasons.add(`Behebt Überlastung (I_b ${formatDe(ib)} A ≤ I_z ${formatDe(target.izA)} A)`);
+        tracker.reasons.add(
+          `Behebt Überlastung: Betriebsstrom ${formatDe(ib)} A bleibt sicher unter der neuen Belastbarkeit von ${formatDe(target.izA)} A.`
+        );
         passMutated = true;
       }
     }
@@ -512,7 +537,7 @@ export function computeAutoFixPlan(
         const tracker = getTracker(trackers, edge.id);
         tracker.ruleIds.add(event.ruleId);
         tracker.reasons.add(
-          `Behebt Spannungsfall (${formatDe(measuredPct)} % > ${formatDe(budgetPct, 0)} %)`
+          `Behebt Spannungsfall: ${formatDe(measuredPct)} % überschreitet das Limit von ${formatDe(budgetPct, 0)} %.`
         );
         passMutated = true;
       }
@@ -586,7 +611,9 @@ export function computeAutoFixPlan(
             edge.data.i2A = undefined;
             const tracker = getTracker(trackers, edge.id);
             tracker.ruleIds.add(event.ruleId);
-            tracker.reasons.add(`Koordiniert Sicherungsschutz (I_b ${formatDe(ib)} A ≤ I_n ${nextFuse} A)`);
+            tracker.reasons.add(
+              `Koordiniert Sicherungsschutz: ${nextFuse}-A-Sicherung deckt den Betriebsstrom von ${formatDe(ib)} A ab.`
+            );
             passMutated = true;
           }
         } else {
@@ -606,7 +633,7 @@ export function computeAutoFixPlan(
               const tracker = getTracker(trackers, edge.id);
               tracker.ruleIds.add(event.ruleId);
               tracker.reasons.add(
-                `Koordiniert Querschnitt und Sicherung (I_b ${formatDe(ib)} A ≤ I_n ${minStandardFuse} A ≤ I_z ${formatDe(targetCross.izA)} A)`
+                `Koordiniert Querschnitt und Sicherung: ${minStandardFuse}-A-Sicherung deckt ${formatDe(ib)} A Betriebsstrom ab und bleibt unter der neuen Belastbarkeit von ${formatDe(targetCross.izA)} A.`
               );
               passMutated = true;
             }
@@ -624,7 +651,7 @@ export function computeAutoFixPlan(
             const tracker = getTracker(trackers, edge.id);
             tracker.ruleIds.add(event.ruleId);
             tracker.reasons.add(
-              `Koordiniert Sicherungsschutz (I_n ${reducedFuse} A ≤ I_z ${formatDe(currentIz)} A)`
+              `Koordiniert Sicherungsschutz: ${reducedFuse}-A-Sicherung bleibt unter der zulässigen Belastbarkeit von ${formatDe(currentIz)} A.`
             );
             passMutated = true;
             continue;
@@ -643,7 +670,7 @@ export function computeAutoFixPlan(
           const tracker = getTracker(trackers, edge.id);
           tracker.ruleIds.add(event.ruleId);
           tracker.reasons.add(
-            `Erhöht Belastbarkeit über Sicherung (I_n ${formatDe(inA, 0)} A ≤ I_z ${formatDe(targetCross.izA)} A)`
+            `Sichert Leitungsschutz: ${formatDe(inA, 0)}-A-Sicherung bleibt unter der zulässigen Belastbarkeit von ${formatDe(targetCross.izA)} A.`
           );
           passMutated = true;
         }

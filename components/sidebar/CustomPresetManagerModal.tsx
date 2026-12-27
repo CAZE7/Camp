@@ -295,14 +295,14 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
       className="w-full max-w-5xl"
     >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-        <div className="min-w-0 flex-1">
+      <div className="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-2.5 border-b border-border px-4 py-3.5 sm:px-5 sm:py-4 md:grid-cols-[1fr_auto_auto] md:items-center">
+        <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground">Eigene Modelle verwalten</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Eigene Hardware-Datenblätter anlegen, bearbeiten oder als JSON-Bibliothek austauschen.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="col-span-2 flex flex-wrap items-center gap-2 md:col-span-1 md:col-start-2 md:row-start-1">
           <input
             ref={fileInputRef}
             type="file"
@@ -335,15 +335,16 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             JSON exportieren
           </Button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Dialog schließen"
-            className="flex h-9 w-9 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Dialog schließen"
+          data-testid="custom-preset-close-btn"
+          className="col-start-2 row-start-1 flex h-9 w-9 shrink-0 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:col-start-3"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
       </div>
 
       {/* Feedback Banner */}
@@ -403,7 +404,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
             {filteredPresets.length === 0 ? (
               <p className="p-3 text-center text-xs text-muted-foreground">
                 {presets.length === 0
-                  ? 'Noch keine eigenen Modelle gespeichert. Lege rechts ein neues Datenblatt an.'
+                  ? 'Noch keine eigenen Modelle gespeichert. Nutze „Neues Modell“ oder das Formular.'
                   : 'Keine eigenen Modelle für diesen Suchbegriff.'}
               </p>
             ) : (
@@ -992,7 +993,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
           </div>
 
           {/* Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-3">
+          <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -1001,7 +1002,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                 data-testid="custom-preset-duplicate"
                 disabled={!selectedRecord}
                 onClick={handleDuplicate}
-                className="gap-1.5"
+                className="flex-1 gap-1.5 sm:flex-none"
               >
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 Duplizieren
@@ -1013,17 +1014,28 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                 data-testid="custom-preset-delete"
                 disabled={!selectedRecord}
                 onClick={handleDelete}
-                className="gap-1.5 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+                className="flex-1 gap-1.5 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive sm:flex-none"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 Löschen
               </Button>
             </div>
             <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={onClose}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onClose}
+                className="flex-1 sm:flex-none"
+              >
                 Schließen
               </Button>
-              <Button type="submit" size="sm" data-testid="custom-preset-save">
+              <Button
+                type="submit"
+                size="sm"
+                data-testid="custom-preset-save"
+                className="flex-1 sm:flex-none"
+              >
                 Speichern
               </Button>
             </div>

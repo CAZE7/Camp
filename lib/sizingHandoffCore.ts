@@ -60,6 +60,7 @@ export interface VoltageDropHandoff {
   dropPercent: number;
   recommendedCrossSectionMm2: number | null;
   verdict: VoltageDropResult['verdict'];
+  systemVoltageV?: number;
   updatedAt: number;
 }
 
@@ -71,6 +72,7 @@ export interface CableHandoff {
   maxFuseA: number | null;
   voltageDropPercent: number;
   criterion: CableSizing['criterion'];
+  systemVoltageV?: number;
   updatedAt: number;
 }
 
@@ -207,6 +209,12 @@ function sanitizeVoltageDrop(raw: unknown): VoltageDropHandoff | undefined {
   if (!isRecord(raw)) return undefined;
   const rec = raw.recommendedCrossSectionMm2;
   const validRec = rec === null || isPositiveFinite(rec);
+  const systemVoltageV =
+    raw.systemVoltageV === undefined
+      ? undefined
+      : isPositiveFinite(raw.systemVoltageV)
+        ? raw.systemVoltageV
+        : null;
   if (
     !isPositiveFinite(raw.currentA) ||
     !isPositiveFinite(raw.lengthM) ||
@@ -216,6 +224,7 @@ function sanitizeVoltageDrop(raw: unknown): VoltageDropHandoff | undefined {
     !validRec ||
     typeof raw.verdict !== 'string' ||
     !VALID_VERDICTS.has(raw.verdict) ||
+    systemVoltageV === null ||
     !isNonNegativeFinite(raw.updatedAt)
   ) {
     return undefined;
@@ -228,6 +237,7 @@ function sanitizeVoltageDrop(raw: unknown): VoltageDropHandoff | undefined {
     dropPercent: raw.dropPercent,
     recommendedCrossSectionMm2: rec,
     verdict: raw.verdict as VoltageDropResult['verdict'],
+    ...(systemVoltageV !== undefined ? { systemVoltageV } : {}),
     updatedAt: raw.updatedAt,
   };
 }
@@ -236,6 +246,12 @@ function sanitizeCable(raw: unknown): CableHandoff | undefined {
   if (!isRecord(raw)) return undefined;
   const fuseA = raw.fuseA === null ? null : isPositiveFinite(raw.fuseA) ? raw.fuseA : undefined;
   const maxFuseA = raw.maxFuseA === null ? null : isPositiveFinite(raw.maxFuseA) ? raw.maxFuseA : undefined;
+  const systemVoltageV =
+    raw.systemVoltageV === undefined
+      ? undefined
+      : isPositiveFinite(raw.systemVoltageV)
+        ? raw.systemVoltageV
+        : null;
   if (
     !isPositiveFinite(raw.currentA) ||
     !isPositiveFinite(raw.lengthM) ||
@@ -245,6 +261,7 @@ function sanitizeCable(raw: unknown): CableHandoff | undefined {
     !isNonNegativeFinite(raw.voltageDropPercent) ||
     typeof raw.criterion !== 'string' ||
     !VALID_CRITERIA.has(raw.criterion) ||
+    systemVoltageV === null ||
     !isNonNegativeFinite(raw.updatedAt)
   ) {
     return undefined;
@@ -257,6 +274,7 @@ function sanitizeCable(raw: unknown): CableHandoff | undefined {
     maxFuseA,
     voltageDropPercent: raw.voltageDropPercent,
     criterion: raw.criterion as CableSizing['criterion'],
+    ...(systemVoltageV !== undefined ? { systemVoltageV } : {}),
     updatedAt: raw.updatedAt,
   };
 }

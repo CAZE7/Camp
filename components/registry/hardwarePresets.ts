@@ -2,9 +2,10 @@ import type { NodeDataPatch, PlannerNodeType } from '../nodes/types';
 import { getComponentSpec, type PlannerMode } from './componentRegistry';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
-import type {
-  HardwarePresetManufacturer,
-  HardwarePresetNodeType as DomainHardwarePresetNodeType,
+import {
+  HARDWARE_PRESET_MANUFACTURER_ALIASES,
+  type HardwarePresetManufacturer,
+  type HardwarePresetNodeType as DomainHardwarePresetNodeType,
 } from '../../lib/domain/hardwarePresetMetadata';
 
 /**
@@ -2305,15 +2306,31 @@ export function listHardwarePresets(mode: PlannerMode): HardwarePreset[] {
   return HARDWARE_PRESETS.filter((preset) => preset.mode === mode);
 }
 
-/** Eindeutige Herstellerliste der aktiven Betriebsart (stabile Reihenfolge). */
+const NORMALIZED_MANUFACTURER_ALIASES: ReadonlyMap<string, HardwarePresetManufacturer> = new Map(
+  Object.entries(HARDWARE_PRESET_MANUFACTURER_ALIASES).map(([alias, canonical]) => [
+    alias.trim().toLowerCase(),
+    canonical,
+  ])
+);
+
+/** Normalisiert Herstellernamen (z. B. Alt-Alias „Blue Sea“ → „Blue Sea Systems“). */
+export function normalizePresetManufacturer(manufacturer: string): string {
+  const trimmed = manufacturer.trim();
+  if (!trimmed) return '';
+  return NORMALIZED_MANUFACTURER_ALIASES.get(trimmed.toLowerCase()) ?? trimmed;
+}
+
+/** Eindeutige Herstellerliste der aktiven Betriebsart (stabile Reihenfolge, normalisiert dedupliziert). */
 export function listPresetManufacturers(mode: PlannerMode): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const preset of HARDWARE_PRESETS) {
     if (preset.mode !== mode) continue;
-    if (!seen.has(preset.manufacturer)) {
-      seen.add(preset.manufacturer);
-      out.push(preset.manufacturer);
+    const canonical = normalizePresetManufacturer(preset.manufacturer);
+    const key = canonical.toLowerCase();
+    if (canonical && !seen.has(key)) {
+      seen.add(key);
+      out.push(canonical);
     }
   }
   return out;

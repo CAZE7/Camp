@@ -1,6 +1,6 @@
 /**
- * lib/seo/toolDeepLinks.ts — Einheitliche Deep-Link-Registry für alle acht
- * kanonischen parametrisierten Werkzeuge (5 Elektro-Rechner + 3 Flaggschiff-Tools).
+ * lib/seo/toolDeepLinks.ts — Einheitliche Deep-Link-Registry für alle neun
+ * kanonischen parametrisierten Werkzeuge (6 Elektro-Rechner + 3 Flaggschiff-Tools).
  *
  * Eine einzige Quelle für:
  *   - Schema.org `WebApplication.potentialAction` (`UseAction` + `EntryPoint`),
@@ -55,6 +55,7 @@ export type ToolDeepLinkId =
   | 'battery-sizing'
   | 'solar-sizing'
   | 'inverter-sizing'
+  | 'ladebooster-sizing'
   | 'heat-load'
   | 'wiring-planner'
   | 'roof-planner';
@@ -80,7 +81,7 @@ export interface WebApplicationPotentialActionInput {
 }
 
 /**
- * Alle acht kanonischen parametrisierten Werkzeuge der Auslieferung.
+ * Alle neun kanonischen parametrisierten Werkzeuge der Auslieferung.
  *
  * Die zwei sekundären Einbettungsseiten (`/elektrik-planung/` und
  * `/camper-elektrik/batterie/`) stehen bewusst NICHT in dieser Liste, damit
@@ -162,6 +163,18 @@ export const TOOL_DEEP_LINKS = [
     actionPlatform: DEFAULT_ACTION_PLATFORMS,
   },
   {
+    id: 'ladebooster-sizing',
+    kind: 'calculator',
+    name: 'Ladestrom-Rechner (Ladebooster)',
+    pagePath: '/camper-elektrik/ladebooster/',
+    queryTemplate:
+      '?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}',
+    exampleQuery: '?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180',
+    queryParams: ['batteryAh', 'chemistry', 'driveHours', 'alternatorA'] as const,
+    actionName: 'Ladebooster-Ladestrom und Lichtmaschinenlast berechnen',
+    actionPlatform: DEFAULT_ACTION_PLATFORMS,
+  },
+  {
     id: 'heat-load',
     kind: 'flagship',
     name: 'Heizlast-Rechner Camper',
@@ -199,7 +212,7 @@ export const TOOL_DEEP_LINKS = [
   },
 ] as const satisfies readonly ToolDeepLinkSpec[];
 
-/** Die fünf eigenständigen Elektro-Rechner (abgeleitet für `CALCULATOR_DEEP_LINKS`). */
+/** Die sechs eigenständigen Elektro-Rechner (abgeleitet für `CALCULATOR_DEEP_LINKS`). */
 export const ELECTRICAL_CALCULATOR_DEEP_LINKS = TOOL_DEEP_LINKS.filter(
   (spec): spec is Extract<(typeof TOOL_DEEP_LINKS)[number], { kind: 'calculator' }> =>
     spec.kind === 'calculator'

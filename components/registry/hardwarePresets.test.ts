@@ -16,6 +16,7 @@ import {
   listHardwarePresets,
   listHardwarePresetsForType,
   listPresetManufacturers,
+  normalizePresetManufacturer,
 } from './index';
 import { createCustomPreset } from '../../lib/domain/customPresets';
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
@@ -62,6 +63,13 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
       );
     }
     expect(liveManufacturers.has('Blue Sea')).toBe(false);
+    expect(normalizePresetManufacturer('Blue Sea')).toBe('Blue Sea Systems');
+    expect(normalizePresetManufacturer('  blue sea  ')).toBe('Blue Sea Systems');
+    expect(normalizePresetManufacturer('Blue Sea Systems')).toBe('Blue Sea Systems');
+    const electricManufacturers = listPresetManufacturers('electric');
+    expect(electricManufacturers.filter((m) => m.toLowerCase().includes('blue sea'))).toEqual([
+      'Blue Sea Systems',
+    ]);
 
     const liveNodeTypes = new Set<string>(HARDWARE_PRESETS.map((preset) => preset.type));
     const canonicalNodeTypes = new Set<string>(HARDWARE_PRESET_NODE_TYPES);

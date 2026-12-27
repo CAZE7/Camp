@@ -1000,6 +1000,12 @@ export function FlowCanvas() {
           type: 'error',
           message: `Werte übernommen — Achtung: ${first.label} (${first.ratedAmps} A) ist unterdimensioniert (mind. ${first.requiredAmps} A).`,
         });
+      } else if (result.cableSkippedExceedsStandardRange) {
+        planner.setPlannerMessage?.({
+          type: 'error',
+          message:
+            'Kabelübergabe übersprungen: Bei der beibehaltenen Spannung überschreitet die Leitung die zulässige Normreihe.',
+        });
       } else if (result.appliedCount > 0) {
         const nodeCount = result.updatedNodeIds.length + result.createdNodeIds.length;
         const edgeCount = result.updatedEdgeIds.length;
@@ -1009,10 +1015,18 @@ export function FlowCanvas() {
             : edgeCount > 0
               ? `${edgeCount} Leitung${edgeCount === 1 ? '' : 'en'}`
               : `${nodeCount} Bauteil${nodeCount === 1 ? '' : 'e'}`;
-        planner.setPlannerMessage?.({
-          type: 'success',
-          message: `${summary} aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).`,
-        });
+        const clampedFuse = result.adjustedFuseEdges.find((entry) => entry.clamped);
+        if (clampedFuse) {
+          planner.setPlannerMessage?.({
+            type: 'info',
+            message: `${summary} übernommen — Sicherung wurde zum Leitungsschutz von ${clampedFuse.previousFuseSize} A auf ${clampedFuse.nextFuseSize} A begrenzt (Rückgängig verfügbar).`,
+          });
+        } else {
+          planner.setPlannerMessage?.({
+            type: 'success',
+            message: `${summary} aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).`,
+          });
+        }
       } else {
         planner.setPlannerMessage?.({
           type: 'info',

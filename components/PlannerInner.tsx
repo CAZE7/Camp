@@ -621,6 +621,7 @@ function PlannerShell() {
         event.preventDefault();
         executePlannerEditCommand('paste');
       } else if (event.key === 'Escape') {
+        if (event.defaultPrevented) return;
         // Ein offener Dialog (Stückliste, Reset-Rückfrage, Onboarding) hat
         // Vorrang — sonst würden zwei Ebenen gleichzeitig schließen.
         if (document.querySelector('[role="dialog"]')) return;
@@ -631,6 +632,7 @@ function PlannerShell() {
           document.querySelector('[data-testid="canvas-search-bar"]') !== null
         ) {
           event.preventDefault();
+          event.stopImmediatePropagation();
           window.dispatchEvent(new CustomEvent(CLOSE_CANVAS_SEARCH_EVENT));
           return;
         }

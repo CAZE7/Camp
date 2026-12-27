@@ -2,9 +2,14 @@
 
 import { useMemo, useState } from 'react';
 
-import { DecimalInput } from '@/components/ui/DecimalInput';
-import { Label } from '@/components/ui/label';
 import { formatFixedComma } from '@/components/nodes/formatNumber';
+import {
+  CalculatorField,
+  CalculatorMetricList,
+  CalculatorResultPanel,
+  CalculatorShell,
+  SystemVoltageSelect,
+} from '@/components/rechner/CalculatorPrimitives';
 import { parseCalculatorInput } from '@/components/rechner/inputBounds';
 import { parseCableSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
@@ -74,91 +79,54 @@ export function KabelquerschnittRechner() {
   const lengthInvalid = isInvalid && (length === null || length <= 0);
 
   return (
-    <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
-      <div className="space-y-5">
-        <div className="space-y-2">
-          <Label htmlFor="rechner-strom">Betriebsstrom I in Ampere</Label>
-          <DecimalInput
+    <CalculatorShell
+      inputs={
+        <>
+          <CalculatorField
             id="rechner-strom"
             name="betriebsstrom"
-            inputMode="decimal"
+            label="Betriebsstrom I in Ampere"
             min="0.1"
             max="500"
             step="0.1"
-            autoComplete="off"
             value={currentRaw}
-            onChange={(event) => setCurrentRaw(event.target.value)}
-            aria-invalid={currentInvalid || undefined}
-            aria-describedby={currentInvalid ? `rechner-strom-hinweis ${ERROR_ID}` : 'rechner-strom-hinweis'}
+            onChange={setCurrentRaw}
+            invalid={currentInvalid}
+            hint="Nennstrom des Verbrauchers oder Summe der Ströme eines Strangs."
+            errorId={ERROR_ID}
             placeholder="z. B. 8"
           />
-          <p id="rechner-strom-hinweis" className="caption-xs text-ink-soft">
-            Nennstrom des Verbrauchers oder Summe der Ströme eines Strangs.
-          </p>
-        </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="rechner-laenge">Einfache Leitungslänge L in Metern</Label>
-          <DecimalInput
+          <CalculatorField
             id="rechner-laenge"
             name="leitungslänge"
-            inputMode="decimal"
+            label="Einfache Leitungslänge L in Metern"
             min="0.1"
             max="100"
             step="0.1"
-            autoComplete="off"
             value={lengthRaw}
-            onChange={(event) => setLengthRaw(event.target.value)}
-            aria-invalid={lengthInvalid || undefined}
-            aria-describedby={lengthInvalid ? `rechner-laenge-hinweis ${ERROR_ID}` : 'rechner-laenge-hinweis'}
+            onChange={setLengthRaw}
+            invalid={lengthInvalid}
+            hint="Weg von der Batterie bis zum Verbraucher. Hin- und Rückleitung stecken bereits im Faktor 2 der Formel."
+            errorId={ERROR_ID}
             placeholder="z. B. 5"
           />
-          <p id="rechner-laenge-hinweis" className="caption-xs text-ink-soft">
-            Weg von der Batterie bis zum Verbraucher. Hin- und Rückleitung stecken bereits im Faktor 2 der
-            Formel.
-          </p>
-        </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="rechner-spannung">Systemspannung</Label>
-          <select
-            id="rechner-spannung"
-            value={voltage}
-            onChange={(event) => setVoltage(event.target.value)}
-            className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
-          >
-            {SYSTEM_VOLTAGES.map((v) => (
-              <option key={v} value={String(v)}>
-                {v} V
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Feste Mindesthöhe: der Wechsel zwischen Hinweis und Ergebnis verschiebt nichts darunter. */}
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-64 flex-col justify-center border border-rule bg-surface-raised p-5"
-      >
-        {state.kind === 'empty' && (
-          <p className="text-md text-ink-soft">
-            Strom und Länge eintragen — der Rechner nennt Querschnitt, Spannungsfall und Sicherung.
-          </p>
-        )}
-
-        {state.kind === 'invalid' && (
-          <p id={ERROR_ID} className="text-md text-signal">
-            {state.message}
-          </p>
-        )}
-
-        {state.kind === 'result' && (
-          <SizingResult sizing={state.sizing} currentA={current!} lengthM={length!} />
-        )}
-      </div>
-    </div>
+          <SystemVoltageSelect id="rechner-spannung" value={voltage} onChange={setVoltage} />
+        </>
+      }
+      result={
+        <CalculatorResultPanel
+          state={state}
+          emptyMessage="Strom und Länge eintragen — der Rechner nennt Querschnitt, Spannungsfall und Sicherung."
+          errorId={ERROR_ID}
+        >
+          {state.kind === 'result' && (
+            <SizingResult sizing={state.sizing} currentA={current!} lengthM={length!} />
+          )}
+        </CalculatorResultPanel>
+      }
+    />
   );
 }
 
@@ -220,33 +188,28 @@ function SizingResult({
         </p>
       </div>
 
-      <dl className="space-y-2 text-base">
-        <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-          <dt className="text-ink-soft">Spannungsfall ΔU</dt>
-          <dd className="font-mono text-ink">
-            {formatFixedComma(sizing.voltageDropV, 2)} V · {formatFixedComma(sizing.voltageDropPercent, 1)} %
-          </dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-          <dt className="text-ink-soft">Sicherung am Batteriepol</dt>
-          <dd className="font-mono text-ink">
-            {sizing.fuseA !== null ? `${formatFixedComma(sizing.fuseA, 0)} A` : '—'}
-            {sizing.maxFuseA !== null && (
-              <span className="text-ink-soft"> (max. {formatFixedComma(sizing.maxFuseA, 0)} A)</span>
-            )}
-          </dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-          <dt className="text-ink-soft">Planungsgrenze ({formatFixedComma(sizing.systemVoltageV, 0)} V)</dt>
-          <dd className="font-mono text-ink">
-            {formatFixedComma(sizing.allowedVoltageDropV, 2)} V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} %
-          </dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-          <dt className="text-ink-soft">Maßgebend</dt>
-          <dd className="font-mono text-ink">{CRITERION_LABEL[sizing.criterion]}</dd>
-        </div>
-      </dl>
+      <CalculatorMetricList
+        items={[
+          [
+            'Spannungsfall ΔU',
+            `${formatFixedComma(sizing.voltageDropV, 2)} V · ${formatFixedComma(sizing.voltageDropPercent, 1)} %`,
+          ],
+          [
+            'Sicherung am Batteriepol',
+            <>
+              {sizing.fuseA !== null ? `${formatFixedComma(sizing.fuseA, 0)} A` : '—'}
+              {sizing.maxFuseA !== null && (
+                <span className="text-ink-soft"> (max. {formatFixedComma(sizing.maxFuseA, 0)} A)</span>
+              )}
+            </>,
+          ],
+          [
+            `Planungsgrenze (${formatFixedComma(sizing.systemVoltageV, 0)} V)`,
+            `${formatFixedComma(sizing.allowedVoltageDropV, 2)} V · ${VOLTAGE_DROP_PCT_PLAN_LIMIT} %`,
+          ],
+          ['Maßgebend', CRITERION_LABEL[sizing.criterion]],
+        ]}
+      />
 
       <SizingHandoffFooter
         primaryLabel="Für Schaltplan-Kabel vormerken"
@@ -260,6 +223,7 @@ function SizingResult({
             maxFuseA: sizing.maxFuseA,
             voltageDropPercent: sizing.voltageDropPercent,
             criterion: sizing.criterion,
+            systemVoltageV: sizing.systemVoltageV,
             updatedAt: Date.now(),
           });
         }}

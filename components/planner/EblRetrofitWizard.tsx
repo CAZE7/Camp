@@ -8,6 +8,7 @@ import {
   BatteryCharging,
   Check,
   CheckCircle2,
+  ChevronDown,
   Cpu,
   Info,
   ShieldAlert,
@@ -51,11 +52,11 @@ export function openEblRetrofitWizard(): void {
 
 export type EblWizardStep = 1 | 2 | 3 | 4;
 
-const EBL_WIZARD_STEPS: readonly { step: EblWizardStep; title: string; shortTitle: string }[] = [
-  { step: 1, title: '1. EBL-Modell', shortTitle: 'EBL-Modell' },
-  { step: 2, title: '2. LiFePO4 & Booster', shortTitle: 'Batterie' },
-  { step: 3, title: '3. Trennrelais & Shunt', shortTitle: 'Trennrelais' },
-  { step: 4, title: '4. Solar & 230 V', shortTitle: 'Solar & AC' },
+const EBL_WIZARD_STEPS: readonly { step: EblWizardStep; title: string; mobileLabel: string }[] = [
+  { step: 1, title: '1. EBL-Modell', mobileLabel: 'EBL-Modell' },
+  { step: 2, title: '2. LiFePO4 & Booster', mobileLabel: 'LiFePO4 & Booster' },
+  { step: 3, title: '3. Trennrelais & Shunt', mobileLabel: 'Trennrelais & Shunt' },
+  { step: 4, title: '4. Solar & 230 V', mobileLabel: 'Solar & 230 V' },
 ] as const;
 
 export interface EblRetrofitWizardProps {
@@ -75,7 +76,7 @@ function dismissEntryNotice(): void {
   window.dispatchEvent(new CustomEvent('planner-dismiss-entry-notice'));
 }
 
-function ChecklistRow({ item }: { item: EblChecklistItem }) {
+function ChecklistRow({ item, testIdPrefix = '' }: { item: EblChecklistItem; testIdPrefix?: string }) {
   const palette =
     item.status === 'ok'
       ? {
@@ -99,7 +100,7 @@ function ChecklistRow({ item }: { item: EblChecklistItem }) {
 
   return (
     <li
-      data-testid={`ebl-checklist-${item.id}`}
+      data-testid={`${testIdPrefix}ebl-checklist-${item.id}`}
       data-status={item.status}
       className={`flex items-start gap-2.5 rounded-md border px-3 py-2 text-xs leading-relaxed ${palette.box}`}
     >
@@ -120,9 +121,11 @@ function ChecklistRow({ item }: { item: EblChecklistItem }) {
 function LiveEblSchematicPreview({
   config,
   modelShortName,
+  testId = 'ebl-live-preview',
 }: {
   config: EblRetrofitConfig;
   modelShortName: string;
+  testId?: string;
 }) {
   const hasBooster = config.boosterAmps > 0;
   const hasLoopError = hasBooster && config.trennrelaisMode === 'active';
@@ -132,7 +135,7 @@ function LiveEblSchematicPreview({
   const hasNvs = hasInverter && config.enableNvs && config.keepShorePower;
 
   return (
-    <div className="rounded-lg border border-border bg-paper p-3" data-testid="ebl-live-preview">
+    <div className="rounded-lg border border-border bg-paper p-3" data-testid={testId}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
           Live-Topologie-Vorschau
@@ -497,6 +500,7 @@ export function EblRetrofitWizard({
 }: EblRetrofitWizardProps) {
   const [step, setStep] = useState<EblWizardStep>(initialStep);
   const [config, setConfig] = useState<EblRetrofitConfig>(DEFAULT_EBL_RETROFIT_CONFIG);
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousStepRef = useRef<EblWizardStep>(initialStep);
@@ -510,6 +514,11 @@ export function EblRetrofitWizard({
 
   const builtPlan = useMemo(() => buildEblOnboardingPlan(config), [config]);
   const { summary } = builtPlan;
+  const activeStepMeta = EBL_WIZARD_STEPS.find((entry) => entry.step === step) ?? EBL_WIZARD_STEPS[0]!;
+  const okChecklistCount = summary.checklist.filter((item) => item.status === 'ok').length;
+  const warningChecklistCount = summary.checklist.filter(
+    (item) => item.status === 'warning' || item.status === 'error'
+  ).length;
   const applyCustomPlan = usePlannerStore((state) => state.applyCustomPlan);
   const capabilities = usePlannerStore(selectPlannerCapabilities);
 
@@ -578,53 +587,157 @@ export function EblRetrofitWizard({
       <nav
         aria-label="Schritte der EBL-Umrüstung"
         data-testid="ebl-wizard-stepper"
-        className="flex shrink-0 items-center justify-between gap-1.5 border-b border-border bg-card px-4 py-3 sm:gap-3 sm:px-5"
+        className="shrink-0 border-b border-border bg-card px-4 py-2.5 sm:px-5 sm:py-3"
       >
-        {EBL_WIZARD_STEPS.map((entry, idx) => {
-          const isActive = step === entry.step;
-          const isCompleted = step > entry.step;
-          return (
-            <div
-              key={entry.step}
-              className="flex min-w-0 flex-1 items-center gap-1.5 last:flex-none sm:gap-2"
+        {/* Mobile (< 640px): Kompakter Fortschrittskopf mit vollem Schrittnamen */}
+        <div className="flex flex-col gap-2 sm:hidden" data-testid="ebl-mobile-stepper">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              data-testid="ebl-mobile-step-label"
+              className="text-xs leading-tight font-semibold text-foreground"
             >
-              <button
-                type="button"
-                data-testid={`ebl-step-btn-${entry.step}`}
-                onClick={() => setStep(entry.step)}
-                aria-current={isActive ? 'step' : undefined}
-                className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold ${
-                    isActive
-                      ? 'bg-primary text-primary-foreground'
-                      : isCompleted
-                        ? 'bg-moss text-on-signal'
-                        : 'bg-muted text-muted-foreground'
-                  }`}
-                >
-                  {isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : entry.step}
-                </span>
-                <span
-                  className={`truncate text-xs font-medium sm:text-sm ${
-                    isActive ? 'font-semibold text-foreground' : 'text-muted-foreground'
-                  }`}
-                >
-                  <span className="hidden sm:inline">{entry.title}</span>
-                  <span className="sm:hidden">{entry.shortTitle}</span>
-                </span>
-              </button>
-              {idx < EBL_WIZARD_STEPS.length - 1 && (
-                <div className="hidden h-px flex-1 bg-border sm:block" aria-hidden="true" />
-              )}
+              Schritt {step} von {EBL_WIZARD_STEPS.length} · {activeStepMeta.mobileLabel}
+            </span>
+            <div className="-my-2 -mr-2 flex shrink-0 items-center">
+              {EBL_WIZARD_STEPS.map((entry) => {
+                const isActive = step === entry.step;
+                const isCompleted = step > entry.step;
+                return (
+                  <button
+                    key={entry.step}
+                    type="button"
+                    data-testid={`ebl-mobile-step-btn-${entry.step}`}
+                    onClick={() => setStep(entry.step)}
+                    aria-label={`Schritt ${entry.step}: ${entry.mobileLabel}`}
+                    aria-current={isActive ? 'step' : undefined}
+                    className="-mx-1.5 flex items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <span
+                      className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-semibold transition-colors ${
+                        isActive
+                          ? 'bg-primary text-primary-foreground'
+                          : isCompleted
+                            ? 'bg-moss text-on-signal'
+                            : 'bg-muted text-muted-foreground'
+                      }`}
+                    >
+                      {isCompleted ? <Check className="h-3 w-3" aria-hidden="true" /> : entry.step}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          );
-        })}
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+            <div
+              className="h-full rounded-full bg-primary transition-all duration-300"
+              style={{ width: `${(step / EBL_WIZARD_STEPS.length) * 100}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Desktop (>= 640px): Vollständige 4-Schritt-Leiste */}
+        <div className="hidden items-center justify-between gap-3 sm:flex">
+          {EBL_WIZARD_STEPS.map((entry, idx) => {
+            const isActive = step === entry.step;
+            const isCompleted = step > entry.step;
+            return (
+              <div key={entry.step} className="flex min-w-0 flex-1 items-center gap-2 last:flex-none">
+                <button
+                  type="button"
+                  data-testid={`ebl-step-btn-${entry.step}`}
+                  onClick={() => setStep(entry.step)}
+                  aria-current={isActive ? 'step' : undefined}
+                  className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold ${
+                      isActive
+                        ? 'bg-primary text-primary-foreground'
+                        : isCompleted
+                          ? 'bg-moss text-on-signal'
+                          : 'bg-muted text-muted-foreground'
+                    }`}
+                  >
+                    {isCompleted ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : entry.step}
+                  </span>
+                  <span
+                    className={`truncate text-sm font-medium ${
+                      isActive ? 'font-semibold text-foreground' : 'text-muted-foreground'
+                    }`}
+                  >
+                    {entry.title}
+                  </span>
+                </button>
+                {idx < EBL_WIZARD_STEPS.length - 1 && (
+                  <div className="h-px flex-1 bg-border" aria-hidden="true" />
+                )}
+              </div>
+            );
+          })}
+        </div>
       </nav>
 
       {/* 2-Spalten-Hauptbereich */}
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+        {/* Mobile/Tablet (< 1024px): Einklappbare Vorschau- & Prüf-Statusleiste oberhalb des Formulars */}
+        <div className="mb-4 lg:hidden" data-testid="ebl-mobile-preview-bar">
+          <button
+            type="button"
+            data-testid="ebl-mobile-preview-toggle"
+            aria-expanded={mobilePreviewOpen}
+            aria-controls="ebl-mobile-preview-panel"
+            onClick={() => setMobilePreviewOpen((prev) => !prev)}
+            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+              summary.hasBlockingWarning
+                ? 'border-destructive/40 bg-destructive/10 text-foreground'
+                : warningChecklistCount > 0
+                  ? 'border-primary/40 bg-primary/10 text-foreground'
+                  : 'border-moss/35 bg-moss/10 text-foreground'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              {summary.hasBlockingWarning ? (
+                <ShieldAlert className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+              ) : warningChecklistCount > 0 ? (
+                <AlertTriangle className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-moss" aria-hidden="true" />
+              )}
+              <span className="truncate font-semibold">
+                Vorschau &amp; Prüfung · {okChecklistCount}/{summary.checklist.length} OK
+                {summary.hasBlockingWarning
+                  ? ' · Warnung'
+                  : warningChecklistCount > 0
+                    ? ` · ${warningChecklistCount} Hinweis`
+                    : ''}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1 font-semibold">
+              <span>{mobilePreviewOpen ? 'Ausblenden' : 'Anzeigen'}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${mobilePreviewOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </span>
+          </button>
+
+          {mobilePreviewOpen && (
+            <div id="ebl-mobile-preview-panel" className="mt-2.5 flex flex-col gap-3">
+              <LiveEblSchematicPreview
+                config={config}
+                modelShortName={summary.eblModel.shortName}
+                testId="ebl-mobile-live-preview"
+              />
+              <ul className="flex flex-col gap-2" aria-label="Prüf-Checkliste">
+                {summary.checklist.map((item) => (
+                  <ChecklistRow key={item.id} item={item} testIdPrefix="mobile-" />
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Linke Spalte: Konfigurationsschritt */}
           <div className="flex flex-col gap-4 lg:col-span-7">
@@ -825,7 +938,7 @@ export function EblRetrofitWizard({
                         },
                         {
                           value: 'active',
-                          title: 'Aktiv belassen (nur zu Prüfzwecken — erzeugt TOPO-007)',
+                          title: 'Aktiv belassen (Testmodus: Rückspeisung)',
                           desc: 'Warnung: Bei laufendem Motor schließt das Trennrelais parallel zum Ladebooster.',
                         },
                       ] as const
@@ -1050,8 +1163,8 @@ export function EblRetrofitWizard({
             </div>
           </div>
 
-          {/* Rechte Spalte: Live-Vorschau + 3-Punkte-Prüf-Checkliste */}
-          <div className="flex flex-col gap-3 lg:col-span-5">
+          {/* Rechte Spalte (Desktop): Live-Vorschau + 3-Punkte-Prüf-Checkliste */}
+          <div className="hidden flex-col gap-3 lg:col-span-5 lg:flex">
             <LiveEblSchematicPreview config={config} modelShortName={summary.eblModel.shortName} />
 
             <section aria-labelledby="ebl-checklist-heading" className="flex flex-col gap-2">
@@ -1063,7 +1176,7 @@ export function EblRetrofitWizard({
                   Prüf-Checkliste
                 </h3>
                 <span className="font-mono text-[11px] text-muted-foreground">
-                  {summary.checklist.filter((c) => c.status === 'ok').length}/{summary.checklist.length} OK
+                  {okChecklistCount}/{summary.checklist.length} OK
                 </span>
               </div>
               <ul className="flex flex-col gap-2">
@@ -1077,8 +1190,11 @@ export function EblRetrofitWizard({
       </div>
 
       {/* Footer */}
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3 sm:px-5">
-        <div className="flex items-center gap-2">
+      <footer
+        data-testid="ebl-wizard-footer"
+        className="flex shrink-0 flex-nowrap items-center justify-between gap-2 border-t border-border bg-card px-3 py-2 sm:px-5 sm:py-3"
+      >
+        <div className="flex shrink-0 items-center gap-2">
           {step > 1 ? (
             <Button
               type="button"
@@ -1086,19 +1202,26 @@ export function EblRetrofitWizard({
               size="sm"
               data-testid="ebl-wizard-back"
               onClick={() => setStep((s) => (s > 1 ? ((s - 1) as EblWizardStep) : s))}
-              className="gap-1.5"
+              className="gap-1.5 text-xs sm:text-sm"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               Zurück
             </Button>
           ) : (
-            <Button type="button" variant="ghost" size="sm" data-testid="ebl-wizard-cancel" onClick={onClose}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="ebl-wizard-cancel"
+              onClick={onClose}
+              className="text-xs sm:text-sm"
+            >
               Abbrechen
             </Button>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {step < 4 && (
             <Button
               type="button"
@@ -1106,7 +1229,7 @@ export function EblRetrofitWizard({
               size="sm"
               data-testid="ebl-wizard-next"
               onClick={() => setStep((s) => (s < 4 ? ((s + 1) as EblWizardStep) : s))}
-              className="gap-1.5"
+              className="gap-1.5 bg-primary text-xs text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground sm:bg-surface-raised sm:text-sm sm:text-ink sm:hover:bg-surface-hover sm:hover:text-ink"
             >
               Weiter
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -1114,14 +1237,19 @@ export function EblRetrofitWizard({
           )}
           <Button
             type="button"
+            variant={summary.hasBlockingWarning ? 'destructive' : 'default'}
             size="sm"
             data-testid="ebl-wizard-generate"
             disabled={!capabilities.canMutatePlan}
             onClick={() => void handleGenerate()}
-            className="gap-1.5"
+            className={`gap-1.5 text-xs sm:text-sm ${step < 4 ? 'hidden sm:inline-flex' : 'inline-flex'}`}
           >
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            Geprüften Schaltplan erzeugen
+            {summary.hasBlockingWarning ? (
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            {summary.hasBlockingWarning ? 'Entwurf mit Warnung erzeugen' : 'Geprüften Schaltplan erzeugen'}
           </Button>
         </div>
       </footer>

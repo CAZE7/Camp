@@ -87,6 +87,9 @@ export function escapeHtml(value: string): string {
 const DISCLAIMER =
   'Dieser Bericht ist eine Software-Auswertung des Planungsstands. Er ersetzt keine Prüfung durch eine qualifizierte Elektrofachkraft, keine normative Abnahme und keine Herstellerfreigabe. Offene Angaben und Modellgrenzen sind unten ausgewiesen.';
 
+const WATER_DISCLAIMER =
+  'Dieser Bericht ist eine Planungsübersicht für das Wasser-Gewerk. Er enthält keine fachliche Hydraulik- oder Trinkwasserprüfung — Druck, Durchfluss, Leitungsquerschnitte und Trinkwasserhygiene sind nach Herstellerangaben selbst auszulegen und zu prüfen.';
+
 function statusBlock(assessment: ReleaseAssessment): string {
   const cls = assessment.status === 'gesperrt' ? 'status status-blocked' : 'status';
   return `<section class="${cls}">
@@ -161,13 +164,27 @@ function bomBlock(bom: BomData): string {
         : `<tr><td>${escapeHtml(entry.label)}</td><td class="num">${entry.count}</td><td>Stk</td></tr>`
     )
     .join('');
-  const pipes = Object.entries(bom.pipeLengths)
-    .map(
-      ([type, meters]) =>
-        `<tr><td>${type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}</td><td class="num">${formatFixedComma(meters)}</td><td>m</td></tr>`
-    )
+  const pipes =
+    bom.waterPipes && bom.waterPipes.length > 0
+      ? bom.waterPipes
+          .map(
+            (pipe) =>
+              `<tr><td>${escapeHtml(pipe.label)}</td><td class="num">${formatFixedComma(pipe.meters)}</td><td>m</td></tr>`
+          )
+          .join('')
+      : Object.entries(bom.pipeLengths)
+          .map(
+            ([type, meters]) =>
+              `<tr><td>${type === 'gray' ? 'Abwasserrohr' : type === 'hot' ? 'Warmwasserrohr' : 'Frischwasserrohr'}</td><td class="num">${formatFixedComma(meters)}</td><td>m</td></tr>`
+          )
+          .join('');
+  const waterFittings = (bom.waterFittings ?? [])
+    .map((fitting) => {
+      const dim = fitting.innerDiameterMm !== null ? `Ø ${fitting.innerDiameterMm} mm` : 'Ø nicht angegeben';
+      return `<tr><td>Schlauchschellen (W4) &amp; ${fitting.fittingCount} × Fittings (${escapeHtml(dim)})</td><td class="num">${fitting.clampCount}</td><td>Stk</td></tr>`;
+    })
     .join('');
-  const rows = components + fuses + cables + acCables + conduits + lugs + recommended + pipes;
+  const rows = components + fuses + cables + acCables + conduits + lugs + recommended + pipes + waterFittings;
   const assumptions = bom.lengthAssumptions
     .map((entry) => {
       const text =
@@ -326,10 +343,8 @@ function planImageBlock(
     const alt = isWater
       ? 'Übersicht der geplanten Wasserinstallation'
       : 'Schaltplan der geplanten Elektroinstallation';
-    // Im Wassermodus darf der Bericht nicht den Eindruck erwecken, die
-    // Wasserplanung sei geprüft. Der Prüfbericht unten betrifft die Elektrik.
     const scopeNote = isWater
-      ? '<p class="meta"><strong>Achtung — unterschiedliche Gewerke:</strong> Diese Übersicht zeigt das <strong>Wasser</strong>-Gewerk. Der Prüfbericht weiter unten bewertet ausschließlich die <strong>Elektrik</strong>. Für die Wasserinstallation (Druck, Durchfluss, Querschnitte) gibt es keine Prüfung; sie ist selbst auszulegen und fachlich abzunehmen.</p>'
+      ? '<p class="meta">Übersicht der geplanten Wasserinstallation (ohne fachliche Hydraulikprüfung).</p>'
       : '<p class="meta">Aufnahme desselben Planstands wie Stückliste und Prüfbericht.</p>';
     return `<section class="plan-sheet">
     <h2>${escapeHtml(heading)}</h2>
@@ -337,13 +352,16 @@ function planImageBlock(
     <img class="plan-image" src="${escapeHtml(image.dataUrl)}" alt="${escapeHtml(alt)}" width="${image.width}" height="${image.height}" style="max-height:${maxHeightMm}mm">
   </section>`;
   }
+  const isWater = viewMode === 'water';
   const reason =
     error ??
-    'Der Schaltplan konnte nicht eingebettet werden. Erzeuge ihn zusätzlich über „Plan als Bild exportieren".';
+    (isWater
+      ? 'Der Wasserplan konnte nicht eingebettet werden. Erzeuge ihn zusätzlich über „Plan als Bild exportieren".'
+      : 'Der Schaltplan konnte nicht eingebettet werden. Erzeuge ihn zusätzlich über „Plan als Bild exportieren".');
   return `<section class="plan-sheet">
-    <h2>Schaltplan</h2>
-    <p><strong>Kein Schaltplanbild in diesem Bericht.</strong> ${escapeHtml(reason)}</p>
-    <p class="meta">Stückliste und Prüfbericht beziehen sich dennoch auf den oben genannten Planstand.</p>
+    <h2>${isWater ? 'Wasserplan (Übersicht)' : 'Schaltplan'}</h2>
+    <p><strong>${isWater ? 'Kein Wasserplanbild in diesem Bericht.' : 'Kein Schaltplanbild in diesem Bericht.'}</strong> ${escapeHtml(reason)}</p>
+    <p class="meta">${isWater ? 'Die Stückliste bezieht sich dennoch auf den aktuellen Wasserplan.' : 'Stückliste und Prüfbericht beziehen sich dennoch auf den oben genannten Planstand.'}</p>
   </section>`;
 }
 
@@ -353,27 +371,41 @@ function planImageBlock(
  */
 export function buildPrintReportHtml(input: PrintReportInput): string {
   const { assessment, bom, summary } = input;
-  const blocked = assessment.status === 'gesperrt';
+  const isWater = input.planViewMode === 'water';
+  const blocked = !isWater && assessment.status === 'gesperrt';
   const planRef = assessment.planFingerprintHash ?? 'kein Planstand (leerer Plan)';
-  const body = [
-    statusBlock(assessment),
-    blockersBlock(assessment),
-    blocked
-      ? '<section><p><strong>Stückliste und Dokument werden nicht ausgegeben, solange kritische Befunde offen sind.</strong></p></section>'
-      : // AUD-004: Plan vor die Stückliste — der Leser sieht zuerst die Anlage,
-        // dann die Materialliste. Bei gesperrtem Plan kein Bild (wie keine BOM).
-        planImageBlock(input.planImage, input.planImageError, input.planViewMode),
-    blocked ? '' : bomBlock(bom),
-    blocked ? '' : cableScheduleBlock(bom),
-    blocked ? '' : cableMarkersBlock(bom),
-    verificationBlock(summary),
-  ].join('\n');
+  const body = isWater
+    ? [
+        statusBlock(assessment),
+        planImageBlock(input.planImage, input.planImageError, 'water'),
+        bomBlock(bom),
+      ].join('\n')
+    : [
+        statusBlock(assessment),
+        blockersBlock(assessment),
+        blocked
+          ? '<section><p><strong>Stückliste und Dokument werden nicht ausgegeben, solange kritische Befunde offen sind.</strong></p></section>'
+          : // AUD-004: Plan vor die Stückliste — der Leser sieht zuerst die Anlage,
+            // dann die Materialliste. Bei gesperrtem Plan kein Bild (wie keine BOM).
+            planImageBlock(input.planImage, input.planImageError, input.planViewMode),
+        blocked ? '' : bomBlock(bom),
+        blocked ? '' : cableScheduleBlock(bom),
+        blocked ? '' : cableMarkersBlock(bom),
+        verificationBlock(summary),
+      ].join('\n');
+  const reportTitle = isWater
+    ? `${input.projectName} – Planungsbericht (Wasser)`
+    : `${input.projectName} – Planungsbericht`;
+  const metaLine = isWater
+    ? `Erzeugt: ${escapeHtml(formatReportTimestamp(input.generatedAt))} · Gewerk: Wasser`
+    : `Erzeugt: ${escapeHtml(formatReportTimestamp(input.generatedAt))} · Planstand: <code>${escapeHtml(planRef)}</code>${summary ? ` · Engine ${escapeHtml(summary.engineVersion)} · Zertifikat ${escapeHtml(summary.certificateHash)}` : ''}`;
+  const disclaimerText = isWater ? WATER_DISCLAIMER : DISCLAIMER;
 
   return `<!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>${escapeHtml(input.projectName)} – Planungsbericht</title>
+<title>${escapeHtml(reportTitle)}</title>
 <style>
   /* Monochromer Druckstil: Der Bericht läuft in einem eigenen Fenster ohne
      App-CSS und ist für Schwarz-Weiß-Druck gedacht. Farbliterale sind hier
@@ -420,10 +452,10 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
 </style>
 </head>
 <body>
-<h1>${escapeHtml(input.projectName)} – Planungsbericht</h1>
-<p class="meta">Erzeugt: ${escapeHtml(formatReportTimestamp(input.generatedAt))} · Planstand: <code>${escapeHtml(planRef)}</code>${summary ? ` · Engine ${escapeHtml(summary.engineVersion)} · Zertifikat ${escapeHtml(summary.certificateHash)}` : ''}</p>
+<h1>${escapeHtml(reportTitle)}</h1>
+<p class="meta">${metaLine}</p>
 ${body}
-<p class="disclaimer">${escapeHtml(DISCLAIMER)}</p>
+<p class="disclaimer">${escapeHtml(disclaimerText)}</p>
 <div class="print-actions"><button type="button" onclick="window.print()">Diesen Bericht drucken / als PDF speichern</button></div>
 </body>
 </html>`;

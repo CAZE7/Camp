@@ -6,6 +6,7 @@ import { BATTERY_CHEMISTRIES } from '@/lib/batterySizing';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { VDE_SIZES } from '@/lib/electrical';
 import { INVERTER_LOAD_CATEGORIES } from '@/lib/inverterSizing';
+import { LADEBOOSTER_CHEMISTRIES } from '@/lib/ladeboosterSizing';
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
 import { SolaranlageRechner } from './SolaranlageRechner';
 import { SpannungsabfallRechner } from './SpannungsabfallRechner';
@@ -14,6 +15,7 @@ import {
   parseBatterySizingQuery,
   parseCableSizingQuery,
   parseInverterSizingQuery,
+  parseLadeboosterSizingQuery,
   parseSolarSizingQuery,
   parseVoltageDropQuery,
 } from './queryParams';
@@ -142,6 +144,32 @@ describe('queryParams parser functions', () => {
     ).toEqual({
       voltage: undefined,
     });
+  });
+
+  it('parst Ladebooster-Parameter inkl. Dezimalkomma und case-insensitiver Chemie', () => {
+    expect(
+      parseLadeboosterSizingQuery(
+        '?batteryAh=200&chemistry=LEAD&driveHours=4,5&alternatorA=150',
+        LADEBOOSTER_CHEMISTRIES
+      )
+    ).toEqual({
+      batteryAhRaw: '200',
+      chemistry: 'lead',
+      driveHoursRaw: '4.5',
+      alternatorARaw: '150',
+    });
+    expect(
+      parseLadeboosterSizingQuery(
+        '?batteryAh=abc&chemistry=agm&driveHours=&alternatorA=NaN',
+        LADEBOOSTER_CHEMISTRIES
+      )
+    ).toEqual({
+      batteryAhRaw: undefined,
+      chemistry: undefined,
+      driveHoursRaw: undefined,
+      alternatorARaw: undefined,
+    });
+    expect(parseLadeboosterSizingQuery('', LADEBOOSTER_CHEMISTRIES)).toEqual({});
   });
 });
 

@@ -42,10 +42,16 @@ export function HeizungSeoContent() {
               Blechfläche (U = {formatDe(HEIZLAST_CONSTANTS.U_BLANK, 2)} W/(m²·K)) aufgeteilt; Fenster gehen
               pauschal mit U = {formatDe(HEIZLAST_CONSTANTS.U_FENSTER, 1)} W/(m²·K) ein. Die Gesamtheizlast
               folgt der Beziehung{' '}
-              <span className="font-mono text-ink">Q_total = (Q_trans + Q_luft) · Zuschlag</span> mit{' '}
-              <span className="font-mono text-ink">Q_trans = (Σ U_i · A_i) · ΔT</span> und{' '}
               <span className="font-mono text-ink">
-                Q_luft = {formatDe(HEIZLAST_CONSTANTS.LUFTWAERME_KAPAZIT, 2)} · V · n · ΔT
+                Q<sub>gesamt</sub> = (Q<sub>trans</sub> + Q<sub>luft</sub>) · Zuschlag
+              </span>{' '}
+              mit{' '}
+              <span className="font-mono text-ink">
+                Q<sub>trans</sub> = (Σ U<sub>i</sub> · A<sub>i</sub>) · ΔT
+              </span>{' '}
+              und{' '}
+              <span className="font-mono text-ink">
+                Q<sub>luft</sub> = {formatDe(HEIZLAST_CONSTANTS.LUFTWAERME_KAPAZIT, 2)} · V · n · ΔT
               </span>
               .
             </p>

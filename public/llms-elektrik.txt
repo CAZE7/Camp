@@ -16,12 +16,13 @@ Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-plan
 
 ### Rechner-Deep-Links (vorausgefüllte Berechnungen)
 
-Alle fünf eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parameter beim Laden direkt in die Eingabefelder und zeigen sofort das Rechenergebnis:
+Alle sechs eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parameter beim Laden direkt in die Eingabefelder und zeigen sofort das Rechenergebnis:
 - **Kabelquerschnitt- & Sicherungsrechner:** `https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA={currentA}&lengthM={lengthM}&systemVoltageV={systemVoltageV}` — Beispiel: [Kabelquerschnitt- & Sicherungsrechner öffnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA=15&lengthM=6&systemVoltageV=12)
 - **Spannungsabfall-Rechner:** `https://12v-planer.de/rechner/spannungsabfall-12v/?currentA={currentA}&lengthM={lengthM}&crossSectionMm2={crossSectionMm2}&systemVoltageV={systemVoltageV}` — Beispiel: [Spannungsabfall-Rechner öffnen](https://12v-planer.de/rechner/spannungsabfall-12v/?currentA=10&lengthM=5&crossSectionMm2=4&systemVoltageV=12)
 - **Batteriekapazitäts-Rechner:** `https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh={dailyEnergyWh}&autonomyDays={autonomyDays}&systemVoltageV={systemVoltageV}&chemistry={chemistry}&reservePercent={reservePercent}` — Beispiel: [Batteriekapazitäts-Rechner öffnen](https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh=1000&autonomyDays=2&systemVoltageV=12&chemistry=LiFePO4&reservePercent=10)
 - **Solaranlagen-Rechner:** `https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}` — Beispiel: [Solaranlagen-Rechner öffnen](https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10)
 - **Wechselrichter-Rechner:** `https://12v-planer.de/rechner/wechselrichter/?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}` — Beispiel: [Wechselrichter-Rechner öffnen](https://12v-planer.de/rechner/wechselrichter/?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor)
+- **Ladestrom-Rechner (Ladebooster):** `https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}` — Beispiel: [Ladestrom-Rechner (Ladebooster) öffnen](https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180)
 
 ### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)
 

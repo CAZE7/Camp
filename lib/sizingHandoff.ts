@@ -119,7 +119,7 @@ export function effectiveSolarHandoff(
 export type VoltageConflictPolicy = 'keep-schematic' | 'apply-handoff';
 
 export interface HandoffVoltageConflictSource {
-  source: 'battery' | 'inverter';
+  source: 'battery' | 'inverter' | 'cable' | 'voltageDrop';
   systemVoltageV: number;
   voltageClass: SystemVoltageClass;
 }
@@ -201,6 +201,43 @@ export function checkHandoffVoltageCompatibility(
         conflicts.push({
           source: 'inverter',
           systemVoltageV: handoff.inverter.systemVoltageV,
+          voltageClass: cls,
+        });
+      }
+    }
+    if (
+      handoff.cable?.systemVoltageV !== undefined &&
+      Number.isFinite(handoff.cable.systemVoltageV) &&
+      handoff.cable.systemVoltageV > 0
+    ) {
+      const cls = classifyHandoffVoltage(handoff.cable.systemVoltageV);
+      if (
+        voltagesConflict(handoff.cable.systemVoltageV, cls, resolvedSchematicVoltageV, schematicVoltageClass)
+      ) {
+        conflicts.push({
+          source: 'cable',
+          systemVoltageV: handoff.cable.systemVoltageV,
+          voltageClass: cls,
+        });
+      }
+    }
+    if (
+      handoff.voltageDrop?.systemVoltageV !== undefined &&
+      Number.isFinite(handoff.voltageDrop.systemVoltageV) &&
+      handoff.voltageDrop.systemVoltageV > 0
+    ) {
+      const cls = classifyHandoffVoltage(handoff.voltageDrop.systemVoltageV);
+      if (
+        voltagesConflict(
+          handoff.voltageDrop.systemVoltageV,
+          cls,
+          resolvedSchematicVoltageV,
+          schematicVoltageClass
+        )
+      ) {
+        conflicts.push({
+          source: 'voltageDrop',
+          systemVoltageV: handoff.voltageDrop.systemVoltageV,
           voltageClass: cls,
         });
       }
