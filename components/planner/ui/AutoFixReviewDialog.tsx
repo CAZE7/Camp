@@ -183,10 +183,7 @@ export function AutoFixReviewDialog({
           <div className="flex-1 space-y-3 p-5 md:overflow-y-auto">
             {plan.edgeDiffs.map((diff) => {
               const checked = selectedEdgeIds.has(diff.edgeId);
-              const reasonText =
-                diff.reasons.length > 0
-                  ? toPlainGerman(diff.reasons.join(' · '))
-                  : 'Aktualisiert Leitungsparameter gemäß Prüfbericht';
+              const plainReasons = diff.reasons.map((reason) => toPlainGerman(reason));
               return (
                 <label
                   key={diff.edgeId}
@@ -205,9 +202,17 @@ export function AutoFixReviewDialog({
                     <div className="mt-1.5 rounded border border-border bg-muted/50 px-2.5 py-1.5 font-mono text-xs font-medium text-foreground tabular-nums">
                       {formatEdgeDiffLine(diff)}
                     </div>
-                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground tabular-nums">
-                      {reasonText}
-                    </p>
+                    {plainReasons.length > 1 ? (
+                      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted-foreground tabular-nums">
+                        {plainReasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-xs leading-relaxed text-muted-foreground tabular-nums">
+                        {plainReasons[0] ?? 'Aktualisiert Leitungsparameter gemäß Prüfbericht'}
+                      </p>
+                    )}
                   </div>
                 </label>
               );

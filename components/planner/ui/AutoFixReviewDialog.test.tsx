@@ -9,6 +9,9 @@ import {
   verificationReportFor,
   verificationWarnings,
 } from '../utils/verificationWarnings';
+import { buildDomainWarnings } from '../utils/domainWarnings';
+import { toPlainGerman } from '../utils/plainGerman';
+import { TEMPLATE_ALLROUNDER } from '../templates';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerFlowNode } from '../../../store/slices/types';
 import type { Edge } from '@xyflow/react';
@@ -154,5 +157,69 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Planungsprüfung öffnen/ }));
     expect(screen.queryByTestId('open-auto-fix-review')).not.toBeInTheDocument();
+  });
+
+  it('zeigt auf der Allrounder-Vorlage mit 1,5 mm² an e-batt-plus exakt dieselben Zählwerte wie WarningCenter und grammatische Begründungen', () => {
+    const allrounder = TEMPLATE_ALLROUNDER;
+    const nodes = allrounder.nodes as unknown as PlannerFlowNode[];
+    const edges = (allrounder.edges as Edge<CableEdgeData>[]).map((edge) =>
+      edge.id === 'e-batt-plus' ? { ...edge, data: { ...edge.data, crossSection: 1.5 } } : edge
+    );
+
+    const report = verificationReportFor(nodes, edges);
+    const domainWarnings = buildDomainWarnings({
+      viewMode: 'electric',
+      nodes,
+      edges,
+      liveWarnings: verificationWarnings(report),
+    });
+    const domainCriticalCount = domainWarnings.filter((w) => w.type === 'critical').length;
+
+    const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
+    expect(domainCriticalCount).toBe(4);
+    expect(plan.initialSummary.criticalCount).toBe(domainCriticalCount);
+    expect(plan.simulatedSummary.criticalCount).toBe(0);
+    expect(plan.remainingManualItems).toHaveLength(4);
+
+    // Auch nach Simulation stimmt die deduplizierte Hinweisanzahl mit buildDomainWarnings überein
+    const simulatedDomainWarnings = buildDomainWarnings({
+      viewMode: 'electric',
+      nodes,
+      edges,
+      liveWarnings: verificationWarnings(plan.simulatedReport),
+    });
+    expect(plan.remainingManualItems).toHaveLength(simulatedDomainWarnings.length);
+
+    // Primärtext für AMP-001-Überlastung enthält keine internen Audit- oder Faktor-Kürzel
+    const ampOverload = domainWarnings.find((w) => w.ruleId === 'AMP-001-ib-in-iz');
+    expect(ampOverload).toBeDefined();
+    const plainAmpMessage = toPlainGerman(ampOverload!.message);
+    expect(plainAmpMessage).not.toMatch(/DERATE_FACTOR|AUDIT\s+ELE-001|f₁|f₂/);
+
+    render(
+      <AutoFixReviewDialog
+        open
+        onClose={vi.fn()}
+        plan={plan}
+        nodes={nodes}
+        edges={edges}
+        canMutatePlan
+        onApply={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('auto-fix-before-summary')).toHaveTextContent('4 kritische Fehler');
+    expect(screen.getByTestId('auto-fix-simulated-verdict')).not.toHaveTextContent(/kritisch|nicht sicher/i);
+    expect(screen.getByTestId('auto-fix-manual-items')).toHaveTextContent('Verbleibende manuelle Punkte (4)');
+
+    const battPlusCard = screen.getByTestId('auto-fix-edge-card-e-batt-plus');
+    expect(battPlusCard.querySelectorAll('li')).toHaveLength(2);
+    expect(battPlusCard).toHaveTextContent(
+      /Behebt Überlastung: Betriebsstrom .* bleibt sicher unter der neuen Belastbarkeit/
+    );
+    expect(battPlusCard).toHaveTextContent(
+      /Koordiniert Sicherungsschutz: .* bleibt unter der zulässigen Belastbarkeit/
+    );
+    expect(battPlusCard.textContent).not.toMatch(/höchstens|mindestens|I_[bnz]|[≤≥]/);
   });
 });
