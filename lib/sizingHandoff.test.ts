@@ -133,6 +133,33 @@ describe('lib/sizingHandoff', () => {
       expect(sanitizeSizingHandoff({ inverter: { ...base, updatedAt: -1 } })).toEqual({});
     });
 
+    it('sanitizes valid ladebooster payloads and rejects invalid ones', () => {
+      const valid = {
+        sizedCurrentA: 99,
+        targetCurrentA: 79.2,
+        deviceClass: '90-A-Klasse',
+        totalAlternatorLoadA: 130,
+        alternatorUtilizationPercent: 72.2,
+        alternatorA: 180,
+        batteryAh: 330,
+        chemistry: 'lifepo4' as const,
+        driveHours: 5,
+        updatedAt: 1000,
+      };
+      const sanitized = sanitizeSizingHandoff({ ladebooster: valid });
+      expect(sanitized.ladebooster).toEqual(valid);
+      expect(countPendingHandoffs(sanitized)).toBe(1);
+      expect(listQueuedNonSolarHandoffs(sanitized)).toEqual([
+        { key: 'ladebooster', label: 'Ladebooster: 90-A-Klasse (99 A)' },
+      ]);
+
+      expect(sanitizeSizingHandoff({ ladebooster: 'bad' })).toEqual({});
+      expect(sanitizeSizingHandoff({ ladebooster: { ...valid, sizedCurrentA: 0 } })).toEqual({});
+      expect(sanitizeSizingHandoff({ ladebooster: { ...valid, deviceClass: '   ' } })).toEqual({});
+      expect(sanitizeSizingHandoff({ ladebooster: { ...valid, chemistry: 'agm' } })).toEqual({});
+      expect(sanitizeSizingHandoff({ ladebooster: { ...valid, totalAlternatorLoadA: -5 } })).toEqual({});
+    });
+
     it('allows null recommendedCrossSectionMm2 and null fuses', () => {
       const sanitized = sanitizeSizingHandoff({
         voltageDrop: {

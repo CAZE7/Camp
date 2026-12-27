@@ -37,6 +37,7 @@ import { NETZVORRANGSCHALTUNG_CONTENT } from './netzvorrangschaltung';
 import { CAMPER_ELEKTRIK_PILLAR } from './pillar';
 import { POWERSTATION_ODER_FESTVERBAU_CONTENT } from './powerstation-oder-festverbau';
 import { RECHNER_HUB_CONTENT } from './rechner-hub';
+import { RECHNER_LADEBOOSTER_CONTENT } from './rechner-ladebooster';
 import { RECHNER_WECHSELRICHTER_CONTENT } from './rechner-wechselrichter';
 import { SCHALTPLAN_CONTENT } from './schaltplan';
 import { SCHALTPLAN_PROGRAMME_CONTENT } from './schaltplan-programme';
@@ -86,6 +87,7 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   BATTERIEKAPAZITAET_CONTENT,
   SOLARANLAGE_CONTENT,
   RECHNER_WECHSELRICHTER_CONTENT,
+  RECHNER_LADEBOOSTER_CONTENT,
   STROMVERBRAUCH_CONTENT,
   KUEHLSCHRANK_12V_CONTENT,
   ELEKTRIK_FEHLER_CONTENT,

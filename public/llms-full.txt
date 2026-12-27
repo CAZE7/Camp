@@ -22,7 +22,7 @@ Alle sechs eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parame
 - **Batteriekapazitäts-Rechner:** `https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh={dailyEnergyWh}&autonomyDays={autonomyDays}&systemVoltageV={systemVoltageV}&chemistry={chemistry}&reservePercent={reservePercent}` — Beispiel: [Batteriekapazitäts-Rechner öffnen](https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh=1000&autonomyDays=2&systemVoltageV=12&chemistry=LiFePO4&reservePercent=10)
 - **Solaranlagen-Rechner:** `https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}` — Beispiel: [Solaranlagen-Rechner öffnen](https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10)
 - **Wechselrichter-Rechner:** `https://12v-planer.de/rechner/wechselrichter/?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}` — Beispiel: [Wechselrichter-Rechner öffnen](https://12v-planer.de/rechner/wechselrichter/?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor)
-- **Ladestrom-Rechner (Ladebooster):** `https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}` — Beispiel: [Ladestrom-Rechner (Ladebooster) öffnen](https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180)
+- **Ladestrom-Rechner (Ladebooster):** `https://12v-planer.de/rechner/ladebooster/?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}` — Beispiel: [Ladestrom-Rechner (Ladebooster) öffnen](https://12v-planer.de/rechner/ladebooster/?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180)
 
 ### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)
 
@@ -74,13 +74,14 @@ Empfohlene Reihenfolge: Fahrplan lesen → Dach planen → Schaltplan zeichnen �
 
 ### Direkt rechnen
 
-Sieben Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.
+Acht Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.
 
 - [Kabelquerschnitt](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Querschnitt und Sicherung aus Strom und Leitungslänge bestimmen.
 - [Batteriekapazität](https://12v-planer.de/rechner/batteriekapazitaet/): Tagesbedarf, Autarkietage und Entladetiefe in Ah umrechnen.
 - [Solaranlage](https://12v-planer.de/rechner/solaranlage/): Modulleistung und Panelanzahl aus Bedarf und Jahreszeit.
 - [Spannungsabfall](https://12v-planer.de/rechner/spannungsabfall-12v/): Bewerten, welche Spannung eine vorhandene Leitung verliert.
 - [Wechselrichter](https://12v-planer.de/rechner/wechselrichter/): Dauerleistung, Anlaufspitze und DC-Eingangsstrom bestimmen.
+- [Ladebooster](https://12v-planer.de/rechner/ladebooster/): Ladestrom, Geräteklasse und Lichtmaschinenlast für deine Batterie.
 - [Heizlast](https://12v-planer.de/tools/heizung/): Benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur.
 - [Dachbelegung](https://12v-planer.de/tools/dach/): Panels und Dachluken platzieren, Gesamtleistung ablesen.
 
@@ -4029,21 +4030,22 @@ Aus den Startwerten ergeben sich {{tagesWh}} Wh pro Tag. Im 12V-Planer kannst du
 
 - **URL:** https://12v-planer.de/rechner/
 - **Titel:** Rechner für Camper-Elektrik, Solar und Heizlast
-- **Beschreibung:** Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solar, Wechselrichter, Heizlast und Dach.
+- **Beschreibung:** Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster, Heizlast und Dach.
 - **Thema:** Rechner
 - **Stand:** 2026-10
 
-Sieben Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Wechselrichter-Anlaufspitzen bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.
+Acht Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Ladebooster und Wechselrichter bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.
 
-### Elektrik: Kabel, Spannung, Batterie, Solar, Wechselrichter
+### Elektrik: Kabel, Spannung, Batterie, Solar, Wechselrichter, Ladebooster
 
-Die fünf elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag, und der Wechselrichter-Rechner prüft Dauerleistung, Anlaufspitzen und DC-Eingangsstrom.
+Die sechs elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag, der Wechselrichter-Rechner prüft Dauerleistung, Anlaufspitzen und DC-Eingangsstrom, und der Ladebooster-Rechner bestimmt Ladestrom, Geräteklasse und Lichtmaschinenlast.
 
 - **Kabelquerschnitt:** Wählt den Querschnitt nach Spannungsfall und Strombelastbarkeit und nennt die passende Sicherung. Auf der Themenseite mit Formel, Normreihe und Beispielen.
 - **Spannungsabfall:** Bewertet eine vorhandene Leitung in Volt und Prozent — mit Tabelle, wie weit welcher Querschnitt trägt.
 - **Batteriekapazität:** Rechnet Tagesbedarf, Autarkietage und Entladetiefe in eine Nennkapazität um — inklusive Peukert-Effekt.
 - **Solaranlage:** Ermittelt Modulleistung und Panelanzahl aus Tagesbedarf, Ertrag und Jahreszeit — mit getrennter Winterrechnung.
 - **Wechselrichter:** Berechnet Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V.
+- **Ladebooster:** Ermittelt Ziel-Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast aus Batteriekapazität, Chemie und Fahrzeit.
 
 - [12V-Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
 - [Spannungsabfall-Rechner öffnen](https://12v-planer.de/rechner/spannungsabfall-12v/)
@@ -4051,6 +4053,7 @@ Die fünf elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt
 - [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/)
 - [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
 - [Wechselrichter-Größe berechnen](https://12v-planer.de/rechner/wechselrichter/)
+- [Ladebooster-Größe berechnen](https://12v-planer.de/rechner/ladebooster/)
 
 ### Wärme und Dach
 
@@ -4105,6 +4108,7 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 - [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/)
 - [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
 - [Wechselrichter-Größe berechnen](https://12v-planer.de/rechner/wechselrichter/)
+- [Ladebooster-Größe berechnen](https://12v-planer.de/rechner/ladebooster/)
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
 - [Spannungsabfall berechnen](https://12v-planer.de/camper-elektrik/spannungsabfall/)
 - [Heizlast-Rechner](https://12v-planer.de/tools/heizung/)
@@ -4532,6 +4536,96 @@ Sobald der Wechselrichter dauerhaft über rund 1 000 W liefern soll. Bei 12 V li
 - [Stromverbrauch im Camper berechnen](https://12v-planer.de/camper-elektrik/stromverbrauch/)
 - [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
 - [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/)
+- [Alle Rechner im Überblick](https://12v-planer.de/rechner/)
+- [12V-Planer öffnen](https://12v-planer.de/planer/)
+
+---
+
+## Ladebooster-Größe berechnen
+
+- **URL:** https://12v-planer.de/rechner/ladebooster/
+- **Titel:** Ladebooster-Größe für den Camper berechnen
+- **Beschreibung:** Ladebooster berechnen: Nötigen Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast für LiFePO4 und Blei direkt ermitteln.
+- **Thema:** Ladebooster
+- **Stand:** 2026-12
+
+Ermittelt den nötigen Ladestrom, die passende Geräteklasse und die Lichtmaschinenlast für deine Batterie — mit denselben Formeln wie der 12V-Planer.
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/rechner/ladebooster/?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}`
+- **Beispiel:** [Ladestrom-Rechner (Ladebooster) öffnen](https://12v-planer.de/rechner/ladebooster/?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180)
+- **Unterstützte Parameter:** `batteryAh`, `chemistry`, `driveHours`, `alternatorA`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+
+### Batterie, Fahrzeit und Lichtmaschine eingeben
+
+### C-Raten-Fenster nach Batteriechemie
+
+Die C-Rate beschreibt den Ladestrom im Verhältnis zur Batteriekapazität: 0,3 C an einer 330-Ah-Batterie entsprechen rund 99 A. Ein zu kleiner Ladebooster verlängert die Fahrzeit unnötig, ein zu großer überschreitet die zulässige Ladestromgrenze des BMS oder überlastet die Lichtmaschine.
+
+*Typische Ladestrom-Fenster je Batteriechemie im Faustregel-Modell*
+
+| Batteriechemie | C-Fenster | Beispielrechnung | Geräteklasse |
+| --- | --- | --- | --- |
+| LiFePO4 | 0,3–0,5 C | 330 Ah · 5 h → 79 A (0,24 C) | 90-A-Klasse |
+| AGM / Gel / Blei | 0,2–0,3 C | 100 Ah · 4 h → 30 A (0,30 C) | 30-A-Klasse |
+
+Hinweis zur Tabelle: Richtwerte für die Vorauslegung. Der maximal zulässige Ladestrom im Datenblatt deiner Batterie und ihres BMS hat immer Vorrang.
+
+### Wie Ladestrom und Lichtmaschinenlast gerechnet werden
+
+Im Standardbeispiel mit 330 Ah LiFePO4 und 5 Stunden Fahrzeit ergibt sich ein Zielstrom von 79 A (0,24 C) und damit die 90-A-Klasse. Auf das untere LiFePO4-Fenster (99 A) bezogen entstehen rund 110 A Booster-Eingangsstrom plus 20 A Fahrzeuglast — insgesamt 130 A bzw. 72 % einer 180-A-Lichtmaschine.
+
+Liegt die rechnerische Lichtmaschinenlast über 80 %, markiert der Rechner den Wert als Prüfauftrag: Leerlaufdrehzahl, Klimaanlage, Licht und bestehende Verkabelung begrenzen die tatsächlich dauerhaft verfügbare Leistung.
+
+**Formel:** `I_ziel = (C_Ah / t_h) · 1,2   ·   I_lima = I_booster / 0,9 + 20 A`
+
+20 % Zuschlag für die Konstantspannungsphase (CV), 90 % Booster-Wirkungsgrad und 20 A Fahrzeug-Grundlast.
+
+> **Hinweis:** Das Ergebnis lässt sich direkt über „In den Schaltplan übernehmen“ in den [12V-Planer](https://12v-planer.de/planer/) übergeben — dort prüft das Modell den DC-DC-Pfad zusammen mit Kabelquerschnitt, Sicherung und Lichtmaschine.
+
+### Typische Fehler bei der Ladebooster-Auslegung
+
+- Nur auf den Ausgangsstrom schauen und den höheren Eingangsstrom (durch Wirkungsgradverluste) plus Fahrzeug-Grundlast vergessen.
+- Die Lichtmaschine dauerhaft über 80 % Nennstrom belasten — im Leerlauf liefert sie oft deutlich weniger als den Nennwert auf dem Typenschild.
+- Bei Euro-6-Fahrzeugen mit intelligenter Lichtmaschine kein D+- oder Zündungsplus-Signal einplanen.
+- Zuleitung und Absicherung zu knapp wählen — der passende Querschnitt folgt aus Strom und einfacher Leitungslänge im [Kabelquerschnitt-Rechner](https://12v-planer.de/camper-elektrik/kabelquerschnitt/).
+
+- [Ladebooster im Camper auslegen & vergleichen](https://12v-planer.de/camper-elektrik/ladebooster/): Gerätevergleich von 30 bis 120 A, Einbauhinweise und Entscheidungshilfe.
+- [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Leitung und Sicherung für den gewählten Ladebooster-Strom dimensionieren.
+
+### Häufige Fragen
+
+#### Welcher Ladebooster passt zu einer 100-Ah- oder 200-Ah-LiFePO4-Batterie?
+
+Bei 100 Ah LiFePO4 liegt das 0,3–0,5-C-Fenster bei 30 bis 50 A — meist passt die 30-A- oder 60–70-A-Klasse. Bei 200 Ah liegt das Fenster bei 60 bis 100 A, sodass je nach Fahrzeit und Lichtmaschine 50 bis 90 A sinnvoll sind.
+
+#### Warum rechnet der Rechner 20 % auf den Strom auf?
+
+In der Konstantspannungsphase am Ladeende sinkt der Ladestrom ab. Der pauschale Zuschlag von 20 % bildet diesen Rückgang konservativ ab, damit die geschätzte Fahrzeit realistisch bleibt.
+
+#### Ab welcher Lichtmaschinenlast sollte ich den Booster kleiner wählen?
+
+Ab 80 % rechnerischer Auslastung gilt das Ergebnis als Prüfauftrag, keine Freigabe. Prüfe Nennstrom, Leerlaufdrehzahl und thermische Reserve der Lichtmaschine oder wähle eine kleinere Geräteklasse bzw. drossele den Booster.
+
+### Modellannahmen
+- DC-DC-Wirkungsgrad 90 %, Fahrzeug-Grundlast 20 A und 20 % Zuschlag für die Konstantspannungsphase.
+- Die Lichtmaschinenlast wird aus dem geclampten Auslegungsstrom im Chemie-C-Fenster berechnet.
+
+### Grenzen
+- Der Rechner ist eine bewusste Faustregel und ersetzt keine Messung mit der Stromzange.
+- Leerlaufdrehzahl, Umgebungstemperatur, Leitungsverluste und konkrete BMS-Abschaltgrenzen sind nicht einzeln modelliert.
+
+### Quellen
+- **Wirkungsgrad und Fahrzeug-Grundlast:** Konservative Faustregel mit 90 % DC-DC-Wirkungsgrad, 20 A Fahrzeug-Grundlast und 20 % Zuschlag für die Konstantspannungsphase.
+- **Herstellerdatenblätter & BMS-Grenzen:** Typische C-Raten-Fenster (LiFePO4 0,3–0,5 C, AGM/Gel/Blei 0,2–0,3 C); verbindlich bleiben das Batteriedatenblatt und die Freigabe des Fahrzeugherstellers.
+
+### Weiterführende Seiten
+- [Ladebooster im Camper auslegen & vergleichen](https://12v-planer.de/camper-elektrik/ladebooster/)
+- [Kabelquerschnitt berechnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/)
+- [Batteriekapazität berechnen](https://12v-planer.de/rechner/batteriekapazitaet/)
+- [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
 - [Alle Rechner im Überblick](https://12v-planer.de/rechner/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
 
@@ -5148,13 +5242,6 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 - **Stand:** 2026-10
 
 Der Ladebooster löst ein Problem, das ein Trennrelais offen lässt: Er lädt die Bordbatterie während der Fahrt mit geregeltem Strom und passender Kennlinie — auch dann, wenn die Lichtmaschine oder eine lange Leitung es sonst nicht zulassen. Diese Seite zeigt, wann welcher Ladestrom passt, welcher Querschnitt dazugehört — und welches Gerät in welcher Klasse sinnvoll ist. Der Gerätevergleich weiter unten ordnet 30, 60 und 90 A sowie die wichtigsten Geräte ein.
-
-### Direktaufruf & URL-Parameter (Deep-Link)
-
-- **URL-Vorlage:** `https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}`
-- **Beispiel:** [Ladestrom-Rechner (Ladebooster) öffnen](https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180)
-- **Unterstützte Parameter:** `batteryAh`, `chemistry`, `driveHours`, `alternatorA`
-- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 
 ### Trennrelais oder Ladebooster: die Entscheidung
 
