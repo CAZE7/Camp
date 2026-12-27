@@ -6,9 +6,13 @@
  * Planungsreihenfolge, dann Rechner und Vertrauensseite.
  */
 
+import { AUTARK_24V_CONTENT } from './beispiele/autark-24v';
 import { AUTARKER_KASTENWAGEN_CONTENT } from './beispiele/autarker-kastenwagen';
 import { BEISPIELE_HUB } from './beispiele/hub';
+import { EBL_NACHRUESTUNG_CONTENT } from './beispiele/ebl-nachruestung';
+import { EXPEDITION_48V_CONTENT } from './beispiele/expedition-48v';
 import { GROSSES_AUTARK_CONTENT } from './beispiele/grosses-autark-setup';
+import { NETZVORRANGSCHALTUNG_230V_CONTENT } from './beispiele/netzvorrangschaltung-230v';
 import { WOCHENEND_CAMPER_CONTENT } from './beispiele/wochenend-camper';
 import { AC_230V_CONTENT } from './230v';
 import { AGM_CONTENT } from './agm';
@@ -73,6 +77,10 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   WOCHENEND_CAMPER_CONTENT,
   AUTARKER_KASTENWAGEN_CONTENT,
   GROSSES_AUTARK_CONTENT,
+  AUTARK_24V_CONTENT,
+  EXPEDITION_48V_CONTENT,
+  NETZVORRANGSCHALTUNG_230V_CONTENT,
+  EBL_NACHRUESTUNG_CONTENT,
   RECHNER_HUB_CONTENT,
   SPANNUNGSABFALL_12V_CONTENT,
   BATTERIEKAPAZITAET_CONTENT,

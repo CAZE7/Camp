@@ -1,0 +1,71 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { PLANNER_TEMPLATES } from '@/lib/planner/templateCatalog';
+
+import BeispielePage from './page';
+
+vi.mock('next/link', () => ({
+  default: ({
+    children,
+    href,
+    ...rest
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { children: React.ReactNode; href: string }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/beispiele/',
+}));
+
+describe('/beispiele/ Galerie', () => {
+  it('zeigt alle 7 Vorlagen als Karten mit primärem Planer-Button und Detail-Link', () => {
+    render(<BeispielePage />);
+
+    const articles = screen.getAllByRole('article');
+    expect(articles).toHaveLength(PLANNER_TEMPLATES.length);
+
+    for (const template of PLANNER_TEMPLATES) {
+      const heading = screen.getByRole('heading', { name: template.label, level: 3 });
+      const card = heading.closest('article')!;
+      expect(within(card).getByRole('link', { name: /Im Planer öffnen/i })).toHaveAttribute(
+        'href',
+        template.href
+      );
+      expect(within(card).getByRole('link', { name: /Details & Stückliste/i })).toHaveAttribute(
+        'href',
+        template.detailPath
+      );
+    }
+  });
+
+  it('filtert die Vorlagen nach Spannung, 230 V und EBL-Nachrüstung', () => {
+    render(<BeispielePage />);
+
+    const filterGroup = screen.getByRole('group', { name: 'Vorlagen filtern' });
+
+    fireEvent.click(within(filterGroup).getByRole('button', { name: '24 V' }));
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Autark 24 V', level: 3 })).toBeInTheDocument();
+
+    fireEvent.click(within(filterGroup).getByRole('button', { name: '48 V' }));
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Expedition 48 V', level: 3 })).toBeInTheDocument();
+
+    fireEvent.click(within(filterGroup).getByRole('button', { name: 'EBL-Nachrüstung' }));
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'EBL-Nachrüstung', level: 3 })).toBeInTheDocument();
+
+    fireEvent.click(within(filterGroup).getByRole('button', { name: 'Mit 230 V' }));
+    expect(screen.getAllByRole('article')).toHaveLength(6);
+
+    fireEvent.click(within(filterGroup).getByRole('button', { name: '12 V' }));
+    expect(screen.getAllByRole('article')).toHaveLength(5);
+
+    fireEvent.click(within(filterGroup).getByRole('button', { name: 'Alle (7)' }));
+    expect(screen.getAllByRole('article')).toHaveLength(7);
+  });
+});
