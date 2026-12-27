@@ -418,7 +418,7 @@
         "data": {
           "capacity": 200,
           "chemistry": "LiFePO4",
-          "designator": "G1.2",
+          "designator": "G3",
           "hasInternalBms": true,
           "internalResistance": 15,
           "label": "200Ah Lithium",
@@ -434,7 +434,7 @@
       },
       {
         "data": {
-          "designator": "W1.2",
+          "designator": "W2",
           "label": "Minus Busbar",
           "rating": 250,
           "role": "negative"
@@ -490,7 +490,7 @@
       },
       {
         "data": {
-          "designator": "E1.3",
+          "designator": "E3",
           "hours": 4,
           "label": "MaxxFan",
           "watts": 40
@@ -518,7 +518,7 @@
       },
       {
         "data": {
-          "designator": "E1.2",
+          "designator": "E2",
           "hours": 3,
           "label": "Standheizung",
           "watts": 40
@@ -532,7 +532,7 @@
       },
       {
         "data": {
-          "designator": "E2",
+          "designator": "E4",
           "hours": 0.5,
           "label": "E-Bike-Lader / Reisekocher (230 V)",
           "watts": 500
@@ -562,7 +562,7 @@
       {
         "data": {
           "continuousPower": 600,
-          "designator": "U1",
+          "designator": "T1",
           "hasRcd": true,
           "idleWatts": 10,
           "label": "600W Inverter",
@@ -594,7 +594,7 @@
       {
         "data": {
           "amps": 12.9,
-          "designator": "G3",
+          "designator": "G1",
           "isc": 13.7,
           "label": "400W Solar",
           "voc": 37,
@@ -613,7 +613,7 @@
           "alternatorAmps": 150,
           "capacity": 90,
           "chemistry": "AGM",
-          "designator": "G1",
+          "designator": "G2",
           "label": "Starterbatterie",
           "nominalVoltage": 12,
           "role": "starter"
@@ -876,7 +876,7 @@
         "data": {
           "capacity": 200,
           "chemistry": "LiFePO4",
-          "designator": "G1.2",
+          "designator": "G3",
           "hasInternalBms": true,
           "internalResistance": 15,
           "label": "200Ah Lithium",
@@ -892,7 +892,7 @@
       },
       {
         "data": {
-          "designator": "W1.2",
+          "designator": "W2",
           "label": "Minus Busbar",
           "rating": 250
         },
@@ -946,7 +946,7 @@
       },
       {
         "data": {
-          "designator": "E1.3",
+          "designator": "E3",
           "hours": 4,
           "label": "MaxxFan",
           "watts": 40
@@ -974,7 +974,7 @@
       },
       {
         "data": {
-          "designator": "E1.2",
+          "designator": "E2",
           "hours": 3,
           "label": "Standheizung",
           "watts": 40
@@ -988,7 +988,7 @@
       },
       {
         "data": {
-          "designator": "E2",
+          "designator": "E4",
           "hours": 0.5,
           "label": "E-Bike-Lader / Reisekocher (230 V)",
           "watts": 500
@@ -1018,7 +1018,7 @@
       {
         "data": {
           "continuousPower": 600,
-          "designator": "U1",
+          "designator": "T1",
           "hasRcd": true,
           "idleWatts": 10,
           "label": "600W Inverter",
@@ -1050,7 +1050,7 @@
       {
         "data": {
           "amps": 12.9,
-          "designator": "G3",
+          "designator": "G1",
           "isc": 13.7,
           "label": "400W Solar",
           "voc": 37,
@@ -1069,7 +1069,7 @@
           "alternatorAmps": 150,
           "capacity": 90,
           "chemistry": "AGM",
-          "designator": "G1",
+          "designator": "G2",
           "label": "Starterbatterie",
           "nominalVoltage": 12,
           "role": "starter"
