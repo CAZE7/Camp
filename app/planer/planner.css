@@ -4708,8 +4708,17 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 .planner-shell .planner-phone-header [data-testid='save-indicator'] {
   color: var(--chrome-text-med);
 }
-.planner-shell .planner-phone-header [data-testid='save-indicator'] svg {
+.planner-shell .planner-phone-header [data-testid='save-indicator'].text-destructive {
+  color: var(--chrome-error);
+}
+.planner-shell .planner-phone-header [data-testid='save-indicator'] svg.text-success {
   color: var(--chrome-ok);
+}
+.planner-shell .planner-phone-header [data-testid='save-indicator'] svg.text-warning {
+  color: var(--chrome-warn);
+}
+.planner-shell .planner-phone-header [data-testid='save-indicator'] svg.text-destructive {
+  color: var(--chrome-error);
 }
 .planner-shell .planner-phone-header > span {
   color: var(--chrome-text-high);
@@ -4938,6 +4947,9 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 .planner-shell .cad-toolbar [data-testid='save-indicator'] {
   color: var(--chrome-text-med);
 }
+.planner-shell .cad-toolbar [data-testid='save-indicator'].text-destructive {
+  color: var(--chrome-error);
+}
 /* Das Häkchen war `text-success` (dunkles Grün für helle Flächen) — auf
    Graphit 3,0:1 und damit unter der Textgrenze. Auf der Leiste gilt die
    aufgehellte Statusfarbe; dieselbe Bedeutung, gemessener Kontrast. */
@@ -4946,6 +4958,9 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 .planner-shell .cad-toolbar [data-testid='save-indicator'] svg.text-warning {
   color: var(--chrome-warn);
+}
+.planner-shell .cad-toolbar [data-testid='save-indicator'] svg.text-destructive {
+  color: var(--chrome-error);
 }
 
 /* Der Befund-Container selbst trägt in `dark-engineering.css` die helle
