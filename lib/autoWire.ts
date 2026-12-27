@@ -378,8 +378,11 @@ export function performAutoWiring(
   // ── Sicherungsverteiler (`fusedBusbar`): deterministische Slot-Vergabe ──
   // Zweige (Wechselrichter, Ladebooster, MPPT/Ladegerät, 12-V-Sicherungskasten)
   // werden in fester Rollen- und ID-Reihenfolge auf die 4 zweipoligen Plätze
-  // (`slot-1`..`slot-4`) verteilt. Batterie-Hauptstrang, Shunt, Masse,
-  // `acBatteryCharger` (kein DC-Eingang) und Überlauf >4 bleiben auf `plus`/`minus`.
+  // (`slot-1`..`slot-4`) verteilt. Lastabgänge gehen über Quell-Slots ab,
+  // Ladegeräte speisen über Ziel-Slots ein. Batterie-Hauptstrang, Shunt, Masse
+  // und Überlauf >4 bleiben auf `plus`/`minus`; `acBatteryCharger` nutzt bei
+  // Bedarf einen noch freien Platz und bleibt sonst ohne Überlauf-Warnung auf
+  // der Durchgangsklemme.
   const fusedBusbarNode =
     rails.plus.type === 'fusedBusbar' && rails.plus.id === rails.minus.id ? rails.plus : undefined;
   const allocatedSlotByNodeId = new Map<string, FusedBusbarSlotNumber>();
@@ -415,18 +418,29 @@ export function performAutoWiring(
         });
       }
     }
+    for (const acCharger of stableNodeOrder(nodesByType['acBatteryCharger'] || [])) {
+      const slot = slotAllocator.allocate(acCharger.id, 'charger');
+      if (slot !== null) {
+        allocatedSlotByNodeId.set(acCharger.id, slot);
+      }
+    }
   }
 
   const wireFusedBusbarSlotEdge = (
-    targetId: string,
+    peerId: string,
     slot: FusedBusbarSlotNumber,
     polarity: 'plus' | 'minus',
-    length: ReturnType<typeof meters>
+    length: ReturnType<typeof meters>,
+    direction: 'fromBusbar' | 'toBusbar'
   ): void => {
     if (!fusedBusbarNode) return;
     const slotHandle = fusedBusbarSlotHandleId(slot, polarity);
-    // Vermeide doppelte Rückrichtung, falls eine Nutzerkante bereits auf diesen Slot zeigt.
-    if (existingConnections.has(`${targetId}|${fusedBusbarNode.id}|${polarity}|${slotHandle}`)) {
+    const sourceId = direction === 'fromBusbar' ? fusedBusbarNode.id : peerId;
+    const targetId = direction === 'fromBusbar' ? peerId : fusedBusbarNode.id;
+    const sourceHandle = direction === 'fromBusbar' ? slotHandle : polarity;
+    const targetHandle = direction === 'fromBusbar' ? polarity : slotHandle;
+    // Vermeide doppelte Rückrichtung, falls eine Nutzerkante bereits in Gegenrichtung auf diesem Slot liegt.
+    if (existingConnections.has(`${targetId}|${sourceId}|${targetHandle}|${sourceHandle}`)) {
       return;
     }
     addDcEdge(
@@ -434,9 +448,9 @@ export function performAutoWiring(
       dcEdges,
       edgeIdRef,
       existingConnections,
-      fusedBusbarNode.id,
+      sourceId,
       targetId,
-      { sourceHandle: slotHandle, targetHandle: polarity },
+      { sourceHandle, targetHandle },
       length
     );
   };
@@ -559,7 +573,7 @@ export function performAutoWiring(
   );
   const fuseBoxSlot = allocatedSlotByNodeId.get(fuseBoxNode.id);
   if (fuseBoxSlot !== undefined) {
-    wireFusedBusbarSlotEdge(fuseBoxNode.id, fuseBoxSlot, 'plus', meters(1));
+    wireFusedBusbarSlotEdge(fuseBoxNode.id, fuseBoxSlot, 'plus', meters(1), 'fromBusbar');
   } else {
     addDcEdge(
       newEdges,
@@ -683,8 +697,20 @@ export function performAutoWiring(
     }
     const inverterSlot = allocatedSlotByNodeId.get(inverter.id);
     if (inverterSlot !== undefined) {
-      wireFusedBusbarSlotEdge(inverter.id, inverterSlot, 'plus', meters(cableRuns.inverterToBusbarM));
-      wireFusedBusbarSlotEdge(inverter.id, inverterSlot, 'minus', meters(cableRuns.inverterToBusbarM));
+      wireFusedBusbarSlotEdge(
+        inverter.id,
+        inverterSlot,
+        'plus',
+        meters(cableRuns.inverterToBusbarM),
+        'fromBusbar'
+      );
+      wireFusedBusbarSlotEdge(
+        inverter.id,
+        inverterSlot,
+        'minus',
+        meters(cableRuns.inverterToBusbarM),
+        'fromBusbar'
+      );
     } else {
       addDcEdge(
         newEdges,
@@ -736,8 +762,8 @@ export function performAutoWiring(
     }
     const mpptSlot = allocatedSlotByNodeId.get(mpptNode.id);
     if (mpptSlot !== undefined) {
-      wireFusedBusbarSlotEdge(mpptNode.id, mpptSlot, 'plus', meters(cableRuns.chargerToBusbarM));
-      wireFusedBusbarSlotEdge(mpptNode.id, mpptSlot, 'minus', meters(cableRuns.chargerToBusbarM));
+      wireFusedBusbarSlotEdge(mpptNode.id, mpptSlot, 'plus', meters(cableRuns.chargerToBusbarM), 'toBusbar');
+      wireFusedBusbarSlotEdge(mpptNode.id, mpptSlot, 'minus', meters(cableRuns.chargerToBusbarM), 'toBusbar');
     } else {
       addDcEdge(
         newEdges,
@@ -773,8 +799,8 @@ export function performAutoWiring(
     const chargerLength = meters(options?.vehicleTemplateId ? cableRuns.chargerToBusbarM : 3);
     const chargerSlot = allocatedSlotByNodeId.get(charger.id);
     if (chargerSlot !== undefined) {
-      wireFusedBusbarSlotEdge(charger.id, chargerSlot, 'plus', chargerLength);
-      wireFusedBusbarSlotEdge(charger.id, chargerSlot, 'minus', chargerLength);
+      wireFusedBusbarSlotEdge(charger.id, chargerSlot, 'plus', chargerLength, 'toBusbar');
+      wireFusedBusbarSlotEdge(charger.id, chargerSlot, 'minus', chargerLength, 'toBusbar');
     } else {
       addDcEdge(
         newEdges,
