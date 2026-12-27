@@ -177,4 +177,118 @@ describe('currentFlow — bidirektionale Kombi-Wechselrichter-Physik & ATS', () 
     expect(unknownText).toContain('Ib = nicht bestimmbar');
     expect(unknownText).toContain('inv → load-unknown (e-unknown)');
   });
+
+  it('isoliert ac_inv_in gegen ac_shore_in an einer verriegelten ATS (keine Rückspeisung in Landstrom-Lasten und AC-Lader)', () => {
+    // Dual-Source-Plan:
+    // - Landstrom → Verteiler (fi) → Landstrom-Last (2000 W), AC-Lader (20 A @ 12,8 V, η=90 %), ATS:ac_shore_in
+    // - Batterie (12,8 V) → Wechselrichter (1000 W, η=85 %) → ATS:ac_inv_in
+    // - ATS:ac_out → Insel-Last (500 W)
+    const nodes: Node[] = [
+      mkNode('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8, role: 'house' }),
+      mkNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+      mkNode('fi', 'busbar', { label: 'AC-Verteiler' }),
+      mkNode('shoreLoad', 'consumer230v', { label: 'Heizlüfter', watts: 2000 }),
+      mkNode('chg', 'acBatteryCharger', { label: 'AC-Lader', amps: 20, efficiency: 90 }),
+      mkNode('inv', 'inverter', { label: 'WR', continuousPower: 1000, watts: 1000, efficiency: 85 }),
+      mkNode('ats', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+      mkNode('islandLoad', 'consumer230v', { label: 'Steckdose Insel', watts: 500 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      mkEdge('e-bat-inv', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      mkEdge('e-bat-inv-m', 'bat', 'inv', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      mkEdge('e-shore-fi', 'shore', 'fi', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-fi-shoreLoad', 'fi', 'shoreLoad', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-fi-chg', 'fi', 'chg', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-fi-ats', 'fi', 'ats', 'plus', 'ac_shore_in', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-inv-ats', 'inv', 'ats', 'plus', 'ac_inv_in', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-ats-island', 'ats', 'islandLoad', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+
+    // DC-Wechselrichterstrom basiert nur auf max(1000 W, 500 W Insel) = 1000 W → 98,04 A (nicht 245,1 A).
+    const expectedInvDc = 1000 / (12.8 * 0.9375) / 0.85;
+    expect(model.byEdgeId.get('e-bat-inv')?.operatingCurrent).toBeCloseTo(expectedInvDc, 1);
+
+    // WR → ATS trägt nur die Insel-Last (500 W / 230 V ≈ 2,17 A, nicht 10,87 A).
+    const expectedIslandAc = 500 / 230;
+    expect(model.byEdgeId.get('e-inv-ats')?.operatingCurrent).toBeCloseTo(expectedIslandAc, 2);
+    expect(model.byEdgeId.get('e-ats-island')?.operatingCurrent).toBeCloseTo(expectedIslandAc, 2);
+
+    // Landstrom-Abgänge werden nicht vom Wechselrichter gespeist.
+    const shoreLoadEdge = model.byEdgeId.get('e-fi-shoreLoad');
+    expect(shoreLoadEdge?.operatingCurrent).toBeCloseTo(2000 / 230, 2);
+    expect(shoreLoadEdge?.contributingSources.some((c) => c.componentId === 'inv')).toBe(false);
+
+    const chgAcExpected = Number(((20 * 12.8) / 230 / 0.9).toFixed(2));
+    const chgEdge = model.byEdgeId.get('e-fi-chg');
+    expect(chgEdge?.operatingCurrent).toBeCloseTo(chgAcExpected, 2);
+    expect(chgEdge?.contributingSources.some((c) => c.componentId === 'inv')).toBe(false);
+
+    // Landstrom-Zuleitung trägt Landstrom-Last + AC-Lader + Insel-Last.
+    expect(model.byEdgeId.get('e-shore-fi')?.operatingCurrent).toBeCloseTo(
+      2000 / 230 + chgAcExpected + expectedIslandAc,
+      1
+    );
+  });
+
+  it('behält bei nicht verriegelter oder unkonfigurierter ATS konservative Durchkopplung aller Ports', () => {
+    for (const atsData of [
+      { label: 'ATS offen', transferSwitchAmps: 16, interlocked: false },
+      { label: 'ATS unkonfiguriert', transferSwitchAmps: 16 },
+    ]) {
+      const nodes: Node[] = [
+        mkNode('bat', 'battery', {
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          role: 'house',
+        }),
+        mkNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+        mkNode('fi', 'busbar', { label: 'AC-Verteiler' }),
+        mkNode('shoreLoad', 'consumer230v', { label: 'Heizlüfter', watts: 2000 }),
+        mkNode('inv', 'inverter', { label: 'WR', continuousPower: 1000, watts: 1000, efficiency: 85 }),
+        mkNode('ats', 'transferSwitch', atsData),
+        mkNode('islandLoad', 'consumer230v', { label: 'Steckdose Insel', watts: 500 }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        mkEdge('e-bat-inv', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+        mkEdge('e-shore-fi', 'shore', 'fi', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+        mkEdge('e-fi-shoreLoad', 'fi', 'shoreLoad', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+        mkEdge('e-fi-ats', 'fi', 'ats', 'plus', 'ac_shore_in', { edgeDomain: 'AC_230V' }),
+        mkEdge('e-inv-ats', 'inv', 'ats', 'plus', 'ac_inv_in', { edgeDomain: 'AC_230V' }),
+        mkEdge('e-ats-island', 'ats', 'islandLoad', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      ];
+
+      const model = getCableCurrents(nodes, edges);
+      // Ohne Verriegelung koppelt die ATS alle Ports konservativ (2000 W + 500 W = 2500 W).
+      expect(model.byEdgeId.get('e-bat-inv')?.operatingCurrent).toBeCloseTo(2500 / (12.8 * 0.9375) / 0.85, 1);
+      expect(model.byEdgeId.get('e-inv-ats')?.operatingCurrent).toBeCloseTo(2500 / 230, 1);
+    }
+  });
+
+  it('fällt bei fehlendem oder unbekanntem ATS-Handle fail-closed zurück (keine ungeprüfte Isolation)', () => {
+    const nodes: Node[] = [
+      mkNode('bat', 'battery', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8, role: 'house' }),
+      mkNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+      mkNode('fi', 'busbar', { label: 'AC-Verteiler' }),
+      mkNode('shoreLoad', 'consumer230v', { label: 'Heizlüfter', watts: 2000 }),
+      mkNode('inv', 'inverter', { label: 'WR', continuousPower: 1000, watts: 1000, efficiency: 85 }),
+      mkNode('ats', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+      mkNode('islandLoad', 'consumer230v', { label: 'Steckdose Insel', watts: 500 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      mkEdge('e-bat-inv', 'bat', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      mkEdge('e-shore-fi', 'shore', 'fi', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-fi-shoreLoad', 'fi', 'shoreLoad', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-fi-ats', 'fi', 'ats', 'plus', 'ac_shore_in', { edgeDomain: 'AC_230V' }),
+      // Unbekanntes Ziel-Handle am ATS-Wechselrichter-Eingang → darf keine Isolation annehmen.
+      mkEdge('e-inv-ats', 'inv', 'ats', 'plus', 'unknown_handle', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-ats-island', 'ats', 'islandLoad', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-bat-inv')?.operatingCurrent).toBeCloseTo(2500 / (12.8 * 0.9375) / 0.85, 1);
+    expect(model.byEdgeId.get('e-inv-ats')?.operatingCurrent).toBeCloseTo(2500 / 230, 1);
+  });
 });
