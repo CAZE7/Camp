@@ -85,6 +85,18 @@ export type UiSlice = Pick<
   | 'setSystemMessage'
   | 'season'
   | 'setSeason'
+  | 'energyBalancePresetId'
+  | 'setEnergyBalancePresetId'
+  | 'energyBalanceManualYieldOpen'
+  | 'setEnergyBalanceManualYieldOpen'
+  | 'energyBalanceManualYieldInput'
+  | 'setEnergyBalanceManualYieldInput'
+  | 'energyBalanceDrivingHoursOverride'
+  | 'setEnergyBalanceDrivingHoursOverride'
+  | 'energyBalanceShoreEnabled'
+  | 'setEnergyBalanceShoreEnabled'
+  | 'energyBalanceShoreHoursOverride'
+  | 'setEnergyBalanceShoreHoursOverride'
   | 'vehicleTemplateId'
   | 'setVehicleTemplateId'
   | 'waterWarning'
@@ -196,6 +208,36 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
     })),
   season: 'summer',
   setSeason: (season) => set({ season }),
+  energyBalancePresetId: null,
+  setEnergyBalancePresetId: (presetId) =>
+    set((state) => (state.energyBalancePresetId === presetId ? state : { energyBalancePresetId: presetId })),
+  energyBalanceManualYieldOpen: false,
+  setEnergyBalanceManualYieldOpen: (open) =>
+    set((state) => {
+      const next = typeof open === 'function' ? open(state.energyBalanceManualYieldOpen) : open;
+      return state.energyBalanceManualYieldOpen === next ? state : { energyBalanceManualYieldOpen: next };
+    }),
+  energyBalanceManualYieldInput: '',
+  setEnergyBalanceManualYieldInput: (value) =>
+    set((state) =>
+      state.energyBalanceManualYieldInput === value ? state : { energyBalanceManualYieldInput: value }
+    ),
+  energyBalanceDrivingHoursOverride: undefined,
+  setEnergyBalanceDrivingHoursOverride: (hours) =>
+    set((state) =>
+      state.energyBalanceDrivingHoursOverride === hours ? state : { energyBalanceDrivingHoursOverride: hours }
+    ),
+  energyBalanceShoreEnabled: false,
+  setEnergyBalanceShoreEnabled: (enabled) =>
+    set((state) => {
+      const next = typeof enabled === 'function' ? enabled(state.energyBalanceShoreEnabled) : enabled;
+      return state.energyBalanceShoreEnabled === next ? state : { energyBalanceShoreEnabled: next };
+    }),
+  energyBalanceShoreHoursOverride: undefined,
+  setEnergyBalanceShoreHoursOverride: (hours) =>
+    set((state) =>
+      state.energyBalanceShoreHoursOverride === hours ? state : { energyBalanceShoreHoursOverride: hours }
+    ),
   vehicleTemplateId: null,
   setVehicleTemplateId: (vehicleTemplateId) =>
     set((state) => (state.vehicleTemplateId === vehicleTemplateId ? state : { vehicleTemplateId })),
