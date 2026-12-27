@@ -99,7 +99,7 @@ Wer eine Powerstation der 1 800-W- oder 2 000-W-Klasse durch einen festen 12-V-W
 | --- | --- | --- | --- | --- |
 | 500 W | 49 A | 25,0 mm² | 50 A | 0,85 % |
 | 1.000 W | 98 A | 70,0 mm² | 100 A | 0,60 % |
-| 1.800 W | 176 A | 150,0 mm² | 160 A | 0,51 % |
+| 1.800 W | 176 A | 185,0 mm² | 200 A | 0,41 % |
 | 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
 
 Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 185 mm² (205,8 A) ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.

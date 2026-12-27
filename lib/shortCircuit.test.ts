@@ -10,6 +10,7 @@ import {
   cableLoopResistanceOhm,
   internalResistanceMilliOhmOf,
   isFuseType,
+  isFuseTypeRatedForCurrent,
   isFuseTypeRatedForVoltage,
   maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
@@ -335,6 +336,37 @@ describe('DOM-002 — Abschaltvermögen der Sicherung', () => {
     expect(breakingCapacityAOf('classT', undefined, 165)).toBeNull();
     // Expliziter Datenblattwert überschreibt die Tabelle auch bei 51,2 V
     expect(breakingCapacityAOf('mega', 5000, 51.2)).toBe(5000);
+  });
+
+  it('Katalog-Nennstromgrenzen (minCurrentA/maxCurrentA) lehnen nicht existierende Bauform-Nennströme ab', () => {
+    // Jede Bauform trägt gültige, geordnete Katalog-Stromgrenzen
+    for (const ft of ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT'] as const) {
+      expect(FUSE_SPECS[ft].minCurrentA).toBeGreaterThan(0);
+      expect(FUSE_SPECS[ft].maxCurrentA).toBeGreaterThanOrEqual(FUSE_SPECS[ft].minCurrentA);
+      expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].minCurrentA)).toBe(true);
+      expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].maxCurrentA)).toBe(true);
+      expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].maxCurrentA + 1)).toBe(false);
+    }
+
+    // Reale Fehlstempel, die früher vergeben wurden, werden strikt abgelehnt
+    expect(isFuseTypeRatedForCurrent('anl', 5)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('anl', 10)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('anl', 35)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('mrbf', 15)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('mrbf', 30)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('mega', 25)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('mega', 40)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('midi', 20)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('midi', 30)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('ato', 30)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('ato', 32)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('classT', 15)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('classT', 100)).toBe(true);
+
+    // Ungültige Eingaben
+    expect(isFuseTypeRatedForCurrent('unknown', 30)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('ato', 0)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('ato', Number.NaN)).toBe(false);
   });
 });
 
