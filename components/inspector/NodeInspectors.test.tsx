@@ -7,6 +7,7 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  ElectroblockInspector,
   FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
@@ -316,7 +317,7 @@ describe('ShorePowerInspector — I_k der Einspeisung (AUDIT N1)', () => {
   });
 });
 
-describe('InverterInspector — Leistungs-Label & 100-A-Modellgrenze (H2 / M7 / M3)', () => {
+describe('InverterInspector — Leistungs-Label & abgeleitete 185-mm²-Modellgrenze (H2 / M7 / M3)', () => {
   it('aktualisiert automatische Leistungslabels („500W Inverter“ → „2000W Inverter“), lässt eigene Namen aber stehen', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     const invNode: InspectorNode<'inverter'> = {
@@ -342,13 +343,57 @@ describe('InverterInspector — Leistungs-Label & 100-A-Modellgrenze (H2 / M7 / 
         onUpdateNodeData={onUpdateNodeData}
       />
     );
-    expect(screen.getByText(/Modellgrenze Einzelader/)).toBeInTheDocument();
+    // 2000 W bei 12 V (≈ 196,1 A) liegt unter der abgeleiteten 185-mm²-Grenze (205,8 A) → keine Warnung
+    expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Dauerleistung \(W\)/), { target: { value: '1200' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', {
       continuousPower: 1200,
       watts: 1200,
     });
+  });
+
+  it('zeigt bei 12 V 1600 W (~157 A) keine Modellgrenze-Warnung, aber oberhalb von 205,8 A die abgeleitete 185-mm²-Warnung', () => {
+    const inv1600: InspectorNode<'inverter'> = {
+      id: 'inv-1600',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: '1600W Inverter', continuousPower: 1600, watts: 1600 },
+    };
+
+    const { rerender } = render(<InverterInspector node={inv1600} />);
+    expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
+
+    // 2400 W bei 12,8 V * 0,9375 * 0,85 ≈ 235,3 A > 205,8 A → Warnung mit 185 mm² / 205,8 A / 200 A Sicherung
+    rerender(
+      <InverterInspector
+        node={{ ...inv1600, data: { label: 'MultiPlus 12/3000', continuousPower: 2400, watts: 2400 } }}
+      />
+    );
+    const warning = screen.getByText(/Modellgrenze Einzelader/);
+    expect(warning).toHaveTextContent('185 mm²');
+    expect(warning).toHaveTextContent('205,8 A');
+    expect(warning).toHaveTextContent('200 A Sicherung');
+  });
+
+  it('pflegt Nennspannung (V) im InverterInspector und erlaubt das Leeren auf undefined', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const invNode: InspectorNode<'inverter'> = {
+      id: 'inv-voltage',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'MultiPlus 24/3000', continuousPower: 2400, nominalVoltage: 24 },
+    };
+
+    render(<InverterInspector node={invNode} onUpdateNodeData={onUpdateNodeData} />);
+    const voltageInput = screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement;
+    expect(voltageInput.value).toBe('24');
+
+    fireEvent.change(voltageInput, { target: { value: '48' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: 48 });
+
+    fireEvent.change(voltageInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: undefined });
   });
 });
 
@@ -1594,6 +1639,10 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
     fireEvent.change(screen.getByLabelText(/Integrierter Ladestrom/i), { target: { value: '70' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerAmps: 70 });
 
+    const shoreHoursInput = screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i);
+    fireEvent.change(shoreHoursInput, { target: { value: '3.5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { shoreHours: 3.5 });
+
     fireEvent.change(screen.getByLabelText(/Lade-Wirkungsgrad/i), { target: { value: '90' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerEfficiency: 90 });
 
@@ -1610,7 +1659,7 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
       id: 'inv-preset',
       type: 'inverter',
       position: { x: 0, y: 0 },
-      data: { continuousPower: 1300, chargerAmps: 70, chargerEfficiency: 90 },
+      data: { continuousPower: 1300, chargerAmps: 70, chargerEfficiency: 90, shoreHours: 3.5 },
     };
     render(<InverterInspector node={inv} onUpdateNodeData={onUpdateNodeData} />);
     fireEvent.click(screen.getByRole('button', { name: /Kombi: Ladegerät & Netzvorrang/i }));
@@ -1619,6 +1668,11 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
     expect(effInput.value).toBe('90');
     fireEvent.change(effInput, { target: { value: '' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-preset', { chargerEfficiency: undefined });
+
+    const shoreHoursInput = screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i) as HTMLInputElement;
+    expect(shoreHoursInput.value).toBe('3.5');
+    fireEvent.change(shoreHoursInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-preset', { shoreHours: undefined });
   });
 
   it('pflegt transferSwitchAmps und interlocked im TransferSwitchInspector', () => {
@@ -1636,6 +1690,27 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
 
     fireEvent.click(screen.getByLabelText(/Gegeneinander verriegelte Umschaltung/i));
     expect(onUpdateNodeData).toHaveBeenCalledWith('ats-1', { interlocked: false });
+  });
+
+  it('pflegt Landstrom-Ladezeit (shoreHours) im ElectroblockInspector', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const ebl: InspectorNode<'electroblock'> = {
+      id: 'ebl-1',
+      type: 'electroblock',
+      position: { x: 0, y: 0 },
+      data: { amps: 18, shoreHours: 2.5 },
+    };
+    render(<ElectroblockInspector node={ebl} onUpdateNodeData={onUpdateNodeData} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /230-V-Landstrom & Hinweis/i }));
+    const shoreHoursInput = screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i) as HTMLInputElement;
+    expect(shoreHoursInput.value).toBe('2.5');
+
+    fireEvent.change(shoreHoursInput, { target: { value: '4' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ebl-1', { shoreHours: 4 });
+
+    fireEvent.change(shoreHoursInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ebl-1', { shoreHours: undefined });
   });
 
   it('InverterInspector normalisiert Legacy-Bruch 0.85 als 85 %, erlaubt Bearbeitung und aktualisiert DC-Eingangsstrom', () => {

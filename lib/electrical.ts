@@ -192,6 +192,32 @@ export const calculateMaxFuse = (crossSection: number): number => {
   return maxFuse;
 };
 
+export interface SingleConductorModelLimit {
+  readonly maxCrossSectionMm2: number;
+  readonly rawAmpacityA: number;
+  readonly deratedAmpacityA: number;
+  readonly maxStandardFuseA: number;
+}
+
+/**
+ * Abgeleitete Modellgrenze für eine einzelne Kupferleitung aus `VDE_SIZES`,
+ * `VDE_AMPACITY`, `DERATE_FACTOR` und `FUSE_MAP`. UI-Hinweise (z. B. im
+ * Wechselrichter-Inspektor) nutzen diese Funktion als einzige Quelle statt
+ * hartcodierter Grenzwerte.
+ */
+export function getSingleConductorModelLimit(): SingleConductorModelLimit {
+  const maxCrossSectionMm2 = Math.max(...VDE_SIZES);
+  const rawAmpacityA = VDE_AMPACITY[maxCrossSectionMm2]!;
+  const maxStandardFuseA = calculateMaxFuse(maxCrossSectionMm2);
+  const deratedAmpacityA = Math.round(rawAmpacityA * DERATE_FACTOR * 10) / 10;
+  return Object.freeze({
+    maxCrossSectionMm2,
+    rawAmpacityA,
+    deratedAmpacityA,
+    maxStandardFuseA,
+  });
+}
+
 /**
  * Kleinstes `FUSE_MAP`-Schlüssel — der untere Modellrand der
  * Sicherungslogik (Tabelle und Normreihe starten bei 1,5 mm²). Unterhalb

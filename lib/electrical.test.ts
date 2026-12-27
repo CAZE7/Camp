@@ -6,6 +6,7 @@ import {
   VDE_SIZES,
   FUSE_MAP,
   calculateMaxFuse,
+  getSingleConductorModelLimit,
   fuseLimitForInstalledCrossSection,
   maxFuseForDisplay,
   lookupThermalCrossSection,
@@ -482,5 +483,24 @@ describe('Nennspannungs-Skalierung und Verlegebedingungen (calculateCrossSection
     for (const cs of [95, 120, 150, 185]) {
       expect(FUSE_MAP[cs]!).toBeLessThanOrEqual(VDE_AMPACITY[cs]! * DERATE_FACTOR + 1e-9);
     }
+  });
+
+  it('leitet getSingleConductorModelLimit konsistent aus VDE_SIZES, VDE_AMPACITY, DERATE_FACTOR und FUSE_MAP ab', () => {
+    const limit = getSingleConductorModelLimit();
+    const expectedMaxCrossSection = VDE_SIZES[VDE_SIZES.length - 1]!;
+    const expectedRawAmpacity = VDE_AMPACITY[expectedMaxCrossSection]!;
+    const expectedDeratedAmpacity = Math.round(expectedRawAmpacity * DERATE_FACTOR * 10) / 10;
+    const expectedMaxFuse = FUSE_MAP[expectedMaxCrossSection]!;
+
+    expect(limit).toEqual({
+      maxCrossSectionMm2: 185,
+      rawAmpacityA: 294,
+      deratedAmpacityA: 205.8,
+      maxStandardFuseA: 200,
+    });
+    expect(limit.maxCrossSectionMm2).toBe(expectedMaxCrossSection);
+    expect(limit.rawAmpacityA).toBe(expectedRawAmpacity);
+    expect(limit.deratedAmpacityA).toBe(expectedDeratedAmpacity);
+    expect(limit.maxStandardFuseA).toBe(expectedMaxFuse);
   });
 });

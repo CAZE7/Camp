@@ -976,6 +976,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: 'Reiner Sinus-Wechselrichter (400 W Dauerleistung, 900 W Spitze).',
     specsSummary: '400 W Dauer · 900 W Spitze · 12 V · 6 W Leerlauf',
     data: {
+      nominalVoltage: 12,
       continuousPower: 400,
       watts: 400,
       surgePower: 900,
@@ -996,6 +997,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: 'Reiner Sinus-Wechselrichter (1000 W Dauerleistung, 2200 W Spitze).',
     specsSummary: '1000 W Dauer · 2200 W Spitze · 12 V · 8 W Leerlauf',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1000,
       watts: 1000,
       surgePower: 2200,
@@ -1016,6 +1018,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: '24-V-Sinus-Wechselrichter (1000 W Dauerleistung, 2200 W Spitze).',
     specsSummary: '1000 W Dauer · 2200 W Spitze · 24 V · 9 W Leerlauf',
     data: {
+      nominalVoltage: 24,
       continuousPower: 1000,
       watts: 1000,
       surgePower: 2200,
@@ -1036,6 +1039,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: '48-V-Sinus-Wechselrichter (1000 W Dauerleistung, 2200 W Spitze).',
     specsSummary: '1000 W Dauer · 2200 W Spitze · 48 V · 10 W Leerlauf',
     data: {
+      nominalVoltage: 48,
       continuousPower: 1000,
       watts: 1000,
       surgePower: 2200,
@@ -1058,6 +1062,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '1300 W Dauer · 12 V · 70 A Lader · 16 A ATS',
     // Integriertes automatisches Erdungsrelais (N-PE im Inselbetrieb) laut Victron MultiPlus Datenblatt.
     data: {
+      nominalVoltage: 12,
       continuousPower: 1300,
       watts: 1300,
       surgePower: 2800,
@@ -1085,6 +1090,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       'Leistungsstarke MultiPlus-Kombi (1600 W Dauer, 3500 W Spitze, 80 A Lader, 32 A ATS, Erdungsrelais).',
     specsSummary: '1600 W Dauer · 12 V · 80 A Lader · 32 A ATS',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1600,
       watts: 1600,
       surgePower: 3500,
@@ -1112,6 +1118,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       'Hochleistungs-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 6000 W Spitze, 120 A Lader, 50 A ATS, Erdungsrelais).',
     specsSummary: '2400 W Dauer · 12 V · 120 A Lader · 50 A ATS',
     data: {
+      nominalVoltage: 12,
       continuousPower: 2400,
       watts: 2400,
       surgePower: 6000,
@@ -1139,6 +1146,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       '24-V-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 6000 W Spitze, 70 A Lader, 50 A ATS, Erdungsrelais).',
     specsSummary: '2400 W Dauer · 24 V · 70 A Lader · 50 A ATS',
     data: {
+      nominalVoltage: 24,
       continuousPower: 2400,
       watts: 2400,
       surgePower: 6000,
@@ -1166,6 +1174,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       '48-V-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 5500 W Spitze, 35 A Lader, 32 A ATS, Erdungsrelais).',
     specsSummary: '2400 W Dauer · 48 V · 35 A Lader · 32 A ATS',
     data: {
+      nominalVoltage: 48,
       continuousPower: 2400,
       watts: 2400,
       surgePower: 5500,
@@ -1193,6 +1202,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       'Wechselrichter-Ladegerät-Kombi mit Netzvorrangschaltung (1500 W Dauer, 3000 W Spitze, 20 A Lader, 16 A ATS).',
     specsSummary: '1500 W Dauer · 12 V · 20 A Lader · 16 A ATS',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1500,
       watts: 1500,
       surgePower: 3000,
@@ -1218,6 +1228,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: '2000-W-Sinuswechselrichter mit 4000 W Spitzenleistung.',
     specsSummary: '2000 W Dauer · 4000 W Spitze · 12 V · 20 W Leerlauf',
     data: {
+      nominalVoltage: 12,
       continuousPower: 2000,
       watts: 2000,
       surgePower: 4000,
@@ -1238,6 +1249,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: 'Reiner Sinuswechselrichter mit 1500 W Dauer- und 3000 W Spitzenleistung.',
     specsSummary: '1500 W Dauer · 3000 W Spitze · 12 V · 12 W Leerlauf',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1500,
       watts: 1500,
       surgePower: 3000,
@@ -1258,6 +1270,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: '1700-W-Sinuswechselrichter mit integrierter 16-A-Netzvorrangschaltung.',
     specsSummary: '1700 W Dauer · 3000 W Spitze · 16 A NVS',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1700,
       watts: 1700,
       surgePower: 3000,
@@ -2138,6 +2151,7 @@ export const USER_OWNED_PRESET_SWAP_KEYS: ReadonlySet<string> = new Set([
   'bankSeries',
   'bankParallel',
   'hours',
+  'shoreHours',
   'acSourceId',
   'concurrentDevices',
   'shuntRouting',
@@ -2174,6 +2188,7 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
   acBatteryCharger: ['amps', 'efficiency'],
   solar: ['watts', 'vmp', 'amps', 'voc', 'isc', 'tempCoefficient'],
   inverter: [
+    'nominalVoltage',
     'continuousPower',
     'watts',
     'idleWatts',
@@ -2318,6 +2333,7 @@ const IGNORED_PRESET_COMPARISON_KEYS: ReadonlySet<string> = new Set([
   'model',
   // Plan-Nutzungs- und Verschaltungskontext (ändert nicht die Hardware-SKU)
   'hours',
+  'shoreHours',
   'acSourceId',
   'concurrentDevices',
   'bankId',

@@ -17,7 +17,7 @@ import {
   type CableConditionFields,
   type CableConditionPatch,
 } from '../../lib/cableConditions';
-import { getEdgeDomain, groupFactor } from '../../lib/electrical';
+import { getEdgeDomain, getSingleConductorModelLimit, groupFactor } from '../../lib/electrical';
 import { formatFixedComma } from '../nodes/formatNumber';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { type CableEdgeData } from '../edges/CableEdge';
@@ -1603,6 +1603,8 @@ export function InverterInspector({
     [node.data, node.id, onUpdateNodeData]
   );
 
+  const singleConductorLimit = getSingleConductorModelLimit();
+
   return (
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
@@ -1627,20 +1629,38 @@ export function InverterInspector({
                     — jeder direkte Textknoten wird darin zum eigenen Flex-Item,
                     und der Hinweis zerfiel in zwei Spalten. Ein einziges `p` hält
                     den Absatz zusammen. */}
-                {dcInputAmps > 100 && (
+                {dcInputAmps > singleConductorLimit.deratedAmpacityA && (
                   <div className="warn-card warn-card-warning mt-2 p-2 text-xs leading-relaxed">
                     <p>
-                      <strong>Modellgrenze Einzelader (max. 70 mm² / 100 A):</strong> Bei{' '}
-                      {dcInputAmps.toFixed(0)} A DC-Strom reicht eine einzelne Leitung bis 70 mm² im
-                      Planermodell nicht aus. Lösung in der Praxis: Aufbaubank auf{' '}
-                      <strong>24 V / 48 V</strong> auslegen (halbiert bzw. viertelt den Strom), nach
-                      Herstellervorgabe <strong>parallele Zuleitungen</strong> gleicher Länge führen oder
-                      Dauerleistung reduzieren.
+                      <strong>
+                        Modellgrenze Einzelader (max. {singleConductorLimit.maxCrossSectionMm2} mm² /{' '}
+                        {formatFixedComma(singleConductorLimit.deratedAmpacityA, 1)} A,{' '}
+                        {singleConductorLimit.maxStandardFuseA} A Sicherung):
+                      </strong>{' '}
+                      Bei {dcInputAmps.toFixed(0)} A DC-Strom reicht eine einzelne Leitung bis{' '}
+                      {singleConductorLimit.maxCrossSectionMm2} mm² im Planermodell nicht aus. Lösung in der
+                      Praxis: Aufbaubank auf <strong>24 V / 48 V</strong> auslegen (halbiert bzw. viertelt den
+                      Strom), nach Herstellervorgabe <strong>parallele Zuleitungen</strong> gleicher Länge
+                      führen oder Dauerleistung reduzieren.
                     </p>
                   </div>
                 )}
               </>
             }
+          />
+          <InspectorNumberField
+            id={`${node.id}-nominalVoltage`}
+            label="Nennspannung (V)"
+            help="Nennspannung für die Bordnetzebenen-Prüfung (12 V, 24 V oder 48 V)."
+            min="0"
+            step="0.1"
+            isFloat={true}
+            allowEmpty
+            value={node.data?.nominalVoltage ?? ''}
+            placeholder="optional (z. B. 12, 24 oder 48)"
+            rules={buildSchemaRules('inverter', 'nominalVoltage', 'V')}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
           />
           <InspectorNumberField
             id={`${node.id}-efficiency`}
@@ -1823,6 +1843,21 @@ export function InverterInspector({
             rules={buildSchemaRules('inverter', 'chargerAmps', 'A')}
             onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerAmps: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerAmps: undefined })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-shoreHours`}
+            label="Landstrom-Ladezeit (h/Tag)"
+            help="Tägliche Ladezeit am Landstrom für die Energiebilanz."
+            min="0"
+            max="24"
+            step="0.5"
+            isFloat
+            allowEmpty
+            value={node.data?.shoreHours ?? ''}
+            placeholder="0 (optional)"
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { shoreHours: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { shoreHours: undefined })}
           />
           <InspectorNumberField
             id={`${node.id}-chargerEfficiency`}
@@ -2795,6 +2830,21 @@ export function ElectroblockInspector({
             nodes={nodes}
             onChange={(next) => onUpdateNodeData?.(node.id, { acSourceId: next })}
             label="Speisende 230-V-Quelle (EBL-Lader)"
+          />
+          <InspectorNumberField
+            id={`${node.id}-shoreHours`}
+            label="Landstrom-Ladezeit (h/Tag)"
+            help="Tägliche Ladezeit am Landstrom für die Energiebilanz."
+            min="0"
+            max="24"
+            step="0.5"
+            isFloat
+            allowEmpty
+            value={node.data?.shoreHours ?? ''}
+            placeholder="0 (optional)"
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { shoreHours: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { shoreHours: undefined })}
           />
           <p className="rounded border border-rule bg-paper/60 p-2.5 text-xs leading-relaxed text-muted-foreground">
             Hinweis: Dieser Plan bildet die elektrische Systemtopologie ab. Physische Steckverbinder,

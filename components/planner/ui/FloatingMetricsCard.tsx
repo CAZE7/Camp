@@ -21,7 +21,7 @@ export function useEnergyBalanceState() {
   const [manualYieldInput, setManualYieldInput] = useState('');
   const [drivingHoursOverride, setDrivingHoursOverride] = useState<number | undefined>(undefined);
   const [shoreEnabled, setShoreEnabled] = useState(false);
-  const [shoreHoursOverride, setShoreHoursOverride] = useState<number>(2);
+  const [shoreHoursOverride, setShoreHoursOverride] = useState<number | undefined>(undefined);
 
   const { nodes, edges, waterNodes, season, viewMode } = usePlannerStore(
     useShallow((state) => ({
@@ -94,7 +94,7 @@ export function useEnergyBalanceState() {
     (displayedConsumptionAh <= 0 && balance.status === 'no_consumption');
 
   const displayDrivingHours = drivingHoursOverride ?? balance.assumptions.drivingHours;
-  const displayShoreHours = shoreEnabled ? shoreHoursOverride : 0;
+  const displayShoreHours = shoreEnabled ? (shoreHoursOverride ?? balance.assumptions.shoreHours) : 0;
 
   return {
     nodes,
@@ -114,6 +114,7 @@ export function useEnergyBalanceState() {
     setDrivingHoursOverride,
     shoreEnabled,
     setShoreEnabled,
+    shoreHoursOverride,
     displayShoreHours,
     setShoreHoursOverride,
     displayedConsumptionAh,
@@ -145,6 +146,7 @@ export function EnergyBalanceView({
     setDrivingHoursOverride,
     shoreEnabled,
     setShoreEnabled,
+    shoreHoursOverride,
     displayShoreHours,
     setShoreHoursOverride,
     displayedConsumptionAh,
@@ -286,16 +288,30 @@ export function EnergyBalanceView({
                 <span className="sr-only">Landstrom</span> {shoreEnabled ? 'Aktiv' : 'Aus'}
               </button>
             </div>
-            <span className="font-mono text-xs font-semibold text-ink tabular-nums">
-              {formatFixedComma(displayShoreHours, 0)} h/Tag
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-xs font-semibold text-ink tabular-nums">
+                {formatFixedComma(displayShoreHours, 1)} h/Tag
+                {shoreEnabled && shoreHoursOverride === undefined && (
+                  <span className="font-normal text-ink-soft"> (Gerätewert)</span>
+                )}
+              </span>
+              {shoreEnabled && shoreHoursOverride !== undefined && (
+                <button
+                  type="button"
+                  onClick={() => setShoreHoursOverride(undefined)}
+                  className="rounded px-1.5 py-0.5 text-[11px] font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  Zurücksetzen
+                </button>
+              )}
+            </div>
           </div>
           <input
             id="eb-shore-hours"
             type="range"
             min="0"
-            max="12"
-            step="1"
+            max="24"
+            step="0.5"
             disabled={!shoreEnabled}
             value={displayShoreHours}
             onChange={(event) => setShoreHoursOverride(Number(event.target.value))}
