@@ -1067,6 +1067,53 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     expect(setSelectedEdges).not.toHaveBeenCalled();
   });
 
+  it('stellt beim Schließen des Kabelplan-Drawers per Escape den Fokus auf action-kabelplan wieder her, wenn der Fokus im Drawer lag', () => {
+    plannerState.isKabelplanOpen = true;
+    const { rerender } = render(
+      <div>
+        <button type="button" data-testid="action-kabelplan">
+          Kabelplan
+        </button>
+        <PlannerInner />
+      </div>
+    );
+
+    const closeButton = screen.getByTestId('kabelplan-close');
+    closeButton.focus();
+    expect(closeButton).toHaveFocus();
+
+    const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    document.dispatchEvent(escEvent);
+
+    expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+    expect(screen.getByTestId('action-kabelplan')).toHaveFocus();
+
+    // Umgekehrt: Wechselt die Ansicht nach circuits, während der Fokus außerhalb des Drawers liegt,
+    // darf der Fokus nicht gestohlen werden.
+    const externalButton = document.createElement('button');
+    externalButton.textContent = 'Stromkreise';
+    document.body.appendChild(externalButton);
+    try {
+      externalButton.focus();
+      expect(externalButton).toHaveFocus();
+      plannerState.planView = 'circuits';
+      rerender(
+        <div>
+          <button type="button" data-testid="action-kabelplan">
+            Kabelplan
+          </button>
+          <PlannerInner />
+        </div>
+      );
+      expect(screen.queryByTestId('kabelplan-drawer')).not.toBeInTheDocument();
+      expect(externalButton).toHaveFocus();
+    } finally {
+      externalButton.remove();
+      plannerState.planView = 'detail';
+      plannerState.isKabelplanOpen = false;
+    }
+  });
+
   it('ignoriert bereits per defaultPrevented behandeltes Escape (z. B. Inline-Picker), ohne Auswahl oder Inspector zu schließen', () => {
     plannerState.selectedNodes = [{ id: 'bat-1' }];
     plannerState.selectedEdges = [{ id: 'e-1' }];

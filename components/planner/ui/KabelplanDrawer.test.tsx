@@ -1,3 +1,4 @@
+import { createRef } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge } from '@xyflow/react';
@@ -150,12 +151,29 @@ describe('KabelplanDrawer', () => {
     render(<KabelplanDrawer />);
 
     const row = screen.getByTestId('kabelplan-row-e-dc-fridge');
-    fireEvent.click(row);
+    expect(row).not.toHaveAttribute('aria-selected');
+    expect(row).not.toHaveAttribute('tabindex');
+
+    const selectButton = screen.getByTestId('kabelplan-select-e-dc-fridge');
+    expect(selectButton).toHaveAttribute('aria-pressed', 'false');
+    expect(selectButton.className).toContain('min-h-11');
+
+    // Klick auf den expliziten Zeilenauswahl-Button löst handleSelectRow genau einmal aus (stopPropagation).
+    fireEvent.click(selectButton);
 
     expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-dc-fridge');
     expect(row).toHaveAttribute('data-selected', 'true');
-    expect(row).toHaveAttribute('aria-selected', 'true');
+    expect(selectButton).toHaveAttribute('aria-pressed', 'true');
     expect(focusListener).toHaveBeenCalledTimes(1);
+
+    // Zeigerklick direkt auf die Tabellenzeile funktioniert weiterhin für Mausnutzer.
+    const mainRow = screen.getByTestId('kabelplan-row-e-dc-main');
+    fireEvent.click(mainRow);
+    expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-dc-main');
+    expect(mainRow).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByTestId('kabelplan-select-e-dc-main')).toHaveAttribute('aria-pressed', 'true');
+    expect(selectButton).toHaveAttribute('aria-pressed', 'false');
+    expect(focusListener).toHaveBeenCalledTimes(2);
 
     // Canvas-Selektion einer anderen Kante hebt die zugehörige Zeile hervor und scrollt sie hinein.
     const acRow = screen.getByTestId('kabelplan-row-e-ac');
@@ -165,6 +183,7 @@ describe('KabelplanDrawer', () => {
       usePlannerStore.getState().setSelectedEdges([edgesFixture[3]!]);
     });
     expect(acRow).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByTestId('kabelplan-select-e-ac')).toHaveAttribute('aria-pressed', 'true');
     expect(scrollSpy).toHaveBeenCalled();
 
     window.removeEventListener('planner-focus-element', focusListener);
@@ -452,5 +471,73 @@ describe('KabelplanDrawer', () => {
     fireEvent.change(lengthInput, { target: { value: '3,5' } });
     fireEvent.blur(lengthInput);
     expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-fridge')?.data?.length).toBe(3.5);
+  });
+
+  it('erfüllt WCAG 2.2 für Warn-SVG (role="img"), sichtbare Zellinhalte ohne title, 24-px-Größenregler und Fokus-Rückkehr', () => {
+    const triggerRef = createRef<HTMLButtonElement>();
+    render(
+      <div>
+        <button ref={triggerRef} type="button" data-testid="action-kabelplan">
+          Kabelplan
+        </button>
+        <KabelplanDrawer returnFocusRef={triggerRef} />
+      </div>
+    );
+
+    // 24-px-Mindestzielhöhe am Größenregler (SC 2.5.8)
+    const handle = screen.getByTestId('kabelplan-resize-handle');
+    expect(handle.className).toContain('h-6');
+    expect(handle.className).not.toContain('h-3');
+
+    // Warn-SVG hat explizite role="img" (SC 1.1.1)
+    const fridgeRow = screen.getByTestId('kabelplan-row-e-dc-fridge');
+    const warnIcon = within(fridgeRow).getByRole('img', { name: 'Spannungsfall überschritten' });
+    expect(warnIcon).toBeInTheDocument();
+
+    // Warn- und Hinweisgründe sowie Endpunkte/Anschlüsse sind sichtbar ohne Hover-title (SC 2.1.1)
+    const statusBadge = within(fridgeRow).getByTestId('kabelplan-status-e-dc-fridge');
+    expect(statusBadge).not.toHaveAttribute('title');
+    expect(statusBadge.className).toContain('break-words');
+    expect(fridgeRow.querySelectorAll('[title]')).toHaveLength(0);
+    expect(fridgeRow).toHaveTextContent('Länge ist Planungsannahme');
+
+    // Fokus kehrt beim Schließen über die Schließen-Schaltfläche zur Auslöse-Schaltfläche zurück (SC 2.4.3)
+    const closeBtn = screen.getByTestId('kabelplan-close');
+    closeBtn.focus();
+    fireEvent.click(closeBtn);
+    expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
+    expect(triggerRef.current).toHaveFocus();
+  });
+
+  it('nutzt im phoneSheet-Modus ebenfalls explizite Auswahl-Buttons ohne aria-selected/tabIndex auf li und role="img" auf Warn-SVGs', () => {
+    render(<KabelplanDrawer phoneSheet />);
+
+    const fridgeCard = screen.getByTestId('kabelplan-row-e-dc-fridge');
+    expect(fridgeCard).not.toHaveAttribute('aria-selected');
+    expect(fridgeCard).not.toHaveAttribute('tabindex');
+    expect(fridgeCard.querySelectorAll('[title]')).toHaveLength(0);
+
+    const selectButton = within(fridgeCard).getByTestId('kabelplan-select-e-dc-fridge');
+    expect(selectButton).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(selectButton);
+    expect(selectButton).toHaveAttribute('aria-pressed', 'true');
+
+    expect(within(fridgeCard).getByRole('img', { name: 'Spannungsfall überschritten' })).toBeInTheDocument();
+  });
+
+  it('überspringt die Fokus-Rückkehr, wenn das Ziel deaktiviert ist', () => {
+    render(
+      <div>
+        <button type="button" data-testid="action-kabelplan" disabled>
+          Kabelplan
+        </button>
+        <KabelplanDrawer />
+      </div>
+    );
+
+    const closeBtn = screen.getByTestId('kabelplan-close');
+    closeBtn.focus();
+    fireEvent.click(closeBtn);
+    expect(screen.getByTestId('action-kabelplan')).not.toHaveFocus();
   });
 });
