@@ -29,6 +29,7 @@
 import {
   DERATE_FACTOR,
   FUSE_MAX_UNPROTECTED_LENGTH_M,
+  VDE_GROUP_FACTORS_MAX_N,
   VDE_SIZES,
   evaluateCableProtection,
   maxFuseForDisplay,
@@ -1372,30 +1373,44 @@ export function checkConduitFill(context: PassContext): CheckResult {
       );
     }
 
-    // Quervergleich Leerrohr → thermische Häufung:
-    // Mehrere eigenständige Stromkreise im selben Leerrohr können nicht still
-    // mit n = 1 (ohne Häufungsfaktor f₂) als einzeln verlegt bewertet bleiben.
-    // Plus-/Minusleiter desselben Zweigs zählen dabei als EIN Stromkreis.
+    // Quervergleich Leerrohr → thermische Häufung und Spannungsband-Trennung:
+    // Mehrere eigenständige Stromkreise im selben Leerrohr verlangen einen
+    // Häufungsfaktor für mindestens min(n_Stromkreise, VDE_GROUP_FACTORS_MAX_N).
+    // Plus-/Minusleiter desselben Zweigs zählen dabei als EIN Stromkreis;
+    // nicht-elektrische bzw. Fluid-Leitungen bleiben ausgeschlossen.
     const assignedPlanEdges = assignedSorted
-      .map((edgeId) => context.edges.find((edge) => edge.id === edgeId))
+      .map((edgeId) => {
+        const cable = context.graph.cableById.get(edgeId);
+        if (cable && (cable.domain === 'NON_ELECTRICAL' || cable.domain === 'FLUID')) {
+          return undefined;
+        }
+        return context.edges.find((edge) => edge.id === edgeId);
+      })
       .filter((edge): edge is (typeof context.edges)[number] => edge !== undefined);
     const { circuitCount, loadedEdgeIds } = countDistinctConduitCircuits(assignedPlanEdges, context.nodes);
     if (circuitCount >= 2) {
-      const unbundledEdgeIds: string[] = [];
+      const requiredBundledN = Math.min(circuitCount, VDE_GROUP_FACTORS_MAX_N);
+      const underBundledEdgeIds: string[] = [];
       for (const edgeId of loadedEdgeIds) {
         const resolved = cableConditionsFor(context, edgeId);
         if (resolved.kind === 'invalid') continue;
         if (resolved.kind === 'resolved') {
           if (resolved.conditions.manufacturerIzA !== undefined) continue;
-          if (resolved.conditions.bundledCircuits <= 1) {
-            unbundledEdgeIds.push(edgeId);
+          if (resolved.conditions.bundledCircuits < requiredBundledN) {
+            underBundledEdgeIds.push(edgeId);
           }
-        } else if (bundledCircuitsFor(context, edgeId) <= 1) {
-          unbundledEdgeIds.push(edgeId);
+        } else if (bundledCircuitsFor(context, edgeId) < requiredBundledN) {
+          underBundledEdgeIds.push(edgeId);
         }
       }
-      if (unbundledEdgeIds.length > 0) {
-        const clampedN = Math.min(circuitCount, 9);
+      if (underBundledEdgeIds.length > 0) {
+        const exceedsTableMax = circuitCount > VDE_GROUP_FACTORS_MAX_N;
+        const tableCapNotice = exceedsTableMax
+          ? ` (Hinweis: ${circuitCount} Stromkreise überschreiten den Tabellenbereich n = 1…${VDE_GROUP_FACTORS_MAX_N}; mindestens n = ${requiredBundledN} ansetzen oder auf ein zweites Leerrohr aufteilen.)`
+          : '';
+        const remedyCapHint = exceedsTableMax
+          ? ` oder die ${circuitCount} Stromkreise (über Tabellenmaximum n = ${VDE_GROUP_FACTORS_MAX_N}) auf mehrere Leerrohre aufteilen`
+          : '';
         events.push(
           auditEvent({
             ruleId,
@@ -1403,15 +1418,48 @@ export function checkConduitFill(context: PassContext): CheckResult {
             severity: 'EFFICIENCY_WARNING',
             kind: 'VIOLATION',
             calculatedValue: circuitCount,
-            allowedLimit: 1,
+            allowedLimit: requiredBundledN,
             unit: 'Stromkreise',
-            equation: 'n_Stromkreise > 1 ⇒ Häufungsfaktor k_B(n) prüfen',
-            counterexample: unbundledEdgeIds,
-            message: `Leerrohr ${label} (${rawType}): ${circuitCount} Stromkreise liegen gemeinsam im Leerrohr, aber ${unbundledEdgeIds.length} zugeordnete Leitung(en) werden noch einzeln (n = 1) ohne Häufungsfaktor bewertet.`,
-            autoFixRemedy: `Im Leerrohr-Inspektor den Häufungsfaktor (n = ${clampedN}, VDE_GROUP_FACTORS) für die gebündelten Leitungen explizit anwenden oder im Leitungs-Inspektor prüfen, ob die Stromkreise gleichzeitig belastet sind.`,
+            equation: `n_Häufung ≥ min(n_Stromkreise, ${VDE_GROUP_FACTORS_MAX_N}) ⇒ Häufungsfaktor k_B(n) anwenden`,
+            counterexample: underBundledEdgeIds,
+            message: `Leerrohr ${label} (${rawType}): ${circuitCount} Stromkreise liegen gemeinsam im Leerrohr, aber ${underBundledEdgeIds.length} zugeordnete Leitung(en) sind mit weniger als n = ${requiredBundledN} Häufungs-Stromkreisen bewertet.${tableCapNotice}`,
+            autoFixRemedy: `Im Leerrohr-Inspektor den Häufungsfaktor (n = ${requiredBundledN}, VDE_GROUP_FACTORS) für die gebündelten Leitungen explizit anwenden${remedyCapHint} oder im Leitungs-Inspektor prüfen, ob die Stromkreise gleichzeitig belastet sind.`,
           })
         );
       }
+    }
+
+    // Trennung der Spannungsbänder: Band II (230 V AC / AC_LV) und Band I (DC-Kleinspannung / DC_ELV)
+    // dürfen sich kein gemeinsames Leerrohr ohne räumliche Trennung oder spannungsfeste Isolierung teilen.
+    const acBandEdgeIds: string[] = [];
+    const dcBandEdgeIds: string[] = [];
+    for (const edgeId of loadedEdgeIds) {
+      const cable = context.graph.cableById.get(edgeId);
+      if (!cable) continue;
+      if (cable.domain === 'AC_LV') {
+        acBandEdgeIds.push(edgeId);
+      } else if (cable.domain === 'DC_ELV') {
+        dcBandEdgeIds.push(edgeId);
+      }
+    }
+    if (acBandEdgeIds.length > 0 && dcBandEdgeIds.length > 0) {
+      const mixedEdgeIds = [...acBandEdgeIds, ...dcBandEdgeIds].sort();
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          severity: 'CODE_VIOLATION',
+          kind: 'VIOLATION',
+          calculatedValue: 2,
+          allowedLimit: 1,
+          unit: 'Spannungsbänder',
+          equation: 'Spannungsbänder im Leerrohr: ¬(AC_LV ∧ DC_ELV) ohne Trennung/Spannungsfestigkeit',
+          counterexample: mixedEdgeIds,
+          message: `Leerrohr ${label} (${rawType}): Band II (230 V AC: ${acBandEdgeIds.length} Leitung(en)) und Band I (DC-Kleinspannung: ${dcBandEdgeIds.length} Leitung(en)) liegen gemeinsam im selben Leerrohr ohne nachgewiesene Trennung oder spannungsfeste Isolierung.`,
+          autoFixRemedy:
+            '230-V-AC- und DC-Leitungen in getrennten Leerrohren verlegen, ein Leerrohr bzw. einen Kanal mit Trennwand verwenden oder ausschließlich Leitungen mit durchgehender Isolierung für die höchste auftretende Spannung (230 V AC) einsetzen.',
+        })
+      );
     }
   }
 
