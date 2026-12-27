@@ -6,6 +6,7 @@ import { createPlannerError } from '../../lib/planner/plannerError';
 import * as verifyPipeline from '../../lib/verify/pipeline';
 import { usePlannerStore } from '../usePlannerStore';
 import { useComputePlannerValidation } from '../../components/planner/hooks/usePlannerValidation';
+import { useEnergyBalanceState } from '../../components/planner/ui/FloatingMetricsCard';
 import { STARTER_TEMPLATE_ID } from '../../components/planner/templates';
 
 const makeBattery = (id = 'bat-1'): Node => ({
@@ -312,5 +313,36 @@ describe('electricalRevision tracking in graphSlice', () => {
 
     unmount();
     verifySpy.mockRestore();
+  });
+
+  it('does not re-render useEnergyBalanceState / FloatingMetricsCard during position-only node drags', () => {
+    let renderCount = 0;
+    const { result, unmount } = renderHook(() => {
+      renderCount += 1;
+      return useEnergyBalanceState();
+    });
+
+    const initialRenderCount = renderCount;
+    expect(result.current.hasNodes).toBe(true);
+
+    // 20 position-only drag frames -> 0 re-renders
+    act(() => {
+      for (let i = 1; i <= 20; i++) {
+        usePlannerStore
+          .getState()
+          .onNodesChange([
+            { type: 'position', id: 'load-1', dragging: i < 20, position: { x: 300 + i * 10, y: i * 5 } },
+          ]);
+      }
+    });
+    expect(renderCount).toBe(initialRenderCount);
+
+    // Electrical mutation increments electricalRevision -> triggers re-render
+    act(() => {
+      usePlannerStore.getState().updateNodeData('load-1', { watts: 120 });
+    });
+    expect(renderCount).toBeGreaterThan(initialRenderCount);
+
+    unmount();
   });
 });
