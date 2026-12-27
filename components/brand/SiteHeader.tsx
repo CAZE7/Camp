@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
  */
 const NAV = [
   { href: '/camper-elektrik', label: 'Elektrik' },
+  { href: '/beispiele', label: 'Beispiele' },
   { href: '/rechner', label: 'Rechner' },
   { href: '/tools/dach', label: 'Dach' },
   { href: '/tools/heizung', label: 'Heizlast' },

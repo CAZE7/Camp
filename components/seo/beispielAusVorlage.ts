@@ -13,7 +13,8 @@ import { TEMPLATES_DICT } from '../planner/templates';
  * Zeile wegzulassen würde einen geänderten Plan als vollständig ausgeben.
  */
 
-export type BeispielVorlageId = 'minimalist' | 'kastenwagen' | 'autark';
+export type BeispielVorlageId =
+  'minimalist' | 'kastenwagen' | 'autark' | 'autark-24v' | 'autark-48v' | 'nvs-230v' | 'ebl-retrofit';
 
 const NODE_ORDER = [
   'battery-1',
@@ -23,11 +24,15 @@ const NODE_ORDER = [
   'solar-1',
   'charger-1',
   'charger-2',
+  'ac-charger-1',
+  'charger-ac-1',
   'busbar-plus',
   'busbar-minus',
   'shunt-1',
   'fusebox-1',
+  'ebl-block',
   'inverter-1',
+  'ats-1',
   'cons-light',
   'cons-usb',
   'cons-cool',
@@ -47,11 +52,15 @@ const NODE_LABEL: Record<string, string> = {
   'solar-1': 'Solarmodul',
   'charger-1': 'MPPT-Solarregler',
   'charger-2': 'DC-DC-Ladebooster',
+  'ac-charger-1': '230-V-Ladegerät',
+  'charger-ac-1': '230-V-LiFePO4-Ladegerät',
   'busbar-plus': 'Plus-Sammelschiene',
   'busbar-minus': 'Minus-Sammelschiene',
   'shunt-1': 'Batteriecomputer (Shunt)',
   'fusebox-1': 'Sicherungskasten',
+  'ebl-block': 'Elektroblock (EBL)',
   'inverter-1': 'Wechselrichter',
+  'ats-1': 'Netzvorrangschaltung (NVS)',
   'cons-light': 'LED-Beleuchtung',
   'cons-usb': 'USB-Steckdosen',
   'cons-cool': 'Kühlbox',
@@ -76,6 +85,18 @@ const EDGE_LABEL: Record<string, string> = {
   'e-charger-busbar': 'MPPT → Plus-Sammelschiene',
   'e-starter-dcdc': 'Starterbatterie → Ladebooster',
   'e-dcdc-busbar': 'Ladebooster → Plus-Sammelschiene',
+  'e-charger-busbar-plus': '230-V-Ladegerät + → Plus-Sammelschiene',
+  'e-charger-busbar-minus': '230-V-Ladegerät − → Minus-Sammelschiene',
+  'e-shore-charger': 'Landstrom → 230-V-Ladegerät',
+  'e-shore-ats': 'Landstrom → Netzvorrangschaltung (NVS)',
+  'e-inv-ats': 'Wechselrichter → Netzvorrangschaltung (NVS)',
+  'e-ats-load': 'Netzvorrangschaltung (NVS) → 230-V-Steckdosenkreis',
+  'e-shore-ac': 'Landstrom → 230-V-Ladegerät',
+  'e-ac-busbar': '230-V-Ladegerät → Plus-Sammelschiene',
+  'e-busbar-ebl': 'Plus-Sammelschiene → Elektroblock (EBL)',
+  'e-ebl-fridge': 'Elektroblock (EBL) → Kühlschrank',
+  'e-ebl-heat': 'Elektroblock (EBL) → Standheizung',
+  'e-ebl-light': 'Elektroblock (EBL) → LED-Licht & Wasserpumpe',
   'e-busbar-fuse': 'Plus-Sammelschiene → Sicherungskasten',
   'e-fuse-fridge': 'Sicherungskasten → Kühlschrank',
   'e-fuse-pump': 'Sicherungskasten → Wasserpumpe',
@@ -163,6 +184,17 @@ function bauteilWert(node: Node): string {
       return 'Sammelschiene';
     case 'shunt':
       return 'Messshunt (Batteriemonitor)';
+    case 'acBatteryCharger':
+      return `${de(reqNum(data, 'amps', where))} A Ladestrom (230 V AC → DC)`;
+    case 'transferSwitch': {
+      const interlocked = data.interlocked === true ? ', gegenseitig verriegelt' : '';
+      return `${de(reqNum(data, 'transferSwitchAmps', where))} A${interlocked}`;
+    }
+    case 'electroblock': {
+      const modelLabel = typeof data.label === 'string' && data.label !== '' ? data.label : 'Elektroblock';
+      const trenn = data.trennrelaisDisabled === true ? ', Trennrelais deaktiviert' : '';
+      return `${modelLabel}, ${de(reqNum(data, 'amps', where))} A interner Lader${trenn}`;
+    }
     default:
       throw new Error(`Beispieltabelle: Bauteiltyp ${String(node.type)} ohne Text`);
   }
@@ -175,17 +207,22 @@ function schutz(edge: Edge<CableEdgeData>): string {
     const protection = data.acProtection;
     const fuseSize = data.fuseSize;
     const breaking = protection?.breakingCapacityKA;
-    if (
-      !protection ||
-      protection.kind !== 'rcbo' ||
-      fuseSize === undefined ||
-      !protection.characteristic ||
-      !protection.residualType ||
-      breaking === undefined
-    ) {
-      throw new Error(`Beispieltabelle: AC-Kante ${edge.id} ohne FI/LS-Beschreibung`);
+    if (!protection || fuseSize === undefined || !protection.characteristic || breaking === undefined) {
+      throw new Error(`Beispieltabelle: AC-Kante ${edge.id} ohne Schutzbeschreibung`);
     }
-    return `FI/LS (RCBO) ${protection.characteristic}${de(fuseSize)}, Typ ${protection.residualType}, ${de(breaking)} kA`;
+    if (protection.kind === 'rcbo') {
+      if (!protection.residualType) {
+        throw new Error(`Beispieltabelle: AC-Kante ${edge.id} ohne FI/LS-Beschreibung`);
+      }
+      return `FI/LS (RCBO) ${protection.characteristic}${de(fuseSize)}, Typ ${protection.residualType}, ${de(breaking)} kA`;
+    }
+    if (protection.kind === 'mcb') {
+      const poles = typeof protection.poles === 'number' ? `, ${de(protection.poles)}-polig` : '';
+      return `LS-Schalter (MCB) ${protection.characteristic}${de(fuseSize)}${poles}, ${de(breaking)} kA`;
+    }
+    throw new Error(
+      `Beispieltabelle: AC-Kante ${edge.id} hat unbekannten Schutztyp ${String(protection.kind)}`
+    );
   }
   if (data.fuseSize === undefined) return '–';
   if (!data.fuseType) throw new Error(`Beispieltabelle: Kante ${edge.id} hat eine Sicherung ohne Bauform`);
@@ -238,7 +275,10 @@ export function leitungsTabelle(templateId: BeispielVorlageId): ContentTable {
   const template = TEMPLATES_DICT[templateId];
   if (!template) throw new Error(`Beispieltabelle: Vorlage ${templateId} fehlt`);
   const rows = template.edges.map((edge) => {
-    const label = EDGE_LABEL[edge.id];
+    const label =
+      edge.id === 'e-batt-minus' && edge.source === 'battery-1'
+        ? 'Bordbatterie − → Minus-Sammelschiene'
+        : EDGE_LABEL[edge.id];
     if (!label) throw new Error(`Beispieltabelle: Kante ${edge.id} ohne Beschriftung`);
     const data = edge.data;
     if (!data || data.length === undefined || data.crossSection === undefined) {
@@ -250,6 +290,66 @@ export function leitungsTabelle(templateId: BeispielVorlageId): ContentTable {
     caption: 'Leitungen in der Vorlage',
     head: ['Leitung', 'Länge', 'Querschnitt', 'Sicherung / Schutz'],
     rows,
+  };
+}
+
+export type VorlagenKennwerte = {
+  systemVoltage: 12 | 24 | 48;
+  batterySummary: string;
+  solarWatts: number | null;
+  inverterWatts: number | null;
+  dailyEnergyWh: number;
+  has230v: boolean;
+  isEbl: boolean;
+  componentCount: number;
+  cableCount: number;
+};
+
+/** Leitet kompakte Karten-Kennwerte direkt aus dem Vorlagen-Graphen ab (Server-Komponente). */
+export function vorlagenKennwerte(templateId: BeispielVorlageId): VorlagenKennwerte {
+  const template = TEMPLATES_DICT[templateId];
+  if (!template) throw new Error(`Beispieltabelle: Vorlage ${templateId} fehlt`);
+
+  const houseBattery = template.nodes.find((node) => node.id === 'battery-1');
+  if (!houseBattery) throw new Error(`Beispieltabelle: Bordbatterie fehlt in ${templateId}`);
+  const battData = dataOf(houseBattery);
+  const nominalVoltage = reqNum(battData, 'nominalVoltage', houseBattery.id);
+  const systemVoltage: 12 | 24 | 48 = nominalVoltage >= 40 ? 48 : nominalVoltage >= 20 ? 24 : 12;
+  const capacity = de(reqNum(battData, 'capacity', houseBattery.id));
+  const chemistry = reqStr(battData, 'chemistry', houseBattery.id);
+  const batterySummary = `${capacity} Ah ${chemistry}`;
+
+  const solarNode = template.nodes.find((node) => node.type === 'solar');
+  const solarWatts = solarNode ? reqNum(dataOf(solarNode), 'watts', solarNode.id) : null;
+
+  const inverterNode = template.nodes.find((node) => node.type === 'inverter');
+  const inverterWatts = inverterNode
+    ? reqNum(dataOf(inverterNode), 'continuousPower', inverterNode.id)
+    : null;
+
+  const has230v =
+    inverterWatts !== null ||
+    template.nodes.some(
+      (node) =>
+        node.type === 'shorePower' ||
+        node.type === 'consumer230v' ||
+        node.type === 'transferSwitch' ||
+        node.type === 'acBatteryCharger'
+    ) ||
+    template.edges.some((edge) => edge.data?.edgeDomain === 'AC_230V');
+
+  const isEbl = template.nodes.some((node) => node.type === 'electroblock');
+
+  return {
+    systemVoltage,
+    batterySummary,
+    solarWatts,
+    inverterWatts,
+    dailyEnergyWh: tagesenergieWh(templateId),
+    has230v,
+    isEbl,
+    componentCount: template.nodes.length,
+    cableCount: template.edges.length,
   };
 }
 
