@@ -2187,18 +2187,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         : current.vehicleTemplateId;
 
     if (options?.edges) {
+      const prebuiltEdges = options.edges;
       ++layoutV2Seq;
       set((state) =>
         withHistory(state, {
           isLayoutPending: false,
           nodes: planNodes,
-          edges: options.edges ?? [],
+          edges: prebuiltEdges,
           vehicleTemplateId: nextVehicleTemplateId,
           electricalRevision: state.electricalRevision + 1,
           selectedNodes: [],
           selectedEdges: [],
           autoStructurePending: false,
-          templateStructurePending: false,
+          templateStructurePending: prebuiltEdges.length > 0,
         })
       );
       return true;
