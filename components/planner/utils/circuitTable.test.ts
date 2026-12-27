@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
+import { serializePlannerProject } from '../../../store/projectFile';
+import { decodeSharePlan } from '../../../store/sharePlan';
 import { TEMPLATE_KASTENWAGEN } from '../templates';
 import {
   buildCircuitTableCsv,
@@ -85,6 +87,65 @@ describe('circuitTable', () => {
     expect(lines[1]).toContain("'=SUM(A1:A2)");
     expect(lines[lines.length - 1]).toContain('Summe');
     expect(lines[lines.length - 1]).toContain('4 Stromkreise');
+  });
+
+  it('neutralizes leading =, +, -, @, tab, and CR characters in CSV cells', () => {
+    const table = deriveCircuitTable(TEMPLATE_KASTENWAGEN.nodes, TEMPLATE_KASTENWAGEN.edges, {
+      season: 'summer',
+      plannerErrors: [],
+    });
+    const baseRow = table.rows[0]!;
+    const formulaLabels = ['=1+1', '+1+1', '-1+1', '@SUM(1,2)', '\t=1+1', '\r=1+1'];
+    const rows = formulaLabels.map((consumerLabel, idx) => ({
+      ...baseRow,
+      designator: `E${idx + 1}`,
+      consumerLabel,
+    }));
+
+    const csv = buildCircuitTableCsv(rows, table.totals);
+    expect(csv).toContain(";'\t=1+1;");
+    expect(csv).toContain(';"\'\r=1+1";');
+    expect(csv).toContain(";'=1+1;");
+    expect(csv).toContain(";'+1+1;");
+    expect(csv).toContain(";'-1+1;");
+    expect(csv).toContain(';"\'@SUM(1,2)";');
+  });
+
+  it('neutralizes leading tab and CR consumer labels decoded from a #plan=r. share hash', async () => {
+    const nodes: Node[] = TEMPLATE_KASTENWAGEN.nodes.map((node) => {
+      if (node.id === 'cons-fridge') {
+        return { ...node, data: { ...node.data, label: '\t=1+1' } };
+      }
+      if (node.id === 'cons-230v') {
+        return { ...node, data: { ...node.data, label: '\r=1+1' } };
+      }
+      return node;
+    });
+    const projectJson = serializePlannerProject({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes,
+      edges: TEMPLATE_KASTENWAGEN.edges,
+      waterNodes: [],
+      waterEdges: [],
+    });
+    const rawBase64Url = Buffer.from(projectJson, 'utf8').toString('base64url');
+    const shareHash = `#plan=r.${rawBase64Url}`;
+
+    const parsed = await decodeSharePlan(shareHash);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const table = deriveCircuitTable(parsed.plan.nodes, parsed.plan.edges as Edge<CableEdgeData>[], {
+      season: 'summer',
+      plannerErrors: [],
+    });
+    const csv = buildCircuitTableCsv(table.rows, table.totals);
+
+    expect(csv).toContain(";'\t=1+1;");
+    expect(csv).toContain(';"\'\r=1+1";');
+    expect(csv).not.toContain(';\t=1+1;');
+    expect(csv).not.toContain(';"\r=1+1";');
   });
 
   it('schreibt 24 V DC bzw. 48 V DC in den CSV-Export statt festem 12 V DC', () => {
