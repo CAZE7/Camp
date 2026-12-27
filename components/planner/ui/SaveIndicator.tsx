@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Check, Circle, Lock } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, Check, Circle, Lock } from 'lucide-react';
+import { useSaveFailure } from '../hooks/useSaveFailure';
+import { saveFailureNotice } from '../utils/saveFailureText';
 
 /**
  * Speicherzustand des Plans (`check` = alles liegt lokal im Browser).
@@ -10,6 +12,10 @@ import { Check, Circle, Lock } from 'lucide-react';
  * Aussage, kein Alarm. Der Zeitpunkt steht im Tooltip und in der Ansage
  * (`aria-label`), damit Screenreader nicht bei jeder Änderung einen neuen Wert
  * vorlesen — die Live-Region meldet nur den Zustandswechsel.
+ *
+ * Bei aktivem Speicherfehler (`useSaveFailure()`) zeigt der Indikator ein
+ * rotes Warnsymbol mit „Speicherfehler“ und dem Fehlertext im Tooltip/`aria-label`
+ * und schaltet nicht nach 450 ms auf „Gespeichert“ zurück.
  *
  * Im schreibgeschützten Teilen-Modus (`readOnly`) wird stattdessen ein
  * statischer „Schreibgeschützt“-Status mit Schloss-Symbol gezeigt.
@@ -23,27 +29,44 @@ function relativeSaveTime(date: Date | null): string {
 }
 
 export function SaveIndicator({ revision, readOnly = false }: { revision: unknown[]; readOnly?: boolean }) {
-  const [saved, setSaved] = useState(true);
+  const saveFailure = useSaveFailure();
+  const hasSaveFailure = saveFailure !== null;
+  const [saved, setSaved] = useState(!hasSaveFailure);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
-  const first = useRef(true);
+  const [prevRevision, setPrevRevision] = useState<unknown[]>(revision);
+  const [prevHasSaveFailure, setPrevHasSaveFailure] = useState(hasSaveFailure);
   const [, forceMinuteUpdate] = useState(0);
 
-  useEffect(() => {
-    if (readOnly) return;
-    if (first.current) {
-      first.current = false;
-      setSavedAt(new Date());
-      return;
-    }
-    setSaved(false);
-    const timer = window.setTimeout(() => {
+  const revisionChanged =
+    revision.length !== prevRevision.length ||
+    revision.some((item, index) => !Object.is(item, prevRevision[index]));
+  const failureChanged = prevHasSaveFailure !== hasSaveFailure;
+
+  if (!readOnly && (revisionChanged || failureChanged)) {
+    if (revisionChanged) setPrevRevision(revision);
+    if (failureChanged) setPrevHasSaveFailure(hasSaveFailure);
+    if (hasSaveFailure || revisionChanged) {
+      setSaved(false);
+    } else if (prevHasSaveFailure) {
       setSaved(true);
+      setSavedAt(null);
+    }
+  }
+
+  useEffect(() => {
+    if (readOnly || hasSaveFailure) return;
+    if (!saved) {
+      const timer = window.setTimeout(() => {
+        setSaved(true);
+        setSavedAt(new Date());
+      }, 450);
+      return () => window.clearTimeout(timer);
+    }
+    if (savedAt === null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- SSR-safe client timestamp on mount and storage recovery
       setSavedAt(new Date());
-    }, 450);
-    return () => window.clearTimeout(timer);
-    // The four graph references are the persisted planner revision.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...revision, readOnly]);
+    }
+  }, [readOnly, hasSaveFailure, saved, savedAt, prevRevision]);
 
   useEffect(() => {
     if (readOnly) return;
@@ -69,7 +92,11 @@ export function SaveIndicator({ revision, readOnly = false }: { revision: unknow
     );
   }
 
-  const detail = saved ? `Zuletzt gespeichert: ${relativeSaveTime(savedAt)}` : 'Ungespeicherte Änderungen';
+  const detail = saveFailure
+    ? saveFailureNotice(saveFailure)
+    : saved
+      ? `Zuletzt gespeichert: ${relativeSaveTime(savedAt)}`
+      : 'Ungespeicherte Änderungen';
 
   return (
     <span
@@ -78,14 +105,20 @@ export function SaveIndicator({ revision, readOnly = false }: { revision: unknow
       aria-live="polite"
       aria-label={detail}
       title={detail}
-      className="cad-statusbar__cell text-muted-foreground"
+      className={
+        saveFailure ? 'cad-statusbar__cell text-destructive' : 'cad-statusbar__cell text-muted-foreground'
+      }
     >
-      {saved ? (
+      {saveFailure ? (
+        <AlertTriangle className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
+      ) : saved ? (
         <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
       ) : (
         <Circle className="h-2.5 w-2.5 fill-current text-warning" aria-hidden="true" />
       )}
-      <span className="cad-tb-explain">{saved ? 'Gespeichert' : 'Ungespeichert'}</span>
+      <span className="cad-tb-explain">
+        {saveFailure ? 'Speicherfehler' : saved ? 'Gespeichert' : 'Ungespeichert'}
+      </span>
     </span>
   );
 }

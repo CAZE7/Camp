@@ -130,6 +130,7 @@ const actionSpies = vi.hoisted(() => ({
   openProject: vi.fn().mockResolvedValue(undefined),
   openShortcuts: vi.fn(),
   loadTemplate: vi.fn(),
+  openEblWizard: vi.fn(),
 }));
 vi.mock('../hooks/usePlannerActions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../hooks/usePlannerActions')>();
@@ -633,6 +634,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       'action-project-open',
       'action-projects',
       'action-reset',
+      'action-template-ebl-wizard',
       'action-template-minimalist',
       'action-template-kastenwagen',
       'action-template-allrounder',
@@ -812,7 +814,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     }
   });
 
-  it('Mehr: rendert im Elektrik-Detailplan Energie, Automatik, alle 7 Vorlagen und Darstellung aktiv', () => {
+  it('Mehr: rendert im Elektrik-Detailplan Energie, Automatik, alle Vorlagen und Darstellung aktiv', () => {
     planState.viewMode = 'electric';
     planState.planView = 'detail';
 
@@ -822,7 +824,8 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
 
     expect(screen.getByRole('region', { name: 'Energie' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Vorlagen' })).toBeInTheDocument();
-    expect(document.querySelectorAll('[data-testid^="action-template-"]')).toHaveLength(7);
+    expect(screen.getByTestId('action-template-ebl-wizard')).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-testid^="action-template-"]')).toHaveLength(8);
 
     expect(screen.getByTestId('action-autowire')).not.toBeDisabled();
     expect(screen.getByTestId('action-autowire')).toHaveTextContent('Übernahme erst nach Bestätigung');
@@ -835,5 +838,26 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(detailBtn).toHaveTextContent('Detailgrad der Bauteilkarte');
     fireEvent.click(detailBtn);
     expect(spies.setDetailLevel).toHaveBeenCalledWith('overview');
+  });
+
+  it('Mehr: zeigt EBL-Umrüstung planen über den statischen Vorlagen im Elektrikplan und blendet Vorlagen im Wasserplan aus', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const vorlagen = screen.getByRole('region', { name: 'Vorlagen' });
+    const buttons = within(vorlagen).getAllByRole('button');
+    expect(buttons[0]).toHaveAttribute('data-testid', 'action-template-ebl-wizard');
+    expect(buttons[0]).toHaveTextContent('EBL-Umrüstung planen');
+
+    fireEvent.click(buttons[0]!);
+    expect(actionSpies.openEblWizard).toHaveBeenCalledTimes(1);
+
+    planState.viewMode = 'water';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    expect(screen.queryByRole('region', { name: 'Vorlagen' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('action-template-ebl-wizard')).not.toBeInTheDocument();
   });
 });

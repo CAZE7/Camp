@@ -34,7 +34,6 @@ import {
   FUSE_MAP,
   MAX_MODELED_AMPACITY_A,
   MAX_MODELED_CROSS_SECTION_MM2,
-  MIN_STANDARD_FUSE,
   STANDARD_FUSE_SIZES,
   VDE_SIZES,
   calculateCableIz,
@@ -275,8 +274,18 @@ export function resolveCableConditions(fields: CableConditionFields = {}): Resol
     );
   }
   const preset = id === 'custom' || id === 'datasheet' ? undefined : CABLE_INSTALLATION_CONDITIONS[id];
-  const insulationId: CableInsulationId = fields.cableInsulation === 'FLR2X-B' ? 'FLR2X-B' : 'FLRY-B';
-  const insulation = preset?.insulation ?? insulationClassOf(insulationId);
+  const explicitInsulationId: CableInsulationId | undefined =
+    fields.cableInsulation === 'FLR2X-B'
+      ? 'FLR2X-B'
+      : fields.cableInsulation === 'FLRY-B'
+        ? 'FLRY-B'
+        : undefined;
+  const insulation: InsulationClass =
+    explicitInsulationId !== undefined
+      ? insulationClassOf(explicitInsulationId)
+      : (preset?.insulation ?? 'PVC');
+  const insulationId: CableInsulationId =
+    explicitInsulationId ?? (insulation === 'XLPE' ? 'FLR2X-B' : 'FLRY-B');
   const ambientC = finite(fields.ambientC) ?? preset?.ambientC ?? REFERENCE_AMBIENT_C;
   const bundledCircuits = finite(fields.bundledCircuits) ?? preset?.bundledCircuits ?? 1;
   const manufacturerIzA = finite(fields.manufacturerIzA);
@@ -451,21 +460,23 @@ export function maxFuseForConditions(crossSectionMm2: number, conditions: Resolv
   const tableLimit = FUSE_MAP[crossSectionMm2];
   if (isReferenceConditions(conditions)) return tableLimit ?? calculateMaxFuse(crossSectionMm2);
   const iz = cableIzFor(crossSectionMm2, conditions).correctedIz;
-  const byAmpacity =
-    [...STANDARD_FUSE_SIZES].reverse().find((rating) => rating <= iz + 1e-9) ?? MIN_STANDARD_FUSE;
+  const byAmpacity = [...STANDARD_FUSE_SIZES].reverse().find((rating) => rating <= iz + 1e-9) ?? 0;
   return tableLimit === undefined ? byAmpacity : Math.min(byAmpacity, tableLimit);
 }
 
-/** Kleinste Norm-Sicherung ≥ Betriebsstrom, aber nie über I_z. */
+/** Kleinste Norm-Sicherung ≥ Betriebsstrom, aber nie über I_z (0 wenn keine Norm-Sicherung ≤ I_z). */
 export function selectFuseForConditions(
   currentA: number,
   crossSectionMm2: number,
   conditions: ResolvedCableConditions
 ): number {
   if (isReferenceConditions(conditions)) return selectFuseSize(currentA, crossSectionMm2);
+  if (!Number.isFinite(currentA) || currentA < 0) {
+    throw new RangeError(`selectFuseForConditions: Strom muss endlich und ≥ 0 sein (erhielt ${currentA})`);
+  }
   const maxFuse = maxFuseForConditions(crossSectionMm2, conditions);
-  const minFuse = Math.max(1, Math.ceil(currentA));
-  return STANDARD_FUSE_SIZES.find((size) => size >= minFuse && size <= maxFuse) ?? maxFuse;
+  if (maxFuse <= 0) return 0;
+  return STANDARD_FUSE_SIZES.find((size) => size >= currentA && size <= maxFuse) ?? maxFuse;
 }
 
 export function isFuseFeasibleForConditions(
@@ -474,7 +485,9 @@ export function isFuseFeasibleForConditions(
   conditions: ResolvedCableConditions
 ): boolean {
   if (isReferenceConditions(conditions)) return isFuseFeasible(currentA, crossSectionMm2);
-  return Math.max(1, Math.ceil(currentA)) <= maxFuseForConditions(crossSectionMm2, conditions);
+  const maxFuse = maxFuseForConditions(crossSectionMm2, conditions);
+  if (maxFuse <= 0) return false;
+  return STANDARD_FUSE_SIZES.some((size) => size >= currentA && size <= maxFuse);
 }
 
 /** Fassade für AutoWire: eine Bedingung, alle Sizing-Fragen derselben Leitung. */
