@@ -3,7 +3,14 @@
 import { useMemo, useState } from 'react';
 
 import { formatFixedDe } from '@/components/nodes/formatNumber';
-import { DecimalInput } from '@/components/ui/DecimalInput';
+import {
+  CALCULATOR_SELECT_CLASS,
+  CalculatorField,
+  CalculatorMetricList,
+  CalculatorResultPanel,
+  CalculatorShell,
+  SystemVoltageSelect,
+} from './CalculatorPrimitives';
 import { VOLTAGE_DROP_BOUNDS, isWithinBounds, parseCalculatorInput, rangeMessage } from './inputBounds';
 import { parseVoltageDropQuery, useLocationSearch } from './queryParams';
 import { SizingHandoffFooter } from './SizingHandoffFooter';
@@ -82,165 +89,122 @@ export function SpannungsabfallRechner() {
     isInvalid && (length === null || !isWithinBounds(length, VOLTAGE_DROP_BOUNDS.lengthM));
 
   return (
-    <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
-      <div className="space-y-5">
-        <div className="space-y-2">
-          <Label htmlFor="spannung-strom">Betriebsstrom I in Ampere</Label>
-          <DecimalInput
+    <CalculatorShell
+      inputs={
+        <>
+          <CalculatorField
             id="spannung-strom"
-            inputMode="decimal"
+            label="Betriebsstrom I in Ampere"
             min={VOLTAGE_DROP_BOUNDS.currentA.min}
             max={VOLTAGE_DROP_BOUNDS.currentA.max}
             step="0.1"
-            autoComplete="off"
             value={currentRaw}
-            onChange={(event) => setCurrentRaw(event.target.value)}
-            aria-invalid={currentInvalid || undefined}
-            aria-describedby={
-              currentInvalid ? `spannung-strom-hinweis ${ERROR_ID}` : 'spannung-strom-hinweis'
-            }
+            onChange={setCurrentRaw}
+            invalid={currentInvalid}
+            hint="Nennstrom des Verbrauchers oder Summe eines Strangs."
+            errorId={ERROR_ID}
             placeholder="z. B. 10"
           />
-          <p id="spannung-strom-hinweis" className="caption-xs text-ink-soft">
-            Nennstrom des Verbrauchers oder Summe eines Strangs.
-          </p>
-        </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="spannung-laenge">Einfache Leitungslänge L in Metern</Label>
-          <DecimalInput
+          <CalculatorField
             id="spannung-laenge"
-            inputMode="decimal"
+            label="Einfache Leitungslänge L in Metern"
             min={VOLTAGE_DROP_BOUNDS.lengthM.min}
             max={VOLTAGE_DROP_BOUNDS.lengthM.max}
             step="0.1"
-            autoComplete="off"
             value={lengthRaw}
-            onChange={(event) => setLengthRaw(event.target.value)}
-            aria-invalid={lengthInvalid || undefined}
-            aria-describedby={
-              lengthInvalid ? `spannung-laenge-hinweis ${ERROR_ID}` : 'spannung-laenge-hinweis'
-            }
+            onChange={setLengthRaw}
+            invalid={lengthInvalid}
+            hint="Weg von der Batterie bis zum Verbraucher. Hin- und Rückleitung stecken im Faktor 2."
+            errorId={ERROR_ID}
             placeholder="z. B. 5"
           />
-          <p id="spannung-laenge-hinweis" className="caption-xs text-ink-soft">
-            Weg von der Batterie bis zum Verbraucher. Hin- und Rückleitung stecken im Faktor 2.
-          </p>
-        </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label htmlFor="spannung-spannung">Systemspannung</Label>
-            <select
-              id="spannung-spannung"
-              value={voltage}
-              onChange={(event) => setVoltage(event.target.value)}
-              className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
-            >
-              {SYSTEM_VOLTAGES.map((v) => (
-                <option key={v} value={String(v)}>
-                  {v} V
-                </option>
-              ))}
-            </select>
-          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <SystemVoltageSelect id="spannung-spannung" value={voltage} onChange={setVoltage} />
 
-          <div className="space-y-2">
-            <Label htmlFor="spannung-querschnitt">Vorhandener Querschnitt in mm²</Label>
-            <select
-              id="spannung-querschnitt"
-              value={crossSection}
-              onChange={(event) => setCrossSection(event.target.value)}
-              className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
-            >
-              {VDE_SIZES.map((size) => (
-                <option key={size} value={String(size)}>
-                  {formatFixedDe(size, 1)} mm²
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <p className="caption-xs text-ink-soft">Aus der Normreihe — Zwischengrößen gibt es nicht.</p>
-      </div>
-
-      {/* Feste Mindesthöhe: der Wechsel zwischen Hinweis und Ergebnis verschiebt nichts darunter. */}
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-64 flex-col justify-center border border-rule bg-surface-raised p-5"
-      >
-        {state.kind === 'empty' && (
-          <p className="text-md text-ink-soft">
-            Strom, Länge und Querschnitt eintragen — der Rechner nennt den Spannungsfall und ordnet ihn ein.
-          </p>
-        )}
-
-        {state.kind === 'invalid' && (
-          <p id={ERROR_ID} className="text-md text-signal">
-            {state.message}
-          </p>
-        )}
-
-        {state.kind === 'result' && (
-          <div className="space-y-4">
-            <div>
-              <p className="panel-title">Spannungsfall der Leitung</p>
-              <p className="font-mono text-2xl font-semibold text-ink">
-                {formatFixedDe(state.result.dropV, 2)} V · {formatFixedDe(state.result.dropPercent, 2)} %
-              </p>
-              <p className="mt-1 text-base text-ink-soft">{VERDICT_LABEL[state.result.verdict]}</p>
+            <div className="space-y-2">
+              <Label htmlFor="spannung-querschnitt">Vorhandener Querschnitt in mm²</Label>
+              <select
+                id="spannung-querschnitt"
+                value={crossSection}
+                onChange={(event) => setCrossSection(event.target.value)}
+                className={CALCULATOR_SELECT_CLASS}
+              >
+                {VDE_SIZES.map((size) => (
+                  <option key={size} value={String(size)}>
+                    {formatFixedDe(size, 1)} mm²
+                  </option>
+                ))}
+              </select>
             </div>
-
-            <dl className="space-y-2 text-base">
-              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-                <dt className="text-ink-soft">Empfehlung für diese Strecke</dt>
-                <dd className="font-mono text-ink">
-                  {state.result.recommendedCrossSectionMm2 === null
-                    ? state.result.voltageDropRequiresBeyondStandard
-                      ? 'außerhalb der Normreihe'
-                      : 'außerhalb der Belastbarkeitstabelle'
-                    : `${formatFixedDe(state.result.recommendedCrossSectionMm2, 1)} mm²`}
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-                <dt className="text-ink-soft">Planungsgrenze</dt>
-                <dd className="font-mono text-ink">
-                  {formatFixedDe(state.result.allowedDropV, 2)} V · {VOLTAGE_DROP_PCT_PLAN_LIMIT} % (
-                  {formatFixedDe(state.result.systemVoltageV, 0)} V)
-                </dd>
-              </div>
-            </dl>
-
-            {state.result.exceedsPlanLimit && (
-              <p className="text-base text-signal">
-                {state.result.recommendedCrossSectionMm2 === null
-                  ? 'Der gewählte Querschnitt liegt über der Planungsgrenze. Auch die größte modellierte Normgröße reicht für diese Strecke nicht aus: Leitung teilen, Strecke verkürzen oder eine höhere Systemspannung prüfen.'
-                  : 'Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen, Strecke verkürzen oder die Empfehlung oben übernehmen.'}
-              </p>
-            )}
-
-            <SizingHandoffFooter
-              primaryLabel="Für Schaltplan-Kabel vormerken"
-              summary={`Übernimmt ${formatFixedDe(state.result.recommendedCrossSectionMm2 ?? section, 1)} mm² (${formatFixedDe(state.result.dropPercent, 2)} % ΔU) auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
-              onTransfer={() => {
-                if (current === null || length === null) return;
-                useAppStore.getState().setSizingHandoff('voltageDrop', {
-                  currentA: current,
-                  lengthM: length,
-                  crossSectionMm2: section,
-                  dropV: state.result.dropV,
-                  dropPercent: state.result.dropPercent,
-                  recommendedCrossSectionMm2: state.result.recommendedCrossSectionMm2,
-                  verdict: state.result.verdict,
-                  systemVoltageV: state.result.systemVoltageV,
-                  updatedAt: Date.now(),
-                });
-              }}
-            />
           </div>
-        )}
-      </div>
-    </div>
+          <p className="caption-xs text-ink-soft">Aus der Normreihe — Zwischengrößen gibt es nicht.</p>
+        </>
+      }
+      result={
+        <CalculatorResultPanel
+          state={state}
+          emptyMessage="Strom, Länge und Querschnitt eintragen — der Rechner nennt den Spannungsfall und ordnet ihn ein."
+          errorId={ERROR_ID}
+        >
+          {state.kind === 'result' && (
+            <div className="space-y-4">
+              <div>
+                <p className="panel-title">Spannungsfall der Leitung</p>
+                <p className="font-mono text-2xl font-semibold text-ink">
+                  {formatFixedDe(state.result.dropV, 2)} V · {formatFixedDe(state.result.dropPercent, 2)} %
+                </p>
+                <p className="mt-1 text-base text-ink-soft">{VERDICT_LABEL[state.result.verdict]}</p>
+              </div>
+
+              <CalculatorMetricList
+                items={[
+                  [
+                    'Empfehlung für diese Strecke',
+                    state.result.recommendedCrossSectionMm2 === null
+                      ? state.result.voltageDropRequiresBeyondStandard
+                        ? 'außerhalb der Normreihe'
+                        : 'außerhalb der Belastbarkeitstabelle'
+                      : `${formatFixedDe(state.result.recommendedCrossSectionMm2, 1)} mm²`,
+                  ],
+                  [
+                    'Planungsgrenze',
+                    `${formatFixedDe(state.result.allowedDropV, 2)} V · ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % (${formatFixedDe(state.result.systemVoltageV, 0)} V)`,
+                  ],
+                ]}
+              />
+
+              {state.result.exceedsPlanLimit && (
+                <p className="text-base text-signal">
+                  {state.result.recommendedCrossSectionMm2 === null
+                    ? 'Der gewählte Querschnitt liegt über der Planungsgrenze. Auch die größte modellierte Normgröße reicht für diese Strecke nicht aus: Leitung teilen, Strecke verkürzen oder eine höhere Systemspannung prüfen.'
+                    : 'Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen, Strecke verkürzen oder die Empfehlung oben übernehmen.'}
+                </p>
+              )}
+
+              <SizingHandoffFooter
+                primaryLabel="Für Schaltplan-Kabel vormerken"
+                summary={`Übernimmt ${formatFixedDe(state.result.recommendedCrossSectionMm2 ?? section, 1)} mm² (${formatFixedDe(state.result.dropPercent, 2)} % ΔU) auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
+                onTransfer={() => {
+                  if (current === null || length === null) return;
+                  useAppStore.getState().setSizingHandoff('voltageDrop', {
+                    currentA: current,
+                    lengthM: length,
+                    crossSectionMm2: section,
+                    dropV: state.result.dropV,
+                    dropPercent: state.result.dropPercent,
+                    recommendedCrossSectionMm2: state.result.recommendedCrossSectionMm2,
+                    verdict: state.result.verdict,
+                    systemVoltageV: state.result.systemVoltageV,
+                    updatedAt: Date.now(),
+                  });
+                }}
+              />
+            </div>
+          )}
+        </CalculatorResultPanel>
+      }
+    />
   );
 }

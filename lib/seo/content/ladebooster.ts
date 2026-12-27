@@ -18,6 +18,7 @@
  *      Produktdaten dort aus Datenblättern und stehen nicht im Modell.
  */
 
+import { formatCrossSectionRange } from '@/lib/ampacityFormat';
 import { sizeCable } from '@/lib/cableSizing';
 import {
   DERATE_FACTOR,
@@ -33,6 +34,7 @@ const de = (value: number, digits = 1): string => value.toFixed(digits).replace(
 
 /** Derating als Text — die Konstante selbst trägt einen Punkt als Dezimaltrenner. */
 const DERATING_DE = DERATE_FACTOR.toFixed(1).replace('.', ',');
+const CROSS_SECTION_RANGE = formatCrossSectionRange();
 
 /** Beschriftung des bestimmenden Kriteriums aus `sizeCable`. */
 const CRITERION_LABELS: Record<string, string> = {
@@ -169,7 +171,7 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
           'Bemessung der Zuleitung bei 12 V, einfache Länge (Batterie → Booster), gerechnet mit dem Modell dieser Auslieferung',
         head: ['Ladestrom', 'Länge (einfach)', 'Querschnitt', 'Spannungsfall', 'Sicherung', 'Bestimmt durch'],
         rows: KABEL_ROWS,
-        note: `Fortsetzung: Bei 30 A über 8 m fordert die Rechnung ${de(sizeCable(30, 8).crossSectionMm2)} mm², bei 50 A über 8 m ${de(sizeCable(50, 8).crossSectionMm2)} mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 70 mm²; ist mehr nötig, meldet der Planer das statt zu runden.`,
+        note: `Fortsetzung: Bei 30 A über 8 m fordert die Rechnung ${de(sizeCable(30, 8).crossSectionMm2)} mm², bei 50 A über 8 m ${de(sizeCable(50, 8).crossSectionMm2)} mm². Alle Werte sind Normgrößen der Reihe ${CROSS_SECTION_RANGE}; ist mehr nötig, meldet der Planer das statt zu runden.`,
       },
       subsections: [
         {

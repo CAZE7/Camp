@@ -268,4 +268,72 @@ describe('lib/verify/autoFixPlan', () => {
     expect(diff).toBeDefined();
     expect(diff?.proposed.fuseSize).toBeGreaterThanOrEqual(15);
   });
+
+  it('formuliert alle Auto-Fix-Begründungen in natürlichem Deutsch ohne Formelzeichen oder ≤/≥', () => {
+    const scenarios = [coupledViolationPlan()];
+
+    // Zusätzliche Szenarien für I_n > I_z (Sicherung reduzieren & Querschnitt anheben)
+    scenarios.push({
+      nodes: [
+        houseBattery('bat1', 200, 15),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 100, hours: 4 }),
+        fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-load', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 40,
+          fuseType: 'ato',
+          fuseOffset: 0.1,
+          i2A: 54,
+        }),
+        fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-shunt-load', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 4, length: 1 }),
+        fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+      ],
+    });
+    scenarios.push({
+      nodes: [
+        houseBattery('bat1', 200, 15),
+        fixtureNode('fuse1', 'fuse', { label: 'Sicherungskasten', rating: 25, fuseType: 'ato' }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 100, hours: 4 }),
+        fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+        fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-fuse', 'bat1', 'plus', 'fuse1', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 40,
+          fuseType: 'ato',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-fuse-load', 'fuse1', 'plus', 'load1', 'plus', {
+          crossSection: 1.5,
+          length: 1,
+        }),
+        fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-shunt-load', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 6, length: 1 }),
+        fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+      ],
+    });
+
+    const allReasons: string[] = [];
+    for (const scenario of scenarios) {
+      const plan = computeAutoFixPlan(scenario.nodes, scenario.edges, PRACTICE_OPTIONS);
+      for (const diff of plan.edgeDiffs) {
+        allReasons.push(...diff.reasons);
+      }
+    }
+
+    expect(allReasons.length).toBeGreaterThanOrEqual(5);
+    for (const reason of allReasons) {
+      expect(reason).not.toMatch(/I_[bnz]|[≤≥]|höchstens|mindestens/);
+    }
+    expect(allReasons.some((r) => r.includes('Behebt Überlastung: Betriebsstrom'))).toBe(true);
+    expect(allReasons.some((r) => r.includes('Sichert Leitungsschutz:'))).toBe(true);
+    expect(allReasons.some((r) => r.includes('Koordiniert Sicherungsschutz:'))).toBe(true);
+  });
 });

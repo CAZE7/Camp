@@ -1,6 +1,7 @@
 import type { ValidationWarning } from '../hooks/useLiveValidation';
 import {
   createPlannerError,
+  findingDedupeKey,
   plannerErrorCodeFromRuleId,
   plannerErrorCategoryFromValidation,
 } from '../../../lib/planner/plannerError';
@@ -51,8 +52,7 @@ export function warningToPlannerError(w: ValidationWarning) {
 
 /** Schlüssel wie `dedupePlannerErrors`: gleiche Meldung zählt einmal. */
 export function warningDedupeKey(w: ValidationWarning): string {
-  const error = warningToPlannerError(w);
-  return `${error.code}|${error.severity}|${[...error.nodeIds].sort().join(',')}|${[...error.edgeIds].sort().join(',')}`;
+  return findingDedupeKey(warningToPlannerError(w));
 }
 
 const EMPTY_NODES: Array<{

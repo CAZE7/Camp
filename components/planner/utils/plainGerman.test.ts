@@ -45,4 +45,28 @@ describe('toPlainGerman', () => {
     expect(amp002).toContain('MIDI-Sicherung');
     expect(amp002).toContain('Hersteller-Datenblatt');
   });
+
+  it('ersetzt ≤/≥ nicht blind durch höchstens/mindestens und entfernt interne Audit- und Faktor-Kürzel', () => {
+    const rationale = toPlainGerman(
+      'Behebt Überlastung: Betriebsstrom 59,0 A bleibt sicher unter der neuen Belastbarkeit von 63,0 A.'
+    );
+    expect(rationale).toBe(
+      'Behebt Überlastung: Betriebsstrom 59,0 A bleibt sicher unter der neuen Belastbarkeit von 63,0 A.'
+    );
+    expect(rationale).not.toMatch(/höchstens|mindestens/);
+
+    // Ungleichungen ohne bekannte Formel-Phrase werden nicht zu gebrochenem Deutsch umgeschrieben.
+    expect(toPlainGerman('FI mit IΔn ≤ 30 mA und Verhältnis ≥ 3:1 einsetzen.')).toBe(
+      'FI mit IΔn ≤ 30 mA und Verhältnis ≥ 3:1 einsetzen.'
+    );
+
+    // Interne Audit-Tokens und f₁/f₂-Kürzel werden für die Primäranzeige bereinigt.
+    const amp001 = toPlainGerman(
+      'Kabel A → B: I_b = 59.0 A überschreitet die korrigierte Belastbarkeit I_z = 11.6 A (Basis 16.5 A × 0.700; f₁ = 1.000, f₂ = 1.000) — die 0,700 ist die pauschale Planer-Abminderung (DERATE_FACTOR, AUDIT ELE-001), nicht f₁/f₂.'
+    );
+    expect(amp001).not.toMatch(/DERATE_FACTOR|AUDIT\s+ELE-001|f₁|f₂/);
+    expect(amp001).toContain('pauschale Planer-Abminderung');
+    expect(amp001).toContain('Temperaturfaktor = 1.000');
+    expect(amp001).toContain('Häufungsfaktor = 1.000');
+  });
 });

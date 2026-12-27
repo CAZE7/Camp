@@ -16,6 +16,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { formatCrossSectionRange } from '@/lib/ampacityFormat';
 import {
   FUSE_MAX_UNPROTECTED_LENGTH_M,
   FUSE_MAP,
@@ -96,8 +97,8 @@ export default function ElektrikPlanung() {
           </h2>
           <p className="mt-2 max-w-3xl text-md text-ink-soft">
             Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt
-            die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5
-            bis 70 mm².
+            die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe{' '}
+            {formatCrossSectionRange()}.
           </p>
           <div className="mt-6">
             <KabelquerschnittRechner />

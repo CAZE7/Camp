@@ -129,6 +129,7 @@ const actionSpies = vi.hoisted(() => ({
   openProject: vi.fn().mockResolvedValue(undefined),
   openShortcuts: vi.fn(),
   loadTemplate: vi.fn(),
+  openEblWizard: vi.fn(),
 }));
 vi.mock('../hooks/usePlannerActions', () => ({
   usePlannerActions: () => ({
@@ -627,6 +628,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       'action-project-open',
       'action-projects',
       'action-reset',
+      'action-template-ebl-wizard',
       'action-template-minimalist',
       'action-template-kastenwagen',
       'action-template-allrounder',
@@ -697,5 +699,26 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(
       within(screen.getByRole('region', { name: 'Ausgabe' })).getByTestId('action-kabelplan')
     ).toBeDisabled();
+  });
+
+  it('Mehr: zeigt EBL-Umrüstung planen über den statischen Vorlagen im Elektrikplan und blendet Vorlagen im Wasserplan aus', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const vorlagen = screen.getByRole('region', { name: 'Vorlagen' });
+    const buttons = within(vorlagen).getAllByRole('button');
+    expect(buttons[0]).toHaveAttribute('data-testid', 'action-template-ebl-wizard');
+    expect(buttons[0]).toHaveTextContent('EBL-Umrüstung planen');
+
+    fireEvent.click(buttons[0]!);
+    expect(actionSpies.openEblWizard).toHaveBeenCalledTimes(1);
+
+    planState.viewMode = 'water';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    expect(screen.queryByRole('region', { name: 'Vorlagen' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('action-template-ebl-wizard')).not.toBeInTheDocument();
   });
 });

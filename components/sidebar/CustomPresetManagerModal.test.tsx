@@ -15,6 +15,10 @@ describe('CustomPresetManagerModal', () => {
     render(<CustomPresetManagerModal open onClose={onClose} />);
 
     expect(screen.getByRole('dialog', { name: 'Eigene Modelle verwalten' })).toBeInTheDocument();
+    expect(screen.getByTestId('custom-preset-close-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('custom-preset-list')).toHaveTextContent(
+      'Noch keine eigenen Modelle gespeichert. Nutze „Neues Modell“ oder das Formular.'
+    );
 
     // Create new preset
     fireEvent.change(screen.getByTestId('custom-preset-label'), {

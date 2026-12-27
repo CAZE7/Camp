@@ -40,7 +40,7 @@ import {
 import { useAppStore } from '@/lib/store';
 import { readSavedVehicleTemplateId } from '@/lib/onboardingPlan';
 
-export { DEFAULT_HEATER, HEATER_CATALOG, type HeaterModel };
+export { DEFAULT_HEATER, HEATER_CATALOG };
 
 // Outfit wird lokal über @fontsource-variable/outfit gebündelt (offline-fähiger Build).
 const outfit = { className: 'font-outfit' };

@@ -124,6 +124,34 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).not.toContain('185,0 mm²');
   });
 
+  it('KabelquerschnittRechner nennt bei Überschreitung die aktuelle 185-mm²- und 205,8-A-Grenze statt 70 mm²', () => {
+    render(<KabelquerschnittRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '250' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), { target: { value: '1' } });
+
+    expect(status().textContent).toContain('185 mm²');
+    expect(status().textContent).toContain('205,8 A');
+    expect(status().textContent).not.toContain('70 mm²');
+
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '25' },
+    });
+
+    expect(status().textContent).toContain('die Reihe endet bei 185 mm²');
+    expect(status().textContent).not.toContain('70 mm²');
+  });
+
+  it('WechselrichterRechner warnt erst oberhalb von 205,8 A mit Verweis auf 185 mm²', () => {
+    render(<WechselrichterRechner />);
+    const firstWattsInput = screen.getAllByLabelText('Leistung in Watt')[0]!;
+    fireEvent.change(firstWattsInput, { target: { value: '2500' } });
+
+    expect(status().textContent).toContain('205,8 A');
+    expect(status().textContent).toContain('185 mm²');
+    expect(status().textContent).not.toContain('70 mm²');
+  });
+
   it('spiegelt die Bereichsgrenzen in den Feld-Attributen', () => {
     render(<SpannungsabfallRechner />);
     const current = screen.getByLabelText('Betriebsstrom I in Ampere') as HTMLInputElement;
