@@ -218,4 +218,103 @@ describe('EblRetrofitWizard', () => {
     expect(state.viewMode).toBe('electric');
     expect(state.planView).toBe('single-line');
   });
+
+  it('nutzt Roving-tabIndex und Pfeil-/Home-/End-Tasten in allen 7 EBL-Radiogroups', () => {
+    render(<EblRetrofitWizard open onClose={vi.fn()} />);
+
+    const assertSingleTabStop = (group: HTMLElement) => {
+      const radios = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+      expect(radios.length).toBeGreaterThanOrEqual(2);
+      expect(radios.filter((r) => r.getAttribute('tabindex') === '0')).toHaveLength(1);
+      expect(radios.filter((r) => r.getAttribute('tabindex') === '-1')).toHaveLength(radios.length - 1);
+      return radios;
+    };
+
+    // Schritt 1: EBL-Modell
+    const modelGroup = screen.getByRole('radiogroup', { name: 'EBL-Modell' });
+    const modelRadios = assertSingleTabStop(modelGroup);
+    modelRadios[0]!.focus();
+    fireEvent.keyDown(modelRadios[0]!, { key: 'ArrowRight' });
+    expect(modelRadios[1]).toHaveFocus();
+    expect(modelRadios[1]).toHaveAttribute('aria-checked', 'true');
+    fireEvent.keyDown(modelRadios[1]!, { key: 'End' });
+    expect(modelRadios[modelRadios.length - 1]).toHaveFocus();
+    expect(modelRadios[modelRadios.length - 1]).toHaveAttribute('aria-checked', 'true');
+    fireEvent.keyDown(modelRadios[modelRadios.length - 1]!, { key: 'Home' });
+    expect(modelRadios[0]).toHaveFocus();
+    expect(modelRadios[0]).toHaveAttribute('aria-checked', 'true');
+
+    // Schritt 2: Kapazität & Ladebooster
+    fireEvent.click(screen.getByTestId('ebl-wizard-next'));
+    const capRadios = assertSingleTabStop(screen.getByRole('radiogroup', { name: 'LiFePO4 Kapazität' }));
+    const activeCap = capRadios.find((r) => r.getAttribute('aria-checked') === 'true')!;
+    activeCap.focus();
+    fireEvent.keyDown(activeCap, { key: 'ArrowRight' });
+    expect(screen.getByTestId('ebl-capacity-280')).toHaveFocus();
+    expect(screen.getByTestId('ebl-capacity-280')).toHaveAttribute('aria-checked', 'true');
+
+    const boosterRadios = assertSingleTabStop(screen.getByRole('radiogroup', { name: 'Ladebooster' }));
+    const activeBooster = boosterRadios.find((r) => r.getAttribute('aria-checked') === 'true')!;
+    activeBooster.focus();
+    fireEvent.keyDown(activeBooster, { key: 'ArrowDown' });
+    expect(screen.getByTestId('ebl-booster-50')).toHaveFocus();
+    expect(screen.getByTestId('ebl-booster-50')).toHaveAttribute('aria-checked', 'true');
+
+    // Schritt 3: Trennrelais & Shunt
+    fireEvent.click(screen.getByTestId('ebl-wizard-next'));
+    assertSingleTabStop(screen.getByRole('radiogroup', { name: 'Trennrelais-Modus' }));
+    assertSingleTabStop(screen.getByRole('radiogroup', { name: 'Shunt-Führung' }));
+
+    // Schritt 4: Solar & Wechselrichter
+    fireEvent.click(screen.getByTestId('ebl-wizard-next'));
+    const solarRadios = assertSingleTabStop(screen.getByRole('radiogroup', { name: 'Solarleistung' }));
+    const activeSolar = solarRadios.find((r) => r.getAttribute('aria-checked') === 'true')!;
+    activeSolar.focus();
+    fireEvent.keyDown(activeSolar, { key: 'ArrowLeft' });
+    expect(screen.getByTestId('ebl-solar-0')).toHaveFocus();
+    expect(screen.getByTestId('ebl-solar-0')).toHaveAttribute('aria-checked', 'true');
+
+    const invRadios = assertSingleTabStop(screen.getByRole('radiogroup', { name: 'Wechselrichter' }));
+    invRadios[0]!.focus();
+    fireEvent.keyDown(invRadios[0]!, { key: 'ArrowUp' });
+    expect(invRadios[invRadios.length - 1]).toHaveFocus();
+    expect(invRadios[invRadios.length - 1]).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('kündigt blockierende Trennrelais-Warnungen per role="alert" und Shunt-Änderungen per role="status" ohne Fokusverlust an', () => {
+    render(<EblRetrofitWizard open onClose={vi.fn()} initialStep={3} />);
+
+    const alertRegion = screen.getByTestId('ebl-blocking-alert');
+    const statusRegion = screen.getByTestId('ebl-checklist-status');
+    expect(alertRegion).toHaveAttribute('role', 'alert');
+    expect(alertRegion).toHaveAttribute('aria-live', 'assertive');
+    expect(alertRegion).toHaveTextContent('');
+    expect(statusRegion).toHaveAttribute('role', 'status');
+    expect(statusRegion).toHaveAttribute('aria-live', 'polite');
+    expect(statusRegion).toHaveTextContent('');
+
+    // Trennrelais per Tastatur auf aktiv stellen -> assertive Live-Warnung, Fokus bleibt auf Radio
+    const disabledRadio = screen.getByTestId('ebl-trennrelais-disabled');
+    const activeRadio = screen.getByTestId('ebl-trennrelais-active');
+    disabledRadio.focus();
+    fireEvent.keyDown(disabledRadio, { key: 'End' });
+    expect(activeRadio).toHaveFocus();
+    expect(activeRadio).toHaveAttribute('aria-checked', 'true');
+    expect(alertRegion).toHaveTextContent(/Trennrelais-Schleife/i);
+
+    // Zurück auf deaktiviert -> alert geleert, polite status aktualisiert, Fokus bleibt auf Radio
+    fireEvent.keyDown(activeRadio, { key: 'Home' });
+    expect(disabledRadio).toHaveFocus();
+    expect(alertRegion).toHaveTextContent('');
+    expect(statusRegion).toHaveTextContent(/Trennrelais deaktiviert/i);
+
+    // Nicht-blockierende Änderung (Shunt intern) -> polite status aktualisiert, Fokus bleibt auf Radio
+    const externalShunt = screen.getByTestId('ebl-shunt-external');
+    const internalShunt = screen.getByTestId('ebl-shunt-internal');
+    externalShunt.focus();
+    fireEvent.keyDown(externalShunt, { key: 'ArrowRight' });
+    expect(internalShunt).toHaveFocus();
+    expect(internalShunt).toHaveAttribute('aria-checked', 'true');
+    expect(statusRegion).toHaveTextContent(/Interner EBL-Shunt/i);
+  });
 });
