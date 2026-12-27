@@ -359,6 +359,49 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });
+
+  test('ShortcutOverlay-Scrollbereich ist bei 1280x600 per Tastatur fokussierbar, scrollbar und ohne axe-Verstöße', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 768, 'Desktop-Viewport 1280x600 wird nur in Desktop-Projekten geprüft.');
+
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await openExamplePlanner(page);
+
+    await page.keyboard.press('Control+/');
+
+    const dialog = page.getByRole('dialog', { name: 'Tastaturkürzel' });
+    await expect(dialog).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    const scrollRegion = dialog.getByRole('region', { name: 'Liste der Tastaturkürzel' });
+    await expect(scrollRegion).toHaveAttribute('tabindex', '0');
+
+    const closeButton = dialog.getByRole('button', { name: 'Tastaturkürzel schließen' });
+    await expect(closeButton).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(scrollRegion).toBeFocused();
+
+    const metrics = await scrollRegion.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    }));
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.scrollTop).toBe(0);
+
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => scrollRegion.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    await page.keyboard.press('Tab');
+    await expect(closeButton).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
 });
 
 test.describe('axe: Ladebooster-Vergleich im dunklen Schema', () => {
