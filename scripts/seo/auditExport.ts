@@ -267,6 +267,14 @@ function main(): void {
     findings.push(...checkEditorialMarkers(page, html));
     if (CAPABILITY_PARITY_ROUTES.has(path)) {
       findings.push(...checkCapabilityParity(page, html));
+    } else {
+      findings.push(
+        ...checkCapabilityParity(page, html, {
+          checkStaleVoltages: false,
+          checkStaleTemplates: false,
+          checkStaleAmpacityCeiling: true,
+        })
+      );
     }
     findings.push(...checkFontPreloads(page, html, technisch ? null : 4));
 
@@ -643,6 +651,14 @@ function main(): void {
       }
       if (CAPABILITY_PARITY_ROUTES.has(entry.routePath)) {
         findings.push(...checkCapabilityParity(file, actual));
+      } else {
+        findings.push(
+          ...checkCapabilityParity(file, actual, {
+            checkStaleVoltages: false,
+            checkStaleTemplates: false,
+            checkStaleAmpacityCeiling: true,
+          })
+        );
       }
     }
   }

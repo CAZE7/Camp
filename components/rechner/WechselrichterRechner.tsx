@@ -22,6 +22,11 @@ import {
 } from '@/components/rechner/inputBounds';
 import { parseInverterSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
+import {
+  MAX_MODELED_DESIGN_CURRENT_A,
+  formatMaxCrossSectionLabel,
+  formatMaxDesignCurrentLabel,
+} from '@/lib/ampacityFormat';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import {
   effectiveSurgeMultiplier,
@@ -397,10 +402,11 @@ export function WechselrichterRechner() {
                 ]}
               />
 
-              {state.result.dcInputAmps > 100 && (
+              {state.result.dcInputAmps > MAX_MODELED_DESIGN_CURRENT_A && (
                 <p className="text-base text-signal">
-                  Über 100 A DC-Dauerstrom: Eine einzelne Leitung bis 70 mm² reicht im Standardmodell nicht
-                  aus — prüfe ein 24-V- oder 48-V-Bordnetz oder eine fachlich geplante Parallelführung.
+                  Über {formatMaxDesignCurrentLabel()} DC-Dauerstrom: Eine einzelne Leitung bis{' '}
+                  {formatMaxCrossSectionLabel()} reicht im Standardmodell nicht aus — prüfe ein 24-V- oder
+                  48-V-Bordnetz oder eine fachlich geplante Parallelführung.
                 </p>
               )}
 

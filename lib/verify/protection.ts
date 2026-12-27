@@ -40,6 +40,7 @@ import type {
   AuditEvent,
   AuditEventDetails,
   CheckResult,
+  CircuitComponent,
   PortKey,
   PortRef,
   ProtectionDevice,
@@ -304,8 +305,24 @@ export interface AcProtectionChain {
 const pathSortKey = (path: AcProtectionPath): string => path.nodeIds.join('>') || path.cableIds.join('>');
 
 /**
- * Alle einfachen AC-Pfade von einem Verbraucher zu den AC-Quellen, inklusive
- * der auf dem Weg durchlaufenen FI-Organe.
+ * Knoten → Ports: Der Walk arbeitet auf dem Port-Graphen (dieselbe
+ * Durchführungsdefinition wie die übrige Engine), braucht aber die
+ * Zuordnung von Knoten zu Ports — einmal aufgebaut, deterministisch.
+ */
+function buildPortsByNode(portGraph: PortGraph): Map<string, PortKey[]> {
+  const portsByNode = new Map<string, PortKey[]>();
+  for (const [key, port] of [...portGraph.ports.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const list = portsByNode.get(port.nodeId) ?? [];
+    list.push(key);
+    portsByNode.set(port.nodeId, list);
+  }
+  return portsByNode;
+}
+
+/**
+ * Alle einfachen AC-Pfade von einem Startknoten zu den AC-Quellen, inklusive
+ * der auf dem Weg durchlaufenen FI-Organe (optional unter Ausschluss einer
+ * konkreten Kante, z. B. für die vorgelagerte Schleifenimpedanz).
  *
  * Bewusst über den Port-Graphen (wie `acWalk`): Nur elektrisch leitende Wege
  * zählen, und eine Durchführung (Schiene/Leiterplatte/Sicherungskasten) wird
@@ -316,21 +333,14 @@ const pathSortKey = (path: AcProtectionPath): string => path.nodeIds.join('>') |
 function acSupplyPaths(
   context: PassContext,
   portGraph: PortGraph,
-  consumerId: string,
+  portsByNode: ReadonlyMap<string, readonly PortKey[]>,
+  startNodeId: string,
   sourceIds: ReadonlySet<string>,
-  supplyHasIntegratedRcd: ReadonlySet<string>
+  supplyHasIntegratedRcd: ReadonlySet<string>,
+  excludedCableId?: string
 ): AcProtectionPath[] {
   const paths: AcProtectionPath[] = [];
   const MAX_AC_PATHS = 64;
-  // Knoten → Ports: Der Walk arbeitet auf dem Port-Graphen (dieselbe
-  // Durchführungsdefinition wie die übrige Engine), braucht aber die
-  // Zuordnung von Knoten zu Ports — einmal aufgebaut, deterministisch.
-  const portsByNode = new Map<string, PortKey[]>();
-  for (const [key, port] of [...portGraph.ports.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const list = portsByNode.get(port.nodeId) ?? [];
-    list.push(key);
-    portsByNode.set(port.nodeId, list);
-  }
   const isLoad = (nodeId: string): boolean => context.graph.components.get(nodeId)?.behavior.kind === 'LOAD';
 
   const walk = (
@@ -353,9 +363,9 @@ function acSupplyPaths(
       });
       return;
     }
-    // Nur die eigene Start-Last darf „blind" für den Anschluss sein; jede
+    // Nur der eigene Startknoten darf „blind" für den Anschluss sein; jede
     // weitere Last beendet den Weg (ein Verbraucher leitet nicht weiter).
-    if (currentNode !== consumerId && isLoad(currentNode)) return;
+    if (currentNode !== startNodeId && isLoad(currentNode)) return;
     const ports = portsByNode.get(currentNode) ?? [];
     for (const portKeyValue of ports) {
       const port = portGraph.ports.get(portKeyValue);
@@ -363,6 +373,7 @@ function acSupplyPaths(
       for (const edge of portGraph.adjacency.get(portKeyValue) ?? []) {
         if (paths.length >= MAX_AC_PATHS) return;
         if (edge.kind !== 'cable' || !edge.cableId) continue;
+        if (excludedCableId !== undefined && edge.cableId === excludedCableId) continue;
         const cable = context.graph.cableById.get(edge.cableId);
         if (!cable || cable.domain !== 'AC_LV') continue;
         const nextNodeId = cable.from.nodeId === currentNode ? cable.to.nodeId : cable.from.nodeId;
@@ -384,7 +395,7 @@ function acSupplyPaths(
     }
   };
 
-  walk(consumerId, new Set([consumerId]), [consumerId], [], []);
+  walk(startNodeId, new Set([startNodeId]), [startNodeId], [], []);
   return paths.sort((a, b) => pathSortKey(a).localeCompare(pathSortKey(b)));
 }
 
@@ -395,6 +406,7 @@ function acSupplyPaths(
  */
 export function analyseAcProtectionChains(context: PassContext): AcProtectionChain[] {
   const portGraph = buildPortGraph(context.graph);
+  const portsByNode = buildPortsByNode(portGraph);
   const supplies = acSupplies(context);
   const sourceIds = new Set(supplies.map((supply) => supply.nodeId));
   const integratedRcdSupplies = new Set(
@@ -419,7 +431,7 @@ export function analyseAcProtectionChains(context: PassContext): AcProtectionCha
     const paths =
       sourceIds.size === 0
         ? []
-        : acSupplyPaths(context, portGraph, consumerId, sourceIds, integratedRcdSupplies);
+        : acSupplyPaths(context, portGraph, portsByNode, consumerId, sourceIds, integratedRcdSupplies);
     const withSource = paths.filter((path) => path.reachesSource);
     const usedCables = new Set(withSource.flatMap((path) => [...path.cableIds]));
 
@@ -615,24 +627,28 @@ function rcdsOverLimit(context: PassContext): Array<{ edgeId: string; ratedResid
 }
 
 // ============================================================================
-// RCD-002 — Fehlerstromtyp der Insel
+// WECHSELRICHTER-AC-INSELN (gemeinsame Entdeckung für RCD-002 und NET-002)
 // ============================================================================
 
-export function checkRcdType(context: PassContext): CheckResult {
-  const ruleId = 'RCD-002-rcd-type' as const;
-  const events: AuditEvent[] = [];
-  let evaluated = 0;
+interface InverterAcIsland {
+  inverter: CircuitComponent;
+  ports: readonly PortRef[];
+  walks: readonly AcWalkEntry[];
+  islandLoads: readonly string[];
+  portGraph: PortGraph;
+}
 
+function discoverInverterAcIslands(context: PassContext): InverterAcIsland[] {
   const inverters = [...context.graph.components.values()]
     .filter(
       (component) => component.behavior.kind === 'CONVERTER' && component.behavior.outputDomain === 'AC_LV'
     )
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
-
-  if (inverters.length === 0) return passedCheck(ruleId, 0);
+  if (inverters.length === 0) return [];
 
   const portGraph = buildPortGraph(context.graph);
   const loads = new Set(acLoadNodes(context));
+  const islands: InverterAcIsland[] = [];
 
   for (const inverter of inverters) {
     const ports = inverter.ports.filter((port) => port.domain === 'AC_LV' && port.role === 'source');
@@ -641,6 +657,25 @@ export function checkRcdType(context: PassContext): CheckResult {
     const islandLoads = [
       ...new Set(walks.map((entry) => entry.nodeId).filter((nodeId) => loads.has(nodeId))),
     ];
+    islands.push({ inverter, ports, walks, islandLoads, portGraph });
+  }
+
+  return islands;
+}
+
+// ============================================================================
+// RCD-002 — Fehlerstromtyp der Insel
+// ============================================================================
+
+export function checkRcdType(context: PassContext): CheckResult {
+  const ruleId = 'RCD-002-rcd-type' as const;
+  const islands = discoverInverterAcIslands(context);
+  if (islands.length === 0) return passedCheck(ruleId, 0);
+
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  for (const { inverter, walks, islandLoads, portGraph } of islands) {
     if (islandLoads.length === 0) continue;
 
     // FI-Typen der Insel: Kabel-FIs im erreichbaren Bereich + integrierter FI.
@@ -863,77 +898,6 @@ export function checkTwoPoleSwitching(context: PassContext): CheckResult {
 // RCD-005 — Abschaltbedingung (Schleifenimpedanz)
 // ============================================================================
 
-/**
- * Alle einfachen AC-Versorgungspfade, die eine konkrete AC-Leitung speisen
- * (Start bei `cable.from.nodeId`, ohne die Leitung selbst zu durchlaufen).
- */
-function acCableSupplyPaths(
-  context: PassContext,
-  portGraph: PortGraph,
-  portsByNode: ReadonlyMap<string, readonly PortKey[]>,
-  startNodeId: string,
-  excludedCableId: string,
-  sourceIds: ReadonlySet<string>,
-  supplyHasIntegratedRcd: ReadonlySet<string>
-): AcProtectionPath[] {
-  const paths: AcProtectionPath[] = [];
-  const MAX_AC_PATHS = 64;
-  const isLoad = (nodeId: string): boolean => context.graph.components.get(nodeId)?.behavior.kind === 'LOAD';
-
-  const walk = (
-    currentNode: string,
-    visitedNodes: ReadonlySet<string>,
-    nodeIds: string[],
-    cableIds: string[],
-    residuals: number[]
-  ): void => {
-    if (paths.length >= MAX_AC_PATHS) return;
-    if (sourceIds.has(currentNode)) {
-      const rcds = supplyHasIntegratedRcd.has(currentNode)
-        ? [...residuals, MAX_RCD_RESIDUAL_CURRENT_A]
-        : residuals;
-      paths.push({
-        nodeIds: [...nodeIds],
-        cableIds: [...cableIds],
-        rcdResidualCurrentsA: rcds,
-        reachesSource: true,
-      });
-      return;
-    }
-    if (currentNode !== startNodeId && isLoad(currentNode)) return;
-    const ports = portsByNode.get(currentNode) ?? [];
-    for (const portKeyValue of ports) {
-      const port = portGraph.ports.get(portKeyValue);
-      if (!port) continue;
-      for (const edge of portGraph.adjacency.get(portKeyValue) ?? []) {
-        if (paths.length >= MAX_AC_PATHS) return;
-        if (edge.kind !== 'cable' || !edge.cableId || edge.cableId === excludedCableId) continue;
-        const traversed = context.graph.cableById.get(edge.cableId);
-        if (!traversed || traversed.domain !== 'AC_LV') continue;
-        const nextNodeId =
-          traversed.from.nodeId === currentNode ? traversed.to.nodeId : traversed.from.nodeId;
-        if (visitedNodes.has(nextNodeId)) continue;
-        const nextVisited = new Set(visitedNodes);
-        nextVisited.add(nextNodeId);
-        const rcdResiduals = traversed.protections
-          .map((placement) => placement.device)
-          .filter(isRcd)
-          .map((device) => device.ratedResidualCurrentA);
-        walk(
-          nextNodeId,
-          nextVisited,
-          [...nodeIds, nextNodeId],
-          [...cableIds, traversed.edgeId],
-          [...residuals, ...rcdResiduals]
-        );
-      }
-    }
-  };
-
-  walk(startNodeId, new Set([startNodeId]), [startNodeId], [], []);
-  return paths.sort((a, b) => pathSortKey(a).localeCompare(pathSortKey(b)));
-}
-
 interface AcSupplyPathInput {
   sourceKind: AcSourceKind;
   supplyProspectiveIkA: number | undefined;
@@ -1014,12 +978,7 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
 
   const nodeById = new Map(context.nodes.map((node) => [node.id, node]));
   const portGraph = buildPortGraph(context.graph);
-  const portsByNode = new Map<string, PortKey[]>();
-  for (const [key, port] of [...portGraph.ports.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const list = portsByNode.get(port.nodeId) ?? [];
-    list.push(key);
-    portsByNode.set(port.nodeId, list);
-  }
+  const portsByNode = buildPortsByNode(portGraph);
   const supplies = acSupplies(context);
   const sourceIds = new Set(supplies.map((supply) => supply.nodeId));
   const integratedRcdSupplies = new Set(
@@ -1041,14 +1000,14 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
     const supplyPaths =
       sourceIds.size === 0
         ? []
-        : acCableSupplyPaths(
+        : acSupplyPaths(
             context,
             portGraph,
             portsByNode,
             cable.from.nodeId,
-            cable.edgeId,
             sourceIds,
-            integratedRcdSupplies
+            integratedRcdSupplies,
+            cable.edgeId
           );
     const pathInputs: AcSupplyPathInput[] =
       supplyPaths.length > 0
@@ -1364,25 +1323,13 @@ export function checkPenForbidden(context: PassContext): CheckResult {
 
 export function checkIslandFaultLoop(context: PassContext): CheckResult {
   const ruleId = 'NET-002-island-fault-loop' as const;
-  const inverters = [...context.graph.components.values()]
-    .filter(
-      (component) => component.behavior.kind === 'CONVERTER' && component.behavior.outputDomain === 'AC_LV'
-    )
-    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
-  if (inverters.length === 0) return passedCheck(ruleId, 0);
+  const islands = discoverInverterAcIslands(context);
+  if (islands.length === 0) return passedCheck(ruleId, 0);
 
-  const portGraph = buildPortGraph(context.graph);
-  const loads = new Set(acLoadNodes(context));
   const events: AuditEvent[] = [];
   let evaluated = 0;
 
-  for (const inverter of inverters) {
-    const ports = inverter.ports.filter((port) => port.domain === 'AC_LV' && port.role === 'source');
-    if (ports.length === 0) continue;
-    const walks = acWalk(context, portGraph, ports);
-    const islandLoads = [
-      ...new Set(walks.map((entry) => entry.nodeId).filter((nodeId) => loads.has(nodeId))),
-    ];
+  for (const { inverter, ports, islandLoads, portGraph } of islands) {
     if (islandLoads.length < 2) continue;
     evaluated += 1;
 

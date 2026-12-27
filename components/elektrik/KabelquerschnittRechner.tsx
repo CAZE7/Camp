@@ -13,6 +13,7 @@ import {
 import { parseCalculatorInput } from '@/components/rechner/inputBounds';
 import { parseCableSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
+import { formatMaxCrossSectionLabel } from '@/lib/ampacityFormat';
 import { type CableSizing, SYSTEM_VOLTAGES, sizeCable } from '@/lib/cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 import { useAppStore } from '@/lib/store';
@@ -147,8 +148,9 @@ function SizingResult({
       <div className="space-y-3">
         <p className="panel-title text-signal">Außerhalb der Belastbarkeitstabelle</p>
         <p className="text-md text-ink">
-          Für diesen Strom liegt keine hinterlegte Belastbarkeitstabelle vor. Die größte Modellstufe (70 mm²)
-          trägt im Modell {formatFixedComma(sizing.maximumModeledCurrentA, 1)} A.
+          Für diesen Strom liegt keine hinterlegte Belastbarkeitstabelle vor. Die größte Modellstufe (
+          {formatMaxCrossSectionLabel()}) trägt im Modell {formatFixedComma(sizing.maximumModeledCurrentA, 1)}{' '}
+          A.
         </p>
         <p className="text-base text-ink-soft">
           Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen, den Strom senken oder das System
@@ -165,7 +167,7 @@ function SizingResult({
         <p className="panel-title text-signal">Außerhalb der Normreihe</p>
         <p className="text-md text-ink">
           Für diese Strecke fordert die Berechnung {formatFixedComma(sizing.requiredCrossSectionMm2, 1)} mm² —
-          die Reihe endet bei 70 mm².
+          die Reihe endet bei {formatMaxCrossSectionLabel()}.
         </p>
         <p className="text-base text-ink-soft">
           Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf eine höhere
