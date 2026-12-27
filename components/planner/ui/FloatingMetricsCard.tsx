@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { useAppStore } from '../../../lib/store';
@@ -8,6 +8,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
 import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
 import { formatFixedComma } from '../../nodes/formatNumber';
+import { useDismissableLayer } from './useDismissableLayer';
 import {
   calculateEnergyBalance,
   defaultPresetForSeason,
@@ -239,11 +240,53 @@ export function EnergyBalanceView({
 
   const dcVoltageLabel = normalizeDisplayVoltage(balance.assumptions.systemVoltage);
 
+  const scenarioLabel = balance.assumptions.isManualYield
+    ? 'Manuell'
+    : getSolarYieldPreset(activePresetId).shortLabel;
+  const statusParts = [
+    `Szenario ${scenarioLabel}`,
+    isConsumptionZero
+      ? AUTARKY_NOT_CALCULATED
+      : balance.status === 'self_sustaining'
+        ? `Netto-Bilanz +${formatFixedComma(balance.netBalanceAh, 1)} Ah pro Tag, Autarkie selbsttragend`
+        : `Netto-Bilanz −${formatFixedComma(Math.abs(balance.netBalanceAh), 1)} Ah pro Tag, Autarkie ${formatFixedComma(balance.netAutonomyDays ?? 0, 1)} Tage`,
+  ];
+  if (!isConsumptionZero && balance.firstDodBreachDay !== null) {
+    statusParts.push(
+      `Entladegrenze (${balance.assumptions.dodFloorPercent} % Ladezustand) erreicht an Tag ${balance.firstDodBreachDay}`
+    );
+  }
+  const statusSummary = `${statusParts.join('. ')}.`;
+  const [initialStatusSummary] = useState(statusSummary);
+  const [hasStatusChanged, setHasStatusChanged] = useState(false);
+  if (!hasStatusChanged && statusSummary !== initialStatusSummary) {
+    setHasStatusChanged(true);
+  }
+
+  const drivingHoursValueText = `${formatFixedComma(displayDrivingHours, 1)} Stunden pro Tag`;
+  const shoreHoursValueText =
+    shoreEnabled && shoreHoursOverride === undefined
+      ? `${formatFixedComma(displayShoreHours, 1)} Stunden pro Tag, Gerätewert`
+      : `${formatFixedComma(displayShoreHours, 1)} Stunden pro Tag`;
+
+  const fiveDaySocPoints = balance.fiveDaySoc
+    .map((point) => `Tag ${point.day}: ${Math.round(point.endOfDaySocPercent)} %`)
+    .join(', ');
+  const fiveDaySocBreachSuffix =
+    balance.firstDodBreachDay !== null
+      ? ` Entladegrenze erstmals unterschritten an Tag ${balance.firstDodBreachDay}.`
+      : '';
+  const fiveDaySocAriaLabel = `5-Tage-Verlauf Ladezustand: ${fiveDaySocPoints}. Entladegrenze ${balance.assumptions.dodFloorPercent} %.${fiveDaySocBreachSuffix}`;
+
   const barMaxHeightPx = 26;
   const dodLineBottomPx = Math.round(14 + (balance.assumptions.dodFloorPercent / 100) * barMaxHeightPx);
 
   return (
     <>
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {hasStatusChanged ? statusSummary : ''}
+      </div>
+
       {/* 1. Header & Saison-/Region-Preset-Auswahl */}
       <div>
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
@@ -405,7 +448,7 @@ export function EnergyBalanceView({
           className="rounded border border-rule/60 bg-accent/60 px-2.5 py-1.5 text-xs text-ink"
         >
           <div className="font-semibold text-ink">{AUTARKY_NOT_CALCULATED}</div>
-          <p className="text-muted-ink mt-0.5">Bei Verbrauchern die Nutzung in h/Tag eintragen.</p>
+          <p className="mt-0.5 text-ink-soft">Bei Verbrauchern die Nutzung in h/Tag eintragen.</p>
         </div>
       ) : balance.status === 'self_sustaining' ? (
         <div
@@ -457,11 +500,12 @@ export function EnergyBalanceView({
             max="6"
             step="0.5"
             value={displayDrivingHours}
+            aria-valuetext={drivingHoursValueText}
             onChange={(event) => setDrivingHoursOverride(Number(event.target.value))}
             className="h-1.5 w-full cursor-pointer accent-[var(--oxide)]"
           />
           {!balance.assumptions.hasB2bCharger && displayDrivingHours > 0 && (
-            <span className="text-muted-ink text-[11px]">Kein Ladebooster im Plan</span>
+            <span className="text-[11px] text-ink-soft">Kein Ladebooster im Plan</span>
           )}
         </div>
 
@@ -474,6 +518,7 @@ export function EnergyBalanceView({
               <button
                 type="button"
                 role="switch"
+                aria-label="Landstrom"
                 aria-checked={shoreEnabled}
                 onClick={() => setShoreEnabled((value) => !value)}
                 className={`min-h-6 rounded border px-2.5 py-1 text-xs leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
@@ -482,7 +527,7 @@ export function EnergyBalanceView({
                     : 'border-control-border bg-accent/60 text-ink-soft hover:text-ink'
                 }`}
               >
-                <span className="sr-only">Landstrom</span> {shoreEnabled ? 'Aktiv' : 'Aus'}
+                <span aria-hidden="true">{shoreEnabled ? 'Aktiv' : 'Aus'}</span>
               </button>
             </div>
             <div className="flex items-center gap-1.5">
@@ -511,11 +556,12 @@ export function EnergyBalanceView({
             step="0.5"
             disabled={!shoreEnabled}
             value={displayShoreHours}
+            aria-valuetext={shoreHoursValueText}
             onChange={(event) => setShoreHoursOverride(Number(event.target.value))}
             className="h-1.5 w-full cursor-pointer accent-[var(--oxide)] disabled:cursor-not-allowed disabled:opacity-40"
           />
           {shoreEnabled && !balance.assumptions.hasShoreCharger && displayShoreHours > 0 && (
-            <span className="text-muted-ink text-[11px]">Kein AC-Ladegerät im Plan</span>
+            <span className="text-[11px] text-ink-soft">Kein AC-Ladegerät im Plan</span>
           )}
         </div>
       </div>
@@ -531,6 +577,8 @@ export function EnergyBalanceView({
 
         <div
           data-testid="eb-five-day-soc"
+          role="img"
+          aria-label={fiveDaySocAriaLabel}
           className="relative flex h-16 items-end justify-between gap-2 rounded border border-rule/50 bg-accent/50 px-2.5 pt-2 pb-1"
         >
           <div
@@ -547,6 +595,7 @@ export function EnergyBalanceView({
                 key={point.day}
                 data-day={point.day}
                 data-dod-breach={point.isFirstDodBreach ? 'first' : isBreach ? 'below' : 'ok'}
+                aria-hidden="true"
                 className="z-10 flex h-full flex-1 flex-col items-center justify-end gap-0.5"
               >
                 <span
@@ -666,10 +715,23 @@ export function EnergyBalanceView({
 
 export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {}) {
   const [expanded, setExpanded] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
   const state = useEnergyBalanceState();
   const { hasNodes, viewMode, balance, activePresetId, isConsumptionZero } = state;
 
-  if (viewMode !== 'electric' || !hasNodes) return null;
+  const isVisible = viewMode === 'electric' && hasNodes;
+
+  useDismissableLayer({
+    open: isVisible && !mobile && expanded,
+    refs: [cardRef],
+    returnFocusTo: triggerRef,
+    ignoreWhenModalOpen: true,
+    onDismiss: () => setExpanded(false),
+  });
+
+  if (!isVisible) return null;
 
   const scenarioLabel = balance.assumptions.isManualYield
     ? 'Manuell'
@@ -687,6 +749,7 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
 
   return (
     <aside
+      ref={cardRef}
       // Keine Glass-Fläche: Die Kennzahlen liegen auf einer deckenden Fläche,
       // die Kante trennt sie vom Raster — dahinter durchscheinende Leitungen
       // würden die Zahlen lesen lassen wie ein HUD aus einem Spiel.
@@ -699,9 +762,11 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
       aria-label="Aktuelle Kennzahlen des Elektrikplans"
     >
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
+        aria-controls={panelId}
         className={
           mobile
             ? 'flex min-h-11 w-full items-center justify-between gap-1.5 rounded px-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
@@ -731,11 +796,13 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
           Inspector-Griff und oberhalb von „Hilfe & Fachwissen“. */}
       {expanded && (
         <section
+          id={panelId}
+          tabIndex={mobile ? undefined : 0}
           aria-label="Energiebilanz"
           className={
             mobile
               ? 'flex flex-col gap-2 border-t border-border bg-surface-panel p-3'
-              : 'absolute top-full right-0 z-popover mt-1.5 flex max-h-[max(14rem,calc(100dvh-24.5rem))] w-[380px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-[var(--de-rule-strong)] bg-surface-panel p-3 shadow-[var(--cad-shadow-overlay)] xl:right-12 2xl:right-0 2xl:max-h-[max(14rem,calc(100dvh-22rem))]'
+              : 'absolute top-full right-0 z-popover mt-1.5 flex max-h-[max(14rem,calc(100dvh-24.5rem))] w-[380px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-[var(--de-rule-strong)] bg-surface-panel p-3 shadow-[var(--cad-shadow-overlay)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none xl:right-12 2xl:right-0 2xl:max-h-[max(14rem,calc(100dvh-22rem))]'
           }
         >
           <EnergyBalanceView state={state} showHeading={!mobile} />
