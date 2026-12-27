@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, RotateCcw, Search, Unlink, X } from 'lucide-react';
 import type { PresetComparisonResult, ResolvableHardwarePreset } from '../registry';
 import type { VoltageAwareHardwarePreset } from '../sidebar/catalog';
@@ -78,9 +78,11 @@ export function HardwarePresetPicker({
     setActiveIndex(0);
   }
 
+  const panelId = useId();
   const listboxId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const toggleButtonRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const activePreset = useMemo(() => {
     if (presetComparison.preset) return presetComparison.preset;
@@ -111,6 +113,14 @@ export function HardwarePresetPicker({
     orderedPresets.length === 0 ? -1 : Math.min(Math.max(activeIndex, 0), orderedPresets.length - 1);
   const activeOption = effectiveActiveIndex >= 0 ? orderedPresets[effectiveActiveIndex] : undefined;
   const activeOptionId = activeOption ? `${listboxId}-option-${activeOption.id}` : undefined;
+
+  useEffect(() => {
+    if (!isOpen || !activeOptionId) return;
+    const activeEl = optionRefs.current.get(activeOptionId);
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [isOpen, activeOptionId]);
 
   const presetMetaText = [manufacturer, model].filter(Boolean).join(' · ');
   const hasPresetId = Boolean(activePresetId?.trim());
@@ -171,10 +181,10 @@ export function HardwarePresetPicker({
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % orderedPresets.length);
+      setActiveIndex((effectiveActiveIndex + 1) % orderedPresets.length);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((prev) => (prev - 1 + orderedPresets.length) % orderedPresets.length);
+      setActiveIndex((effectiveActiveIndex - 1 + orderedPresets.length) % orderedPresets.length);
     } else if (event.key === 'Home') {
       event.preventDefault();
       setActiveIndex(0);
@@ -192,13 +202,23 @@ export function HardwarePresetPicker({
   const renderPresetOption = (preset: VoltageAwareHardwarePreset, index: number) => {
     const isSelected = preset.id === activePresetId;
     const isHighlighted = index === effectiveActiveIndex;
+    const optionId = `${listboxId}-option-${preset.id}`;
     const supportedLabel = preset.supportedVoltages?.map((v) => `${v} V`).join('/') ?? 'andere Spannung';
+    const mismatchExplanation = `Dieses Hardware-Modell ist für ${supportedLabel} ausgelegt und weicht von der aktuellen Systemspannung${systemVoltage ? ` (${systemVoltage} V)` : ''} ab.`;
     return (
       <button
         key={preset.id}
-        id={`${listboxId}-option-${preset.id}`}
+        ref={(el) => {
+          if (el) {
+            optionRefs.current.set(optionId, el);
+          } else {
+            optionRefs.current.delete(optionId);
+          }
+        }}
+        id={optionId}
         type="button"
         role="option"
+        tabIndex={-1}
         aria-selected={isSelected}
         data-testid={`hardware-preset-option-${preset.id}`}
         onMouseEnter={() => setActiveIndex(index)}
@@ -219,13 +239,16 @@ export function HardwarePresetPicker({
           </span>
           <span className="flex shrink-0 items-center gap-1">
             {preset.voltageMismatch && (
-              <span
-                data-testid="hardware-preset-voltage-mismatch-badge"
-                className="rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warn-warning tabular-nums"
-                title={`Dieses Hardware-Modell ist für ${supportedLabel} ausgelegt und weicht von der aktuellen Systemspannung ab.`}
-              >
-                {supportedLabel}
-              </span>
+              <>
+                <span
+                  data-testid="hardware-preset-voltage-mismatch-badge"
+                  aria-hidden="true"
+                  className="rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warn-warning tabular-nums"
+                >
+                  {supportedLabel}
+                </span>
+                <span className="sr-only">{mismatchExplanation}</span>
+              </>
             )}
             {preset.isCustom && (
               <span
@@ -257,7 +280,7 @@ export function HardwarePresetPicker({
             type="button"
             data-testid="hardware-preset-picker-toggle"
             aria-expanded={isOpen}
-            aria-controls={listboxId}
+            aria-controls={isOpen ? panelId : undefined}
             onClick={handleToggle}
             className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded px-1 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
@@ -398,7 +421,7 @@ export function HardwarePresetPicker({
       )}
 
       {isOpen && canEdit && (
-        <div className="mt-2 min-w-0" onKeyDown={handlePickerKeyDown}>
+        <div id={panelId} className="mt-2 min-w-0" onKeyDown={handlePickerKeyDown}>
           <div className="relative flex min-w-0 items-center">
             <Search
               className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground"
@@ -410,8 +433,8 @@ export function HardwarePresetPicker({
               role="combobox"
               data-testid="hardware-preset-search"
               aria-label="Hardware-Modell suchen"
-              aria-expanded={isOpen}
-              aria-controls={listboxId}
+              aria-expanded={orderedPresets.length > 0}
+              aria-controls={orderedPresets.length > 0 ? listboxId : undefined}
               aria-autocomplete="list"
               aria-activedescendant={activeOptionId}
               value={query}
@@ -440,54 +463,62 @@ export function HardwarePresetPicker({
           </div>
 
           <div className="mt-1.5 overflow-hidden rounded border border-border bg-surface-raised">
-            <div
-              id={listboxId}
-              role="listbox"
-              aria-label="Verfügbare Hardware-Modelle"
-              data-testid="hardware-preset-listbox"
-              className="max-h-60 overflow-y-auto"
-            >
+            {orderedPresets.length > 0 && (
+              <div
+                id={listboxId}
+                role="listbox"
+                aria-label="Verfügbare Hardware-Modelle"
+                data-testid="hardware-preset-listbox"
+                className="max-h-60 overflow-y-auto"
+              >
+                {customPresets.length > 0 && (
+                  <div
+                    role="group"
+                    aria-labelledby={`${listboxId}-group-custom`}
+                    data-testid="hardware-preset-group-custom"
+                  >
+                    <div
+                      id={`${listboxId}-group-custom`}
+                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
+                      Eigene Modelle
+                    </div>
+                    {customPresets.map((preset, index) => renderPresetOption(preset, index))}
+                  </div>
+                )}
+                {standardPresets.length > 0 && (
+                  <div
+                    role="group"
+                    aria-labelledby={`${listboxId}-group-standard`}
+                    data-testid="hardware-preset-group-standard"
+                    className={customPresets.length > 0 ? 'border-t border-border' : undefined}
+                  >
+                    <div
+                      id={`${listboxId}-group-standard`}
+                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
+                      {systemVoltage && !showIncompatible
+                        ? `Katalog-Modelle (${systemVoltage} V)`
+                        : 'Katalog-Modelle'}
+                    </div>
+                    {standardPresets.map((preset, index) =>
+                      renderPresetOption(preset, customPresets.length + index)
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div role="status" aria-live="polite" aria-atomic="true" data-testid="hardware-preset-status">
               {orderedPresets.length === 0 ? (
                 <p className="px-3 py-3 text-xs text-muted-foreground">Kein passendes Modell gefunden.</p>
-              ) : (
-                <>
-                  {customPresets.length > 0 && (
-                    <div
-                      role="group"
-                      aria-labelledby={`${listboxId}-group-custom`}
-                      data-testid="hardware-preset-group-custom"
-                    >
-                      <div
-                        id={`${listboxId}-group-custom`}
-                        className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
-                      >
-                        Eigene Modelle
-                      </div>
-                      {customPresets.map((preset, index) => renderPresetOption(preset, index))}
-                    </div>
-                  )}
-                  {standardPresets.length > 0 && (
-                    <div
-                      role="group"
-                      aria-labelledby={`${listboxId}-group-standard`}
-                      data-testid="hardware-preset-group-standard"
-                      className={customPresets.length > 0 ? 'border-t border-border' : undefined}
-                    >
-                      <div
-                        id={`${listboxId}-group-standard`}
-                        className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
-                      >
-                        {systemVoltage && !showIncompatible
-                          ? `Katalog-Modelle (${systemVoltage} V)`
-                          : 'Katalog-Modelle'}
-                      </div>
-                      {standardPresets.map((preset, index) =>
-                        renderPresetOption(preset, customPresets.length + index)
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
+              ) : normalizedQuery ? (
+                <span className="sr-only">
+                  {orderedPresets.length === 1
+                    ? '1 passendes Modell gefunden.'
+                    : `${orderedPresets.length} passende Modelle gefunden.`}
+                </span>
+              ) : null}
             </div>
 
             {incompatibleCount > 0 && onToggleIncompatible && (
@@ -505,11 +536,17 @@ export function HardwarePresetPicker({
                 <button
                   type="button"
                   data-testid="hardware-preset-toggle-incompatible"
+                  aria-label="Modelle anderer Spannung anzeigen"
                   aria-pressed={showIncompatible}
                   onClick={onToggleIncompatible}
-                  className="shrink-0 font-semibold text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className={cn(
+                    'shrink-0 rounded px-1.5 py-0.5 font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    showIncompatible
+                      ? 'border border-primary bg-surface-raised text-foreground no-underline'
+                      : 'text-primary underline underline-offset-2'
+                  )}
                 >
-                  {showIncompatible ? 'Ausblenden' : 'Einblenden'}
+                  Anzeigen
                 </button>
               </div>
             )}
