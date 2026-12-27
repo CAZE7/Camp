@@ -257,12 +257,18 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
     expect(simulatedVerdict).toHaveAttribute('aria-atomic', 'true');
 
     const manualItemsContainer = screen.getByTestId('auto-fix-manual-items');
+    const initialManualLabel = `Verbleibende manuelle Punkte (${plan.remainingManualItems.length})`;
     const manualCountStatus = within(manualItemsContainer).getByRole('status');
+    const manualCountHeading = within(manualItemsContainer).getByRole('heading', {
+      level: 4,
+      name: initialManualLabel,
+    });
+    expect(manualCountHeading).not.toHaveAttribute('role');
+    expect(manualCountStatus).not.toBe(manualCountHeading);
+    expect(manualCountStatus).toContainElement(manualCountHeading);
     expect(manualCountStatus).toHaveAttribute('aria-live', 'polite');
     expect(manualCountStatus).toHaveAttribute('aria-atomic', 'true');
-    expect(manualCountStatus).toHaveTextContent(
-      `Verbleibende manuelle Punkte (${plan.remainingManualItems.length})`
-    );
+    expect(manualCountStatus).toHaveTextContent(initialManualLabel);
 
     // 3. Jede Checkbox verknüpft Titel via aria-labelledby sowie Diff-Werte und Begründung via aria-describedby
     for (const diff of plan.edgeDiffs) {
@@ -290,6 +296,22 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
       }
       expect(checkbox).toHaveAccessibleDescription(`${valuesEl!.textContent} ${plainReasons.join(' ')}`);
     }
+
+    // 4. Abwählen einer Diff-Checkbox aktualisiert sowohl Heading als auch Status-Wrapper
+    const firstCheckbox = screen.getAllByRole('checkbox')[0]!;
+    fireEvent.click(firstCheckbox);
+    const updatedHeading = within(manualItemsContainer).getByRole('heading', { level: 4 });
+    expect(updatedHeading).not.toHaveTextContent(initialManualLabel);
+    expect(updatedHeading).toHaveTextContent(/^Verbleibende manuelle Punkte \(\d+\)$/);
+    expect(manualCountStatus).toHaveTextContent(updatedHeading.textContent ?? '');
+    expect(manualCountStatus).toContainElement(updatedHeading);
+
+    // Wieder anwählen stellt den ursprünglichen Zähler in beiden Elementen wieder her
+    fireEvent.click(firstCheckbox);
+    expect(
+      within(manualItemsContainer).getByRole('heading', { level: 4, name: initialManualLabel })
+    ).toBeInTheDocument();
+    expect(manualCountStatus).toHaveTextContent(initialManualLabel);
   });
 });
 
