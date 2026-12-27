@@ -69,7 +69,7 @@ function InfoHint({
           'group/info-trigger inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden',
           compact && '-my-2 -mr-2'
         )}
-        aria-label={`Erklärung zu ${title} einblenden`}
+        aria-label={`Erklärung zu ${title}`}
         title={title}
       >
         <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-rule bg-bone text-ink-soft group-hover/info-trigger:bg-paper">
@@ -773,16 +773,18 @@ function ResultsView({
           <>
             {/* Main Result & Fit Status */}
             <div className="space-y-2.5 border border-oxide/30 bg-paper p-3.5">
-              <p className="kicker text-oxide">Benötigte Heizleistung</p>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="measure text-3xl leading-none font-semibold tracking-tight text-ink">
-                  {formatNumberDe(Q_total, 0)} <span className="text-lg font-semibold text-ink">Watt</span>
+              <div role="status" aria-live="polite" aria-atomic="true" className="space-y-2.5">
+                <p className="kicker text-oxide">Benötigte Heizleistung</p>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="measure text-3xl leading-none font-semibold tracking-tight text-ink">
+                    {formatNumberDe(Q_total, 0)} <span className="text-lg font-semibold text-ink">Watt</span>
+                  </p>
+                  <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
+                </div>
+                <p className="caption-xs text-ink-soft">
+                  Das ist die Leistung, die deine Heizung am kältesten Tag mindestens bringen muss.
                 </p>
-                <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
               </div>
-              <p className="caption-xs text-ink-soft">
-                Das ist die Leistung, die deine Heizung am kältesten Tag mindestens bringen muss.
-              </p>
               <ValidationCard validation={validation} recommendedName={recommendedName} />
             </div>
 

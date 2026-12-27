@@ -268,8 +268,12 @@ describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 
     expect(insideInput).toHaveAttribute('id', 'temp-inside');
     expect(outsideInput).toHaveAttribute('id', 'temp-outside');
 
-    expect(within(insideGroup).getByRole('slider', { name: 'Innentemperatur' })).toBeInTheDocument();
-    expect(within(outsideGroup).getByRole('slider', { name: 'Außentemperatur' })).toBeInTheDocument();
+    expect(
+      within(insideGroup).getByRole('slider', { name: 'Innentemperatur Schieberegler' })
+    ).toBeInTheDocument();
+    expect(
+      within(outsideGroup).getByRole('slider', { name: 'Außentemperatur Schieberegler' })
+    ).toBeInTheDocument();
   });
 
   it('vergibt eindeutige Namen für alle vier Regler und ihre Schritt-Tasten', () => {
@@ -286,7 +290,8 @@ describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 
     expect(sliders).toHaveLength(expectedLabels.length);
 
     for (const label of expectedLabels) {
-      expect(screen.getByRole('slider', { name: label })).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: label })).toBeInTheDocument();
+      expect(screen.getByRole('slider', { name: `${label} Schieberegler` })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: `${label} verringern` })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: `${label} erhöhen` })).toBeInTheDocument();
     }
@@ -310,8 +315,29 @@ describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 
     expect(summaries).toHaveLength(expectedTitles.length);
 
     const names = summaries.map((el) => el.getAttribute('aria-label'));
-    expect(names).toEqual(expectedTitles.map((title) => `Erklärung zu ${title} einblenden`));
+    expect(names).toEqual(expectedTitles.map((title) => `Erklärung zu ${title}`));
     expect(new Set(names).size).toBe(expectedTitles.length);
+  });
+
+  it('stellt die primäre Heizleistung als höfliche, atomare Status-Live-Region ohne verschachtelte Alerts bereit (WCAG 4.1.3)', () => {
+    render(<HeatingCalculatorPage />);
+
+    const resultHeading = screen.getByText('Benötigte Heizleistung');
+    const liveContainer = resultHeading.closest('[role="status"]');
+    expect(liveContainer).not.toBeNull();
+    expect(liveContainer).toHaveAttribute('aria-live', 'polite');
+    expect(liveContainer).toHaveAttribute('aria-atomic', 'true');
+    expect(liveContainer?.textContent).toMatch(/Watt/);
+
+    // ValidationCard (role="status" oder role="alert") darf nicht verschachtelt innerhalb der Q_total-Live-Region liegen.
+    expect(liveContainer?.querySelector('[role="status"], [role="alert"]')).toBeNull();
+
+    const initialText = liveContainer?.textContent;
+    const tempOutsideInput = screen.getByLabelText(/Temperatur/i, { selector: '#temp-outside' });
+    fireEvent.change(tempOutsideInput, { target: { value: '-20' } });
+
+    expect(liveContainer?.textContent).not.toBe(initialText);
+    expect(liveContainer?.querySelector('[role="status"], [role="alert"]')).toBeNull();
   });
 
   it('gruppiert die fünf Dämmstärken-Schaltflächen programmatisch mit aria-pressed', () => {
