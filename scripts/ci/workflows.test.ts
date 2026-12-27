@@ -3,6 +3,8 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 
+import { REQUIRED_STATUS_CHECK_CONTEXTS } from '../maintenance/syncMainRuleset';
+
 /**
  * Statische Prüfung der GitHub-Actions-Workflows (AGENTS.md K6).
  *
@@ -656,6 +658,7 @@ describe('GitHub-Actions-Workflows', () => {
     const codeql = readWorkflow('codeql.yml');
 
     expect(codeql.on).toHaveProperty('pull_request');
+    expect(codeql.on).toHaveProperty('merge_group');
     expect(codeql.on).toHaveProperty('schedule');
     const push = (codeql.on as { push?: { branches?: string[] } }).push;
     expect(push?.branches).toEqual(['main']);
@@ -769,5 +772,61 @@ describe('GitHub-Actions-Workflows', () => {
     expect(runScript, 'gh pr merge darf keinen ||-Fallback enthalten').not.toMatch(
       /gh\s+pr\s+merge[^\n]*\|\|/
     );
+  });
+
+  it('REQUIRED_STATUS_CHECK_CONTEXTS deckt alle deterministischen blockierenden Jobs aus quality.yml und codeql.yml ab', () => {
+    const ci = readWorkflow('ci.yml');
+    const quality = readWorkflow('quality.yml');
+    const codeql = readWorkflow('codeql.yml');
+
+    expect(codeql.on).toHaveProperty('merge_group');
+
+    const ciQualityJob = Object.values(ci.jobs).find((job) =>
+      job.uses?.includes('.github/workflows/quality.yml')
+    );
+    expect(ciQualityJob?.name, 'ci.yml muss quality.yml mit einem Job-Namen aufrufen').toBeTruthy();
+    const qualityPrefix = `${ciQualityJob!.name} / `;
+
+    const blockingQualityJobIds = ['quality', 'workflow-lint', 'requirements-matrix-check', 'e2e'] as const;
+
+    const expectedContexts: string[] = [];
+    for (const jobId of blockingQualityJobIds) {
+      const job = quality.jobs[jobId];
+      expect(job, `Blockierender Job "${jobId}" fehlt in quality.yml`).toBeDefined();
+      expect(job?.name, `Blockierender Job "${jobId}" hat keinen Namen in quality.yml`).toBeTruthy();
+      if (jobId !== 'e2e') {
+        expect(job?.if, `Blockierender Job "${jobId}" darf kein if-Gate tragen`).toBeUndefined();
+      }
+      expectedContexts.push(`${qualityPrefix}${job!.name}`);
+    }
+
+    const analyzeJob = codeql.jobs['analyze'];
+    expect(analyzeJob?.name, 'codeql.yml/analyze hat keinen Namen').toBeTruthy();
+    const languages = analyzeJob?.strategy?.matrix?.['language'];
+    expect(Array.isArray(languages)).toBe(true);
+    for (const language of languages as string[]) {
+      const resolvedName = analyzeJob!.name!.replace('${{ matrix.language }}', language);
+      expectedContexts.push(resolvedName);
+    }
+
+    for (const context of expectedContexts) {
+      expect(
+        REQUIRED_STATUS_CHECK_CONTEXTS,
+        `REQUIRED_STATUS_CHECK_CONTEXTS fehlt blockierender Check "${context}"`
+      ).toContain(context);
+    }
+
+    expect([...REQUIRED_STATUS_CHECK_CONTEXTS].sort()).toEqual([...expectedContexts].sort());
+
+    const visualJob = quality.jobs['visual'];
+    expect(visualJob?.name).toBeTruthy();
+    expect(
+      REQUIRED_STATUS_CHECK_CONTEXTS,
+      'Visuelles Gate bleibt bewusst advisory (run-visual: false in deploy.yml, TEST-005)'
+    ).not.toContain(`${qualityPrefix}${visualJob!.name}`);
+
+    for (const context of REQUIRED_STATUS_CHECK_CONTEXTS) {
+      expect(context, `Check "${context}" darf kein "CI / "-Präfix tragen`).not.toMatch(/^CI \/ /);
+    }
   });
 });

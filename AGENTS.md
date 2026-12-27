@@ -93,7 +93,7 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
 - Datenschutz-Gate (CI-Parität): `PRIVACY_NOTICE_GATE=block npm run ci:verify-privacy-notice`
 - LLMs-Sync-Gate (CI-Parität): `npm run seo:llms:check` (schreibfreier Abgleich von `public/llms.txt` & `public/llms-full.txt`; Teil von `npm run check`) · bei Drift neu erzeugen mit `npm run seo:llms`
 - Workflow-/Shell-Lint (CI-Parität): `actionlint .github/workflows/*.yml` · `shellcheck scripts/git-hooks/pre-commit scripts/git-hooks/pre-push scripts/maintenance/cleanup-merged-branches.sh`
-- Workflow-/Merge-Queue- & Doku-Gate (CI-Parität): `npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts`
+- Workflow-/Merge-Queue- & Doku-Gate (CI-Parität): `npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts scripts/maintenance/syncMainRuleset.test.ts`
 - Ruleset-/Merge-Queue-Drift-Check (lokal, Repo-Admin/`gh`): `npm run maintenance:sync-main-ruleset -- --dry-run` (Anwenden: `--execute`)
 - E2E: einmalig `npm run e2e:install`, dann `npm run e2e` (einzelner CI-Shard lokal: `npx playwright test --grep-invert "hält die Baseline" --shard=1/4`)
 - **Git-Hooks** (`core.hooksPath = scripts/git-hooks`, eingerichtet durch
