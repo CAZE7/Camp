@@ -2638,6 +2638,37 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
+    if (handoff.ladebooster) {
+      const sizedAmps = Math.round(handoff.ladebooster.sizedCurrentA);
+      const existingBooster = nextNodes.find((n) => n.type === 'dcdcCharger');
+      if (existingBooster) {
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingBooster.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  amps: sizedAmps,
+                },
+              }
+            : n
+        );
+        updatedNodeIds.push(existingBooster.id);
+      } else {
+        const created = buildElectricNode(
+          'dcdcCharger',
+          `Ladebooster ${sizedAmps} A`,
+          { x: 260, y: 40 },
+          {
+            amps: sizedAmps,
+            efficiency: 90,
+          }
+        );
+        nextNodes = nextNodes.concat(created);
+        createdNodeIds.push(created.id);
+      }
+    }
+
     // Ausdrücklich bestätigte Spannungsumstellung: übrige kompatible
     // Aufbaubatterien und Wechselrichter im selben Undo-Schritt angleichen
     // (Starterbatterien bleiben unberührt bei 12 V).

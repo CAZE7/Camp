@@ -125,7 +125,9 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
                     ? 'Spannungsfall'
                     : calculatorId === 'wechselrichter'
                       ? 'Wechselrichterauslegung'
-                      : 'Leitungsbemessung',
+                      : calculatorId === 'ladebooster'
+                        ? 'Ladestromauslegung'
+                        : 'Leitungsbemessung',
             pageId,
             dateModified: page.contentRevision,
             screenshot: articleImage,

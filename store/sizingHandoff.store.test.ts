@@ -71,6 +71,42 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(usePlannerStore.getState().canUndo).toBe(false);
   });
 
+  it('creates and updates a dcdcCharger node from ladebooster handoff', () => {
+    const handoff: SizingHandoffState = {
+      ladebooster: {
+        sizedCurrentA: 99,
+        targetCurrentA: 79.2,
+        deviceClass: '90-A-Klasse',
+        totalAlternatorLoadA: 130,
+        alternatorUtilizationPercent: 72.2,
+        alternatorA: 180,
+        batteryAh: 330,
+        chemistry: 'lifepo4',
+        driveHours: 5,
+        updatedAt: 1000,
+      },
+    };
+
+    const createdResult = usePlannerStore.getState().applySizingHandoff(handoff);
+    expect(createdResult.appliedCount).toBe(1);
+    expect(createdResult.createdNodeIds).toHaveLength(1);
+    const createdBooster = usePlannerStore.getState().nodes.find((n) => n.type === 'dcdcCharger');
+    expect(createdBooster?.data.amps).toBe(99);
+    expect(createdBooster?.data.efficiency).toBe(90);
+
+    const updatedResult = usePlannerStore.getState().applySizingHandoff({
+      ladebooster: {
+        ...handoff.ladebooster!,
+        sizedCurrentA: 60,
+        deviceClass: '60–70-A-Klasse',
+        updatedAt: 2000,
+      },
+    });
+    expect(updatedResult.appliedCount).toBe(1);
+    expect(updatedResult.updatedNodeIds).toEqual([createdBooster!.id]);
+    expect(usePlannerStore.getState().nodes.find((n) => n.id === createdBooster!.id)?.data.amps).toBe(60);
+  });
+
   it('updates existing battery, solar, and heater nodes and flags undersized MPPT controllers', () => {
     usePlannerStore.setState({
       nodes: [

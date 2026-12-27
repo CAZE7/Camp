@@ -3,6 +3,7 @@ import Link from 'next/link';
 // Nur diese Route lädt das Stylesheet; vorher hing es global in app/layout.tsx.
 import '@/app/ladebooster-vergleich.css';
 
+import { CalculatorRenderer } from '@/components/rechner/CalculatorRenderer';
 import {
   ATTRIBUTE,
   EINSATZFAELLE,
@@ -847,85 +848,9 @@ export function LadeboosterVergleich() {
               wird. Er empfiehlt kein Produkt und verkauft nichts.
             </p>
           </div>
-          <form className="lb-calc mt-4" id="lb-calc-form" noValidate>
-            <div className="lb-calc__grid">
-              <div className="lb-field">
-                <label htmlFor="lb-ah">Batteriekapazität (Ah)</label>
-                <input
-                  id="lb-ah"
-                  name="lb-ah"
-                  type="number"
-                  inputMode="numeric"
-                  min="50"
-                  max="1200"
-                  step="10"
-                  defaultValue="330"
-                />
-              </div>
-              <div className="lb-field">
-                <label htmlFor="lb-chem">Batteriechemie</label>
-                <select id="lb-chem" name="lb-chem" defaultValue="lifepo4">
-                  <option value="lifepo4">LiFePO4</option>
-                  <option value="lead">AGM / Gel / Blei</option>
-                </select>
-              </div>
-              <div className="lb-field">
-                <label htmlFor="lb-hours">Gewünschte Fahrzeit (h)</label>
-                <input
-                  id="lb-hours"
-                  name="lb-hours"
-                  type="number"
-                  inputMode="decimal"
-                  min="1"
-                  max="24"
-                  step="0.5"
-                  defaultValue="5"
-                />
-              </div>
-              <div className="lb-field">
-                <label htmlFor="lb-alt">Lichtmaschine (A)</label>
-                <input
-                  id="lb-alt"
-                  name="lb-alt"
-                  type="number"
-                  inputMode="numeric"
-                  min="40"
-                  max="400"
-                  step="5"
-                  defaultValue="180"
-                />
-              </div>
-            </div>
-            <div className="lb-calc__actions">
-              <button className="lb-button" type="submit">
-                Berechnen
-              </button>
-              <span className="lb-calc__hint">
-                90 % Wirkungsgrad, 20 A Fahrzeuglast, 20 % Zuschlag für die Konstantspannungsphase.
-              </span>
-            </div>
-            <dl className="lb-results" id="lb-result" aria-live="polite">
-              <div className="lb-result" data-lb-result="current">
-                <dt>Bedarf für deine Fahrzeit</dt>
-                <dd id="lb-out-current">–</dd>
-              </div>
-              <div className="lb-result" data-lb-result="class">
-                <dt>Geräteklasse</dt>
-                <dd id="lb-out-class">–</dd>
-              </div>
-              <div className="lb-result" data-lb-result="load">
-                <dt>Lichtmaschinenlast</dt>
-                <dd id="lb-out-load">–</dd>
-              </div>
-            </dl>
-            <p className="lb-result-note" id="lb-result-note" aria-atomic="true"></p>
-          </form>
-          <noscript>
-            <p className="lb-note mt-2">
-              Der Rechner benötigt JavaScript. Die Tabelle und die Entscheidungsfragen oben funktionieren
-              ohne.
-            </p>
-          </noscript>
+          <div className="mt-4">
+            <CalculatorRenderer calculator="ladebooster" />
+          </div>
           <p className="lb-note mt-2">
             Der Rechner ist bewusst konservativ. Er ersetzt weder das Datenblatt deiner Batterie noch die
             Prüfung der Lichtmaschine. Wenn die Last über 80 % liegt, ist das ein Prüfauftrag, keine Freigabe.
