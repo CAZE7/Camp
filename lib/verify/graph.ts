@@ -229,6 +229,13 @@ export function componentBehavior(node: Node): ComponentBehavior {
       };
     }
     case 'acBatteryCharger':
+      return {
+        kind: 'CONVERTER',
+        inputDomain: 'AC_LV',
+        outputDomain: 'DC_ELV',
+        efficiency: numberField(data, 'efficiency'),
+        continuousPowerW: null,
+      };
     case 'electroblock':
       return {
         kind: 'CONVERTER',
@@ -236,6 +243,7 @@ export function componentBehavior(node: Node): ComponentBehavior {
         outputDomain: 'DC_ELV',
         efficiency: numberField(data, 'efficiency'),
         continuousPowerW: null,
+        dcPassThrough: true,
       };
     case 'charger':
     case 'mpptController':
@@ -508,7 +516,8 @@ function busbarBranchFusePlacement(
       variant: repoVariant,
       ratedCurrentA: rating !== null && rating > 0 ? rating : 0,
       i2A: null,
-      breakingCapacityA: null,
+      breakingCapacityA: numberField(sourceData, 'fuseBreakingCapacity'),
+      maxVoltageV: numberField(sourceData, 'fuseMaxVoltageV'),
     },
     host: 'node',
     hostId: sourceNode.id,
@@ -721,7 +730,8 @@ export function buildConductionGraph(
               variant: slot.fuseType,
               ratedCurrentA: slot.rating,
               i2A: null,
-              breakingCapacityA: null,
+              breakingCapacityA: slot.breakingCapacityA,
+              maxVoltageV: slot.maxVoltageV,
             },
             host: 'node',
             hostId: slotEndpoint.node.id,

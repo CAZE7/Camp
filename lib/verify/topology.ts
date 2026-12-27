@@ -101,17 +101,26 @@ export function buildPortGraph(graph: ConductionGraph): PortGraph {
       continue;
     }
 
+    const isDcPassThroughConverter = behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true;
     if (
       behavior.kind !== 'PASSIVE' &&
       behavior.kind !== 'PROTECTION' &&
       behavior.kind !== 'MEASUREMENT' &&
-      behavior.kind !== 'TRANSFER_SWITCH'
+      behavior.kind !== 'TRANSFER_SWITCH' &&
+      !isDcPassThroughConverter
     ) {
       continue;
     }
     const isInterlockedTransferSwitch = behavior.kind === 'TRANSFER_SWITCH' && behavior.interlocked === true;
     const groups = new Map<string, Map<PortKey, PortRef>>();
     for (const port of component.ports) {
+      if (isDcPassThroughConverter) {
+        // Nur DC-Ports (`DC_ELV`, plus/minus) durchverbinden; `ac_in` (`AC_LV`)
+        // bleibt galvanisch vollständig isoliert.
+        if (port.domain !== 'DC_ELV' || (port.polarity !== 'positive' && port.polarity !== 'negative')) {
+          continue;
+        }
+      }
       const key = walkPolarity(port);
       const group = groups.get(key);
       if (group) group.set(port.key, port);
@@ -658,9 +667,14 @@ function checkShortPathWithoutLoad(graph: ConductionGraph, portGraph: PortGraph)
         if (!cable) return cableId === null;
         return cable.domain === 'DC_ELV' && cable.protections.length === 0;
       },
-      // … und als Zwischenschritt ausschließlich PASSIVE Bauteile (keine Last,
-      // kein Wandler, kein Schutzorgan, keine Messung).
-      acceptIntermediate: (port) => behaviorOf(graph, port.nodeId).kind === 'PASSIVE',
+      // … und als Zwischenschritt ausschließlich PASSIVE Bauteile sowie
+      // DC-Durchleitungs-Wandler (z. B. EBL) auf der DC-Seite (keine Last,
+      // kein normaler Wandler, kein Schutzorgan, keine Messung).
+      acceptIntermediate: (port) => {
+        const behavior = behaviorOf(graph, port.nodeId);
+        if (behavior.kind === 'PASSIVE') return true;
+        return behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true && port.domain === 'DC_ELV';
+      },
     });
     if (!result) continue;
     const path = describePath(graph, result.ports, portGraph);
@@ -991,10 +1005,15 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
       cable.domain === 'DC_ELV' && cable.from.polarity === 'positive' && cable.to.polarity === 'positive'
     );
   };
+  const isDcPassThroughPort = (port: PortRef): boolean => {
+    if (port.domain !== 'DC_ELV') return false;
+    const behavior = behaviorOf(graph, port.nodeId);
+    return behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true;
+  };
   const acceptPositiveIntermediate = (port: PortRef): boolean => {
     if (port.domain !== 'DC_ELV' || port.polarity !== 'positive') return false;
     const kind = behaviorOf(graph, port.nodeId).kind;
-    return kind === 'PASSIVE' || kind === 'PROTECTION' || kind === 'MEASUREMENT';
+    return kind === 'PASSIVE' || kind === 'PROTECTION' || kind === 'MEASUREMENT' || isDcPassThroughPort(port);
   };
 
   const acceptNegativeCable = (cableId: string | null): boolean => {
@@ -1009,7 +1028,13 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
   const acceptNegativeIntermediate = (port: PortRef): boolean => {
     if (!REFERENCE_POLARITIES.has(port.polarity)) return false;
     const kind = behaviorOf(graph, port.nodeId).kind;
-    return kind === 'PASSIVE' || kind === 'PROTECTION' || kind === 'MEASUREMENT' || kind === 'REFERENCE';
+    return (
+      kind === 'PASSIVE' ||
+      kind === 'PROTECTION' ||
+      kind === 'MEASUREMENT' ||
+      kind === 'REFERENCE' ||
+      isDcPassThroughPort(port)
+    );
   };
 
   const candidates = [...graph.components.values()]

@@ -536,6 +536,7 @@ export function checkStructuredData(
     forbidDateModified?: boolean;
     expectedDatasetUrls?: readonly string[];
     expectedItemListCount?: number;
+    expectedSoftwareHelpUrls?: readonly string[];
     expectedPotentialActionUrlTemplate?: string;
     forbidPotentialAction?: boolean;
   }
@@ -916,11 +917,15 @@ export function checkStructuredData(
   for (const node of dataCatalogs) {
     const isNonEmptyString = (val: unknown): val is string =>
       typeof val === 'string' && val.trim().length > 0;
+    const isNonEmptyStringArray = (val: unknown): val is string[] =>
+      Array.isArray(val) && val.length > 0 && val.every((item) => isNonEmptyString(item));
     for (const field of ['name', 'description', 'url', 'inLanguage', 'license']) {
       if (!isNonEmptyString(node[field])) {
         add('fehler', 'json-ld-datacatalog', `DataCatalog ohne ${field}.`);
       }
     }
+    const catalogId = isNonEmptyString(node['@id']) ? node['@id'] : undefined;
+    const catalogDescription = isNonEmptyString(node['description']) ? node['description'] : '';
     const datasets = Array.isArray(node['dataset']) ? node['dataset'] : [];
     if (datasets.length === 0) {
       add('fehler', 'json-ld-datacatalog', 'DataCatalog ohne dataset-Einträge.');
@@ -940,6 +945,23 @@ export function checkStructuredData(
         if (!isNonEmptyString(dataset[field])) {
           add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne ${field}.`);
         }
+      }
+      if (!isNonEmptyStringArray(dataset['variableMeasured'])) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne nicht-leeres variableMeasured.`);
+      }
+      if (!isNonEmptyString(dataset['measurementTechnique'])) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne measurementTechnique.`);
+      }
+      if (!isNonEmptyStringArray(dataset['keywords'])) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne nicht-leeres keywords.`);
+      }
+      const includedIn = dataset['includedInDataCatalog'];
+      const includedInId =
+        includedIn && typeof includedIn === 'object' && !Array.isArray(includedIn)
+          ? (includedIn as Record<string, unknown>)['@id']
+          : undefined;
+      if (!isNonEmptyString(includedInId) || (catalogId && includedInId !== catalogId)) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne gültiges includedInDataCatalog.`);
       }
       const datasetDateModified = dataset['dateModified'];
       if (typeof datasetDateModified !== 'string' || !isNormalizedContentRevision(datasetDateModified)) {
@@ -995,6 +1017,14 @@ export function checkStructuredData(
             `DataCatalog enthält keine DataDownload-Distribution für ${expectedUrl}.`
           );
         }
+        const fileName = expectedUrl.split('/').pop();
+        if (fileName && catalogDescription !== '' && !catalogDescription.includes(fileName)) {
+          add(
+            'fehler',
+            'json-ld-datacatalog',
+            `DataCatalog.description nennt Datensatz "${fileName}" nicht.`
+          );
+        }
       }
     }
   }
@@ -1039,6 +1069,43 @@ export function checkStructuredData(
       add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne nicht-leeres featureList.');
     if (typeof node['browserRequirements'] !== 'string' || node['browserRequirements'].trim().length === 0)
       add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne browserRequirements.');
+    if (typeof node['softwareVersion'] !== 'string' || node['softwareVersion'].trim().length === 0)
+      add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne softwareVersion.');
+    const rawSoftwareHelp = node['softwareHelp'];
+    const softwareHelpList = Array.isArray(rawSoftwareHelp)
+      ? rawSoftwareHelp
+      : rawSoftwareHelp && typeof rawSoftwareHelp === 'object'
+        ? [rawSoftwareHelp]
+        : [];
+    const hasValidSoftwareHelp =
+      softwareHelpList.length > 0 &&
+      softwareHelpList.every(
+        (entry) =>
+          entry !== null &&
+          typeof entry === 'object' &&
+          !Array.isArray(entry) &&
+          (entry as Record<string, unknown>)['@type'] === 'CreativeWork' &&
+          typeof (entry as Record<string, unknown>)['name'] === 'string' &&
+          ((entry as Record<string, unknown>)['name'] as string).trim().length > 0 &&
+          typeof (entry as Record<string, unknown>)['url'] === 'string' &&
+          ((entry as Record<string, unknown>)['url'] as string).trim().length > 0
+      );
+    if (!hasValidSoftwareHelp) {
+      add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne gültiges softwareHelp.');
+    } else if (options.expectedSoftwareHelpUrls) {
+      const helpUrls = new Set(
+        softwareHelpList.map((entry) => (entry as Record<string, unknown>)['url'] as string)
+      );
+      for (const expectedHelpUrl of options.expectedSoftwareHelpUrls) {
+        if (!helpUrls.has(expectedHelpUrl)) {
+          add(
+            'fehler',
+            'json-ld-pflichtfeld',
+            `WebApplication.softwareHelp fehlt Verweis auf ${expectedHelpUrl}.`
+          );
+        }
+      }
+    }
     if (!node['offers']) add('hinweis', 'json-ld-angebot', 'WebApplication ohne offers (Preisangabe).');
     if (options.expectedDateModified) {
       const actual = node['dateModified'];
@@ -1154,6 +1221,55 @@ export function checkStructuredData(
       const missing =
         value === undefined || value === null || (typeof value === 'string' && value.trim().length === 0);
       if (missing) add('fehler', 'json-ld-pflichtfeld', `TechArticle ohne ${field}.`);
+    }
+    const isNonEmptyText = (val: unknown): val is string => typeof val === 'string' && val.trim().length > 0;
+    const validateTermSet = (val: unknown, label: string): void => {
+      if (!val || typeof val !== 'object' || Array.isArray(val)) {
+        add('fehler', 'json-ld-pflichtfeld', `${label} muss ein DefinedTermSet-Objekt sein.`);
+        return;
+      }
+      const record = val as Record<string, unknown>;
+      if (
+        record['@type'] !== 'DefinedTermSet' ||
+        !isNonEmptyText(record['@id']) ||
+        !isNonEmptyText(record['name']) ||
+        !isNonEmptyText(record['description'])
+      ) {
+        add(
+          'fehler',
+          'json-ld-pflichtfeld',
+          `${label} benötigt @type="DefinedTermSet", @id, name und description.`
+        );
+      }
+      if (record['isPartOf'] !== undefined) {
+        validateTermSet(record['isPartOf'], `${label}.isPartOf`);
+      }
+    };
+    const about = node['about'];
+    if (!about || typeof about !== 'object' || Array.isArray(about)) {
+      add(
+        'fehler',
+        'json-ld-pflichtfeld',
+        'TechArticle ohne strukturiertes about-Objekt (DefinedTerm oder Thing).'
+      );
+    } else {
+      const aboutRecord = about as Record<string, unknown>;
+      const aboutType = aboutRecord['@type'];
+      if (
+        (aboutType !== 'DefinedTerm' && aboutType !== 'Thing') ||
+        !isNonEmptyText(aboutRecord['@id']) ||
+        !isNonEmptyText(aboutRecord['name']) ||
+        !isNonEmptyText(aboutRecord['description'])
+      ) {
+        add(
+          'fehler',
+          'json-ld-pflichtfeld',
+          'TechArticle.about benötigt @type ("DefinedTerm" oder "Thing"), @id, name und description.'
+        );
+      }
+      if (aboutRecord['inDefinedTermSet'] !== undefined) {
+        validateTermSet(aboutRecord['inDefinedTermSet'], 'TechArticle.about.inDefinedTermSet');
+      }
     }
     if (options.expectedDateModified) {
       const actual = node['dateModified'];

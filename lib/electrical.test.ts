@@ -218,8 +218,8 @@ describe('M11-1: maxFuseForDisplay — Anzeige-Klemmung statt Render-Crash', () 
 
   it('klemmt Nicht-Normquerschnitte auf die größte Normstufe darunter ein', () => {
     expect(maxFuseForDisplay(2.75)).toBe(calculateMaxFuse(2.5));
-    expect(maxFuseForDisplay(95)).toBe(calculateMaxFuse(70)); // Import-Fall
-    expect(() => calculateMaxFuse(95)).toThrow(RangeError); // strikt bleibt strikt
+    expect(maxFuseForDisplay(240)).toBe(calculateMaxFuse(185)); // Import-Fall oberhalb 185 mm²
+    expect(() => calculateMaxFuse(240)).toThrow(RangeError); // strikt bleibt strikt
   });
 
   it('ELE-012: unter 1,5 mm² keine Behauptung mehr (0 statt 1,5-mm²-Zeile)', () => {
@@ -237,7 +237,7 @@ describe('M11-1: maxFuseForDisplay — Anzeige-Klemmung statt Render-Crash', () 
 
 describe('ELE-011: fuseLimitForInstalledCrossSection — zweistufige Sicherungsgrenze', () => {
   it('liefert für Normquerschnitte die Tabellenzeile (kritisch = konservativ)', () => {
-    for (const cs of [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70]) {
+    for (const cs of [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185]) {
       expect(fuseLimitForInstalledCrossSection(cs)).toEqual({
         status: 'modelCapped',
         maxFuse: FUSE_MAP[cs],
@@ -262,14 +262,14 @@ describe('ELE-011: fuseLimitForInstalledCrossSection — zweistufige Sicherungsg
   });
 
   it('führt Nicht-Norm oberhalb des Modellrands zu noModelAbove (kein kritisches Urteil)', () => {
-    // 95 mm²: Modell endet bei 70 mm² — keine Normstufe darüber mit Tabellenzeile.
-    expect(fuseLimitForInstalledCrossSection(95)).toEqual({
-      status: 'noModelAbove',
-      conservativeMaxFuse: 100,
-    });
+    // 240 mm² / 300 mm²: Modell endet bei 185 mm² — keine Normstufe darüber mit Tabellenzeile.
     expect(fuseLimitForInstalledCrossSection(240)).toEqual({
       status: 'noModelAbove',
-      conservativeMaxFuse: 100,
+      conservativeMaxFuse: FUSE_MAP[185],
+    });
+    expect(fuseLimitForInstalledCrossSection(300)).toEqual({
+      status: 'noModelAbove',
+      conservativeMaxFuse: FUSE_MAP[185],
     });
   });
 });
@@ -322,7 +322,7 @@ describe('ELE-012: Sub-1,5-mm²-Querschnitte und ungültige Eingaben (Safety Rev
     expect(maxFuseForDisplay(1.5)).toBe(FUSE_MAP[1.5]);
     expect(maxFuseForDisplay(2)).toBe(FUSE_MAP[1.5]); // geklemmt auf 1,5 mm² (unchanged)
     expect(maxFuseForDisplay(2.5)).toBe(FUSE_MAP[2.5]);
-    expect(maxFuseForDisplay(95)).toBe(FUSE_MAP[70]);
+    expect(maxFuseForDisplay(240)).toBe(FUSE_MAP[185]);
   });
 
   it('assessCableSelection: gespeicherte Sub-1,5-Werte werden als VERBAUT bewertet (nicht aufgerundet)', () => {
@@ -357,8 +357,8 @@ describe('ELE-012: Sub-1,5-mm²-Querschnitte und ungültige Eingaben (Safety Rev
           expect(maxFuseForDisplay(cs)).toBe(0);
           return;
         }
-        if (cs <= 70) {
-          // 1,5 ≤ cs ≤ 70: immer entscheidbar (eigene Zeile oder aufrundende
+        if (cs <= 185) {
+          // 1,5 ≤ cs ≤ 185: immer entscheidbar (eigene Zeile oder aufrundende
           // Normstufe) — Status ist die Urteilsgrundlage, echte Narrowing:
           if (limit.status !== 'modelCapped') {
             throw new Error(`cs=${cs}: unerwarteter Status ${limit.status}`);
@@ -384,7 +384,7 @@ describe('ELE-012: Sub-1,5-mm²-Querschnitte und ungültige Eingaben (Safety Rev
           expect(maxFuseForDisplay(cs)).toBeLessThanOrEqual(FUSE_MAP[nextRow]);
           return;
         }
-        expect(limit).toEqual({ status: 'noModelAbove', conservativeMaxFuse: FUSE_MAP[70] });
+        expect(limit).toEqual({ status: 'noModelAbove', conservativeMaxFuse: FUSE_MAP[185] });
       }),
       { numRuns: 500 }
     );
@@ -467,5 +467,20 @@ describe('Nennspannungs-Skalierung und Verlegebedingungen (calculateCrossSection
       maxFuse: 0,
       conservativeMaxFuse: 0,
     });
+  });
+
+  it('erweitert VDE_SIZES, VDE_AMPACITY und abgeleitete FUSE_MAP konsistent für 95–185 mm²', () => {
+    expect(VDE_SIZES.slice(-4)).toEqual([95, 120, 150, 185]);
+    expect(VDE_AMPACITY[95]).toBe(201);
+    expect(VDE_AMPACITY[120]).toBe(232);
+    expect(VDE_AMPACITY[150]).toBe(258);
+    expect(VDE_AMPACITY[185]).toBe(294);
+    expect(FUSE_MAP[95]).toBe(125);
+    expect(FUSE_MAP[120]).toBe(160);
+    expect(FUSE_MAP[150]).toBe(160);
+    expect(FUSE_MAP[185]).toBe(200);
+    for (const cs of [95, 120, 150, 185]) {
+      expect(FUSE_MAP[cs]!).toBeLessThanOrEqual(VDE_AMPACITY[cs]! * DERATE_FACTOR + 1e-9);
+    }
   });
 });

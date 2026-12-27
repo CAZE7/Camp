@@ -109,9 +109,9 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).not.toContain('Spannungsfall der Leitung');
   });
 
-  it('zeigt bei einer Strecke jenseits der Normreihe keine 70,0-mm²-Empfehlung', () => {
+  it('zeigt bei einer Strecke jenseits der Normreihe keine 185,0-mm²-Empfehlung', () => {
     render(<SpannungsabfallRechner />);
-    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '30' } });
     fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
       target: { value: '100' },
     });
@@ -121,7 +121,7 @@ describe('Spannungsfall-Rechner', () => {
 
     expect(status().textContent).toContain('außerhalb der Normreihe');
     expect(status().textContent).toContain('größte modellierte Normgröße');
-    expect(status().textContent).not.toContain('70,0 mm²');
+    expect(status().textContent).not.toContain('185,0 mm²');
   });
 
   it('spiegelt die Bereichsgrenzen in den Feld-Attributen', () => {

@@ -7,6 +7,7 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
@@ -1910,5 +1911,106 @@ describe('Schema-abgeleitete Obergrenzen in allen 9 Inspectoren & 100.000-W-Leis
     fireEvent.change(screen.getByLabelText(/Spitzenleistung \(W\)/i), { target: { value: '100000' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-hi', { surgePower: 100_000 });
     inv.unmount();
+  });
+
+  it('bietet Datenblatt-Felder für Max. DC-Spannung und Abschaltvermögen in FusedBusbarInspector und abgesicherter Busbar', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const fb = render(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-1',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 125,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    const slot1MaxV = document.getElementById('fb-1-slot1MaxVoltageV') as HTMLInputElement;
+    const slot1Breaking = document.getElementById('fb-1-slot1BreakingCapacityA') as HTMLInputElement;
+    expect(slot1MaxV).not.toBeNull();
+    expect(slot1Breaking).not.toBeNull();
+
+    fireEvent.change(slot1MaxV, { target: { value: '58' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-1', { slot1MaxVoltageV: 58 });
+    fireEvent.change(slot1Breaking, { target: { value: '2000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-1', { slot1BreakingCapacityA: 2000 });
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-1',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 125,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+            slot1MaxVoltageV: 58,
+            slot1BreakingCapacityA: 2000,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(slot1MaxV, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-1', { slot1MaxVoltageV: undefined });
+    fb.unmount();
+
+    onUpdateNodeData.mockClear();
+    const bus = render(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-1',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    const busMaxV = document.getElementById('bus-1-fuseMaxVoltageV') as HTMLInputElement;
+    const busBreaking = document.getElementById('bus-1-fuseBreakingCapacity') as HTMLInputElement;
+    expect(busMaxV).not.toBeNull();
+    expect(busBreaking).not.toBeNull();
+
+    fireEvent.change(busMaxV, { target: { value: '70' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseMaxVoltageV: 70 });
+    fireEvent.change(busBreaking, { target: { value: '2500' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseBreakingCapacity: 2500 });
+    bus.rerender(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-1',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+            fuseMaxVoltageV: 70,
+            fuseBreakingCapacity: 2500,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(busBreaking, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseBreakingCapacity: undefined });
+    bus.unmount();
   });
 });

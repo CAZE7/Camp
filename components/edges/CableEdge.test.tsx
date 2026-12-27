@@ -778,15 +778,15 @@ describe('collectEdgeErrors — ELE-011 (Sicherung vs. Nicht-Normquerschnitt)', 
     };
   };
 
-  it('95 mm² + 125 A: KEIN kritisches „Sicherung zu groß“ (war false-critical, erwartet=100)', () => {
-    const { maxFuse, conservativeMaxFuse } = limitsFor(95);
+  it('240 mm² + 250 A: KEIN kritisches „Sicherung zu groß“ (oberhalb 185 mm² konservativ erwartet=200)', () => {
+    const { maxFuse, conservativeMaxFuse } = limitsFor(240);
     const errors = collectEdgeErrors({
       edgeDomain: 'DC_12V',
-      data: { length: 3, crossSection: 95, edgeDomain: 'DC_12V', fuseSize: 125, fuseOffset: 0.1 },
-      I: 83.3,
+      data: { length: 3, crossSection: 240, edgeDomain: 'DC_12V', fuseSize: 250, fuseOffset: 0.1 },
+      I: 180,
       maxFuse,
       conservativeMaxFuse,
-      crossSection: 95,
+      crossSection: 240,
       isPlus: true,
       sourceNodeType: 'battery',
       targetNodeType: 'consumer',
@@ -798,19 +798,19 @@ describe('collectEdgeErrors — ELE-011 (Sicherung vs. Nicht-Normquerschnitt)', 
     const gap = errors.find((err) => err.ruleId === 'fuse-undetermined');
     expect(gap).toBeDefined();
     expect(gap!.severity).toBe('info');
-    expect(gap!.measuredValue).toBe(125);
-    expect(gap!.expectedValue).toBe(100);
+    expect(gap!.measuredValue).toBe(250);
+    expect(gap!.expectedValue).toBe(200);
   });
 
-  it('95 mm² + 100 A: konservativ zulässig, keine Meldung', () => {
-    const { maxFuse, conservativeMaxFuse } = limitsFor(95);
+  it('240 mm² + 200 A: konservativ zulässig, keine Meldung', () => {
+    const { maxFuse, conservativeMaxFuse } = limitsFor(240);
     const errors = collectEdgeErrors({
       edgeDomain: 'DC_12V',
-      data: { length: 3, crossSection: 95, edgeDomain: 'DC_12V', fuseSize: 100, fuseOffset: 0.1 },
-      I: 80,
+      data: { length: 3, crossSection: 240, edgeDomain: 'DC_12V', fuseSize: 200, fuseOffset: 0.1 },
+      I: 180,
       maxFuse,
       conservativeMaxFuse,
-      crossSection: 95,
+      crossSection: 240,
       isPlus: true,
       sourceNodeType: 'battery',
       targetNodeType: 'consumer',

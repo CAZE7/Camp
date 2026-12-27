@@ -38,6 +38,12 @@ describe('PageStructuredData', () => {
     expect(article?.['image']).toBe(siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path));
     expect(article?.['author']).toEqual({ '@id': siteNodeId('author') });
     expect(article?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
+    expect(article?.['about']).toEqual(
+      expect.objectContaining({
+        '@type': 'DefinedTerm',
+        '@id': siteNodeId(`topic-${page.topicId}`),
+      })
+    );
     expect(article?.['citation']).toBeUndefined();
   });
 

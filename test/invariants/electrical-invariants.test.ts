@@ -97,7 +97,7 @@ describe('I-E-01 — unzulässige Eingabe erzeugt einen Fehler, keinen Default',
 
   it('die Belastbarkeit wirft bei unbekanntem Querschnitt', () => {
     expect(() => calculateCableIz({ crossSectionMm2: 3 })).toThrow(RangeError);
-    expect(() => calculateCableIz({ crossSectionMm2: 95 })).toThrow(RangeError);
+    expect(() => calculateCableIz({ crossSectionMm2: 240 })).toThrow(RangeError);
   });
 
   it('die Verlegebedingungen werfen bei unbekannter Bedingung oder Nicht-Zahl', () => {

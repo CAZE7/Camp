@@ -49,6 +49,20 @@ describe('lib/domain/fusedBusbar', () => {
       rating: 250,
       fuseType: 'mega',
       label: 'Wechselrichter',
+      maxVoltageV: null,
+      breakingCapacityA: null,
+    });
+    const slotWithOverrides = readFusedBusbarSlot(
+      { ...data, slot1MaxVoltageV: 58, slot1BreakingCapacityA: 2000 },
+      1
+    );
+    expect(slotWithOverrides).toEqual({
+      slot: 1,
+      rating: 250,
+      fuseType: 'mega',
+      label: 'Wechselrichter',
+      maxVoltageV: 58,
+      breakingCapacityA: 2000,
     });
     expect(readFusedBusbarSlots(data)).toHaveLength(4);
     expect(readFusedBusbarSlotForHandle(data, 'slot-2-plus')).toMatchObject({
@@ -207,5 +221,155 @@ describe('lib/domain/fusedBusbar', () => {
     // Shunt rated 500 A with ~150 A load -> no violation
     const passReport = verifyPlan({ nodes: makeNodes(500), edges, options: opts });
     expect(passReport.events.filter((e) => e.ruleId === 'AMP-011-shunt-ampacity')).toEqual([]);
+  });
+
+  it('propagates slotNMaxVoltageV/slotNBreakingCapacityA on fusedBusbar and fuseMaxVoltageV/fuseBreakingCapacity on fused busbar to clear 32V AMP-004 violations on 51.2V plans', () => {
+    const opts = { profile: 'CAMP_MODEL' as const, context: 'VEHICLE' as const };
+    const bat48: Node = {
+      id: 'bat-48',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: {
+        label: '48V LiFePO4',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        internalResistance: 30,
+      },
+    };
+    const load48: Node = {
+      id: 'load-48',
+      type: 'consumer',
+      position: { x: 600, y: 0 },
+      data: { label: '48V Last', watts: 1000, hours: 1 },
+    };
+
+    // 1. fusedBusbar: without overrides -> 32V AMP-004 VIOLATION; with 58V/2000A -> passes
+    const makeFusedBusbarPlan = (withOverrides: boolean) => ({
+      nodes: [
+        bat48,
+        {
+          id: 'dist-48',
+          type: 'fusedBusbar',
+          position: { x: 300, y: 0 },
+          data: {
+            label: 'Lynx Distributor',
+            rating: 1000,
+            slot1Rating: 60,
+            slot1FuseType: 'mega',
+            slot1Label: 'Last',
+            ...(withOverrides ? { slot1MaxVoltageV: 58, slot1BreakingCapacityA: 2000 } : {}),
+          },
+        },
+        load48,
+      ] as Node[],
+      edges: [
+        {
+          id: 'e-bat-dist-p',
+          source: 'bat-48',
+          sourceHandle: 'plus',
+          target: 'dist-48',
+          targetHandle: 'plus',
+          data: { length: 0.5, crossSection: 25, fuseSize: 100, fuseType: 'classT', fuseOffset: 0.1 },
+        },
+        {
+          id: 'e-bat-dist-m',
+          source: 'bat-48',
+          sourceHandle: 'minus',
+          target: 'dist-48',
+          targetHandle: 'minus',
+          data: { length: 0.5, crossSection: 25 },
+        },
+        {
+          id: 'e-dist-load-p',
+          source: 'dist-48',
+          sourceHandle: 'slot-1-plus',
+          target: 'load-48',
+          targetHandle: 'plus',
+          data: { length: 1.0, crossSection: 16 },
+        },
+        {
+          id: 'e-dist-load-m',
+          source: 'dist-48',
+          sourceHandle: 'slot-1-minus',
+          target: 'load-48',
+          targetHandle: 'minus',
+          data: { length: 1.0, crossSection: 16 },
+        },
+      ] as Edge[],
+    });
+
+    const fbFail = verifyPlan({ ...makeFusedBusbarPlan(false), options: opts });
+    const fbFailAmp004 = fbFail.events.filter((e) => e.ruleId === 'AMP-004-breaking-capacity');
+    expect(fbFailAmp004.some((e) => e.kind === 'VIOLATION' && e.unit === 'V')).toBe(true);
+
+    const fbPass = verifyPlan({ ...makeFusedBusbarPlan(true), options: opts });
+    const fbPassAmp004 = fbPass.events.filter((e) => e.ruleId === 'AMP-004-breaking-capacity');
+    expect(fbPassAmp004).toEqual([]);
+
+    // 2. fused busbar: without overrides -> 32V AMP-004 VIOLATION; with fuseMaxVoltageV/fuseBreakingCapacity -> passes
+    const makeFusedRegularBusbarPlan = (withOverrides: boolean) => ({
+      nodes: [
+        bat48,
+        {
+          id: 'bus-48',
+          type: 'busbar',
+          position: { x: 300, y: 0 },
+          data: {
+            label: 'Fused Busbar',
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            fuseSlots: 4,
+            branchFuseRating: 60,
+            fuseType: 'mega',
+            ...(withOverrides ? { fuseMaxVoltageV: 58, fuseBreakingCapacity: 2000 } : {}),
+          },
+        },
+        load48,
+      ] as Node[],
+      edges: [
+        {
+          id: 'e-bat-bus-p',
+          source: 'bat-48',
+          sourceHandle: 'plus',
+          target: 'bus-48',
+          targetHandle: 'plus',
+          data: { length: 0.5, crossSection: 25, fuseSize: 100, fuseType: 'classT', fuseOffset: 0.1 },
+        },
+        {
+          id: 'e-bat-bus-m',
+          source: 'bat-48',
+          sourceHandle: 'minus',
+          target: 'bus-48',
+          targetHandle: 'minus',
+          data: { length: 0.5, crossSection: 25 },
+        },
+        {
+          id: 'e-bus-load-p',
+          source: 'bus-48',
+          sourceHandle: 'plus',
+          target: 'load-48',
+          targetHandle: 'plus',
+          data: { length: 1.0, crossSection: 16 },
+        },
+        {
+          id: 'e-bus-load-m',
+          source: 'bus-48',
+          sourceHandle: 'minus',
+          target: 'load-48',
+          targetHandle: 'minus',
+          data: { length: 1.0, crossSection: 16 },
+        },
+      ] as Edge[],
+    });
+
+    const busFail = verifyPlan({ ...makeFusedRegularBusbarPlan(false), options: opts });
+    const busFailAmp004 = busFail.events.filter((e) => e.ruleId === 'AMP-004-breaking-capacity');
+    expect(busFailAmp004.some((e) => e.kind === 'VIOLATION' && e.unit === 'V')).toBe(true);
+
+    const busPass = verifyPlan({ ...makeFusedRegularBusbarPlan(true), options: opts });
+    const busPassAmp004 = busPass.events.filter((e) => e.ruleId === 'AMP-004-breaking-capacity');
+    expect(busPassAmp004).toEqual([]);
   });
 });

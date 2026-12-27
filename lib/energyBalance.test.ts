@@ -616,4 +616,32 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.consumption.acConsumersAh).toBeCloseTo(1000 / 12.8, 4);
     expect(result.assumptions.inverterEfficiency).toBeCloseTo(0.92, 6);
   });
+
+  it('berücksichtigt den internen EBL-Lader (electroblock) bei vorhandenem Landstrom und 6-h-Override', () => {
+    const eblNodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'shore', type: 'shorePower', position: pos, data: { label: 'Landstrom 230V', amps: 16 } },
+      { id: 'ebl', type: 'electroblock', position: pos, data: { label: 'Schaudt EBL 99', amps: 18 } },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 120, hours: 4 } },
+    ];
+
+    const withShore = calculateEnergyBalance({
+      nodes: eblNodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu', shoreChargingEnabled: true, shoreHoursOverride: 6 },
+    });
+    expect(withShore.assumptions.hasShoreCharger).toBe(true);
+    expect(withShore.recharge.shoreAcAh).toBeCloseTo((18 * 6) / 1.15, 4);
+
+    // Ohne shorePower-Knoten keine Phantom-Landstromladung
+    const withoutShore = calculateEnergyBalance({
+      nodes: eblNodes.filter((n) => n.type !== 'shorePower'),
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu', shoreChargingEnabled: true, shoreHoursOverride: 6 },
+    });
+    expect(withoutShore.assumptions.hasShoreCharger).toBe(false);
+    expect(withoutShore.recharge.shoreAcAh).toBe(0);
+  });
 });

@@ -101,6 +101,8 @@ export const VDE_CABLE_OUTER_DIAMETERS: Record<number, number> = {
   70.0: 15.5,
   95.0: 18.0,
   120.0: 20.0,
+  150.0: 22.5,
+  185.0: 25.0,
 };
 
 /**

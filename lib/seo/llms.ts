@@ -17,21 +17,34 @@ import {
   MIN_STANDARD_CROSS_SECTION_MM2,
   SYSTEM_VOLTAGES,
 } from '../cableSizing';
-import { formatHardwarePresetDatasetDescription } from '../domain/hardwarePresetMetadata';
+import {
+  HARDWARE_PRESET_MANUFACTURERS,
+  formatHardwarePresetDatasetDescription,
+} from '../domain/hardwarePresetMetadata';
 import { DERATE_FACTOR, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '../electrical';
+import { EBL_MODELS } from '../eblRetrofit';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
 import { RULE_MATRIX } from '../verify/rules';
 import type { PassNumber } from '../verify/types';
 import { formatVoltageList } from '../voltageFormat';
+import { WATER_RULE_MATRIX } from '../water/rules';
+import {
+  MAX_PRESSURE_PIPE_VELOCITY_MPS,
+  MIN_GRAY_DRAIN_DIAMETER_MM,
+  MIN_GRAY_TO_FRESH_RATIO,
+  WATER_PIPE_INNER_DIAMETERS,
+} from '../water/types';
 import { CONTENT_PAGES } from './content';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, PAGES, SITEMAP_ROUTES } from './inventory';
 import { ATTRIBUTE, EINSATZFAELLE, GERAETE, KLASSEN, PREISSTAND_LABEL } from './ladeboosterGeraete';
+import { resolveNormCitations } from './normCatalog';
 import { PLANNER_CAPABILITY_INTENT_KEYWORDS } from './plannerCapabilities';
 import { flagshipStaticContentFor, type StaticPageLlmsContent } from './staticContent';
 import {
   ELECTRICAL_CALCULATOR_DEEP_LINKS,
   FLAGSHIP_TOOL_DEEP_LINKS,
+  toolDeepLinkByPath,
   toolDeepLinkExampleUrl,
   toolDeepLinkTemplateUrl,
 } from './toolDeepLinks';
@@ -145,46 +158,214 @@ export const LLMS_DATA_DATASETS = [
     label: 'Rechner-Spezifikationen & Übersicht (capabilities.json)',
     description:
       'Alle Rechner, Eingabeparameter, Einheiten, gültige Bereiche, Formeln, Modellgrenzen, Sicherheitshinweise und Links zu allen JSON-Datensätzen.',
+    variableMeasured: [
+      'Rechner-Eingabeparameter',
+      'Gültige Wertebereiche',
+      'Einheiten',
+      'Deep-Link-URL-Templates',
+      'Modellgrenzen',
+    ],
+    measurementTechnique:
+      'Deterministische Ableitung aus den TypeScript-Rechner- und Deep-Link-Spezifikationen des 12V-Planers zur Build-Zeit',
+    keywords: [
+      '12V-Planer',
+      'Rechner-Spezifikation',
+      'JSON-API',
+      'Deep-Links',
+      'Camper-Elektrik',
+      'Heizlast',
+      'Dachplanung',
+    ],
   },
   {
     file: 'cable-sizing-tables.json',
     label: 'Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)',
     description:
       'DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Derating (0,7), Sicherungszuordnung, Häufungsfaktoren, Kupferleitfähigkeit und vorberechnete 12-V-, 24-V- und 48-V-Referenztabellen.',
+    variableMeasured: [
+      'Kabelquerschnitt (mm²)',
+      'Strombelastbarkeit nach DIN VDE 0298-4 (A)',
+      'Design-Strombelastbarkeit mit Derating 0,7 (A)',
+      'Sicherungsnennstrom (A)',
+      'Häufungsfaktor',
+      'Spannungsfall (V, %)',
+      'Kupferleitfähigkeit (m/(Ω·mm²))',
+    ],
+    measurementTechnique:
+      'Norm-Tabellenwerte nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) mit 0,7-Derating sowie analytische Spannungsfall- und Leitungsberechnung für 12 V, 24 V und 48 V',
+    keywords: [
+      'DIN VDE 0298-4',
+      'Kabelquerschnitt',
+      'Spannungsfall',
+      'Strombelastbarkeit',
+      'Sicherung',
+      '12 V',
+      '24 V',
+      '48 V',
+    ],
   },
   {
     file: 'battery-solar-constants.json',
     label: 'Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)',
     description:
       'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.',
+    variableMeasured: [
+      'Entladetiefe DoD (%)',
+      'Peukert-Exponent',
+      'Ladezeit-Derating-Faktor',
+      'Solar-Winterfaktor',
+      'MPP-Nennspannung (V)',
+      'Standard-Solarertrag (kWh/kWp/Tag)',
+      'Wechselrichter-Wirkungsgrad',
+      'Anlaufstrom-Faktor',
+    ],
+    measurementTechnique:
+      'Kuratierte physikalische Modellkonstanten für LiFePO4, AGM, Gel und Nassblei sowie Solar- und Wechselrichter-Auslegungsfaktoren aus dem 12V-Planer-Rechenkern',
+    keywords: ['LiFePO4', 'AGM', 'Gel', 'Peukert', 'Entladetiefe', 'Solaranlage', 'MPPT', 'Wechselrichter'],
   },
   {
     file: 'heater-catalog.json',
     label: 'Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)',
     description:
       'Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), thermodynamische Konstanten und Heizlast-Formeln.',
+    variableMeasured: [
+      'Heizleistung (W)',
+      'Stromaufnahme (A)',
+      'Kraftstoffverbrauch (l/h)',
+      'Fahrzeug-Oberfläche (m²)',
+      'Referenz-Außentemperatur (°C)',
+      'Wärmedurchgangskoeffizient U-Wert (W/(m²·K))',
+    ],
+    measurementTechnique:
+      'Hersteller-Datenblattwerte für Camper-Standheizungen und Fahrzeugvorlagen kombiniert mit vereinfachter U-Wert- und Lüftungswärmeverlust-Berechnung',
+    keywords: [
+      'Standheizung',
+      'Diesel-Standheizung',
+      'Heizlast',
+      'Camper-Dämmung',
+      'U-Wert',
+      'Fahrzeugvorlagen',
+    ],
   },
   {
     file: 'ladebooster-catalog.json',
     label: 'Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)',
     description:
       'Neun verglichene Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen, redaktioneller Einordnung, Haken, Preisstand und Hersteller-/Handbuch-Links.',
+    variableMeasured: [
+      'Nenn-Ladestrom (A)',
+      'Leistungsklasse',
+      'Galvanische Trennung',
+      'Spannungsbereich',
+      'Wirkungsgrad',
+      'Abmessungen und Gewicht',
+    ],
+    measurementTechnique:
+      'Redaktionelle Auswertung von Herstellerdatenblättern und Handbüchern für 9 DC-DC-Ladebooster (30–120 A) ohne maschinelle Preis- oder Bewertungsversprechen',
+    keywords: ['Ladebooster', 'DC-DC-Lader', 'Euro 6', 'Lichtmaschine', 'LiFePO4', 'Camper-Laden'],
   },
   {
     file: 'templates.json',
     label: 'Schaltplan-Vorlagen (templates.json)',
     description:
       'Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.',
+    variableMeasured: [
+      'Systemspannung (V)',
+      'Bauteilanzahl',
+      'Leitungsanzahl',
+      'Leitungsquerschnitte (mm²)',
+      'Sicherungsgrößen (A)',
+      'Planer-Deep-Link',
+    ],
+    measurementTechnique:
+      'Deterministische Serialisierung der kanonischen 12V-, 24V-, 48V- und 230V-Schaltplan-Vorlagen des 12V-Planers',
+    keywords: ['Schaltplan-Vorlagen', 'Camper-Schaltplan', '12 V', '24 V', '48 V', 'NVS', 'EBL-Nachrüstung'],
   },
   {
     file: 'verification-rules.json',
     label: 'Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)',
     description: `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.`,
+    variableMeasured: [
+      'Prüfregel-ID',
+      'Verifikations-Pass (1–5)',
+      'Schweregrad',
+      'Norm- und Klauselbezug',
+      'Herkunft (Provenance)',
+      'Formales Prüfkriterium',
+    ],
+    measurementTechnique:
+      'Direkter Export der deterministischen 5-Pass-Verifikationsmatrix (RULE_MATRIX) aus dem elektrischen Prüfmodul des 12V-Planers',
+    keywords: [
+      'Prüfregeln',
+      'DIN VDE 0100-721',
+      'DIN VDE 0298-4',
+      'ISO 13297',
+      'RCD',
+      'Ampazität',
+      'Schaltplan-Prüfung',
+    ],
   },
   {
     file: 'hardware-presets.json',
     label: 'Hardware-Presets & Bauteilmodelle (hardware-presets.json)',
     description: formatHardwarePresetDatasetDescription(),
+    variableMeasured: [
+      'Nennspannung (V)',
+      'Nennkapazität (Ah)',
+      'Nennstrom (A)',
+      'Nennleistung (W)',
+      'Leerlaufspannung Voc (V)',
+      'MPP-Spannung Vmp (V)',
+    ],
+    measurementTechnique: `Kuratierte Herstellerdatenblatt-Presets realer Camper-Komponenten (${HARDWARE_PRESET_MANUFACTURERS.join(', ')}) aus der Bauteil-Registry`,
+    keywords: ['Hardware-Presets', ...HARDWARE_PRESET_MANUFACTURERS, 'Bauteil-Datenblätter'],
+  },
+  {
+    file: 'water-rules.json',
+    label: 'Wasser-Prüfregeln & Hydraulik-Konstanten (water-rules.json)',
+    description: `Alle ${WATER_RULE_MATRIX.length} deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (${WATER_PIPE_INNER_DIAMETERS[0]}–${WATER_PIPE_INNER_DIAMETERS[WATER_PIPE_INNER_DIAMETERS.length - 1]} mm), Mindest-Abwasserverhältnis (${Math.round(MIN_GRAY_TO_FRESH_RATIO * 100)} %), Druckleitungs-Staffelung (v ≤ ${MAX_PRESSURE_PIPE_VELOCITY_MPS.toFixed(1).replace('.', ',')} m/s) und Energiebilanz-Kopplungsformel.`,
+    variableMeasured: [
+      'Wasser-Prüfregel-ID',
+      'Rohr-Innendurchmesser (mm)',
+      'Strömungsgeschwindigkeit (m/s)',
+      'Grauwasser-/Frischwasser-Verhältnis (%)',
+      'Schweregrad und Abhilfe',
+      'Energiebilanz-Kopplungsformel',
+    ],
+    measurementTechnique:
+      'Direkter Export der deterministischen Wasser-Prüfregelmatrix (WATER_RULE_MATRIX) und Hydraulik-Konstanten aus dem Wasserplaner-Modul des 12V-Planers',
+    keywords: [
+      'Camper-Wasseranlage',
+      'Hydraulikregeln',
+      'Frischwasser',
+      'Grauwasser',
+      'Druckwasserpumpe',
+      'Winterfestigkeit',
+    ],
+  },
+  {
+    file: 'ebl-retrofit-catalog.json',
+    label: 'EBL-Umrüstungs-Katalog & OEM-Modelle (ebl-retrofit-catalog.json)',
+    description: `${EBL_MODELS.length} OEM-Elektroblock-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) mit Serien-Ladeströmen, internem Trennrelais-/Shunt-Status, Nachrüstoptionen (LiFePO4, Ladebooster, Solar, Wechselrichter) und Herstellerhandbuch-Hinweisen.`,
+    variableMeasured: [
+      'OEM-Elektroblock-Modell',
+      'Serien-Ladestrom (A)',
+      'Internes Trennrelais',
+      'Interner Shunt',
+      'Nachrüstoptionen',
+      'Herstellerhandbuch-Hinweise',
+    ],
+    measurementTechnique:
+      'Kuratierter Katalog unterstützter Serien-Elektroblöcke (Schaudt, CBE, Nordelettronica) und Umrüst-Presets aus dem EBL-Nachrüstmodul des 12V-Planers',
+    keywords: [
+      'EBL-Nachrüstung',
+      'Schaudt EBL',
+      'CBE DS300',
+      'Nordelettronica NE355',
+      'LiFePO4',
+      'Ladebooster',
+      'Elektroblock',
+    ],
   },
 ] as const;
 
@@ -597,6 +778,33 @@ function renderLadeboosterVergleich(basePath: string): string[] {
   return lines;
 }
 
+/** Serialisiert den Deep-Link- und Parameter-Abschnitt für kanonische Werkzeug- und Rechnerseiten. */
+function renderToolDeepLinkSection(pagePath: string, basePath: string): string[] {
+  const spec = toolDeepLinkByPath(pagePath);
+  if (!spec) return [];
+
+  const templateUrl = toolDeepLinkTemplateUrl(spec, basePath);
+  const exampleUrl = toolDeepLinkExampleUrl(spec, basePath);
+  const capabilitiesUrl = siteUrl('/data/capabilities.json', basePath);
+  const paramsList = spec.queryParams.map((param) => `\`${param}\``).join(', ');
+
+  const lines: string[] = [
+    '### Direktaufruf & URL-Parameter (Deep-Link)',
+    '',
+    `- **URL-Vorlage:** \`${templateUrl}\``,
+    `- **Beispiel:** [${spec.name} öffnen](${exampleUrl})`,
+    `- **Unterstützte Parameter:** ${paramsList}`,
+    `- **Parameter-Spezifikation:** [capabilities.json](${capabilitiesUrl})`,
+  ];
+
+  if (spec.parameterSourceDataset) {
+    const datasetUrl = siteUrl(spec.parameterSourceDataset, basePath);
+    lines.push(`- **Gültige Parameterwerte:** [${spec.parameterSourceDataset}](${datasetUrl})`);
+  }
+
+  return lines;
+}
+
 /** Serialisiert eine vollständige `SeoPageContent`-Seite als Markdown. */
 function renderContentPage(page: SeoPageContent, basePath: string): string[] {
   const topic = topicOf(page.topicId);
@@ -611,6 +819,11 @@ function renderContentPage(page: SeoPageContent, basePath: string): string[] {
     '',
     resolveRichText(page.lead, basePath),
   ];
+
+  const deepLinkSection = renderToolDeepLinkSection(page.path, basePath);
+  if (deepLinkSection.length > 0) {
+    lines.push('', ...deepLinkSection);
+  }
 
   if (page.collection && page.collection.length > 0) {
     lines.push('', '### Übersicht');
@@ -647,7 +860,13 @@ function renderContentPage(page: SeoPageContent, basePath: string): string[] {
   if (page.sources && page.sources.length > 0) {
     lines.push('', '### Quellen');
     for (const source of page.sources) {
-      lines.push(`- **${source.label}:** ${resolveRichText(source.detail, basePath)}`);
+      const detail = resolveRichText(source.detail, basePath);
+      const norms = resolveNormCitations(source.normId);
+      const normSuffix =
+        norms.length > 0
+          ? ` — ${norms.map((norm) => `[${norm.code} (${norm.publisher})](${norm.url})`).join(' · ')}`
+          : '';
+      lines.push(`- **${source.label}:** ${detail}${normSuffix}`);
     }
   }
 
@@ -675,6 +894,9 @@ function renderStaticPageSummary(page: PageEntry, basePath: string): string[] {
     `- **Seitenart:** ${page.kind}`,
     `- **Thema:** ${topic.label}`,
   ];
+  if (page.contentRevision) {
+    lines.push(`- **Stand:** ${page.contentRevision}`);
+  }
   if (page.calculators && page.calculators.length > 0) {
     lines.push(`- **Rechner:** ${page.calculators.join(', ')}`);
   }
@@ -718,6 +940,74 @@ function renderVerificationRulesSummary(basePath: string): string[] {
   return lines;
 }
 
+/**
+ * Serialisiert die kompakte Übersichtstabelle aller 12 Hydraulik- und
+ * Winterfestigkeitsregeln aus `WATER_RULE_MATRIX` (`lib/water/rules.ts`) für
+ * `/planer.md` und `llms-full.txt`.
+ */
+function renderWaterRulesSummary(basePath: string): string[] {
+  const datasetUrl = siteUrl('/data/water-rules.json', basePath);
+  const headCells = ['Regel-ID', 'Titel', 'Kategorie', 'Schweregrad', 'Schwellenwert / Kriterium'];
+  const minRatioPct = Math.round(MIN_GRAY_TO_FRESH_RATIO * 100);
+  const maxVelocity = MAX_PRESSURE_PIPE_VELOCITY_MPS.toFixed(1).replace('.', ',');
+  const lines: string[] = [
+    `### Wasser-Prüfregeln (${WATER_RULE_MATRIX.length} Hydraulik-Checks)`,
+    '',
+    `Kompakte Übersicht aller ${WATER_RULE_MATRIX.length} deterministischen Wasser-Prüfregeln (Rohr-Innendurchmesser ${WATER_PIPE_INNER_DIAMETERS.join('/')} mm, Grauwasser/Frischwasser ≥ ${minRatioPct} %, Abwasser ≥ ${MIN_GRAY_DRAIN_DIAMETER_MM} mm, Druckleitung v ≤ ${maxVelocity} m/s). Vollständige Spezifikation inkl. Abhilfen, Fördermengen-Staffelung und Energiebilanz-Kopplung: [water-rules.json](${datasetUrl}).`,
+    '',
+    `| ${headCells.join(' | ')} |`,
+    `| ${headCells.map(() => '---').join(' | ')} |`,
+  ];
+
+  for (const rule of WATER_RULE_MATRIX) {
+    const rowCells = [`\`${rule.id}\``, rule.title, rule.category, rule.severity, rule.threshold].map(
+      (cell) => escapeTableCell(cell)
+    );
+    lines.push(`| ${rowCells.join(' | ')} |`);
+  }
+
+  return lines;
+}
+
+/**
+ * Serialisiert die kompakte Übersichtstabelle aller 6 OEM-Elektroblock-Modelle
+ * aus `EBL_MODELS` (`lib/eblRetrofit.ts`) für `/planer.md` und `llms-full.txt`.
+ */
+function renderEblRetrofitCatalogSummary(basePath: string): string[] {
+  const datasetUrl = siteUrl('/data/ebl-retrofit-catalog.json', basePath);
+  const templateUrl = siteUrl('/planer/?template=ebl-retrofit', basePath);
+  const headCells = [
+    'Modell-ID',
+    'Hersteller',
+    'Modell',
+    'Ladestrom',
+    'Internes Trennrelais',
+    'Interner Shunt',
+  ];
+  const lines: string[] = [
+    `### EBL-Umrüstungs-Katalog (${EBL_MODELS.length} OEM-Modelle)`,
+    '',
+    `Überblick der ${EBL_MODELS.length} unterstützten Serien-Elektroblöcke für die LiFePO4- und Ladebooster-Nachrüstung (Steckverbinder-Pinouts und Brücken werden nie erfunden — maßgeblich ist stets das Herstellerhandbuch). Vollständiger Katalog inkl. Nachrüstoptionen und Hinweisen: [ebl-retrofit-catalog.json](${datasetUrl}), Starter-Vorlage: [EBL-Nachrüstung im Planer](${templateUrl}).`,
+    '',
+    `| ${headCells.join(' | ')} |`,
+    `| ${headCells.map(() => '---').join(' | ')} |`,
+  ];
+
+  for (const model of EBL_MODELS) {
+    const rowCells = [
+      `\`${model.id}\``,
+      model.manufacturer,
+      model.label,
+      `${model.chargerAmps} A`,
+      model.hasInternalTrennrelais ? 'ja' : 'nein',
+      model.hasInternalShunt ? 'ja' : 'nein',
+    ].map((cell) => escapeTableCell(cell));
+    lines.push(`| ${rowCells.join(' | ')} |`);
+  }
+
+  return lines;
+}
+
 /** Serialisiert eine Flaggschiff-Statikseite inklusive Metadaten, Abschnitten, Tabellen und FAQs. */
 function renderFlagshipStaticPage(
   page: PageEntry,
@@ -728,6 +1018,11 @@ function renderFlagshipStaticPage(
 
   if (content.lead) {
     lines.push('', resolveRichText(content.lead, basePath));
+  }
+
+  const deepLinkSection = renderToolDeepLinkSection(page.path, basePath);
+  if (deepLinkSection.length > 0) {
+    lines.push('', ...deepLinkSection);
   }
 
   for (const section of content.sections) {
@@ -742,7 +1037,14 @@ function renderFlagshipStaticPage(
   }
 
   if (page.path === '/planer/') {
-    lines.push('', ...renderVerificationRulesSummary(basePath));
+    lines.push(
+      '',
+      ...renderVerificationRulesSummary(basePath),
+      '',
+      ...renderWaterRulesSummary(basePath),
+      '',
+      ...renderEblRetrofitCatalogSummary(basePath)
+    );
   }
 
   if (content.related && content.related.length > 0) {

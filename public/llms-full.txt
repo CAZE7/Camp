@@ -2,7 +2,7 @@
 
 > Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH): Schaltplan und Rechner für 12 V, 24 V und 48 V mit automatisch berechnetem Kabelquerschnitt, Absicherung und Spannungsfall, dazu Rechner für Batterie, Solar, Wechselrichter, Dachbelegung und Heizlast. Ohne Konto, Pläne bleiben lokal im Browser. Früherer Name: Elektroplaner Camper (elektroplaner-camper.de).
 
-Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 70 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
+Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
 
 Kompaktes Routenverzeichnis: [llms.txt](https://12v-planer.de/llms.txt) · RSS-Feed: [rss.xml](https://12v-planer.de/rss.xml)
 Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-planer.de/llms-tools.txt) · [Camper-Elektrik Grundlagen & Beispiele (llms-elektrik.txt)](https://12v-planer.de/llms-elektrik.txt) · [Laden, Verbraucher & Fahrzeuge (llms-elektrik-praxis.txt)](https://12v-planer.de/llms-elektrik-praxis.txt) · [Heizung, Dach & Ausbau (llms-ausbau.txt)](https://12v-planer.de/llms-ausbau.txt)
@@ -39,6 +39,8 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 - [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie vereinfachten Knoten- und Leitungszusammenfassungen.
 - [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle 39 deterministischen Prüfregeln des Planers über 5 Passes (Syntax, Topologie, Ampazität/Absicherung, Spannungsfall/Energiebilanz, Erdung/RCD/230 V) mit Normbezügen, Provenance, Schweregraden und Modellgrenzen.
 - [Hardware-Presets & Bauteilmodelle (hardware-presets.json)](https://12v-planer.de/data/hardware-presets.json): Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter, Elektroblöcke (EBL), Sicherungsverteiler, Sammelschienen, Shunts, Hauptschalter, Sicherungen, Netzvorrangschaltungen (ATS), Landstromeinspeisungen und Wasserpumpen von Victron Energy, Renogy, Ective, Votronic, Büttner, Liontron, Supervolt, Blue Sea Systems, Mennekes, Schaudt / Lippert, CBE, Nordelettronica, Seaflo und Shurflo.
+- [Wasser-Prüfregeln & Hydraulik-Konstanten (water-rules.json)](https://12v-planer.de/data/water-rules.json): Alle 12 deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (10–25 mm), Mindest-Abwasserverhältnis (70 %), Druckleitungs-Staffelung (v ≤ 2,0 m/s) und Energiebilanz-Kopplungsformel.
+- [EBL-Umrüstungs-Katalog & OEM-Modelle (ebl-retrofit-catalog.json)](https://12v-planer.de/data/ebl-retrofit-catalog.json): 6 OEM-Elektroblock-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) mit Serien-Ladeströmen, internem Trennrelais-/Shunt-Status, Nachrüstoptionen (LiFePO4, Ladebooster, Solar, Wechselrichter) und Herstellerhandbuch-Hinweisen.
 
 ---
 
@@ -54,6 +56,7 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 - **Suchintention:** Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.
 - **Seitenart:** start
 - **Thema:** Startseite
+- **Stand:** 2026-11
 
 Dach, Elektrik, Heizung und Sicherheit an einem Ort. Werkzeuge und Guides helfen dir, den Camper-Ausbau strukturiert vorzubereiten. Rechnerwerte unterstützen die Vorbereitung; fachliche Prüfung und Abnahme bleiben separat.
 
@@ -104,6 +107,7 @@ Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge,
 - **Suchintention:** eine 12-V-Leitung berechnen und die gesamte Anlage als Schaltplan zeichnen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
+- **Stand:** 2026-12
 - **Rechner:** kabelquerschnitt
 
 Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Spannungsfall und Strombelastbarkeit dimensioniert und direkt an der Batterie abgesichert. Der Rechner liefert die Normgröße für deine Leitung, der Planer zeichnet daraus die vollständige 12-V- und 230-V-Anlage mit Stückliste.
@@ -158,6 +162,10 @@ Der Spannungsfall bestimmt nur, wie viel Spannung am Verbraucher ankommt. Zusät
 | 35,0 mm² | 111 A | 77,7 A | 63 A |
 | 50,0 mm² | 136 A | 95,2 A | 80 A |
 | 70,0 mm² | 172 A | 120,4 A | 100 A |
+| 95,0 mm² | 201 A | 140,7 A | 125 A |
+| 120,0 mm² | 232 A | 162,4 A | 160 A |
+| 150,0 mm² | 258 A | 180,6 A | 160 A |
+| 185,0 mm² | 294 A | 205,8 A | 200 A |
 
 Hinweis zur Tabelle: Die Design-Belastbarkeit ist der Tabellenwert mit dem Derating 0,7; sie deckt Umgebungstemperaturen über 30 °C und Bündelung pauschal ab. Die letzte Spalte ist die größte Sicherung, die den Leiter nach diesem Modell noch schützt — nicht die Sicherung, die zu einem Verbraucher passt.
 
@@ -240,8 +248,17 @@ Unmittelbar am Pluspol der Batterie, vor der ersten ungeschützten Leitungsstrec
 - **Suchintention:** ein kostenloses Programm für den Camper-Schaltplan finden und die ganze Anlage damit zeichnen lassen.
 - **Seitenart:** werkzeug
 - **Thema:** Camper-Elektrik
+- **Stand:** 2026-12
 
 Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette 12-V-, 24-V- und 48-V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/planer/?template={template}`
+- **Beispiel:** [12V-Planer (Schaltplan-Editor) öffnen](https://12v-planer.de/planer/?template=kastenwagen)
+- **Unterstützte Parameter:** `template`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+- **Gültige Parameterwerte:** [/data/templates.json](https://12v-planer.de/data/templates.json)
 
 ### Camper-Schaltplan online zeichnen — so funktioniert der 12V-Planer
 
@@ -376,6 +393,38 @@ Kompakte Übersicht aller 39 deterministischen Prüfregeln der Verifikations-Eng
 | `NET-003-ac-model-scope` | 5 | 230-V-Modellgrenzen sind ausgewiesen | CAMP-Modellgrenze (ausdrücklich KEINE Normaussage) — ohne belegte Klausel | UNVERIFIED | EFFICIENCY_WARNING |
 | `NET-004-ac-backfeed` | 5 | Keine parallele 230-V-Einspeisung (Rückspeisungsgefahr) | CAMP-Modell (AC-Quellentrennung) + physikalische Rückspeisungsfreiheit — ohne belegte Klausel | DERIVED | CRITICAL_SAFETY |
 
+### Wasser-Prüfregeln (12 Hydraulik-Checks)
+
+Kompakte Übersicht aller 12 deterministischen Wasser-Prüfregeln (Rohr-Innendurchmesser 10/12/16/19/25 mm, Grauwasser/Frischwasser ≥ 70 %, Abwasser ≥ 19 mm, Druckleitung v ≤ 2,0 m/s). Vollständige Spezifikation inkl. Abhilfen, Fördermengen-Staffelung und Energiebilanz-Kopplung: [water-rules.json](https://12v-planer.de/data/water-rules.json).
+
+| Regel-ID | Titel | Kategorie | Schweregrad | Schwellenwert / Kriterium |
+| --- | --- | --- | --- | --- |
+| `WATER-ORDER-PREFILTER` | Vorfilter auf der Saugseite vor der Wasserpumpe | topology | warning | Reihenfolge: Frischwassertank → Vorfilter → Wasserpumpe |
+| `WATER-ORDER-ACCUMULATOR` | Druckausgleichsgefäß auf der Druckseite hinter der Pumpe | topology | warning | Reihenfolge: Wasserpumpe → Druckausgleichsgefäß |
+| `WATER-TANK-CAPACITY-MISSING` | Tankvolumen (Frisch- oder Abwassertank) fehlt | estimation | info | capacityLiters > 0 L |
+| `WATER-TANK-RATIO` | Abwassertank-Volumen mindestens 70 % des Frischwassertanks | topology | warning | Grauwasser / Frischwasser ≥ 70 % (Faktor 0.7) |
+| `WATER-PIPE-DIAMETER-MISSING` | Rohr-Innendurchmesser der Wasserleitung fehlt | estimation | info | innerDiameterMm ∈ {10, 12, 16, 19, 25} mm |
+| `WATER-PIPE-DIAMETER-FLOW` | Druckleitungs-Innendurchmesser passend zur Pumpen-Fördermenge | topology | warning | ≤ 10 L/min → ≥ 10 mm; > 10–15 L/min → ≥ 12 mm; > 15 L/min → ≥ 16 mm (v ≤ 2,0 m/s) |
+| `WATER-PIPE-DRAIN-DIAMETER` | Mindest-Innendurchmesser für drucklose Abwasserleitungen | topology | warning | Abwasserleitung ≥ 19 mm (empfohlen 25 mm) |
+| `WATER-PRESSURE-MISSING` | Druckangabe (Pumpen-Abschaltdruck oder Boiler-Maximaldruck) fehlt | estimation | info | cutoffPressureBar > 0 bar (Pumpe) und maxPressureBar > 0 bar (Boiler) |
+| `WATER-BOILER-OVERPRESSURE` | Pumpen-Abschaltdruck überschreitet Boiler-Maximaldruck | safety | critical | Pumpen-Abschaltdruck (bar) ≤ Boiler-Maximaldruck (bar) |
+| `WATER-HOT-SEPARATION` | Warmwassertrennung und Leitungskennzeichnung am Boiler | safety | critical | Boiler-Ausgang: pipeType = hot; Ziel ≠ freshWaterTank / grayWaterTank |
+| `WATER-FROST-DRAIN-MISSING` | Frostschutzventil für Winterfestigkeit fehlt | safety | warning | ≥ 1 Frostschutzventil bei Boiler oder (Pumpe + Frischwassertank) |
+| `WATER-ENERGY-DUPLICATE` | Mögliche Doppelzählung gekoppelter Wasser-Verbraucher im Elektrikplan | estimation | warning | syncToEnergyBalance = true ohne parallelen Pumpen-/Boiler-Verbraucher im Elektrikplan |
+
+### EBL-Umrüstungs-Katalog (6 OEM-Modelle)
+
+Überblick der 6 unterstützten Serien-Elektroblöcke für die LiFePO4- und Ladebooster-Nachrüstung (Steckverbinder-Pinouts und Brücken werden nie erfunden — maßgeblich ist stets das Herstellerhandbuch). Vollständiger Katalog inkl. Nachrüstoptionen und Hinweisen: [ebl-retrofit-catalog.json](https://12v-planer.de/data/ebl-retrofit-catalog.json), Starter-Vorlage: [EBL-Nachrüstung im Planer](https://12v-planer.de/planer/?template=ebl-retrofit).
+
+| Modell-ID | Hersteller | Modell | Ladestrom | Internes Trennrelais | Interner Shunt |
+| --- | --- | --- | --- | --- | --- |
+| `schaudt-ebl-99` | Schaudt / Lippert | Schaudt EBL 99 | 18 A | ja | ja |
+| `schaudt-ebl-119` | Schaudt / Lippert | Schaudt EBL 119 | 18 A | ja | ja |
+| `schaudt-ebl-211` | Schaudt / Lippert | Schaudt EBL 211 | 18 A | ja | nein |
+| `schaudt-ebl-227` | Schaudt / Lippert | Schaudt EBL 227 | 18 A | ja | ja |
+| `cbe-ds300` | CBE | CBE DS300 (+ CB516) | 16 A | ja | nein |
+| `nordelettronica-ne355` | Nordelettronica | Nordelettronica NE355 (+ NE287) | 17 A | ja | ja |
+
 ### Weiterführende Seiten
 - [Kabelquerschnitt im Camper richtig wählen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): warum Strom und Länge gemeinsam den Querschnitt bestimmen.
 - [Sicherungen und Schutzorgane im 12-V-Kreis](https://12v-planer.de/camper-elektrik/sicherungen/): welche Sicherung zu welcher Leitung gehört — und wo sie sitzt.
@@ -394,6 +443,15 @@ Kompakte Übersicht aller 39 deterministischen Prüfregeln der Verifikations-Eng
 - **Suchintention:** Solarpanels und Dachluken auf der Dachfläche platzieren und die Gesamtleistung ablesen.
 - **Seitenart:** werkzeug
 - **Thema:** Dachplanung
+- **Stand:** 2026-12
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/tools/dach/?vehicle={vehicle}`
+- **Beispiel:** [Dach-Planer öffnen](https://12v-planer.de/tools/dach/?vehicle=ducato-l2h2)
+- **Unterstützte Parameter:** `vehicle`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+- **Gültige Parameterwerte:** [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)
 
 ### Methodik der Dachplanung: Safe Zone, Belegung und Solarleistung
 
@@ -471,6 +529,15 @@ Alle gültig innerhalb der Safe Zone platzierten Solarmodule werden automatisch 
 - **Suchintention:** die nötige Heizleistung berechnen und zwischen einer 2-kW- und 4-kW-Standheizung wählen.
 - **Seitenart:** werkzeug
 - **Thema:** Heizlast
+- **Stand:** 2026-12
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/tools/heizung/?vehicle={vehicle}`
+- **Beispiel:** [Heizlast-Rechner Camper öffnen](https://12v-planer.de/tools/heizung/?vehicle=ducato-l2h2)
+- **Unterstützte Parameter:** `vehicle`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+- **Gültige Parameterwerte:** [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)
 
 ### Thermodynamische Berechnungsgrundlage und Modellannahmen
 
@@ -548,6 +615,7 @@ Der Aufheizzuschlag multipliziert die stationäre Heizlast mit 1,3 (+30 % Leistu
 - **Suchintention:** die Reihenfolge der Gewerke beim Camper-Ausbau kennen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+- **Stand:** 2026-12
 
 Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
 
@@ -711,6 +779,7 @@ Planung, Rostschutz, Fenster, Kabel, Dämmung, Boden, Wände, Möbel, Küche.
 - **Suchintention:** den Camper-Ausbau von der Planung bis zur Zulassung strukturiert durchgehen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+- **Stand:** 2026-12
 
 ### Worum es in diesem Guide geht
 
@@ -837,6 +906,7 @@ Für die Umschreibung zum Wohnmobil prüft der TÜV je nach Fahrzeug und Prüfst
 - **Suchintention:** Möbelbau im Camper in sechs Schritten umsetzen.
 - **Seitenart:** ratgeber
 - **Thema:** Ausbau
+- **Stand:** 2026-10
 
 Reihenfolge: entkernen, Kabel, Luken, Verankerung, Wasser, dann Holz.
 
@@ -890,6 +960,7 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 - **Suchintention:** die passenden Leitfäden für den Camper-Ausbau finden.
 - **Seitenart:** pillar
 - **Thema:** Ausbau
+- **Stand:** 2026-10
 
 Drei Leitfäden für den Selbstausbau — in der Reihenfolge, in der du sie brauchst. Sie ordnen die Arbeit, bevor sie ins Detail gehen: erst wann etwas passiert, dann wie. Alle Angaben bereiten die Entscheidung vor. Sie ersetzen keine Planung durch eine Elektrofachkraft.
 
@@ -929,6 +1000,7 @@ Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, ei
 - **Suchintention:** Anbieterkennzeichnung und Kontaktweg finden.
 - **Seitenart:** rechtliches
 - **Thema:** Rechtliches
+- **Stand:** 2026-11
 
 ## Datenschutz
 
@@ -938,6 +1010,7 @@ Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, ei
 - **Suchintention:** nachlesen, welche Daten die Seite verarbeitet.
 - **Seitenart:** rechtliches
 - **Thema:** Rechtliches
+- **Stand:** 2026-12
 
 ---
 
@@ -1097,10 +1170,10 @@ Der Planer prüft rechnerisch: Spannungsfall je Leitung, Strombelastbarkeit, Sic
 - Eine mechanische Beurteilung (Scheuerstellen, Zugentlastung, Brandverhalten von Leitungen im Fahrzeug) leistet keine Rechnung.
 
 ### Quellen
-- **DIN VDE 0298-4:** Strombelastbarkeit der verwendeten Normreihe (Modell: Verlegeart B2, 30 °C, zwei belastete Adern). Der 12V-Planer rechnet mit einem Derating von 0,7 auf die Tabellenwerte — eine dokumentierte, konservative Annahme.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: verlangt den Überstromschutz nahe der Batterie, nennt für diesen Abstand aber keine Länge.
-- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen.
-- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
+- **DIN VDE 0298-4:** Strombelastbarkeit der verwendeten Normreihe (Modell: Verlegeart B2, 30 °C, zwei belastete Adern). Der 12V-Planer rechnet mit einem Derating von 0,7 auf die Tabellenwerte — eine dokumentierte, konservative Annahme. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: verlangt den Überstromschutz nahe der Batterie, nennt für diesen Abstand aber keine Länge. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-520)
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
 - **Modellwerte in der Auslieferung:** Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Entladetiefen je Chemie und die Grenzen 1 / 3 / 4 % Spannungsfall sind Modellwerte im 12V-Planer.
 
 ### Weiterführende Seiten
@@ -1276,10 +1349,10 @@ Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an An
 - Keine Garantie auf Übertragbarkeit auf andere Fahrzeugtypen.
 
 ### Quellen
-- **DIN EN 1648-1/-2:** Elektrische Anlagen für DC 12 V in Caravans und Motorcaravans — Grundlage für die 12-V-Anlage.
-- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans keine nachgewiesene Pflichtangabe.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans/Motorcaravans — für den 230-V-Teil der Dokumentation.
-- **DIN ISO 6722 & VDE 0295:** Fahrzeugleitungen und Kupferlitzen — für die Kabelauswahl und Beschriftung.
+- **DIN EN 1648-1/-2:** Elektrische Anlagen für DC 12 V in Caravans und Motorcaravans — Grundlage für die 12-V-Anlage. — [DIN EN 1648-1/-2 (DIN Media)](https://www.dinmedia.de/de/suche?search=DIN+EN+1648)
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans keine nachgewiesene Pflichtangabe. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans/Motorcaravans — für den 230-V-Teil der Dokumentation. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN ISO 6722 & VDE 0295:** Fahrzeugleitungen und Kupferlitzen — für die Kabelauswahl und Beschriftung. — [DIN ISO 6722 (DIN Media)](https://www.dinmedia.de/de/suche?search=DIN+ISO+6722) · [VDE 0295 (DIN EN 60228) (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+EN+60228+VDE+0295)
 
 ### Weiterführende Seiten
 - [Kabelquerschnitt-Tabelle 12 V](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Rechner für Leitungsquerschnitt und Spannungsfall.
@@ -1298,13 +1371,20 @@ Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an An
 
 Den Kabelquerschnitt für 12 V im Camper berechnest du mit der Formel A = (2 · L · I) / (κ · ΔU). Für 10 A über 5 m einfacher Leitung und 0,36 V zulässigem Spannungsfall (3 % von 12 V) ergibt das mit der Kupferleitfähigkeit κ = 58 m/(Ω·mm²) den Wert A = (2 · 5 · 10) / (58 · 0,36) = 4,79 mm² — aufgerundet auf 6 mm² bleibt der tatsächliche Spannungsfall bei 0,287 V (2,4 %).
 
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA={currentA}&lengthM={lengthM}&systemVoltageV={systemVoltageV}`
+- **Beispiel:** [Kabelquerschnitt- & Sicherungsrechner öffnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA=15&lengthM=6&systemVoltageV=12)
+- **Unterstützte Parameter:** `currentA`, `lengthM`, `systemVoltageV`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+
 ### Kabelquerschnitt-Tabelle 12 V nach Ampere
 
 Ob eine geplante oder bereits verlegte Leitung die Grenze einhält, prüfst du im [Spannungsabfall-Rechner für 12 V](https://12v-planer.de/rechner/spannungsabfall-12v/): Strom, einfache Länge und Querschnitt eintragen und den Verlust in Volt und Prozent ablesen.
 
 Plane mit höchstens 3 % Spannungsfall (0,36 V bei 12 V), setze für L die einfache Länge von der Batterie bis zum Verbraucher ein — der Faktor 2 in der Formel berücksichtigt Hin- und Rückleiter — und runde auf die nächste Normgröße auf. Bei empfindlichen Verbrauchern wie einer Kompressor-Kühlbox, einem Funkgerät oder einem Laderegler sind 2 % (0,24 V) die bessere Zielmarke.
 
-Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, von 10 A bis 150 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit nach DIN VDE 0298-4 maßgeblich. 120,4 A ist die Grenze des Modells.
+Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, von 10 A bis 150 A. Bei 12 V entscheidet bei längeren Leitungen oft der Spannungsfall; bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit nach DIN VDE 0298-4 maßgeblich. 205,8 A ist die Grenze des Modells.
 
 *Gewählter Kabelquerschnitt in mm² bei 12 V und höchstens 3 % Spannungsfall (0,36 V), gerechnet mit κ = 58 m/(Ω·mm²). L ist die einfache Länge; Hin- und Rückleiter stecken im Faktor 2 der Formel. Aufgerundet auf die nächste Normgröße.*
 
@@ -1318,11 +1398,11 @@ Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, 
 | 40 A | 16* | 16* | 16 | 25 | 35 | 50 |
 | 50 A | 25* | 25* | 25* | 25 | 50 | 50 |
 | 63 A | 25* | 25* | 25 | 35 | 50 | 70 |
-| 80 A | 50* | 50* | 50* | 50 | 70 | 95‡ |
-| 100 A | 70* | 70* | 70* | 70* | 95‡ | —† |
-| 150 A | über 70 mm², bitte Fachbetrieb hinzuziehen |  |  |  |  |  |
+| 80 A | 50* | 50* | 50* | 50 | 70 | 95 |
+| 100 A | 70* | 70* | 70* | 70* | 95 | —† |
+| 150 A | 120* | 120* | 120* | 120* | —† | —† |
 
-Hinweis zur Tabelle: Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm² im Planer (120,4 A, Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Bei 100 A über 10 m reicht auch 95 mm² nicht (0,363 V, 3,02 %).
+Hinweis zur Tabelle: Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm² im Planer (205,8 A, Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Bei 100 A über 10 m reicht auch 95 mm² nicht (0,363 V, 3,02 %).
 
 ### Wie dick muss das Kabel sein?
 
@@ -1388,6 +1468,10 @@ Normverweis: DIN VDE 0100-721 verlangt für die Leitungen im Fahrzeug mindestens
 | 35,0 mm² | 111 A | 77,7 A | 63 A |
 | 50,0 mm² | 136 A | 95,2 A | 80 A |
 | 70,0 mm² | 172 A | 120,4 A | 100 A |
+| 95,0 mm² | 201 A | 140,7 A | 125 A |
+| 120,0 mm² | 232 A | 162,4 A | 160 A |
+| 150,0 mm² | 258 A | 180,6 A | 160 A |
+| 185,0 mm² | 294 A | 205,8 A | 200 A |
 
 Hinweis zur Tabelle: „Größte Sicherung" schützt den Leiter. Ein Verbraucher mit 8 A bekommt nicht automatisch eine 8-A-Sicherung, sondern die kleinste Größe, die den Betriebsstrom führt und unter der Leitungsgrenze bleibt.
 
@@ -1467,10 +1551,10 @@ Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 ·
 - Für 230-V-Leitungen gilt eine eigene Betrachtung (Leitungsschutzschalter, FI-Schutz, Abnahme durch Elektrofachkraft nach DIN VDE 0100-721).
 
 ### Quellen
-- **DIN VDE 0298-4:** Strombelastbarkeit der Normreihe (Verlegeart B2, 30 °C, zwei belastete Adern). Der Faktor 0,7 ist eine dokumentierte Modellannahme, kein Normwert.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Mindestquerschnitt 1,5 mm² für die Leitungen im Fahrzeug; massive Klasse-1-Leiter sind unzulässig; 12-V- und 230-V-Leitungen werden möglichst räumlich getrennt geführt, gemeinsame Verlegung nur mit Trennung oder Isolierung für die höchste Spannung.
-- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall ohne Temperaturzuschlag.
-- **DIN EN 1648-1/-2 & DIN ISO 6722:** Elektrische 12-V-Anlagen in Freizeitfahrzeugen und einadrige Fahrzeugleitungen.
+- **DIN VDE 0298-4:** Strombelastbarkeit der Normreihe (Verlegeart B2, 30 °C, zwei belastete Adern). Der Faktor 0,7 ist eine dokumentierte Modellannahme, kein Normwert. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Mindestquerschnitt 1,5 mm² für die Leitungen im Fahrzeug; massive Klasse-1-Leiter sind unzulässig; 12-V- und 230-V-Leitungen werden möglichst räumlich getrennt geführt, gemeinsame Verlegung nur mit Trennung oder Isolierung für die höchste Spannung. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall ohne Temperaturzuschlag. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-520)
+- **DIN EN 1648-1/-2 & DIN ISO 6722:** Elektrische 12-V-Anlagen in Freizeitfahrzeugen und einadrige Fahrzeugleitungen. — [DIN EN 1648-1/-2 (DIN Media)](https://www.dinmedia.de/de/suche?search=DIN+EN+1648) · [DIN ISO 6722 (DIN Media)](https://www.dinmedia.de/de/suche?search=DIN+ISO+6722)
 - **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.
 
 ### Weiterführende Seiten
@@ -1593,9 +1677,9 @@ Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,4 %/K; bei betriebswarme
 
 ### Quellen
 - **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C und der Temperaturkoeffizient 0,00393 1/K, Modellwerte im 12V-Planer.
-- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans.
-- **DIN VDE 0298-4:** Strombelastbarkeit der Normreihe (Verlegeart B2, Derating 0,7 im Modell).
+- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-520)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0298-4:** Strombelastbarkeit der Normreihe (Verlegeart B2, Derating 0,7 im Modell). — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -1757,10 +1841,10 @@ Nein. Abgesichert wird jede Leitung einzeln, beginnend mit der Hauptleitung am B
 - 230-V-Schutzeinrichtungen (Leitungsschutzschalter, RCD) folgen einer eigenen Betrachtung.
 
 ### Quellen
-- **DIN VDE 0100-430:** Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit.
-- **DIN VDE 0298-4:** Strombelastbarkeit der Leitungen (Verlegeart B2, Derating 0,7 im Modell).
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Überstromschutz nahe der Stromquelle.
-- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Der Planer prüft 20 cm; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
+- **DIN VDE 0100-430:** Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit. — [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-430)
+- **DIN VDE 0298-4:** Strombelastbarkeit der Leitungen (Verlegeart B2, Derating 0,7 im Modell). — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Überstromschutz nahe der Stromquelle. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Der Planer prüft 20 cm; für Caravans ist die Anwendbarkeit nicht nachgewiesen. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
 - **Abschaltvermögen in der Auslieferung:** Die Ankerwerte je Bauform sind Modellwerte im 12V-Planer, abgestützt auf Herstellerdatenblätter. Das Datenblatt des konkreten Produkts geht vor.
 
 ### Weiterführende Seiten
@@ -2104,8 +2188,8 @@ Der SmartShunt kommt direkt in die Minusleitung der Aufbaubatterie: An seinen Ba
 
 ### Quellen
 - **Herstellerdatenblätter (BMS, Ladegeräte, SmartShunt):** Exakte BMS-Abschaltschwellen (OVP/UVP), Balancerströme, Ruhestrom-Messschwellen, Temperaturgrenzen und Ladeprofile stammen aus den jeweiligen Produktdatenblättern und sind nicht Teil des 12V-Planer-Rechenmodells.
-- **Absicherung und Leitungsabstand am Batteriepol:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
-- **DIN VDE 0100-721 (230-V-Anlagen in Caravans und Motorcaravans):** Schutzanforderungen für 230-V-Landstromanschlüsse, Ladegeräte und Steckdosen hinter Wechselrichtern in Freizeitfahrzeugen (Errichtung und Prüfung durch eine Elektrofachkraft).
+- **Absicherung und Leitungsabstand am Batteriepol:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
+- **DIN VDE 0100-721 (230-V-Anlagen in Caravans und Motorcaravans):** Schutzanforderungen für 230-V-Landstromanschlüsse, Ladegeräte und Steckdosen hinter Wechselrichtern in Freizeitfahrzeugen (Errichtung und Prüfung durch eine Elektrofachkraft). — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 - **Smart-Shunt-Topologie im 12V-Planer:** Die LiFePO4-Vorlagen im 12V-Planer modellieren den Smart Shunt seriell zwischen Batterie-Minuspol und Minus-Sammelschiene, sodass sämtliche Lade- und Lastströme erfasst werden.
 
 ### Weiterführende Seiten
@@ -2430,7 +2514,7 @@ Das Modell setzt 1,5625 × Isc an — abgeleitet aus der NEC-Regel (1,25 × Isc 
 
 ### Quellen
 - **Modellwerte des Solarkreises:** Isc/Imp-Fallback 1,25 · Stringkabel 1,25 × Isc · Sicherung 1,5625 × Isc · Temperaturkoeffizient −0,35 %/K · Auslegungstemperatur −20 °C — Modellwerte im 12V-Planer.
-- **NEC 690.8 / 690.9:** Ableitung des Sicherungsfaktors 1,5625 (1,25 × Isc und davon 125 %). US-Regel, im Modell als unterer Rand recherchierter Bereiche gewählt.
+- **NEC 690.8 / 690.9:** Ableitung des Sicherungsfaktors 1,5625 (1,25 × Isc und davon 125 %). US-Regel, im Modell als unterer Rand recherchierter Bereiche gewählt. — [NFPA 70 (NEC 690.8/690.9) (NFPA)](https://www.nfpa.org/codes-and-standards/nfpa-70-standard-development/70)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -2563,7 +2647,7 @@ Bei häufiger Teilverschattung durch Dachluken, Bäume oder Markisen ist die Par
 - Die Dachdurchführungs-Checkliste ersetzt keine fahrzeug- oder klebstoffspezifische Montageanleitung.
 
 ### Quellen
-- **NsMp-Topologie und Solar-Faktoren:** Reihen-/Parallelvergleich aus dem Solar-Modell im 12V-Planer: Kalt-Voc bei -20 °C mit -0,35 %/K ab 25 °C, Isc-Fallback 1,25 × Imp, Stringkabel 1,25 × Isc, Mindest-Sicherung 1,5625 × Isc (NEC 690.8/690.9), MPPT-Startoffset +5 V.
+- **NsMp-Topologie und Solar-Faktoren:** Reihen-/Parallelvergleich aus dem Solar-Modell im 12V-Planer: Kalt-Voc bei -20 °C mit -0,35 %/K ab 25 °C, Isc-Fallback 1,25 × Imp, Stringkabel 1,25 × Isc, Mindest-Sicherung 1,5625 × Isc (NEC 690.8/690.9), MPPT-Startoffset +5 V. — [NFPA 70 (NEC 690.8/690.9) (NFPA)](https://www.nfpa.org/codes-and-standards/nfpa-70-standard-development/70)
 - **Leitungsbemessung für Solartaschen:** Querschnitte und Spannungsfälle aus dem Leitungsmodell im 12V-Planer bei Kupfer κ = 58 m/(Ω·mm²), 3-%-Planungsgrenze und einfacher Leitungslänge L (Hin- und Rückleitung 2 × L).
 
 ### Weiterführende Seiten
@@ -2611,7 +2695,7 @@ Auch die 230-V-Seite sollte nicht ignoriert werden: Ein langes, dünnes Ausgangs
 | --- | --- | --- | --- | --- |
 | 500 W | 49 A | 25,0 mm² | 50 A | 0,85 % |
 | 1.000 W | 98 A | 70,0 mm² | 100 A | 0,60 % |
-| 2.000 W | 196 A | außerhalb der Normreihe | — | — |
+| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
 | 3.000 W | 294 A | außerhalb der Normreihe | — | — |
 
 Hinweis zur Tabelle: Der Querschnitt folgt dem Spannungsfall, die Sicherung der Leitungsgrenze. Die Tabelle nennt die größte zulässige Sicherung des Modells, nicht eine 125-%-Reserve für Dauerlast: Bei 1.000 W (98 A) liegt die 100-A-Sicherung bereits sehr nah am Dauerstrom; für Dauerlast ist mehr Reserve oder ein 24-V-System sinnvoll. Bei 2.000 W und 3.000 W reicht die modellierte Normreihe bis 70 mm² nicht; die Tabelle weist das aus. Dann sind 24 V oder eine größere, fachlich ausgelegte Leitung nötig — zum Beispiel zwei parallele Leitungen mit gleicher Länge und getrennter Absicherung. Die konkrete Ausführung plant eine Fachkraft.
@@ -2677,7 +2761,7 @@ Geräte mit Motor oder Elektronik (Kühlschrank-Kompressor, Ladegeräte, Pumpen)
 
 ### Quellen
 - **Modellwerte des Wechselrichters:** Wirkungsgrad 0,85 und Entladeschlussspannung (Faktor 0,9375) sind Modellwerte im 12V-Planer; die 230-V-Seite folgt demselben Modell mit Normbezug.
-- **IEC 60364-5-54 / 4-41, IEC 60898-1:** Schutzleiterquerschnitt, magnetische Auslösebereiche B/C und Abschaltbedingung — der Modellkern der 230-V-Prüfungen.
+- **IEC 60364-5-54 / 4-41, IEC 60898-1:** Schutzleiterquerschnitt, magnetische Auslösebereiche B/C und Abschaltbedingung — der Modellkern der 230-V-Prüfungen. — [IEC 60364-5-54 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-5-54) · [IEC 60364-4-41 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-4-41) · [IEC 60898-1 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60898-1)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -2800,11 +2884,11 @@ Ja, ein FI mit 30 mA Auslösestrom ist die zentrale Schutzmaßnahme im Fahrzeug 
 - Brandschutz und mechanischer Schutz der Leitungsführung sind nicht modelliert.
 
 ### Quellen
-- **IEC 60364-5-54, Tabelle 54.2:** Schutzleiter-Mindestquerschnitt in Abhängigkeit vom Außenleiterquerschnitt.
-- **IEC 60898-1:** Magnetische Schnellauslösebereiche B = 3–5× In und C = 5–10× In, übliche Abschaltvermögen 6/10 kA.
-- **IEC 60364-4-41 § 411.3.2:** Automatische Abschaltung der Stromversorgung — Grundlage der Zs-Prüfung im Modell.
-- **DIN VDE 0100-600:** 2/3-Regel im informativen Anhang D.6.4.3.7.2 — vereinfachtes Prüfkriterium für die Leitererwärmung; die Messunsicherheit ist separat zu bewerten.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — 230 V im Fahrzeug.
+- **IEC 60364-5-54, Tabelle 54.2:** Schutzleiter-Mindestquerschnitt in Abhängigkeit vom Außenleiterquerschnitt. — [IEC 60364-5-54 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-5-54)
+- **IEC 60898-1:** Magnetische Schnellauslösebereiche B = 3–5× In und C = 5–10× In, übliche Abschaltvermögen 6/10 kA. — [IEC 60898-1 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60898-1)
+- **IEC 60364-4-41 § 411.3.2:** Automatische Abschaltung der Stromversorgung — Grundlage der Zs-Prüfung im Modell. — [IEC 60364-4-41 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-4-41)
+- **DIN VDE 0100-600:** 2/3-Regel im informativen Anhang D.6.4.3.7.2 — vereinfachtes Prüfkriterium für die Leitererwärmung; die Messunsicherheit ist separat zu bewerten. — [DIN VDE 0100-600 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-600)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — 230 V im Fahrzeug. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -2860,8 +2944,8 @@ Die vollständige Topologie mit Landstrom, vorgelagertem 230-V-Ladegerät, verri
 | --- | --- | --- | --- | --- |
 | 600 W | 2,6 A | 59 A | 25,0 mm² | 60 A |
 | 1.000 W | 4,3 A | 98 A | 70,0 mm² | 100 A |
-| 1.500 W | 6,5 A | 147 A | außerhalb der Normreihe | — |
-| 2.000 W | 8,7 A | 196 A | außerhalb der Normreihe | — |
+| 1.500 W | 6,5 A | 147 A | 120,0 mm² | 160 A |
+| 2.000 W | 8,7 A | 196 A | 185,0 mm² | 200 A |
 
 Hinweis zur Tabelle: Berechnet mit denselben Funktionen wie im Planer (`sizeCable`, `dischargeFloorVoltage`, `VDE_INVERTER_EFFICIENCY`). Ab 2.000 W überschreitet der 12-V-Eingangsstrom die modellierte Normreihe bis 70 mm² — dann sind ein 24-V-Bordnetz oder eine fachlich ausgelegte Sonderleitung nötig.
 
@@ -2936,9 +3020,9 @@ Ein Typ-AC-FI ist für Wechselrichter nicht geeignet. Je nach Schaltungstopologi
 - Herstellerspezifische Erdungsrelais, interne Schutztrennung und RCD-Freigaben richten sich zwingend nach dem jeweiligen Gerätehandbuch.
 
 ### Quellen
-- **DIN VDE 0100-721:** Errichten von Niederspannungsanlagen — Elektrische Anlagen von Caravans und Motorcaravans.
-- **DIN VDE 0100-600:** Prüfungen (Erstprüfung): Durchgängigkeit der Schutzleiter, Isolationswiderstand, Fehlerschutz, RCD-Auslösezeit und 2/3-Regel für den Schleifenwiderstand (Anhang D.6.4.3.7.2).
-- **IEC 60364-5-54, Tabelle 54.2 & IEC 60898-1:** Schutzleiter-Mindestquerschnitt und magnetische Schnellauslösebereiche B (5× In) / C (10× In) mit Abschaltvermögen 6/10 kA.
+- **DIN VDE 0100-721:** Errichten von Niederspannungsanlagen — Elektrische Anlagen von Caravans und Motorcaravans. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **DIN VDE 0100-600:** Prüfungen (Erstprüfung): Durchgängigkeit der Schutzleiter, Isolationswiderstand, Fehlerschutz, RCD-Auslösezeit und 2/3-Regel für den Schleifenwiderstand (Anhang D.6.4.3.7.2). — [DIN VDE 0100-600 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-600)
+- **IEC 60364-5-54, Tabelle 54.2 & IEC 60898-1:** Schutzleiter-Mindestquerschnitt und magnetische Schnellauslösebereiche B (5× In) / C (10× In) mit Abschaltvermögen 6/10 kA. — [IEC 60364-5-54 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-5-54) · [IEC 60898-1 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60898-1)
 - **Modellwerte im 12V-Planer:** Wechselrichter-Wirkungsgrad 0,85, Entladeschlussspannung 12,0 V bei 12.8 V Nennspannung sowie AC-Modellspannung 230 V.
 
 ### Weiterführende Seiten
@@ -3018,8 +3102,8 @@ Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter 
 | --- | --- | --- | --- | --- |
 | 500 W | 49 A | 25,0 mm² | 50 A | 0,85 % |
 | 1.000 W | 98 A | 70,0 mm² | 100 A | 0,60 % |
-| 1.800 W | 176 A | außerhalb der Normreihe (> 70 mm²) | — | — |
-| 2.000 W | 196 A | außerhalb der Normreihe (> 70 mm²) | — | — |
+| 1.800 W | 176 A | 150,0 mm² | 160 A | 0,51 % |
+| 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
 
 Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 70 mm² ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
 
@@ -3110,8 +3194,8 @@ Bei rund 1 000 Wh liegen beide Konzepte häufig in einer ähnlichen Gesamtspanne
 - Mechanische Ladungssicherung schwerer Powerstations und Fahrzeugzulassung sind nicht Bestandteil dieser elektrischen Auslegung.
 
 ### Quellen
-- **Batterie- und Leitungsmodell im 12V-Planer:** Entladetiefen (LiFePO4 90 %, AGM 50 %), Wechselrichter-Wirkungsgrad 0,85, Entladeschlussspannung 12,0 V sowie Normreihe DIN VDE 0298-4 (B2, Derating 0,7) und 3-%-Spannungsfallgrenze.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Anforderungen an 230-V-Anlagen, Schutzmaßnahmen, Einspeisung und Prüfung durch eine Elektrofachkraft.
+- **Batterie- und Leitungsmodell im 12V-Planer:** Entladetiefen (LiFePO4 90 %, AGM 50 %), Wechselrichter-Wirkungsgrad 0,85, Entladeschlussspannung 12,0 V sowie Normreihe DIN VDE 0298-4 (B2, Derating 0,7) und 3-%-Spannungsfallgrenze. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Anforderungen an 230-V-Anlagen, Schutzmaßnahmen, Einspeisung und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -3148,7 +3232,7 @@ Ein Camper-Schaltplan wird von der Quelle aus gelesen — nicht von den Verbrauc
 
 ### Jede Leitung braucht drei Angaben
 
-Ein Plan ohne Querschnitt ist eine Skizze. Jede Leitung trägt den Querschnitt aus der Normreihe (1,5 · 2,5 · 4,0 · 6,0 · 10,0 · 16,0 · 25,0 · 35,0 · 50,0 · 70,0 mm²), die Länge in Metern und die zugehörige Sicherung. Erst diese drei Angaben machen den Plan nachrechenbar.
+Ein Plan ohne Querschnitt ist eine Skizze. Jede Leitung trägt den Querschnitt aus der Normreihe (1,5 · 2,5 · 4,0 · 6,0 · 10,0 · 16,0 · 25,0 · 35,0 · 50,0 · 70,0 · 95,0 · 120,0 · 150,0 · 185,0 mm²), die Länge in Metern und die zugehörige Sicherung. Erst diese drei Angaben machen den Plan nachrechenbar.
 
 Die Länge ist dabei keine Schätzung, sondern das Ergebnis der Verlegeplanung entlang der Trassen: Der Weg von der Batterie zum Heck des Fahrzeugs ist fast immer deutlich länger als die Luftlinie.
 
@@ -3213,8 +3297,8 @@ Es gibt keine pauschale Höchstlänge — die Länge ergibt sich aus der Verlegu
 - Mechanische Verlegung, Scheuerschutz und Brandverhalten sind keine Bestandteile der Prüfung.
 
 ### Quellen
-- **Prüfungen in der Auslieferung:** Spannungsfall-Grenzen und Absicherung sind Modellwerte im 12V-Planer. Das Schutzorgan am Quellpunkt prüft der Planer mit 0,2 m. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Die Energiebilanz prüft er je Verbraucher.
-- **DIN VDE 0100-430:** Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit (I_B ≤ I_n ≤ I_z).
+- **Prüfungen in der Auslieferung:** Spannungsfall-Grenzen und Absicherung sind Modellwerte im 12V-Planer. Das Schutzorgan am Quellpunkt prüft der Planer mit 0,2 m. ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Die Energiebilanz prüft er je Verbraucher. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
+- **DIN VDE 0100-430:** Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit (I_B ≤ I_n ≤ I_z). — [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-430)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -3322,7 +3406,7 @@ Ja. Der 12V-Planer hieß früher Elektroplaner Camper. Die alte Adresse leitet d
 - **draw.io:** [drawio.com](https://www.drawio.com/) („Free forever · No sign-up required“, Export SVG/PNG/PDF), [Desktop-App](https://www.drawio.com/docs/security/desktop-secure-diagrams/) (Windows, Linux, macOS), [Sprache umstellen](https://www.drawio.com/docs/manual/editor/editor-language-change/). Stand November 2026.
 - **KiCad:** [kicad.org](https://www.kicad.org/about/kicad/) (EDA, Schaltplan und PCB, Gerber/IPC-2581, Windows/Linux/macOS, GPL v3). Deutsch laut [SourceForge-Projektseite](https://sourceforge.net/projects/kicad/). Stand November 2026.
 - **12V-Planer:** Funktionen der eigenen Auslieferung: [Planer](https://12v-planer.de/planer/) und [Über 12V-Planer](https://12v-planer.de/ueber-12v-planer/).
-- **Normbezüge der Modellprüfung:** Strombelastbarkeit (DIN VDE 0298-4, Derating 0,7), 230-V-Anlagen in Caravans (DIN VDE 0100-721) und Batteriepol-Sicherungsorientierung (ISO 13297:2020 Clause 12.1).
+- **Normbezüge der Modellprüfung:** Strombelastbarkeit (DIN VDE 0298-4, Derating 0,7), 230-V-Anlagen in Caravans (DIN VDE 0100-721) und Batteriepol-Sicherungsorientierung (ISO 13297:2020 Clause 12.1). — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721) · [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
@@ -3476,7 +3560,7 @@ Ja. Über „Im Planer öffnen“ lädst du die Vorlage im 12V-Planer, kostenlos
 - Die Vorlage hat keine Ladequelle. Solar, Ladebooster und 230 V sind andere Beispiele.
 
 ### Quellen
-- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
@@ -3626,7 +3710,7 @@ Die Vorlage hält den Batterie-Hauptstrang unter der 100-A-Class-T-Sicherung. Au
 - Die Landstrominstallation muss nach DIN VDE 0100-721 eine Elektrofachkraft errichten und prüfen.
 
 ### Quellen
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 
 ### Weiterführende Seiten
 - [Alle Schaltplan-Beispiele](https://12v-planer.de/beispiele/)
@@ -3710,7 +3794,7 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 - Kein Rechner kennt das konkrete Bauteil: Datenblattwerte des Herstellers gehen den Modellwerten vor.
 
 ### Quellen
-- **Modell der Auslieferung:** Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung (DIN VDE 0298-4, Derating 0,7), Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge.
+- **Modell der Auslieferung:** Alle Rechner verwenden dieselben Modellwerte, die der Planer prüft: Leitungsbemessung (DIN VDE 0298-4, Derating 0,7), Batterie, Solar, Peukert-Effekt und die hinterlegten Normbezüge. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
@@ -3734,6 +3818,13 @@ Nein. Die Rechner prüfen rechnerische Zusammenhänge — Spannungsfall, Strombe
 - **Stand:** 2026-11
 
 Strom, einfache Leitungslänge und Querschnitt eingeben, der Rechner zeigt den Spannungsabfall in Volt und Prozent und ob die Leitung im Zielbereich (1 %), an der Planungsgrenze (3 %) oder darüber liegt. Beispiel: Ein Kompressor-Kühlschrank mit 8 A an 4 m Leitung auf 2,5 mm² verliert 0,44 V (3,68 %), der Rechner empfiehlt 4 mm².
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/rechner/spannungsabfall-12v/?currentA={currentA}&lengthM={lengthM}&crossSectionMm2={crossSectionMm2}&systemVoltageV={systemVoltageV}`
+- **Beispiel:** [Spannungsabfall-Rechner öffnen](https://12v-planer.de/rechner/spannungsabfall-12v/?currentA=10&lengthM=5&crossSectionMm2=4&systemVoltageV=12)
+- **Unterstützte Parameter:** `currentA`, `lengthM`, `crossSectionMm2`, `systemVoltageV`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 
 ### Leitung bewerten
 
@@ -3821,7 +3912,7 @@ Zwei parallel gelegte Leitungen halbieren den Widerstand, aber Parallelschaltung
 ### Quellen
 - **Kupfer-Kennwerte in der Auslieferung:** κ = 58 m/(Ω·mm²) bei 20 °C, Modellwert im 12V-Planer.
 - **Spannungsfall-Modell:** Die Grenzen 1 / 3 / 4 % und die Formel sind die Modellwerte, mit denen Rechner und Planer dieselbe Leitung bewerten.
-- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen.
+- **DIN VDE 0100-520:** Auswahl und Errichtung elektrischer Betriebsmittel — Spannungsfall in Leitungsanlagen. — [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-520)
 
 ### Weiterführende Seiten
 - [Spannungsabfall verstehen](https://12v-planer.de/camper-elektrik/spannungsabfall/)
@@ -3842,6 +3933,13 @@ Zwei parallel gelegte Leitungen halbieren den Widerstand, aber Parallelschaltung
 - **Stand:** 2026-10
 
 Dieser Rechner beantwortet die Frage, wie groß die Aufbaubatterie sein muss: aus dem Tagesbedarf in Wattstunden, der gewünschten Zahl autarker Tage und der Chemie — inklusive der Verluste, die die Nennkapazität zur Wunschzahl machen.
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh={dailyEnergyWh}&autonomyDays={autonomyDays}&systemVoltageV={systemVoltageV}&chemistry={chemistry}&reservePercent={reservePercent}`
+- **Beispiel:** [Batteriekapazitäts-Rechner öffnen](https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh=1000&autonomyDays=2&systemVoltageV=12&chemistry=LiFePO4&reservePercent=10)
+- **Unterstützte Parameter:** `dailyEnergyWh`, `autonomyDays`, `systemVoltageV`, `chemistry`, `reservePercent`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 
 ### Tagesbedarf, Autarkie und Chemie eingeben
 
@@ -3940,6 +4038,13 @@ Nein. Die Empfehlung deckt genau den eingegebenen Tagesbedarf über die angegebe
 - **Stand:** 2026-10
 
 Dieser Rechner beantwortet zwei Fragen in einer: Wie viel Modulleistung deckt meinen Tagesbedarf — und reicht die Fläche dafür im Winter überhaupt? Sommer- und Winterfall stehen dabei getrennt, weil sie unterschiedliche Antworten geben.
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}`
+- **Beispiel:** [Solaranlagen-Rechner öffnen](https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10)
+- **Unterstützte Parameter:** `dailyEnergyWh`, `yieldKwhPerKwpDay`, `systemVoltageV`, `panelWatts`, `winterDesign`, `deratePercent`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 
 ### Tagesbedarf, Ertrag und Panelgröße eingeben
 
@@ -4042,6 +4147,13 @@ Weil eine Batterie nie die volle Energie aufnimmt, die ihr angeboten wird: Die l
 - **Stand:** 2026-12
 
 Dieser Rechner ermittelt die nötige Dauerleistung, die kurzzeitige Anlaufspitze (Peak Surge) und den geschätzten DC-Eingangsstrom für 12-V-, 24-V- und 48-V-Systeme — mit denselben Formeln, die der 12V-Planer nutzt.
+
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/rechner/wechselrichter/?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}`
+- **Beispiel:** [Wechselrichter-Rechner öffnen](https://12v-planer.de/rechner/wechselrichter/?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor)
+- **Unterstützte Parameter:** `systemVoltageV`, `loads[0].watts`, `loads[0].loadCategory`, `loads[0].surgeMultiplier`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 
 ### 230-V-Verbraucher und Systemspannung eingeben
 
@@ -4424,10 +4536,10 @@ Herstellerspezifische Fehlercodes wie Dometic E51 weisen auf interne Modul- oder
 - Arbeiten an Flüssiggasanlagen (G 607) und an 230-V-Stromkreisen (DIN VDE 0100-721) dürfen ausschließlich durch zertifizierte Fachbetriebe bzw. Elektrofachkräfte ausgeführt und geprüft werden.
 
 ### Quellen
-- **DIN VDE 0298-4:** Strombelastbarkeit isolierter Leitungen (Verlegeart B2, 30 °C, zwei belastete Adern) — Grundlage der berechneten Tabelle mit Modell-Derating 0,7.
-- **DIN VDE 0100-430 & DIN VDE 0100-520:** Schutz bei Überstrom (I_B ≤ I_n ≤ I_z) und Spannungsfall-Auslegung im 12-V-Verbraucherkreis.
-- **DIN VDE 0100-721 & DIN EN 1648-1/-2:** Elektrische Anlagen in Caravans und Motorcaravans: Mindestquerschnitt 1,5 mm², flexible Leiter und Fachkraft-Vorbehalt für 230-V-Kreise.
-- **ISO 13297:2020 Clause 12.1:** Polnahe Absicherung im DC-Kreis (175 mm in Small Craft; die im Planer angesetzten 20 cm sind eine planerinterne Planungsvorgabe in Anlehnung an die zurückgezogene ISO 10133:2000 §8.1).
+- **DIN VDE 0298-4:** Strombelastbarkeit isolierter Leitungen (Verlegeart B2, 30 °C, zwei belastete Adern) — Grundlage der berechneten Tabelle mit Modell-Derating 0,7. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
+- **DIN VDE 0100-430 & DIN VDE 0100-520:** Schutz bei Überstrom (I_B ≤ I_n ≤ I_z) und Spannungsfall-Auslegung im 12-V-Verbraucherkreis. — [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-430) · [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-520)
+- **DIN VDE 0100-721 & DIN EN 1648-1/-2:** Elektrische Anlagen in Caravans und Motorcaravans: Mindestquerschnitt 1,5 mm², flexible Leiter und Fachkraft-Vorbehalt für 230-V-Kreise. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721) · [DIN EN 1648-1/-2 (DIN Media)](https://www.dinmedia.de/de/suche?search=DIN+EN+1648)
+- **ISO 13297:2020 Clause 12.1:** Polnahe Absicherung im DC-Kreis (175 mm in Small Craft; die im Planer angesetzten 20 cm sind eine planerinterne Planungsvorgabe in Anlehnung an die zurückgezogene ISO 10133:2000 §8.1). — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -4581,7 +4693,7 @@ Nicht bei großen LiFePO4-Bänken. Der Kurzschlussstrom ist dort hoch; die Siche
 - Keine Aussagen zu 230-V-Installationen ohne Fachkraft.
 
 ### Quellen
-- **Normen und Modellwerte:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · DIN VDE 0100-721 (230-V-Anlagen in Caravans) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall).
+- **Normen und Modellwerte:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · DIN VDE 0100-721 (230-V-Anlagen in Caravans) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall). — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html) · [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -4708,7 +4820,7 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 
 ### Quellen
 - **Modellwerte für Laden:** Ladestrom als Faustregel 10 % der Nennkapazität · LiFePO4 mit 90 % Entladetiefe · Ladezeit-Aufschlag 1,15 im 12v-planer.de-Modell.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Landstrom-Ladegeräte und Einspeisung.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Landstrom-Ladegeräte und Einspeisung. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -4900,10 +5012,10 @@ Die Leistung, die in die Bordbatterie fließt, muss die Lichtmaschine liefern �
 
 ### Quellen
 - **Gerätevergleich:** Herstellerdatenblätter, Handbücher, Forenthreads und Preisstände: siehe Quellen im Abschnitt „Ladebooster im Vergleich“. Preise sind Momentaufnahmen vom 23.10.2026.
-- **DIN VDE 0298-4:** Strombelastbarkeit der Leitungen — die Tabelle dieser Seite rechnet mit dem Modellwert der Auslieferung (Verlegeart B2, Derating für Bündelung und Umgebung).
-- **DIN VDE 0100-430:** Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit.
-- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für Absicherung und Leitungsschutz in dieser Auslieferung.
+- **DIN VDE 0298-4:** Strombelastbarkeit der Leitungen — die Tabelle dieser Seite rechnet mit dem Modellwert der Auslieferung (Verlegeart B2, Derating für Bündelung und Umgebung). — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
+- **DIN VDE 0100-430:** Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit. — [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-430)
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für Absicherung und Leitungsschutz in dieser Auslieferung. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 
 ### Ladebooster im Vergleich: 30, 60 oder 90 A?
 
@@ -5193,10 +5305,10 @@ Nein. Wenn das interne Trennrelais parallel zum Ladebooster schließt, überbrü
 - Errichtung, Änderung und Prüfung von 230-V-Kreisen (Landstrom, EBL-Netzeingang, Wechselrichter, Netzvorrangschaltung) gehören ausschließlich in die Hände einer Elektrofachkraft nach DIN VDE 0100-721.
 
 ### Quellen
-- **DIN VDE 0298-4:** Strombelastbarkeit der Leitungen — alle Tabellenwerte dieser Seite rechnen mit Verlegeart B2 und Derating 0,7 aus dem 12V-Planer-Modell.
-- **DIN VDE 0100-430:** Schutz bei Überstrom: Abstimmung von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für 230-V-Landstrom, FI-Schutz, allpolige Trennung und Erstprüfung durch eine Elektrofachkraft.
-- **ISO 13297:2020 Clause 12.1:** Polnahe Absicherung am Batteriepluspol; die im Modell angesetzten 20 cm sind eine konservative Planungsvorgabe des 12V-Planers.
+- **DIN VDE 0298-4:** Strombelastbarkeit der Leitungen — alle Tabellenwerte dieser Seite rechnen mit Verlegeart B2 und Derating 0,7 aus dem 12V-Planer-Modell. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
+- **DIN VDE 0100-430:** Schutz bei Überstrom: Abstimmung von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit. — [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-430)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für 230-V-Landstrom, FI-Schutz, allpolige Trennung und Erstprüfung durch eine Elektrofachkraft. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
+- **ISO 13297:2020 Clause 12.1:** Polnahe Absicherung am Batteriepluspol; die im Modell angesetzten 20 cm sind eine konservative Planungsvorgabe des 12V-Planers. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
@@ -5337,10 +5449,10 @@ Ja. Die Leitung verbindet zwei Spannungsquellen mit hohem Kurzschlussstrom — B
 - Arbeiten an der 230-V-Landstromanlage (EBL-Einspeisung, CB516-Netzzuleitung) sind ausschließlich Sache einer Elektrofachkraft.
 
 ### Quellen
-- **DIN VDE 0298-4:** Strombelastbarkeit von Leitungen — Bemessungstabelle gerechnet mit dem Modellwert dieser Auslieferung (Derating 0,7 und Norm-Minimum 1,5 mm²).
-- **DIN VDE 0100-430:** Schutz bei Überstrom: Abstimmung von Betriebsstrom, Sicherungsgröße und zulässiger Strombelastbarkeit der Leitung.
-- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für 12-V-Absicherung und Fachkraft-Vorbehalt bei 230-V-Landstrom.
+- **DIN VDE 0298-4:** Strombelastbarkeit von Leitungen — Bemessungstabelle gerechnet mit dem Modellwert dieser Auslieferung (Derating 0,7 und Norm-Minimum 1,5 mm²). — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4)
+- **DIN VDE 0100-430:** Schutz bei Überstrom: Abstimmung von Betriebsstrom, Sicherungsgröße und zulässiger Strombelastbarkeit der Leitung. — [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-430)
+- **ISO 13297:2020 Clause 12.1:** ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. — [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html)
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für 12-V-Absicherung und Fachkraft-Vorbehalt bei 230-V-Landstrom. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 
 ### Weiterführende Seiten
 - [Laden im Camper — Überblick](https://12v-planer.de/camper-elektrik/laden/): Alle Ladewege im Zusammenhang: Lichtmaschine, Booster, Landstrom und Erhaltung.
@@ -5475,7 +5587,7 @@ Das hängt von der einfachen Leitungslänge ab: Im Ducato L2H2 rechnet das Model
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (L1H1 bis L4H2) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4) · [DIN VDE 0100-600 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-600) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 - **Praxisfragen aus DACH-Camper-Foren:** Wiederkehrende Einbaufragen aus DigiCamper und DucatoForum zu Doppelbatterien unter der Sitzkonsole, Batterietausch ohne Sitzausbau und Position von Werksladeboostern.
 
 ### Weiterführende Seiten
@@ -5607,7 +5719,7 @@ In der Regel nein: Durch die Euro-6-Lichtmaschinensteuerung mit Rekuperation fä
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (VW T6/T6.1 KR und LR) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen direkt aus demselben Modell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Anforderungen an Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Anforderungen an Caravans und Motorcaravans. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4) · [DIN VDE 0100-600 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-600) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 - **Praxisfragen aus dem TX-Board:** Auswertung wiederkehrender T6/T6.1-Elektrikfragen (u. a. TX-Board-Threads zu Zweitbatterie, Kühlbox-Versorgung, Landstrom-/CTEK-Einführung und SmartShunt-Einbau unter dem Fahrersitz).
 
 ### Weiterführende Seiten
@@ -5742,7 +5854,7 @@ Werkseitige verschraubte Massebolzen sitzen unter anderem im Fahrer- und Beifahr
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen (Sprinter 906/907 L1 bis L4) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4) · [DIN VDE 0100-600 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-600) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 - **Praxisfragen aus dem Sprinter-Forum (DACH):** Wiederkehrende Ausbaufragen zu Sprinter 906 (NCV3) und 907/VS30: EK1-Klemmleiste, PSM/D+, Lichtmaschinen-Upgrade (180 A auf 220 A), SAM-Steuergerät, Massepunkte und Drehkonsole.
 
 ### Weiterführende Seiten
@@ -5876,7 +5988,7 @@ Fahrzeug vollständig verriegeln, mindestens 30 bis 45 Minuten bis zur vollstän
 
 ### Quellen
 - **Fahrzeugvorlagen und Leitungsmodell im 12V-Planer:** Innenmaße, nutzbare Dachflächen sowie Planungs-Leitungslängen und Kabelquerschnitte für Ford Transit (L2H2 und L3H3) stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.
-- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans.
+- **DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721:** Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4) · [DIN VDE 0100-600 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-600) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 - **Praxisfragen aus DACH-Camper-Foren:** Wiederkehrende Einbaufragen aus Wohnmobilforum.de und Caliboard.de zu Ford Transit Euro 6d-Temp mit CBE DS300-TR sowie VW Crafter, MAN TGE und Grand California (Aufbaubatterie, CAN-Bus-Ruhestrom und Euro-6-Ladebooster).
 
 ### Weiterführende Seiten
@@ -5994,7 +6106,7 @@ Weil ein Datum pro Auslieferung nichts über eine inhaltliche Änderung aussagt.
 ### Quellen
 - **Modellwerte in der Auslieferung:** Modellwerte im 12V-Planer: Kupfer-Kennwerte, Normreihe, Derating und Sicherungsgrenzen, Entladetiefen, Systemspannungen und Solarfaktoren, Abschaltvermögen der Sicherungsbauformen und das 230-V-Modell.
 - **Prüfungen der Auslieferung:** Der gebaute Export wird maschinell auf Kopfdaten, Verlinkung und strukturierte Daten geprüft; die elektrischen Invarianten laufen in der Test-Suite derselben Auslieferung.
-- **Zitierte Normen und Bezugsrahmen:** Primäre Normseiten zu den im Abschnitt „Quellen und Bezugsrahmen“ genannten Regelwerken für 12-V-, Solar- und 230-V-Prüfungen.
+- **Zitierte Normen und Bezugsrahmen:** Primäre Normseiten zu den im Abschnitt „Quellen und Bezugsrahmen“ genannten Regelwerken für 12-V-, Solar- und 230-V-Prüfungen. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4) · [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-430) · [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-520) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721) · [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html) · [IEC 60364-5-54 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-5-54) · [IEC 60898-1 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60898-1) · [IEC 60364-4-41 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-4-41) · [NFPA 70 (NEC 690.8/690.9) (NFPA)](https://www.nfpa.org/codes-and-standards/nfpa-70-standard-development/70)
 
 ### Weiterführende Seiten
 - [Startseite](https://12v-planer.de/)
@@ -6105,7 +6217,7 @@ Ja, für Gebläse, Pumpe und Zündglühen — 2-kW-Geräte typisch 10–29 W, 4-
 ### Quellen
 - **Heizlast-Modell:** Heizlast aus Oberfläche, U-Wert und Temperaturdifferenz — umgesetzt im Heizlast-Rechner `/tools/heizung/`.
 - **Dämmwerte:** λ-Werte und U-Werte je Material sind Herstellerangaben oder Normwerte — als solche gekennzeichnet.
-- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Elektroheizung und Landstrom.
+- **DIN VDE 0100-721:** Elektrische Anlagen in Caravans und Motorcaravans — Fachkraft-Vorbehalt für 230-V-Elektroheizung und Landstrom. — [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721)
 
 ### Weiterführende Seiten
 - [Heizlast-Rechner öffnen](https://12v-planer.de/tools/heizung/)
@@ -6350,7 +6462,7 @@ Für die 230-V-Anlage können Schaltplan, Absicherung und Schutzleiterkonzept ve
 - Keine Checkliste für spezifische Fahrzeugmodelle.
 
 ### Quellen
-- **Zulassungsgrundlagen:** § 19 Abs. 2 i. V. m. § 21 StVZO; VdTÜV-Merkblatt Kraftfahrwesen 740 (TÜV-Verband), Ausgabe 2022; TÜV NORD Checkliste für die Wohnmobilzulassung.
+- **Zulassungsgrundlagen:** § 19 Abs. 2 i. V. m. § 21 StVZO; VdTÜV-Merkblatt Kraftfahrwesen 740 (TÜV-Verband), Ausgabe 2022; TÜV NORD Checkliste für die Wohnmobilzulassung. — [StVZO (§§ 19, 21) (Gesetze im Internet (BMJ))](https://www.gesetze-im-internet.de/stvzo_2012/__19.html)
 - **Elektrik-Dokumentation:** Schaltplan, Kabelquerschnitte und Sicherungen — erzeugt aus dem 12V-Planer.
 
 ### Weiterführende Seiten
