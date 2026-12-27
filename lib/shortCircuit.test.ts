@@ -464,3 +464,48 @@ describe('Spannungsskalierung des Batterie-Innenwiderstands (24 V / 48 V)', () =
     expect(ik!).toBeLessThan(breakingCapacityAOf('classT', undefined, 51.2)!);
   });
 });
+
+describe('bank-scoped short-circuit helpers (starter & house bankId)', () => {
+  it('wertet Starter- und Aufbaubank in einem Dual-Voltage-Plan unabhängig über bankId aus', () => {
+    const starter = battery('starter', {
+      role: 'starter',
+      capacity: 80,
+      chemistry: 'AGM',
+      nominalVoltage: 12,
+    });
+    const house = battery('house', {
+      role: 'house',
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 51.2,
+    });
+    const nodes = [starter, house];
+
+    // Starterbank: 80 Ah AGM @ 12 V → Ri = 5 × (100/80) = 6,25 mΩ → Ik = 12 / 0,00625 = 1920 A
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:starter')).toBeCloseTo(6.25, 6);
+    expect(bankShortCircuitCurrentA(nodes, 12, undefined, 'bank:starter')).toBeCloseTo(1920, 4);
+    expect(shortCircuitAtFuseA(nodes, 0, 16, 12, undefined, 'bank:starter')).toBeCloseTo(1920, 4);
+    expect(shortCircuitAtFuseA(nodes, 0.3, 1.5, 12, undefined, 'bank:starter')!).toBeLessThan(1000);
+
+    // Aufbaubank: 100 Ah LiFePO4 @ 51,2 V → Ri = 3 × (51,2/12,8) = 12 mΩ → Ik = 51,2 / 0,012 ≈ 4266,67 A
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:house')).toBeCloseTo(12, 6);
+    expect(bankShortCircuitCurrentA(nodes, 51.2, undefined, 'bank:house')).toBeCloseTo(4266.67, 1);
+    // Ohne bankId bleibt die bestehende Hausbank-Semantik unverändert
+    expect(bankShortCircuitCurrentA(nodes, 51.2)).toBeCloseTo(4266.67, 1);
+  });
+
+  it('liefert null für unbekannte oder unassigned bankId', () => {
+    const b1 = battery('b1', { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 });
+    const b2 = battery('b2', { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 });
+    const nodes = [b1, b2];
+
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:missing')).toBeNull();
+    expect(bankShortCircuitCurrentA(nodes, 12.8, undefined, 'bank:missing')).toBeNull();
+    expect(shortCircuitAtFuseA(nodes, 0, 16, 12.8, undefined, 'bank:missing')).toBeNull();
+
+    // Beide Aufbaubatterien ohne gemeinsame bankId sind unassigned → null
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:b1')).toBeNull();
+    expect(bankShortCircuitCurrentA(nodes, 12.8, undefined, 'bank:b1')).toBeNull();
+    expect(shortCircuitAtFuseA(nodes, 0, 16, 12.8, undefined, 'bank:b1')).toBeNull();
+  });
+});

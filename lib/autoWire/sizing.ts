@@ -46,6 +46,7 @@ import {
   shortCircuitAtFuseA,
   type FuseType,
 } from '../shortCircuit'; // DOM-002
+import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 
 // lib/autoWire/sizing.ts — Spannungsfall, Querschnitt- und Sicherungsdimensionierung (M6-6).
 
@@ -825,12 +826,32 @@ export function markInfeasibleSizing(
 
 export function applyFuseTypes(dcEdges: CableEdge[], nodes: Node[], sysVoltage: number): void {
   const batteries = nodes.filter((n) => n.type === 'battery');
+  const dcIslands = resolveDcVoltageIslands(nodes, dcEdges, { fallbackVoltageV: sysVoltage });
   for (const edge of dcEdges) {
     const data = edge.data;
     if (!data || !(Number(data.fuseSize) > 0)) continue;
     if (data.edgeDomain === 'AC_230V') continue;
     if (isFuseType(data.fuseType) || Number(data.fuseBreakingCapacity) > 0) continue;
-    const ik = shortCircuitAtFuseA(batteries, data.fuseOffset, data.crossSection, sysVoltage);
+    const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
+    const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+    if (
+      island &&
+      (island.status === 'voltage-conflict' ||
+        island.status === 'unassigned-bank-topology' ||
+        island.nominalVoltageV === null)
+    ) {
+      continue; // Inselspannung / Banktopologie nicht eindeutig → ehrlich nichts erfinden
+    }
+    const edgeVoltageV = island?.nominalVoltageV ?? sysVoltage;
+    const bankId = island?.supplyingBank?.id;
+    const ik = shortCircuitAtFuseA(
+      batteries,
+      data.fuseOffset,
+      data.crossSection,
+      edgeVoltageV,
+      dcIslands.batteryBanks,
+      bankId
+    );
     if (ik === null) continue; // Bank nicht schätzbar → ehrlich nichts erfinden
     // Kandidaten spannungsabhängig aufsteigend nach wirksamem Abschaltvermögen
     // sortieren (MRBF kollabiert bei 24-V-Bänken auf 5 kA) und die kleinste
@@ -845,15 +866,16 @@ export function applyFuseTypes(dcEdges: CableEdge[], nodes: Node[], sysVoltage: 
         ? ['mega', 'anl', 'mrbf', 'classT']
         : ['ato', 'mega', 'anl', 'mrbf', 'classT'];
     // Nur Bauformen berücksichtigen, deren DC-Spannungsfestigkeit die
-    // Systemspannung trägt (z. B. kein 32-V-ATO/MEGA/ANL auf 48-V-Systemen).
+    // Inselspannung trägt (z. B. kein 32-V-ATO/MEGA/ANL auf 48-V-Inseln,
+    // aber zulässige 32-V-Bauformen auf der 12-V-Starterinsel).
     const nominees = base
-      .filter((t) => isFuseTypeRatedForVoltage(t, sysVoltage))
+      .filter((t) => isFuseTypeRatedForVoltage(t, edgeVoltageV))
       .sort(
         (a, b) =>
-          (breakingCapacityAOf(a, undefined, sysVoltage) ?? 0) -
-          (breakingCapacityAOf(b, undefined, sysVoltage) ?? 0)
+          (breakingCapacityAOf(a, undefined, edgeVoltageV) ?? 0) -
+          (breakingCapacityAOf(b, undefined, edgeVoltageV) ?? 0)
       );
     data.fuseType =
-      nominees.find((t) => (breakingCapacityAOf(t, undefined, sysVoltage) ?? 0) >= ik) ?? 'classT';
+      nominees.find((t) => (breakingCapacityAOf(t, undefined, edgeVoltageV) ?? 0) >= ik) ?? 'classT';
   }
 }
