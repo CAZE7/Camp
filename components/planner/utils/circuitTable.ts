@@ -8,7 +8,7 @@ import { getSystemVoltage } from '../../../lib/vde-standards';
 import type { PlannerError } from '../../../lib/planner/plannerError';
 import { nodeLabelOf } from '../../../lib/safeText';
 import { compareIds } from '../../../lib/sortOrder';
-import { designatorMapFor } from '../../nodes/designators';
+import { designatorMapFor, resolvedDesignator } from '../../nodes/designators';
 import { traceCircuit } from './circuitTrace';
 import { normalizeDisplayVoltage } from './systemVoltageLabel';
 
@@ -282,7 +282,9 @@ export function deriveCircuitTable(
       id: consumer.id,
       consumerNodeId: consumer.id,
       consumerLabel: nodeLabelOf(consumer, 'Verbraucher'),
-      designator: designators.get(consumer.id) ?? '',
+      designator:
+        resolvedDesignator(designators, consumer.id, consumer.data as { designator?: unknown } | undefined) ??
+        '',
       domain,
       fuseSizeA,
       fuseType,
