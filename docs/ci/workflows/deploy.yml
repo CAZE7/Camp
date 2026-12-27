@@ -259,6 +259,7 @@ jobs:
           DEPLOYED_URL: ${{ steps.deployment.outputs.page_url }}
           SMOKE_ASSET: ${{ needs.build.outputs.smoke_asset }}
           ASSET_LIST: ${{ needs.build.outputs.asset_list }}
+          PINTEREST_DOMAIN_VERIFY: ${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}
         run: |
           set -eu
           # Pages übernimmt die Umgebung asynchron. Gewartet wird auf Inhalt,
@@ -302,6 +303,22 @@ jobs:
             exit 1
           fi
           echo "✔ Asset erreichbar: ${SMOKE_ASSET}"
+          # Wenn das Pinterest-Domain-Verifizierungstoken konfiguriert ist,
+          # muss das Meta-Tag unabhängig von der Attributreihenfolge im
+          # ausgelieferten HTML enthalten sein.
+          if [ -n "${PINTEREST_DOMAIN_VERIFY:-}" ]; then
+            PINTEREST_TAG=$(printf '%s' "${HTML}" | grep -oiE '<meta[[:space:]][^>]*name="p:domain_verify"[^>]*>' || true)
+            EXPECTED_CONTENT="content=\"${PINTEREST_DOMAIN_VERIFY}\""
+            case "${PINTEREST_TAG}" in
+              *"${EXPECTED_CONTENT}"*)
+                echo "✔ Pinterest-Verifizierungs-Tag nachgewiesen (p:domain_verify)."
+                ;;
+              *)
+                echo "::error::Meta-Tag p:domain_verify mit erwartetem Token fehlt im ausgelieferten HTML von ${DEPLOYED_URL}."
+                exit 1
+                ;;
+            esac
+          fi
 
       - name: Checkout (IndexNow-Skript)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

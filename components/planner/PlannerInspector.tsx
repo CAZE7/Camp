@@ -185,6 +185,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
                 ? undefined
                 : reconnectEdge
             }
+            allowRouteReset={!(viewMode === 'electric' && planView === 'single-line')}
             onAlign={alignSelectedNodes}
             onDistribute={distributeSelectedNodes}
             onDuplicate={duplicateSelected}

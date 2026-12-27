@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PlannerToolbar, type PlannerToolbarProps } from './PlannerToolbar';
-import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
+import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
 const baseProps: PlannerToolbarProps = {
   busy: null,
@@ -359,6 +359,34 @@ describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
       expect(eventSpy).toHaveBeenCalledTimes(1);
     } finally {
       window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, eventSpy);
+    }
+  });
+
+  it('sendet im Fallback von action-search je nach isSearchOpen OPEN_CANVAS_SEARCH_EVENT oder CLOSE_CANVAS_SEARCH_EVENT', () => {
+    const openSpy = vi.fn();
+    const closeSpy = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, openSpy);
+    window.addEventListener(CLOSE_CANVAS_SEARCH_EVENT, closeSpy);
+    try {
+      const { rerender } = render(<PlannerToolbar {...baseProps} isSearchOpen={false} />);
+      const button = screen.getByTestId('action-search');
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(button.className).not.toContain('cad-btn--active');
+
+      fireEvent.click(button);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(closeSpy).toHaveBeenCalledTimes(0);
+
+      rerender(<PlannerToolbar {...baseProps} isSearchOpen />);
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+      expect(button.className).toContain('cad-btn--active');
+
+      fireEvent.click(button);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, openSpy);
+      window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, closeSpy);
     }
   });
 });

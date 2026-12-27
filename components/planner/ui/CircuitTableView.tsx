@@ -191,30 +191,31 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
   };
 
   const renderStatusBadge = (row: CircuitTableRow, compact = false) => {
-    const labelMaxWidth = compact ? 'max-w-[9rem]' : 'max-w-[14rem]';
     if (row.status === 'error') {
       return (
         <span
-          className={`inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-destructive ${
-            compact ? 'bg-warn-critical-bg px-2 py-0.5 font-semibold' : ''
-          }`}
-          title={row.statusMessage}
+          className={
+            compact
+              ? 'flex w-full items-start gap-1.5 rounded bg-warn-critical-bg px-2.5 py-1.5 text-xs font-semibold text-destructive'
+              : 'inline-flex items-start gap-1 rounded text-xs font-medium text-destructive'
+          }
         >
-          <AlertCircle size={14} aria-hidden="true" className="shrink-0" />
-          <span className={`${labelMaxWidth} truncate`}>{row.statusMessage}</span>
+          <AlertCircle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <span className="min-w-0 break-words whitespace-normal">{row.statusMessage}</span>
         </span>
       );
     }
     if (row.status === 'warning') {
       return (
         <span
-          className={`inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-warn-warning ${
-            compact ? 'bg-warn-warning-bg px-2 py-0.5 font-semibold' : ''
-          }`}
-          title={row.statusMessage}
+          className={
+            compact
+              ? 'flex w-full items-start gap-1.5 rounded bg-warn-warning-bg px-2.5 py-1.5 text-xs font-semibold text-warn-warning'
+              : 'inline-flex items-start gap-1 rounded text-xs font-medium text-warn-warning'
+          }
         >
-          <AlertTriangle size={14} aria-hidden="true" className="shrink-0" />
-          <span className={`${labelMaxWidth} truncate`}>{row.statusMessage}</span>
+          <AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <span className="min-w-0 break-words whitespace-normal">{row.statusMessage}</span>
         </span>
       );
     }
@@ -329,31 +330,33 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
                     key={row.id}
                     data-testid={`circuit-row-${row.id}`}
                     data-selected={isSelected ? 'true' : 'false'}
-                    tabIndex={0}
                     onClick={() => selectCircuitRow(row)}
-                    onKeyDown={(event) => {
-                      if (event.target !== event.currentTarget) return;
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        selectCircuitRow(row);
-                      }
-                    }}
-                    className={`cursor-pointer space-y-2.5 rounded border p-3 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
+                    className={`cursor-pointer space-y-2.5 rounded border p-3 transition-colors ${
                       isSelected ? 'border-copper bg-copper/10' : 'border-rule bg-surface-panel'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 items-start gap-2">
                         {row.designator && (
-                          <span className="mt-0.5 shrink-0 rounded border border-rule bg-background px-1.5 py-0.5 font-mono text-xs font-semibold text-ink-soft">
+                          <span className="mt-2.5 shrink-0 rounded border border-rule bg-background px-1.5 py-0.5 font-mono text-xs font-semibold text-ink-soft">
                             {row.designator}
                           </span>
                         )}
                         <div className="min-w-0">
-                          <h3 className="truncate text-sm font-semibold text-foreground">
-                            {row.consumerLabel}
+                          <h3 className="min-w-0 text-sm font-semibold text-foreground">
+                            <button
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                selectCircuitRow(row);
+                              }}
+                              className="block max-w-full truncate rounded text-left font-semibold text-foreground hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+                            >
+                              {row.consumerLabel}
+                            </button>
                           </h3>
-                          <p className="font-mono text-xs text-ink-soft tabular-nums">
+                          <p className="mt-0.5 font-mono text-xs text-ink-soft tabular-nums">
                             {row.domain === 'AC_230V'
                               ? '230 V AC'
                               : `${normalizeDisplayVoltage(tableData.systemVoltageV)} V DC`}{' '}
@@ -362,8 +365,10 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
                           </p>
                         </div>
                       </div>
-                      {renderStatusBadge(row, true)}
+                      {row.status === 'ok' && renderStatusBadge(row, true)}
                     </div>
+
+                    {row.status !== 'ok' && renderStatusBadge(row, true)}
 
                     <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-rule pt-2">
                       <div className="min-w-0">
@@ -540,15 +545,8 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
                     key={row.id}
                     data-testid={`circuit-row-${row.id}`}
                     data-selected={isSelected ? 'true' : 'false'}
-                    tabIndex={0}
                     onClick={() => selectCircuitRow(row)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        selectCircuitRow(row);
-                      }
-                    }}
-                    className={`cursor-pointer transition-colors hover:bg-surface-panel/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
+                    className={`cursor-pointer transition-colors hover:bg-surface-panel/70 ${
                       isSelected ? 'bg-copper/10' : ''
                     }`}
                   >
@@ -560,8 +558,20 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
                           </span>
                         )}
                         <div className="min-w-0">
-                          <div className="font-medium text-foreground">{row.consumerLabel}</div>
-                          <div className="font-mono text-xs text-ink-soft tabular-nums">
+                          <div>
+                            <button
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                selectCircuitRow(row);
+                              }}
+                              className="rounded text-left font-medium text-foreground hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+                            >
+                              {row.consumerLabel}
+                            </button>
+                          </div>
+                          <div className="mt-0.5 font-mono text-xs text-ink-soft tabular-nums">
                             {row.domain === 'AC_230V'
                               ? '230 V AC'
                               : `${normalizeDisplayVoltage(tableData.systemVoltageV)} V DC`}{' '}

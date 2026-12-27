@@ -2,16 +2,27 @@
 
 import { useMemo, useState } from 'react';
 
-import { formatFixedComma } from '@/components/nodes/formatNumber';
+import { formatFixedDe } from '@/components/nodes/formatNumber';
 import {
   CalculatorField,
   CalculatorMetricList,
+  CalculatorPresetStrip,
   CalculatorResultPanel,
   CalculatorShell,
   SystemVoltageSelect,
 } from '@/components/rechner/CalculatorPrimitives';
-import { parseCalculatorInput } from '@/components/rechner/inputBounds';
-import { parseCableSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
+import {
+  CABLE_SIZING_BOUNDS,
+  isWithinBounds,
+  parseCalculatorInput,
+  rangeMessage,
+} from '@/components/rechner/inputBounds';
+import {
+  parseCableSizingQuery,
+  serializeCableSizingQuery,
+  useLocationSearch,
+  useSyncCalculatorQuery,
+} from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import { formatMaxCrossSectionLabel } from '@/lib/ampacityFormat';
 import { type CableSizing, SYSTEM_VOLTAGES, sizeCable } from '@/lib/cableSizing';
@@ -47,6 +58,36 @@ const CRITERION_LABEL: Record<CableSizing['criterion'], string> = {
 
 const ERROR_ID = 'rechner-fehler';
 
+const CABLE_SIZING_PRESETS: readonly {
+  readonly id: string;
+  readonly label: string;
+  readonly currentA: number;
+  readonly lengthM: number;
+  readonly voltage: string;
+}[] = [
+  {
+    id: 'kuehlbox',
+    label: 'Kühlbox (5 A · 4 m)',
+    currentA: 5,
+    lengthM: 4,
+    voltage: '12',
+  },
+  {
+    id: 'strang',
+    label: 'Verbraucherstrang (10 A · 5 m)',
+    currentA: 10,
+    lengthM: 5,
+    voltage: '12',
+  },
+  {
+    id: 'ladebooster',
+    label: 'Ladebooster (30 A · 3 m)',
+    currentA: 30,
+    lengthM: 3,
+    voltage: '12',
+  },
+];
+
 export function KabelquerschnittRechner() {
   const search = useLocationSearch();
   const hydrated = useMemo(() => parseCableSizingQuery(search, SYSTEM_VOLTAGES), [search]);
@@ -55,9 +96,12 @@ export function KabelquerschnittRechner() {
   const [lengthOverride, setLengthRaw] = useState<string | undefined>(undefined);
   const [voltageOverride, setVoltage] = useState<string | undefined>(undefined);
 
-  const currentRaw = currentOverride ?? hydrated.currentRaw ?? '';
-  const lengthRaw = lengthOverride ?? hydrated.lengthRaw ?? '';
+  const currentRaw = currentOverride ?? hydrated.currentRaw ?? '10';
+  const lengthRaw = lengthOverride ?? hydrated.lengthRaw ?? '5';
   const voltage = voltageOverride ?? hydrated.voltage ?? '12';
+
+  const hasUserEdited =
+    currentOverride !== undefined || lengthOverride !== undefined || voltageOverride !== undefined;
 
   const current = parseCalculatorInput(currentRaw);
   const length = parseCalculatorInput(lengthRaw);
@@ -70,24 +114,60 @@ export function KabelquerschnittRechner() {
     state = { kind: 'invalid', message: 'Bitte für Strom und Länge Zahlen eingeben.' };
   } else if (current <= 0 || length <= 0) {
     state = { kind: 'invalid', message: 'Strom und Länge müssen größer als null sein.' };
+  } else if (!isWithinBounds(current, CABLE_SIZING_BOUNDS.currentA)) {
+    state = {
+      kind: 'invalid',
+      message: rangeMessage('Der Betriebsstrom', CABLE_SIZING_BOUNDS.currentA, 'A'),
+    };
+  } else if (!isWithinBounds(length, CABLE_SIZING_BOUNDS.lengthM)) {
+    state = {
+      kind: 'invalid',
+      message: rangeMessage('Die einfache Leitungslänge', CABLE_SIZING_BOUNDS.lengthM, 'm'),
+    };
   } else {
     state = { kind: 'result', sizing: sizeCable(current, length, systemVoltageV) };
   }
 
+  const shareQuery =
+    state.kind === 'result' && current !== null && length !== null
+      ? serializeCableSizingQuery({
+          currentA: current,
+          lengthM: length,
+          systemVoltageV,
+        })
+      : null;
+
+  useSyncCalculatorQuery(shareQuery, hasUserEdited);
+
   const isInvalid = state.kind === 'invalid';
-  const currentInvalid = isInvalid && (current === null || current <= 0);
-  const lengthInvalid = isInvalid && (length === null || length <= 0);
+  const currentInvalid =
+    isInvalid && (current === null || !isWithinBounds(current, CABLE_SIZING_BOUNDS.currentA));
+  const lengthInvalid =
+    isInvalid && (length === null || !isWithinBounds(length, CABLE_SIZING_BOUNDS.lengthM));
 
   return (
     <CalculatorShell
       inputs={
         <>
+          <CalculatorPresetStrip
+            presets={CABLE_SIZING_PRESETS.map((preset) => ({
+              id: preset.id,
+              label: preset.label,
+              active: current === preset.currentA && length === preset.lengthM && voltage === preset.voltage,
+              onSelect: () => {
+                setCurrentRaw(String(preset.currentA));
+                setLengthRaw(String(preset.lengthM));
+                setVoltage(preset.voltage);
+              },
+            }))}
+          />
+
           <CalculatorField
             id="rechner-strom"
             name="betriebsstrom"
             label="Betriebsstrom I in Ampere"
-            min="0.1"
-            max="500"
+            min={CABLE_SIZING_BOUNDS.currentA.min}
+            max={CABLE_SIZING_BOUNDS.currentA.max}
             step="0.1"
             value={currentRaw}
             onChange={setCurrentRaw}
@@ -101,8 +181,8 @@ export function KabelquerschnittRechner() {
             id="rechner-laenge"
             name="leitungslänge"
             label="Einfache Leitungslänge L in Metern"
-            min="0.1"
-            max="100"
+            min={CABLE_SIZING_BOUNDS.lengthM.min}
+            max={CABLE_SIZING_BOUNDS.lengthM.max}
             step="0.1"
             value={lengthRaw}
             onChange={setLengthRaw}
@@ -122,7 +202,12 @@ export function KabelquerschnittRechner() {
           errorId={ERROR_ID}
         >
           {state.kind === 'result' && (
-            <SizingResult sizing={state.sizing} currentA={current!} lengthM={length!} />
+            <SizingResult
+              sizing={state.sizing}
+              currentA={current!}
+              lengthM={length!}
+              shareQuery={shareQuery ?? ''}
+            />
           )}
         </CalculatorResultPanel>
       }
@@ -134,10 +219,12 @@ function SizingResult({
   sizing,
   currentA,
   lengthM,
+  shareQuery,
 }: {
   sizing: CableSizing;
   currentA: number;
   lengthM: number;
+  shareQuery: string;
 }) {
   // Wenn der Spannungsfall selbst über die Normreihe hinausgeht, ist die
   // konkrete Forderung (z. B. 191,6 mm²) die nützlichere Aussage. Die
@@ -149,8 +236,7 @@ function SizingResult({
         <p className="panel-title text-signal">Außerhalb der Belastbarkeitstabelle</p>
         <p className="text-md text-ink">
           Für diesen Strom liegt keine hinterlegte Belastbarkeitstabelle vor. Die größte Modellstufe (
-          {formatMaxCrossSectionLabel()}) trägt im Modell {formatFixedComma(sizing.maximumModeledCurrentA, 1)}{' '}
-          A.
+          {formatMaxCrossSectionLabel()}) trägt im Modell {formatFixedDe(sizing.maximumModeledCurrentA, 1)} A.
         </p>
         <p className="text-base text-ink-soft">
           Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen, den Strom senken oder das System
@@ -166,14 +252,14 @@ function SizingResult({
       <div className="space-y-3">
         <p className="panel-title text-signal">Außerhalb der Normreihe</p>
         <p className="text-md text-ink">
-          Für diese Strecke fordert die Berechnung {formatFixedComma(sizing.requiredCrossSectionMm2, 1)} mm² —
+          Für diese Strecke fordert die Berechnung {formatFixedDe(sizing.requiredCrossSectionMm2, 1)} mm² —
           die Reihe endet bei {formatMaxCrossSectionLabel()}.
         </p>
         <p className="text-base text-ink-soft">
           Lösungen: Leitung aufteilen, mehrere Leitungen parallel verlegen oder das System auf eine höhere
           Spannungsebene umstellen. Mit dem größten verfügbaren Querschnitt bleibt der Spannungsfall bei{' '}
-          {formatFixedComma(sizing.voltageDropPercent, 1)} % ({formatFixedComma(sizing.systemVoltageV, 0)} V ·
-          Planungsgrenze {formatFixedComma(sizing.allowedVoltageDropV, 2)} V).
+          {formatFixedDe(sizing.voltageDropPercent, 1)} % ({formatFixedDe(sizing.systemVoltageV, 0)} V ·
+          Planungsgrenze {formatFixedDe(sizing.allowedVoltageDropV, 2)} V).
         </p>
       </div>
     );
@@ -184,7 +270,7 @@ function SizingResult({
       <div>
         <p className="panel-title">Empfohlener Querschnitt</p>
         <p className="font-mono text-2xl font-semibold text-ink">
-          {formatFixedComma(sizing.crossSectionMm2, 1)} mm²
+          {formatFixedDe(sizing.crossSectionMm2, 1)} mm²
         </p>
       </div>
 
@@ -192,20 +278,20 @@ function SizingResult({
         items={[
           [
             'Spannungsfall ΔU',
-            `${formatFixedComma(sizing.voltageDropV, 2)} V · ${formatFixedComma(sizing.voltageDropPercent, 1)} %`,
+            `${formatFixedDe(sizing.voltageDropV, 2)} V · ${formatFixedDe(sizing.voltageDropPercent, 1)} %`,
           ],
           [
             'Sicherung am Batteriepol',
             <>
-              {sizing.fuseA !== null ? `${formatFixedComma(sizing.fuseA, 0)} A` : '—'}
+              {sizing.fuseA !== null ? `${formatFixedDe(sizing.fuseA, 0)} A` : '—'}
               {sizing.maxFuseA !== null && (
-                <span className="text-ink-soft"> (max. {formatFixedComma(sizing.maxFuseA, 0)} A)</span>
+                <span className="text-ink-soft"> (max. {formatFixedDe(sizing.maxFuseA, 0)} A)</span>
               )}
             </>,
           ],
           [
-            `Planungsgrenze (${formatFixedComma(sizing.systemVoltageV, 0)} V)`,
-            `${formatFixedComma(sizing.allowedVoltageDropV, 2)} V · ${VOLTAGE_DROP_PCT_PLAN_LIMIT} %`,
+            `Planungsgrenze (${formatFixedDe(sizing.systemVoltageV, 0)} V)`,
+            `${formatFixedDe(sizing.allowedVoltageDropV, 2)} V · ${VOLTAGE_DROP_PCT_PLAN_LIMIT} %`,
           ],
           ['Maßgebend', CRITERION_LABEL[sizing.criterion]],
         ]}
@@ -213,7 +299,8 @@ function SizingResult({
 
       <SizingHandoffFooter
         primaryLabel="Für Schaltplan-Kabel vormerken"
-        summary={`Übernimmt ${formatFixedComma(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatFixedComma(sizing.fuseA, 0)} A Sicherung` : ''} auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
+        summary={`Übernimmt ${formatFixedDe(sizing.crossSectionMm2, 1)} mm²${sizing.fuseA !== null ? ` · ${formatFixedDe(sizing.fuseA, 0)} A Sicherung` : ''} auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
+        shareQuery={shareQuery}
         onTransfer={() => {
           useAppStore.getState().setSizingHandoff('cable', {
             currentA,

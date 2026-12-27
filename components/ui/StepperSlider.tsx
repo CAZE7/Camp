@@ -26,7 +26,7 @@ export function StepperSlider({
   ariaLabel,
 }: StepperSliderProps) {
   const normalizedLabel = ariaLabel.trim();
-  const sliderAriaLabel = normalizedLabel || 'Wert anpassen';
+  const sliderAriaLabel = normalizedLabel ? `${normalizedLabel} Schieberegler` : 'Wert anpassen';
   const decrementAriaLabel = normalizedLabel ? `${normalizedLabel} verringern` : 'Wert verringern';
   const incrementAriaLabel = normalizedLabel ? `${normalizedLabel} erhöhen` : 'Wert erhöhen';
 

@@ -16,6 +16,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { formatCrossSectionRange } from '@/lib/ampacityFormat';
 import {
   FUSE_MAX_UNPROTECTED_LENGTH_M,
@@ -25,6 +26,7 @@ import {
   designAmpacity,
 } from '@/lib/electrical';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { VDE_BATTERY_DOD } from '@/lib/vde-standards';
 
 /**
@@ -50,6 +52,7 @@ export const metadata: Metadata = metadataForPage('/elektrik-planung/');
 
 export default function ElektrikPlanung() {
   const jsonLd = buildElektrikPlanungJsonLd();
+  const pinCards = pinCardsForPath('/elektrik-planung/');
 
   return (
     <PageShell variant="article" mainClassName="container-page">
@@ -447,6 +450,8 @@ export default function ElektrikPlanung() {
             </ul>
           </nav>
         </section>
+
+        <PinPreviewSection pins={pinCards} />
 
         <ContentRevisionStamp path="/elektrik-planung/" className="border-t border-rule pt-4" />
       </div>

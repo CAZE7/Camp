@@ -1,9 +1,13 @@
 import React from 'react';
-import { render, act } from '@testing-library/react';
+import { render, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Edge, Node, NodeProps, NodeTypes } from '@xyflow/react';
 import { FlowCanvas } from './FlowCanvas';
+import * as errorEdgesModule from './utils/errorEdges';
 import { ERROR_EDGE_Z_INDEX } from './utils/errorEdges';
+import { resetSingleLineProjectionCache } from './utils/singleLineProjection';
+import * as currentFlow from '../../lib/electricalGraph/currentFlow';
+import type { PathResult } from '../edges/utils/pathfinding';
 import type { PlannerState } from '../../store/usePlannerStore';
 import type { AppState } from '../../lib/store';
 
@@ -25,6 +29,7 @@ function setMockZoom(zoom: number) {
 }
 
 let mockCoarsePointer = true;
+let mockCableRoutes = new Map<string, PathResult>();
 
 // Reactive planner store
 let plannerState: PlannerState;
@@ -92,16 +97,13 @@ vi.mock('./hooks/useDashboardMetrics', () => ({
   }),
 }));
 
-vi.mock('../edges/utils/cableRouteStore', () => {
-  const emptyRoutes = new Map();
-  return {
-    CableRouteSync: () => null,
-    useCableRoute: () => undefined,
-    useCableRoutes: () => emptyRoutes,
-    publishCableRoutes: vi.fn(),
-    getCableRoute: () => undefined,
-  };
-});
+vi.mock('../edges/utils/cableRouteStore', () => ({
+  CableRouteSync: () => null,
+  useCableRoute: (id: string) => mockCableRoutes.get(id),
+  useCableRoutes: () => mockCableRoutes,
+  publishCableRoutes: vi.fn(),
+  getCableRoute: (id: string) => mockCableRoutes.get(id),
+}));
 
 vi.mock('../../store/usePlannerStore', () => {
   const usePlannerStore = <T,>(selector: (state: PlannerState) => T): T => {
@@ -280,6 +282,8 @@ describe('FlowCanvas render-count and isolation regressions', () => {
     metrics.calculatePathVoltageDropCalls = 0;
     currentZoom = 1;
     mockCoarsePointer = true;
+    mockCableRoutes = new Map<string, PathResult>();
+    resetSingleLineProjectionCache();
     plannerState = createInitialPlannerState(buildPlan25Nodes());
   });
 
@@ -528,5 +532,256 @@ describe('FlowCanvas render-count and isolation regressions', () => {
 
     // Voltage drop calculation was NOT re-run on any hover transition
     expect(metrics.calculatePathVoltageDropCalls).toBe(callsAfterMount);
+  });
+
+  it('skips markErrorEdgesZIndex on every drag frame in detail view when edges have explicit lengths', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-error',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 10 },
+      },
+    ];
+    plannerState = { ...createInitialPlannerState(nodes, edges), electricalRevision: 1 };
+    const markSpy = vi.spyOn(errorEdgesModule, 'markErrorEdgesZIndex');
+
+    render(<FlowCanvas />);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+    const markCallsAfterMount = markSpy.mock.calls.length;
+    const dropCallsAfterMount = metrics.calculatePathVoltageDropCalls;
+    expect(markCallsAfterMount).toBeGreaterThan(0);
+
+    // 30 drag frames update node positions without bumping electricalRevision
+    for (let frame = 1; frame <= 30; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'consumer-1' ? { ...node, position: { x: 300 + frame * 10, y: frame * 5 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    expect(markSpy).toHaveBeenCalledTimes(markCallsAfterMount);
+    expect(metrics.calculatePathVoltageDropCalls).toBe(dropCallsAfterMount);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+
+    // An electrical edit increments electricalRevision and recomputes error edges
+    act(() => {
+      const nextNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, data: { ...node.data, watts: 12 } } : node
+      );
+      updatePlannerState({ nodes: nextNodes, electricalRevision: 2 });
+    });
+    expect(markSpy).toHaveBeenCalledTimes(markCallsAfterMount + 1);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBeUndefined();
+  });
+
+  it('skips markErrorEdgesZIndex on drag frames when edges rely on cached cableRoutes', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 10, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-routed',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5 },
+      },
+    ];
+    mockCableRoutes = new Map<string, PathResult>([
+      [
+        'cable-routed',
+        {
+          path: 'M 0,0 L 1000,0',
+          waypoints: [
+            { x: 0, y: 0 },
+            { x: 1000, y: 0 },
+          ],
+          labelX: 500,
+          labelY: 0,
+          offsetX: 0,
+          offsetY: 0,
+          length: 1000,
+          bends: 0,
+          crossings: 0,
+          usedSearch: 'astar',
+        },
+      ],
+    ]);
+    plannerState = { ...createInitialPlannerState(nodes, edges), electricalRevision: 1 };
+    const markSpy = vi.spyOn(errorEdgesModule, 'markErrorEdgesZIndex');
+
+    render(<FlowCanvas />);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+    const markCallsAfterMount = markSpy.mock.calls.length;
+
+    for (let frame = 1; frame <= 15; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'consumer-1' ? { ...node, position: { x: 10 + frame * 12, y: 0 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    expect(markSpy).toHaveBeenCalledTimes(markCallsAfterMount);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+  });
+
+  it('reuses canonical getCableCurrents cache and skips markErrorEdgesZIndex during single-line view drags', async () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-plus',
+        source: 'bat',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 10 },
+      },
+      {
+        id: 'e-minus',
+        source: 'bat',
+        target: 'c1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 10 },
+      },
+    ];
+
+    // Warm up canonical cache before mounting single-line view
+    const warmModel = currentFlow.getCableCurrents(nodes, edges);
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+
+    plannerState = {
+      ...createInitialPlannerState(nodes, edges),
+      planView: 'single-line',
+      electricalRevision: 1,
+    };
+    const markSpy = vi.spyOn(errorEdgesModule, 'markErrorEdgesZIndex');
+
+    render(<FlowCanvas />);
+
+    // Wait for async singleLineProjector import to settle and bundle the two edges into one
+    await waitFor(() => {
+      expect(metrics.lastEdgesProp).toHaveLength(1);
+    });
+
+    // Single-line evaluation hit canonical modelCache (same model object, 0 extra solves)
+    // and marked the error edge identically to detail view
+    expect(currentsSpy).toHaveBeenCalled();
+    for (const result of currentsSpy.mock.results) {
+      expect(result.value).toBe(warmModel);
+    }
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+
+    const markCallsAfterProjection = markSpy.mock.calls.length;
+    const dropCallsAfterProjection = metrics.calculatePathVoltageDropCalls;
+
+    for (let frame = 1; frame <= 20; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'c1' ? { ...node, position: { x: 300 + frame * 10, y: frame * 4 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    expect(markSpy).toHaveBeenCalledTimes(markCallsAfterProjection);
+    expect(metrics.calculatePathVoltageDropCalls).toBe(dropCallsAfterProjection);
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+  });
+
+  it('recomputes endpoint-distance fallback edges during drag when neither length nor cableRoutes exist', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 10, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-unrouted',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5 },
+      },
+    ];
+    plannerState = { ...createInitialPlannerState(nodes, edges), electricalRevision: 1 };
+
+    render(<FlowCanvas />);
+    // 10 px = 0.1 m -> under 3 % voltage drop limit
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBeUndefined();
+
+    // Drag consumer far away (1000 px = 10 m) -> exceeds 3 % voltage drop limit
+    act(() => {
+      const farNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, position: { x: 1000, y: 0 } } : node
+      );
+      updatePlannerState({ nodes: farNodes });
+    });
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+
+    // Drag consumer back close (10 px = 0.1 m) -> clears error zIndex
+    act(() => {
+      const nearNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, position: { x: 10, y: 0 } } : node
+      );
+      updatePlannerState({ nodes: nearNodes });
+    });
+    expect(metrics.lastEdgesProp[0]?.zIndex).toBeUndefined();
   });
 });

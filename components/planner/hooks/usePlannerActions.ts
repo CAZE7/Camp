@@ -52,7 +52,7 @@ import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../.
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
-import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
+import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { confirmDeleteSelection, executePlannerEditCommand } from '../utils/editCommands';
 import { requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
@@ -127,6 +127,10 @@ export interface PlannerAutomationHints {
   gridLayout: string;
 }
 
+const DETAIL_PLAN_ONLY_HINT = 'Nur im Detailplan';
+const DETAIL_PLAN_ONLY_TOOLTIP = 'Nur im Detailplan verfügbar';
+const SCHEMATIC_VIEW_ONLY_TOOLTIP = 'Nur im Schaltplan (Detailplan oder Einlinien) verfügbar';
+
 /**
  * Modusabhängige Hinweistexte für Automatik-Einträge.
  *
@@ -148,15 +152,15 @@ export function getAutomationHints({
     autoWire: !domainCapabilities.canAutoWire
       ? 'nur im Elektrikplan'
       : isNonDetailElectricView
-        ? 'Nur im Detailplan'
+        ? DETAIL_PLAN_ONLY_HINT
         : 'Übernahme erst nach Bestätigung',
-    layoutV2: isNonDetailElectricView ? 'Nur im Detailplan' : 'Leitungen bleiben, wie sie sind',
+    layoutV2: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Leitungen bleiben, wie sie sind',
     optimizeRouting: !domainCapabilities.canOptimizeRouting
       ? 'nur im Elektrikplan'
       : isNonDetailElectricView
-        ? 'Nur im Detailplan'
+        ? DETAIL_PLAN_ONLY_HINT
         : 'Geräte bleiben stehen',
-    gridLayout: isNonDetailElectricView ? 'Nur im Detailplan' : 'einfache Raster-Ordnung',
+    gridLayout: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'einfache Raster-Ordnung',
   };
 }
 
@@ -209,6 +213,7 @@ export interface PlannerActions {
   openShortcuts: () => void;
   openCatalog: () => void;
   openSearch: () => void;
+  toggleSearch: () => void;
   requestReset: () => void;
 }
 
@@ -361,11 +366,11 @@ export function usePlannerActions({
   const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
   const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const isNonDetailElectricView = isSingleLineView || isCircuitsView;
   const automationHints = useMemo(
     () => getAutomationHints({ domainCapabilities, isSingleLineView, isCircuitsView }),
     [domainCapabilities, isSingleLineView, isCircuitsView]
   );
-  const SINGLE_LINE_ONLY_DETAIL_TOOLTIP = 'Nur im Detailplan verfügbar';
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
   const exportInFlightRef = useRef(false);
@@ -987,6 +992,7 @@ export function usePlannerActions({
               hint: 'Fit',
               icon: Maximize2,
               disabled: isCircuitsView,
+              title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
               run: () => requestFullFit(),
             },
             {
@@ -1024,6 +1030,7 @@ export function usePlannerActions({
                     icon: Ruler,
                     checked: detailLevel === 'detail',
                     disabled: isCircuitsView,
+                    title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
                     run: () => setDetailLevel('detail'),
                   },
                   {
@@ -1031,6 +1038,7 @@ export function usePlannerActions({
                     icon: Grid3x3,
                     checked: detailLevel === 'overview',
                     disabled: isCircuitsView,
+                    title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
                     run: () => setDetailLevel('overview'),
                   },
                 ],
@@ -1045,7 +1053,7 @@ export function usePlannerActions({
               icon: PanelRight,
               checked: capabilities.canUseComponentPalette && isSidebarOpen,
               disabled: !capabilities.canUseComponentPalette,
-              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               run: () => {
                 if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
                 setSidebarOpen(!isSidebarOpen);
@@ -1085,7 +1093,7 @@ export function usePlannerActions({
               label: 'Automatisch verbinden',
               icon: Wand2,
               hint: automationHints.autoWire,
-              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               testId: 'action-autowire-menu',
               disabled: autoWireDisabled,
               run: runAutoWire,
@@ -1094,7 +1102,7 @@ export function usePlannerActions({
               label: 'Anordnung anpassen',
               icon: Network,
               hint: automationHints.layoutV2,
-              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               testId: 'action-layout-v2-menu',
               disabled: layoutDisabled,
               run: () => void runLayoutV2(),
@@ -1103,7 +1111,7 @@ export function usePlannerActions({
               label: 'Kabelwege optimieren',
               icon: Route,
               hint: automationHints.optimizeRouting,
-              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               testId: 'action-optimize-routing',
               disabled: optimizeRoutingDisabled,
               run: runOptimizeRouting,
@@ -1117,7 +1125,7 @@ export function usePlannerActions({
               label: 'Am Raster ausrichten',
               icon: LayoutGrid,
               hint: automationHints.gridLayout,
-              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               testId: 'action-layout',
               disabled: layoutDisabled,
               run: runGridLayout,
@@ -1134,6 +1142,7 @@ export function usePlannerActions({
                     icon: ListTree,
                     checked: trunkMode,
                     disabled: isCircuitsView,
+                    title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
                     run: () => setTrunkMode(!trunkMode),
                   },
                   {
@@ -1141,7 +1150,7 @@ export function usePlannerActions({
                     icon: ListTree,
                     checked: backboneGrouping,
                     disabled: !capabilities.canToggleBackboneGrouping,
-                    title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
+                    title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
                     run: toggleBackboneGrouping,
                   },
                 ],
@@ -1157,7 +1166,7 @@ export function usePlannerActions({
               label: 'Bauteil hinzufügen …',
               icon: Plus,
               disabled: !capabilities.canUseComponentPalette,
-              title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               run: openCatalog,
             },
           ],
@@ -1295,7 +1304,7 @@ export function usePlannerActions({
       hasSelectedNodes,
       hasSelection,
       isCircuitsView,
-      isSingleLineView,
+      isNonDetailElectricView,
       isInspectorOpen,
       isKabelplanOpen,
       isSidebarOpen,
@@ -1356,6 +1365,7 @@ export function usePlannerActions({
             icon: Maximize2,
             testId: 'action-fit-view',
             disabled: isCircuitsView,
+            title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
             run: () => requestFullFit(),
           },
         ],
@@ -1404,6 +1414,7 @@ export function usePlannerActions({
                   icon: Ruler,
                   checked: detailLevel === 'detail',
                   disabled: isCircuitsView,
+                  title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
                   run: () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
                 },
               ]
@@ -1467,6 +1478,10 @@ export function usePlannerActions({
     openShortcuts,
     openCatalog,
     openSearch: () => dispatchPlannerEvent(OPEN_CANVAS_SEARCH_EVENT),
+    toggleSearch: () =>
+      dispatchPlannerEvent(
+        usePlannerStore.getState().isCanvasSearchOpen ? CLOSE_CANVAS_SEARCH_EVENT : OPEN_CANVAS_SEARCH_EVENT
+      ),
     requestReset,
     runOptimizeRouting,
     exportDisabled,

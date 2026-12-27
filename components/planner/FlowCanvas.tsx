@@ -78,7 +78,7 @@ import { PlanViewSwitch } from './ui/PlanViewSwitch';
 import { ZoneBandNode } from './ui/ZoneBandNode';
 import { withFunctionalZoneBands, ZONE_BAND_NODE_TYPE } from './utils/zoneBands';
 import type { SingleLineProjection } from './utils/singleLineProjection';
-import { markErrorEdgesZIndex } from './utils/errorEdges';
+import { edgeUsesEndpointDistanceFallback, markErrorEdgesZIndex } from './utils/errorEdges';
 import { useTouchContextMenu } from './hooks/useTouchContextMenu';
 import { applyCircuitTrace, circuitTraceLabel, traceCircuit } from './utils/circuitTrace';
 import { collidingNodeIds, findNearestFreePosition } from './utils/collision';
@@ -1260,18 +1260,34 @@ export function FlowCanvas() {
   }, [viewMode, waterNodes, waterEdges, nodes, edges, selectedNodes, selectedEdges, singleLineProjection]);
   const focusSeedIds = selectedTrace ? null : hoverSeedIds;
 
+  const hasEndpointDistanceFallbackEdge = useMemo(() => {
+    if (viewMode !== 'electric') return false;
+    return rawEdges.some((edge) => edgeUsesEndpointDistanceFallback(edge, cableRoutes));
+  }, [viewMode, rawEdges, cableRoutes]);
+
+  // Nur wenn mindestens eine elektrische Kante weder gespeicherte noch
+  // geroutete Länge besitzt, hängt der Spannungsfall von Live-Node-Positionen ab.
+  const endpointGeometryNodes = hasEndpointDistanceFallbackEdge ? nodes : null;
+
   // Fehler-Kanten oberhalb der Nodes rendern — getrennt von Hover-/Fokus-
-  // Updates (`focusSeedIds`), damit ein Hover nicht für alle Kanten den
-  // Spannungsfall neu berechnet.
+  // Updates (`focusSeedIds`) und von reinen Drag-Positions-Updates (`nodes`),
+  // indem auf `electricalRevision`, `singleLineProjection`, `rawEdges` und
+  // `cableRoutes` gekeyt wird.
   const errorMarkedEdges = useMemo(() => {
     if (viewMode !== 'electric') return rawEdges;
+    void electricalRevision;
+    void singleLineProjection;
+    const state = usePlannerStore.getState();
+    const modelNodes = endpointGeometryNodes ?? state.nodes;
+    const modelEdges = state.edges;
     return markErrorEdgesZIndex(
       rawEdges,
-      rawNodes,
-      (sourceId) => usePlannerStore.getState().calculatePathVoltageDrop(sourceId, nodes, edges),
-      (edgeId) => cableRoutes.get(edgeId)?.length
+      modelNodes,
+      (sourceId) => state.calculatePathVoltageDrop(sourceId, modelNodes, modelEdges),
+      (edgeId) => cableRoutes.get(edgeId)?.length,
+      modelEdges
     );
-  }, [viewMode, rawEdges, rawNodes, nodes, edges, cableRoutes]);
+  }, [viewMode, electricalRevision, singleLineProjection, rawEdges, cableRoutes, endpointGeometryNodes]);
 
   const { nodes: displayedNodes, edges: displayedEdges } = useMemo(() => {
     const focused = selectedTrace

@@ -70,12 +70,13 @@ Empfohlene Reihenfolge: Fahrplan lesen → Dach planen → Schaltplan zeichnen �
 
 ### Direkt rechnen
 
-Sechs Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.
+Sieben Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.
 
 - [Kabelquerschnitt](https://12v-planer.de/camper-elektrik/kabelquerschnitt/): Querschnitt und Sicherung aus Strom und Leitungslänge bestimmen.
 - [Batteriekapazität](https://12v-planer.de/rechner/batteriekapazitaet/): Tagesbedarf, Autarkietage und Entladetiefe in Ah umrechnen.
 - [Solaranlage](https://12v-planer.de/rechner/solaranlage/): Modulleistung und Panelanzahl aus Bedarf und Jahreszeit.
 - [Spannungsabfall](https://12v-planer.de/rechner/spannungsabfall-12v/): Bewerten, welche Spannung eine vorhandene Leitung verliert.
+- [Wechselrichter](https://12v-planer.de/rechner/wechselrichter/): Dauerleistung, Anlaufspitze und DC-Eingangsstrom bestimmen.
 - [Heizlast](https://12v-planer.de/tools/heizung/): Benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur.
 - [Dachbelegung](https://12v-planer.de/tools/dach/): Panels und Dachluken platzieren, Gesamtleistung ablesen.
 

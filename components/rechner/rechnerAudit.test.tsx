@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
 import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
@@ -10,6 +10,7 @@ import { SpannungsabfallRechner } from './SpannungsabfallRechner';
 import { WechselrichterRechner } from './WechselrichterRechner';
 import {
   BATTERY_BOUNDS,
+  CABLE_SIZING_BOUNDS,
   HEIZUNG_BOUNDS,
   SOLAR_BOUNDS,
   VOLTAGE_DROP_BOUNDS,
@@ -31,6 +32,10 @@ import {
  */
 
 const status = () => screen.getByRole('status');
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/');
+});
 
 describe('Eingabebereiche der Rechner', () => {
   it('meldet zu viele autarke Tage statt sie durchzurechnen', () => {
@@ -150,6 +155,27 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).toContain('205,8 A');
     expect(status().textContent).toContain('185 mm²');
     expect(status().textContent).not.toContain('70 mm²');
+  });
+
+  it('KabelquerschnittRechner prüft CABLE_SIZING_BOUNDS und formatiert große Werte mit Tausenderpunkt', () => {
+    render(<KabelquerschnittRechner />);
+    const current = screen.getByLabelText('Betriebsstrom I in Ampere') as HTMLInputElement;
+    const length = screen.getByLabelText('Einfache Leitungslänge L in Metern') as HTMLInputElement;
+    expect(current.getAttribute('min')).toBe(String(CABLE_SIZING_BOUNDS.currentA.min));
+    expect(current.getAttribute('max')).toBe(String(CABLE_SIZING_BOUNDS.currentA.max));
+    expect(length.getAttribute('min')).toBe(String(CABLE_SIZING_BOUNDS.lengthM.min));
+    expect(length.getAttribute('max')).toBe(String(CABLE_SIZING_BOUNDS.lengthM.max));
+
+    fireEvent.change(current, { target: { value: '501' } });
+    expect(status().textContent).toContain('Der Betriebsstrom liegt zwischen 0,1 und 500 A.');
+
+    fireEvent.change(current, { target: { value: '10' } });
+    fireEvent.change(length, { target: { value: '101' } });
+    expect(status().textContent).toContain('Die einfache Leitungslänge liegt zwischen 0,1 und 100 m.');
+
+    fireEvent.change(current, { target: { value: '500' } });
+    fireEvent.change(length, { target: { value: '100' } });
+    expect(status().textContent).toMatch(/\d{1,3}(\.\d{3})+,\d mm²/);
   });
 
   it('spiegelt die Bereichsgrenzen in den Feld-Attributen', () => {
@@ -298,6 +324,7 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
 
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText('Autarke Tage ohne Ladung'), { target: { value: '1' } });
     // 1000 Wh / (12 V * 0.90 DoD) = 92,6 Ah → 95 Ah
     expect(status().textContent).toContain('95 Ah');
 

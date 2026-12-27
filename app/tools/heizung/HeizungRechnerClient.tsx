@@ -4,7 +4,7 @@ import type React from 'react';
 import { useState, useMemo } from 'react';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { NativeSelect } from '@/components/ui/NativeSelect';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -69,7 +69,7 @@ function InfoHint({
           'group/info-trigger inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden',
           compact && '-my-2 -mr-2'
         )}
-        aria-label={`Erklärung zu ${title} einblenden`}
+        aria-label={`Erklärung zu ${title}`}
         title={title}
       >
         <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-rule bg-bone text-ink-soft group-hover/info-trigger:bg-paper">
@@ -131,29 +131,21 @@ function VehicleConfiguration({
         <Label htmlFor="vehicle" className="sr-only">
           Fahrzeug
         </Label>
-        <Select
+        <NativeSelect
+          id="vehicle"
           value={selectedVehicleId}
-          items={Object.fromEntries(
-            vehicleTemplates.map((v) => [v.id, `${v.brand} ${v.model} ${v.version}`])
-          )}
-          onValueChange={(val) => val && setSelectedVehicleId(val)}
+          onChange={(event) => {
+            const val = event.target.value;
+            if (val) setSelectedVehicleId(val);
+          }}
+          className="h-12 border-control-border bg-bone text-base font-medium"
         >
-          <SelectTrigger id="vehicle" className="h-12 border-control-border bg-bone text-base font-medium">
-            <SelectValue placeholder="Wähle dein Fahrzeug" />
-          </SelectTrigger>
-          <SelectContent className="border-rule">
-            {vehicleTemplates.map((v) => (
-              <SelectItem key={v.id} value={v.id} className="cursor-pointer px-4 py-3 focus:bg-paper">
-                <div className="flex flex-col">
-                  <span className="font-medium text-ink">
-                    {v.brand} {v.model}
-                  </span>
-                  <span className="text-xs text-ink-soft">{v.version}</span>
-                </div>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          {vehicleTemplates.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.brand} {v.model} – {v.version}
+            </option>
+          ))}
+        </NativeSelect>
       </CardContent>
     </Card>
   );
@@ -197,34 +189,24 @@ function HeaterSelection({
         <Label htmlFor="heater" className="sr-only">
           Heizgerät
         </Label>
-        <Select
+        <NativeSelect
+          id="heater"
           value={selectedHeaterId}
-          items={Object.fromEntries(HEATER_CATALOG.map((h) => [h.id, h.name]))}
-          onValueChange={(val) => val && setSelectedHeaterId(val)}
+          onChange={(event) => {
+            const val = event.target.value;
+            if (val) setSelectedHeaterId(val);
+          }}
+          className="h-12 border-control-border bg-bone text-base font-medium"
         >
-          <SelectTrigger id="heater" className="h-12 border-control-border bg-bone text-base font-medium">
-            <SelectValue placeholder="Wähle dein Heizgerät" />
-          </SelectTrigger>
-          <SelectContent className="border-rule">
-            {HEATER_CATALOG.map((h) => (
-              <SelectItem key={h.id} value={h.id} className="cursor-pointer px-4 py-3 focus:bg-paper">
-                <div className="flex flex-col">
-                  <span className="font-medium text-ink">
-                    {h.name}
-                    {h.id === recommendedHeaterId && (
-                      <span className="caption-xs ml-2 inline-flex items-center gap-1 font-semibold tracking-wider text-oxide uppercase">
-                        <Check className="h-3 w-3" aria-hidden="true" /> Empfohlen
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-xs text-ink-soft">
-                    Leistung: {h.minPower} W – {h.maxPower} W · {h.type}
-                  </span>
-                </div>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          {HEATER_CATALOG.map((h) => {
+            const recommendedSuffix = h.id === recommendedHeaterId ? ' — Empfohlen' : '';
+            return (
+              <option key={h.id} value={h.id}>
+                {`${h.name} (${h.minPower}–${h.maxPower} W · ${h.type})${recommendedSuffix}`}
+              </option>
+            );
+          })}
+        </NativeSelect>
 
         {selected && (
           <div className="border border-rule bg-paper p-3 text-sm text-ink-soft">{selected.description}</div>
@@ -773,16 +755,18 @@ function ResultsView({
           <>
             {/* Main Result & Fit Status */}
             <div className="space-y-2.5 border border-oxide/30 bg-paper p-3.5">
-              <p className="kicker text-oxide">Benötigte Heizleistung</p>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="measure text-3xl leading-none font-semibold tracking-tight text-ink">
-                  {formatNumberDe(Q_total, 0)} <span className="text-lg font-semibold text-ink">Watt</span>
+              <div role="status" aria-live="polite" aria-atomic="true" className="space-y-2.5">
+                <p className="kicker text-oxide">Benötigte Heizleistung</p>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="measure text-3xl leading-none font-semibold tracking-tight text-ink">
+                    {formatNumberDe(Q_total, 0)} <span className="text-lg font-semibold text-ink">Watt</span>
+                  </p>
+                  <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
+                </div>
+                <p className="caption-xs text-ink-soft">
+                  Das ist die Leistung, die deine Heizung am kältesten Tag mindestens bringen muss.
                 </p>
-                <p className="caption-xs font-semibold text-ink-soft">Max. Last</p>
               </div>
-              <p className="caption-xs text-ink-soft">
-                Das ist die Leistung, die deine Heizung am kältesten Tag mindestens bringen muss.
-              </p>
               <ValidationCard validation={validation} recommendedName={recommendedName} />
             </div>
 

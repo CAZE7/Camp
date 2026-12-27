@@ -23,6 +23,10 @@ export const MAIN_RULESET_NAME = 'main Merge Queue & Quality Gate';
 export const REQUIRED_STATUS_CHECK_CONTEXTS = [
   'Quality Gate / Typecheck, Tests & Build',
   'Quality Gate / End-to-End (Playwright)',
+  'Quality Gate / Workflow & Shell Lint',
+  'Quality Gate / Requirements-Matrix Konsistenzcheck',
+  'CodeQL (javascript-typescript)',
+  'CodeQL (actions)',
 ] as const;
 
 export type RulesetRule =
