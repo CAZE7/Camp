@@ -1,13 +1,69 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { create } from 'zustand';
 import { FloatingMetricsCard } from './FloatingMetricsCard';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
+import type { SolarYieldPresetId } from '../../../lib/energyBalance';
+
+interface OverrideStoreState {
+  energyBalancePresetId: SolarYieldPresetId | null;
+  setEnergyBalancePresetId: (presetId: SolarYieldPresetId | null) => void;
+  energyBalanceManualYieldOpen: boolean;
+  setEnergyBalanceManualYieldOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  energyBalanceManualYieldInput: string;
+  setEnergyBalanceManualYieldInput: (value: string) => void;
+  energyBalanceDrivingHoursOverride: number | undefined;
+  setEnergyBalanceDrivingHoursOverride: (hours: number | undefined) => void;
+  energyBalanceShoreEnabled: boolean;
+  setEnergyBalanceShoreEnabled: (enabled: boolean | ((prev: boolean) => boolean)) => void;
+  energyBalanceShoreHoursOverride: number | undefined;
+  setEnergyBalanceShoreHoursOverride: (hours: number | undefined) => void;
+}
+
+const useOverrideStore = create<OverrideStoreState>((set) => ({
+  energyBalancePresetId: null,
+  setEnergyBalancePresetId: (presetId) => set({ energyBalancePresetId: presetId }),
+  energyBalanceManualYieldOpen: false,
+  setEnergyBalanceManualYieldOpen: (open) =>
+    set((state) => ({
+      energyBalanceManualYieldOpen:
+        typeof open === 'function' ? open(state.energyBalanceManualYieldOpen) : open,
+    })),
+  energyBalanceManualYieldInput: '',
+  setEnergyBalanceManualYieldInput: (value) => set({ energyBalanceManualYieldInput: value }),
+  energyBalanceDrivingHoursOverride: undefined,
+  setEnergyBalanceDrivingHoursOverride: (hours) => set({ energyBalanceDrivingHoursOverride: hours }),
+  energyBalanceShoreEnabled: false,
+  setEnergyBalanceShoreEnabled: (enabled) =>
+    set((state) => ({
+      energyBalanceShoreEnabled:
+        typeof enabled === 'function' ? enabled(state.energyBalanceShoreEnabled) : enabled,
+    })),
+  energyBalanceShoreHoursOverride: undefined,
+  setEnergyBalanceShoreHoursOverride: (hours) => set({ energyBalanceShoreHoursOverride: hours }),
+}));
+
+function resetOverrideStore() {
+  useOverrideStore.setState({
+    energyBalancePresetId: null,
+    energyBalanceManualYieldOpen: false,
+    energyBalanceManualYieldInput: '',
+    energyBalanceDrivingHoursOverride: undefined,
+    energyBalanceShoreEnabled: false,
+    energyBalanceShoreHoursOverride: undefined,
+  });
+}
 
 // Mock the stores and hooks
 const mockPlannerStore = vi.fn();
 vi.mock('../../../store/usePlannerStore', () => ({
-  usePlannerStore: (selector: (state: ReturnType<typeof mockPlannerStore>) => unknown) =>
-    selector(mockPlannerStore()),
+  usePlannerStore: (selector: (state: Record<string, unknown>) => unknown) =>
+    useOverrideStore((overrideState) =>
+      selector({
+        ...overrideState,
+        ...(mockPlannerStore() as Record<string, unknown>),
+      })
+    ),
 }));
 
 const mockAppStore = vi.fn();
@@ -23,6 +79,7 @@ vi.mock('../hooks/useDashboardMetrics', () => ({
 describe('FloatingMetricsCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetOverrideStore();
 
     // Default planner store state
     mockPlannerStore.mockReturnValue({
@@ -119,6 +176,10 @@ describe('FloatingMetricsCard', () => {
 
 /** QA B-02 (Regression): Ohne Verbrauch steht nicht „Unendlich“, sondern der Grund dazu. */
 describe('FloatingMetricsCard · Autonomie ohne Verbrauch (B-02)', () => {
+  beforeEach(() => {
+    resetOverrideStore();
+  });
+
   it('erklärt, was fehlt, statt Unendlich anzuzeigen', () => {
     mockDashboardMetrics.mockReturnValue({
       autarkyStr: AUTARKY_NOT_CALCULATED,
@@ -155,6 +216,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetOverrideStore();
     mockPlannerStore.mockReturnValue({
       nodes: fullPlanNodes,
       edges: [],
@@ -177,7 +239,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     });
   });
 
-  it('zeigt im Sommer-Preset Selbsttragend + 100% SoC und markiert im Winter-Flachdach-Preset den ersten DoD-Tag', () => {
+  it('zeigt im Sommer-Preset Selbsttragend + 100% SoC und markiert im Winter-Flachdach-Preset den ersten Entladegrenze-Tag', () => {
     render(<FloatingMetricsCard />);
     const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
     expect(toggle).toHaveTextContent('Selbsttragend');
@@ -185,19 +247,100 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
 
     expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
-    expect(screen.getByTestId('eb-assumptions')).toHaveTextContent('4,20 kWh/kWp/Tag');
-    expect(screen.getByTestId('eb-assumptions')).toHaveTextContent('Derating 1,15');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('4,20 kWh/kWp/Tag');
 
-    // Wechsel auf Winter Flachdach (15 %) → Defizit & DoD-Grenze markiert
+    // Wechsel auf Winter Flachdach (15 %) → Defizit, Pille synchronisiert & Entladegrenze markiert
     fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
+    expect(toggle).toHaveTextContent('Winter Flachdach');
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
     expect(screen.getByTestId('eb-dod-breach-note')).toHaveTextContent(
-      /DoD-Grenze \(10 % SoC\) erreicht an Tag/
+      /Entladegrenze \(10 % Ladezustand\) erreicht an Tag/
     );
 
     // Fahrzeit-Slider + Landstrom-Toggle erhöhen die Tagesladung sofort
     fireEvent.change(screen.getByLabelText('Fahrzeit (Ladebooster)'), { target: { value: '2' } });
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
+  });
+
+  it('synchronisiert das Pillen-Label mit dem aktiven Preset und zeigt Manuell nur bei gültiger Eingabe', () => {
+    render(<FloatingMetricsCard />);
+    const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+    expect(toggle).toHaveTextContent('Sommer');
+    fireEvent.click(toggle);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Übergang' }));
+    expect(toggle).toHaveTextContent('Übergang');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
+    expect(toggle).toHaveTextContent('Winter Flachdach');
+
+    // Manuell öffnen mit leerer Eingabe → Pille bleibt beim aktiven Preset
+    fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
+    expect(toggle).toHaveTextContent('Winter Flachdach');
+
+    // Ungültige (negative) Eingabe → Pille bleibt beim aktiven Preset
+    const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
+    fireEvent.change(manualInput, { target: { value: '-2' } });
+    expect(toggle).toHaveTextContent('Winter Flachdach');
+
+    // Gültige manuelle Eingabe → Pille zeigt „Manuell“
+    fireEvent.change(manualInput, { target: { value: '1.5' } });
+    expect(toggle).toHaveTextContent('Manuell');
+
+    // Zurück auf Preset-Auswahl → Pille folgt wieder dem Preset
+    fireEvent.click(screen.getByRole('button', { name: 'Winter Süd' }));
+    expect(toggle).toHaveTextContent('Winter Süd');
+  });
+
+  it('behält Szenario-Overrides über Unmount und Remount (z. B. mobiler Tab-Wechsel) bei', () => {
+    const { unmount } = render(<FloatingMetricsCard mobile />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
+    fireEvent.change(screen.getByLabelText('Fahrzeit (Ladebooster)'), { target: { value: '2.5' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom Aus' }));
+
+    unmount();
+
+    render(<FloatingMetricsCard mobile />);
+    const toggleAfterRemount = screen.getByRole('button', { name: /Energiebilanz/ });
+    expect(toggleAfterRemount).toHaveTextContent('Winter Flachdach');
+
+    fireEvent.click(toggleAfterRemount);
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
+    expect((screen.getByLabelText('Fahrzeit (Ladebooster)') as HTMLInputElement).value).toBe('2.5');
+    expect(screen.getByRole('switch', { name: 'Landstrom Aktiv' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('klappt Rechenannahmen standardmäßig ein und erklärt Modellannahmen in Klartext ohne Roh-Akronyme', () => {
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    // Klartext-Labels direkt sichtbar
+    expect(screen.getByText('230V Wechselrichter')).toBeInTheDocument();
+    expect(screen.getByText('Ladebooster')).toBeInTheDocument();
+    expect(screen.getByText('5-Tage-Verlauf (Ladezustand)')).toBeInTheDocument();
+
+    // Rechenannahmen-Disclosure ist standardmäßig eingeklappt
+    const disclosure = screen.getByRole('button', { name: 'Rechenannahmen' });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('eb-assumptions')).not.toBeInTheDocument();
+
+    // Nach Klick erscheinen die ausgeschriebenen Modellannahmen ohne Eingabewiederholung
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    const assumptions = screen.getByTestId('eb-assumptions');
+    expect(assumptions).toHaveTextContent('Entladegrenze');
+    expect(assumptions).toHaveTextContent('Ladefaktor');
+    expect(assumptions).toHaveTextContent('1,15');
+    expect(assumptions).toHaveTextContent('Solarregler-Wirkungsgrad');
+    expect(assumptions).toHaveTextContent('Wechselrichter-Wirkungsgrad');
+
+    // Keine wiederholten Szenario-Eingaben und keine unerklärten Roh-Akronyme
+    expect(assumptions).not.toHaveTextContent('kWh/kWp/Tag');
+    expect(assumptions).not.toHaveTextContent('Fahrt');
+    expect(assumptions).not.toHaveTextContent('Landstrom');
+    expect(assumptions).not.toHaveTextContent(/\b(DoD|SoC|Derating|MPPT|WR)\b/);
   });
 
   it('unterstützt manuellen kWh/kWp/Tag-Ertrag und Landstrom-Toggle', () => {

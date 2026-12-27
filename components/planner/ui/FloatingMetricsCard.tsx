@@ -3,36 +3,89 @@ import { usePlannerStore } from '../../../store/usePlannerStore';
 import { useAppStore } from '../../../lib/store';
 import { useDashboardMetrics } from '../hooks/useDashboardMetrics';
 import { useShallow } from 'zustand/react/shallow';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
 import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
 import { formatFixedComma } from '../../nodes/formatNumber';
 import {
   calculateEnergyBalance,
   defaultPresetForSeason,
+  getSolarYieldPreset,
   SOLAR_YIELD_PRESETS,
   type EnergyBalanceResult,
   type SolarYieldPresetId,
 } from '../../../lib/energyBalance';
 
 export function useEnergyBalanceState() {
-  const [selectedPresetId, setSelectedPresetId] = useState<SolarYieldPresetId | null>(null);
-  const [manualYieldOpen, setManualYieldOpen] = useState(false);
-  const [manualYieldInput, setManualYieldInput] = useState('');
-  const [drivingHoursOverride, setDrivingHoursOverride] = useState<number | undefined>(undefined);
-  const [shoreEnabled, setShoreEnabled] = useState(false);
-  const [shoreHoursOverride, setShoreHoursOverride] = useState<number | undefined>(undefined);
+  const [fallbackPresetId, setFallbackPresetId] = useState<SolarYieldPresetId | null>(null);
+  const [fallbackManualYieldOpen, setFallbackManualYieldOpen] = useState(false);
+  const [fallbackManualYieldInput, setFallbackManualYieldInput] = useState('');
+  const [fallbackDrivingHoursOverride, setFallbackDrivingHoursOverride] = useState<number | undefined>(
+    undefined
+  );
+  const [fallbackShoreEnabled, setFallbackShoreEnabled] = useState(false);
+  const [fallbackShoreHoursOverride, setFallbackShoreHoursOverride] = useState<number | undefined>(undefined);
 
-  const { nodes, edges, waterNodes, season, viewMode } = usePlannerStore(
+  const {
+    nodes,
+    edges,
+    waterNodes,
+    season,
+    viewMode,
+    storePresetId,
+    setStorePresetId,
+    storeManualYieldOpen,
+    setStoreManualYieldOpen,
+    storeManualYieldInput,
+    setStoreManualYieldInput,
+    storeDrivingHoursOverride,
+    setStoreDrivingHoursOverride,
+    storeShoreEnabled,
+    setStoreShoreEnabled,
+    storeShoreHoursOverride,
+    setStoreShoreHoursOverride,
+  } = usePlannerStore(
     useShallow((state) => ({
       nodes: state.nodes,
       edges: state.edges,
       waterNodes: state.waterNodes,
       season: state.season,
       viewMode: state.viewMode,
+      storePresetId: state.energyBalancePresetId,
+      setStorePresetId: state.setEnergyBalancePresetId,
+      storeManualYieldOpen: state.energyBalanceManualYieldOpen,
+      setStoreManualYieldOpen: state.setEnergyBalanceManualYieldOpen,
+      storeManualYieldInput: state.energyBalanceManualYieldInput,
+      setStoreManualYieldInput: state.setEnergyBalanceManualYieldInput,
+      storeDrivingHoursOverride: state.energyBalanceDrivingHoursOverride,
+      setStoreDrivingHoursOverride: state.setEnergyBalanceDrivingHoursOverride,
+      storeShoreEnabled: state.energyBalanceShoreEnabled,
+      setStoreShoreEnabled: state.setEnergyBalanceShoreEnabled,
+      storeShoreHoursOverride: state.energyBalanceShoreHoursOverride,
+      setStoreShoreHoursOverride: state.setEnergyBalanceShoreHoursOverride,
     }))
   );
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts) ?? 0;
+
+  // In Produktion sind die Store-Setter immer vorhanden; der Fallback greift nur
+  // für isolierte Unit-Tests, die `usePlannerStore` partiell mocken.
+  const hasStoreOverrides = typeof setStorePresetId === 'function';
+  const selectedPresetId = hasStoreOverrides ? (storePresetId ?? null) : fallbackPresetId;
+  const setSelectedPresetId = hasStoreOverrides ? setStorePresetId : setFallbackPresetId;
+  const manualYieldOpen = hasStoreOverrides ? Boolean(storeManualYieldOpen) : fallbackManualYieldOpen;
+  const setManualYieldOpen = hasStoreOverrides ? setStoreManualYieldOpen : setFallbackManualYieldOpen;
+  const manualYieldInput = hasStoreOverrides ? (storeManualYieldInput ?? '') : fallbackManualYieldInput;
+  const setManualYieldInput = hasStoreOverrides ? setStoreManualYieldInput : setFallbackManualYieldInput;
+  const drivingHoursOverride = hasStoreOverrides ? storeDrivingHoursOverride : fallbackDrivingHoursOverride;
+  const setDrivingHoursOverride = hasStoreOverrides
+    ? setStoreDrivingHoursOverride
+    : setFallbackDrivingHoursOverride;
+  const shoreEnabled = hasStoreOverrides ? Boolean(storeShoreEnabled) : fallbackShoreEnabled;
+  const setShoreEnabled = hasStoreOverrides ? setStoreShoreEnabled : setFallbackShoreEnabled;
+  const shoreHoursOverride = hasStoreOverrides ? storeShoreHoursOverride : fallbackShoreHoursOverride;
+  const setShoreHoursOverride = hasStoreOverrides
+    ? setStoreShoreHoursOverride
+    : setFallbackShoreHoursOverride;
 
   const activePresetId: SolarYieldPresetId = selectedPresetId ?? defaultPresetForSeason(season);
   const parsedManualYield =
@@ -132,6 +185,8 @@ export function EnergyBalanceView({
   state: EnergyBalanceState;
   showHeading?: boolean;
 }) {
+  const [assumptionsOpen, setAssumptionsOpen] = useState(false);
+
   const {
     calculatedSolarWatts,
     metrics,
@@ -156,8 +211,8 @@ export function EnergyBalanceView({
 
   const dcVoltageLabel = normalizeDisplayVoltage(balance.assumptions.systemVoltage);
 
-  const barMaxHeightPx = 34;
-  const dodLineBottomPx = Math.round(16 + (balance.assumptions.dodFloorPercent / 100) * barMaxHeightPx);
+  const barMaxHeightPx = 26;
+  const dodLineBottomPx = Math.round(14 + (balance.assumptions.dodFloorPercent / 100) * barMaxHeightPx);
 
   return (
     <>
@@ -216,7 +271,7 @@ export function EnergyBalanceView({
             type="button"
             aria-expanded={manualYieldOpen}
             onClick={() => setManualYieldOpen((open) => !open)}
-            className="shrink-0 rounded px-2 py-1 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="shrink-0 rounded px-2 py-0.5 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             {manualYieldOpen ? 'Preset' : 'Manuell'}
           </button>
@@ -242,9 +297,123 @@ export function EnergyBalanceView({
         )}
       </div>
 
-      {/* 2. Inline-Steuerung: Fahrzeit (Ladebooster) & Landstrom */}
+      {/* 2. Primäre Kennzahlen: Tagesverbrauch vs. Tagesladung */}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-col justify-between rounded border border-rule/50 bg-accent/50 p-2">
+          <div>
+            <div className="text-[11px] font-medium text-ink-soft">Tagesverbrauch</div>
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
+              <span className="font-mono text-sm font-semibold text-ink tabular-nums">
+                {formatFixedComma(displayedConsumptionAh, 1)} Ah
+              </span>
+              <span className="font-mono text-[11px] text-ink-soft tabular-nums">
+                ({Math.round(displayedConsumptionWh)} Wh)
+              </span>
+            </div>
+          </div>
+          <div className="mt-1.5 flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-[11px] text-ink-soft">
+            <div className="flex justify-between gap-1">
+              <span>{dcVoltageLabel}V Verbraucher</span>
+              <span className="font-mono text-ink tabular-nums">
+                {formatFixedComma(balance.consumption.dcConsumersAh, 1)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span className="whitespace-nowrap">230V Wechselrichter</span>
+              <span className="font-mono text-ink tabular-nums">
+                {formatFixedComma(balance.consumption.acConsumersAh, 1)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span>Leerlauf</span>
+              <span className="font-mono text-ink tabular-nums">
+                {formatFixedComma(balance.consumption.inverterIdleAh, 1)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between rounded border border-rule/50 bg-accent/50 p-2">
+          <div>
+            <div className="text-[11px] font-medium text-ink-soft">Tagesladung</div>
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
+              <span className="font-mono text-sm font-semibold text-ink tabular-nums">
+                {formatFixedComma(balance.recharge.totalAh, 1)} Ah
+              </span>
+              <span className="font-mono text-[11px] text-ink-soft tabular-nums">
+                ({Math.round(balance.recharge.totalWh)} Wh)
+              </span>
+            </div>
+          </div>
+          <div className="mt-1.5 flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-[11px] text-ink-soft">
+            <div className="flex justify-between gap-1">
+              <span>Solar</span>
+              <span className="font-mono text-ink tabular-nums">
+                {formatFixedComma(balance.recharge.solarAh, 1)} Ah
+              </span>
+            </div>
+            <div className="flex justify-between gap-1">
+              <span>Ladebooster</span>
+              <span className="font-mono text-ink tabular-nums">
+                {formatFixedComma(balance.recharge.b2bDrivingAh, 1)} Ah
+              </span>
+            </div>
+            {(balance.recharge.shoreAcAh > 0 || balance.assumptions.hasShoreCharger) && (
+              <div className="flex justify-between gap-1">
+                <span>Landstrom</span>
+                <span className="font-mono text-ink tabular-nums">
+                  {formatFixedComma(balance.recharge.shoreAcAh, 1)} Ah
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Netto-Bilanz & Autarkie-Status */}
+      {isConsumptionZero ? (
+        <div
+          data-testid="eb-net-row"
+          className="rounded border border-rule/60 bg-accent/60 px-2.5 py-1.5 text-xs text-ink"
+        >
+          <div className="font-semibold text-ink">{AUTARKY_NOT_CALCULATED}</div>
+          <p className="text-muted-ink mt-0.5">Bei Verbrauchern die Nutzung in h/Tag eintragen.</p>
+        </div>
+      ) : balance.status === 'self_sustaining' ? (
+        <div
+          data-testid="eb-net-row"
+          className="flex items-center justify-between gap-2 rounded border border-moss/40 bg-moss/10 px-2.5 py-1.5"
+        >
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-[11px] font-medium text-ink-soft">Netto-Bilanz</span>
+            <span className="font-mono text-xs font-semibold text-moss tabular-nums">
+              +{formatFixedComma(balance.netBalanceAh, 1)} Ah / Tag
+            </span>
+          </div>
+          <span className="shrink-0 rounded border border-moss/40 bg-surface-panel px-2 py-0.5 text-xs font-semibold text-moss">
+            Autarkie: Selbsttragend
+          </span>
+        </div>
+      ) : (
+        <div
+          data-testid="eb-net-row"
+          className="flex items-center justify-between gap-2 rounded border border-signal/40 bg-signal/10 px-2.5 py-1.5"
+        >
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-[11px] font-medium text-ink-soft">Netto-Bilanz</span>
+            <span className="font-mono text-xs font-semibold text-signal tabular-nums">
+              −{formatFixedComma(Math.abs(balance.netBalanceAh), 1)} Ah / Tag
+            </span>
+          </div>
+          <span className="shrink-0 rounded border border-signal/40 bg-surface-panel px-2 py-0.5 font-mono text-xs font-semibold text-signal tabular-nums">
+            Autarkie: {formatFixedComma(balance.netAutonomyDays ?? 0, 1)} Tage
+          </span>
+        </div>
+      )}
+
+      {/* 4. Kompakte Inline-Steuerung: Fahrzeit (Ladebooster) & Landstrom */}
       <div className="flex flex-col gap-1.5 border-t border-rule/60 pt-2">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="eb-driving-hours" className="text-xs font-medium text-ink">
               Fahrzeit (Ladebooster)
@@ -264,22 +433,26 @@ export function EnergyBalanceView({
             className="h-1.5 w-full cursor-pointer accent-[var(--oxide)]"
           />
           {!balance.assumptions.hasB2bCharger && displayDrivingHours > 0 && (
-            <span className="text-muted-ink text-[11px]">Kein Ladebooster (B2B) im Plan</span>
+            <span className="text-muted-ink text-[11px]">Kein Ladebooster im Plan</span>
           )}
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <label htmlFor="eb-shore-hours" className="text-xs font-medium text-ink">
-                Landstrom
-              </label>
+              {shoreEnabled ? (
+                <label htmlFor="eb-shore-hours" className="text-xs font-medium text-ink">
+                  Landstrom
+                </label>
+              ) : (
+                <span className="text-xs font-medium text-ink">Landstrom</span>
+              )}
               <button
                 type="button"
                 role="switch"
                 aria-checked={shoreEnabled}
                 onClick={() => setShoreEnabled((value) => !value)}
-                className={`rounded border px-2.5 py-1 text-xs leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                className={`rounded border px-2 py-0.5 text-xs leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                   shoreEnabled
                     ? 'border-oxide bg-oxide text-on-signal'
                     : 'border-control-border bg-accent/60 text-ink-soft hover:text-ink'
@@ -306,148 +479,36 @@ export function EnergyBalanceView({
               )}
             </div>
           </div>
-          <input
-            id="eb-shore-hours"
-            type="range"
-            min="0"
-            max="24"
-            step="0.5"
-            disabled={!shoreEnabled}
-            value={displayShoreHours}
-            onChange={(event) => setShoreHoursOverride(Number(event.target.value))}
-            className="h-1.5 w-full cursor-pointer accent-[var(--oxide)] disabled:cursor-not-allowed disabled:opacity-40"
-          />
+          {shoreEnabled && (
+            <input
+              id="eb-shore-hours"
+              type="range"
+              min="0"
+              max="24"
+              step="0.5"
+              value={displayShoreHours}
+              onChange={(event) => setShoreHoursOverride(Number(event.target.value))}
+              className="h-1.5 w-full cursor-pointer accent-[var(--oxide)]"
+            />
+          )}
           {shoreEnabled && !balance.assumptions.hasShoreCharger && displayShoreHours > 0 && (
             <span className="text-muted-ink text-[11px]">Kein AC-Ladegerät im Plan</span>
           )}
         </div>
       </div>
 
-      {/* 3. Zweispaltiger Vergleich: Tagesverbrauch vs. Tagesladung */}
-      <div className="grid grid-cols-2 gap-2 border-t border-rule/60 pt-2">
-        <div className="rounded border border-rule/50 bg-accent/50 p-2">
-          <div className="text-[10px] font-semibold tracking-wider text-ink-soft uppercase">
-            Tagesverbrauch
-          </div>
-          <div className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
-            {formatFixedComma(displayedConsumptionAh, 1)} Ah
-          </div>
-          <div className="mb-1.5 font-mono text-[11px] text-ink-soft tabular-nums">
-            ({Math.round(displayedConsumptionWh)} Wh)
-          </div>
-          <div className="flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-[11px] text-ink-soft">
-            <div className="flex justify-between gap-1">
-              <span>{dcVoltageLabel}V Verbraucher</span>
-              <span className="font-mono text-ink tabular-nums">
-                {formatFixedComma(balance.consumption.dcConsumersAh, 1)}
-              </span>
-            </div>
-            <div className="flex justify-between gap-1">
-              <span>230V WR</span>
-              <span className="font-mono text-ink tabular-nums">
-                {formatFixedComma(balance.consumption.acConsumersAh, 1)}
-              </span>
-            </div>
-            <div className="flex justify-between gap-1">
-              <span>Leerlauf</span>
-              <span className="font-mono text-ink tabular-nums">
-                {formatFixedComma(balance.consumption.inverterIdleAh, 1)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded border border-rule/50 bg-accent/50 p-2">
-          <div className="text-[10px] font-semibold tracking-wider text-ink-soft uppercase">Tagesladung</div>
-          <div className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">
-            {formatFixedComma(balance.recharge.totalAh, 1)} Ah
-          </div>
-          <div className="mb-1.5 font-mono text-[11px] text-ink-soft tabular-nums">
-            ({Math.round(balance.recharge.totalWh)} Wh)
-          </div>
-          <div className="flex flex-col gap-0.5 border-t border-rule/50 pt-1 text-[11px] text-ink-soft">
-            <div className="flex justify-between gap-1">
-              <span>Solar</span>
-              <span className="font-mono text-ink tabular-nums">
-                {formatFixedComma(balance.recharge.solarAh, 1)} Ah
-              </span>
-            </div>
-            <div className="flex justify-between gap-1">
-              <span>Fahrt B2B</span>
-              <span className="font-mono text-ink tabular-nums">
-                {formatFixedComma(balance.recharge.b2bDrivingAh, 1)} Ah
-              </span>
-            </div>
-            {(balance.recharge.shoreAcAh > 0 || balance.assumptions.hasShoreCharger) && (
-              <div className="flex justify-between gap-1">
-                <span>Landstrom</span>
-                <span className="font-mono text-ink tabular-nums">
-                  {formatFixedComma(balance.recharge.shoreAcAh, 1)} Ah
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* 4. Netto-Bilanz & Autarkie-Status */}
-      {isConsumptionZero ? (
-        <div
-          data-testid="eb-net-row"
-          className="rounded border border-rule/60 bg-accent/60 px-2.5 py-1.5 text-xs text-ink"
-        >
-          <div className="font-semibold text-ink">{AUTARKY_NOT_CALCULATED}</div>
-          <p className="text-muted-ink mt-0.5">Bei Verbrauchern die Nutzung in h/Tag eintragen.</p>
-        </div>
-      ) : balance.status === 'self_sustaining' ? (
-        <div
-          data-testid="eb-net-row"
-          className="flex items-center justify-between gap-2 rounded border border-moss/40 bg-moss/10 px-2.5 py-1.5"
-        >
-          <div>
-            <div className="text-[10px] font-semibold tracking-wider text-ink-soft uppercase">
-              Netto-Bilanz
-            </div>
-            <div className="font-mono text-sm font-semibold text-moss tabular-nums">
-              +{formatFixedComma(balance.netBalanceAh, 1)} Ah / Tag
-            </div>
-          </div>
-          <span className="rounded border border-moss/40 bg-surface-panel px-2 py-0.5 text-xs font-semibold text-moss">
-            Autarkie: Selbsttragend
-          </span>
-        </div>
-      ) : (
-        <div
-          data-testid="eb-net-row"
-          className="flex items-center justify-between gap-2 rounded border border-signal/40 bg-signal/10 px-2.5 py-1.5"
-        >
-          <div>
-            <div className="text-[10px] font-semibold tracking-wider text-ink-soft uppercase">
-              Netto-Bilanz
-            </div>
-            <div className="font-mono text-sm font-semibold text-signal tabular-nums">
-              −{formatFixedComma(Math.abs(balance.netBalanceAh), 1)} Ah / Tag
-            </div>
-          </div>
-          <span className="rounded border border-signal/40 bg-surface-panel px-2 py-0.5 font-mono text-xs font-semibold text-signal tabular-nums">
-            Autarkie: {formatFixedComma(balance.netAutonomyDays ?? 0, 1)} Tage
-          </span>
-        </div>
-      )}
-
-      {/* 5. 5-Tage-Verlauf (Batterie-SoC) */}
+      {/* 5. 5-Tage-Verlauf (Ladezustand) */}
       <div className="border-t border-rule/60 pt-2">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-ink">5-Tage-Verlauf (Batterie-SoC)</span>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-ink">5-Tage-Verlauf (Ladezustand)</span>
           <span className="font-mono text-[11px] text-ink-soft tabular-nums">
-            {balance.batterySummary} ·{' '}
-            <span className="text-signal">DoD {balance.assumptions.dodFloorPercent} %</span>
+            Entladegrenze {balance.assumptions.dodFloorPercent} %
           </span>
         </div>
 
         <div
           data-testid="eb-five-day-soc"
-          className="relative flex h-20 items-end justify-between gap-2 rounded border border-rule/50 bg-accent/50 px-2.5 pt-3 pb-1.5"
+          className="relative flex h-16 items-end justify-between gap-2 rounded border border-rule/50 bg-accent/50 px-2.5 pt-2 pb-1"
         >
           <div
             style={{ bottom: `${dodLineBottomPx}px` }}
@@ -466,7 +527,7 @@ export function EnergyBalanceView({
                 className="z-10 flex h-full flex-1 flex-col items-center justify-end gap-0.5"
               >
                 <span
-                  className={`font-mono text-[10px] font-medium tabular-nums ${
+                  className={`font-mono text-[10px] leading-none font-medium tabular-nums ${
                     isBreach ? 'text-signal' : 'text-moss'
                   }`}
                 >
@@ -483,11 +544,11 @@ export function EnergyBalanceView({
                   }`}
                 />
                 <span
-                  className={`text-[10px] ${
+                  className={`text-[10px] leading-none ${
                     point.isFirstDodBreach ? 'font-semibold text-signal' : 'text-ink-soft'
                   }`}
                 >
-                  Tag {point.day}
+                  T{point.day}
                 </span>
               </div>
             );
@@ -496,13 +557,13 @@ export function EnergyBalanceView({
 
         {balance.firstDodBreachDay !== null && (
           <p className="mt-1 text-[11px] font-medium text-signal" data-testid="eb-dod-breach-note">
-            DoD-Grenze ({balance.assumptions.dodFloorPercent} % SoC) erreicht an Tag{' '}
+            Entladegrenze ({balance.assumptions.dodFloorPercent} % Ladezustand) erreicht an Tag{' '}
             {balance.firstDodBreachDay}.
           </p>
         )}
       </div>
 
-      {/* 6. Referenz-Kennzahlen & Aktive Modellannahmen (Regel M) */}
+      {/* 6. Referenz-Kennzahlen */}
       <dl className="space-y-0.5 border-t border-rule/60 pt-1.5 text-[11px]">
         <div className="flex items-center justify-between gap-2">
           <dt className="text-ink-soft">Autarkie</dt>
@@ -528,18 +589,54 @@ export function EnergyBalanceView({
         )}
       </dl>
 
-      <p
-        data-testid="eb-assumptions"
-        className="text-muted-ink rounded bg-accent/60 p-1.5 font-mono text-[10px] leading-snug"
-      >
-        Annahmen: {formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag · Fahrt{' '}
-        {formatFixedComma(balance.assumptions.drivingHours, 1)} h/Tag · Landstrom{' '}
-        {formatFixedComma(balance.assumptions.shoreHours, 0)} h/Tag · DoD-Grenze{' '}
-        {balance.assumptions.dodFloorPercent} % SoC ({balance.assumptions.dodLimitPercent} % nutzbar) ·
-        Derating {formatFixedComma(balance.assumptions.chargeDeratingFactor, 2)} · MPPT{' '}
-        {Math.round(balance.assumptions.mpptEfficiency * 100)} % · WR{' '}
-        {Math.round(balance.assumptions.inverterEfficiency * 100)} %
-      </p>
+      {/* 7. Eingeklappte Rechenannahmen in Klartext (Regel M) */}
+      <div className="border-t border-rule/60 pt-1.5">
+        <button
+          type="button"
+          aria-expanded={assumptionsOpen}
+          onClick={() => setAssumptionsOpen((open) => !open)}
+          className="flex w-full items-center justify-between gap-2 rounded py-0.5 text-left text-xs font-medium text-ink-soft transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <span>Rechenannahmen</span>
+          <ChevronRight
+            className={`h-3.5 w-3.5 shrink-0 transition-transform ${assumptionsOpen ? 'rotate-90' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+
+        {assumptionsOpen && (
+          <dl
+            data-testid="eb-assumptions"
+            className="mt-1.5 space-y-1 rounded border border-rule/50 bg-accent/50 p-2 text-[11px]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-ink-soft">Entladegrenze</dt>
+              <dd className="font-mono text-ink tabular-nums">
+                {balance.assumptions.dodFloorPercent} % Ladezustand ({balance.assumptions.dodLimitPercent} %
+                nutzbar)
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-ink-soft">Ladefaktor</dt>
+              <dd className="font-mono text-ink tabular-nums">
+                {formatFixedComma(balance.assumptions.chargeDeratingFactor, 2)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-ink-soft">Solarregler-Wirkungsgrad</dt>
+              <dd className="font-mono text-ink tabular-nums">
+                {Math.round(balance.assumptions.mpptEfficiency * 100)} %
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="text-ink-soft">Wechselrichter-Wirkungsgrad</dt>
+              <dd className="font-mono text-ink tabular-nums">
+                {Math.round(balance.assumptions.inverterEfficiency * 100)} %
+              </dd>
+            </div>
+          </dl>
+        )}
+      </div>
     </>
   );
 }
@@ -547,11 +644,13 @@ export function EnergyBalanceView({
 export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {}) {
   const [expanded, setExpanded] = useState(false);
   const state = useEnergyBalanceState();
-  const { nodes, season, viewMode, balance, isConsumptionZero } = state;
+  const { nodes, viewMode, balance, activePresetId, isConsumptionZero } = state;
 
   if (viewMode !== 'electric' || nodes.length === 0) return null;
 
-  const seasonLabel = season === 'summer' ? 'Sommer' : 'Winter';
+  const scenarioLabel = balance.assumptions.isManualYield
+    ? 'Manuell'
+    : getSolarYieldPreset(activePresetId).shortLabel;
   const autarkyLabel = isConsumptionZero
     ? 'Ohne Verbrauch'
     : balance.status === 'self_sustaining'
@@ -591,7 +690,7 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
           <span aria-hidden="true" className="text-ink-soft">
             ·
           </span>
-          <span className="text-ink-soft">{seasonLabel}</span>
+          <span className="text-ink-soft">{scenarioLabel}</span>
           <span aria-hidden="true" className="text-ink-soft">
             ·
           </span>
@@ -613,7 +712,7 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
           className={
             mobile
               ? 'flex flex-col gap-2 border-t border-border bg-surface-panel p-3'
-              : 'absolute top-full right-0 z-popover mt-1.5 flex max-h-[max(14rem,calc(100dvh-29.5rem))] w-[356px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-[var(--de-rule-strong)] bg-surface-panel p-3 shadow-[var(--cad-shadow-overlay)] xl:right-12 2xl:right-0 2xl:max-h-[max(14rem,calc(100dvh-26.5rem))]'
+              : 'absolute top-full right-0 z-popover mt-1.5 flex max-h-[max(14rem,calc(100dvh-24.5rem))] w-[380px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-[var(--de-rule-strong)] bg-surface-panel p-3 shadow-[var(--cad-shadow-overlay)] xl:right-12 2xl:right-0 2xl:max-h-[max(14rem,calc(100dvh-22rem))]'
           }
         >
           <EnergyBalanceView state={state} showHeading={!mobile} />

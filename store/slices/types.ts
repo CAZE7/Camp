@@ -16,6 +16,7 @@ import type {
 import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/connectionRules';
 import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
 import type { AlignMode, DistributeMode } from '../../lib/planner/alignDistribute';
+import type { SolarYieldPresetId } from '../../lib/energyBalance';
 
 export type ReconnectEdgeResult =
   | { status: 'reconnected'; unlockedRoute: boolean }
@@ -180,6 +181,24 @@ export interface PlannerState {
 
   season: 'summer' | 'winter';
   setSeason: (season: 'summer' | 'winter') => void;
+
+  /**
+   * Nicht persistierte Szenario-Overrides für die Energiebilanz.
+   * Liegen im UI-Slice, damit mobile Tab-Wechsel (Unmount von PhoneCheckView)
+   * gewählte Presets und Reglerwerte nicht verwerfen.
+   */
+  energyBalancePresetId: SolarYieldPresetId | null;
+  setEnergyBalancePresetId: (presetId: SolarYieldPresetId | null) => void;
+  energyBalanceManualYieldOpen: boolean;
+  setEnergyBalanceManualYieldOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  energyBalanceManualYieldInput: string;
+  setEnergyBalanceManualYieldInput: (value: string) => void;
+  energyBalanceDrivingHoursOverride: number | undefined;
+  setEnergyBalanceDrivingHoursOverride: (hours: number | undefined) => void;
+  energyBalanceShoreEnabled: boolean;
+  setEnergyBalanceShoreEnabled: (enabled: boolean | ((prev: boolean) => boolean)) => void;
+  energyBalanceShoreHoursOverride: number | undefined;
+  setEnergyBalanceShoreHoursOverride: (hours: number | undefined) => void;
 
   /**
    * Optionales Fahrzeugprofil aus `lib/vehicleTemplates.ts` (z. B. `'sprinter-l3'`).
