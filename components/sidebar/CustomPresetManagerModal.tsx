@@ -32,12 +32,14 @@ const TYPE_LABELS: Record<CustomPresetNodeType, string> = {
   acBatteryCharger: '230-V-Ladegerät',
   solar: 'Solarmodul',
   inverter: 'Wechselrichter',
+  electroblock: 'Elektroblock (EBL)',
   fusedBusbar: 'Sicherungsverteiler',
   busbar: 'Sammelschiene',
   shunt: 'Batteriemonitor (Shunt)',
   fuse: 'Sicherung / Sicherungskasten',
   mainSwitch: 'Batterie-Hauptschalter',
   transferSwitch: 'Netzvorrangschaltung (ATS)',
+  shorePower: 'Landstromeinspeisung',
   pump: 'Wasserpumpe',
 };
 
@@ -900,6 +902,78 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                       className="h-4 w-4 rounded border-border"
                     />
                     <span>Gegenseitig verriegelt</span>
+                  </label>
+                </div>
+              )}
+
+              {form.type === 'electroblock' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <NumberField
+                    id="cpm-ebl-amps"
+                    label="Ladestrom (A)"
+                    value={numValue(form.data, 'amps')}
+                    onChange={(v) => updateDataField('amps', v)}
+                  />
+                  <NumberField
+                    id="cpm-ebl-eff"
+                    label="Wirkungsgrad (%)"
+                    value={numValue(form.data, 'efficiency')}
+                    onChange={(v) => updateDataField('efficiency', v)}
+                  />
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.data.hasInternalTrennrelais)}
+                      onChange={(e) => updateDataField('hasInternalTrennrelais', e.target.checked)}
+                      className="h-4 w-4 rounded border-border"
+                    />
+                    <span>Internes Trennrelais</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.data.hasInternalShunt)}
+                      onChange={(e) => updateDataField('hasInternalShunt', e.target.checked)}
+                      className="h-4 w-4 rounded border-border"
+                    />
+                    <span>Interner Shunt</span>
+                  </label>
+                </div>
+              )}
+
+              {form.type === 'shorePower' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <NumberField
+                    id="cpm-shore-rating"
+                    label="Nennstrom (A)"
+                    value={numValue(form.data, 'rating')}
+                    onChange={(v) => updateDataField('rating', v)}
+                  />
+                  <div className="flex flex-col">
+                    <label htmlFor="cpm-shore-system" className="insp-field__label">
+                      Netzform
+                    </label>
+                    <select
+                      id="cpm-shore-system"
+                      value={strValue(form.data, 'systemForm') || 'TN-S'}
+                      onChange={(e) => updateDataField('systemForm', e.target.value)}
+                      className="insp-field__input min-h-9 text-xs"
+                    >
+                      {(['TN-S', 'TN-C', 'TT', 'IT'] as const).map((formValue) => (
+                        <option key={formValue} value={formValue}>
+                          {formValue}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={form.data.hasRcd !== false}
+                      onChange={(e) => updateDataField('hasRcd', e.target.checked)}
+                      className="h-4 w-4 rounded border-border"
+                    />
+                    <span>Mit FI/LS (RCD)</span>
                   </label>
                 </div>
               )}

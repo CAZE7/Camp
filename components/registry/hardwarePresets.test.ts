@@ -3,6 +3,7 @@ import {
   BUILTIN_COMPONENT_SPECS,
   HARDWARE_PRESETS,
   PRESET_MANAGED_KEYS_BY_TYPE,
+  USER_OWNED_PRESET_SWAP_KEYS,
   buildDetachHardwarePresetPatch,
   buildHardwarePresetPatch,
   compareNodeToPreset,
@@ -11,10 +12,12 @@ import {
   getHardwarePreset,
   getHardwarePresetById,
   hasComponentSpec,
+  listAllHardwarePresetsForType,
   listHardwarePresets,
   listHardwarePresetsForType,
   listPresetManufacturers,
 } from './index';
+import { createCustomPreset } from '../../lib/domain/customPresets';
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema';
 import {
   HARDWARE_PRESET_MANUFACTURERS,
@@ -612,7 +615,7 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
   });
 
   it('PRESET_MANAGED_KEYS_BY_TYPE deckt sämtliche Datenblatt-Schlüssel aller HARDWARE_PRESETS ab', () => {
-    const ignored = new Set(['presetId', 'manufacturer', 'model', 'role']);
+    const ignored = new Set(['presetId', 'manufacturer', 'model', ...USER_OWNED_PRESET_SWAP_KEYS]);
     for (const preset of HARDWARE_PRESETS) {
       const managed = new Set(PRESET_MANAGED_KEYS_BY_TYPE[preset.type]);
       for (const key of Object.keys(preset.data)) {
@@ -764,5 +767,140 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
       manufacturer: undefined,
       model: undefined,
     });
+  });
+
+  it('löst custom-* Presets in listAllHardwarePresetsForType, compareNodeToPreset und buildHardwarePresetPatch auf', () => {
+    const { list: customPresets, created: customMppt } = createCustomPreset([], {
+      type: 'mpptController',
+      label: 'Mein 24V MPPT 40A',
+      manufacturer: 'Eigenes Modell',
+      model: 'MPPT 150/40',
+      supportedVoltages: [12, 24, 48],
+      data: { amps: 40, maxPvVoltage: 150, efficiency: 98 },
+    });
+
+    const combined = listAllHardwarePresetsForType('mpptController', customPresets);
+    expect(combined[0]?.id).toBe(customMppt.id);
+    expect(combined[0]?.isCustom).toBe(true);
+    expect(combined.some((p) => p.id === 'victron-smartsolar-mppt-100-30' && !p.isCustom)).toBe(true);
+
+    // Unveränderter Knoten gegen Custom-Preset → kein Drift
+    const cleanNode = {
+      type: 'mpptController',
+      data: {
+        label: customMppt.label,
+        ...customMppt.data,
+      },
+    };
+    const cleanComparison = compareNodeToPreset(cleanNode, customPresets);
+    expect(cleanComparison.preset?.id).toBe(customMppt.id);
+    expect(cleanComparison.preset?.isCustom).toBe(true);
+    expect(cleanComparison.isModified).toBe(false);
+
+    // Ohne customPresets bleibt Abwärtskompatibilität erhalten
+    expect(compareNodeToPreset(cleanNode).preset).toBeNull();
+
+    // Elektrische Änderung am Custom-Preset → Drift erkannt & Reset stellt Custom-Werte wieder her
+    const driftedNode = {
+      type: 'mpptController',
+      data: {
+        ...cleanNode.data,
+        amps: 55,
+      },
+    };
+    const driftedComparison = compareNodeToPreset(driftedNode, customPresets);
+    expect(driftedComparison.isModified).toBe(true);
+    expect(driftedComparison.changedFields).toEqual([{ field: 'amps', presetValue: 40, actualValue: 55 }]);
+
+    const resetPatch = buildHardwarePresetPatch(
+      driftedComparison.preset!,
+      driftedNode.data,
+      undefined,
+      customPresets
+    );
+    expect(resetPatch.amps).toBe(40);
+    expect(resetPatch.presetId).toBe(customMppt.id);
+
+    // Wechsel von Custom-Preset auf Standardmodell aktualisiert Label, wenn es dem Custom-Label entsprach
+    const victronMppt = getHardwarePresetById('victron-smartsolar-mppt-100-30')!;
+    const swapPatch = buildHardwarePresetPatch(victronMppt, cleanNode.data, undefined, customPresets);
+    expect(swapPatch.label).toBe(victronMppt.label);
+  });
+
+  it('aktualisiert und löscht fuseMaxVoltageV beim Wechsel eines Sicherungs-Presets', () => {
+    const { list: customFuses, created: custom58vFuse } = createCustomPreset([], {
+      type: 'fuse',
+      label: '58V MRBF 200A',
+      manufacturer: 'Blue Sea Systems',
+      model: 'MRBF 200A 58V',
+      supportedVoltages: [12, 24, 48],
+      data: { rating: 200, fuseType: 'mrbf', fuseMaxVoltageV: 58, fuseBreakingCapacity: 2_000 },
+    });
+    const mega32v = getHardwarePresetById('victron-mega-fuse-200a-32v')!;
+    const customResolved = listAllHardwarePresetsForType('fuse', customFuses)[0]!;
+
+    // Wechsel auf 58V-Sicherung setzt fuseMaxVoltageV
+    const to58v = buildHardwarePresetPatch(customResolved, {
+      ...mega32v.data,
+      label: mega32v.label,
+    });
+    expect(to58v.fuseMaxVoltageV).toBe(58);
+
+    // Rückwechsel auf Preset ohne fuseMaxVoltageV löscht veraltetes fuseMaxVoltageV explizit
+    const backTo32v = buildHardwarePresetPatch(
+      mega32v,
+      {
+        ...custom58vFuse.data,
+        label: custom58vFuse.label,
+      },
+      undefined,
+      customFuses
+    );
+    expect('fuseMaxVoltageV' in backTo32v).toBe(true);
+    expect(backTo32v.fuseMaxVoltageV).toBeUndefined();
+  });
+
+  it('bewahrt EBL-Retrofit-Flags und fusedBusbar-Slot-Labels beim Modellwechsel ohne Fehl-Drift', () => {
+    const ebl99 = getHardwarePresetById('schaudt-ebl-99')!;
+    const ebl119 = getHardwarePresetById('schaudt-ebl-119')!;
+    const eblNodeData: Record<string, unknown> = {
+      ...ebl99.data,
+      label: ebl99.label,
+      shuntRouting: 'internal',
+      trennrelaisDisabled: true,
+      trennrelaisMode: 'disabled',
+    };
+
+    const eblPatch = buildHardwarePresetPatch(ebl119, eblNodeData);
+    expect('shuntRouting' in eblPatch).toBe(false);
+    expect('trennrelaisDisabled' in eblPatch).toBe(false);
+    expect('trennrelaisMode' in eblPatch).toBe(false);
+
+    const swappedEbl = { type: 'electroblock', data: { ...eblNodeData, ...eblPatch } };
+    expect(swappedEbl.data.shuntRouting).toBe('internal');
+    expect(swappedEbl.data.trennrelaisDisabled).toBe(true);
+    expect(swappedEbl.data.trennrelaisMode).toBe('disabled');
+    expect(compareNodeToPreset(swappedEbl).isModified).toBe(false);
+
+    const lynx12v = getHardwarePresetById('victron-lynx-distributor-m10')!;
+    const lynx48v = getHardwarePresetById('victron-lynx-distributor-m10-48v')!;
+    const busbarNodeData: Record<string, unknown> = {
+      ...lynx12v.data,
+      label: lynx12v.label,
+      slot1Label: 'MultiPlus 3000',
+      slot2Label: 'Orion XS',
+      slot3Label: 'MPPT Dach',
+      slot4Label: 'Kühlschrank & Licht',
+    };
+
+    const busbarPatch = buildHardwarePresetPatch(lynx48v, busbarNodeData);
+    for (const slotKey of ['slot1Label', 'slot2Label', 'slot3Label', 'slot4Label'] as const) {
+      expect(slotKey in busbarPatch, `${slotKey} darf beim Wechsel nicht überschrieben werden`).toBe(false);
+    }
+
+    const swappedBusbar = { type: 'fusedBusbar', data: { ...busbarNodeData, ...busbarPatch } };
+    expect(swappedBusbar.data.slot1Label).toBe('MultiPlus 3000');
+    expect(swappedBusbar.data.slot4Label).toBe('Kühlschrank & Licht');
+    expect(compareNodeToPreset(swappedBusbar).isModified).toBe(false);
   });
 });

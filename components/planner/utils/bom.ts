@@ -38,6 +38,7 @@ import { getCableRoute } from '../../edges/utils/cableRouteStore';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorModel';
 import { formatFixedComma } from '../../nodes/formatNumber';
+import { loadCustomPresets, type CustomHardwarePreset } from '../../../lib/domain/customPresets';
 import { compareNodeToPreset, getComponentSpec } from '../../registry';
 import { getDisplaySystemVoltage, normalizeDisplayVoltage } from './systemVoltageLabel';
 
@@ -217,6 +218,8 @@ export interface BomInput {
   edges: readonly Edge<CableEdgeData>[];
   waterNodes: readonly Node[];
   waterEdges: readonly Edge[];
+  /** Optionale nutzerdefinierte Hardware-Modelle für den Drift-Vergleich (`custom-*`). */
+  customPresets?: readonly CustomHardwarePreset[];
 }
 
 export type RouteLookup = (edgeId: string) => { length: number } | undefined;
@@ -651,6 +654,7 @@ export function getMemoizedCableSchedule(
 /** Berechnet die Stückliste aus einem Planstand. Deterministisch. */
 export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute): BomData {
   const { nodes, edges, waterNodes, waterEdges } = input;
+  const customPresets = input.customPresets ?? loadCustomPresets();
   const systemVoltageV = Number(getSystemVoltage(nodes as Node[]));
   const nodesMap = new Map(nodes.map((n) => [n.id, n]));
   const plusOutCountByNode = new Map<string, number>();
@@ -706,7 +710,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     const presetId = trimmedString(data?.presetId);
     const manufacturer = trimmedString(data?.manufacturer);
     const model = trimmedString(data?.model);
-    const presetComparison = compareNodeToPreset(node);
+    const presetComparison = compareNodeToPreset(node, customPresets);
     const isModifiedPreset = presetComparison.isModified;
     const driftSignature = isModifiedPreset
       ? presetComparison.changedFields

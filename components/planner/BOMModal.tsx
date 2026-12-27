@@ -30,6 +30,7 @@ import {
 } from './utils/printReport';
 import { planCaptureIdentity } from './utils/planCaptureIdentity';
 import { subscribeToBomModalOpen } from './utils/modalEvents';
+import { useCustomPresets } from '../sidebar/useCustomPresets';
 import { buildPlanExportSnapshot, type PlanExportSnapshot } from './utils/planExportSnapshot';
 import { useClipboardCopy } from './hooks/useClipboardCopy';
 
@@ -86,11 +87,20 @@ export function BOMModal() {
   useEffect(() => {
     sharedValidationRef.current = sharedValidation;
   }, [sharedValidation]);
+  const { presets: customPresets } = useCustomPresets();
+  const customPresetsRef = useRef(customPresets);
+  useEffect(() => {
+    customPresetsRef.current = customPresets;
+  }, [customPresets]);
 
   useEffect(() => {
     const handleShowBom = () => {
       const state = usePlannerStore.getState();
-      const exportSnapshot = buildPlanExportSnapshot(state, sharedValidationRef.current);
+      const exportSnapshot = buildPlanExportSnapshot(
+        state,
+        sharedValidationRef.current,
+        customPresetsRef.current
+      );
       const captureIdentity = planCaptureIdentity(state);
       const shouldBuildShareUrl = exportSnapshot.componentCount > 0 && typeof window !== 'undefined';
       setSnapshot({

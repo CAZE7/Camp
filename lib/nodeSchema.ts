@@ -299,7 +299,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     trennrelaisMode: { type: 'string', enumValues: ['disabled', 'booster-loop', 'active'] },
     hasInternalShunt: { type: 'boolean' },
     shuntRouting: { type: 'string', enumValues: ['external', 'internal'] },
-    acSourceId: { type: 'string' },
+    acSourceId: { type: 'string', instanceScoped: true },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
   },
   solar: {
