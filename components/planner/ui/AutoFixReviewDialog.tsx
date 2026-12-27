@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardList } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/button';
@@ -84,6 +84,7 @@ export function AutoFixReviewDialog({
   canMutatePlan,
   onApply,
 }: AutoFixReviewDialogProps) {
+  const idPrefix = useId();
   const planSignature = plan
     ? `${plan.initialSummary.certificateHash}:${plan.edgeDiffs.map((diff) => diff.edgeId).join(',')}`
     : '';
@@ -181,12 +182,12 @@ export function AutoFixReviewDialog({
             </h3>
           </div>
           <div className="flex-1 space-y-3 p-5 md:overflow-y-auto">
-            {plan.edgeDiffs.map((diff) => {
+            {plan.edgeDiffs.map((diff, index) => {
               const checked = selectedEdgeIds.has(diff.edgeId);
-              const reasonText =
-                diff.reasons.length > 0
-                  ? toPlainGerman(diff.reasons.join(' · '))
-                  : 'Aktualisiert Leitungsparameter gemäß Prüfbericht';
+              const plainReasons = diff.reasons.map((reason) => toPlainGerman(reason));
+              const labelId = `${idPrefix}-diff-${index}-label`;
+              const valuesId = `${idPrefix}-diff-${index}-values`;
+              const reasonId = `${idPrefix}-diff-${index}-reason`;
               return (
                 <label
                   key={diff.edgeId}
@@ -198,16 +199,36 @@ export function AutoFixReviewDialog({
                     checked={checked}
                     onChange={() => toggleEdge(diff.edgeId)}
                     className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-primary"
-                    aria-label={diff.label}
+                    aria-labelledby={labelId}
+                    aria-describedby={`${valuesId} ${reasonId}`}
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold break-words text-foreground">{diff.label}</div>
-                    <div className="mt-1.5 rounded border border-border bg-muted/50 px-2.5 py-1.5 font-mono text-xs font-medium text-foreground tabular-nums">
+                    <div id={labelId} className="text-sm font-semibold break-words text-foreground">
+                      {diff.label}
+                    </div>
+                    <div
+                      id={valuesId}
+                      className="mt-1.5 rounded border border-border bg-muted/50 px-2.5 py-1.5 font-mono text-xs font-medium text-foreground tabular-nums"
+                    >
                       {formatEdgeDiffLine(diff)}
                     </div>
-                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground tabular-nums">
-                      {reasonText}
-                    </p>
+                    {plainReasons.length > 1 ? (
+                      <ul
+                        id={reasonId}
+                        className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted-foreground tabular-nums"
+                      >
+                        {plainReasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p
+                        id={reasonId}
+                        className="mt-2 text-xs leading-relaxed text-muted-foreground tabular-nums"
+                      >
+                        {plainReasons[0] ?? 'Aktualisiert Leitungsparameter gemäß Prüfbericht'}
+                      </p>
+                    )}
                   </div>
                 </label>
               );
@@ -216,16 +237,18 @@ export function AutoFixReviewDialog({
         </section>
 
         {/* Rechte Spalte (40 %): Simuliertes Ergebnis & manuelle Punkte */}
-        <section
-          aria-label="Ergebnis nach Übernahme"
-          className="flex min-h-0 flex-col bg-muted/20 md:w-[40%]"
-        >
+        <section className="flex min-h-0 flex-col bg-muted/20 md:w-[40%]">
           <div className="shrink-0 border-b border-border bg-muted/40 px-5 py-3">
             <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">
               Ergebnis nach Übernahme
             </h3>
           </div>
-          <div className="flex-1 space-y-4 p-5 md:overflow-y-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Ergebnis nach Übernahme"
+            className="flex-1 space-y-4 p-5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset md:overflow-y-auto"
+          >
             <div className="space-y-3">
               <div
                 data-testid="auto-fix-before-summary"
@@ -247,6 +270,9 @@ export function AutoFixReviewDialog({
 
               <div
                 data-testid="auto-fix-simulated-verdict"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
                 className={`flex items-start gap-2.5 rounded-lg border p-3.5 ${
                   simulatedClean
                     ? 'border-border bg-card'
@@ -272,7 +298,12 @@ export function AutoFixReviewDialog({
             <hr className="border-border" />
 
             <div data-testid="auto-fix-manual-items">
-              <h4 className="mb-2.5 text-xs font-semibold text-foreground">
+              <h4
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className="mb-2.5 text-xs font-semibold text-foreground"
+              >
                 Verbleibende manuelle Punkte ({activeSimulation.remainingManualItems.length})
               </h4>
               {activeSimulation.remainingManualItems.length === 0 ? (

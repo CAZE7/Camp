@@ -10,7 +10,7 @@ import { fanOutLanesForEdge, type RouteEdgeRef } from './utils/routeAll';
 import { useCableRoute } from './utils/cableRouteStore';
 import type { WaterPipeEdgeData, WaterPipeType } from '../../lib/water';
 
-export type { WaterPipeEdgeData, WaterPipeType };
+export type { WaterPipeEdgeData };
 
 /**
  * React Flow 12 typisiert `EdgeProps` über den KANTEN-Typ statt über die

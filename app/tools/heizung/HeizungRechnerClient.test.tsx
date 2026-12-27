@@ -9,13 +9,19 @@ describe('HeizungRechnerClient handoff', () => {
     useAppStore.getState().clearSizingHandoff();
   });
 
-  it('transfers the selected heater model electricWatts and supportedVoltages in both SizingHandoffFooter and bridge link', () => {
+  it('transfers the selected heater model electricWatts and supportedVoltages via a single SizingHandoffFooter', () => {
     const defaultHeater = HEATER_CATALOG[0];
     render(<HeizungRechnerClient />);
 
     expect(screen.getByText(new RegExp(`${defaultHeater.electricWatts} W bei 12/24 V`))).toBeInTheDocument();
 
-    // 1) SizingHandoffFooter CTA
+    // Only one /planer/ handoff link should render (duplicate Bridge card removed)
+    const plannerLinks = screen
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('href')?.replace(/\/$/, '') === '/planer');
+    expect(plannerLinks).toHaveLength(1);
+    expect(screen.queryByRole('link', { name: /Plane die Stromversorgung im Schaltplan/i })).toBeNull();
+
     const footerLink = screen.getByRole('link', { name: /In den Schaltplan übernehmen/i });
     fireEvent.click(footerLink);
     const fromFooter = useAppStore.getState().sizingHandoff.heater;
@@ -25,17 +31,18 @@ describe('HeizungRechnerClient handoff', () => {
       electricWatts: defaultHeater.electricWatts,
       supportedVoltages: [...defaultHeater.supportedVoltages],
     });
+  });
 
-    // 2) Bridge link
-    useAppStore.getState().clearSizingHandoff();
-    const bridgeLink = screen.getByRole('link', { name: /Plane die Stromversorgung im Schaltplan/i });
-    fireEvent.click(bridgeLink);
-    const fromBridge = useAppStore.getState().sizingHandoff.heater;
-    expect(fromBridge).toMatchObject({
-      heaterId: defaultHeater.id,
-      heaterName: defaultHeater.name,
-      electricWatts: defaultHeater.electricWatts,
-      supportedVoltages: [...defaultHeater.supportedVoltages],
-    });
+  it('never exposes raw Q_total variable name in default or critical validation copy', () => {
+    const { container } = render(<HeizungRechnerClient />);
+    expect(container.textContent).not.toContain('Q_total');
+
+    const tempInsideInput = screen.getByLabelText(/Innentemperatur/i, { selector: '#temp-inside' });
+    const tempOutsideInput = screen.getByLabelText(/Außentemperatur/i, { selector: '#temp-outside' });
+    fireEvent.change(tempInsideInput, { target: { value: '25' } });
+    fireEvent.change(tempOutsideInput, { target: { value: '-25' } });
+
+    expect(screen.getByText(/Die berechnete Heizlast/i)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('Q_total');
   });
 });

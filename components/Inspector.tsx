@@ -6,7 +6,7 @@ import {
   formatDeleteSelectionConfirmMessage,
 } from './planner/utils/editCommands';
 import type React from 'react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,12 +34,13 @@ import {
   type CustomPresetVoltage,
 } from '../lib/domain/customPresets';
 import { cn } from '@/lib/utils';
-import { addCustomPresetToLibrary, useCustomPresets } from './sidebar/useCustomPresets';
+import { addCustomPresetToLibrary } from './sidebar/useCustomPresets';
+import { useUnifiedPresetCatalog } from './sidebar/catalog';
 import {
   buildDetachHardwarePresetPatch,
   buildHardwarePresetPatch,
   compareNodeToPreset,
-  listAllHardwarePresetsForType,
+  getComponentSpec,
   type ResolvableHardwarePreset,
 } from './registry';
 import { HardwarePresetPicker } from './inspector/HardwarePresetPicker';
@@ -647,6 +648,7 @@ const NodeInspector = ({
   edges,
   chargingTimeStr,
   calculatedSolarWatts,
+  viewMode = 'electric',
   readOnly = false,
 }: {
   node: PlannerFlowNode;
@@ -657,16 +659,17 @@ const NodeInspector = ({
   edges?: Edge[];
   chargingTimeStr?: string;
   calculatedSolarWatts?: number;
+  viewMode?: PlannerViewMode;
   readOnly?: boolean;
 }) => {
   const [label, setLabel] = useState(node.data?.label || '');
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
+  const [showIncompatiblePresets, setShowIncompatiblePresets] = useState(false);
   const [presetLabel, setPresetLabel] = useState(node.data?.label || '');
   const [presetManufacturer, setPresetManufacturer] = useState(node.data?.manufacturer || '');
   const [presetModel, setPresetModel] = useState(node.data?.model || '');
   const [presetVoltages, setPresetVoltages] = useState<CustomPresetVoltage[]>([...CUSTOM_PRESET_VOLTAGES]);
   const [presetSavedMessage, setPresetSavedMessage] = useState<string | null>(null);
-  const { presets: customPresets } = useCustomPresets();
 
   // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> neues Label,
   // zur Render-Zeit statt in einem zweiten Commit.
@@ -675,8 +678,24 @@ const NodeInspector = ({
     setSyncedNode(node);
     setLabel(node.data?.label || '');
     setSavingPresetOpen(false);
+    setShowIncompatiblePresets(false);
     setPresetSavedMessage(null);
   }
+
+  const presetMode: PlannerViewMode = getComponentSpec(node.type)?.mode ?? viewMode;
+  const effectiveNodes = useMemo(() => (nodes && nodes.length > 0 ? nodes : [node]), [nodes, node]);
+  const {
+    systemVoltage: planSystemVoltage,
+    resolvablePresets: availablePresets,
+    customPresetRecords: customPresets,
+    incompatibleCount,
+    incompatibleVoltages,
+  } = useUnifiedPresetCatalog({
+    mode: presetMode,
+    nodeType: node.type,
+    nodes: effectiveNodes,
+    includeIncompatible: showIncompatiblePresets,
+  });
 
   const canSaveAsCustomPreset = isCustomPresetNodeType(node.type);
 
@@ -689,7 +708,7 @@ const NodeInspector = ({
     if (onUpdate && label !== (node.data?.label || '')) onUpdate(node.id, { label });
   };
   const presetComparison = compareNodeToPreset(node, customPresets);
-  const availablePresets = listAllHardwarePresetsForType(node.type, customPresets);
+  const hasAnyPresets = availablePresets.length > 0 || incompatibleCount > 0;
   const presetMetaText = [node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ');
 
   const handleSelectPreset = (preset: ResolvableHardwarePreset) => {
@@ -789,7 +808,7 @@ const NodeInspector = ({
           className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
           placeholder="Bezeichnung"
         />
-        {availablePresets.length === 0 &&
+        {!hasAnyPresets &&
           (presetComparison.isModified && presetComparison.preset ? (
             <div
               data-testid="inspector-preset-modified"
@@ -841,7 +860,7 @@ const NodeInspector = ({
           ))}
       </div>
 
-      {availablePresets.length > 0 && (
+      {hasAnyPresets && (
         <HardwarePresetPicker
           nodeId={node.id}
           presets={availablePresets}
@@ -849,6 +868,11 @@ const NodeInspector = ({
           manufacturer={typeof node.data?.manufacturer === 'string' ? node.data.manufacturer : undefined}
           model={typeof node.data?.model === 'string' ? node.data.model : undefined}
           presetComparison={presetComparison}
+          systemVoltage={presetMode === 'electric' ? planSystemVoltage : undefined}
+          incompatibleCount={presetMode === 'electric' ? incompatibleCount : 0}
+          incompatibleVoltages={presetMode === 'electric' ? incompatibleVoltages : []}
+          showIncompatible={showIncompatiblePresets}
+          onToggleIncompatible={() => setShowIncompatiblePresets((previous) => !previous)}
           readOnly={readOnly}
           onSelectPreset={onUpdate ? handleSelectPreset : undefined}
           onResetPreset={onUpdate ? handleResetToPreset : undefined}
@@ -1122,6 +1146,7 @@ export default function Inspector({
             edges={edges}
             chargingTimeStr={chargingTimeStr}
             calculatedSolarWatts={calculatedSolarWatts}
+            viewMode={viewMode}
             readOnly={readOnly}
           />
         ) : selectedEdge ? (

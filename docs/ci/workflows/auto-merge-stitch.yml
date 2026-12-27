@@ -9,10 +9,13 @@ name: Auto-Merge Stitch-Bot-PRs
 #   - Schreibrechte liegen strikt auf dem Job: `pull-requests: write` für
 #     `gh pr merge --auto`, `contents: write` für `--delete-branch`.
 #   - Kein `actions/checkout` nötig (nur `gh` auf dem Runner), daher auch
-#     keine SHA-Pins / kein persist-credentials erforderlich — der
-#     workflow-übergreifende Write-Permission-Allowlist (nur Pages-Jobs in
-#     deploy.yml) bleibt unberührt, weil dieser Workflow kein
-#     `security-events`/kein `id-token` verlangt.
+#     keine SHA-Pins / kein persist-credentials erforderlich — der Job ist
+#     explizit in der Write-Permission-Allowlist in
+#     `scripts/ci/workflows.test.ts` dokumentiert (`contents: write`,
+#     `pull-requests: write`) und fordert weder `security-events` noch
+#     `id-token` oder `attestations` an.
+#   - PR-bezogene `concurrency`-Gruppe verhindert parallele Läufe auf
+#     demselben Pull Request.
 #   - `timeout-minutes` ist gesetzt, damit ein hängender Lauf das Gate nicht
 #     blockiert.
 #   - Diese Datei ist 1:1 mit docs/ci/workflows/auto-merge-stitch.yml
@@ -24,6 +27,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: auto-merge-stitch-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   enable-auto-merge:
@@ -67,12 +74,5 @@ jobs:
           fi
 
           echo "Aktiviere Auto-Merge (squash) für ${PR_URL} ..."
-          if gh pr merge "${PR_URL}" --auto --squash --delete-branch; then
-            echo "Auto-Merge aktiviert."
-          else
-            # Temporär nicht greifend (z. B. noch laufende/rote Checks, die den
-            # Merge blockieren). Nicht rot färben: Ein erneuter `synchronize`-/
-            # `ready_for_review`-Lauf versucht es später erneut.
-            echo "Hinweis: Auto-Merge konnte in diesem Moment nicht aktiviert werden."
-            echo "Der Workflow wiederholt den Versuch bei synchronize / ready_for_review."
-          fi
+          gh pr merge "${PR_URL}" --auto --squash --delete-branch
+          echo "Auto-Merge aktiviert."

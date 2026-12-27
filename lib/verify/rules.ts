@@ -447,20 +447,22 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
   {
     id: 'AMP-006-conduit-fill',
     pass: 3,
-    title: 'Leerrohr-Füllgrad',
-    requirement: 'Der Füllgrad eines Leerrohrs/Kanals darf 40 % des Innenquerschnitts nicht überschreiten.',
-    standard: 'DIN VDE 0100-520 (Leerrohr-Füllgrad)',
+    title: 'Leerrohr-Füllgrad, Häufung & Trennung',
+    requirement:
+      'Der Füllgrad eines Leerrohrs/Kanals darf 40 % des Innenquerschnitts nicht überschreiten; gebündelte Stromkreise müssen mit mindestens min(n_Stromkreise, 9) Häufungs-Stromkreisen bewertet werden, und Band II (230 V AC) sowie Band I (DC-Kleinspannung) dürfen nicht ungetrennt im selben Leerrohr liegen.',
+    standard: 'DIN VDE 0100-520 (Leerrohr)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: 'A_Kabel / A_Innenrohr ≤ 0,40',
-    abortCriterion: '∃ Leerrohr mit Füllgrad > 40 % → FAIL (CODE_VIOLATION)',
+    formalTest: 'A_Kabel / A_Innenrohr ≤ 0,40 ∧ n_Häufung ≥ min(n_Stromkreise, 9) ∧ ¬(AC_LV ∧ DC_ELV)',
+    abortCriterion:
+      '∃ Leerrohr mit Füllgrad > 40 % oder gemischtem AC_LV/DC_ELV-Band → FAIL (CODE_VIOLATION); unterbewertete Häufung → FAIL (EFFICIENCY_WARNING)',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Der Wert 40 % ist im Repo als konservative Korrektur eines unbelegten 60-%-Werts dokumentiert (AUDIT NORM-001); die Leerrohr-Innendurchmesser stammen aus DIN EN 61386.',
+      'Der Füllgrad 40 % ist im Repo als konservative Korrektur eines unbelegten 60-%-Werts dokumentiert (AUDIT NORM-001); die Leerrohr-Innendurchmesser stammen aus DIN EN 61386. Die Häufungsprüfung nutzt VDE_GROUP_FACTORS bis n = 9; eine gemeinsame Führung von 230 V AC und DC wird konservativ beanstandet, da Trennwände oder durchgängige 230-V-Isolationsklassen im Modell nicht hinterlegt sind.',
   },
   {
     id: 'AMP-007-main-switch-ampacity',

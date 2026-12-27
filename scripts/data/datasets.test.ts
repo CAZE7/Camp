@@ -4,9 +4,10 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { MAX_MODELED_DESIGN_CURRENT_A } from '../../lib/ampacityFormat';
 import { performAutoWiring } from '../../lib/autoWire';
 import { DEFAULT_CHARGE_WINDOW_HOURS } from '../../lib/batterySizing';
-import { SYSTEM_VOLTAGES, sizeCable } from '../../lib/cableSizing';
+import { MAX_STANDARD_CROSS_SECTION_MM2, SYSTEM_VOLTAGES, sizeCable } from '../../lib/cableSizing';
 import {
   analyzeConduitAssignments,
   countDistinctConduitCircuits,
@@ -187,6 +188,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
         'battery-sizing',
         'solar-sizing',
         'inverter-sizing',
+        'ladebooster-sizing',
         'heat-load',
       ])
     );
@@ -196,6 +198,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       'battery-sizing',
       'solar-sizing',
       'inverter-sizing',
+      'ladebooster-sizing',
       'heat-load',
     ]) {
       const calc = cap.calculators.find((entry) => entry.id === id);
@@ -218,6 +221,17 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       expect(tool.features.length).toBeGreaterThan(0);
       expect(tool.datasets.length).toBeGreaterThan(0);
     }
+
+    const cableSizingCalc = cap.calculators.find((entry) => entry.id === 'cable-sizing');
+    expect(cableSizingCalc).toBeDefined();
+    const allCeilingLimits = [...cap.modelLimits, ...(cableSizingCalc?.modelLimits ?? [])].join('\n');
+    expect(allCeilingLimits).toContain(`${MAX_STANDARD_CROSS_SECTION_MM2} mm²`);
+    expect(allCeilingLimits).toContain(String(MAX_MODELED_DESIGN_CURRENT_A));
+    expect(allCeilingLimits).not.toMatch(/70\s*mm²|120[.,]4\s*A/);
+    expect(
+      cableSizingCalc?.modelLimits.every((line) => line.includes(`${MAX_STANDARD_CROSS_SECTION_MM2} mm²`))
+    ).toBe(true);
+    expect(cableSizingCalc?.modelLimits.every((line) => !/70\s*mm²|120[.,]4\s*A/.test(line))).toBe(true);
     const wiringPlanner = cap.tools.find((tool) => tool.id === 'wiring-planner') as
       | ((typeof cap.tools)[number] & {
           verification?: {
@@ -698,7 +712,7 @@ describe('validateExportedDatasets — Export-Audit & Drift-Erkennung', () => {
     expect(findings.filter((f) => f.rule === 'llms-full-data-link-fehlt').length).toBe(
       DATA_FILE_NAMES.length
     );
-    expect(findings.filter((f) => f.rule === 'llms-deep-link-fehlt').length).toBe(8);
+    expect(findings.filter((f) => f.rule === 'llms-deep-link-fehlt').length).toBe(9);
   });
 
   it('meldet einen Fehler, wenn capabilities.json ein Werkzeug-deepLink weglässt', () => {

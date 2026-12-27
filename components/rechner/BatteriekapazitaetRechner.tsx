@@ -2,9 +2,16 @@
 
 import { useMemo, useState } from 'react';
 
-import { DecimalInput } from '@/components/ui/DecimalInput';
 import { Label } from '@/components/ui/label';
 import { formatFixedDe } from '@/components/nodes/formatNumber';
+import {
+  CALCULATOR_SELECT_CLASS,
+  CalculatorField,
+  CalculatorMetricList,
+  CalculatorResultPanel,
+  CalculatorShell,
+  SystemVoltageSelect,
+} from '@/components/rechner/CalculatorPrimitives';
 import {
   BATTERY_BOUNDS,
   isWithinBounds,
@@ -109,193 +116,135 @@ export function BatteriekapazitaetRechner() {
   const reserveInvalid = isInvalid && !isWithinBounds(reserve, BATTERY_BOUNDS.reservePercent);
 
   return (
-    <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
-      <div className="space-y-5">
-        <div className="space-y-2">
-          <Label htmlFor="batterie-energie">Tagesbedarf in Wattstunden</Label>
-          <DecimalInput
+    <CalculatorShell
+      inputs={
+        <>
+          <CalculatorField
             id="batterie-energie"
-            inputMode="decimal"
+            label="Tagesbedarf in Wattstunden"
             min={BATTERY_BOUNDS.energyWh.min}
             max={BATTERY_BOUNDS.energyWh.max}
             step="10"
-            autoComplete="off"
             value={energyRaw}
-            onChange={(event) => setEnergyRaw(event.target.value)}
-            aria-invalid={energyInvalid || undefined}
-            aria-describedby={
-              energyInvalid ? `batterie-energie-hinweis ${ERROR_ID}` : 'batterie-energie-hinweis'
-            }
+            onChange={setEnergyRaw}
+            invalid={energyInvalid}
+            hint="Summe aus Leistung × Nutzungsdauer aller Verbraucher an einem Tag."
+            errorId={ERROR_ID}
             placeholder="z. B. 1000"
           />
-          <p id="batterie-energie-hinweis" className="caption-xs text-ink-soft">
-            Summe aus Leistung × Nutzungsdauer aller Verbraucher an einem Tag.
-          </p>
-        </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="batterie-tage">Autarke Tage ohne Ladung</Label>
-          <DecimalInput
+          <CalculatorField
             id="batterie-tage"
-            inputMode="decimal"
+            label="Autarke Tage ohne Ladung"
             min={BATTERY_BOUNDS.autonomyDays.min}
             max={BATTERY_BOUNDS.autonomyDays.max}
             step="0.5"
-            autoComplete="off"
             value={daysRaw}
-            onChange={(event) => setDaysRaw(event.target.value)}
-            aria-invalid={daysInvalid || undefined}
-            aria-describedby={daysInvalid ? `batterie-tage-hinweis ${ERROR_ID}` : 'batterie-tage-hinweis'}
+            onChange={setDaysRaw}
+            invalid={daysInvalid}
+            hint="Wochenende etwa 1 Tag, Reisefahrzeug mit Solar 2 bis 3 Tage."
+            errorId={ERROR_ID}
             placeholder="z. B. 1"
           />
-          <p id="batterie-tage-hinweis" className="caption-xs text-ink-soft">
-            Wochenende etwa 1 Tag, Reisefahrzeug mit Solar 2 bis 3 Tage.
-          </p>
-        </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label htmlFor="batterie-spannung">Systemspannung</Label>
-            <select
-              id="batterie-spannung"
-              value={voltage}
-              onChange={(event) => setVoltage(event.target.value)}
-              className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
-            >
-              {SYSTEM_VOLTAGES.map((v) => (
-                <option key={v} value={String(v)}>
-                  {v} V
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-2 gap-4">
+            <SystemVoltageSelect id="batterie-spannung" value={voltage} onChange={setVoltage} />
+
+            <div className="space-y-2">
+              <Label htmlFor="batterie-chemie">Chemie</Label>
+              <select
+                id="batterie-chemie"
+                value={chemistry}
+                onChange={(event) => setChemistry(event.target.value as BatteryChemistry)}
+                className={CALCULATOR_SELECT_CLASS}
+              >
+                {BATTERY_CHEMISTRIES.map((entry) => (
+                  <option key={entry} value={entry}>
+                    {CHEMISTRY_LABEL[entry]}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="batterie-chemie">Chemie</Label>
-            <select
-              id="batterie-chemie"
-              value={chemistry}
-              onChange={(event) => setChemistry(event.target.value as BatteryChemistry)}
-              className="h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm"
-            >
-              {BATTERY_CHEMISTRIES.map((entry) => (
-                <option key={entry} value={entry}>
-                  {CHEMISTRY_LABEL[entry]}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="batterie-reserve">Reserve für Alterung und Kälte in Prozent</Label>
-          <DecimalInput
+          <CalculatorField
             id="batterie-reserve"
-            inputMode="decimal"
+            label="Reserve für Alterung und Kälte in Prozent"
             min={BATTERY_BOUNDS.reservePercent.min}
             max={BATTERY_BOUNDS.reservePercent.max}
             step="5"
-            autoComplete="off"
             value={reserveRaw}
-            onChange={(event) => setReserveRaw(event.target.value)}
-            aria-invalid={reserveInvalid || undefined}
-            aria-describedby={
-              reserveInvalid ? `batterie-reserve-hinweis ${ERROR_ID}` : 'batterie-reserve-hinweis'
-            }
+            onChange={setReserveRaw}
+            invalid={reserveInvalid}
+            hint="Standard 0: Das Modell kennt keine Alterung — die Reserve ist deine Entscheidung, nicht seine."
+            errorId={ERROR_ID}
           />
-          <p id="batterie-reserve-hinweis" className="caption-xs text-ink-soft">
-            Standard 0: Das Modell kennt keine Alterung — die Reserve ist deine Entscheidung, nicht seine.
-          </p>
-        </div>
-      </div>
+        </>
+      }
+      result={
+        <CalculatorResultPanel
+          state={state}
+          emptyMessage="Tagesbedarf eintragen — der Rechner nennt die nötige Nennkapazität, die nutzbare Kapazität bei Nennlast und den Ladestrom für ein Ladefenster von 5 Stunden."
+          errorId={ERROR_ID}
+        >
+          {state.kind === 'result' && (
+            <div className="space-y-4">
+              <div>
+                <p className="panel-title">Empfohlene Nennkapazität</p>
+                <p className="font-mono text-2xl font-semibold text-ink">
+                  {formatFixedDe(state.result.recommendedNominalAh, 0)} Ah
+                </p>
+                <p className="mt-1 text-base text-ink-soft">
+                  Rechnerisch nötig: {formatFixedDe(state.result.requiredNominalAh, 1)} Ah · Entladetiefe{' '}
+                  {formatFixedDe(state.result.dodFraction * 100, 0)} %
+                </p>
+              </div>
 
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-64 flex-col justify-center border border-rule bg-surface-raised p-5"
-      >
-        {state.kind === 'empty' && (
-          <p className="text-md text-ink-soft">
-            Tagesbedarf eintragen — der Rechner nennt die nötige Nennkapazität, die nutzbare Kapazität bei
-            Nennlast und den Ladestrom für ein Ladefenster von 5 Stunden.
-          </p>
-        )}
+              <CalculatorMetricList
+                items={[
+                  ['Nutzbar bei Nennlast', `${formatFixedDe(state.result.usableAhOfRecommendation, 1)} Ah`],
+                  [
+                    'Peukert-Faktor',
+                    `${formatFixedDe(state.result.peukertFactor, 3)} (k = ${formatFixedDe(state.result.peukertExponent, 2)})`,
+                  ],
+                  ['Ladestrom (5 h Ladefenster)', `${formatFixedDe(state.result.chargeCurrentA, 1)} A`],
+                  [
+                    'Systemspannung · Planungsgrenze',
+                    `${formatFixedDe(systemVoltageV, 0)} V · ${formatFixedDe(planningDropLimitV, 2)} V (${VOLTAGE_DROP_PCT_PLAN_LIMIT} %)`,
+                  ],
+                ]}
+              />
 
-        {state.kind === 'invalid' && (
-          <p id={ERROR_ID} className="text-md text-signal">
-            {state.message}
-          </p>
-        )}
+              {!state.result.sufficient && (
+                <p className="text-base text-signal">
+                  Der Peukert-Faktor drückt die nutzbare Kapazität unter den Tagesbedarf — nächste Baugröße
+                  wählen oder den Bedarf senken.
+                </p>
+              )}
 
-        {state.kind === 'result' && (
-          <div className="space-y-4">
-            <div>
-              <p className="panel-title">Empfohlene Nennkapazität</p>
-              <p className="font-mono text-2xl font-semibold text-ink">
-                {formatFixedDe(state.result.recommendedNominalAh, 0)} Ah
+              <p className="caption-xs text-ink-soft">
+                Ergebnis ohne Alterungs- und Temperaturmodell; die Reserve ist oben einstellbar.
               </p>
-              <p className="mt-1 text-base text-ink-soft">
-                Rechnerisch nötig: {formatFixedDe(state.result.requiredNominalAh, 1)} Ah · Entladetiefe{' '}
-                {formatFixedDe(state.result.dodFraction * 100, 0)} %
-              </p>
+
+              <SizingHandoffFooter
+                summary={`Übergibt ${formatFixedDe(state.result.recommendedNominalAh, 0)} Ah (${CHEMISTRY_LABEL[chemistry]}, ${voltage} V) an den Schaltplan.`}
+                onTransfer={() => {
+                  if (energy === null || days === null) return;
+                  useAppStore.getState().setSizingHandoff('battery', {
+                    recommendedNominalAh: state.result.recommendedNominalAh,
+                    chemistry,
+                    systemVoltageV: Number(voltage),
+                    chargeCurrentA: state.result.chargeCurrentA,
+                    dailyEnergyWh: energy,
+                    autonomyDays: days,
+                    updatedAt: Date.now(),
+                  });
+                }}
+              />
             </div>
-
-            <dl className="space-y-2 text-base">
-              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-                <dt className="text-ink-soft">Nutzbar bei Nennlast</dt>
-                <dd className="font-mono text-ink">
-                  {formatFixedDe(state.result.usableAhOfRecommendation, 1)} Ah
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-                <dt className="text-ink-soft">Peukert-Faktor</dt>
-                <dd className="font-mono text-ink">
-                  {formatFixedDe(state.result.peukertFactor, 3)} (k ={' '}
-                  {formatFixedDe(state.result.peukertExponent, 2)})
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-                <dt className="text-ink-soft">Ladestrom (5 h Ladefenster)</dt>
-                <dd className="font-mono text-ink">{formatFixedDe(state.result.chargeCurrentA, 1)} A</dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-2">
-                <dt className="text-ink-soft">Systemspannung · Planungsgrenze</dt>
-                <dd className="font-mono text-ink">
-                  {formatFixedDe(systemVoltageV, 0)} V · {formatFixedDe(planningDropLimitV, 2)} V (
-                  {VOLTAGE_DROP_PCT_PLAN_LIMIT} %)
-                </dd>
-              </div>
-            </dl>
-
-            {!state.result.sufficient && (
-              <p className="text-base text-signal">
-                Der Peukert-Faktor drückt die nutzbare Kapazität unter den Tagesbedarf — nächste Baugröße
-                wählen oder den Bedarf senken.
-              </p>
-            )}
-
-            <p className="caption-xs text-ink-soft">
-              Ergebnis ohne Alterungs- und Temperaturmodell; die Reserve ist oben einstellbar.
-            </p>
-
-            <SizingHandoffFooter
-              summary={`Übergibt ${formatFixedDe(state.result.recommendedNominalAh, 0)} Ah (${CHEMISTRY_LABEL[chemistry]}, ${voltage} V) an den Schaltplan.`}
-              onTransfer={() => {
-                if (energy === null || days === null) return;
-                useAppStore.getState().setSizingHandoff('battery', {
-                  recommendedNominalAh: state.result.recommendedNominalAh,
-                  chemistry,
-                  systemVoltageV: Number(voltage),
-                  chargeCurrentA: state.result.chargeCurrentA,
-                  dailyEnergyWh: energy,
-                  autonomyDays: days,
-                  updatedAt: Date.now(),
-                });
-              }}
-            />
-          </div>
-        )}
-      </div>
-    </div>
+          )}
+        </CalculatorResultPanel>
+      }
+    />
   );
 }

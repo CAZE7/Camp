@@ -100,10 +100,13 @@ describe('RootLayout', () => {
     expect(childElement).toBeDefined();
     expect(childElement?.props.children).toBe('Test Child');
 
+    const skipLinkIndex = bodyChildren.indexOf(skipLink!);
+    const childIndex = bodyChildren.indexOf(childElement!);
     const analyticsIndex = bodyChildren.findIndex(
       (child) => React.isValidElement(child) && child.type === Analytics
     );
-    expect(analyticsIndex).toBeGreaterThan(bodyChildren.indexOf(childElement!));
+    expect(analyticsIndex).toBeGreaterThan(skipLinkIndex);
+    expect(analyticsIndex).toBeLessThan(childIndex);
   });
 
   it('liefert nur globale Standards; Canonical und Vorschaukarten gehören zur jeweiligen Route', () => {

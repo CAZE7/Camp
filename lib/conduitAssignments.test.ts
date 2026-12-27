@@ -151,6 +151,60 @@ describe('lib/conduitAssignments — countDistinctConduitCircuits', () => {
     const summary = countDistinctConduitCircuits(edges, nodes);
     expect(summary.circuitCount).toBe(2);
     expect(summary.loadedEdgeIds).toEqual(['ac1', 'ac2']);
+    expect(summary.acEdgeIds).toEqual(['ac1', 'ac2']);
+    expect(summary.dcEdgeIds).toEqual([]);
+    expect(summary.hasMixedVoltageBands).toBe(false);
+  });
+
+  it('klassifiziert gemischte AC-/DC-/Solar-Leitungen und ignoriert Masse-Potentialausgleich bei hasMixedVoltageBands', () => {
+    const edges: ConduitLikeEdge[] = [
+      {
+        id: 'dc1',
+        source: 'fuse',
+        target: 'fridge',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'sol1',
+        source: 'mppt',
+        target: 'bat',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'Solar' },
+      },
+      { id: 'ac1', source: 'inv', target: 'sock1', sourceHandle: 'plus', data: { edgeDomain: 'AC_230V' } },
+      { id: 'pe', source: 'bat', target: 'gnd', sourceHandle: 'minus', targetHandle: 'minus' },
+    ];
+    const summary = countDistinctConduitCircuits(edges, nodes);
+    expect(summary.circuitCount).toBe(3);
+    expect(summary.loadedEdgeIds).toEqual(['dc1', 'sol1', 'ac1']);
+    expect(summary.acEdgeIds).toEqual(['ac1']);
+    expect(summary.dcEdgeIds).toEqual(['dc1', 'sol1']);
+    expect(summary.hasMixedVoltageBands).toBe(true);
+  });
+
+  it('meldet bei leerer Liste oder nur Masse-Potentialausgleichsleitungen keine gemischten Spannungsbänder', () => {
+    expect(countDistinctConduitCircuits([], nodes)).toEqual({
+      circuitCount: 0,
+      loadedEdgeIds: [],
+      acEdgeIds: [],
+      dcEdgeIds: [],
+      hasMixedVoltageBands: false,
+    });
+    expect(
+      countDistinctConduitCircuits(
+        [{ id: 'pe', source: 'bat', target: 'gnd', sourceHandle: 'minus', targetHandle: 'minus' }],
+        nodes
+      )
+    ).toEqual({
+      circuitCount: 0,
+      loadedEdgeIds: [],
+      acEdgeIds: [],
+      dcEdgeIds: [],
+      hasMixedVoltageBands: false,
+    });
   });
 });
 

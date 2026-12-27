@@ -1,9 +1,17 @@
 import { readFileSync } from 'node:fs';
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { LadeboosterVergleich } from './LadeboosterVergleich';
+
+function setUrlSearch(search: string): void {
+  window.history.replaceState(null, '', search ? `/camper-elektrik/ladebooster/${search}` : '/');
+}
+
+afterEach(() => {
+  setUrlSearch('');
+});
 
 describe('LadeboosterVergleich', () => {
   it('rendert Geräte, Tabelle und den Standardfall des Rechners', async () => {
@@ -163,5 +171,52 @@ describe('LadeboosterVergleich — kein globales CSS', () => {
       expect(anchor.rel).toContain('noopener');
       expect(anchor.rel).toContain('noreferrer');
     }
+  });
+});
+
+describe('LadeboosterVergleich — URL-Query-Hydration', () => {
+  it('hydriert gültige Query-Parameter inkl. Dezimalkomma und case-insensitiver Chemie', async () => {
+    setUrlSearch('?batteryAh=200&chemistry=LEAD&driveHours=4&alternatorA=150');
+    const { container } = render(<LadeboosterVergleich />);
+
+    await waitFor(() => {
+      expect((container.querySelector('#lb-ah') as HTMLInputElement).value).toBe('200');
+    });
+    expect((container.querySelector('#lb-chem') as HTMLSelectElement).value).toBe('lead');
+    expect((container.querySelector('#lb-hours') as HTMLInputElement).value).toBe('4');
+    expect((container.querySelector('#lb-alt') as HTMLInputElement).value).toBe('150');
+
+    expect(container.querySelector('#lb-out-current')?.textContent).toBe('60 A · 0,30 C');
+    expect(container.querySelector('#lb-out-class')?.textContent).toBe('60–70-A-Klasse');
+    expect(container.querySelector('#lb-out-load')?.textContent).toBe('87 A · 58 %');
+    expect(container.querySelector('#lb-result-note')?.getAttribute('role')).toBeNull();
+  });
+
+  it('fällt bei ungültigen oder unbekannten Query-Parametern sicher auf die Formular-Defaults zurück', async () => {
+    setUrlSearch('?batteryAh=abc&chemistry=unknown&driveHours=NaN&alternatorA=');
+    const { container } = render(<LadeboosterVergleich />);
+
+    await waitFor(() => {
+      expect(container.querySelector('#lb-out-class')?.textContent).toBe('90-A-Klasse');
+    });
+    expect((container.querySelector('#lb-ah') as HTMLInputElement).value).toBe('330');
+    expect((container.querySelector('#lb-chem') as HTMLSelectElement).value).toBe('lifepo4');
+    expect((container.querySelector('#lb-hours') as HTMLInputElement).value).toBe('5');
+    expect((container.querySelector('#lb-alt') as HTMLInputElement).value).toBe('180');
+    expect(container.querySelector('#lb-out-current')?.textContent).toBe('79 A · 0,24 C');
+    expect(container.querySelector('#lb-out-load')?.textContent).toBe('130 A · 72 %');
+  });
+
+  it('übernimmt numerische Werte außerhalb der Grenzen und löst die bestehende role="alert"-Prüfung aus', async () => {
+    setUrlSearch('?batteryAh=10&chemistry=lifepo4&driveHours=5&alternatorA=180');
+    const { container } = render(<LadeboosterVergleich />);
+
+    await waitFor(() => {
+      expect(container.querySelector('#lb-result-note')?.getAttribute('role')).toBe('alert');
+    });
+    const ahInput = container.querySelector('#lb-ah') as HTMLInputElement;
+    expect(ahInput.value).toBe('10');
+    expect(ahInput.getAttribute('aria-invalid')).toBe('true');
+    expect(container.querySelector('#lb-result-note')?.textContent).toContain('50–1200 Ah');
   });
 });

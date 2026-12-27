@@ -637,7 +637,7 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
     expect(bundlingEvent).toBeDefined();
     expect(bundlingEvent?.severity).toBe('EFFICIENCY_WARNING');
     expect(bundlingEvent?.calculatedValue).toBe(2);
-    expect(bundlingEvent?.allowedLimit).toBe(1);
+    expect(bundlingEvent?.allowedLimit).toBe(2);
     expect(bundlingEvent?.counterexample).toEqual(['e-fuse-load', 'e-fuse-load2']);
   });
 
@@ -685,6 +685,263 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
       },
     ];
 
+    const check = checkConduitFill(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
+
+  it('meldet unterbewertete Häufung, wenn 5 Stromkreise im Leerrohr nur mit bundledCircuits = 2 bewertet sind, und lässt n = 5 passieren', () => {
+    const buildFiveCircuitPlan = (bundledCircuits: number): FixturePlan => {
+      const plan = basePlan();
+      const extraConsumers = [2, 3, 4, 5].map((i) =>
+        fixtureNode(`load${i}`, 'consumer', { label: `Last ${i}`, watts: 24, hours: 2 })
+      );
+      const extraEdges = [2, 3, 4, 5].map((i) => ({
+        id: `e-fuse-load${i}`,
+        source: 'fuse1',
+        target: `load${i}`,
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V' as const,
+          length: 2,
+          crossSection: 1.5,
+          fuseSize: 10,
+          installationCondition: 'custom',
+          bundledCircuits,
+        },
+      }));
+      plan.nodes = [
+        ...plan.nodes,
+        ...extraConsumers,
+        fixtureNode('k-five', 'conduit', {
+          label: 'Hauptkanal 5x',
+          conduitType: 'EN 32',
+          assignedEdges: ['e-fuse-load', 'e-fuse-load2', 'e-fuse-load3', 'e-fuse-load4', 'e-fuse-load5'],
+        }),
+      ];
+      plan.edges = [
+        ...plan.edges.map((edge) =>
+          edge.id === 'e-fuse-load'
+            ? {
+                ...edge,
+                data: {
+                  ...edge.data,
+                  crossSection: 1.5,
+                  installationCondition: 'custom',
+                  bundledCircuits,
+                },
+              }
+            : edge
+        ),
+        ...extraEdges,
+      ];
+      return plan;
+    };
+
+    const underBundled = checkConduitFill(contextOf(buildFiveCircuitPlan(2)));
+    expect(underBundled.status).toBe('FAIL');
+    const underEvent = underBundled.events.find((e) => e.unit === 'Stromkreise');
+    expect(underEvent).toBeDefined();
+    expect(underEvent?.severity).toBe('EFFICIENCY_WARNING');
+    expect(underEvent?.calculatedValue).toBe(5);
+    expect(underEvent?.allowedLimit).toBe(5);
+    expect(underEvent?.counterexample).toEqual([
+      'e-fuse-load',
+      'e-fuse-load2',
+      'e-fuse-load3',
+      'e-fuse-load4',
+      'e-fuse-load5',
+    ]);
+    expect(underEvent?.message).toContain('n = 5');
+
+    const compliant = checkConduitFill(contextOf(buildFiveCircuitPlan(5)));
+    expect(compliant.status).toBe('PASS');
+    expect(compliant.events).toEqual([]);
+  });
+
+  it('deckelt requiredBundledN bei mehr als 9 Stromkreisen auf 9 und weist im Text auf das Tabellenmaximum hin', () => {
+    const buildTenCircuitPlan = (bundledCircuits: number): FixturePlan => {
+      const plan = basePlan();
+      const extraConsumers = Array.from({ length: 9 }, (_, idx) =>
+        fixtureNode(`load${idx + 2}`, 'consumer', { label: `Last ${idx + 2}`, watts: 12, hours: 1 })
+      );
+      const extraEdges = Array.from({ length: 9 }, (_, idx) => ({
+        id: `e-fuse-load${idx + 2}`,
+        source: 'fuse1',
+        target: `load${idx + 2}`,
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V' as const,
+          length: 2,
+          crossSection: 1.5,
+          fuseSize: 10,
+          installationCondition: 'custom',
+          bundledCircuits,
+        },
+      }));
+      plan.nodes = [
+        ...plan.nodes,
+        ...extraConsumers,
+        fixtureNode('k-ten', 'conduit', {
+          label: 'Großkanal 10x',
+          conduitType: 'EN 50',
+          assignedEdges: ['e-fuse-load', ...extraEdges.map((e) => e.id)],
+        }),
+      ];
+      plan.edges = [
+        ...plan.edges.map((edge) =>
+          edge.id === 'e-fuse-load'
+            ? {
+                ...edge,
+                data: {
+                  ...edge.data,
+                  crossSection: 1.5,
+                  installationCondition: 'custom',
+                  bundledCircuits,
+                },
+              }
+            : edge
+        ),
+        ...extraEdges,
+      ];
+      return plan;
+    };
+
+    const underTen = checkConduitFill(contextOf(buildTenCircuitPlan(5)));
+    expect(underTen.status).toBe('FAIL');
+    const underEvent = underTen.events.find((e) => e.unit === 'Stromkreise');
+    expect(underEvent).toBeDefined();
+    expect(underEvent?.calculatedValue).toBe(10);
+    expect(underEvent?.allowedLimit).toBe(9);
+    expect(underEvent?.message).toContain('n = 1…9');
+    expect(underEvent?.autoFixRemedy).toContain('n = 9');
+
+    const cappedCompliant = checkConduitFill(contextOf(buildTenCircuitPlan(9)));
+    expect(cappedCompliant.status).toBe('PASS');
+    expect(cappedCompliant.events).toEqual([]);
+  });
+
+  it('meldet CODE_VIOLATION bei gemischter Führung von Band II (230 V AC) und Band I (DC) im selben Leerrohr', () => {
+    const buildMixedPlan = (bundledCircuits: number): FixturePlan => {
+      const plan = basePlan();
+      plan.nodes = [
+        ...plan.nodes,
+        fixtureNode('load2', 'consumer', { label: 'LED', watts: 18, hours: 2 }),
+        fixtureNode('load3', 'consumer', { label: 'USB', watts: 18, hours: 2 }),
+        fixtureNode('load4', 'consumer', { label: 'Pumpe', watts: 36, hours: 1 }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', watts: 500 }),
+        fixtureNode('sock1', 'consumer230v', { label: 'Steckdose 230 V', watts: 230 }),
+        fixtureNode('k-mixed', 'conduit', {
+          label: 'Mischkanal',
+          conduitType: 'EN 32',
+          assignedEdges: ['e-fuse-load', 'e-fuse-load2', 'e-fuse-load3', 'e-fuse-load4', 'e-ac-1', 'e-bond'],
+        }),
+      ];
+      plan.edges = [
+        ...plan.edges.map((edge) =>
+          edge.id === 'e-fuse-load'
+            ? {
+                ...edge,
+                data: {
+                  ...edge.data,
+                  crossSection: 1.5,
+                  installationCondition: 'custom',
+                  bundledCircuits,
+                },
+              }
+            : edge
+        ),
+        ...['load2', 'load3', 'load4'].map((target) => ({
+          id: `e-fuse-${target}`,
+          source: 'fuse1',
+          target,
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {
+            edgeDomain: 'DC_12V' as const,
+            length: 2,
+            crossSection: 1.5,
+            fuseSize: 10,
+            installationCondition: 'custom',
+            bundledCircuits,
+          },
+        })),
+        {
+          id: 'e-ac-1',
+          source: 'inv1',
+          target: 'sock1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'ac_in',
+          data: {
+            edgeDomain: 'AC_230V' as const,
+            length: 2,
+            crossSection: 1.5,
+            fuseSize: 10,
+            installationCondition: 'custom',
+            bundledCircuits,
+          },
+        },
+      ];
+      return plan;
+    };
+
+    // 4 DC + 1 AC bei bundledCircuits = 2: meldet sowohl Unter-Häufung als auch AC/DC-Mischung
+    const mixedUnder = checkConduitFill(contextOf(buildMixedPlan(2)));
+    expect(mixedUnder.status).toBe('FAIL');
+    const bundlingEvent = mixedUnder.events.find((e) => e.unit === 'Stromkreise');
+    const mixedEvent = mixedUnder.events.find((e) => e.unit === 'Spannungsbänder');
+    expect(bundlingEvent?.severity).toBe('EFFICIENCY_WARNING');
+    expect(bundlingEvent?.allowedLimit).toBe(5);
+    expect(mixedEvent).toBeDefined();
+    expect(mixedEvent?.severity).toBe('CODE_VIOLATION');
+    expect(mixedEvent?.kind).toBe('VIOLATION');
+    // Masse-Potentialausgleich (e-bond) darf nicht im counterexample stehen
+    expect(mixedEvent?.counterexample).toEqual([
+      'e-ac-1',
+      'e-fuse-load',
+      'e-fuse-load2',
+      'e-fuse-load3',
+      'e-fuse-load4',
+    ]);
+    expect(mixedEvent?.autoFixRemedy).toContain('Trennwand');
+
+    // Auch bei korrekter Häufung (n = 5) bleibt die AC/DC-Mischung eine CODE_VIOLATION
+    const mixedBundledOk = checkConduitFill(contextOf(buildMixedPlan(5)));
+    expect(mixedBundledOk.status).toBe('FAIL');
+    expect(mixedBundledOk.events.find((e) => e.unit === 'Stromkreise')).toBeUndefined();
+    const mixedOnlyEvent = mixedBundledOk.events.find((e) => e.unit === 'Spannungsbänder');
+    expect(mixedOnlyEvent?.severity).toBe('CODE_VIOLATION');
+  });
+
+  it('schließt NON_ELECTRICAL-Kanten von Häufungs- und AC/DC-Prüfungen aus', () => {
+    const plan = basePlan();
+    plan.nodes = [
+      ...plan.nodes,
+      fixtureNode('win1', 'roofWindow', { label: 'Dachluke' }),
+      fixtureNode('bg1', 'roofBackground', { label: 'Dachfläche' }),
+      fixtureNode('k-nonelec', 'conduit', {
+        label: 'Kombi-Kanal',
+        conduitType: 'EN 32',
+        assignedEdges: ['e-fuse-load', 'e-nonelec-1'],
+      }),
+    ];
+    plan.edges = [
+      ...plan.edges,
+      {
+        id: 'e-nonelec-1',
+        source: 'win1',
+        target: 'bg1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'AC_230V',
+          length: 2,
+          crossSection: 1.5,
+        },
+      },
+    ];
     const check = checkConduitFill(contextOf(plan));
     expect(check.status).toBe('PASS');
     expect(check.events).toEqual([]);
@@ -1072,6 +1329,9 @@ describe('lib/verify/ampacity — Abhilfe bei thermischer Sättigung', () => {
     )?.message;
     expect(message).toContain('f₁ = 1.000');
     expect(message).toContain('pauschale Planer-Abminderung');
+    expect(message).not.toContain('DERATE_FACTOR');
+    expect(message).not.toContain('AUDIT ELE-001');
+    expect(message).not.toContain('f₁/f₂');
 
     // Ist die Physik strenger als die Pauschale (55 °C ⇒ f₁ = 0,612 < 0,7),
     // entscheidet f₁ — dann darf die Pauschale nicht als Grund genannt werden.

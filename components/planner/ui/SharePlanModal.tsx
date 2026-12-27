@@ -140,7 +140,7 @@ export function SharePlanModal() {
       description="Erstelle einen Link zum Plan oder kopiere eine kompakte Markdown-Zusammenfassung für Camper-Foren."
       className="min-h-0 max-w-2xl min-w-0"
     >
-      <div className="flex flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-5">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-5">
         <div
           role="status"
           aria-live="polite"
@@ -277,28 +277,10 @@ export function SharePlanModal() {
               </div>
               <pre
                 data-testid="share-markdown-preview"
-                className="max-h-56 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
+                className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
               >
                 {forumMarkdown}
               </pre>
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                data-testid="share-copy-markdown"
-                onClick={() => copyText(forumMarkdown, 'markdown')}
-                disabled={!forumMarkdown}
-                className="min-h-11 w-full gap-2"
-              >
-                {copiedMarkdown ? (
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-4 w-4" aria-hidden="true" />
-                )}
-                {copiedMarkdown
-                  ? 'Forum-Zusammenfassung kopiert!'
-                  : 'Forum-Zusammenfassung kopieren (Markdown)'}
-              </Button>
             </section>
 
             {copyError && (
@@ -319,16 +301,37 @@ export function SharePlanModal() {
         )}
       </div>
 
-      <div className="flex justify-end border-t border-border px-4 py-3 sm:px-5">
+      <div
+        data-testid="share-actions"
+        className="flex shrink-0 flex-col-reverse gap-2 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+      >
         <Button
           type="button"
           variant="ghost"
           size="sm"
           onClick={() => setOpen(false)}
-          className="min-h-10 text-muted-foreground hover:text-foreground"
+          className="min-h-11 text-muted-foreground hover:text-foreground"
         >
           Schließen
         </Button>
+        {!snapshot?.empty && (
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            data-testid="share-copy-markdown"
+            onClick={() => copyText(forumMarkdown, 'markdown')}
+            disabled={!forumMarkdown}
+            className="min-h-11 gap-2"
+          >
+            {copiedMarkdown ? (
+              <Check className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Copy className="h-4 w-4" aria-hidden="true" />
+            )}
+            {copiedMarkdown ? 'Forum-Zusammenfassung kopiert!' : 'Forum-Zusammenfassung kopieren (Markdown)'}
+          </Button>
+        )}
       </div>
     </AccessibleDialog>
   );

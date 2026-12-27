@@ -140,12 +140,13 @@ export function useRoutingStatusView(): RoutingStatusView | null {
     // Mindestabstand bestätigen; eine Reserve unter `OBSTACLE_MARGIN` ist ein
     // separater Hinweis auf eine Engstelle.
     const tight = report.tightMarginRoutes ?? 0;
+    const edgeLabel = report.edgeCount === 1 ? '1 Leitung' : `${report.edgeCount} Leitungen`;
     return {
       testId: 'routing-status-valid',
       tone: 'ok',
       label: 'Routing verifiziert',
       details: [
-        `${report.edgeCount} Kanten, I1=0, I2=0, I3=0`,
+        `${edgeLabel} geprüft, keine Kollisionen oder Abstandsverstöße`,
         ...(tight > 0
           ? [
               `Davon ${tight} Leitung(en) mit verringerter Bauteil-Reserve (Engstelle): ` +
@@ -164,13 +165,13 @@ export function useRoutingStatusView(): RoutingStatusView | null {
       ? [`Unvollständige oder gelöste Routen: ${report.counts.contractViolations}`]
       : []),
     ...(report.counts.edgeNodeCollisions > 0
-      ? [`I1 Bauteil-Kollisionen: ${report.counts.edgeNodeCollisions}`]
+      ? [`Bauteil-Kollisionen: ${report.counts.edgeNodeCollisions}`]
       : []),
     ...(report.counts.edgeEdgeOverlaps > 0
-      ? [`I2 Leitungs-Überdeckungen: ${report.counts.edgeEdgeOverlaps}`]
+      ? [`Leitungs-Überdeckungen: ${report.counts.edgeEdgeOverlaps}`]
       : []),
     ...(report.counts.clearanceViolations > 0
-      ? [`I3 Mindestabstands-Verstöße: ${report.counts.clearanceViolations}`]
+      ? [`Mindestabstands-Verstöße: ${report.counts.clearanceViolations}`]
       : []),
     ...((report.counts.lockedRouteViolations ?? 0) > 0
       ? [`Fixierte Trassen: ${report.counts.lockedRouteViolations} Konflikt(e)`]
@@ -179,17 +180,19 @@ export function useRoutingStatusView(): RoutingStatusView | null {
       ? [`Ungültige Routing-Geometrie: ${report.counts.sanityViolations}`]
       : []),
   ];
+  const checkedEdgeLabel =
+    report.edgeCount === 1 ? '1 geprüfte Leitung' : `${report.edgeCount} geprüfte Leitungen`;
   return {
     testId: 'routing-status-invalid',
     tone: 'warn',
     label: `Routing nicht verifiziert: ${countText}`,
     details: [
-      `${report.edgeCount} geprüfte Kanten`,
+      checkedEdgeLabel,
       ...causes,
       ...(report.tightMarginRoutes
         ? [
             `Davon ${report.tightMarginRoutes} Leitung(en) mit verringerter Bauteil-Reserve ` +
-              '(Engstelle/Port-Stub); der verbindliche Mindestabstand wird separat in I3 geprüft.',
+              '(Engstelle/Anschluss-Stück); der verbindliche Mindestabstand wird separat geprüft.',
           ]
         : []),
       // ADR 0014: Es gibt kein manuelles Leitungs-Legen mehr — „Leitungen

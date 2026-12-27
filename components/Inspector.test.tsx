@@ -856,6 +856,83 @@ describe('Inspector Component', () => {
       resetCustomPresetsCacheForTests();
     });
 
+    it('blendet in einem 12-V-Plan die 3 Nicht-12-V-Batterien standardmäßig aus und zeigt sie erst nach Einblenden', () => {
+      const battery12v: PlannerFlowNode = {
+        id: 'bat-starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Starterbatterie',
+          capacity: 90,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+        },
+      };
+
+      render(<Inspector selectedNode={battery12v} nodes={[battery12v]} onUpdateNodeData={vi.fn()} />);
+
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+
+      // 12-V-Batterie sichtbar, 24-V- und 48-V-Modelle standardmäßig ausgeblendet
+      expect(screen.getByTestId('hardware-preset-option-victron-lifepo4-12-100-smart')).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('hardware-preset-option-victron-lifepo4-24-200-smart')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('hardware-preset-option-renogy-core-24-100-lifepo4')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('hardware-preset-option-renogy-core-48-100-lifepo4')
+      ).not.toBeInTheDocument();
+
+      const notice = screen.getByTestId('hardware-preset-voltage-notice');
+      expect(notice).toHaveTextContent('3 Modelle anderer Spannung (24 V / 48 V) ausgeblendet');
+
+      // Nach Umschalten erscheinen alle 3 mit Spannungs-Mismatch-Badge
+      const toggleBtn = screen.getByTestId('hardware-preset-toggle-incompatible');
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(notice).toHaveTextContent('3 Modelle anderer Spannung (24 V / 48 V) eingeblendet');
+
+      expect(screen.getByTestId('hardware-preset-option-victron-lifepo4-24-200-smart')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-preset-option-renogy-core-24-100-lifepo4')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-preset-option-renogy-core-48-100-lifepo4')).toBeInTheDocument();
+      expect(screen.getAllByTestId('hardware-preset-voltage-mismatch-badge')).toHaveLength(3);
+    });
+
+    it('macht ein im Inspector gespeichertes eigenes Modell ohne Neuladen sofort im HardwarePresetPicker auswählbar', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+      try {
+        const battery12v: PlannerFlowNode = {
+          id: 'bat-save-live',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Meine 12V 105Ah AGM',
+            capacity: 105,
+            chemistry: 'AGM',
+            nominalVoltage: 12,
+          },
+        };
+        const onUpdateNodeData = vi.fn();
+        render(
+          <Inspector selectedNode={battery12v} nodes={[battery12v]} onUpdateNodeData={onUpdateNodeData} />
+        );
+
+        fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
+        fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
+
+        fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+        const customGroup = screen.getByTestId('hardware-preset-group-custom');
+        expect(customGroup).toHaveTextContent('Meine 12V 105Ah AGM');
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
     it('bietet 12/24/48-V-Chips im Speichern-Formular und speichert EBL-/24V-Modelle mit gewählten Spannungen', () => {
       window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
       resetCustomPresetsCacheForTests();

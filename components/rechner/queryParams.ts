@@ -2,7 +2,7 @@
 
 /**
  * components/rechner/queryParams.ts — Client-seitige Query-Parameter-Hydration
- * für alle fünf eigenständigen Elektro-Rechner.
+ * für alle sechs eigenständigen Elektro-Rechner.
  *
  * Parameter-Namen entsprechen exakt den Definitionen in
  * `scripts/data/datasets.ts` (`/data/capabilities.json`).
@@ -17,6 +17,7 @@ import { useSyncExternalStore } from 'react';
 
 import type { BatteryChemistry } from '@/lib/batterySizing';
 import type { InverterLoadCategory } from '@/lib/inverterSizing';
+import type { LadeboosterChemistry } from '@/lib/ladeboosterSizing';
 
 const subscribeNoop = () => () => {};
 const getServerSearch = () => '';
@@ -226,5 +227,26 @@ export function parseInverterSizingQuery(
   return {
     voltage,
     ...(appliances.length > 0 ? { appliances } : {}),
+  };
+}
+
+export interface LadeboosterSizingQueryValues {
+  batteryAhRaw?: string;
+  chemistry?: LadeboosterChemistry;
+  driveHoursRaw?: string;
+  alternatorARaw?: string;
+}
+
+export function parseLadeboosterSizingQuery(
+  search: string,
+  allowedChemistries: readonly LadeboosterChemistry[]
+): LadeboosterSizingQueryValues {
+  if (!search) return {};
+  const params = new URLSearchParams(search);
+  return {
+    batteryAhRaw: parseNumericParam(params, 'batteryAh'),
+    chemistry: parseStringEnumParam(params.get('chemistry'), allowedChemistries),
+    driveHoursRaw: parseNumericParam(params, 'driveHours'),
+    alternatorARaw: parseNumericParam(params, 'alternatorA'),
   };
 }

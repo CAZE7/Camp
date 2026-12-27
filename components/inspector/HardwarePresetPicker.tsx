@@ -4,15 +4,26 @@ import type React from 'react';
 import { useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, RotateCcw, Search, Unlink, X } from 'lucide-react';
 import type { PresetComparisonResult, ResolvableHardwarePreset } from '../registry';
+import type { VoltageAwareHardwarePreset } from '../sidebar/catalog';
 import { cn } from '@/lib/utils';
 
 export interface HardwarePresetPickerProps {
   nodeId: string;
-  presets: readonly ResolvableHardwarePreset[];
+  presets: readonly VoltageAwareHardwarePreset[];
   activePresetId?: string;
   manufacturer?: string;
   model?: string;
   presetComparison: PresetComparisonResult;
+  /** Aktive Systemspannung für elektrische Modelle (z. B. 12, 24 oder 48 V). */
+  systemVoltage?: number;
+  /** Anzahl ausgeblendeter/abweichender Modelle anderer Spannung. */
+  incompatibleCount?: number;
+  /** Sortierte abweichende Spannungen (z. B. `[24, 48]`). */
+  incompatibleVoltages?: readonly number[];
+  /** Zeigt Modelle anderer Spannung im Picker an. */
+  showIncompatible?: boolean;
+  /** Schaltet die Sichtbarkeit inkompatibler Spannungen um. */
+  onToggleIncompatible?: () => void;
   readOnly?: boolean;
   onSelectPreset?: (preset: ResolvableHardwarePreset) => void;
   onResetPreset?: () => void;
@@ -44,6 +55,11 @@ export function HardwarePresetPicker({
   manufacturer,
   model,
   presetComparison,
+  systemVoltage,
+  incompatibleCount = 0,
+  incompatibleVoltages,
+  showIncompatible = false,
+  onToggleIncompatible,
   readOnly = false,
   onSelectPreset,
   onResetPreset,
@@ -74,8 +90,8 @@ export function HardwarePresetPicker({
 
   const normalizedQuery = query.trim().toLowerCase();
   const { customPresets, standardPresets, orderedPresets } = useMemo(() => {
-    const custom: ResolvableHardwarePreset[] = [];
-    const standard: ResolvableHardwarePreset[] = [];
+    const custom: VoltageAwareHardwarePreset[] = [];
+    const standard: VoltageAwareHardwarePreset[] = [];
     for (const preset of presets) {
       if (!matchesPresetQuery(preset, normalizedQuery)) continue;
       if (preset.isCustom) {
@@ -170,9 +186,10 @@ export function HardwarePresetPicker({
     }
   };
 
-  const renderPresetOption = (preset: ResolvableHardwarePreset, index: number) => {
+  const renderPresetOption = (preset: VoltageAwareHardwarePreset, index: number) => {
     const isSelected = preset.id === activePresetId;
     const isHighlighted = index === effectiveActiveIndex;
+    const supportedLabel = preset.supportedVoltages?.map((v) => `${v} V`).join('/') ?? 'andere Spannung';
     return (
       <button
         key={preset.id}
@@ -197,7 +214,23 @@ export function HardwarePresetPicker({
           >
             {preset.label}
           </span>
-          {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
+          <span className="flex shrink-0 items-center gap-1">
+            {preset.voltageMismatch && (
+              <span
+                data-testid="hardware-preset-voltage-mismatch-badge"
+                className="rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warn-warning tabular-nums"
+                title={`Dieses Hardware-Modell ist für ${supportedLabel} ausgelegt und weicht von der aktuellen Systemspannung ab.`}
+              >
+                {supportedLabel}
+              </span>
+            )}
+            {preset.isCustom && !isSelected && (
+              <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                Eigenes Modell
+              </span>
+            )}
+            {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
+          </span>
         </span>
         <span className="mt-0.5 block w-full font-mono text-[11px] leading-snug break-words text-muted-foreground tabular-nums">
           {preset.specsSummary}
@@ -437,7 +470,9 @@ export function HardwarePresetPicker({
                       id={`${listboxId}-group-standard`}
                       className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
                     >
-                      Standardmodelle
+                      {systemVoltage && !showIncompatible
+                        ? `Standardmodelle (${systemVoltage} V)`
+                        : 'Standardmodelle'}
                     </div>
                     {standardPresets.map((preset, index) =>
                       renderPresetOption(preset, customPresets.length + index)
@@ -445,6 +480,30 @@ export function HardwarePresetPicker({
                   </div>
                 )}
               </>
+            )}
+
+            {incompatibleCount > 0 && onToggleIncompatible && (
+              <div
+                data-testid="hardware-preset-voltage-notice"
+                className="m-2 flex items-center justify-between gap-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-[11px] text-foreground"
+              >
+                <span className="leading-snug">
+                  {incompatibleCount} {incompatibleCount === 1 ? 'Modell' : 'Modelle'} anderer Spannung
+                  {incompatibleVoltages && incompatibleVoltages.length > 0
+                    ? ` (${incompatibleVoltages.map((v) => `${v} V`).join(' / ')})`
+                    : ''}{' '}
+                  {showIncompatible ? 'eingeblendet' : 'ausgeblendet'}
+                </span>
+                <button
+                  type="button"
+                  data-testid="hardware-preset-toggle-incompatible"
+                  aria-pressed={showIncompatible}
+                  onClick={onToggleIncompatible}
+                  className="shrink-0 font-semibold text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  {showIncompatible ? 'Ausblenden' : 'Einblenden'}
+                </button>
+              </div>
             )}
 
             <div className="border-t border-border bg-muted/30">

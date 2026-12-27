@@ -91,6 +91,10 @@ test.describe('UI-Audit: Überlagerungen und abgeschnittener Text', () => {
       await page.getByTestId('nav-tab-mehr').click();
       const template = page.getByTestId('action-template-kastenwagen');
       await expect(template).toBeVisible();
+      // Die Vorlagenliste liegt im scrollbaren „Mehr“-Blatt (unter Energie,
+      // Automatik und der EBL-Umrüstungskarte) und wird auf kleineren Viewports
+      // wie Pixel 5 (727 px Höhe) erst ins Sichtfeld gescrollt.
+      await template.scrollIntoViewIfNeeded();
       const viewport = page.viewportSize()!;
       expect(insideViewport(await boxOf(template), viewport)).toBe(true);
       expect(await template.evaluate((element) => element.scrollWidth <= element.clientWidth + 2)).toBe(true);

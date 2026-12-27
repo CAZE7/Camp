@@ -16,12 +16,13 @@ Themenpakete (< 250 KB): [Werkzeuge & Rechner (llms-tools.txt)](https://12v-plan
 
 ### Rechner-Deep-Links (vorausgefüllte Berechnungen)
 
-Alle fünf eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parameter beim Laden direkt in die Eingabefelder und zeigen sofort das Rechenergebnis:
+Alle sechs eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parameter beim Laden direkt in die Eingabefelder und zeigen sofort das Rechenergebnis:
 - **Kabelquerschnitt- & Sicherungsrechner:** `https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA={currentA}&lengthM={lengthM}&systemVoltageV={systemVoltageV}` — Beispiel: [Kabelquerschnitt- & Sicherungsrechner öffnen](https://12v-planer.de/camper-elektrik/kabelquerschnitt/?currentA=15&lengthM=6&systemVoltageV=12)
 - **Spannungsabfall-Rechner:** `https://12v-planer.de/rechner/spannungsabfall-12v/?currentA={currentA}&lengthM={lengthM}&crossSectionMm2={crossSectionMm2}&systemVoltageV={systemVoltageV}` — Beispiel: [Spannungsabfall-Rechner öffnen](https://12v-planer.de/rechner/spannungsabfall-12v/?currentA=10&lengthM=5&crossSectionMm2=4&systemVoltageV=12)
 - **Batteriekapazitäts-Rechner:** `https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh={dailyEnergyWh}&autonomyDays={autonomyDays}&systemVoltageV={systemVoltageV}&chemistry={chemistry}&reservePercent={reservePercent}` — Beispiel: [Batteriekapazitäts-Rechner öffnen](https://12v-planer.de/rechner/batteriekapazitaet/?dailyEnergyWh=1000&autonomyDays=2&systemVoltageV=12&chemistry=LiFePO4&reservePercent=10)
 - **Solaranlagen-Rechner:** `https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}` — Beispiel: [Solaranlagen-Rechner öffnen](https://12v-planer.de/rechner/solaranlage/?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10)
 - **Wechselrichter-Rechner:** `https://12v-planer.de/rechner/wechselrichter/?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}` — Beispiel: [Wechselrichter-Rechner öffnen](https://12v-planer.de/rechner/wechselrichter/?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor)
+- **Ladestrom-Rechner (Ladebooster):** `https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}` — Beispiel: [Ladestrom-Rechner (Ladebooster) öffnen](https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180)
 
 ### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)
 
@@ -90,7 +91,7 @@ Die folgende Tabelle aus dem Leitungsmodell zeigt, warum ein großer 230-V-Verbr
 
 ### Rechenvergleich: DC-Zuleitung eines 12-V-Wechselrichters (1,5 m)
 
-Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter ersetzen möchte, sollte den DC-Eingangsstrom nicht unterschätzen. Schon ab 1 800 W verlässt die Zuleitung im 12-V-Modell die genormte Tabellenreihe bis 70 mm².
+Wer eine Powerstation der 1 800-W- oder 2 000-W-Klasse durch einen festen 12-V-Wechselrichter ersetzen möchte, sollte den DC-Eingangsstrom nicht unterschätzen. Schon 1 800 W (~176 A, 150,0 mm²) und 2 000 W (~196 A, 185 mm²) liegen am oberen Rand der modellierten Normreihe (1,5 bis 185 mm², max. 205,8 A); noch höhere Lasten (etwa 3 000 W) überschreiten die Reihe vollständig.
 
 *Modellrechnung: DC-Zuleitung am 12-V-Festverbau über 1,5 m einfache Länge (Wirkungsgrad 0,85; U_min 12,0 V)*
 
@@ -101,7 +102,7 @@ Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter 
 | 1.800 W | 176 A | 150,0 mm² | 160 A | 0,51 % |
 | 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
 
-Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 70 mm² ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
+Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 185 mm² (205,8 A) ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
 
 ### Powerstation im Fahrzeug sicher laden: vier Wege im Vergleich
 
@@ -816,6 +817,13 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 
 Der Ladebooster löst ein Problem, das ein Trennrelais offen lässt: Er lädt die Bordbatterie während der Fahrt mit geregeltem Strom und passender Kennlinie — auch dann, wenn die Lichtmaschine oder eine lange Leitung es sonst nicht zulassen. Diese Seite zeigt, wann welcher Ladestrom passt, welcher Querschnitt dazugehört — und welches Gerät in welcher Klasse sinnvoll ist. Der Gerätevergleich weiter unten ordnet 30, 60 und 90 A sowie die wichtigsten Geräte ein.
 
+### Direktaufruf & URL-Parameter (Deep-Link)
+
+- **URL-Vorlage:** `https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh={batteryAh}&chemistry={chemistry}&driveHours={driveHours}&alternatorA={alternatorA}`
+- **Beispiel:** [Ladestrom-Rechner (Ladebooster) öffnen](https://12v-planer.de/camper-elektrik/ladebooster/?batteryAh=330&chemistry=lifepo4&driveHours=5&alternatorA=180)
+- **Unterstützte Parameter:** `batteryAh`, `chemistry`, `driveHours`, `alternatorA`
+- **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
+
 ### Trennrelais oder Ladebooster: die Entscheidung
 
 Ein Trennrelais verbindet Starter- und Bordbatterie direkt, sobald der Motor läuft. Damit ist der Ladestrom nicht geregelt: Er stellt sich aus dem Spannungsunterschied und dem Widerstand der Leitungen ein. Das funktioniert, solange die Bordbatterie eine Bleibatterie ist und die Leitung kurz — beide Batterien vertragen die entstehende Spannungslage.
@@ -867,7 +875,7 @@ Die Zuleitung zum Booster ist der anspruchsvollste Teil der Anlage: Sie führt d
 | 50 A | 4 m | 25,0 mm² | 2,3 % | 50 A | Strombelastbarkeit |
 | 50 A | 6 m | 35,0 mm² | 2,5 % | 50 A | Spannungsfall |
 
-Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 25,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 70 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
+Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 25,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 185 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
 
 #### Welche Grenze den Querschnitt bestimmt
 
@@ -1098,6 +1106,14 @@ Beobachtete Straßenpreise sind redaktionelle Momentaufnahmen (Stand 23.10.2026,
 - **Was auffällt:** keine Prüfbarkeit; Gewährleistung bei Kauf in DE bleibt
 - **Einordnung:** Äußerlich und laut Datenblatt einem 110–120-A-Wandler entsprechend, für rund 180 €. Rechnerisch das günstigste Angebot im Vergleich — und trotzdem nicht genommen.
 - **Haken:** Kein Ansprechpartner, keine realistische Rücksendung, keine unabhängige Messreihe. Das war eine Risikoentscheidung, kein Messergebnis. Die gesetzliche Gewährleistung bei Kauf in Deutschland bleibt bestehen.
+
+#### Ladestrom-Rechner (Faustregel, Parameter & Annahmen)
+
+- **Eingaben & Grenzen:** `batteryAh` (50–1200 Ah, Standard 330 Ah), `chemistry` (`lifepo4` oder `lead`, Standard `lifepo4`), `driveHours` (1–24 h, Standard 5 h), `alternatorA` (40–400 A, Standard 180 A).
+- **Formeln:** Ziel-Ladestrom `I_ziel = (batteryAh / driveHours) * 1.2` (20 % Zuschlag für die Konstantspannungsphase); C-Rate `C = I_ziel / batteryAh`; Eingangs-Strom `I_in = clamp(I_ziel, C_min, C_max) / 0.9` (90 % Wirkungsgrad); Lichtmaschinenlast `I_lima = I_in + 20 A`.
+- **C-Raten-Fenster:** LiFePO4 0.3–0.5 C · AGM / Gel / Blei 0.2–0.3 C.
+- **Geräteklassen:** ≤ 35 A: 30-A-Klasse · ≤ 75 A: 60–70-A-Klasse · ≤ 100 A: 90-A-Klasse · ≤ 130 A: 100–120-A-Klasse · > 130 A: über 120 A – Einzelfall prüfen.
+- **Lichtmaschinen-Schwellen:** ≤ 80 % Reserve (ok), > 80 % nahe Nennleistung (Warnung), > 100 % rechnerische Überlast.
 
 ### Weiterführende Seiten
 - [Camper-Elektrik planen — Überblick](https://12v-planer.de/camper-elektrik/)
