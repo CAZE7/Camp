@@ -10,7 +10,7 @@ import {
   withEdge,
   type FixturePlan,
 } from './planFixtures';
-import { buildPortGraph, runPass1, runPass2 } from './topology';
+import { buildPortGraph, runPass1, runPass2, sortedCablesAt } from './topology';
 import type { CheckResult, RuleId } from './types';
 
 function runPlan(plan: FixturePlan): { pass1: CheckResult[]; pass2: CheckResult[]; all: CheckResult[] } {
@@ -1144,5 +1144,61 @@ describe('lib/verify/topology — 24V/48V-Reihenbänke, Dual-Ground-Shunt-Bypass
     expect(graph.systemVoltageV).toBeCloseTo(51.2, 1);
     expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('PASS');
     expect(checkFor(pass2, 'TOPO-006-dc-return-path').status).toBe('PASS');
+  });
+
+  it('TOPO-007 & TOPO-008: mehrfache Booster/Wechselrichter und sortedCablesAt deterministisch', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('ebl1', 'electroblock', {
+          label: 'EBL 99',
+          hasInternalTrennrelais: true,
+          trennrelaisDisabled: false,
+          trennrelaisMode: 'active',
+          hasInternalShunt: true,
+          shuntRouting: 'internal',
+        }),
+        fixtureNode('dcdc-b', 'dcdcCharger', { label: 'Booster B', rating: 30 }),
+        fixtureNode('dcdc-a', 'dcdcCharger', { label: 'Booster A', rating: 50 }),
+        fixtureNode('inv-b', 'inverter', { label: 'Inverter B', watts: 1200 }),
+        fixtureNode('inv-a', 'inverter', { label: 'Inverter A', watts: 2000 }),
+      ],
+      edges: [
+        fixtureEdge('e-z', 'ebl1', 'plus', 'inv-b', 'plus', { crossSection: 16, length: 1 }),
+        fixtureEdge('e-a', 'ebl1', 'plus', 'inv-a', 'plus', { crossSection: 16, length: 1 }),
+      ],
+    };
+
+    const graph = buildConductionGraph(plan.nodes, plan.edges);
+    expect(sortedCablesAt(graph, 'ebl1').map((c) => c.edgeId)).toEqual(['e-a', 'e-z']);
+
+    const { pass2 } = runPlan(plan);
+    const topo007 = checkFor(pass2, 'TOPO-007-ebl-trennrelais-loop');
+    expect(topo007.status).toBe('FAIL');
+    expect(topo007.events[0]?.message).toContain('Booster A, Booster B');
+
+    const topo008 = checkFor(pass2, 'TOPO-008-ebl-internal-shunt-conflict');
+    expect(topo008.status).toBe('FAIL');
+    expect(topo008.events[0]?.message).toContain('Inverter A, Inverter B');
+
+    // EBL ohne Booster + mit externem Shunt -> TOPO-007 PASS, TOPO-008 FAIL wegen externem Shunt
+    const shuntConflictPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('ebl1', 'electroblock', {
+          label: 'EBL 99',
+          hasInternalTrennrelais: true,
+          trennrelaisDisabled: true,
+          trennrelaisMode: 'disabled',
+          hasInternalShunt: true,
+          shuntRouting: 'internal',
+        }),
+        fixtureNode('sh1', 'shunt', { label: 'SmartShunt', rating: 500 }),
+      ],
+      edges: [],
+    };
+    const { pass2: pass2Shunt } = runPlan(shuntConflictPlan);
+    expect(checkFor(pass2Shunt, 'TOPO-007-ebl-trennrelais-loop').status).toBe('PASS');
+    const shuntConflict = checkFor(pass2Shunt, 'TOPO-008-ebl-internal-shunt-conflict');
+    expect(shuntConflict.status).toBe('FAIL');
+    expect(shuntConflict.events[0]?.message).toContain('externer Batteriemonitor');
   });
 });

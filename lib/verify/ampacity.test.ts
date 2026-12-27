@@ -2396,4 +2396,79 @@ describe('lib/verify/ampacity — zielseitige fusedBusbar-Slot-Sicherungen (AMP-
     });
     expect(unknownEvents[0]!.allowedLimit).toBeGreaterThan(2000);
   });
+
+  it('AMP-004, AMP-010 & AMP-011: decken unbestimmbares I_k, unverbundene Verteiler/Shunts und fusedBusbar ohne Nennstrom ab', () => {
+    // 1) AMP-004: Batterie ohne Kapazität und ohne Ri -> ikAtDevice === null -> UNVERIFIABLE
+    const noRiPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Unbekannte Batterie', role: 'house' }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 120, hours: 1 }),
+      ],
+      edges: [
+        fixtureEdge('e-p', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-m', 'load1', 'minus', 'bat1', 'minus', { crossSection: 6, length: 1 }),
+      ],
+    };
+    const amp004 = checkBreakingCapacity(contextOf(noRiPlan));
+    expect(amp004.status).toBe('UNPROVABLE');
+    expect(amp004.events[0]?.kind).toBe('UNVERIFIABLE');
+
+    // 2) AMP-010: unverbundene Sammelschiene + fusedBusbar ohne rating + fused-mode Busbar ohne branchFuseRating & überbelegte Slots
+    const busPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Bat',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bb-idle', 'busbar', { label: 'Leer-Schiene', rating: 200 }),
+        fixtureNode('fb-norating', 'fusedBusbar', { label: 'Lynx ohne Rating' }),
+        fixtureNode('bb-fused', 'busbar', { label: 'Fused-Schiene', rating: 200, fused: true, fuseSlots: 1 }),
+        fixtureNode('l1', 'consumer', { label: 'L1', watts: 60, hours: 1 }),
+        fixtureNode('l2', 'consumer', { label: 'L2', watts: 60, hours: 1 }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'bat1', 'plus', 'bb-fused', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 50,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-out1', 'bb-fused', 'plus', 'l1', 'plus', {
+          crossSection: 4,
+          length: 1,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-out2', 'bb-fused', 'plus', 'l2', 'plus', {
+          crossSection: 4,
+          length: 1,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+      ],
+    };
+    const amp010 = checkBusbarAmpacity(contextOf(busPlan));
+    expect(amp010.status).toBe('FAIL');
+    expect(amp010.events.some((ev) => ev.entity.id === 'fb-norating' && ev.kind === 'UNVERIFIABLE')).toBe(
+      true
+    );
+    expect(amp010.events.some((ev) => ev.entity.id === 'bb-fused' && ev.unit === 'Abgänge')).toBe(true);
+
+    // 3) AMP-011: unverbundener Shunt -> PASS (evaluatedEntities: 1, events: [])
+    const idleShuntPlan: FixturePlan = {
+      nodes: [fixtureNode('sh-idle', 'shunt', { label: 'Reserve-Shunt', rating: 500 })],
+      edges: [],
+    };
+    const amp011 = checkShuntAmpacity(contextOf(idleShuntPlan));
+    expect(amp011.status).toBe('PASS');
+    expect(amp011.evaluatedEntities).toBe(1);
+    expect(amp011.events).toEqual([]);
+  });
 });

@@ -75,6 +75,57 @@ describe('lib/domain/fusedBusbar', () => {
     expect(readFusedBusbarSlotForHandle(data, 'plus')).toBeNull();
   });
 
+  it('parses string numbers (including German comma decimals) and rejects invalid/non-positive values', () => {
+    const data = {
+      slot1Rating: ' 125 ',
+      slot1MaxVoltageV: '58,5',
+      slot1BreakingCapacityA: '2000',
+      slot1FuseType: 'mrbf',
+      slot1Label: '  Hauptabgang  ',
+      slot2Rating: '   ',
+      slot2MaxVoltageV: '-10',
+      slot2BreakingCapacityA: 'abc',
+      slot2FuseType: 'not-a-fuse',
+      slot2Label: 123,
+      slot3Rating: 0,
+      slot3MaxVoltageV: Number.NaN,
+      slot3BreakingCapacityA: Number.POSITIVE_INFINITY,
+    };
+
+    expect(readFusedBusbarSlot(data, 1)).toEqual({
+      slot: 1,
+      rating: 125,
+      fuseType: 'mrbf',
+      label: 'Hauptabgang',
+      maxVoltageV: 58.5,
+      breakingCapacityA: 2000,
+    });
+    expect(readFusedBusbarSlot(data, 2)).toEqual({
+      slot: 2,
+      rating: null,
+      fuseType: null,
+      label: '',
+      maxVoltageV: null,
+      breakingCapacityA: null,
+    });
+    expect(readFusedBusbarSlot(data, 3)).toEqual({
+      slot: 3,
+      rating: null,
+      fuseType: null,
+      label: '',
+      maxVoltageV: null,
+      breakingCapacityA: null,
+    });
+    expect(readFusedBusbarSlot(undefined, 4)).toEqual({
+      slot: 4,
+      rating: null,
+      fuseType: null,
+      label: '',
+      maxVoltageV: null,
+      breakingCapacityA: null,
+    });
+  });
+
   it('attaches per-slot protection to outgoing positive slot cables and verifies AMP-010 busbar ampacity', () => {
     const nodes: Node[] = [
       {

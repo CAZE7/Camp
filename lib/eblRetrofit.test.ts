@@ -269,4 +269,48 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
       expect(inv.behavior.hasIntegratedRcd).toBe(true);
     }
   });
+
+  it('covers non-shunt EBL checklist, island inverter without NVS, no shore power, 70A booster, and 1200W inverter specs', () => {
+    // 1) EBL 211 (hasInternalShunt: false) + internal shunt mode + no shore power + 70A booster
+    const cfgNoShore: EblRetrofitConfig = {
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      eblModelId: 'schaudt-ebl-211',
+      shuntMode: 'internal',
+      keepShorePower: false,
+      boosterAmps: 70,
+      inverterWatts: 0,
+      enableNvs: false,
+    };
+    const checklist70 = evaluateEblChecklist(cfgNoShore);
+    expect(checklist70.find((i) => i.id === 'shunt')?.title).toContain('Kein interner Mess-Shunt');
+    expect(checklist70.find((i) => i.id === 'ac_charger')?.status).toBe('info');
+    const plan70 = buildEblRetrofitPlan(cfgNoShore);
+    const boosterEdge = plan70.edges.find((e) => e.id === 'e-starter-to-booster-plus');
+    expect(boosterEdge?.data?.crossSection).toBe(50);
+    expect(boosterEdge?.data?.fuseSize).toBe(100);
+    const mainEdge = plan70.edges.find((e) => e.id === 'e-house-to-mainfuse');
+    expect(mainEdge?.data?.crossSection).toBe(70);
+    expect(mainEdge?.data?.fuseSize).toBe(100);
+    const eblNode = plan70.nodes.find((n) => n.id === 'ebl-unit');
+    expect(eblNode?.data?.acSourceId).toBeUndefined();
+
+    // 2) 1200W island inverter without NVS
+    const cfgIsland: EblRetrofitConfig = {
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      eblModelId: 'schaudt-ebl-99',
+      inverterWatts: 1200,
+      enableNvs: false,
+      keepShorePower: true,
+    };
+    const checklistIsland = evaluateEblChecklist(cfgIsland);
+    expect(checklistIsland.find((i) => i.id === 'ac_charger')?.status).toBe('warning');
+    expect(checklistIsland.find((i) => i.id === 'ac_charger')?.title).toContain('ohne NVS');
+    const planIsland = buildEblRetrofitPlan(cfgIsland);
+    const invDcEdge = planIsland.edges.find((e) => e.id === 'e-busplus-to-inverter');
+    expect(invDcEdge?.data?.crossSection).toBe(95);
+    expect(invDcEdge?.data?.fuseSize).toBe(125);
+    expect(planIsland.nodes.find((n) => n.id === 'ebl-nvs')).toBeUndefined();
+    expect(planIsland.edges.find((e) => e.id === 'e-inverter-to-load230v')).toBeDefined();
+    expect(planIsland.nodes.find((n) => n.id === 'ebl-load-230v')?.data?.acSourceId).toBe('ebl-inverter');
+  });
 });

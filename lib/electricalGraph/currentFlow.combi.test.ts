@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
-import { getCableCurrents } from './currentFlow';
+import { explainCableCurrent, getCableCurrents } from './currentFlow';
 import type { CableEdgeData } from '../../components/edges/CableEdge';
 
 const mkNode = (id: string, type: string, data: Record<string, unknown>): Node => ({
@@ -147,5 +147,34 @@ describe('currentFlow — bidirektionale Kombi-Wechselrichter-Physik & ATS', () 
     expect(model.byEdgeId.get('e-shore')?.operatingCurrent).toBeCloseTo(expected, 1);
     expect(model.byEdgeId.get('e-inv')?.operatingCurrent).toBeCloseTo(expected, 1);
     expect(model.byEdgeId.get('e-out')?.operatingCurrent).toBeCloseTo(expected, 1);
+  });
+
+  it('explainCableCurrent formatiert fehlende Kanten, bekannte Ströme mit Contributors/Annahmen und unbekannte Ströme', () => {
+    const nodes: Node[] = [
+      mkNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+      mkNode('inv', 'inverter', { label: 'MultiPlus', continuousPower: 2000, watts: 2000 }),
+      mkNode('load-known', 'consumer230v', { label: 'Fön', watts: 1150 }),
+      mkNode('load-unknown', 'consumer230v', { label: 'Unbekannt' }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      mkEdge('e-known', 'shore', 'load-known', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-unknown', 'inv', 'load-unknown', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+    const model = getCableCurrents(nodes, edges);
+    const labels = new Map<string, string>([
+      ['shore', 'Landstrom'],
+      ['load-known', 'Fön'],
+    ]);
+
+    expect(explainCableCurrent(model, 'missing-edge', labels)).toContain('nicht im Strommodell');
+
+    const knownText = explainCableCurrent(model, 'e-known', labels);
+    expect(knownText).toContain('Landstrom → Fön (e-known)');
+    expect(knownText).toContain('Ib = 5.0 A');
+    expect(knownText).toContain('Contributors:');
+
+    const unknownText = explainCableCurrent(model, 'e-unknown', labels);
+    expect(unknownText).toContain('Ib = nicht bestimmbar');
+    expect(unknownText).toContain('inv → load-unknown (e-unknown)');
   });
 });
