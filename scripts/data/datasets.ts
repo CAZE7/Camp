@@ -20,6 +20,7 @@ import {
   allowedVoltageDropFor,
   sizeCable,
 } from '../../lib/cableSizing';
+import { formatHardwarePresetDatasetDescription } from '../../lib/domain/hardwarePresetMetadata';
 import {
   DERATE_FACTOR,
   FUSE_MAP,
@@ -249,10 +250,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         'verification-rules.json',
         `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes mit Normbezügen, Provenance, Schweregraden, formalen Tests und Modellgrenzen.`
       ),
-      datasetEntry(
-        'hardware-presets.json',
-        'Kuratierte Hardware-Presets (Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen) für Victron Energy, Renogy, Ective, Seaflo und Shurflo mit Datenblattparametern.'
-      ),
+      datasetEntry('hardware-presets.json', formatHardwarePresetDatasetDescription()),
       datasetEntry(
         'water-rules.json',
         `Alle ${WATER_RULE_MATRIX.length} deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (${WATER_PIPE_INNER_DIAMETERS[0]}–${WATER_PIPE_INNER_DIAMETERS[WATER_PIPE_INNER_DIAMETERS.length - 1]} mm), Tankverhältnis-Grenzwert (${Math.round(MIN_GRAY_TO_FRESH_RATIO * 100)} %), Druckleitungs-Staffelung und Energiebilanz-Kopplungsformel.`

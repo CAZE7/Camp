@@ -17,6 +17,10 @@ import {
   MIN_STANDARD_CROSS_SECTION_MM2,
   SYSTEM_VOLTAGES,
 } from '../cableSizing';
+import {
+  HARDWARE_PRESET_MANUFACTURERS,
+  formatHardwarePresetDatasetDescription,
+} from '../domain/hardwarePresetMetadata';
 import { DERATE_FACTOR, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '../electrical';
 import { EBL_MODELS } from '../eblRetrofit';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
@@ -304,8 +308,7 @@ export const LLMS_DATA_DATASETS = [
   {
     file: 'hardware-presets.json',
     label: 'Hardware-Presets & Bauteilmodelle (hardware-presets.json)',
-    description:
-      'Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen von Victron Energy, Renogy, Ective, Seaflo und Shurflo.',
+    description: formatHardwarePresetDatasetDescription(),
     variableMeasured: [
       'Nennspannung (V)',
       'Nennkapazität (Ah)',
@@ -314,17 +317,8 @@ export const LLMS_DATA_DATASETS = [
       'Leerlaufspannung Voc (V)',
       'MPP-Spannung Vmp (V)',
     ],
-    measurementTechnique:
-      'Kuratierte Herstellerdatenblatt-Presets realer Camper-Komponenten (Victron Energy, Renogy, Ective, Seaflo, Shurflo) aus der Bauteil-Registry',
-    keywords: [
-      'Hardware-Presets',
-      'Victron Energy',
-      'Renogy',
-      'Ective',
-      'Seaflo',
-      'Shurflo',
-      'Bauteil-Datenblätter',
-    ],
+    measurementTechnique: `Kuratierte Herstellerdatenblatt-Presets realer Camper-Komponenten (${HARDWARE_PRESET_MANUFACTURERS.join(', ')}) aus der Bauteil-Registry`,
+    keywords: ['Hardware-Presets', ...HARDWARE_PRESET_MANUFACTURERS, 'Bauteil-Datenblätter'],
   },
   {
     file: 'water-rules.json',

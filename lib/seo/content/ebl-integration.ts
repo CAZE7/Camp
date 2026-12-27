@@ -412,7 +412,7 @@ export const EBL_INTEGRATION_CONTENT: SeoPageContent = {
   assumptions: [
     'Gerechnet wird mit 12 V Nennspannung, Kupfer (κ = 58 m/(Ω·mm²) bei 20 °C), Derating 0,7 und 3 % Spannungsfall-Planungsgrenze.',
     'Leitungslängen in der Tabelle sind einfache Strecken; das Modell verdoppelt sie intern für Hin- und Rückleitung.',
-    'Die Vorlage „EBL-Nachrüstung“ modelliert den vorhandenen Elektroblock als 12-V-Sicherungsverteilung ohne herstellerspezifische Steuerlogik.',
+    'Der geführte EBL-Umrüstungs-Assistent im Planer unterstützt sechs Werks-EBL-Modelle (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355) inklusive Trennrelais- und Shunt-Prüfungen (TOPO-007/TOPO-008); physische Stecker-Pinbelegungen und interne Brücken folgen weiterhin dem Herstellerhandbuch.',
   ],
   limits: [
     'Herstellerspezifische Pinbelegungen, D+-Eingänge und interne Brücken einzelner EBL-Baureihen (Schaudt, CBE, Nordelettronica, Lippert) ersetzt diese Seite nicht — maßgeblich ist immer das jeweilige Werkshandbuch.',
