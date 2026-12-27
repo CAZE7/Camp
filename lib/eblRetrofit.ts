@@ -12,6 +12,11 @@
  * das jeweilige Herstellerhandbuch verwiesen.
  */
 
+import {
+  ELECTROBLOCK_DEFAULTS,
+  type ElectroblockShuntRouting,
+  type ElectroblockTrennrelaisMode,
+} from './domain/electroblock';
 import type { CableEdgeData } from './domain/cableEdgeData';
 import type { PlannerEdge, PlannerNode } from './domain/graph';
 
@@ -123,8 +128,8 @@ export type EblSolarWp = (typeof EBL_SOLAR_OPTIONS)[number];
 export const EBL_INVERTER_OPTIONS = [0, 1200, 2000] as const;
 export type EblInverterWatts = (typeof EBL_INVERTER_OPTIONS)[number];
 
-export type EblTrennrelaisMode = 'disabled' | 'bypassed' | 'active';
-export type EblShuntMode = 'external' | 'ebl_internal';
+export type EblTrennrelaisMode = ElectroblockTrennrelaisMode;
+export type EblShuntMode = ElectroblockShuntRouting;
 
 export interface EblRetrofitConfig {
   readonly eblModelId: EblModelId;
@@ -193,7 +198,7 @@ export function evaluateEblChecklist(config: EblRetrofitConfig): readonly EblChe
       title: 'Trennrelais-Schleife (TOPO-007)',
       detail: `${model.shortName}: Internes Trennrelais aktiv trotz ${config.boosterAmps}-A-Ladebooster. Zwingend deaktivieren oder im Bypass umgehen (Herstellerhandbuch beachten).`,
     };
-  } else if (config.boosterAmps > 0 && config.trennrelaisMode === 'bypassed') {
+  } else if (config.boosterAmps > 0 && config.trennrelaisMode === 'booster-loop') {
     trennrelais = {
       id: 'trennrelais',
       status: 'ok',
@@ -572,7 +577,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       model: model.shortName,
       eblModel: model.id,
       amps: model.chargerAmps,
-      efficiency: 88,
+      efficiency: ELECTROBLOCK_DEFAULTS.efficiency,
       hasInternalTrennrelais: model.hasInternalTrennrelais,
       trennrelaisMode: config.trennrelaisMode,
       trennrelaisDisabled: config.trennrelaisMode !== 'active',

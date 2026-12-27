@@ -784,6 +784,49 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
         expect(actual, `instanceScoped-Klassifizierung weicht für "${nodeType}" ab`).toEqual(expected);
       }
     });
+
+    it('entfernt acSourceId beim Duplizieren eines Elektroblocks und akzeptiert nur kanonische Enums', () => {
+      const stripped = stripInstanceScopedNodeData('electroblock', {
+        label: 'Schaudt EBL 99',
+        designator: 'A1',
+        eblModel: 'schaudt-ebl-99',
+        amps: 18,
+        efficiency: 88,
+        hasInternalTrennrelais: true,
+        trennrelaisMode: 'booster-loop',
+        hasInternalShunt: true,
+        shuntRouting: 'internal',
+        acSourceId: 'shore-1',
+      });
+      expect(stripped).toEqual({
+        label: 'Schaudt EBL 99',
+        eblModel: 'schaudt-ebl-99',
+        amps: 18,
+        efficiency: 88,
+        hasInternalTrennrelais: true,
+        trennrelaisMode: 'booster-loop',
+        hasInternalShunt: true,
+        shuntRouting: 'internal',
+      });
+      expect(stripped).not.toHaveProperty('acSourceId');
+      expect(stripped).not.toHaveProperty('designator');
+
+      const canonical = sanitizeNodeDataBySchema('electroblock', {
+        trennrelaisMode: 'booster-loop',
+        shuntRouting: 'internal',
+      });
+      expect(canonical.removedFields).toEqual([]);
+      expect(canonical.data).toEqual({
+        trennrelaisMode: 'booster-loop',
+        shuntRouting: 'internal',
+      });
+
+      const legacyDirect = sanitizeNodeDataBySchema('electroblock', {
+        trennrelaisMode: 'bypassed',
+        shuntRouting: 'ebl_internal',
+      });
+      expect(legacyDirect.removedFields.sort()).toEqual(['shuntRouting', 'trennrelaisMode']);
+    });
   });
 
   describe('shoreHours-Validierung auf inverter und electroblock', () => {

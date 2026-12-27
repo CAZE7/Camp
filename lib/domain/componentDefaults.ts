@@ -13,6 +13,7 @@
  */
 
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from './converterEfficiency';
+import { ELECTROBLOCK_DEFAULTS } from './electroblock';
 
 /** Übliche MPP-Betriebsspannung (V) zur Ableitung des Solar-Arbeitsstroms. */
 export const DEFAULT_SOLAR_VOLTAGE = 18;
@@ -71,13 +72,13 @@ export const BUILTIN_COMPONENT_DEFAULTS = {
   transferSwitch: { transferSwitchAmps: 16, interlocked: true },
   electroblock: {
     eblModel: 'Schaudt EBL 227',
-    amps: 18,
-    efficiency: 88,
-    hasInternalTrennrelais: true,
-    trennrelaisDisabled: false,
-    trennrelaisMode: 'active',
-    hasInternalShunt: true,
-    shuntRouting: 'external',
+    amps: ELECTROBLOCK_DEFAULTS.amps,
+    efficiency: ELECTROBLOCK_DEFAULTS.efficiency,
+    hasInternalTrennrelais: ELECTROBLOCK_DEFAULTS.hasInternalTrennrelais,
+    trennrelaisDisabled: ELECTROBLOCK_DEFAULTS.trennrelaisDisabled,
+    trennrelaisMode: ELECTROBLOCK_DEFAULTS.trennrelaisMode,
+    hasInternalShunt: ELECTROBLOCK_DEFAULTS.hasInternalShunt,
+    shuntRouting: ELECTROBLOCK_DEFAULTS.shuntRouting,
   },
   conduit: { conduitType: 'EN 20' },
 } as const satisfies Record<string, Readonly<Record<string, unknown>>>;

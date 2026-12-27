@@ -3,6 +3,7 @@ import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
 import { getNodeLayoutSize } from './utils/layout';
 import { performAutoWiring } from '../../lib/autoWire';
+import { ELECTROBLOCK_DEFAULTS } from '../../lib/domain/electroblock';
 import { DEFAULT_EBL_RETROFIT_CONFIG, EBL_MODELS } from '../../lib/eblRetrofit';
 import { PLANNER_TEMPLATES, type PlannerTemplate } from '../../lib/planner/templateCatalog';
 
@@ -1514,7 +1515,7 @@ export const TEMPLATE_EBL_RETROFIT = {
         model: DEFAULT_EBL_MODEL.shortName,
         eblModel: DEFAULT_EBL_MODEL.id,
         amps: DEFAULT_EBL_MODEL.chargerAmps,
-        efficiency: 88,
+        efficiency: ELECTROBLOCK_DEFAULTS.efficiency,
         hasInternalTrennrelais: DEFAULT_EBL_MODEL.hasInternalTrennrelais,
         trennrelaisMode: DEFAULT_EBL_RETROFIT_CONFIG.trennrelaisMode,
         trennrelaisDisabled: DEFAULT_EBL_RETROFIT_CONFIG.trennrelaisMode !== 'active',

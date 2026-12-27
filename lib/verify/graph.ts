@@ -29,6 +29,10 @@
  */
 
 import type { CableEdgeData } from '../domain/cableEdgeData';
+import {
+  normalizeElectroblockShuntRouting,
+  normalizeElectroblockTrennrelaisMode,
+} from '../domain/electroblock';
 import type { Edge, Node } from '../domain/graph';
 import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
@@ -841,22 +845,16 @@ export function buildConductionGraph(
     .map((node) => {
       const data = node.data as Record<string, unknown> | undefined;
       const hasInternalTrennrelais = data?.hasInternalTrennrelais !== false;
-      const rawMode = stringField(data, 'trennrelaisMode');
-      const normalizedMode = rawMode === 'bypassed' ? 'booster-loop' : rawMode;
+      const normalizedMode = normalizeElectroblockTrennrelaisMode(stringField(data, 'trennrelaisMode'));
       const trennrelaisDisabled =
         data?.trennrelaisDisabled === true ||
         normalizedMode === 'disabled' ||
         normalizedMode === 'booster-loop';
       const trennrelaisMode: ElectroblockModel['trennrelaisMode'] =
-        normalizedMode === 'disabled' || normalizedMode === 'booster-loop' || normalizedMode === 'active'
-          ? normalizedMode
-          : trennrelaisDisabled
-            ? 'disabled'
-            : 'active';
-      const hasInternalShunt = data?.hasInternalShunt === true;
-      const rawShuntRouting = stringField(data, 'shuntRouting');
+        normalizedMode ?? (trennrelaisDisabled ? 'disabled' : 'active');
+      const hasInternalShunt = data?.hasInternalShunt !== false;
       const shuntRouting: ElectroblockModel['shuntRouting'] =
-        rawShuntRouting === 'internal' || rawShuntRouting === 'ebl_internal' ? 'internal' : 'external';
+        normalizeElectroblockShuntRouting(stringField(data, 'shuntRouting')) ?? 'external';
       return {
         nodeId: node.id,
         eblModel: stringField(data, 'eblModel'),

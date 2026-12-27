@@ -3,6 +3,13 @@ import { type Edge } from '@xyflow/react';
 import { AlertTriangle, History } from 'lucide-react';
 import { allowedPoleForNode, handlePolarity } from '../../lib/domain/connectionPolicy';
 import {
+  ELECTROBLOCK_DEFAULTS,
+  normalizeElectroblockShuntRouting,
+  normalizeElectroblockTrennrelaisMode,
+  type ElectroblockShuntRouting,
+  type ElectroblockTrennrelaisMode,
+} from '../../lib/domain/electroblock';
+import {
   FUSED_BUSBAR_SLOTS,
   readFusedBusbarSlot,
   type FusedBusbarSlotNumber,
@@ -2706,20 +2713,20 @@ export function ConduitInspector({
 }
 
 const EBL_TRENNRELAIS_OPTIONS: ReadonlyArray<{
-  value: 'active' | 'disabled' | 'bypassed';
+  value: ElectroblockTrennrelaisMode;
   label: string;
 }> = [
   { value: 'active', label: 'Aktiv (Serienzustand)' },
   { value: 'disabled', label: 'Deaktiviert (z. B. Sicherung / Brücke entfernt)' },
-  { value: 'bypassed', label: 'Umgehung / Bypass (Booster direkt Starter → Aufbau)' },
+  { value: 'booster-loop', label: 'Umgehung / Bypass (Booster direkt Starter → Aufbau)' },
 ];
 
 const EBL_SHUNT_ROUTING_OPTIONS: ReadonlyArray<{
-  value: 'external' | 'ebl_internal';
+  value: ElectroblockShuntRouting;
   label: string;
 }> = [
   { value: 'external', label: 'Externer SmartShunt (Alle Minus-Rückleiter zentral)' },
-  { value: 'ebl_internal', label: 'Interner EBL-Shunt (Masse über EBL)' },
+  { value: 'internal', label: 'Interner EBL-Shunt (Masse über EBL)' },
 ];
 
 export function ElectroblockInspector({
@@ -2731,10 +2738,15 @@ export function ElectroblockInspector({
   onUpdateNodeData?: InspectorUpdate;
   nodes?: PlannerFlowNode[];
 }) {
-  const trennrelaisMode =
-    node.data?.trennrelaisMode ?? (node.data?.trennrelaisDisabled === true ? 'disabled' : 'active');
-  const hasInternalShunt = node.data?.hasInternalShunt ?? true;
-  const shuntRouting = node.data?.shuntRouting ?? 'external';
+  const hasInternalTrennrelais =
+    node.data?.hasInternalTrennrelais ?? ELECTROBLOCK_DEFAULTS.hasInternalTrennrelais;
+  const trennrelaisMode: ElectroblockTrennrelaisMode =
+    normalizeElectroblockTrennrelaisMode(node.data?.trennrelaisMode) ??
+    (node.data?.trennrelaisDisabled === true ? 'disabled' : 'active');
+  const hasInternalShunt = node.data?.hasInternalShunt ?? ELECTROBLOCK_DEFAULTS.hasInternalShunt;
+  const shuntRouting: ElectroblockShuntRouting =
+    normalizeElectroblockShuntRouting(node.data?.shuntRouting) ?? 'external';
+  const efficiency = node.data?.efficiency ?? ELECTROBLOCK_DEFAULTS.efficiency;
 
   return (
     <>
@@ -2753,72 +2765,103 @@ export function ElectroblockInspector({
             help="Typisch 16–20 A bei serienmäßigen Wohnmobil-EBLs (z. B. Schaudt LAS 1218)."
             min="1"
             max="80"
-            value={node.data?.amps ?? 18}
+            value={node.data?.amps ?? ELECTROBLOCK_DEFAULTS.amps}
             onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
             rules={[COMMON_RULES.strictlyPositive, { validate: (v) => v <= 80, message: 'Max. 80 A' }]}
           />
 
-          <InspectorField
-            controlId={`${node.id}-trennrelaisMode`}
-            label="Internes Trennrelais"
-            help="Bei Nachrüstung eines DC-DC-Ladeboosters muss das interne Trennrelais deaktiviert oder per Bypass umgangen werden, um Rückspeiseschleifen zu verhindern."
-          >
-            {(fieldProps) => (
-              <select
-                {...fieldProps}
-                value={trennrelaisMode}
-                onChange={(e) => {
-                  const next = e.target.value as 'active' | 'disabled' | 'bypassed';
-                  onUpdateNodeData?.(node.id, {
-                    trennrelaisMode: next,
-                    trennrelaisDisabled: next === 'disabled' || next === 'bypassed',
-                  });
-                }}
-                className="insp-field__input min-h-11"
-              >
-                {EBL_TRENNRELAIS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </InspectorField>
+          <InspectorNumberField
+            isFloat
+            id={`${node.id}-efficiency`}
+            label="Wirkungsgrad (%)"
+            help="Typischer Wirkungsgrad für IUoU-Kennlinie bei 230 V Netzbetrieb."
+            min="50"
+            max="100"
+            value={efficiency}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
+            rules={[
+              { validate: (v) => v >= 50, message: 'Min. 50 %' },
+              { validate: (v) => v <= 100, message: 'Max. 100 %' },
+            ]}
+          />
 
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-rule bg-paper/40 px-2.5 py-2 text-xs text-foreground">
-            <input
-              type="checkbox"
-              checked={hasInternalShunt}
-              onChange={(e) => onUpdateNodeData?.(node.id, { hasInternalShunt: e.target.checked })}
-              className="rounded border-control-border text-primary focus:ring-ring"
-            />
-            <span>EBL besitzt internen Mess-Shunt</span>
-          </label>
+          <div className="flex flex-col gap-3 rounded-lg border border-rule bg-paper/40 p-3">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+              <input
+                type="checkbox"
+                checked={hasInternalTrennrelais}
+                onChange={(e) => onUpdateNodeData?.(node.id, { hasInternalTrennrelais: e.target.checked })}
+                className="rounded border-control-border text-primary focus:ring-ring"
+              />
+              <span>EBL besitzt internes Trennrelais</span>
+            </label>
 
-          <InspectorField
-            controlId={`${node.id}-shuntRouting`}
-            label="Minus- / Shunt-Führung"
-            help="Bei externem SmartShunt gehören alle Minus-Rückleiter auf die Lastseite des externen Shunts, damit kein Strom am Mess-Shunt vorbeifließt."
-          >
-            {(fieldProps) => (
-              <select
-                {...fieldProps}
-                value={shuntRouting}
-                onChange={(e) =>
-                  onUpdateNodeData?.(node.id, {
-                    shuntRouting: e.target.value as 'external' | 'ebl_internal',
-                  })
-                }
-                className="insp-field__input min-h-11"
-              >
-                {EBL_SHUNT_ROUTING_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </InspectorField>
+            <InspectorField
+              controlId={`${node.id}-trennrelaisMode`}
+              label="Internes Trennrelais"
+              help="Bei Nachrüstung eines DC-DC-Ladeboosters muss das interne Trennrelais deaktiviert oder per Bypass umgangen werden, um Rückspeiseschleifen zu verhindern."
+            >
+              {(fieldProps) => (
+                <select
+                  {...fieldProps}
+                  value={trennrelaisMode}
+                  disabled={!hasInternalTrennrelais}
+                  onChange={(e) => {
+                    const next = e.target.value as ElectroblockTrennrelaisMode;
+                    onUpdateNodeData?.(node.id, {
+                      trennrelaisMode: next,
+                      trennrelaisDisabled: next === 'disabled' || next === 'booster-loop',
+                    });
+                  }}
+                  className="insp-field__input min-h-11 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {EBL_TRENNRELAIS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </InspectorField>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-lg border border-rule bg-paper/40 p-3">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+              <input
+                type="checkbox"
+                checked={hasInternalShunt}
+                onChange={(e) => onUpdateNodeData?.(node.id, { hasInternalShunt: e.target.checked })}
+                className="rounded border-control-border text-primary focus:ring-ring"
+              />
+              <span>EBL besitzt internen Mess-Shunt</span>
+            </label>
+
+            <InspectorField
+              controlId={`${node.id}-shuntRouting`}
+              label="Minus- / Shunt-Führung"
+              help="Bei externem SmartShunt gehören alle Minus-Rückleiter auf die Lastseite des externen Shunts, damit kein Strom am Mess-Shunt vorbeifließt."
+            >
+              {(fieldProps) => (
+                <select
+                  {...fieldProps}
+                  value={shuntRouting}
+                  disabled={!hasInternalShunt}
+                  onChange={(e) =>
+                    onUpdateNodeData?.(node.id, {
+                      shuntRouting: e.target.value as ElectroblockShuntRouting,
+                    })
+                  }
+                  className="insp-field__input min-h-11 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {EBL_SHUNT_ROUTING_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </InspectorField>
+          </div>
         </div>
       </InspectorSection>
 

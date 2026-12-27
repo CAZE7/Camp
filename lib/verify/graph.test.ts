@@ -22,6 +22,7 @@ import {
   protectionsOf,
 } from './graph';
 import { fixtureEdge, fixtureNode, healthyDcPlan, houseBattery, plusEdge } from './planFixtures';
+import { verifyPlan } from './index';
 
 describe('lib/verify/graph — Vertrag mit der Bauteil-Registry (ARCH-Regel A)', () => {
   it('deklariert für jedes Registry-Bauteil dessen Handle-Menge', () => {
@@ -604,5 +605,60 @@ describe('lib/verify/graph — Randfälle der Modellbildung', () => {
         device: { type: 'fuse', ratedCurrentA: 80, variant: 'mega' },
       },
     ]);
+  });
+});
+
+describe('lib/verify/graph — Elektroblock-Normalisierung und hasInternalShunt-Default', () => {
+  it('setzt hasInternalShunt standardmäßig auf true, respektiert explizites false und normalisiert Legacy-Enums', () => {
+    const graph = buildConductionGraph(
+      [
+        fixtureNode('ebl-default', 'electroblock', {
+          eblModel: 'schaudt-ebl-99',
+          trennrelaisMode: 'bypassed',
+          shuntRouting: 'ebl_internal',
+        }),
+        fixtureNode('ebl-no-shunt', 'electroblock', {
+          eblModel: 'cbe-ds300',
+          hasInternalTrennrelais: false,
+          hasInternalShunt: false,
+          shuntRouting: 'internal',
+        }),
+      ],
+      []
+    );
+
+    const defaultEbl = graph.electroblocks.find((e) => e.nodeId === 'ebl-default');
+    expect(defaultEbl).toMatchObject({
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: true,
+      trennrelaisMode: 'booster-loop',
+      hasInternalShunt: true,
+      shuntRouting: 'internal',
+    });
+
+    const noShuntEbl = graph.electroblocks.find((e) => e.nodeId === 'ebl-no-shunt');
+    expect(noShuntEbl).toMatchObject({
+      hasInternalTrennrelais: false,
+      hasInternalShunt: false,
+      shuntRouting: 'internal',
+    });
+  });
+
+  it('wertet TOPO-008 aus, wenn hasInternalShunt am Elektroblock weggelassen wird (Default true)', () => {
+    const report = verifyPlan({
+      nodes: [
+        houseBattery(),
+        fixtureNode('shunt-1', 'shunt', { label: 'SmartShunt 500A', rating: 500 }),
+        fixtureNode('ebl-1', 'electroblock', {
+          label: 'Schaudt EBL 99',
+          shuntRouting: 'internal',
+        }),
+      ],
+      edges: [],
+    });
+
+    const topo008 = report.events.filter((e) => e.ruleId === 'TOPO-008-ebl-internal-shunt-conflict');
+    expect(topo008).toHaveLength(1);
+    expect(topo008[0]?.entity.id).toBe('ebl-1');
   });
 });

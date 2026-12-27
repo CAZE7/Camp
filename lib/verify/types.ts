@@ -24,6 +24,7 @@
  * Schichten: Diese Datei importiert ausschließlich `lib/`-Typen (ADR 0008).
  */
 
+import type { ElectroblockShuntRouting, ElectroblockTrennrelaisMode } from '../domain/electroblock';
 import type { Node } from '../domain/graph';
 import type { HandleDomainValue } from '../domain/handleDomains';
 import type { BatteryBankModel } from '../electricalGraph/batteryBank';
@@ -483,9 +484,9 @@ export interface ElectroblockModel {
   eblModel: string | null;
   hasInternalTrennrelais: boolean;
   trennrelaisDisabled: boolean;
-  trennrelaisMode: 'disabled' | 'booster-loop' | 'active';
+  trennrelaisMode: ElectroblockTrennrelaisMode;
   hasInternalShunt: boolean;
-  shuntRouting: 'external' | 'internal';
+  shuntRouting: ElectroblockShuntRouting;
 }
 
 /** Ein Bauteil im elektrischen Modell. */

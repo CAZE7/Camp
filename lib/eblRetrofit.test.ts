@@ -107,15 +107,32 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
       eblModelId: 'schaudt-ebl-99',
       shuntMode: 'external',
     });
-    // Simuliere Fehlkonfiguration im Inspector: Nutzer schaltet im EBL auf ebl_internal trotz SmartShunt
+    // Simuliere Fehlkonfiguration im Inspector: Nutzer schaltet im EBL auf internal trotz SmartShunt
     const misconfiguredNodes = plan.nodes.map((node) =>
-      node.type === 'electroblock' ? { ...node, data: { ...node.data, shuntRouting: 'ebl_internal' } } : node
+      node.type === 'electroblock' ? { ...node, data: { ...node.data, shuntRouting: 'internal' } } : node
     );
     const report = verifyPlan({ nodes: misconfiguredNodes, edges: plan.edges });
     const topo008 = report.events.filter((f) => f.ruleId === 'TOPO-008-ebl-internal-shunt-conflict');
     expect(topo008).toHaveLength(1);
     expect(topo008[0]?.severity).toBe('CODE_VIOLATION');
     expect(topo008[0]?.clause).toBeNull();
+  });
+
+  it('schreibt kanonische Enum-Werte booster-loop und internal auf den erzeugten EBL-Knoten', () => {
+    const config: EblRetrofitConfig = {
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      trennrelaisMode: 'booster-loop',
+      shuntMode: 'internal',
+    };
+    const checklist = evaluateEblChecklist(config);
+    expect(checklist.find((item) => item.id === 'trennrelais')?.status).toBe('ok');
+    expect(checklist.find((item) => item.id === 'trennrelais')?.title).toMatch(/Bypass/i);
+
+    const plan = buildEblRetrofitPlan(config);
+    const eblNode = plan.nodes.find((n) => n.type === 'electroblock');
+    expect(eblNode?.data?.trennrelaisMode).toBe('booster-loop');
+    expect(eblNode?.data?.trennrelaisDisabled).toBe(true);
+    expect(eblNode?.data?.shuntRouting).toBe('internal');
   });
 
   it('berechnet 18 A DC-Ladestrom und 1,14 A AC-Aufnahme am Standard-EBL-99 bei Landstrom EIN ohne 12-V-Last', () => {

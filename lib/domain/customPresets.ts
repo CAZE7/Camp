@@ -7,6 +7,7 @@
  * abgewiesen statt still auf Defaults zurückzufallen.
  */
 
+import { normalizeElectroblockNodeData } from './electroblock';
 import { sanitizeNodeDataBySchema, stripInstanceScopedNodeData } from '../nodeSchema';
 import { CUSTOM_PRESETS_STORAGE_KEY, type MinimalStorage } from '../storageKeys';
 import { HARDWARE_PRESET_NODE_TYPES } from './hardwarePresetMetadata';
@@ -101,7 +102,10 @@ function cleanDataRecord(
   rawData: Record<string, unknown>,
   meta: { id: string; manufacturer: string; model: string }
 ): Record<string, CustomPresetDataValue> {
-  const sanitized = stripInstanceScopedNodeData(type, sanitizeNodeDataBySchema(type, rawData).data);
+  const sanitized = stripInstanceScopedNodeData(
+    type,
+    sanitizeNodeDataBySchema(type, normalizeElectroblockNodeData(type, rawData)).data
+  );
   const out: Record<string, CustomPresetDataValue> = {
     presetId: meta.id,
     manufacturer: meta.manufacturer,
@@ -401,7 +405,10 @@ export function buildCustomPresetDraftFromNode(node: {
     }
   }
 
-  const sanitized = stripInstanceScopedNodeData(node.type, sanitizeNodeDataBySchema(node.type, data).data);
+  const sanitized = stripInstanceScopedNodeData(
+    node.type,
+    sanitizeNodeDataBySchema(node.type, normalizeElectroblockNodeData(node.type, data)).data
+  );
   const clean: Record<string, CustomPresetDataValue> = {};
   for (const [k, v] of Object.entries(sanitized)) {
     if (k === 'label') {
