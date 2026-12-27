@@ -785,6 +785,118 @@ describe('lib/verify/topology — Masseschleifen (TOPO-004)', () => {
     const check = checkFor(runPlan(plan).pass2, 'TOPO-004-ground-loop');
     expect(check.events).toEqual([]);
   });
+
+  it('erkennt eine Zweipunkt-Karosserie-Masseschleife im VEHICLE-Kontext auch ohne explizite Leitung zwischen gnd1 und gnd2', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('bus1', 'busbar', { label: 'Minusschiene', role: 'negative' }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse 1' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse 2' }),
+      ],
+      edges: [
+        fixtureEdge('e-bus', 'bat1', 'minus', 'bus1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-bond-a', 'bus1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 1 }),
+        fixtureEdge('e-bond-b', 'bus1', 'minus', 'gnd2', 'minus', { crossSection: 16, length: 1.5 }),
+      ],
+    };
+
+    const vehicleCheck = checkFor(runPlan(plan).pass2, 'TOPO-004-ground-loop');
+    expect(vehicleCheck.status).toBe('FAIL');
+    expect(vehicleCheck.events).toHaveLength(1);
+    const cycle = vehicleCheck.events[0]?.counterexample ?? [];
+    expect(cycle).toContain('Fahrzeugkarosserie (Masse)');
+    expect(cycle).toContain('Masse 1');
+    expect(cycle).toContain('Masse 2');
+    expect(new Set(cycle).size).toBe(cycle.length);
+
+    // Außerhalb des VEHICLE-Kontexts (STATIONARY / MARINE) gibt es keine
+    // leitende Fahrzeugkarosserie zwischen getrennten Massepunkten.
+    for (const context of ['STATIONARY', 'MARINE'] as const) {
+      const nonVehicleGraph = buildConductionGraph(plan.nodes, plan.edges, { context });
+      const nonVehicleCheck = checkFor(runPass2(nonVehicleGraph), 'TOPO-004-ground-loop');
+      expect(nonVehicleCheck.status, context).toBe('PASS');
+      expect(nonVehicleCheck.events, context).toEqual([]);
+    }
+  });
+
+  it('akzeptiert einen gültigen Dreipunkt-Karosserierückleiter ohne geschlossenen Zyklus im VEHICLE-Kontext', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+        fixtureNode('load2', 'consumer', { label: 'Licht', watts: 20, hours: 3 }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse Batterie' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse Kühlbox' }),
+        fixtureNode('gnd3', 'ground', { label: 'Masse Licht' }),
+      ],
+      edges: [
+        fixtureEdge('e-plus-1', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-plus-2', 'bat1', 'plus', 'load2', 'plus', {
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-bat-gnd', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-load1-gnd', 'load1', 'minus', 'gnd2', 'minus', { crossSection: 4, length: 1 }),
+        fixtureEdge('e-load2-gnd', 'load2', 'minus', 'gnd3', 'minus', { crossSection: 2.5, length: 1 }),
+      ],
+    };
+
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'TOPO-004-ground-loop').status).toBe('PASS');
+    expect(checkFor(pass2, 'TOPO-004-ground-loop').events).toEqual([]);
+    expect(checkFor(pass2, 'TOPO-006-dc-return-path').status).toBe('PASS');
+    expect(checkFor(pass2, 'TOPO-006-dc-return-path').events).toEqual([]);
+  });
+
+  it('behandelt Plus-auf-Masse bei zwei Massepunkten nicht als Masseschleife (DOM-002 bleibt zuständig)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('bus1', 'busbar', { label: 'Minusschiene', role: 'negative' }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse 1' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse 2' }),
+      ],
+      edges: [
+        fixtureEdge('e-bus', 'bat1', 'minus', 'bus1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-bond-a', 'bus1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 1 }),
+        fixtureEdge('e-pos-gnd', 'bat1', 'plus', 'gnd2', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'DOM-002-positive-to-reference').status).toBe('FAIL');
+    expect(checkFor(pass2, 'TOPO-004-ground-loop').status).toBe('PASS');
+    expect(checkFor(pass2, 'TOPO-004-ground-loop').events).toEqual([]);
+  });
+
+  it('kollabiert parallele Bondleitungen zwischen demselben Knotenpaar ohne Fehlalarm', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('bus1', 'busbar', { label: 'Minusschiene', role: 'negative' }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse 1' }),
+      ],
+      edges: [
+        fixtureEdge('e-bus', 'bat1', 'minus', 'bus1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-bond-1', 'bus1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.8 }),
+        fixtureEdge('e-bond-2', 'bus1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.8 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-004-ground-loop');
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
 });
 
 describe('lib/verify/topology — Fluidik-Brücke (TOPO-005)', () => {
@@ -920,6 +1032,173 @@ describe('lib/verify/topology — DC-Rückpfad (TOPO-006)', () => {
     const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
     expect(check.status).toBe('PASS');
     expect(check.events).toEqual([]);
+  });
+
+  it('meldet eine isolierte 24-V-Aufbaubatterie als FAIL, wenn die Last nur über Karosseriemasse zur 12-V-Startbatterie zurückführt', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('house', 'battery', {
+          label: '24V Aufbaubatterie',
+          role: 'house',
+          nominalVoltage: 25.6,
+          capacity: 200,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('starter', 'battery', {
+          label: '12V Startbatterie',
+          role: 'starter',
+          nominalVoltage: 12.6,
+          capacity: 90,
+          chemistry: 'AGM',
+        }),
+        fixtureNode('load1', 'consumer', { label: '24V Kühlbox', watts: 60, hours: 4 }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse Verbraucher' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse Starter' }),
+      ],
+      edges: [
+        fixtureEdge('e-house-plus', 'house', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-gnd', 'load1', 'minus', 'gnd1', 'minus', { crossSection: 4, length: 1 }),
+        fixtureEdge('e-starter-gnd', 'starter', 'minus', 'gnd2', 'minus', { crossSection: 16, length: 0.5 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(check.status).toBe('FAIL');
+    expect(check.evaluatedEntities).toBe(1);
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.entity.id).toBe('load1');
+    expect(check.events[0]?.message).toContain('24V Aufbaubatterie');
+    expect(check.events[0]?.counterexample?.join(' ')).toContain('24V Aufbaubatterie');
+  });
+
+  it('akzeptiert Rückpfad zu einer Geschwisterbatterie innerhalb derselben deklarierten Serien-Batteriebank', () => {
+    const bankProps = {
+      bankId: 'bank-house-24v',
+      bankTopology: 'series',
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      capacity: 100,
+      role: 'house',
+    };
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Aufbaubatterie 1', ...bankProps }),
+        fixtureNode('bat2', 'battery', { label: 'Aufbaubatterie 2', ...bankProps }),
+        fixtureNode('load1', 'consumer', { label: '24V Verbraucher', watts: 120, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'bat1', 'plus', 'bat2', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-plus', 'bat2', 'plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 6, length: 1.5 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(check.status).toBe('PASS');
+    expect(check.evaluatedEntities).toBe(1);
+    expect(check.events).toEqual([]);
+  });
+
+  it('akzeptiert Rückpfad zu einer Geschwisterbatterie innerhalb derselben deklarierten Parallel-Batteriebank', () => {
+    const bankProps = {
+      bankId: 'bank-house-par',
+      bankTopology: 'parallel',
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      capacity: 100,
+      role: 'house',
+    };
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Aufbaubatterie 1', ...bankProps }),
+        fixtureNode('bat2', 'battery', { label: 'Aufbaubatterie 2', ...bankProps }),
+        fixtureNode('load1', 'consumer', { label: '12V Verbraucher', watts: 60, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-plus', 'bat2', 'plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 6, length: 1.5 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(check.status).toBe('PASS');
+    expect(check.evaluatedEntities).toBe(1);
+    expect(check.events).toEqual([]);
+  });
+
+  it('nennt bei fehlendem Rückpfad zu einer deklarierten Batteriebank die versorgende Bank in Meldung und Gegenbeispiel', () => {
+    const bankProps = {
+      bankId: 'bank-house-24v',
+      bankTopology: 'series',
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      capacity: 100,
+      role: 'house',
+    };
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Aufbaubatterie 1', ...bankProps }),
+        fixtureNode('bat2', 'battery', { label: 'Aufbaubatterie 2', ...bankProps }),
+        fixtureNode('starter', 'battery', {
+          label: '12V Startbatterie',
+          role: 'starter',
+          nominalVoltage: 12.6,
+          capacity: 90,
+          chemistry: 'AGM',
+        }),
+        fixtureNode('load1', 'consumer', { label: '24V Verbraucher', watts: 120, hours: 2 }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse Verbraucher' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse Starter' }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'bat1', 'plus', 'bat2', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-plus', 'bat2', 'plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-gnd', 'load1', 'minus', 'gnd1', 'minus', { crossSection: 6, length: 1 }),
+        fixtureEdge('e-starter-gnd', 'starter', 'minus', 'gnd2', 'minus', { crossSection: 16, length: 0.5 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.message).toContain('bank-house-24v');
+    expect(check.events[0]?.counterexample?.join(' ')).toContain('bank-house-24v');
   });
 });
 
