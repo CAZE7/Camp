@@ -116,6 +116,8 @@ export interface AccessibleDialogProps {
   /** Optionales Ref auf das `role="dialog"`-Panel-Element. */
   panelRef?: React.RefObject<HTMLDivElement | null>;
   showClose?: boolean;
+  /** Rendert `description` kompakt neben dem Titel statt darunter (z. B. Modus-Label). */
+  inlineDescription?: boolean;
   /** Zugänglicher Name des Schließen-Knopfes im Dialogkopf (Standard: „Dialog schließen“). */
   closeLabel?: string;
   closeOnBackdrop?: boolean;
@@ -182,6 +184,7 @@ export function AccessibleDialog({
   returnFocusTestId,
   panelRef: externalPanelRef,
   showClose = true,
+  inlineDescription = false,
   closeLabel = 'Dialog schließen',
   closeOnBackdrop = true,
 }: AccessibleDialogProps) {
@@ -367,8 +370,18 @@ export function AccessibleDialog({
       }
     >
       {!hideHeader && (
-        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 [@media(max-height:500px)]:items-center [@media(max-height:500px)]:py-2">
-          <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            'flex justify-between gap-4 border-b border-border [@media(max-height:500px)]:items-center [@media(max-height:500px)]:py-2',
+            inlineDescription ? 'items-center px-4 py-2.5 sm:px-5' : 'items-start px-5 py-4'
+          )}
+        >
+          <div
+            className={cn(
+              'min-w-0 flex-1',
+              inlineDescription && 'flex flex-wrap items-baseline gap-x-2 gap-y-0.5'
+            )}
+          >
             {/* Blatt- und Dialogtitel: 16 px, 600, Satzschreibung — nicht mono,
                 nicht 24 px (Planer-Regel 2). */}
             <h2 id={titleId} className="text-md font-semibold break-words text-foreground">
@@ -381,7 +394,10 @@ export function AccessibleDialog({
                  selbst geschriebene Texte, nicht für Pflichtangaben. */
               <p
                 id={descriptionId}
-                className="planner-dialog__description mt-1 text-sm break-words text-muted-foreground"
+                className={cn(
+                  'planner-dialog__description text-sm break-words text-muted-foreground',
+                  !inlineDescription && 'mt-1'
+                )}
               >
                 {description}
               </p>

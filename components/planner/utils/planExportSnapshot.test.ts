@@ -143,4 +143,62 @@ describe('buildPlanExportSnapshot', () => {
     );
     expect(staleElectricSnapshot.warnings.map((w) => w.message)).not.toContain('Veraltete Warnung');
   });
+
+  it('scopes water mode strictly to waterNodes/waterEdges and never blocks on electrical verification', () => {
+    const state = makeBaseState({
+      viewMode: 'water',
+      nodes: [
+        { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie', capacity: 200 } },
+        {
+          id: 'inv',
+          type: 'inverter',
+          position: { x: 200, y: 0 },
+          data: { label: 'Wechselrichter', watts: 2000 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-crit',
+          source: 'bat',
+          target: 'inv',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 2, crossSection: 1.5 },
+        },
+      ],
+      waterNodes: [
+        { id: 'tank-1', type: 'freshTank', position: { x: 0, y: 0 }, data: { label: 'Frischwassertank' } },
+      ],
+      waterEdges: [],
+    });
+
+    const snapshot = buildPlanExportSnapshot(state, null);
+
+    expect(snapshot.viewMode).toBe('water');
+    expect(snapshot.componentCount).toBe(1);
+    expect(snapshot.empty).toBe(false);
+    expect(snapshot.summary).toBeNull();
+    expect(snapshot.assessment.status).toBe('entwurf');
+    expect(snapshot.assessment.canExportDocument).toBe(true);
+    expect(snapshot.assessment.blockers).toEqual([]);
+    expect(snapshot.hasCriticalFindings).toBe(false);
+    expect(snapshot.bom.counts).toEqual({ freshTank: 1 });
+    expect(snapshot.bom.cableLengths).toEqual({});
+  });
+
+  it('scopes electric mode strictly to electrical nodes/edges and omits water nodes', () => {
+    const state = makeBaseState({
+      viewMode: 'electric',
+      nodes: [{ id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } }],
+      waterNodes: [
+        { id: 'tank-1', type: 'freshTank', position: { x: 0, y: 0 }, data: { label: 'Frischwassertank' } },
+      ],
+    });
+
+    const snapshot = buildPlanExportSnapshot(state, null);
+
+    expect(snapshot.viewMode).toBe('electric');
+    expect(snapshot.componentCount).toBe(1);
+    expect(snapshot.bom.counts).toEqual({ battery: 1 });
+  });
 });

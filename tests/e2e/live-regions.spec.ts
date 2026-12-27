@@ -155,18 +155,19 @@ test.describe('WCAG 4.1.3 Live-Regions auf /planer/', () => {
     await expect(bomStatus).toHaveText('');
 
     // Forum-Zusammenfassung kopieren
+    const exportTrigger = dialog.getByTestId('bom-export-menu-trigger');
+    await exportTrigger.click();
     const copyMdBtn = dialog.getByTestId('bom-copy-markdown');
-    await copyMdBtn.focus();
     await copyMdBtn.click();
     await expect(bomStatus).toHaveText('Forum-Zusammenfassung in die Zwischenablage kopiert.');
-    await expect(copyMdBtn).toBeFocused();
+    await expect(exportTrigger).toBeFocused();
 
     // JSON kopieren
+    await exportTrigger.click();
     const copyJsonBtn = dialog.getByTestId('bom-copy-json');
-    await copyJsonBtn.focus();
     await copyJsonBtn.click();
     await expect(bomStatus).toHaveText('Stückliste als JSON in die Zwischenablage kopiert.');
-    await expect(copyJsonBtn).toBeFocused();
+    await expect(exportTrigger).toBeFocused();
   });
 
   test('Sidebar-Markenfilter und Suche aktualisieren lokale role="status"-Region ohne Fokusverlust oder PlannerMessageSlot', async ({
