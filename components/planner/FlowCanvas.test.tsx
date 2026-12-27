@@ -10,7 +10,11 @@ import { useAppStore, type AppState } from '../../lib/store';
 import { useDashboardMetrics } from './hooks/useDashboardMetrics';
 import { withSelector } from '../../test-helpers/reactflowMocks';
 import type { PlannerState } from '../../store/usePlannerStore';
-import { connectionRejectionMessage, sameHandleDirectionMessage } from './utils/connectionFeedback';
+import {
+  GENERIC_CONNECTION_ERROR,
+  connectionRejectionMessage,
+  sameHandleDirectionMessage,
+} from './utils/connectionFeedback';
 import { PRESENTATION_ONLY_FLAG } from '../edges/utils/routableNodes';
 import { noteUserViewportChange, resetViewportIntentForTests } from '../../lib/planner/viewportIntent';
 
@@ -33,6 +37,7 @@ type MockReactFlowProps = {
   }) => void;
   onConnectStart?: () => void;
   onConnectEnd?: (event: MouseEvent, connectionState: Record<string, unknown>) => void;
+  nodesConnectable?: boolean;
   edgesReconnectable?: boolean;
   reconnectRadius?: number;
   onReconnectStart?: (
@@ -82,6 +87,7 @@ let lastNodesProp: CapturedNode[] = [];
 let capturedOnConnect: MockReactFlowProps['onConnect'];
 let capturedOnConnectStart: MockReactFlowProps['onConnectStart'];
 let capturedOnConnectEnd: MockReactFlowProps['onConnectEnd'];
+let capturedNodesConnectable: MockReactFlowProps['nodesConnectable'];
 let capturedEdgesReconnectable: MockReactFlowProps['edgesReconnectable'];
 let capturedReconnectRadius: MockReactFlowProps['reconnectRadius'];
 let capturedOnReconnectStart: MockReactFlowProps['onReconnectStart'];
@@ -169,6 +175,7 @@ vi.mock('@xyflow/react', async () => {
       onConnect,
       onConnectStart,
       onConnectEnd,
+      nodesConnectable,
       edgesReconnectable,
       reconnectRadius,
       onReconnectStart,
@@ -185,6 +192,7 @@ vi.mock('@xyflow/react', async () => {
       capturedOnConnect = onConnect;
       capturedOnConnectStart = onConnectStart;
       capturedOnConnectEnd = onConnectEnd;
+      capturedNodesConnectable = nodesConnectable;
       capturedEdgesReconnectable = edgesReconnectable;
       capturedReconnectRadius = reconnectRadius;
       capturedOnReconnectStart = onReconnectStart;
@@ -1768,6 +1776,7 @@ describe('FlowCanvas — Kontextmenü', () => {
       );
 
       const { rerender } = render(<FlowCanvas />);
+      expect(capturedNodesConnectable).toBe(true);
       expect(capturedEdgesReconnectable).toBe(true);
       expect(capturedReconnectRadius).toBeGreaterThan(0);
       expect(capturedOnReconnect).toBeTypeOf('function');
@@ -1822,8 +1831,62 @@ describe('FlowCanvas — Kontextmenü', () => {
         }) as unknown as typeof usePlannerStore
       );
       rerender(<FlowCanvas />);
+      expect(capturedNodesConnectable).toBe(false);
       expect(capturedEdgesReconnectable).toBe(false);
       expect(capturedOnReconnect).toBeUndefined();
+
+      // Drag-connect handlers are no-ops in single-line view and never emit GENERIC_CONNECTION_ERROR
+      const mockOnConnect = vi.fn();
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector({
+          ...baseState,
+          viewMode: 'electric',
+          planView: 'single-line',
+          readOnlyShare: false,
+          onConnect: mockOnConnect,
+          reconnectEdge: mockReconnectEdge,
+          evaluateConnection: vi.fn().mockReturnValue({ allowed: true }),
+        }) as unknown as typeof usePlannerStore
+      );
+      rerender(<FlowCanvas />);
+      feedbackSpy.mockClear();
+      act(() => {
+        capturedOnConnectStart?.();
+        capturedOnConnect?.({
+          source: '1',
+          target: '2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+        });
+        capturedOnConnectEnd?.(new MouseEvent('mouseup'), {
+          fromNode: { id: '1' },
+          fromHandle: { id: 'plus', type: 'source' },
+          toNode: { id: '2' },
+          toHandle: { id: 'plus', type: 'target' },
+        });
+      });
+      expect(mockOnConnect).not.toHaveBeenCalled();
+      expect(feedbackSpy).not.toHaveBeenCalled();
+      expect(
+        feedbackSpy.mock.calls.some(
+          ([event]) =>
+            (event as CustomEvent<{ message: string }>).detail?.message === GENERIC_CONNECTION_ERROR
+        )
+      ).toBe(false);
+
+      // Water view keeps nodesConnectable enabled even if planView is 'single-line'
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector({
+          ...baseState,
+          viewMode: 'water',
+          planView: 'single-line',
+          readOnlyShare: false,
+          reconnectEdge: mockReconnectEdge,
+          evaluateConnection: mockEvaluateConnection,
+        }) as unknown as typeof usePlannerStore
+      );
+      rerender(<FlowCanvas />);
+      expect(capturedNodesConnectable).toBe(true);
 
       // Disabled in readOnlyShare
       vi.mocked(usePlannerStore).mockImplementation(
@@ -1836,6 +1899,7 @@ describe('FlowCanvas — Kontextmenü', () => {
         }) as unknown as typeof usePlannerStore
       );
       rerender(<FlowCanvas />);
+      expect(capturedNodesConnectable).toBe(false);
       expect(capturedEdgesReconnectable).toBe(false);
       expect(capturedOnReconnect).toBeUndefined();
     } finally {

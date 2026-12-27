@@ -400,6 +400,26 @@ export function buildCustomPresetDraftFromNode(node: {
       if (nominalV && nominalV >= 40) supportedVoltages = [48];
       else if (nominalV && nominalV >= 20) supportedVoltages = [24];
       else supportedVoltages = [12];
+    } else if (node.type === 'inverter') {
+      const inverterV =
+        typeof data.nominalVoltage === 'number' &&
+        Number.isFinite(data.nominalVoltage) &&
+        data.nominalVoltage > 0
+          ? data.nominalVoltage
+          : typeof data.systemVoltageV === 'number' &&
+              Number.isFinite(data.systemVoltageV) &&
+              data.systemVoltageV > 0
+            ? data.systemVoltageV
+            : undefined;
+      if (inverterV !== undefined) {
+        if (inverterV >= 40) supportedVoltages = [48];
+        else if (inverterV >= 20) supportedVoltages = [24];
+        else supportedVoltages = [12];
+      } else {
+        supportedVoltages = [...CUSTOM_PRESET_VOLTAGES];
+      }
+    } else if (node.type === 'electroblock') {
+      supportedVoltages = [12];
     } else {
       supportedVoltages = [...CUSTOM_PRESET_VOLTAGES];
     }
