@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { getMemoizedSingleLineProjection } from '../../../lib/domain/singleLineProjection';
 import { requestFullFit } from '../../../lib/planner/viewportIntent';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
 import { clampPointToViewport, useClampedPopoverPosition } from './useClampedPopoverPosition';
@@ -49,6 +50,24 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     Boolean(state.targetId) &&
     storeSnapshot.viewMode !== 'water' &&
     storeSnapshot.planView !== 'single-line';
+  const bundledConductorCount = (() => {
+    if (
+      state.targetType !== 'edge' ||
+      !state.targetId ||
+      storeSnapshot.viewMode !== 'electric' ||
+      storeSnapshot.planView !== 'single-line'
+    ) {
+      return 1;
+    }
+    const projection = getMemoizedSingleLineProjection(
+      storeSnapshot.nodes ?? [],
+      storeSnapshot.edges ?? [],
+      storeSnapshot.electricalRevision ?? 0
+    );
+    const primaryId = projection.edgeIdToPrimaryId.get(state.targetId) ?? state.targetId;
+    const bundledIds = projection.primaryIdToBundledIds.get(primaryId);
+    return bundledIds && bundledIds.length > 1 ? bundledIds.length : 1;
+  })();
   const ref = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -112,15 +131,14 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
 
   const deleteTarget = async () => {
     const targetLabel = state.targetType === 'node' ? state.label || 'Dieses Bauteil' : 'Diese Leitung';
+    const confirmMessage =
+      state.targetType === 'edge' && bundledConductorCount > 1
+        ? `Dieses Leitungsbündel (${bundledConductorCount} Leiter) wirklich löschen? Alle gebündelten Leiter werden gemeinsam entfernt. Du kannst die Aktion anschließend mit Rückgängig wiederherstellen.`
+        : `${targetLabel} wirklich löschen? Du kannst die Aktion anschließend mit Rückgängig wiederherstellen.`;
     // Menü zuerst ohne Fokus-Rückgabe schließen: Die Rückfrage ist ein eigener
     // Dialog — Fokus darf nicht hinter das Modal zurückspringen.
     closeMenu(false);
-    if (
-      !(await requestConfirm(
-        `${targetLabel} wirklich löschen? Du kannst die Aktion anschließend mit Rückgängig wiederherstellen.`
-      ))
-    )
-      return;
+    if (!(await requestConfirm(confirmMessage))) return;
     const store = usePlannerStore.getState();
     if (state.targetType === 'node' && state.targetId) {
       const node =
@@ -305,7 +323,9 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
               onClick={() => void deleteTarget()}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-              Löschen
+              {state.targetType === 'edge' && bundledConductorCount > 1
+                ? `Bündel löschen (${bundledConductorCount} Leiter)`
+                : 'Löschen'}
             </button>
           )}
           <div className="my-1 border-t border-border" role="separator" />

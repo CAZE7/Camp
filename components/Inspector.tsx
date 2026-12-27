@@ -1,7 +1,10 @@
 'use client';
 
 import { requestConfirm } from './ui/ConfirmDialog';
-import { formatDeleteSelectionConfirmMessage } from './planner/utils/editCommands';
+import {
+  formatDeleteBundledEdgeConfirmMessage,
+  formatDeleteSelectionConfirmMessage,
+} from './planner/utils/editCommands';
 import type React from 'react';
 import { useState } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
@@ -92,6 +95,10 @@ interface InspectorProps {
   selectedNodes?: PlannerFlowNode[];
   selectedNodesCount?: number;
   selectedEdgesCount?: number;
+  /** Anzahl gebündelter Leiter einer einzelnen ausgewählten Leitung im Einlinienplan. */
+  bundledConductorCount?: number;
+  /** Gesamtzahl gebündelter Leiter bei Mehrfachauswahl im Einlinienplan. */
+  multiSelectionBundledConductorCount?: number;
   // planner-specific props
   onAlign?: (mode: AlignMode) => void;
   onDistribute?: (mode: DistributeMode) => void;
@@ -209,6 +216,7 @@ const EmptySelection = ({ viewMode }: { viewMode: PlannerViewMode }) => (
 const MultiSelectionSummary = ({
   nodesCount,
   edgesCount,
+  bundledConductorCount,
   viewMode,
   readOnly,
   onAlign,
@@ -218,6 +226,7 @@ const MultiSelectionSummary = ({
 }: {
   nodesCount: number;
   edgesCount: number;
+  bundledConductorCount?: number;
   viewMode: PlannerViewMode;
   readOnly: boolean;
   onAlign?: (mode: AlignMode) => void;
@@ -341,7 +350,9 @@ const MultiSelectionSummary = ({
               size="sm"
               data-testid="inspector-multi-delete"
               onClick={() => {
-                void requestConfirm(formatDeleteSelectionConfirmMessage(totalCount)).then((ok) => {
+                void requestConfirm(
+                  formatDeleteSelectionConfirmMessage(totalCount, bundledConductorCount)
+                ).then((ok) => {
                   if (ok) onDelete();
                 });
               }}
@@ -860,6 +871,8 @@ export default function Inspector({
   selectedNodes,
   selectedNodesCount,
   selectedEdgesCount,
+  bundledConductorCount,
+  multiSelectionBundledConductorCount,
   onAlign,
   onDistribute,
   onDuplicate,
@@ -894,6 +907,10 @@ export default function Inspector({
   const isMultiSelection = totalSelectedCount > 1;
   const hasSelection = isMultiSelection || Boolean(selectedNode || selectedEdge);
   const systemVoltage = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined;
+  const fallbackBundledCount =
+    (selectedEdge?.data as { singleLineBundledEdgeIds?: readonly string[] } | undefined)
+      ?.singleLineBundledEdgeIds?.length ?? 1;
+  const effectiveBundledCount = bundledConductorCount ?? fallbackBundledCount;
 
   const guardEdgeCallback = <T extends (...args: never[]) => void>(cb: T | undefined): T | undefined =>
     cb ? (readOnly ? ((() => {}) as T) : cb) : undefined;
@@ -925,6 +942,7 @@ export default function Inspector({
           <MultiSelectionSummary
             nodesCount={resolvedNodesCount}
             edgesCount={resolvedEdgesCount}
+            bundledConductorCount={multiSelectionBundledConductorCount}
             viewMode={viewMode}
             readOnly={readOnly}
             onAlign={onAlign}
@@ -974,6 +992,7 @@ export default function Inspector({
                 onReconnectEdge={readOnly ? undefined : onReconnectEdge}
                 nodes={nodes}
                 edges={edges}
+                bundledConductorCount={effectiveBundledCount > 1 ? effectiveBundledCount : undefined}
               />
             )}
             {!readOnly && onDelete && (
@@ -981,16 +1000,18 @@ export default function Inspector({
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  void requestConfirm(
-                    'Diese Leitung wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
-                  ).then((ok) => {
+                  const confirmMessage =
+                    effectiveBundledCount > 1
+                      ? formatDeleteBundledEdgeConfirmMessage(effectiveBundledCount)
+                      : 'Diese Leitung wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.';
+                  void requestConfirm(confirmMessage).then((ok) => {
                     if (ok) onDelete();
                   });
                 }}
                 className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
                 <Trash2 size={16} />
-                Löschen
+                {effectiveBundledCount > 1 ? `Bündel löschen (${effectiveBundledCount} Leiter)` : 'Löschen'}
               </Button>
             )}
           </div>

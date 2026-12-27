@@ -62,6 +62,8 @@ export interface EdgeInspectorProps {
   onReconnectEdge?: (id: string, connection: Connection) => ReconnectEdgeResult;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
+  /** Anzahl kanonisch gebündelter Leiter im Einlinienplan (> 1 blendet Hinweisbanner ein). */
+  bundledConductorCount?: number;
   readOnly?: boolean;
 }
 
@@ -130,6 +132,7 @@ export function EdgeInspector({
   onReconnectEdge,
   nodes,
   edges,
+  bundledConductorCount,
   readOnly,
 }: EdgeInspectorProps) {
   const contextReadOnly = useInspectorReadOnly();
@@ -143,6 +146,11 @@ export function EdgeInspector({
   const selectedIntent: 'auto' | 'user' | 'locked' =
     intent === 'locked' ? 'locked' : intent === 'auto' || intent === 'suggested' ? 'auto' : 'user';
   const isAc = edge.data?.edgeDomain === 'AC_230V';
+  const fallbackBundledCount =
+    (edge.data as { singleLineBundledEdgeIds?: readonly string[] } | undefined)?.singleLineBundledEdgeIds
+      ?.length ?? 1;
+  const effectiveBundledCount = bundledConductorCount ?? fallbackBundledCount;
+  const showBundleNotice = effectiveBundledCount > 1;
   const storedCs = edge.data?.crossSection;
   // P0-3: Verlegebedingungen dieser Leitung — EINE Ableitung für Anzeige,
   // AutoWire-Sizing und Prüfbericht. Ein ungültiger Importwert wird als
@@ -344,6 +352,24 @@ export function EdgeInspector({
     <InspectorReadOnlyContext.Provider value={isReadOnly}>
       <div className="flex flex-col space-y-4">
         <h3 className="text-sm font-semibold text-foreground">Kabel</h3>
+        {showBundleNotice && (
+          <div
+            role="note"
+            data-testid="edge-single-line-bundle-notice"
+            className="space-y-1 rounded border border-border bg-muted/50 p-2.5"
+          >
+            <p className="text-xs font-semibold text-foreground">
+              {isAc
+                ? `Gebündelte Leitung · ${Math.max(3, effectiveBundledCount)} Leiter (L/N/PE)`
+                : `Gebündelte Leitung · ${effectiveBundledCount} Leiter (Plus + Minus)`}
+            </p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {isAc
+                ? 'Länge, Querschnitt, Verlegebedingungen und AC-Schutzorgan gelten für alle Leiter im Bündel.'
+                : 'Länge, Querschnitt und Verlegebedingungen gelten für alle Leiter im Bündel. Sicherungsdaten gelten für den Plusleiter.'}
+            </p>
+          </div>
+        )}
         {canEditEndpoints && (
           <InspectorSection title="Anschlüsse" defaultOpen>
             <div className="flex flex-col gap-3" data-testid="edge-endpoints-section">
