@@ -566,18 +566,28 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     useAppStore.getState().clearSizingHandoff();
   });
 
-  it('KabelquerschnittRechner und SpannungsabfallRechner nutzen präzise Kabel-/Hinweis-Übergabetexte', () => {
+  it('KabelquerschnittRechner und SpannungsabfallRechner nutzen präzise Kabel-/Hinweis-Übergabetexte und übergeben systemVoltageV', () => {
+    useAppStore.getState().clearSizingHandoff();
     const { unmount } = render(<KabelquerschnittRechner />);
     fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '20' } });
     fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
-    expect(screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Systemspannung/i), { target: { value: '48' } });
+    const cableLink = screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i });
+    expect(cableLink).toBeInTheDocument();
     expect(screen.getByText(/auf ein wählbares DC-Kabel im Schaltplan/i)).toBeInTheDocument();
+    fireEvent.click(cableLink);
+    expect(useAppStore.getState().sizingHandoff.cable?.systemVoltageV).toBe(48);
     unmount();
 
     render(<SpannungsabfallRechner />);
     fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '15' } });
     fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
-    expect(screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Systemspannung/i), { target: { value: '24' } });
+    const dropLink = screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i });
+    expect(dropLink).toBeInTheDocument();
     expect(screen.getByText(/ohne DC-Kabel erscheint der Wert dort als Hinweis/i)).toBeInTheDocument();
+    fireEvent.click(dropLink);
+    expect(useAppStore.getState().sizingHandoff.voltageDrop?.systemVoltageV).toBe(24);
+    useAppStore.getState().clearSizingHandoff();
   });
 });

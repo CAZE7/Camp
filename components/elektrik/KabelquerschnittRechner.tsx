@@ -258,6 +258,7 @@ function SizingResult({
             maxFuseA: sizing.maxFuseA,
             voltageDropPercent: sizing.voltageDropPercent,
             criterion: sizing.criterion,
+            systemVoltageV: sizing.systemVoltageV,
             updatedAt: Date.now(),
           });
         }}

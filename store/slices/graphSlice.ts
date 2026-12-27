@@ -40,13 +40,16 @@ import { pruneConduitNodes } from '../../lib/conduitAssignments';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
 import { createPlannerError } from '../../lib/planner/plannerError';
 import {
-  checkHandoffVoltageCompatibility,
   effectiveSolarHandoff,
   findUndersizedMpptControllers,
   isHeaterConsumerNode,
-  type VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
-import { effectiveCableCrossSectionHandoff, listEligibleDcCableEdges } from '../../lib/sizingHandoffPlanner';
+import { MAX_STANDARD_CROSS_SECTION_MM2 } from '../../lib/cableSizing';
+import {
+  listEligibleDcCableEdges,
+  resolveEdgeFuseUpdate,
+  resolveSizingHandoffForSchematic,
+} from '../../lib/sizingHandoffPlanner';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { type CableEdgeData, type CableWaypoint } from '../../lib/domain/cableEdgeData';
 import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
@@ -2411,23 +2414,33 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         voltageConflict: false,
         appliedVoltagePolicy: null,
         preservedVehicleId: null,
+        cableSkippedExceedsStandardRange: false,
+        adjustedFuseEdges: [],
       };
     }
     const currentNodes = get().nodes;
     const currentEdges = get().edges;
     const schematicVoltageV = currentNodes.length > 0 ? Number(getSystemVoltage(currentNodes)) : null;
-    const voltageCheck = checkHandoffVoltageCompatibility(handoff, schematicVoltageV);
-    const appliedVoltagePolicy: VoltageConflictPolicy | null = voltageCheck.compatible
-      ? null
-      : (options?.voltagePolicy ?? 'keep-schematic');
-    const shouldConvertVoltage = !voltageCheck.compatible && appliedVoltagePolicy === 'apply-handoff';
-    const keptSchematicVoltage = Math.round(voltageCheck.schematicVoltageV * 10) / 10;
+    const resolved = resolveSizingHandoffForSchematic(handoff, schematicVoltageV, options?.voltagePolicy);
+    const {
+      voltageCompatibility: voltageCheck,
+      appliedVoltagePolicy,
+      shouldConvertVoltage,
+      keptSchematicVoltageV: keptSchematicVoltage,
+    } = resolved;
 
     let nextNodes = [...currentNodes];
     let nextEdges = currentEdges;
     const updatedNodeIds: string[] = [];
     const createdNodeIds: string[] = [];
     const updatedEdgeIds: string[] = [];
+    let cableSkippedExceedsStandardRange = false;
+    const adjustedFuseEdges: Array<{
+      edgeId: string;
+      previousFuseSize: number | null;
+      nextFuseSize: number;
+      clamped: boolean;
+    }> = [];
 
     const buildElectricNode = (
       type: string,
@@ -2449,12 +2462,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return newNode;
     };
 
-    if (handoff.battery) {
-      const { recommendedNominalAh, chemistry, systemVoltageV } = handoff.battery;
-      const nextBatteryVoltage = voltageCheck.compatible || shouldConvertVoltage ? systemVoltageV : undefined;
-      const existingBattery =
-        nextNodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter') ??
-        nextNodes.find((n) => n.type === 'battery');
+    if (resolved.battery) {
+      const { effectiveNominalAh, chemistry, nextNodeVoltageV, newNodeVoltageV } = resolved.battery;
+      const existingBattery = nextNodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter');
       if (existingBattery) {
         nextNodes = nextNodes.map((n) =>
           n.id === existingBattery.id
@@ -2462,9 +2472,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                 ...n,
                 data: {
                   ...n.data,
-                  capacity: recommendedNominalAh,
+                  capacity: effectiveNominalAh,
                   chemistry,
-                  ...(nextBatteryVoltage !== undefined ? { nominalVoltage: nextBatteryVoltage } : {}),
+                  ...(nextNodeVoltageV !== undefined ? { nominalVoltage: nextNodeVoltageV } : {}),
                 },
               }
             : n
@@ -2476,9 +2486,9 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           'Aufbaubatterie',
           { x: 100, y: 200 },
           {
-            capacity: recommendedNominalAh,
+            capacity: effectiveNominalAh,
             chemistry,
-            nominalVoltage: nextBatteryVoltage ?? keptSchematicVoltage,
+            nominalVoltage: newNodeVoltageV,
             role: 'house',
           }
         );
@@ -2656,23 +2666,61 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       nextNodes = nodesWithUniqueDesignators(nextNodes);
     }
 
-    const cableTarget = effectiveCableCrossSectionHandoff(handoff);
+    const resolvedCable = resolved.cable;
     const targetEdgeId = options?.targetEdgeId ?? null;
-    if (cableTarget && targetEdgeId) {
+    if (resolvedCable && targetEdgeId) {
       const eligibleIds = new Set(listEligibleDcCableEdges(currentEdges, currentNodes).map((e) => e.id));
       if (eligibleIds.has(targetEdgeId)) {
-        nextEdges = currentEdges.map((edge) =>
-          edge.id === targetEdgeId
-            ? {
-                ...edge,
-                data: {
-                  ...edge.data,
-                  crossSection: cableTarget.crossSectionMm2,
-                },
-              }
-            : edge
-        );
-        updatedEdgeIds.push(targetEdgeId);
+        if (resolvedCable.exceedsStandardRange) {
+          cableSkippedExceedsStandardRange = true;
+          get().addPlannerError(
+            createPlannerError({
+              code: 'CABLE_OVERLOAD',
+              severity: 'warning',
+              category: 'cable',
+              edgeIds: [targetEdgeId],
+              message: `Kabelübergabe übersprungen: Bei ${keptSchematicVoltage} V überschreitet die Leitung (${resolvedCable.currentA} A, ${resolvedCable.lengthM} m) die ${MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe.`,
+              explanation: `Die Neuberechnung des Kabelquerschnitts für die beibehaltene Bordnetzspannung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`,
+              suggestedFix:
+                'Leitung aufteilen, Strecke verkürzen oder den Schaltplan auf die höhere Spannungsebene umstellen.',
+              details: {
+                currentA: resolvedCable.currentA,
+                lengthM: resolvedCable.lengthM,
+                schematicVoltageV: keptSchematicVoltage,
+                requiredCrossSectionMm2: resolvedCable.requiredCrossSectionMm2,
+              },
+            })
+          );
+        } else {
+          const targetEdge = currentEdges.find((edge) => edge.id === targetEdgeId);
+          const fuseUpdate = resolveEdgeFuseUpdate(targetEdge?.data?.fuseSize, resolvedCable);
+          nextEdges = currentEdges.map((edge) =>
+            edge.id === targetEdgeId
+              ? {
+                  ...edge,
+                  data: {
+                    ...edge.data,
+                    crossSection: resolvedCable.crossSectionMm2,
+                    ...(fuseUpdate.nextFuseSize !== null
+                      ? {
+                          fuseSize: fuseUpdate.nextFuseSize,
+                          ...(fuseUpdate.changed ? { i2A: undefined } : {}),
+                        }
+                      : {}),
+                  },
+                }
+              : edge
+          );
+          updatedEdgeIds.push(targetEdgeId);
+          if (fuseUpdate.changed && fuseUpdate.nextFuseSize !== null) {
+            adjustedFuseEdges.push({
+              edgeId: targetEdgeId,
+              previousFuseSize: fuseUpdate.previousFuseSize,
+              nextFuseSize: fuseUpdate.nextFuseSize,
+              clamped: fuseUpdate.clamped,
+            });
+          }
+        }
       }
     }
 
@@ -2716,6 +2764,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       voltageConflict: !voltageCheck.compatible,
       appliedVoltagePolicy,
       preservedVehicleId,
+      cableSkippedExceedsStandardRange,
+      adjustedFuseEdges,
     };
   },
   // ELK-Layout (Knotenpositionen, ADR 0018). Die Kabelgeometrie entsteht

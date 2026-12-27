@@ -233,6 +233,7 @@ export function SpannungsabfallRechner() {
                   dropPercent: state.result.dropPercent,
                   recommendedCrossSectionMm2: state.result.recommendedCrossSectionMm2,
                   verdict: state.result.verdict,
+                  systemVoltageV: state.result.systemVoltageV,
                   updatedAt: Date.now(),
                 });
               }}
