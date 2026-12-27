@@ -48,6 +48,96 @@ describe('Inspector Component', () => {
       expect(screen.getByText('Abwasser')).toBeInTheDocument();
       expect(screen.getByText(/Rohre verlaufen rechtwinklig/)).toBeInTheDocument();
       expect(screen.queryByText('12 V DC · Plus')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-vehicle-profile')).not.toBeInTheDocument();
+    });
+
+    it('renders dynamic 24 V and 48 V DC labels in RoutingLegend based on active battery voltage', () => {
+      const nodes24v: PlannerFlowNode[] = [
+        {
+          id: 'bat-24',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: '24V Batterie', nominalVoltage: 25.6, capacity: 100 },
+        },
+      ];
+      const { rerender } = render(<Inspector selectedEdge={null} nodes={nodes24v} viewMode="electric" />);
+
+      expect(screen.getByText('24 V DC · Plus')).toBeInTheDocument();
+      expect(screen.getByText('24 V DC · Minus')).toBeInTheDocument();
+      expect(screen.queryByText('12 V DC · Plus')).not.toBeInTheDocument();
+
+      const nodes48v: PlannerFlowNode[] = [
+        {
+          id: 'bat-48',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: '48V Batterie', nominalVoltage: 51.2, capacity: 100 },
+        },
+      ];
+      rerender(<Inspector selectedEdge={null} nodes={nodes48v} viewMode="electric" />);
+
+      expect(screen.getByText('48 V DC · Plus')).toBeInTheDocument();
+      expect(screen.getByText('48 V DC · Minus')).toBeInTheDocument();
+    });
+
+    it('shows vehicle profile switcher in EmptySelection, allows changing/clearing, and triggers cable recalculation', () => {
+      const onChangeVehicleTemplateId = vi.fn();
+      const onRecalculateCableLengths = vi.fn();
+
+      const { rerender } = render(
+        <Inspector
+          selectedEdge={null}
+          viewMode="electric"
+          vehicleTemplateId={null}
+          onChangeVehicleTemplateId={onChangeVehicleTemplateId}
+          onRecalculateCableLengths={onRecalculateCableLengths}
+        />
+      );
+
+      expect(screen.getByTestId('inspector-vehicle-summary')).toHaveTextContent(
+        'Kein Fahrzeug (Standardlängen)'
+      );
+      expect(screen.queryByTestId('inspector-vehicle-clear')).not.toBeInTheDocument();
+
+      const select = screen.getByTestId('inspector-vehicle-select');
+      fireEvent.change(select, { target: { value: 'sprinter-l3' } });
+      expect(onChangeVehicleTemplateId).toHaveBeenCalledWith('sprinter-l3');
+
+      rerender(
+        <Inspector
+          selectedEdge={null}
+          viewMode="electric"
+          vehicleTemplateId="sprinter-l3"
+          onChangeVehicleTemplateId={onChangeVehicleTemplateId}
+          onRecalculateCableLengths={onRecalculateCableLengths}
+        />
+      );
+
+      expect(screen.getByTestId('inspector-vehicle-summary')).toHaveTextContent(
+        'Mercedes-Benz Sprinter (906/907) L3 (Long)'
+      );
+      fireEvent.click(screen.getByTestId('inspector-recalculate-cables'));
+      expect(onRecalculateCableLengths).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByTestId('inspector-vehicle-clear'));
+      expect(onChangeVehicleTemplateId).toHaveBeenCalledWith(null);
+    });
+
+    it('disables vehicle profile switcher and hides recalculate button in readOnly mode', () => {
+      render(
+        <Inspector
+          selectedEdge={null}
+          viewMode="electric"
+          readOnly
+          vehicleTemplateId="ducato-l2h2"
+          onChangeVehicleTemplateId={vi.fn()}
+          onRecalculateCableLengths={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId('inspector-vehicle-select')).toBeDisabled();
+      expect(screen.queryByTestId('inspector-vehicle-clear')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspector-recalculate-cables')).not.toBeInTheDocument();
     });
   });
 

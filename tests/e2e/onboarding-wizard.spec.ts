@@ -17,6 +17,7 @@ test.describe('Fahrzeug-Onboarding-Assistent (3 Schritte & Persistenz)', () => {
 
     // Schritt 1: Fahrzeug & Spannung
     await expect(dialog.getByTestId('onboarding-step-1')).toBeVisible();
+    await dialog.getByTestId('vehicle-brand-tab-mercedes-benz').click();
     await dialog.getByTestId('vehicle-card-sprinter-l3').click();
     await dialog.getByTestId('voltage-card-24v').click();
     await dialog.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }).click();
@@ -60,6 +61,66 @@ test.describe('Fahrzeug-Onboarding-Assistent (3 Schritte & Persistenz)', () => {
       return parsed.state?.vehicleTemplateId ?? null;
     });
     expect(persistedVehicleId).toBe('sprinter-l3');
+  });
+
+  test('zeigt Schritt 1 bei 1280×800 ohne Scrollen und spiegelt Fahrzeugprofil sowie 24-V-Legende im Inspector', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/planer/');
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.reload();
+
+    const dialog = page.getByRole('dialog', { name: 'Dein Camper-Energieplan' });
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+
+    // Spannungswähler und aktive Fahrzeugkarten passen bei 1280×800 ohne Scrollen in den Dialog
+    const scrollBody = dialog.getByTestId('onboarding-scroll-body');
+    const metrics = await scrollBody.evaluate((el) => ({
+      clientHeight: el.clientHeight,
+      scrollHeight: el.scrollHeight,
+    }));
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+
+    const voltageBox = await dialog.getByTestId('voltage-card-24v').boundingBox();
+    const vehicleBox = await dialog.getByTestId('vehicle-card-ducato-l4h2').boundingBox();
+    const scrollerBox = await scrollBody.boundingBox();
+    expect(voltageBox).not.toBeNull();
+    expect(vehicleBox).not.toBeNull();
+    expect(scrollerBox).not.toBeNull();
+    expect(voltageBox!.y).toBeGreaterThanOrEqual(scrollerBox!.y);
+    expect(vehicleBox!.y + vehicleBox!.height).toBeLessThanOrEqual(scrollerBox!.y + scrollerBox!.height + 2);
+
+    // 24 V + Sprinter L3 wählen und Plan über Schritt 2 & 3 erstellen
+    await dialog.getByTestId('voltage-card-24v').click();
+    await dialog.getByTestId('vehicle-brand-tab-mercedes-benz').click();
+    await dialog.getByTestId('vehicle-card-sprinter-l3').click();
+    await dialog.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }).click();
+    await dialog.getByLabel('Solar').check();
+    await dialog.getByLabel('Kompressorkühlschrank').check();
+    await dialog.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }).click();
+    await dialog.getByRole('button', { name: 'Schaltplan erstellen' }).click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+
+    // Inspector öffnen (falls auf 1280 px eingeklappt) und Fahrzeugprofil sowie 24-V-Legende prüfen
+    const expandInspectorBtn = page.getByRole('button', { name: 'Rechte Sidebar ausklappen' });
+    if (await expandInspectorBtn.isVisible()) {
+      await expandInspectorBtn.click();
+    }
+    const inspector = page.locator('#inspector-panel');
+    await expect(inspector.getByTestId('inspector-vehicle-summary')).toBeVisible();
+    await expect(inspector.getByTestId('inspector-vehicle-summary')).toContainText('Sprinter');
+    await expect(inspector).toContainText('24 V DC · Plus');
+    await expect(inspector).toContainText('24 V DC · Minus');
+
+    // Fahrzeugprofil im Inspector wechseln, ohne den Plan zu leeren
+    const nodeCountBefore = await page.locator('.react-flow__node').count();
+    await inspector.getByTestId('inspector-vehicle-select').selectOption('ducato-l2h2');
+    await expect(inspector.getByTestId('inspector-vehicle-summary')).toContainText('Ducato');
+    expect(await page.locator('.react-flow__node').count()).toBe(nodeCountBefore);
   });
 
   test('erfüllt WCAG-2.2-Barrierefreiheit für Radiogroup, Stepper, Live-Region, Tastatur-Scroll und Vorlagen', async ({

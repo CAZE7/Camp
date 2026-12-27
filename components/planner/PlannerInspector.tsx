@@ -37,6 +37,9 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     isInspectorOpen,
     toggleInspector,
     readOnlyShare,
+    vehicleTemplateId,
+    setVehicleTemplateId,
+    autoWireSystem,
   } = usePlannerStore(
     useShallow((state) => ({
       nodes: state.nodes,
@@ -66,6 +69,9 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       isInspectorOpen: state.isInspectorOpen,
       toggleInspector: state.toggleInspector,
       readOnlyShare: state.readOnlyShare,
+      vehicleTemplateId: state.vehicleTemplateId ?? null,
+      setVehicleTemplateId: state.setVehicleTemplateId,
+      autoWireSystem: state.autoWireSystem,
     }))
   );
 
@@ -191,6 +197,11 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
             viewMode={viewMode}
             readOnly={readOnlyShare}
             hideHeader={hideHeader}
+            vehicleTemplateId={vehicleTemplateId}
+            onChangeVehicleTemplateId={readOnlyShare ? undefined : setVehicleTemplateId}
+            onRecalculateCableLengths={
+              readOnlyShare || viewMode === 'water' || nodes.length === 0 ? undefined : autoWireSystem
+            }
           />
         </div>
       </div>
