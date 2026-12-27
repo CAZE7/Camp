@@ -49,6 +49,60 @@ describe('lib/domain/terminals — Anschluss-Spezifikation (Regel M & ARCH-001)'
     expect(acEnd).toEqual({ kind: 'ferrule' });
   });
 
+  it('weist electroblock für AC und DC-Zweige < 10 mm² Aderendhülsen und für DC-Zuleitungen ≥ 10 mm² Rohrkabelschuhe zu', () => {
+    expect(
+      resolveTerminalSpec({
+        nodeType: 'electroblock',
+        handleId: 'ac_in',
+        handleType: 'target',
+        domain: 'AC_230V',
+        crossSectionMm2: 2.5,
+      })
+    ).toEqual({ kind: 'ferrule' });
+
+    for (const smallDc of [1.5, 2.5, 4, 6]) {
+      expect(
+        resolveTerminalSpec({
+          nodeType: 'electroblock',
+          handleId: 'plus',
+          handleType: 'source',
+          domain: 'DC_12V',
+          crossSectionMm2: smallDc,
+        })
+      ).toEqual({ kind: 'ferrule' });
+    }
+
+    expect(
+      resolveTerminalSpec({
+        nodeType: 'electroblock',
+        handleId: 'plus',
+        handleType: 'target',
+        domain: 'DC_12V',
+        crossSectionMm2: 10,
+      })
+    ).toEqual({ kind: 'stud', bolt: 'M8' });
+
+    expect(
+      resolveTerminalSpec({
+        nodeType: 'electroblock',
+        handleId: 'plus',
+        handleType: 'target',
+        domain: 'DC_12V',
+        crossSectionMm2: 16,
+      })
+    ).toEqual({ kind: 'stud', bolt: 'M8' });
+
+    expect(
+      resolveTerminalSpec({
+        nodeType: 'electroblock',
+        handleId: 'plus',
+        handleType: 'target',
+        domain: 'DC_12V',
+        crossSectionMm2: 35,
+      })
+    ).toEqual({ kind: 'stud', bolt: 'M10' });
+  });
+
   it('weist Schraubklemmen-Geräten auch bei ≥ 10 mm² keine M8-Rohrkabelschuhe zu', () => {
     for (const nodeType of ['mpptController', 'dcdcCharger', 'acBatteryCharger', 'acCharger'] as const) {
       for (const crossSectionMm2 of [10, 16, 25]) {

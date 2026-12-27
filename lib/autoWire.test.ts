@@ -2775,4 +2775,135 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
       expect(edges[2]?.data?.fuseWarning).toBe(true);
     });
   });
+
+  describe('Auto-Wire · electroblock (EBL)', () => {
+    it('verdrahtet ein manuell platziertes electroblock mit DC-Sammelschienen und einer einzelnen Landstromdose auf ac_in', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('bp', 'busbar', { label: 'Plus-Sammelschiene', role: 'positive', rating: 250 }),
+        n('bm', 'busbar', { label: 'Minus-Sammelschiene', role: 'negative', rating: 250 }),
+        n('shore', 'shorePower', { label: 'Landstrom CEE', rating: 16 }),
+        n('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+      expect(out).not.toBeNull();
+
+      const dcPlus = out.edges.find(
+        (ed) =>
+          ed.source === 'ebl' &&
+          ed.target === 'bp' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'plus'
+      );
+      const dcMinus = out.edges.find(
+        (ed) =>
+          ed.source === 'ebl' &&
+          ed.target === 'bm' &&
+          ed.sourceHandle === 'minus' &&
+          ed.targetHandle === 'minus'
+      );
+      const acFeed = out.edges.find(
+        (ed) =>
+          ed.source === 'shore' &&
+          ed.target === 'ebl' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'ac_in'
+      );
+
+      expect(dcPlus).toBeDefined();
+      expect(dcPlus?.type).toBe('cableEdge');
+      expect(dcMinus).toBeDefined();
+      expect(dcMinus?.type).toBe('cableEdge');
+      expect(acFeed).toBeDefined();
+      expect(acFeed?.type).toBe('cableEdge');
+      expect(acFeed?.data?.edgeDomain).toBe('AC_230V');
+      expect(out.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-001')).toEqual([]);
+    });
+
+    it('verdrahtet ein electroblock über einen freien Slot eines fusedBusbar', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('lynx', 'fusedBusbar', {
+          label: 'Victron Lynx Distributor',
+          rating: 1000,
+          slot1Rating: 250,
+          slot1FuseType: 'mega',
+          slot1Label: 'Wechselrichter',
+          slot2Rating: 60,
+          slot2FuseType: 'mega',
+          slot2Label: 'Ladebooster',
+          slot3Rating: 50,
+          slot3FuseType: 'mega',
+          slot3Label: 'EBL / Lader',
+          slot4Rating: 40,
+          slot4FuseType: 'mega',
+          slot4Label: '12V Verbraucher',
+        }),
+        n('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+      expect(out).not.toBeNull();
+
+      const slotPlus = out.edges.find(
+        (ed) =>
+          ed.source === 'lynx' &&
+          ed.target === 'ebl' &&
+          ed.sourceHandle?.startsWith('slot-') &&
+          ed.sourceHandle.endsWith('-plus') &&
+          ed.targetHandle === 'plus'
+      );
+      const slotMinus = out.edges.find(
+        (ed) =>
+          ed.source === 'lynx' &&
+          ed.target === 'ebl' &&
+          ed.sourceHandle?.startsWith('slot-') &&
+          ed.sourceHandle.endsWith('-minus') &&
+          ed.targetHandle === 'minus'
+      );
+
+      expect(slotPlus).toBeDefined();
+      expect(slotMinus).toBeDefined();
+    });
+
+    it('speist electroblock:ac_in niemals aus einem Wechselrichter (kein Rückkopplungskreis)', () => {
+      const nodesWithoutShore = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('inv', 'inverter', { label: 'Wechselrichter 2000W', watts: 2000 }),
+        n('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      ];
+
+      const outWithoutShore = performAutoWiring(nodesWithoutShore)!;
+      expect(outWithoutShore.edges.some((ed) => ed.target === 'ebl' && ed.targetHandle === 'ac_in')).toBe(
+        false
+      );
+
+      const nodesWithBoth = [
+        ...nodesWithoutShore,
+        n('shore', 'shorePower', { label: 'Landstrom CEE', rating: 16 }),
+      ];
+      const outWithBoth = performAutoWiring(nodesWithBoth)!;
+      const eblAcEdges = outWithBoth.edges.filter((ed) => ed.target === 'ebl' && ed.targetHandle === 'ac_in');
+      expect(eblAcEdges).toHaveLength(1);
+      expect(eblAcEdges[0]?.source).toBe('shore');
+    });
+
+    it('meldet AUTO-AC-001 statt zu raten, wenn mehrere Landstromquellen ohne acSourceId vorliegen', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('shore1', 'shorePower', { label: 'Landstrom CEE 1', rating: 16 }),
+        n('shore2', 'shorePower', { label: 'Landstrom CEE 2', rating: 16 }),
+        n('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+      expect(out.edges.some((ed) => ed.target === 'ebl' && ed.targetHandle === 'ac_in')).toBe(false);
+      expect(
+        out.report.conflicts.some(
+          (conflict) => conflict.ruleId === 'AUTO-AC-001' && conflict.nodeIds.includes('ebl')
+        )
+      ).toBe(true);
+    });
+  });
 });
