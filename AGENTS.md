@@ -91,7 +91,7 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
 - `npm run dev` · `npm run build` · `npm test` · `npm run typecheck` ·
   `npm run typecheck:tests` · `npm run lint` · `npm run format:check`
 - Datenschutz-Gate (CI-Parität): `PRIVACY_NOTICE_GATE=block npm run ci:verify-privacy-notice`
-- LLMs-Sync-Gate (CI-Parität): `npm run seo:llms:check` (schreibfreier Abgleich von `public/llms.txt` & `public/llms-full.txt`; Teil von `npm run check`) · bei Drift neu erzeugen mit `npm run seo:llms`
+- LLMs-Sync-Gate (CI-Parität): `npm run seo:llms:check` (schreibfreier Abgleich von `public/llms.txt`, `public/llms-full.txt` und allen `public/llms-*.txt`-Themenpaketen; Teil von `npm run check` und `quality.yml`) · bei Drift neu erzeugen mit `npm run seo:llms`
 - Workflow-/Shell-Lint (CI-Parität): `actionlint .github/workflows/*.yml` · `shellcheck scripts/git-hooks/pre-commit scripts/git-hooks/pre-push scripts/maintenance/cleanup-merged-branches.sh`
 - Workflow-/Merge-Queue- & Doku-Gate (CI-Parität): `npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts`
 - Ruleset-/Merge-Queue-Drift-Check (lokal, Repo-Admin/`gh`): `npm run maintenance:sync-main-ruleset -- --dry-run` (Anwenden: `--execute`)

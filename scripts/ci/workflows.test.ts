@@ -170,11 +170,18 @@ describe('GitHub-Actions-Workflows', () => {
     expect(runs.some((run) => run.includes('npm run perf:edge-routing'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run build'))).toBe(true);
     expect(runs.some((run) => run.includes('npm ci'))).toBe(true);
-    const llmsDiffStep = steps.find((step) =>
-      step.run?.includes('git diff --exit-code -- public/llms.txt public/llms-full.txt')
-    );
-    expect(llmsDiffStep, 'LLMs-Artefakt-Diff-Schritt fehlt in quality.yml').toBeDefined();
-    expect(llmsDiffStep?.['continue-on-error']).not.toBe(true);
+    const qualitySteps = workflow.jobs.quality?.steps ?? [];
+    const llmsCheckIndex = qualitySteps.findIndex((step) => step.run?.trim() === 'npm run seo:llms:check');
+    const buildIndex = qualitySteps.findIndex((step) => step.run?.trim() === 'npm run build');
+    expect(
+      llmsCheckIndex,
+      'LLMs-Sync-Schritt (`npm run seo:llms:check`) fehlt in quality.yml'
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      buildIndex,
+      '`npm run seo:llms:check` muss vor `npm run build` laufen, da der Build `public/llms*.txt` überschreibt'
+    ).toBeGreaterThan(llmsCheckIndex);
+    expect(qualitySteps[llmsCheckIndex]?.['continue-on-error']).not.toBe(true);
   });
 
   it('quality.yml ist als wiederverwendbarer Workflow aufrufbar', () => {
