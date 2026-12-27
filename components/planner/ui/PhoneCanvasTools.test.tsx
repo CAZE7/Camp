@@ -242,6 +242,58 @@ describe('PhoneCanvasTools — Kompakte Primärzeile & Klappblatt', () => {
       spy.mockRestore();
     }
   });
+
+  it('stellt beim Schließen per Escape den Fokus auf phone-controls-toggle (Hochformat) bzw. phone-display-toggle (Querformat) wieder her und zieht ihn bei Außenklick nicht zurück', () => {
+    const { unmount } = render(
+      <div>
+        <PhoneCanvasTools
+          zoomPercent={100}
+          onFitView={vi.fn()}
+          onOpenDetail={vi.fn()}
+          activeDomains={new Set<Domain>(['DC_12V'])}
+          onToggleDomain={vi.fn()}
+        />
+        <button type="button" data-testid="outside-focus-target">
+          Außen
+        </button>
+      </div>
+    );
+
+    const portraitToggle = screen.getByTestId('phone-controls-toggle');
+    fireEvent.click(portraitToggle);
+    const zoomIn = screen.getByTestId('phone-zoom-in');
+    zoomIn.focus();
+    expect(document.activeElement).toBe(zoomIn);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(portraitToggle);
+
+    // Außenklick per Pointer schließt das Blatt, ohne den Fokus vom Ziel wegzuziehen.
+    fireEvent.click(portraitToggle);
+    const outsideTarget = screen.getByTestId('outside-focus-target');
+    outsideTarget.focus();
+    fireEvent.pointerDown(outsideTarget);
+    expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(outsideTarget);
+    unmount();
+
+    const spy = mockLandscapeMediaQuery(true);
+    try {
+      renderPhoneCanvasTools();
+      const landscapeToggle = screen.getByTestId('phone-display-toggle');
+      fireEvent.click(landscapeToggle);
+      const landscapeZoomIn = screen.getByTestId('phone-zoom-in');
+      landscapeZoomIn.focus();
+      expect(document.activeElement).toBe(landscapeZoomIn);
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(landscapeToggle);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {

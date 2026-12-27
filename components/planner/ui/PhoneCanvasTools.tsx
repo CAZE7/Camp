@@ -90,6 +90,8 @@ export function PhoneCanvasTools({
   const [sheetOpen, setSheetOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const portraitToggleRef = useRef<HTMLButtonElement | null>(null);
+  const landscapeToggleRef = useRef<HTMLButtonElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const selectionCount = usePlannerStore((state) => state.selectedNodes.length + state.selectedEdges.length);
@@ -119,6 +121,8 @@ export function PhoneCanvasTools({
   useDismissableLayer({
     open: sheetOpen,
     refs: [wrapRef],
+    returnFocusTo: isLandscape ? landscapeToggleRef : portraitToggleRef,
+    ignoreWhenModalOpen: true,
     onDismiss: () => setSheetOpen(false),
   });
 
@@ -407,6 +411,7 @@ export function PhoneCanvasTools({
               )}
               {showElectricDisplayControls && (
                 <button
+                  ref={landscapeToggleRef}
                   type="button"
                   data-testid="phone-display-toggle"
                   aria-expanded={sheetOpen}
@@ -423,6 +428,7 @@ export function PhoneCanvasTools({
             </>
           ) : (
             <button
+              ref={portraitToggleRef}
               type="button"
               data-testid="phone-controls-toggle"
               aria-expanded={sheetOpen}

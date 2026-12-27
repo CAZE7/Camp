@@ -493,6 +493,47 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(screen.getByTestId('phone-energy-balance')).toBeInTheDocument();
   });
 
+  it('Mehr: Energiebilanz-Sheet übernimmt den Fokus beim Öffnen, schützt Escape vor Modalen und stellt den Fokus beim Schließen wieder her', () => {
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const trigger = screen.getByTestId('phone-energy-balance');
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const sheet = screen.getByTestId('phone-energy-balance-sheet');
+    expect(sheet).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(sheet);
+
+    // Ein geöffneter Modal-Dialog über dem Sheet schützt das Sheet vor Escape.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.getByTestId('phone-energy-balance-sheet')).toBeInTheDocument();
+    } finally {
+      modal.remove();
+    }
+
+    // Escape ohne Modal schließt das Sheet und stellt den Fokus auf den Auslöser zurück.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
+
+    // Erneut öffnen und über den Schließen-Knopf schließen -> Fokus kehrt zurück.
+    fireEvent.click(screen.getByTestId('phone-energy-balance'));
+    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance-sheet'));
+
+    const closeBtn = screen.getByTestId('phone-energy-balance-close');
+    closeBtn.focus();
+    fireEvent.click(closeBtn);
+    expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
+  });
+
   it('Mehr: Energiebilanz bleibt im Wassermodus ausgeblendet', () => {
     planState.viewMode = 'water';
     render(

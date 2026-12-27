@@ -236,6 +236,15 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
   const compact = compactViewport || (dockBreakpoint && inspectorDocked);
   const [open, setOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const closeAndRestoreFocus = () => {
+    setOpen(false);
+    const trigger = triggerRef.current;
+    if (trigger?.isConnected) {
+      trigger.focus({ preventScroll: true });
+    }
+  };
 
   // AUDIT T1 (react-hooks/set-state-in-effect): „Kein Kompakt-Modus -> kein
   // Popover“ zur Render-Zeit statt in einem zweiten Commit.
@@ -248,6 +257,8 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
   useDismissableLayer({
     open,
     refs: [popoverRef],
+    returnFocusTo: triggerRef,
+    ignoreWhenModalOpen: true,
     onDismiss: () => setOpen(false),
   });
 
@@ -262,6 +273,7 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
   return (
     <div ref={popoverRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         data-testid="canvas-display-options"
         aria-expanded={open}
@@ -297,7 +309,7 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
             </div>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={closeAndRestoreFocus}
               className="cad-btn h-11 w-11 shrink-0 justify-center"
               aria-label="Ansichtsoptionen schließen"
             >
@@ -311,7 +323,7 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
             compact
             onSelectDetailLevel={(level) => {
               props.onSelectDetailLevel(level);
-              setOpen(false);
+              closeAndRestoreFocus();
             }}
           />
         </div>
