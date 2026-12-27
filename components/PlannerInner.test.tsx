@@ -487,10 +487,14 @@ describe('PlannerInner — responsives Layout', () => {
     expect(column('planner-sidebar').className).toContain('md:flex');
     expect(screen.getByTestId('planner-canvas-column').className).toContain('flex');
 
-    // Inspector liegt zwischen 768 und 1279 px als Overlay über dem Canvas …
+    // Inspector liegt zwischen 768 und 1279 px als Overlay im relativen
+    // Arbeitsbereich (unterhalb aller Kopf-Banner) …
     const aside = screen.getByRole('complementary', { name: 'Eigenschaften' });
     expect(aside).toHaveAttribute('id', 'inspector-panel');
-    expect(aside.className).toContain('md:fixed');
+    expect(aside.className).not.toContain('md:fixed');
+    expect(aside.className).toContain('md:absolute');
+    expect(aside.className).toContain('md:inset-y-0');
+    expect(aside.className).toContain('md:right-0');
     expect(aside.className).toContain('md:w-80'); // 320 px Slide-over
     // … und dockt erst ab 1280 px als echte Spalte an.
     expect(aside.className).toContain('xl:static');
