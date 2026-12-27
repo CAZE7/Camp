@@ -7,6 +7,7 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { ElectricTerminal } from './ElectricTerminal';
+import { DEFAULT_SYSTEM_VOLTAGE } from '../../lib/vde-standards';
 
 function positiveNumber(value: unknown): number | null {
   const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
@@ -33,6 +34,7 @@ const PowerstationNode = function ({
   const continuousPower = positiveNumber(data.continuousPower ?? data.watts);
   const maxPvVoltage = positiveNumber(data.maxPvVoltage);
   const maxDcOutAmps = positiveNumber(data.maxDcOutAmps);
+  const nominalVoltage = positiveNumber(data.nominalVoltage) ?? Number(DEFAULT_SYSTEM_VOLTAGE);
   const chemistry =
     typeof data.chemistry === 'string' && data.chemistry.trim() !== '' ? data.chemistry : 'LiFePO4';
   const defaultTitle = data.model || 'Powerstation';
@@ -73,7 +75,8 @@ const PowerstationNode = function ({
         </div>
         <div className="flex flex-col justify-between gap-1.5 text-right">
           <span className="truncate">
-            12 V Out{maxDcOutAmps !== null ? ` (≤${formatNumberDe(maxDcOutAmps)} A)` : ''}
+            {formatNumberDe(nominalVoltage)} V Out
+            {maxDcOutAmps !== null ? ` (≤${formatNumberDe(maxDcOutAmps)} A)` : ''}
           </span>
           <span className="truncate">230 V Out ({netFormLabel(data.neutralEarthBond)})</span>
         </div>
