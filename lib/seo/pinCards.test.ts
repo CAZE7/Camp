@@ -3,8 +3,17 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { PLANNER_TEMPLATES } from '@/components/planner/templates';
-import { CONTENT_PAGES } from './content';
-import { PIN_CARDS, PIN_DOMAIN, PIN_HEIGHT, PIN_WIDTH, pinCardsForPath } from './pinCards';
+import { siteUrl } from '../site';
+import { PAGES } from './inventory';
+import {
+  buildPinterestSaveUrl,
+  PIN_CARDS,
+  PIN_DOMAIN,
+  PIN_HEIGHT,
+  PIN_WIDTH,
+  pinCardsForPath,
+  PINTEREST_CREATE_PIN_BASE_URL,
+} from './pinCards';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PINS_DIR = join(process.cwd(), 'public', 'pins');
@@ -48,7 +57,7 @@ describe('pinCards manifest & generated PNG assets', () => {
   });
 
   it('besitzt eindeutige Dateinamen, gültige Routen und deutsche Beschreibungen', () => {
-    const knownRoutes = new Set(CONTENT_PAGES.map((page) => page.path));
+    const knownRoutes = new Set(PAGES.map((page) => page.path));
     const filenames = new Set<string>();
     const ids = new Set<string>();
 
@@ -84,5 +93,31 @@ describe('pinCards manifest & generated PNG assets', () => {
     expect(pinCardsForPath('/beispiele/autarker-kastenwagen/')).toHaveLength(1);
     expect(pinCardsForPath('/beispiele/')).toHaveLength(2);
     expect(pinCardsForPath('/nicht-vorhanden/')).toHaveLength(0);
+  });
+
+  it('erzeugt cookiefreie Pinterest-Save-Intent-URLs mit kanonischen Pfaden', () => {
+    const card = PIN_CARDS[0];
+    expect(card).toBeDefined();
+    if (!card) return;
+
+    const saveUrl = buildPinterestSaveUrl(card);
+    expect(saveUrl.startsWith(`${PINTEREST_CREATE_PIN_BASE_URL}?`)).toBe(true);
+
+    const parsed = new URL(saveUrl);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe(PINTEREST_CREATE_PIN_BASE_URL);
+    expect(parsed.searchParams.get('url')).toBe(siteUrl(card.route));
+    expect(parsed.searchParams.get('media')).toBe(siteUrl(`/pins/${card.filename}`));
+    expect(parsed.searchParams.get('description')).toBe(card.pinDescription);
+  });
+
+  it('berücksichtigt einen gesetzten Basis-Pfad in Pinterest-Ziel- und Medien-URLs', () => {
+    const card = PIN_CARDS[0];
+    expect(card).toBeDefined();
+    if (!card) return;
+
+    const parsed = new URL(buildPinterestSaveUrl(card, '/Camp'));
+    expect(parsed.searchParams.get('url')).toBe(`https://12v-planer.de/Camp${card.route}`);
+    expect(parsed.searchParams.get('media')).toBe(`https://12v-planer.de/Camp/pins/${card.filename}`);
+    expect(parsed.searchParams.get('description')).toBe(card.pinDescription);
   });
 });

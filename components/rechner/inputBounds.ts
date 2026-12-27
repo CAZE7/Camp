@@ -26,6 +26,12 @@ export const SOLAR_BOUNDS = {
   deratePercent: { min: 0, max: 70 },
 } as const satisfies Record<string, InputBounds>;
 
+/** Feldgrenzen des Kabelquerschnitt-Rechners; HTML-Attribute allein wirken nicht. */
+export const CABLE_SIZING_BOUNDS = {
+  currentA: { min: 0.1, max: 500 },
+  lengthM: { min: 0.1, max: 100 },
+} as const satisfies Record<string, InputBounds>;
+
 /** Feldgrenzen des Spannungsfall-Rechners; HTML-Attribute allein wirken nicht. */
 export const VOLTAGE_DROP_BOUNDS = {
   currentA: { min: 0.1, max: 500 },

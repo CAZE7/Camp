@@ -3,6 +3,8 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 
+import { REQUIRED_STATUS_CHECK_CONTEXTS } from '../maintenance/syncMainRuleset';
+
 /**
  * Statische Prüfung der GitHub-Actions-Workflows (AGENTS.md K6).
  *
@@ -170,11 +172,18 @@ describe('GitHub-Actions-Workflows', () => {
     expect(runs.some((run) => run.includes('npm run perf:edge-routing'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run build'))).toBe(true);
     expect(runs.some((run) => run.includes('npm ci'))).toBe(true);
-    const llmsDiffStep = steps.find((step) =>
-      step.run?.includes('git diff --exit-code -- public/llms.txt public/llms-full.txt')
-    );
-    expect(llmsDiffStep, 'LLMs-Artefakt-Diff-Schritt fehlt in quality.yml').toBeDefined();
-    expect(llmsDiffStep?.['continue-on-error']).not.toBe(true);
+    const qualitySteps = workflow.jobs.quality?.steps ?? [];
+    const llmsCheckIndex = qualitySteps.findIndex((step) => step.run?.trim() === 'npm run seo:llms:check');
+    const buildIndex = qualitySteps.findIndex((step) => step.run?.trim() === 'npm run build');
+    expect(
+      llmsCheckIndex,
+      'LLMs-Sync-Schritt (`npm run seo:llms:check`) fehlt in quality.yml'
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      buildIndex,
+      '`npm run seo:llms:check` muss vor `npm run build` laufen, da der Build `public/llms*.txt` überschreibt'
+    ).toBeGreaterThan(llmsCheckIndex);
+    expect(qualitySteps[llmsCheckIndex]?.['continue-on-error']).not.toBe(true);
   });
 
   it('quality.yml ist als wiederverwendbarer Workflow aufrufbar', () => {
@@ -396,6 +405,19 @@ describe('GitHub-Actions-Workflows', () => {
     expect(smokeStep, 'Smoke-Check-Schritt fehlt im deploy-Job').toBeDefined();
     expect(smokeStep?.run).toContain('curl');
     expect(smokeStep?.run).toContain('200');
+  });
+
+  it('Post-Deploy Smoke-Check prüft p:domain_verify im Live-HTML, wenn die Variable gesetzt ist', () => {
+    const workflow = readWorkflow('deploy.yml');
+    const deploySteps = workflow.jobs.deploy?.steps ?? [];
+    const smokeStep = deploySteps.find((step) => step.name?.includes('Smoke-Check'));
+    expect(smokeStep, 'Smoke-Check-Schritt fehlt im deploy-Job').toBeDefined();
+    expect(smokeStep?.env?.['PINTEREST_DOMAIN_VERIFY']).toBe(
+      '${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}'
+    );
+    expect(smokeStep?.run).toContain('p:domain_verify');
+    expect(smokeStep?.run).toContain('PINTEREST_DOMAIN_VERIFY');
+    expect(smokeStep?.run).not.toContain('${{');
   });
 
   it('laufende Produktiv-Deploys werden nie abgebrochen, neue Runs reihen sich ein', () => {
@@ -656,6 +678,7 @@ describe('GitHub-Actions-Workflows', () => {
     const codeql = readWorkflow('codeql.yml');
 
     expect(codeql.on).toHaveProperty('pull_request');
+    expect(codeql.on).toHaveProperty('merge_group');
     expect(codeql.on).toHaveProperty('schedule');
     const push = (codeql.on as { push?: { branches?: string[] } }).push;
     expect(push?.branches).toEqual(['main']);
@@ -769,5 +792,61 @@ describe('GitHub-Actions-Workflows', () => {
     expect(runScript, 'gh pr merge darf keinen ||-Fallback enthalten').not.toMatch(
       /gh\s+pr\s+merge[^\n]*\|\|/
     );
+  });
+
+  it('REQUIRED_STATUS_CHECK_CONTEXTS deckt alle deterministischen blockierenden Jobs aus quality.yml und codeql.yml ab', () => {
+    const ci = readWorkflow('ci.yml');
+    const quality = readWorkflow('quality.yml');
+    const codeql = readWorkflow('codeql.yml');
+
+    expect(codeql.on).toHaveProperty('merge_group');
+
+    const ciQualityJob = Object.values(ci.jobs).find((job) =>
+      job.uses?.includes('.github/workflows/quality.yml')
+    );
+    expect(ciQualityJob?.name, 'ci.yml muss quality.yml mit einem Job-Namen aufrufen').toBeTruthy();
+    const qualityPrefix = `${ciQualityJob!.name} / `;
+
+    const blockingQualityJobIds = ['quality', 'workflow-lint', 'requirements-matrix-check', 'e2e'] as const;
+
+    const expectedContexts: string[] = [];
+    for (const jobId of blockingQualityJobIds) {
+      const job = quality.jobs[jobId];
+      expect(job, `Blockierender Job "${jobId}" fehlt in quality.yml`).toBeDefined();
+      expect(job?.name, `Blockierender Job "${jobId}" hat keinen Namen in quality.yml`).toBeTruthy();
+      if (jobId !== 'e2e') {
+        expect(job?.if, `Blockierender Job "${jobId}" darf kein if-Gate tragen`).toBeUndefined();
+      }
+      expectedContexts.push(`${qualityPrefix}${job!.name}`);
+    }
+
+    const analyzeJob = codeql.jobs['analyze'];
+    expect(analyzeJob?.name, 'codeql.yml/analyze hat keinen Namen').toBeTruthy();
+    const languages = analyzeJob?.strategy?.matrix?.['language'];
+    expect(Array.isArray(languages)).toBe(true);
+    for (const language of languages as string[]) {
+      const resolvedName = analyzeJob!.name!.replace('${{ matrix.language }}', language);
+      expectedContexts.push(resolvedName);
+    }
+
+    for (const context of expectedContexts) {
+      expect(
+        REQUIRED_STATUS_CHECK_CONTEXTS,
+        `REQUIRED_STATUS_CHECK_CONTEXTS fehlt blockierender Check "${context}"`
+      ).toContain(context);
+    }
+
+    expect([...REQUIRED_STATUS_CHECK_CONTEXTS].sort()).toEqual([...expectedContexts].sort());
+
+    const visualJob = quality.jobs['visual'];
+    expect(visualJob?.name).toBeTruthy();
+    expect(
+      REQUIRED_STATUS_CHECK_CONTEXTS,
+      'Visuelles Gate bleibt bewusst advisory (run-visual: false in deploy.yml, TEST-005)'
+    ).not.toContain(`${qualityPrefix}${visualJob!.name}`);
+
+    for (const context of REQUIRED_STATUS_CHECK_CONTEXTS) {
+      expect(context, `Check "${context}" darf kein "CI / "-Präfix tragen`).not.toMatch(/^CI \/ /);
+    }
   });
 });

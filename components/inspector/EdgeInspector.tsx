@@ -63,6 +63,8 @@ export interface EdgeInspectorProps {
   edges?: Edge[];
   /** Anzahl kanonisch gebündelter Leiter im Einlinienplan (> 1 blendet Hinweisbanner ein). */
   bundledConductorCount?: number;
+  /** Blendet „Verlauf zurücksetzen“ in Ansichten ohne manuelles Routing (z. B. Einlinienplan) aus. */
+  allowRouteReset?: boolean;
   readOnly?: boolean;
 }
 
@@ -115,6 +117,7 @@ export function EdgeInspector({
   nodes,
   edges,
   bundledConductorCount,
+  allowRouteReset = true,
   readOnly,
 }: EdgeInspectorProps) {
   const contextReadOnly = useInspectorReadOnly();
@@ -462,6 +465,19 @@ export function EdgeInspector({
                 }}
               />
             )}
+            {hasLockedWaypoints && !isReadOnly && onChangeIntent && allowRouteReset && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="edge-reset-route"
+                onClick={() => onChangeIntent(edge.id, 'auto')}
+                className="w-full gap-2"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Verlauf zurücksetzen
+              </Button>
+            )}
           </div>
         </InspectorSection>
         {showIntent && (
@@ -499,19 +515,6 @@ export function EdgeInspector({
                   {INTENT_CHOICES.find((choice) => choice.value === selectedIntent)?.hint}
                 </p>
               </fieldset>
-              {hasLockedWaypoints && !isReadOnly && onChangeIntent && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid="edge-reset-route"
-                  onClick={() => onChangeIntent(edge.id, 'auto')}
-                  className="w-full gap-2"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Verlauf zurücksetzen
-                </Button>
-              )}
             </div>
           </InspectorSection>
         )}

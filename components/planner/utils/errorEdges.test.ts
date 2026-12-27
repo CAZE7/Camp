@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../edges/CableEdge';
-import { ERROR_EDGE_Z_INDEX, markErrorEdgesZIndex } from './errorEdges';
+import { ERROR_EDGE_Z_INDEX, edgeUsesEndpointDistanceFallback, markErrorEdgesZIndex } from './errorEdges';
+import { edgeDropInputs } from '../../edges/utils/voltageDrop';
 import { applyFocusHighlight } from './focusHighlight';
 import { applyCircuitTrace, traceCircuit } from './circuitTrace';
+import { projectSingleLineGraph } from './singleLineProjection';
 import * as batteryBank from '../../../lib/electricalGraph/batteryBank';
 import * as currentFlow from '../../../lib/electricalGraph/currentFlow';
+import * as solar from '../../../lib/solar';
+import * as vdeStandards from '../../../lib/vde-standards';
 
 describe('markErrorEdgesZIndex — dieselbe Länge wie CableEdge', () => {
   const nodes: Node[] = [
@@ -132,5 +136,162 @@ describe('markErrorEdgesZIndex — Strommodell-Cache bei Hover, Trace und Domain
     expect(solveSpy).toHaveBeenCalledTimes(1);
 
     solveSpy.mockRestore();
+  });
+});
+
+describe('markErrorEdgesZIndex — Vorberechnung pro Durchlauf & Einlinien-Cache', () => {
+  const makeMixedPlan = () => {
+    const nodes: Node[] = [
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { nominalVoltage: 12, capacity: 100 } },
+      { id: 'bus', type: 'busbar', position: { x: 160, y: 0 }, data: {} },
+      { id: 'bus-minus', type: 'busbar', position: { x: 160, y: 120 }, data: {} },
+      { id: 'c1', type: 'consumer', position: { x: 320, y: 0 }, data: { watts: 360 } },
+      { id: 'c2', type: 'consumer', position: { x: 320, y: 100 }, data: { watts: 240 } },
+      { id: 'mppt', type: 'mppt', position: { x: 0, y: 200 }, data: { maxAmps: 30 } },
+      { id: 'pv1', type: 'solar', position: { x: -240, y: 160 }, data: { watts: 150, vmp: 19.4, voc: 23.2 } },
+      { id: 'pv2', type: 'solar', position: { x: -240, y: 260 }, data: { watts: 150, vmp: 19.4, voc: 23.2 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat-bus',
+        source: 'bat',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 4, crossSection: 2.5, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-bus-c1',
+        source: 'bus',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-bus-c2',
+        source: 'bus',
+        target: 'c2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-bat-minus',
+        source: 'bat',
+        target: 'bus-minus',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 4, crossSection: 2.5, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-pv1-mppt',
+        source: 'pv1',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_in_plus',
+        data: { length: 5, crossSection: 4, edgeDomain: 'Solar' },
+      },
+      {
+        id: 'e-pv2-mppt',
+        source: 'pv2',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_in_plus',
+        data: { length: 5, crossSection: 4, edgeDomain: 'Solar' },
+      },
+    ];
+    return { nodes, edges };
+  };
+
+  it('ruft getSystemVoltage, getCableCurrents und solarArrayTopologyOf höchstens einmal pro Durchlauf auf', () => {
+    const { nodes, edges } = makeMixedPlan();
+    // Strommodell vorwärmen, damit nur die Aufrufe von markErrorEdgesZIndex gezählt werden
+    // (ein kalter computeCableCurrents-Lauf ruft intern zusätzlich getSystemVoltage auf).
+    currentFlow.getCableCurrents(nodes, edges);
+
+    const sysVoltageSpy = vi.spyOn(vdeStandards, 'getSystemVoltage');
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+    const solarTopoSpy = vi.spyOn(solar, 'solarArrayTopologyOf');
+
+    const marked = markErrorEdgesZIndex(edges, nodes, () => 0, undefined, edges);
+
+    expect(marked).toHaveLength(edges.length);
+    expect(sysVoltageSpy).toHaveBeenCalledTimes(1);
+    expect(currentsSpy).toHaveBeenCalledTimes(1);
+    expect(solarTopoSpy).toHaveBeenCalledTimes(1);
+
+    // Ohne Solar-Kanten wird solarArrayTopologyOf von markErrorEdgesZIndex gar nicht aufgerufen.
+    const dcOnlyEdges = edges.filter((e) => e.data?.edgeDomain !== 'Solar');
+    currentFlow.getCableCurrents(nodes, dcOnlyEdges);
+    solarTopoSpy.mockClear();
+    markErrorEdgesZIndex(dcOnlyEdges, nodes, () => 0, undefined, dcOnlyEdges);
+    expect(solarTopoSpy).toHaveBeenCalledTimes(0);
+
+    sysVoltageSpy.mockRestore();
+    currentsSpy.mockRestore();
+    solarTopoSpy.mockRestore();
+  });
+
+  it('liefert mit EdgeDropPassContext identische Ergebnisse wie ohne PassContext', () => {
+    const { nodes, edges } = makeMixedPlan();
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const cableCurrents = currentFlow.getCableCurrents(nodes, edges);
+    const dcSystemVoltage = vdeStandards.getSystemVoltage(nodes);
+    const solarTopology = solar.solarArrayTopologyOf(nodes, edges);
+
+    for (const edge of edges) {
+      const withoutContext = edgeDropInputs(
+        edge,
+        nodeMap.get(edge.source),
+        nodeMap.get(edge.target),
+        nodes,
+        edges
+      );
+      const withContext = edgeDropInputs(
+        edge,
+        nodeMap.get(edge.source),
+        nodeMap.get(edge.target),
+        nodes,
+        edges,
+        undefined,
+        { cableCurrents, dcSystemVoltage, solarTopology }
+      );
+      expect(withContext).toEqual(withoutContext);
+    }
+  });
+
+  it('trifft im Einlinien-Modus den kanonischen modelCache ohne Zusatz-Solve', () => {
+    const { nodes, edges } = makeMixedPlan();
+    const solveSpy = vi.spyOn(batteryBank, 'deriveBatteryBanks');
+
+    // Kanonischen Cache vorwärmen
+    currentFlow.getCableCurrents(nodes, edges);
+    expect(solveSpy).toHaveBeenCalledTimes(1);
+
+    const projection = projectSingleLineGraph(nodes, edges);
+    const detailMarked = markErrorEdgesZIndex(edges, nodes, () => 0, undefined, edges);
+    const singleLineMarked = markErrorEdgesZIndex(projection.edges, nodes, () => 0, undefined, edges, nodes);
+
+    expect(solveSpy).toHaveBeenCalledTimes(1);
+    const detailErrorIds = new Set(
+      detailMarked.filter((e) => e.zIndex === ERROR_EDGE_Z_INDEX).map((e) => e.id)
+    );
+    for (const projectedEdge of singleLineMarked) {
+      expect(projectedEdge.zIndex === ERROR_EDGE_Z_INDEX).toBe(detailErrorIds.has(projectedEdge.id));
+    }
+
+    solveSpy.mockRestore();
+  });
+
+  it('erkennt exakt die Kanten, die auf Endpunktdistanz zurückfallen', () => {
+    const routes = new Map<string, { length?: number }>([['e-routed', { length: 420 }]]);
+
+    expect(edgeUsesEndpointDistanceFallback({ id: 'e-explicit', data: { length: 3 } }, routes)).toBe(false);
+    expect(edgeUsesEndpointDistanceFallback({ id: 'e-routed', data: {} }, routes)).toBe(false);
+    expect(edgeUsesEndpointDistanceFallback({ id: 'e-water', type: 'waterPipe', data: {} }, routes)).toBe(
+      false
+    );
+    expect(edgeUsesEndpointDistanceFallback({ id: 'e-unrouted', data: {} }, routes)).toBe(true);
   });
 });

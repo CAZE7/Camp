@@ -1,7 +1,7 @@
 /**
  * lib/seo/rechnerLeiste.ts — Reine Fachdaten der Schnellzugriffsleiste auf die
- * sechs Einzelrechner (Kabelquerschnitt, Batterie, Solar, Spannungsabfall,
- * Heizlast, Dach).
+ * sieben Einzelrechner (Kabelquerschnitt, Batterie, Solar, Spannungsabfall,
+ * Wechselrichter, Heizlast, Dach).
  *
  * Reine Datenschicht unter `lib/` (kein React, keine App-/Component-Importe),
  * genutzt von `components/seo/RechnerLeiste.tsx` (Re-Export) und
@@ -20,9 +20,9 @@ export type RechnerEintrag = {
 export const RECHNER_LEISTE_HEADING = 'Direkt rechnen';
 
 export const RECHNER_LEISTE_SUBTITLE =
-  'Sechs Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.';
+  'Sieben Rechner für die Fragen vor dem Plan — kostenlos, ohne Anmeldung.';
 
-/** Die sechs Rechner, die den Weg von der Frage zur Zahl abkürzen. */
+/** Die sieben Rechner, die den Weg von der Frage zur Zahl abkürzen. */
 export const RECHNER_LEISTE: readonly RechnerEintrag[] = [
   {
     href: '/camper-elektrik/kabelquerschnitt/',
@@ -43,6 +43,11 @@ export const RECHNER_LEISTE: readonly RechnerEintrag[] = [
     href: '/rechner/spannungsabfall-12v/',
     label: 'Spannungsabfall',
     detail: 'Bewerten, welche Spannung eine vorhandene Leitung verliert.',
+  },
+  {
+    href: '/rechner/wechselrichter/',
+    label: 'Wechselrichter',
+    detail: 'Dauerleistung, Anlaufspitze und DC-Eingangsstrom bestimmen.',
   },
   {
     href: '/tools/heizung/',

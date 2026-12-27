@@ -1,0 +1,11 @@
+/* Route-scoped reduced-motion fallback for /guides/camper-ausbauguide.
+   Extracted from app/globals.css so other routes do not download this rule. */
+@media (prefers-reduced-motion: reduce) {
+  /* GSAP-Timelines respektieren dies nicht automatisch — die Client-
+     Komponente RoadTripAnimation prüft matchMedia zusätzlich und rendert
+     dann statisch. Hier verstecken wir den fahrenden Camper zur Sicherheit. */
+  .road-trip-animation .road-trip-camper {
+    opacity: 0 !important;
+    transform: none !important;
+  }
+}

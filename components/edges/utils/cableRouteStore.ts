@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect, useSyncExternalStore } from 'react';
+import { useMemo, useRef, useLayoutEffect, useSyncExternalStore } from 'react';
 import { useStore, useStoreApi, type Edge } from '@xyflow/react';
 import {
   nodeHandleBounds,
@@ -10,7 +10,7 @@ import {
   type RoutableNode,
 } from './nodeGeometry';
 import { NODE_FALLBACK_HEIGHT, NODE_FALLBACK_WIDTH, nodeObstacleMap } from './pathfinding';
-import { collectRoutableNodes } from './routableNodes';
+import { collectRoutableNodes, type PresentationAwareNode } from './routableNodes';
 import {
   createRoutingTraceSnapshot,
   describeRoutingStateChange,
@@ -417,21 +417,107 @@ export const requestCableRouteOptimization = (): void => {
   optimizeCurrentPlan?.();
 };
 
+export type CableRouteSignatureState = {
+  routing: string;
+  diagnosticGeometry: string;
+};
+
+type CableRouteSignatureNode = GeometryNode &
+  PresentationAwareNode & {
+    id: string;
+  };
+
+export type CableRouteSignatureSelectorState = {
+  nodeLookup: ReadonlyMap<string, CableRouteSignatureNode>;
+  edges: readonly EdgeTopologySignatureInput[];
+};
+
+type CachedNodeEntry = {
+  node: CableRouteSignatureNode;
+  positionAbsolute: unknown;
+  handleBounds: unknown;
+  measured: unknown;
+};
+
+/**
+ * Erzeugt einen pro `CableRouteSync`-Instanz memoisierten Zustand-Selektor.
+ *
+ * React Flow v12 mutiert `nodeLookup` (Map) und `node.internals.positionAbsolute`
+ * in-place, während Pan/Zoom-Updates den Store bei 60 Hz mit unveränderten
+ * Graph-Referenzen feuern. Der Guard prüft deshalb `edges`, `nodeLookup.size`,
+ * `routingDebugEnabled()` und pro Eintrag die Referenzen von `node`,
+ * `node.internals?.positionAbsolute`, `node.internals?.handleBounds` und
+ * `node.measured`. Bei unverändertem Graphen entfällt jede Serialisierung.
+ */
+export function createCableRouteSignatureSelector(): (
+  state: CableRouteSignatureSelectorState
+) => CableRouteSignatureState {
+  let cachedDebugEnabled = false;
+  let cachedEdges: readonly EdgeTopologySignatureInput[] | undefined;
+  let cachedEntries: CachedNodeEntry[] = [];
+  let cachedResult: CableRouteSignatureState | undefined;
+
+  return (state: CableRouteSignatureSelectorState): CableRouteSignatureState => {
+    const debugEnabled = routingDebugEnabled();
+    if (
+      cachedResult !== undefined &&
+      cachedDebugEnabled === debugEnabled &&
+      cachedEdges === state.edges &&
+      cachedEntries.length === state.nodeLookup.size
+    ) {
+      let allMatch = true;
+      let index = 0;
+      for (const node of state.nodeLookup.values()) {
+        const entry = cachedEntries[index];
+        if (
+          entry === undefined ||
+          entry.node !== node ||
+          entry.positionAbsolute !== node.internals?.positionAbsolute ||
+          entry.handleBounds !== node.internals?.handleBounds ||
+          entry.measured !== node.measured
+        ) {
+          allMatch = false;
+          break;
+        }
+        index += 1;
+      }
+      if (allMatch) return cachedResult;
+    }
+
+    const nextEntries: CachedNodeEntry[] = [];
+    for (const node of state.nodeLookup.values()) {
+      nextEntries.push({
+        node,
+        positionAbsolute: node.internals?.positionAbsolute,
+        handleBounds: node.internals?.handleBounds,
+        measured: node.measured,
+      });
+    }
+
+    const { routable } = collectRoutableNodes(state.nodeLookup.values());
+    const nextResult: CableRouteSignatureState = {
+      routing: `${nodeLayoutSignature(routable)}#${edgeTopologySignature(state.edges)}`,
+      diagnosticGeometry: debugEnabled
+        ? routingDebugGeometrySignature(state.nodeLookup.values() as Iterable<RoutingDebugNode>)
+        : '',
+    };
+
+    cachedDebugEnabled = debugEnabled;
+    cachedEdges = state.edges;
+    cachedEntries = nextEntries;
+    cachedResult = nextResult;
+    return nextResult;
+  };
+}
+
 export function CableRouteSync() {
   const store = useStoreApi();
+  const selectSignatureState = useMemo(() => createCableRouteSignatureSelector(), []);
   // v12: `nodeLookup` enthält gemessene Maße, absolute Position und Handles.
   // Nur routbare Bauteile bilden die Route-Signatur; separat halten wir die
   // Presentation-Signatur, aber nur mit aktivierter Diagnose.
   const signatureState = useStore(
-    (s) => {
-      const { routable } = collectRoutableNodes(s.nodeLookup.values());
-      return {
-        routing: `${nodeLayoutSignature(routable)}#${edgeTopologySignature(s.edges)}`,
-        diagnosticGeometry: routingDebugEnabled()
-          ? routingDebugGeometrySignature(s.nodeLookup.values() as Iterable<RoutingDebugNode>)
-          : '',
-      };
-    },
+    selectSignatureState,
     (before, after) =>
       before.routing === after.routing &&
       (!routingDebugEnabled() || before.diagnosticGeometry === after.diagnosticGeometry)
@@ -446,14 +532,13 @@ export function CableRouteSync() {
   // a measured/changed presentation-only node gets a trace record but can
   // never cancel a pending route or schedule a new one.
   useLayoutEffect(() => {
-    const state = store.getState();
-    const all = [...state.nodeLookup.values()] as unknown as RoutableNode[];
-    const edgeRefs = state.edges as RouteEdgeRef[];
-    const { routable } = collectRoutableNodes(all);
-    const routingSignature = `${nodeLayoutSignature(routable)}#${edgeTopologySignature(edgeRefs)}`;
+    const routingSignature = signatureState.routing;
     const routingChanged = previousSignatureRef.current !== routingSignature;
 
     if (routingDebugEnabled()) {
+      const state = store.getState();
+      const all = [...state.nodeLookup.values()] as unknown as RoutableNode[];
+      const edgeRefs = state.edges as RouteEdgeRef[];
       const snapshot = createRoutingTraceSnapshot(all, edgeRefs, routingSignature);
       const change = describeRoutingStateChange(previousTraceSnapshotRef.current, snapshot);
       if (

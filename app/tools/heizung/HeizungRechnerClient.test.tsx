@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HEATER_CATALOG } from '@/lib/heaterCatalog';
 import { PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
@@ -61,6 +61,8 @@ describe('HeizungRechnerClient handoff', () => {
 
     render(<HeizungRechnerClient />);
 
-    expect(await screen.findByText(/Mercedes-Benz Sprinter \(906\/907\) L3 \(Long\)/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Fahrzeug')).toHaveValue('sprinter-l3');
+    });
   });
 });

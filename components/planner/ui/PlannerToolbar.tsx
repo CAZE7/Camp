@@ -33,7 +33,7 @@ import { computeTriggerAnchoredPosition, useClampedPopoverPosition } from './use
 import { useDismissableLayer } from './useDismissableLayer';
 import { PLANNER_TEMPLATES } from '../templates';
 import { openEblRetrofitWizard } from '../EblRetrofitWizard';
-import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
+import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
 /**
  * Werkzeugleiste: die primären Aktionen des Planers, dauerhaft sichtbar.
@@ -425,8 +425,10 @@ export function PlannerToolbar({
       onSearch();
       return;
     }
-    window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
-  }, [onSearch]);
+    window.dispatchEvent(
+      new CustomEvent(isSearchOpen ? CLOSE_CANVAS_SEARCH_EVENT : OPEN_CANVAS_SEARCH_EVENT)
+    );
+  }, [isSearchOpen, onSearch]);
   const moreButtonRef = React.useRef<HTMLButtonElement>(null);
   const closeMore = React.useCallback(
     (restoreFocus = false) => {
