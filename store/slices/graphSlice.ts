@@ -1135,51 +1135,98 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const targets = computeDistributedPositions(rects, mode, PLANNER_SNAP_GRID[0]);
     applyArrangedPositions(current, set, isWater, domainNodes, targets);
   },
-  updateNodeData: (id, data) =>
-    set((state) => {
-      if (state.readOnlyShare) return state;
+  updateNodeData: (id, data) => {
+    const current = get();
+    if (current.readOnlyShare) return;
 
-      const filterValidPatch = (
-        nodeType: string | null | undefined,
-        patch: Record<string, unknown>
-      ): Record<string, unknown> => {
-        const valid: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(patch)) {
-          if (isNodeDataFieldValid(nodeType, key, value)) {
-            valid[key] = value;
-          }
+    const filterValidPatch = (
+      nodeType: string | null | undefined,
+      patch: Record<string, unknown>
+    ): Record<string, unknown> => {
+      const valid: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(patch)) {
+        if (isNodeDataFieldValid(nodeType, key, value)) {
+          valid[key] = value;
         }
-        return valid;
-      };
+      }
+      return valid;
+    };
 
-      const applyNodeDataPatch = (
-        currentData: Record<string, unknown>,
-        validPatch: Record<string, unknown>
-      ): { nextData: Record<string, unknown>; changedKeys: string[] } => {
-        const nextData: Record<string, unknown> = { ...currentData };
-        const changedKeys: string[] = [];
-        for (const [key, value] of Object.entries(validPatch)) {
-          if (value === undefined) {
-            if (Object.prototype.hasOwnProperty.call(nextData, key)) {
-              delete nextData[key];
-              changedKeys.push(key);
-            }
-          } else {
-            nextData[key] = value;
+    const applyNodeDataPatch = (
+      currentData: Record<string, unknown>,
+      validPatch: Record<string, unknown>
+    ): { nextData: Record<string, unknown>; changedKeys: string[] } => {
+      const nextData: Record<string, unknown> = { ...currentData };
+      const changedKeys: string[] = [];
+      for (const [key, value] of Object.entries(validPatch)) {
+        if (value === undefined) {
+          if (Object.prototype.hasOwnProperty.call(nextData, key)) {
+            delete nextData[key];
             changedKeys.push(key);
           }
+        } else {
+          nextData[key] = value;
+          changedKeys.push(key);
         }
-        return { nextData, changedKeys };
-      };
+      }
+      return { nextData, changedKeys };
+    };
+
+    const isIncompatibleBusbarEdge = (
+      edge: Edge<CableEdgeData>,
+      busbarId: string,
+      allowedPole: 'plus' | 'minus'
+    ): boolean => {
+      if (edge.source === busbarId) {
+        const pole = handlePolarity(edge.sourceHandle);
+        if (pole !== null && pole !== allowedPole) return true;
+      }
+      if (edge.target === busbarId) {
+        const pole = handlePolarity(edge.targetHandle);
+        if (pole !== null && pole !== allowedPole) return true;
+      }
+      return false;
+    };
+
+    let effectivePatch: Record<string, unknown> = data as Record<string, unknown>;
+    const targetElectricNode = current.nodes.find((n) => n.id === id);
+    if (targetElectricNode?.type === 'busbar') {
+      const validPatch = filterValidPatch(targetElectricNode.type, effectivePatch);
+      const { nextData, changedKeys } = applyNodeDataPatch(
+        targetElectricNode.data as Record<string, unknown>,
+        validPatch
+      );
+      if (changedKeys.includes('role')) {
+        const allowedPole = allowedPoleForNode(targetElectricNode.type, nextData);
+        if (allowedPole !== null) {
+          const conflictingLockedEdges = current.edges.filter(
+            (edge) => isIncompatibleBusbarEdge(edge, id, allowedPole) && isRouteLocked(edge)
+          );
+          if (conflictingLockedEdges.length > 0) {
+            for (const edge of conflictingLockedEdges) {
+              reportLockedMutation(current, edge, 'delete', id);
+            }
+            const restPatch: Record<string, unknown> = {};
+            for (const [key, value] of Object.entries(effectivePatch)) {
+              if (key !== 'role') restPatch[key] = value;
+            }
+            if (Object.keys(restPatch).length === 0) return;
+            effectivePatch = restPatch;
+          }
+        }
+      }
+    }
+
+    set((state) => {
+      if (state.readOnlyShare) return state;
 
       let electricChanged = false;
       let appliedBusbarRole = false;
       const appliedKeys = new Set<string>();
-      const rawPatch = data as Record<string, unknown>;
 
       const nextNodes = state.nodes.map((n) => {
         if (n.id !== id) return n;
-        const validPatch = filterValidPatch(n.type, rawPatch);
+        const validPatch = filterValidPatch(n.type, effectivePatch);
         const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
         if (changedKeys.length === 0) return n;
         electricChanged = true;
@@ -1193,7 +1240,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       let waterChanged = false;
       const nextWaterNodes = state.waterNodes.map((n) => {
         if (n.id !== id) return n;
-        const validPatch = filterValidPatch(n.type, rawPatch);
+        const validPatch = filterValidPatch(n.type, effectivePatch);
         const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
         if (changedKeys.length === 0) return n;
         waterChanged = true;
@@ -1214,22 +1261,16 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           updatedNode?.data as Record<string, unknown> | undefined
         );
         if (allowedPole !== null) {
-          const filtered = state.edges.filter((edge) => {
-            if (edge.source === id) {
-              const pole = handlePolarity(edge.sourceHandle);
-              if (pole !== null && pole !== allowedPole) return false;
-            }
-            if (edge.target === id) {
-              const pole = handlePolarity(edge.targetHandle);
-              if (pole !== null && pole !== allowedPole) return false;
-            }
-            return true;
-          });
+          const filtered = state.edges.filter(
+            (edge) => isRouteLocked(edge) || !isIncompatibleBusbarEdge(edge, id, allowedPole)
+          );
           if (filtered.length !== state.edges.length) {
             nextEdges = filtered;
           }
         }
       }
+
+      const prunedNodes = nextEdges !== state.edges ? pruneConduitNodes(nextNodes, nextEdges) : nextNodes;
 
       const coalesceKey = appliedKeys.has('presetId')
         ? undefined
@@ -1238,7 +1279,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return withHistoryIfChanged(
         state,
         withElectricalRevisionIfChanged(state, {
-          nodes: electricChanged ? nextNodes : state.nodes,
+          nodes: electricChanged ? prunedNodes : state.nodes,
           waterNodes: waterChanged ? nextWaterNodes : state.waterNodes,
           ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
         }),
@@ -1248,7 +1289,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Wechsel sauber einzeln rückgängig gemacht werden kann.
         coalesceKey
       );
-    }),
+    });
+  },
   handleChangeLength: (id, length) =>
     set((state) => {
       if (state.readOnlyShare) return state;

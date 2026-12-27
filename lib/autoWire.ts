@@ -1190,10 +1190,13 @@ export function performAutoWiring(
   //
   // Erhalten werden genau die ANGABEN, die AutoWire nicht rechnet: die Länge
   // (Tatsache der Verkabelung, wie `watts` am Verbraucher), die
-  // Datenblattwerte des Schutzorgans (`fuseOffset`, `fuseType`,
-  // `fuseBreakingCapacity`, `acProtection`). Querschnitt, Sicherungsgröße und
-  // die Warnmarker bleiben berechnet — dafür ist der Knopf da; die erhaltene
-  // Länge fließt in diese Rechnung ein (Spannungsfall).
+  // Verlegebedingungen (`installationCondition`, `ambientC`,
+  // `bundledCircuits`, `cableInsulation`, `manufacturerIzA`) sowie die
+  // Datenblattwerte des Schutzorgans (`fuseOffset`, `fuseType`, `i2A`,
+  // `fuseBreakingCapacity`, `fuseMaxVoltageV`, `acProtection`). Querschnitt,
+  // Sicherungsgröße und die Warnmarker bleiben berechnet — dafür ist der Knopf
+  // da; die erhaltene Länge und die Verlegebedingungen fließen in diese
+  // Rechnung ein (Spannungsfall, Derating, Sicherungsauslegung).
   //
   // Die Quelle sind ausschließlich Auto-Kanten FRÜHERER Läufe
   // (`isAutoWiredEdge`), geschlüsselt über die Verbindung — nicht über die ID,
@@ -1214,10 +1217,36 @@ export function performAutoWiring(
     }
     if (previous.fuseOffset !== undefined) edge.data.fuseOffset = previous.fuseOffset;
     if (isFuseType(previous.fuseType)) edge.data.fuseType = previous.fuseType;
+    if (typeof previous.i2A === 'number' && Number.isFinite(previous.i2A) && previous.i2A > 0) {
+      edge.data.i2A = previous.i2A;
+    }
     if (Number(previous.fuseBreakingCapacity) > 0)
       edge.data.fuseBreakingCapacity = previous.fuseBreakingCapacity;
     if (Number(previous.fuseMaxVoltageV) > 0) edge.data.fuseMaxVoltageV = previous.fuseMaxVoltageV;
     if (previous.acProtection !== undefined) edge.data.acProtection = previous.acProtection;
+    if (typeof previous.installationCondition === 'string' && previous.installationCondition.length > 0) {
+      edge.data.installationCondition = previous.installationCondition;
+    }
+    if (typeof previous.ambientC === 'number' && Number.isFinite(previous.ambientC)) {
+      edge.data.ambientC = previous.ambientC;
+    }
+    if (
+      typeof previous.bundledCircuits === 'number' &&
+      Number.isFinite(previous.bundledCircuits) &&
+      previous.bundledCircuits > 0
+    ) {
+      edge.data.bundledCircuits = previous.bundledCircuits;
+    }
+    if (typeof previous.cableInsulation === 'string' && previous.cableInsulation.length > 0) {
+      edge.data.cableInsulation = previous.cableInsulation;
+    }
+    if (
+      typeof previous.manufacturerIzA === 'number' &&
+      Number.isFinite(previous.manufacturerIzA) &&
+      previous.manufacturerIzA > 0
+    ) {
+      edge.data.manufacturerIzA = previous.manufacturerIzA;
+    }
   }
 
   // Nutzer-DC-Kanten mitdimensionieren (thermisch + Spannungsfall, Sicherungen korrigieren)

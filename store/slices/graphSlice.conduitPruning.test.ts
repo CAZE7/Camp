@@ -163,4 +163,37 @@ describe('graphSlice — Lebenszyklus-Bereinigung von conduit.data.assignedEdges
     const importedConduit = usePlannerStore.getState().nodes.find((n) => n.id === 'k1');
     expect(importedConduit?.data?.assignedEdges).toEqual(['e1']);
   });
+
+  it('entfernt abgetrennte Kanten-IDs aus Leerrohren beim Polaritätswechsel einer Sammelschiene', () => {
+    const bat = makeNode('bat', 'battery');
+    const bus = makeNode('bus', 'busbar', { role: 'positive', rating: 250 });
+    const load = makeNode('load', 'consumer', { watts: 60 });
+    const kAffected = makeNode('k-affected', 'conduit', {
+      conduitType: 'EN 20',
+      assignedEdges: ['e-plus', 'e-minus'],
+    });
+    const kUnrelated = makeNode('k-unrelated', 'conduit', {
+      conduitType: 'EN 25',
+      assignedEdges: ['e-minus'],
+    });
+    const ePlus = makeEdge('e-plus', 'bat', 'bus');
+    const eMinus: Edge<CableEdgeData> = {
+      ...makeEdge('e-minus', 'bus', 'load'),
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+    };
+
+    usePlannerStore.setState({
+      nodes: [bat, bus, load, kAffected, kUnrelated],
+      edges: [ePlus, eMinus],
+    });
+
+    usePlannerStore.getState().updateNodeData('bus', { role: 'negative' });
+
+    const state = usePlannerStore.getState();
+    expect(state.nodes.find((n) => n.id === 'bus')?.data?.role).toBe('negative');
+    expect(state.edges.map((e) => e.id)).toEqual(['e-minus']);
+    expect(state.nodes.find((n) => n.id === 'k-affected')?.data?.assignedEdges).toEqual(['e-minus']);
+    expect(state.nodes.find((n) => n.id === 'k-unrelated')).toBe(kUnrelated);
+  });
 });

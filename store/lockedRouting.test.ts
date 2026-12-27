@@ -95,4 +95,108 @@ describe('fixierte Leitungen im Plan-Store', () => {
     expect(usePlannerStore.getState().edges).toEqual([]);
     expect(usePlannerStore.getState().plannerErrors).toEqual([]);
   });
+
+  it('blockiert Polaritätswechsel einer Sammelschiene, wenn eine fixierte Leitung dadurch entfallen würde', () => {
+    const busbarNodes: Node[] = [
+      { id: 'battery', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      {
+        id: 'bus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus-Schiene', role: 'positive', rating: 250 },
+      },
+      { id: 'load', type: 'consumer', position: { x: 400, y: 0 }, data: { label: 'Last' } },
+    ];
+    const lockedIn: Edge<CableEdgeData> = {
+      id: 'locked-in',
+      source: 'battery',
+      sourceHandle: 'plus',
+      target: 'bus',
+      targetHandle: 'plus',
+      data: { intent: 'locked', locked: true, lockedWaypoints: snapshot, crossSection: 16 },
+    };
+    const lockedOut: Edge<CableEdgeData> = {
+      id: 'locked-out',
+      source: 'bus',
+      sourceHandle: 'plus',
+      target: 'load',
+      targetHandle: 'plus',
+      data: { intent: 'locked', locked: true, lockedWaypoints: snapshot, crossSection: 6 },
+    };
+    usePlannerStore.setState({
+      nodes: busbarNodes,
+      edges: [lockedIn, lockedOut],
+      plannerErrors: [],
+      lockedMutationErrors: [],
+    });
+
+    usePlannerStore.getState().updateNodeData('bus', { role: 'negative' });
+
+    const state = usePlannerStore.getState();
+    expect(state.nodes.find((n) => n.id === 'bus')?.data.role).toBe('positive');
+    expect(state.edges.map((e) => e.id)).toEqual(['locked-in', 'locked-out']);
+    expect(state.edges[0]?.data?.lockedWaypoints).toEqual(snapshot);
+    expect(state.plannerErrors).toContainEqual(
+      expect.objectContaining({
+        code: 'ROUTING_LOCKED_MUTATION',
+        nodeIds: ['bus'],
+        edgeIds: ['locked-in'],
+      })
+    );
+    expect(state.plannerErrors).toContainEqual(
+      expect.objectContaining({
+        code: 'ROUTING_LOCKED_MUTATION',
+        nodeIds: ['bus'],
+        edgeIds: ['locked-out'],
+      })
+    );
+    expect(state.lockedMutationErrors).toContainEqual(
+      expect.objectContaining({ code: 'ROUTING_LOCKED_MUTATION', edgeIds: ['locked-in'] })
+    );
+    expect(state.lockedMutationErrors).toContainEqual(
+      expect.objectContaining({ code: 'ROUTING_LOCKED_MUTATION', edgeIds: ['locked-out'] })
+    );
+  });
+
+  it('blockiert nur den konfligierenden Rollenwechsel bei kombiniertem Busbar-Patch ohne hängende Handles', () => {
+    const busbarNodes: Node[] = [
+      { id: 'battery', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      {
+        id: 'bus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus-Schiene', role: 'positive', rating: 250 },
+      },
+    ];
+    const lockedEdge: Edge<CableEdgeData> = {
+      id: 'locked-bus-edge',
+      source: 'battery',
+      sourceHandle: 'plus',
+      target: 'bus',
+      targetHandle: 'plus',
+      data: { intent: 'locked', locked: true, lockedWaypoints: snapshot, crossSection: 16 },
+    };
+    usePlannerStore.setState({
+      nodes: busbarNodes,
+      edges: [lockedEdge],
+      plannerErrors: [],
+      lockedMutationErrors: [],
+    });
+
+    usePlannerStore.getState().updateNodeData('bus', { role: 'negative', label: 'Haupt-Plus-Schiene' });
+
+    const state = usePlannerStore.getState();
+    const bus = state.nodes.find((n) => n.id === 'bus');
+    expect(bus?.data.role).toBe('positive');
+    expect(bus?.data.label).toBe('Haupt-Plus-Schiene');
+    expect(state.edges.map((e) => e.id)).toEqual(['locked-bus-edge']);
+    expect(state.edges[0]?.data?.lockedWaypoints).toEqual(snapshot);
+    expect(state.lockedMutationErrors).toContainEqual(
+      expect.objectContaining({
+        code: 'ROUTING_LOCKED_MUTATION',
+        nodeIds: ['bus'],
+        edgeIds: ['locked-bus-edge'],
+      })
+    );
+  });
 });
