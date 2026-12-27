@@ -151,4 +151,32 @@ describe('SharePlanModal', () => {
     expect(preview.textContent).not.toContain('Systemspannung:');
     expect(screen.queryByTestId('share-warnings-badge')).not.toBeInTheDocument();
   });
+
+  it('unterstützt Roving-tabIndex und Pfeil-/Home-/End-Tasten beim Freigabe-Modus', async () => {
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const roRadio = await screen.findByTestId('share-mode-ro');
+    const editRadio = screen.getByTestId('share-mode-edit');
+
+    expect(roRadio).toHaveAttribute('tabindex', '0');
+    expect(editRadio).toHaveAttribute('tabindex', '-1');
+
+    roRadio.focus();
+    fireEvent.keyDown(roRadio, { key: 'ArrowRight' });
+    expect(editRadio).toHaveFocus();
+    expect(editRadio).toHaveAttribute('aria-checked', 'true');
+    expect(editRadio).toHaveAttribute('tabindex', '0');
+    expect(roRadio).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.keyDown(editRadio, { key: 'Home' });
+    expect(roRadio).toHaveFocus();
+    expect(roRadio).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.keyDown(roRadio, { key: 'End' });
+    expect(editRadio).toHaveFocus();
+    expect(editRadio).toHaveAttribute('aria-checked', 'true');
+  });
 });
