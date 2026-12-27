@@ -353,6 +353,10 @@ function reportLockedMutation(
 
 const lockedElectricalEdges = (edges: readonly Edge<CableEdgeData>[]) => edges.filter(isRouteLocked);
 
+function isElectricSingleLineView(state: Pick<PlannerState, 'viewMode' | 'planView'>): boolean {
+  return state.viewMode === 'electric' && state.planView === 'single-line';
+}
+
 function resolveSingleLineBundleIds(
   state: Pick<PlannerState, 'viewMode' | 'planView' | 'nodes' | 'edges' | 'electricalRevision'>,
   edgeId: string
@@ -1610,12 +1614,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     });
   },
   isValidConnection: (connection) => {
-    if (get().readOnlyShare) return false;
+    const current = get();
+    if (current.readOnlyShare || isElectricSingleLineView(current)) return false;
     const ignoreEdgeId = 'id' in connection && typeof connection.id === 'string' ? connection.id : undefined;
-    return get().evaluateConnection(connection, ignoreEdgeId ? { ignoreEdgeId } : undefined).allowed;
+    return current.evaluateConnection(connection, ignoreEdgeId ? { ignoreEdgeId } : undefined).allowed;
   },
   onConnect: (connection) => {
-    if (get().readOnlyShare) return;
+    const current = get();
+    if (current.readOnlyShare || isElectricSingleLineView(current)) return;
     if (!connection.source || !connection.target) return;
     // Selbstschleifen (Quelle = Ziel) lehnen auch React Flows addEdge und
     // die Heilung nicht generell ab — sie wären aber topologisch sinnlos
@@ -1697,6 +1703,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   reconnectEdge: (edgeId, newConnection) => {
     const current = get();
     if (current.readOnlyShare) return { status: 'blocked', reason: 'read-only' };
+    if (isElectricSingleLineView(current)) return { status: 'blocked', reason: 'single-line' };
 
     const { viewMode, nodes, edges, waterNodes, waterEdges } = current;
     const nextSourceHandle = newConnection.sourceHandle ?? null;
