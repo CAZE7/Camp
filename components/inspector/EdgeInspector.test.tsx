@@ -152,7 +152,7 @@ describe('V2-INTENT-002: Verbindlichkeit', () => {
     expect(onChangeIntent).toHaveBeenCalledWith('edge-1', 'locked');
   });
 
-  it('zeigt „Verlauf zurücksetzen“ nur bei vorhandenen lockedWaypoints und setzt auf Automatik zurück', () => {
+  it('zeigt „Verlauf zurücksetzen“ sofort ohne Aufklappen von „Automatik & Routing“ und setzt auf Automatik zurück', () => {
     const onChangeIntent = vi.fn();
     const { rerender } = render(
       <EdgeInspector edge={edge({})} onChangeLength={vi.fn()} onChangeIntent={onChangeIntent} />
@@ -174,10 +174,38 @@ describe('V2-INTENT-002: Verbindlichkeit', () => {
         onChangeIntent={onChangeIntent}
       />
     );
+    const routingToggle = screen.getByRole('button', { name: /Automatik & Routing/i });
+    expect(routingToggle).toHaveAttribute('aria-expanded', 'false');
+
     const resetButton = screen.getByTestId('edge-reset-route');
+    expect(resetButton).toBeVisible();
     expect(resetButton).toHaveTextContent('Verlauf zurücksetzen');
+
+    fireEvent.click(routingToggle);
+    expect(routingToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByTestId('edge-reset-route')).toHaveLength(1);
+
     fireEvent.click(resetButton);
     expect(onChangeIntent).toHaveBeenCalledWith('edge-1', 'auto');
+  });
+
+  it('blendet „Verlauf zurücksetzen“ aus, wenn allowRouteReset false ist (z. B. Einlinienplan)', () => {
+    render(
+      <EdgeInspector
+        edge={edge({
+          intent: 'locked',
+          locked: true,
+          lockedWaypoints: [
+            { x: 100, y: 50 },
+            { x: 100, y: 112 },
+          ],
+        })}
+        allowRouteReset={false}
+        onChangeLength={vi.fn()}
+        onChangeIntent={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('edge-reset-route')).toBeNull();
   });
 
   it('blendet „Verlauf zurücksetzen“ im readOnly-Modus aus', () => {

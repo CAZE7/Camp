@@ -127,6 +127,8 @@ interface InspectorProps {
   onChangeAcProtection?: (id: string, acProtection: CableEdgeData['acProtection']) => void;
   /** UX-009: Endpunkt einer Leitung zerstörungsfrei umhängen. */
   onReconnectEdge?: (id: string, connection: Connection) => ReconnectEdgeResult;
+  /** Blendet „Verlauf zurücksetzen“ im EdgeInspector aus (z. B. im Einlinienplan). */
+  allowRouteReset?: boolean;
 
   // data props
   edges?: Edge[];
@@ -1056,6 +1058,7 @@ export default function Inspector({
   onChangeIntent,
   onChangeAcProtection,
   onReconnectEdge,
+  allowRouteReset = true,
   edges,
   nodes,
   chargingTimeStr,
@@ -1174,6 +1177,7 @@ export default function Inspector({
                 nodes={nodes}
                 edges={edges}
                 bundledConductorCount={effectiveBundledCount > 1 ? effectiveBundledCount : undefined}
+                allowRouteReset={allowRouteReset}
               />
             )}
             {!readOnly && onDelete && (
