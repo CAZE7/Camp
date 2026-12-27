@@ -252,7 +252,7 @@ function DachPlanerCanvas() {
   };
 
   return (
-    <div className="flex min-h-[78vh] flex-col">
+    <div data-testid="dach-planer-shell" className="flex min-h-[78vh] flex-col">
       {/* Sub-Header mit Titel + Watt-KPI */}
       <div className="border-b border-rule bg-bone px-5 py-3">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
@@ -333,7 +333,7 @@ function DachPlanerCanvas() {
                 setSelectedVehicleId(val);
                 trackDachUsed();
               }}
-              className="h-12 border-control-border bg-bone text-sm font-medium"
+              className="h-11 border-control-border bg-bone text-sm font-medium"
             >
               {vehicleTemplates.map((vehicle) => (
                 <option key={vehicle.id} value={vehicle.id}>

@@ -138,11 +138,11 @@ function VehicleConfiguration({
             const val = event.target.value;
             if (val) setSelectedVehicleId(val);
           }}
-          className="h-12 border-control-border bg-bone text-base font-medium"
+          className="h-11 border-control-border bg-bone text-base font-medium"
         >
           {vehicleTemplates.map((v) => (
             <option key={v.id} value={v.id}>
-              {v.brand} {v.model} – {v.version}
+              {v.brand} {v.model} {v.version}
             </option>
           ))}
         </NativeSelect>
@@ -196,7 +196,7 @@ function HeaterSelection({
             const val = event.target.value;
             if (val) setSelectedHeaterId(val);
           }}
-          className="h-12 border-control-border bg-bone text-base font-medium"
+          className="h-11 border-control-border bg-bone text-base font-medium"
         >
           {HEATER_CATALOG.map((h) => {
             const recommendedSuffix = h.id === recommendedHeaterId ? ' — Empfohlen' : '';

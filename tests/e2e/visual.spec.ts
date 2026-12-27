@@ -67,7 +67,7 @@ const ROUTES: Array<{
   settled?: boolean;
 }> = [
   { path: '/', name: 'start', fullPage: true },
-  { path: '/tools/dach/', name: 'dach', fullPage: false },
+  { path: '/tools/dach/', name: 'dach', fullPage: false, ready: 'dach-planer-shell' },
   { path: '/tools/heizung/', name: 'heizung', fullPage: false },
   { path: '/planer/', name: 'planung', fullPage: false, ready: 'planner-shell', settled: true },
   { path: '/elektrik-planung/', name: 'elektrik-wissen', fullPage: false },
