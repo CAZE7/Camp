@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { checkCapabilityParity } from '../../scripts/seo/checks';
+import {
+  bauteilTabelle,
+  hydrateBeispielPage,
+  leitungsTabelle,
+  type BeispielVorlageId,
+} from '../../components/seo/beispielAusVorlage';
+import {
+  checkCapabilityParity,
+  checkEmptyMarkdownTables,
+  checkUnexpandedTemplateTokens,
+} from '../../scripts/seo/checks';
 import { SYSTEM_VOLTAGES } from '../cableSizing';
 import { EBL_MODELS } from '../eblRetrofit';
 import { HEATER_CATALOG } from '../heaterCatalog';
@@ -92,6 +102,11 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain(`${PLANNER_TEMPLATES.length} Vorlagen`);
     expect(output).toContain('DIN VDE 0298-4');
     expect(output).toContain('llms-full.txt');
+    expect(output).toContain('Wechselrichter, Ladebooster, Dachbelegung');
+    expect(output).toContain('Ladebooster-Auslegung');
+    expect(LLMS_TOPIC_BUNDLES[0]!.description).toContain(
+      `alle ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner`
+    );
     expect(checkCapabilityParity('public/llms.txt', output)).toEqual([]);
   });
 
@@ -438,6 +453,11 @@ describe('generateLlmsFullTxt', () => {
     expect(
       checkCapabilityParity('public/llms-full.txt', injectedTemplateDrift).map((finding) => finding.rule)
     ).toContain('capability-template-parity');
+
+    const injectedCalculatorDrift = `${full}\nEinstieg, alle fünf Elektro-Rechner und JSON-Datensätze.`;
+    expect(
+      checkCapabilityParity('public/llms-full.txt', injectedCalculatorDrift).map((finding) => finding.rule)
+    ).toContain('capability-calculator-parity');
   });
 });
 
@@ -898,5 +918,63 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
         `- **Stand:** ${revision}`
       );
     }
+  });
+
+  it('hydriert alle 8 Beispielseiten in llms-full.txt, llms-elektrik.txt und /beispiele/*.md ohne Platzhalter oder leere Tabellen', () => {
+    const fullHydrated = generateLlmsFullTxt('', hydrateBeispielPage);
+    const bundlesHydrated = generateLlmsTopicBundles('', hydrateBeispielPage);
+    const elektrikHydrated = generateLlmsElektrikTxt('', hydrateBeispielPage);
+    const markdownHydrated = generatePageMarkdownFiles('', hydrateBeispielPage);
+
+    const elektrikBundle = bundlesHydrated.find((bundle) => bundle.id === 'elektrik');
+    expect(elektrikBundle).toBeDefined();
+    expect(elektrikBundle!.content).toBe(elektrikHydrated);
+
+    // Alle Themenpakete bleiben auch nach vollständiger Hydrierung unter dem 250-KB-Budget.
+    for (const bundle of bundlesHydrated) {
+      const bytes = Buffer.byteLength(bundle.content, 'utf8');
+      expect(bytes, `${bundle.fileName} überschreitet ${LLMS_TOPIC_BUNDLE_MAX_BYTES} B`).toBeLessThan(
+        LLMS_TOPIC_BUNDLE_MAX_BYTES
+      );
+      expect(checkUnexpandedTemplateTokens(`public/${bundle.fileName}`, bundle.content)).toEqual([]);
+      expect(checkEmptyMarkdownTables(`public/${bundle.fileName}`, bundle.content)).toEqual([]);
+    }
+
+    expect(checkUnexpandedTemplateTokens('public/llms-full.txt', fullHydrated)).toEqual([]);
+    expect(checkEmptyMarkdownTables('public/llms-full.txt', fullHydrated)).toEqual([]);
+
+    const mdByRoute = new Map(markdownHydrated.map((entry) => [entry.routePath, entry]));
+    let totalComponentRows = 0;
+    let totalWiringRows = 0;
+
+    for (const template of PLANNER_TEMPLATES) {
+      expect(template.detailPath).toBeDefined();
+      const templateId = template.id as BeispielVorlageId;
+      const componentRows = bauteilTabelle(templateId).rows;
+      const wiringRows = leitungsTabelle(templateId).rows;
+      totalComponentRows += componentRows.length;
+      totalWiringRows += wiringRows.length;
+
+      const mdEntry = mdByRoute.get(template.detailPath!);
+      expect(mdEntry, `Markdown-Datei fehlt für ${template.detailPath}`).toBeDefined();
+      expect(checkUnexpandedTemplateTokens(mdEntry!.markdownPath, mdEntry!.content)).toEqual([]);
+      expect(checkEmptyMarkdownTables(mdEntry!.markdownPath, mdEntry!.content)).toEqual([]);
+
+      for (const row of [...componentRows, ...wiringRows]) {
+        const firstCell = row[0];
+        expect(typeof firstCell, `${template.detailPath} erwartet Text in Spalte 0`).toBe('string');
+        if (typeof firstCell !== 'string') continue;
+        expect(mdEntry!.content, `${template.detailPath} vermisst Zeile ${firstCell}`).toContain(
+          `| ${firstCell} |`
+        );
+        expect(elektrikHydrated, `llms-elektrik.txt vermisst Zeile ${firstCell}`).toContain(
+          `| ${firstCell} |`
+        );
+        expect(fullHydrated, `llms-full.txt vermisst Zeile ${firstCell}`).toContain(`| ${firstCell} |`);
+      }
+    }
+
+    expect(totalComponentRows).toBe(88);
+    expect(totalWiringRows).toBe(98);
   });
 });

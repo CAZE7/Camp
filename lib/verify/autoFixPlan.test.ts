@@ -431,4 +431,409 @@ describe('lib/verify/autoFixPlan', () => {
       )
     ).toBe(true);
   });
+
+  it('Fall 1 (12 V, 960 W, ATO): erzeugt keine 80-A-ATO-Sicherung und erklärt das Bauform-Limit manuell', () => {
+    const nodes: Node[] = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('load1', 'consumer', { label: 'Warmwasserboiler', watts: 960, hours: 1 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    // 960 W @ 12 V = 80 A > ATO-Obergrenze (40 A)
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-pos', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 35,
+        length: 1,
+        fuseSize: 40,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-neg', 'bat1', 'minus', 'load1', 'minus', {
+        crossSection: 35,
+        length: 1,
+      }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const posDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pos');
+
+    expect(posDiff?.proposed.fuseSize).toBeUndefined();
+    expect(plan.converged).toBe(false);
+    const manual = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-pos'
+    );
+    expect(manual).toBeDefined();
+    expect(manual?.remedy).toContain('40 A');
+    expect(manual?.remedy).toMatch(/ATO|Flachsicherung/i);
+  });
+
+  it('verweigert Sicherungs-Änderung bei Überschreitung der Bauform-Spannungsgrenze (48 V mit ATO)', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat48', 'battery', {
+        label: '48-V-Hausbatterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        internalResistance: 12,
+      }),
+      fixtureNode('load1', 'consumer', { label: 'DC-Last', watts: 768, hours: 1 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    // 768 W @ 51,2 V = 15 A, aktuelle Sicherung 10 A auf ATO (max. 32 V DC < 51,2 V)
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-pos', 'bat48', 'plus', 'load1', 'plus', {
+        crossSection: 6,
+        length: 1,
+        fuseSize: 10,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-neg', 'bat48', 'minus', 'load1', 'minus', {
+        crossSection: 6,
+        length: 1,
+      }),
+      fixtureEdge('e-bond', 'bat48', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const posDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pos');
+
+    expect(posDiff?.proposed.fuseSize).toBeUndefined();
+    expect(plan.converged).toBe(false);
+    const manual = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-pos'
+    );
+    expect(manual?.remedy).toContain('32 V');
+  });
+
+  it('Fall 2 (230 V, 2760 W, 45 m AC): wählt niemals 15 A und führt keine CRITICAL_SAFETY RCD-005-Regression ein', () => {
+    const nodes: Node[] = [
+      fixtureNode('shore1', 'shorePower', {
+        label: 'Landstrom',
+        hasRcd: false,
+        supplyGrid: 'TN',
+      }),
+      fixtureNode('ac1', 'consumer230v', {
+        label: 'Heizlüfter',
+        watts: 2760,
+        hours: 1,
+      }),
+    ];
+    // 2760 W @ 230 V = 12 A; 45 m, 2,5 mm², C10 -> darf niemals eine unzulässige 15-A-Stufe
+    // oder eine neue CRITICAL_SAFETY RCD-005-Regression erzeugen.
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-ac', 'shore1', 'plus', 'ac1', 'plus', {
+        crossSection: 2.5,
+        length: 45,
+        fuseSize: 10,
+        acProtection: {
+          kind: 'mcb',
+          characteristic: 'C',
+          breakingCapacityKA: 6,
+          poles: 2,
+        },
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const acDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-ac');
+
+    expect(acDiff?.proposed.fuseSize).not.toBe(15);
+    if (acDiff?.proposed.fuseSize !== undefined) {
+      expect(acDiff.proposed.fuseSize).toBe(13);
+    }
+    const rcd005Violations = plan.simulatedReport.events.filter(
+      (event) => event.kind === 'VIOLATION' && event.ruleId === 'RCD-005-loop-impedance'
+    );
+    expect(rcd005Violations).toEqual([]);
+  });
+
+  it('Fall 2b (Regressions-Gate AC RCD-005): verwirft LS-Erhöhung, wenn sie CRITICAL_SAFETY RCD-005 auslösen würde', () => {
+    const nodes: Node[] = [
+      fixtureNode('shore1', 'shorePower', {
+        label: 'Landstrom',
+        hasRcd: false,
+        supplyGrid: 'TN',
+      }),
+      fixtureNode('ac1', 'consumer230v', {
+        label: 'Heizlüfter',
+        watts: 3220,
+        hours: 1,
+      }),
+    ];
+    // 3220 W @ 230 V = 14 A; 45 m, 6 mm² (ΔU = 1,9 % ≤ 2 %, kein VDR-001);
+    // C10 besteht RCD-005 (Zs = 1,06 Ω ≤ 1,53 Ω), aber C16 (Zs_max = 0,96 Ω) bricht RCD-005.
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-ac', 'shore1', 'plus', 'ac1', 'plus', {
+        crossSection: 6,
+        length: 45,
+        fuseSize: 10,
+        acProtection: {
+          kind: 'mcb',
+          characteristic: 'C',
+          breakingCapacityKA: 6,
+          poles: 2,
+        },
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const acDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-ac');
+
+    expect(acDiff?.proposed.fuseSize).toBeUndefined();
+    const rcd005Violations = plan.simulatedReport.events.filter(
+      (event) => event.kind === 'VIOLATION' && event.ruleId === 'RCD-005-loop-impedance'
+    );
+    expect(rcd005Violations).toEqual([]);
+    expect(plan.converged).toBe(false);
+    const manual = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-ac'
+    );
+    expect(manual?.remedy).toContain('RCD-005');
+  });
+
+  it('wählt für 230-V-AC-Leitungen normgerechte IEC-60898-1-Stufen (13 A statt 15 A) wenn RCD-005 erfüllt bleibt', () => {
+    const nodes: Node[] = [
+      fixtureNode('shore1', 'shorePower', {
+        label: 'Landstrom',
+        hasRcd: true,
+        supplyGrid: 'TN',
+      }),
+      fixtureNode('ac1', 'consumer230v', {
+        label: 'Heizlüfter',
+        watts: 2760,
+        hours: 1,
+      }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-ac', 'shore1', 'plus', 'ac1', 'plus', {
+        crossSection: 2.5,
+        length: 5,
+        fuseSize: 10,
+        acProtection: {
+          kind: 'rcbo',
+          characteristic: 'B',
+          breakingCapacityKA: 6,
+          poles: 2,
+          residualType: 'A',
+        },
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const acDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-ac');
+
+    expect(acDiff?.proposed.fuseSize).toBe(13);
+    expect(plan.converged).toBe(true);
+    expect(
+      plan.simulatedReport.events.filter(
+        (event) => event.kind === 'VIOLATION' && event.ruleId === 'RCD-005-loop-impedance'
+      )
+    ).toEqual([]);
+  });
+
+  it('Fall 3 (25-mm²-Hauptleitung speist 25-A-Abgang): schrumpft Hauptsicherung nicht auf 15 A und wahrt AMP-005-Selektivität', () => {
+    const nodes: Node[] = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('bus1', 'busbar', { label: 'Plus-Schiene', role: 'plus', rating: 250 }),
+      fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+      fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    // Hauptleitung 25 mm² (I_z = 63 A) mit 80-A-Sicherung (I_n > I_z) speist 25-A-Abgang (10 A Last).
+    // Selektivitäts-Untergrenze: 25 A × 1,6 = 40 A (darf nicht auf 15 A schrumpfen).
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-trunk', 'bat1', 'plus', 'bus1', 'plus', {
+        crossSection: 25,
+        length: 1,
+        fuseSize: 80,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+        i2A: 108,
+      }),
+      fixtureEdge('e-branch', 'bus1', 'plus', 'load1', 'plus', {
+        crossSection: 6,
+        length: 2,
+        fuseSize: 25,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 25, length: 0.5 }),
+      fixtureEdge('e-shunt-load1', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 6, length: 2 }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const trunkDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-trunk');
+
+    expect(trunkDiff).toBeDefined();
+    expect(trunkDiff?.proposed.fuseSize).not.toBe(15);
+    if (trunkDiff?.proposed.fuseSize !== undefined) {
+      expect(trunkDiff.proposed.fuseSize).toBeGreaterThanOrEqual(40);
+    }
+    const selectivityViolations = plan.simulatedReport.events.filter(
+      (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-005-selectivity'
+    );
+    expect(selectivityViolations).toEqual([]);
+  });
+
+  it('Fall 3b (Selektivitäts-Untergrenze > I_z): erhöht den Hauptleitungs-Querschnitt statt die Sicherung unter die Selektivitätsgrenze zu senken', () => {
+    const nodes: Node[] = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('bus1', 'busbar', { label: 'Plus-Schiene', role: 'plus', rating: 250 }),
+      fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+      fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    // Hauptleitung 10 mm² (I_z = 36,4 A) mit 50-A-Sicherung speist 25-A-Abgang (Selektivität verlangt ≥ 40 A > 36,4 A).
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-trunk', 'bat1', 'plus', 'bus1', 'plus', {
+        crossSection: 10,
+        length: 1,
+        fuseSize: 50,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+        i2A: 67.5,
+      }),
+      fixtureEdge('e-branch', 'bus1', 'plus', 'load1', 'plus', {
+        crossSection: 6,
+        length: 2,
+        fuseSize: 25,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 16, length: 0.5 }),
+      fixtureEdge('e-shunt-load1', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 6, length: 2 }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const trunkDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-trunk');
+
+    expect(trunkDiff).toBeDefined();
+    expect(trunkDiff?.proposed.fuseSize).toBeUndefined();
+    expect(trunkDiff?.proposed.crossSection).toBeGreaterThanOrEqual(25);
+    const selectivityViolations = plan.simulatedReport.events.filter(
+      (event) => event.kind === 'VIOLATION' && event.ruleId === 'AMP-005-selectivity'
+    );
+    expect(selectivityViolations).toEqual([]);
+  });
+
+  it('Fall 4 (Sammelschiene + 300-W-Wechselrichter + 240-W-Last): lässt e-inv unberührt, rüstet echten Batteriepfad auf und konvergiert', () => {
+    const nodes: Node[] = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('bus1', 'busbar', { label: 'Plus-Schiene', role: 'plus', rating: 250 }),
+      fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', watts: 300 }),
+      fixtureNode('load1', 'consumer', { label: 'Standheizung', watts: 240, hours: 2 }),
+      fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    // Batterie -> Schiene hat hohen Pfad-Spannungsfall; e-inv führt nur zum Wandler-DC-Eingang (darf nicht Quelle sein).
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-trunk', 'bat1', 'plus', 'bus1', 'plus', {
+        crossSection: 16,
+        length: 3,
+        fuseSize: 60,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+        i2A: 81,
+      }),
+      fixtureEdge('e-inv', 'bus1', 'plus', 'inv1', 'plus', {
+        crossSection: 16,
+        length: 1,
+        fuseSize: 32,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-load', 'bus1', 'plus', 'load1', 'plus', {
+        crossSection: 10,
+        length: 2,
+        fuseSize: 25,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 25, length: 0.5 }),
+      fixtureEdge('e-shunt-inv', 'shunt1', 'minus', 'inv1', 'minus', { crossSection: 16, length: 1 }),
+      fixtureEdge('e-shunt-load', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 10, length: 2 }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+
+    expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-inv')).toBeUndefined();
+    const trunkDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-trunk');
+    const loadDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-load');
+    expect(trunkDiff !== undefined || loadDiff !== undefined).toBe(true);
+    expect(plan.converged).toBe(true);
+    expect(
+      plan.simulatedReport.events.filter(
+        (event) => event.kind === 'VIOLATION' && event.ruleId === 'VDR-002-voltage-drop-path'
+      )
+    ).toEqual([]);
+  });
+
+  it('Fall 5A (2000-W-AMP-001-Paar): hebt Plus- und Minus-Leitung symmetrisch auf 185/185 mm² an', () => {
+    const nodes: Node[] = [
+      houseBattery('bat1', 400, 10),
+      fixtureNode('load1', 'consumer', { label: 'Großverbraucher', watts: 2000, hours: 1 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    // 2000 W @ 12 V = 166,7 A; 160-A-Sicherung -> 200 A benötigt 185 mm² (I_z = 205,8 A).
+    // Ohne Rückleiter-Synchronisation bekäme e-neg nur 150 mm² (I_z = 180,6 A ≥ 166,7 A).
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-pos', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 70,
+        length: 1,
+        fuseSize: 160,
+        fuseType: 'mega',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-neg', 'bat1', 'minus', 'load1', 'minus', {
+        crossSection: 70,
+        length: 1,
+      }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const posDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pos');
+    const negDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-neg');
+
+    expect(posDiff?.proposed.crossSection).toBe(185);
+    expect(posDiff?.proposed.fuseSize).toBe(200);
+    expect(negDiff?.proposed.crossSection).toBe(185);
+    expect(plan.converged).toBe(true);
+  });
+
+  it('Fall 5B (240-W-VDR-001/VDR-002-Paar): hebt Plus- und Minus-Leitung symmetrisch auf 10/10 mm² ohne Doppel-Stufung an', () => {
+    const nodes: Node[] = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('load1', 'consumer', { label: 'Standheizung', watts: 240, hours: 2 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    // 240 W @ 12 V = 20 A, 4 m, 4 mm² -> ΔU bei 70 °C = 6,88 % (> 3 %); 10 mm² ergibt 2,75 % (≤ 3 %).
+    // Ohne Trennung von VDR-001/VDR-002 würde VDR-002 im selben Pass e-pos auf 16 mm² hochstufen.
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-pos', 'bat1', 'plus', 'load1', 'plus', {
+        crossSection: 4,
+        length: 4,
+        fuseSize: 25,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-neg', 'bat1', 'minus', 'load1', 'minus', {
+        crossSection: 4,
+        length: 4,
+      }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const posDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pos');
+    const negDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-neg');
+
+    expect(posDiff?.proposed.crossSection).toBe(10);
+    expect(negDiff?.proposed.crossSection).toBe(10);
+    expect(plan.converged).toBe(true);
+  });
 });

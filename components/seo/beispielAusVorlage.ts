@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
+import { PLANNER_TEMPLATES } from '@/lib/planner/templateCatalog';
 import type { ContentTable, SeoPageContent } from '@/lib/seo/types';
 
 import { TEMPLATES_DICT } from '../planner/templates';
@@ -433,4 +434,30 @@ export function mitVorlagenTabellen(page: SeoPageContent, templateId: BeispielVo
       answer: entry.answer.replaceAll('{{tagesWh}}', wh),
     })),
   };
+}
+
+const BEISPIEL_TEMPLATE_IDS = new Set<string>(Object.keys(TEMPLATES_DICT));
+
+function isBeispielVorlageId(id: string): id is BeispielVorlageId {
+  return BEISPIEL_TEMPLATE_IDS.has(id);
+}
+
+const BEISPIEL_TEMPLATE_BY_PATH: ReadonlyMap<string, BeispielVorlageId> = new Map(
+  PLANNER_TEMPLATES.flatMap((template) => {
+    if (!template.detailPath) return [];
+    if (!isBeispielVorlageId(template.id)) {
+      throw new Error(`Planer-Vorlage "${template.id}" für ${template.detailPath} fehlt in TEMPLATES_DICT.`);
+    }
+    return [[template.detailPath, template.id] as const];
+  })
+);
+
+/**
+ * Hydriert eine Beispiel-Detailseite anhand ihres `page.path` über
+ * `PLANNER_TEMPLATES.detailPath`. Alle anderen Seiten werden unverändert
+ * zurückgegeben.
+ */
+export function hydrateBeispielPage(page: SeoPageContent): SeoPageContent {
+  const templateId = BEISPIEL_TEMPLATE_BY_PATH.get(page.path);
+  return templateId ? mitVorlagenTabellen(page, templateId) : page;
 }

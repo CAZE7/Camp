@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 
 async function assertRovingTabStop(group: Locator): Promise<void> {
   const radios = group.locator('[role="radio"]');
@@ -196,5 +197,46 @@ test.describe('Roving-Radiogroups, EBL-Live-Alerts und Mobile-Stepper', () => {
         `Überlappung zwischen Schritt ${current.step} und ${next.step} (Gap ${horizontalGap}px)`
       ).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  test('EBL-Schritt 2 (Kapazität & Ladebooster) im Light-Mode ohne kritische/schwere color-contrast-Verstöße', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+
+    const onboardingDialog = page.getByRole('dialog', { name: 'Dein Camper-Energieplan' });
+    await expect(onboardingDialog).toBeVisible();
+    await onboardingDialog.getByTestId('onboarding-open-ebl-wizard').click();
+
+    const eblDialog = page.getByRole('dialog', { name: 'EBL-Umrüstung planen' });
+    await expect(eblDialog).toBeVisible();
+
+    await eblDialog.getByTestId('ebl-wizard-next').click();
+    await expect(eblDialog.getByRole('radiogroup', { name: 'LiFePO4 Kapazität' })).toBeVisible();
+    await expect(eblDialog.getByRole('radiogroup', { name: 'Ladebooster' })).toBeVisible();
+
+    const results = await new AxeBuilder({ page })
+      .include('[role="dialog"]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+
+    const contrastViolations = results.violations.filter(
+      (v) => v.id === 'color-contrast' && (v.impact === 'critical' || v.impact === 'serious')
+    );
+
+    expect(
+      contrastViolations,
+      contrastViolations
+        .map(
+          (v) =>
+            `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes.map((n) => String(n.target).slice(0, 120)).join('\n  → ')}`
+        )
+        .join('\n')
+    ).toEqual([]);
   });
 });

@@ -15,6 +15,7 @@ import type { SeoPageContent } from '@/lib/seo/types';
 import { PLANNER_TEMPLATES, TEMPLATES_DICT } from '../planner/templates';
 import {
   bauteilTabelle,
+  hydrateBeispielPage,
   leitungsTabelle,
   mitVorlagenTabellen,
   tagesenergieWh,
@@ -100,7 +101,10 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
       expect(rendered.sections.find((s) => s.id === 'verkabelung')?.table?.rows.length, id).toBeGreaterThan(
         0
       );
+      expect(hydrateBeispielPage(page), id).toEqual(rendered);
     }
+
+    expect(hydrateBeispielPage(BEISPIELE_HUB)).toBe(BEISPIELE_HUB);
   });
 
   it('verlinkt jede Karte und Detailseite mit href, detailPath und primärem Planer-Button', () => {
