@@ -321,7 +321,7 @@ function DachPlanerInner() {
             {roofWidthCm} × {roofHeightCm} cm
           </strong>
         </p>
-        <p className="caption-xs text-ink-soft/80">Mit Fahrzeugprofil synchronisiert</p>
+        <p className="caption-xs text-ink-soft">Mit Fahrzeugprofil synchronisiert</p>
       </div>
     </div>
   );
