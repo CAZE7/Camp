@@ -14,6 +14,7 @@ import {
   type SnappedPosition,
 } from '../../lib/planner/alignDistribute';
 import { normalizeLegacyChargerEdges, stripNodeMeasurement } from './persistence';
+import { selectPlannerCapabilities } from '../plannerCapabilities';
 import { applyAdvancedLayout } from '../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
 import {
   clearStarterAutoLayoutAnchor,
@@ -974,7 +975,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   },
   deleteSelected: () => {
     const current = get();
-    if (current.readOnlyShare) return;
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     // Nichts markiert ⇒ nichts zu löschen (Rule Q): vorher entstand ein
     // Undo-Schritt ohne Wirkung und ein neuer Zustand ohne Änderung.
     if (current.selectedNodes.length === 0 && current.selectedEdges.length === 0) return;
@@ -1058,6 +1059,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     });
   },
   copySelected: () => {
+    const current = get();
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     set((state) => {
       const domainNodes = state.viewMode === 'water' ? state.waterNodes : state.nodes;
       const selectedIds = new Set(state.selectedNodes.map((node) => node.id));
@@ -1073,7 +1076,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   },
   duplicateSelected: () => {
     const current = get();
-    if (current.readOnlyShare) return;
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     const domainNodes = current.viewMode === 'water' ? current.waterNodes : current.nodes;
     const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
     const sources = domainNodes.filter((node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node));
@@ -1082,7 +1085,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   },
   pasteClipboard: () => {
     const current = get();
-    if (current.readOnlyShare) return;
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     if (current.clipboardNodes.length === 0) return;
     if (current.clipboardDomain !== null && current.clipboardDomain !== current.viewMode) return;
     const sources = current.clipboardNodes.filter((node) => !isPresentationOnlyNode(node));
