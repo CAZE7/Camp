@@ -1,33 +1,36 @@
 'use client';
 
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
-  Droplets,
+  Cpu,
   Home,
   Layers,
   LayoutTemplate,
   MoreHorizontal,
   ScanSearch,
+  SlidersHorizontal,
   Workflow,
   X,
-  Zap,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { useAppStore } from '../../../lib/store';
 import { SaveIndicator } from './SaveIndicator';
+import { PlannerDomainTablist } from './PlannerDomainTablist';
 import {
   PlannerMessageSlot,
   resolvePlannerMessage,
   useDialogOpen,
   type PlannerMessage,
 } from './PlannerMessageSlot';
-import { usePlannerActions, type PlannerActions } from '../hooks/usePlannerActions';
+import { getAutomationHints, usePlannerActions, type PlannerActions } from '../hooks/usePlannerActions';
+import { useAutoFixReview } from '../hooks/useAutoFixReview';
 import type { ValidationWarning } from '../hooks/useLiveValidation';
 import {
   WithPlannerValidation,
@@ -37,12 +40,18 @@ import {
 import { VerificationSeal } from './VerificationSeal';
 import { PLANNER_TEMPLATES } from '../templates';
 import { PHONE_CHROME_QUERY as PHONE_CHROME_QUERY_SOURCE } from './breakpoints';
+import { usePhoneSheetFocus } from './usePhoneSheetFocus';
 import { requestConfirm } from '../../ui/ConfirmDialog';
-import { toPlainGerman } from '../utils/plainGerman';
+import {
+  buildFindingDisplayEntries,
+  nextStep as formatFindingNextStep,
+  toPlainFindingText,
+} from '../utils/findingPresentation';
 import { useRoutingStatusView } from './routingStatusView';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
 import { labelOfType } from '../../registry';
 import { EnergyBalanceView, FloatingMetricsCard, useEnergyBalanceState } from './FloatingMetricsCard';
+import { AutoFixReviewDialog } from './AutoFixReviewDialog';
 
 /**
  * Handy-Hülle des Planers — vier Ansichten, ein Meldungsplatz, eine Fußleiste.
@@ -92,15 +101,7 @@ export const PHONE_VIEW_LABELS: Record<PhoneView, string> = {
 
 /** Kopfzeile: Home, Projektname, Speicherzustand — sonst nichts (Spec §5.1). */
 export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
-  const nodes = usePlannerStore((state) => state.nodes);
-  const edges = usePlannerStore((state) => state.edges);
-  const waterNodes = usePlannerStore((state) => state.waterNodes);
-  const waterEdges = usePlannerStore((state) => state.waterEdges);
   const capabilities = usePlannerStore(selectPlannerCapabilities);
-  const revision = useMemo(
-    () => [nodes, edges, waterNodes, waterEdges],
-    [nodes, edges, waterNodes, waterEdges]
-  );
   return (
     <header
       data-testid="planner-phone-header"
@@ -117,7 +118,7 @@ export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
       <span className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-foreground">
         {projectName}
       </span>
-      <SaveIndicator revision={revision} readOnly={!capabilities.canSaveLocally} />
+      <SaveIndicator readOnly={!capabilities.canSaveLocally} />
     </header>
   );
 }
@@ -288,13 +289,60 @@ export function PlannerPhoneMessageBar({ entryMessage }: { entryMessage: Planner
   );
 }
 
-const EMOJI_PATTERN = /[\p{Extended_Pictographic}\uFE0F]/gu;
-function toPlainFindingText(message: string): string {
-  return toPlainGerman(
-    message
-      .replace(EMOJI_PATTERN, '')
-      .replace(/^\s*(Kritisch|Hinweis|Warnung|Tipp)\s*:\s*/i, '')
-      .trim()
+function FindingNextStepLine({ warning }: { warning: ValidationWarning }) {
+  const stepText = formatFindingNextStep(warning);
+  const prefix = 'So löst du es: ';
+  if (stepText.startsWith(prefix)) {
+    return (
+      <p className="mt-1.5 text-xs leading-relaxed text-foreground">
+        <span className="font-bold">So löst du es:</span> {stepText.slice(prefix.length)}
+      </p>
+    );
+  }
+  return <p className="mt-1.5 text-xs leading-relaxed font-medium text-foreground">{stepText}</p>;
+}
+
+function PhoneFindingCard({
+  warning,
+  onShowInCanvas,
+  nested = false,
+}: {
+  warning: ValidationWarning;
+  onShowInCanvas: (warning: ValidationWarning) => void;
+  nested?: boolean;
+}) {
+  return (
+    <li className={nested ? 'rounded border border-border bg-card px-3 py-2.5' : 'px-3 py-3'}>
+      <p className="text-sm font-semibold text-foreground">
+        {toPlainFindingText(warning.title ?? warning.message)}
+      </p>
+      {warning.title && warning.message && (
+        <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{toPlainFindingText(warning.message)}</p>
+      )}
+      <FindingNextStepLine warning={warning} />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span
+          className={`text-xs font-semibold ${
+            warning.type === 'critical'
+              ? 'text-warn-critical'
+              : warning.type === 'warning'
+                ? 'text-warn-warning'
+                : 'text-warn-info'
+          }`}
+        >
+          {warning.type === 'critical' ? 'Kritisch' : warning.type === 'warning' ? 'Warnung' : 'Hinweis'}
+        </span>
+        {warning.focusId && (
+          <button
+            type="button"
+            onClick={() => onShowInCanvas(warning)}
+            className="cad-btn cad-btn--line min-h-11 text-xs"
+          >
+            Im Schaltplan zeigen
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -379,48 +427,31 @@ function PhonePartsList({
   const list = viewMode === 'water' ? waterNodes : nodes;
   const wires = viewMode === 'water' ? waterEdges : edges;
   const isWater = viewMode === 'water';
+  const partsBaseId = useId();
+  const partsPanelId = `${partsBaseId}-panel`;
+  const partsTabPrefix = `${partsBaseId}-tab`;
+  const activePartsTabId = `${partsTabPrefix}-${viewMode}`;
 
   const domainSwitcher = (
-    <div
-      role="tablist"
-      aria-label="Planbereich"
-      data-testid="phone-parts-domain-switch"
-      className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-1.5"
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={!isWater}
-        data-testid="phone-parts-viewmode-electric"
-        onClick={() => setViewMode('electric')}
-        className={`cad-btn min-h-11 flex-1 justify-center gap-1.5 ${
-          !isWater ? 'cad-btn--active' : 'cad-btn--line'
-        }`}
-      >
-        <Zap size={16} aria-hidden="true" />
-        <span>Elektrik</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={isWater}
-        data-testid="phone-parts-viewmode-water"
-        onClick={() => setViewMode('water')}
-        className={`cad-btn min-h-11 flex-1 justify-center gap-1.5 ${
-          isWater ? 'cad-btn--active' : 'cad-btn--line'
-        }`}
-      >
-        <Droplets size={16} aria-hidden="true" />
-        <span>Wasser</span>
-      </button>
-    </div>
+    <PlannerDomainTablist
+      variant="phone-parts"
+      viewMode={viewMode}
+      onSelectViewMode={setViewMode}
+      panelId={partsPanelId}
+      idPrefix={partsTabPrefix}
+    />
   );
 
   if (list.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         {domainSwitcher}
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <div
+          id={partsPanelId}
+          role="tabpanel"
+          aria-labelledby={activePartsTabId}
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+        >
           <h2 className="text-base font-semibold text-foreground">
             {!capabilities.canMutatePlan
               ? 'Keine Bauteile im geteilten Plan'
@@ -453,64 +484,77 @@ function PhonePartsList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {domainSwitcher}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <h2 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-          {viewMode === 'water' ? 'Wasser' : 'Elektrik'} · {list.length}{' '}
-          {list.length === 1 ? 'Bauteil' : 'Bauteile'} · {wires.length}{' '}
-          {wires.length === 1 ? 'Leitung' : 'Leitungen'}
-        </h2>
-        {capabilities.canMutatePlan && (
-          <button
-            type="button"
-            onClick={onOpenCatalog}
-            className="cad-btn cad-btn--line min-h-11"
-            data-testid="phone-add"
+      <div
+        id={partsPanelId}
+        role="tabpanel"
+        aria-labelledby={activePartsTabId}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+          <h2 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+            {viewMode === 'water' ? 'Wasser' : 'Elektrik'} · {list.length}{' '}
+            {list.length === 1 ? 'Bauteil' : 'Bauteile'} · {wires.length}{' '}
+            {wires.length === 1 ? 'Leitung' : 'Leitungen'}
+          </h2>
+          {capabilities.canMutatePlan && (
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              className="cad-btn cad-btn--line min-h-11"
+              data-testid="phone-add"
+            >
+              Hinzufügen
+            </button>
+          )}
+        </div>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <ul
+            data-testid="phone-parts-list"
+            className="min-h-0 flex-1 scroll-pb-6 divide-y divide-border overflow-y-auto overscroll-contain pb-6"
           >
-            Hinzufügen
-          </button>
-        )}
+            {list.map((node) => {
+              const selected = selectedNodes.some((entry) => entry.id === node.id);
+              const typeLabel = labelOfType(node.type, 'Bauteil');
+              const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
+              return (
+                <li key={node.id}>
+                  <button
+                    type="button"
+                    data-testid={`phone-part-${node.id}`}
+                    aria-current={selected ? 'true' : undefined}
+                    onClick={() => {
+                      setSelectedNodes([node]);
+                      setSelectedEdges([]);
+                      onOpenDetail();
+                    }}
+                    className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                      selected ? 'bg-accent' : ''
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
+                      <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
+                    </span>
+                    <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface-panel to-transparent"
+          />
+        </div>
+        <p
+          className="shrink-0 border-t border-border px-3 py-2 text-xs text-ink-soft"
+          data-testid="phone-selection-hint"
+        >
+          {selectedNodes.length === 0
+            ? 'Zeile antippen öffnet die Eigenschaften.'
+            : `${selectedNodes.length} Element${selectedNodes.length === 1 ? '' : 'e'} gewählt.`}
+        </p>
       </div>
-      <ul
-        data-testid="phone-parts-list"
-        className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain"
-      >
-        {list.map((node) => {
-          const selected = selectedNodes.some((entry) => entry.id === node.id);
-          const typeLabel = labelOfType(node.type, 'Bauteil');
-          const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
-          return (
-            <li key={node.id}>
-              <button
-                type="button"
-                data-testid={`phone-part-${node.id}`}
-                aria-current={selected ? 'true' : undefined}
-                onClick={() => {
-                  setSelectedNodes([node]);
-                  setSelectedEdges([]);
-                  onOpenDetail();
-                }}
-                className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                  selected ? 'bg-accent' : ''
-                }`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
-                  <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
-                </span>
-                <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <p
-        className="shrink-0 border-t border-border px-3 py-2 text-xs text-ink-soft"
-        data-testid="phone-selection-hint"
-      >
-        {selectedNodes.length === 0
-          ? 'Zeile antippen öffnet die Eigenschaften.'
-          : `${selectedNodes.length} Element${selectedNodes.length === 1 ? '' : 'e'} gewählt.`}
-      </p>
     </div>
   );
 }
@@ -536,6 +580,18 @@ function PhoneCheckView({
   const warnings = validation.domainWarnings;
   const routingView = useRoutingStatusView();
   const routing = viewMode === 'electric' ? routingView : null;
+  const [expandedRuleGroups, setExpandedRuleGroups] = useState<Record<string, boolean>>({});
+  const displayEntries = useMemo(() => buildFindingDisplayEntries(warnings), [warnings]);
+  const autoFixTriggerRef = useRef<HTMLButtonElement>(null);
+  const {
+    autoFixOpen,
+    openAutoFixReview,
+    closeAutoFixReview,
+    canOpenAutoFixReview,
+    canMutatePlan,
+    autoFixContext,
+    handleApplyAutoFix,
+  } = useAutoFixReview({ warnings, active: true });
 
   const showInCanvas = (warning: ValidationWarning) => {
     if (warning.focusId && warning.focusType) focusElement(warning.focusId, warning.focusType);
@@ -544,7 +600,7 @@ function PhoneCheckView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 border-b border-border px-3 py-2">
+      <div className="shrink-0 border-b border-border px-3 py-2.5">
         <h2 className="text-sm font-bold text-foreground">Prüfung</h2>
         <p
           className={`text-xs font-semibold ${summary.tone === 'bad' ? 'text-warn-critical' : 'text-moss'}`}
@@ -552,16 +608,31 @@ function PhoneCheckView({
         >
           {summary.label}
         </p>
-        <p className="text-xs text-ink-soft">{next}</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{next}</p>
         {/* Siegel und Prüfbericht: Am Desktop sitzt das Siegel in der
             Werkzeugleiste, die es in der Hülle nicht gibt (Spec §5.2). Ohne
             diesen Zugang wäre der Bericht — Verdikt, Abdeckung, Modellgrenzen,
             Zertifikat — auf dem Handy unerreichbar; die Fußleiste trägt nur die
             Zahl. Dasselbe Bauteil, dieselbe Zusammenfassung, kein zweiter
             Rechenweg. */}
-        <div className="mt-1">
-          <VerificationSeal summary={summary} nextStep={next} />
+        <div className="mt-2.5">
+          <VerificationSeal summary={summary} nextStep={next} variant="panel" />
         </div>
+        {canOpenAutoFixReview && (
+          <div className="mt-2.5 border-t border-border pt-2.5">
+            <Button
+              ref={autoFixTriggerRef}
+              type="button"
+              variant="outline"
+              data-testid="open-auto-fix-review"
+              onClick={openAutoFixReview}
+              className="min-h-11 w-full justify-center gap-2 text-xs font-semibold"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              Korrektur-Vorschau öffnen
+            </Button>
+          </div>
+        )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         {viewMode === 'electric' && (
@@ -574,7 +645,7 @@ function PhoneCheckView({
             <RoutingStatusSummary view={routing} />
           </div>
         )}
-        {warnings.length === 0 ? (
+        {displayEntries.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
             <p className="text-sm font-semibold text-foreground">Keine offenen Befunde.</p>
             <p className="max-w-xs text-xs text-ink-soft">
@@ -584,44 +655,63 @@ function PhoneCheckView({
           </div>
         ) : (
           <ul data-testid="phone-check-list" className="divide-y divide-border">
-            {warnings.map((warning) => (
-              <li key={warning.id} className="px-3 py-2">
-                <p className="text-sm font-semibold text-foreground">
-                  {toPlainFindingText(warning.title ?? warning.message)}
-                </p>
-                {warning.title && warning.message && (
-                  <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
-                    {toPlainFindingText(warning.message)}
-                  </p>
-                )}
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <span
-                    className={`text-xs font-semibold ${
-                      warning.type === 'critical'
-                        ? 'text-warn-critical'
-                        : warning.type === 'warning'
-                          ? 'text-warn-warning'
-                          : 'text-warn-info'
-                    }`}
-                  >
-                    {warning.type === 'critical'
-                      ? 'Kritisch'
-                      : warning.type === 'warning'
-                        ? 'Warnung'
-                        : 'Hinweis'}
+            {displayEntries.map((entry) => {
+              if (entry.kind === 'single') {
+                return (
+                  <PhoneFindingCard
+                    key={entry.warning.id}
+                    warning={entry.warning}
+                    onShowInCanvas={showInCanvas}
+                  />
+                );
+              }
+              const representative = entry.warnings[0]!;
+              const isExpanded = Boolean(expandedRuleGroups[entry.key]);
+              return (
+                <li
+                  key={`group-${entry.key}`}
+                  data-testid={`phone-check-group-${entry.key}`}
+                  className="border-l-4 border-l-warn-warning bg-card px-3 py-3"
+                >
+                  <span className="inline-block rounded bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+                    {entry.warnings.length}× gleichartiger Hinweis
                   </span>
-                  {warning.focusId && (
-                    <button
-                      type="button"
-                      onClick={() => showInCanvas(warning)}
-                      className="cad-btn cad-btn--line min-h-11 text-xs"
-                    >
-                      Im Schaltplan zeigen
-                    </button>
+                  <p className="mt-1.5 text-sm font-bold text-foreground">
+                    {toPlainFindingText(representative.title ?? representative.message)}
+                  </p>
+                  {!isExpanded && representative.title && representative.message && (
+                    <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+                      {toPlainFindingText(representative.message)}
+                    </p>
                   )}
-                </div>
-              </li>
-            ))}
+                  <FindingNextStepLine warning={representative} />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedRuleGroups((prev) => ({ ...prev, [entry.key]: !prev[entry.key] }))
+                    }
+                    aria-expanded={isExpanded}
+                    className="cad-btn cad-btn--line mt-2.5 min-h-11 text-xs"
+                  >
+                    {isExpanded
+                      ? 'Einzelne Leitungen einklappen'
+                      : `Alle ${entry.warnings.length} betroffenen Stellen einzeln anzeigen`}
+                  </button>
+                  {isExpanded && (
+                    <ul className="mt-2.5 flex flex-col gap-2 border-t border-border pt-2.5">
+                      {entry.warnings.map((warning) => (
+                        <PhoneFindingCard
+                          key={warning.id}
+                          warning={warning}
+                          onShowInCanvas={showInCanvas}
+                          nested
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
@@ -630,30 +720,37 @@ function PhoneCheckView({
           Wasserplan: Es gelten die Wasser-Hinweise; die elektrische Trassenprüfung läuft hier nicht.
         </p>
       )}
+      <AutoFixReviewDialog
+        open={autoFixOpen && canMutatePlan}
+        onClose={closeAutoFixReview}
+        plan={autoFixContext?.plan ?? null}
+        nodes={autoFixContext?.nodes ?? []}
+        edges={autoFixContext?.edges ?? []}
+        canMutatePlan={canMutatePlan}
+        onApply={handleApplyAutoFix}
+        returnFocusRef={autoFixTriggerRef}
+      />
     </div>
   );
 }
 
-function PhoneEnergyBalanceSheet({ onClose }: { onClose: () => void }) {
+function PhoneEnergyBalanceSheet({
+  onClose,
+  sheetRef,
+}: {
+  onClose: () => void;
+  sheetRef?: RefObject<HTMLDivElement | null>;
+}) {
   const state = useEnergyBalanceState();
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
 
   return (
     <div
+      ref={sheetRef}
+      tabIndex={-1}
       data-testid="phone-energy-balance-sheet"
       role="region"
       aria-label="Energiebilanz"
-      className="flex min-h-0 flex-1 flex-col bg-surface-panel"
+      className="flex min-h-0 flex-1 flex-col bg-surface-panel focus:outline-none"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <div className="min-w-0">
@@ -700,19 +797,39 @@ function PhoneMoreView({
   actions: PlannerActions;
   onSelectView: (view: PhoneView) => void;
 }) {
-  const viewMode = usePlannerStore((state) => state.viewMode);
   const detailLevel = usePlannerStore((state) => state.detailLevel);
   const setDetailLevel = usePlannerStore((state) => state.setDetailLevel);
   const season = usePlannerStore((state) => state.season);
   const setSeason = usePlannerStore((state) => state.setSeason);
   const storeCapabilities = usePlannerStore(selectPlannerCapabilities);
+  const storeDomainCapabilities = usePlannerStore(selectDomainCapabilities);
+  const storePlanView = usePlannerStore((state) => state.planView ?? 'detail');
   const capabilities = actions.capabilities ?? storeCapabilities;
+  const domainCapabilities = actions.domainCapabilities ?? storeDomainCapabilities;
+  const isSingleLineView =
+    actions.isSingleLineView ??
+    (domainCapabilities.viewMode === 'electric' && storePlanView === 'single-line');
+  const isCircuitsView =
+    actions.isCircuitsView ?? (domainCapabilities.viewMode === 'electric' && storePlanView === 'circuits');
+  const automationHints =
+    actions.automationHints ?? getAutomationHints({ domainCapabilities, isSingleLineView, isCircuitsView });
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
+  const energyBalanceTriggerRef = useRef<HTMLButtonElement>(null);
+  const energyBalanceSheetRef = useRef<HTMLDivElement>(null);
+  const isEnergyBalanceSheetOpen = domainCapabilities.viewMode === 'electric' && energyBalanceOpen;
+  const closeEnergyBalance = useCallback(() => setEnergyBalanceOpen(false), []);
 
-  if (viewMode === 'electric' && energyBalanceOpen) {
-    return <PhoneEnergyBalanceSheet onClose={() => setEnergyBalanceOpen(false)} />;
+  usePhoneSheetFocus({
+    open: isEnergyBalanceSheetOpen,
+    sheetRef: energyBalanceSheetRef,
+    onClose: closeEnergyBalance,
+    returnFocusTo: energyBalanceTriggerRef,
+  });
+
+  if (isEnergyBalanceSheetOpen) {
+    return <PhoneEnergyBalanceSheet sheetRef={energyBalanceSheetRef} onClose={closeEnergyBalance} />;
   }
 
   const row = (
@@ -724,6 +841,7 @@ function PhoneMoreView({
   ) => (
     <button
       key={testId}
+      ref={testId === 'phone-energy-balance' ? energyBalanceTriggerRef : undefined}
       type="button"
       data-testid={testId}
       disabled={disabled}
@@ -745,7 +863,7 @@ function PhoneMoreView({
         <p className="text-xs text-ink-soft">Aktionen und Einstellungen — alles an einem Ort.</p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
-        {viewMode === 'electric' && (
+        {domainCapabilities.viewMode === 'electric' && (
           <section aria-label="Energie">
             <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Energie</p>
             {row(
@@ -762,21 +880,23 @@ function PhoneMoreView({
           {capabilities.canMutatePlan &&
             row(
               'Automatisch verbinden',
-              'Vorschlag berechnen und erst nach Bestätigung übernehmen',
+              automationHints.autoWire,
               actions.runAutoWire,
-              'action-autowire'
+              'action-autowire',
+              actions.autoWireDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
               'Anordnung anpassen',
-              'Leitungen bleiben, wie sie sind',
+              automationHints.layoutV2,
               () => void actions.runLayoutV2(),
-              'action-layout-v2-menu'
+              'action-layout-v2-menu',
+              actions.layoutDisabled
             )}
           {capabilities.canMutatePlan &&
             row(
               'Kabelwege optimieren',
-              'Geräte bleiben stehen',
+              automationHints.optimizeRouting,
               actions.runOptimizeRouting,
               'action-optimize-routing',
               actions.optimizeRoutingDisabled
@@ -791,13 +911,34 @@ function PhoneMoreView({
             'action-check'
           )}
           {capabilities.canMutatePlan &&
-            row('Am Raster ausrichten', 'einfache Raster-Ordnung', actions.runGridLayout, 'action-layout')}
+            row(
+              'Am Raster ausrichten',
+              automationHints.gridLayout,
+              actions.runGridLayout,
+              'action-layout',
+              actions.layoutDisabled
+            )}
         </section>
 
-        {capabilities.canMutatePlan && (
+        {capabilities.canMutatePlan && domainCapabilities.canLoadTemplates && (
           <section aria-label="Vorlagen">
             <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Vorlagen</p>
             <div className="px-3 py-2">
+              <button
+                type="button"
+                data-testid="action-template-ebl-wizard"
+                onClick={actions.openEblWizard}
+                className="mb-2 flex w-full items-start gap-2.5 border border-l-[3px] border-border border-l-oxide bg-surface-raised px-3 py-2.5 text-left text-sm transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <Cpu size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-foreground">EBL-Umrüstung planen</span>
+                  <span className="block text-xs text-ink-soft">
+                    Schaudt EBL oder CBE DS300 in 4 Schritten auf LiFePO4, Ladebooster und Solar umrüsten.
+                  </span>
+                </span>
+                <ChevronRight size={16} className="shrink-0 self-center text-ink-soft" aria-hidden="true" />
+              </button>
               {PLANNER_TEMPLATES.map((template) => (
                 <button
                   key={template.id}
@@ -850,16 +991,38 @@ function PhoneMoreView({
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Ausgabe</p>
           {row('Stückliste', '', actions.openBom, 'action-bom')}
           {row(
+            'Kabelplan',
+            !domainCapabilities.hasKabelplan
+              ? 'Nur im Elektrikplan verfügbar'
+              : 'Leitungsliste, Querschnitte und Kabelschuhe',
+            () => {
+              if (!domainCapabilities.hasKabelplan) return;
+              if (typeof actions.toggleKabelplan === 'function') {
+                actions.toggleKabelplan();
+                return;
+              }
+              const current = usePlannerStore.getState();
+              if (current.planView === 'circuits') {
+                current.setPlanView?.(current.lastCanvasView ?? 'detail');
+              }
+              current.setKabelplanOpen?.(true);
+            },
+            'action-kabelplan',
+            !domainCapabilities.hasKabelplan
+          )}
+          {row(
             'Plan als Bild exportieren',
             'PNG, für Foren und Doku',
             () => void actions.exportImage(),
-            'action-export-image'
+            'action-export-image',
+            actions.exportDisabled
           )}
           {row(
             'Plan als Vektorgrafik exportieren (SVG)',
             'Skalierbarer Schaltplan für Druck & Doku',
             () => void actions.exportSvg(),
-            'action-export-svg'
+            'action-export-svg',
+            actions.exportDisabled
           )}
           {row(
             'Teilen & Forum-Export…',
@@ -874,33 +1037,44 @@ function PhoneMoreView({
               der Ansicht **Bauteile** (Spec §6.1, AC-K1). */}
         </section>
 
-        <section aria-label="Darstellung">
-          <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Darstellung</p>
-          {row(
-            detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
-            'Detailgrad der Bauteilkarte',
-            () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
-            'phone-detail-level'
-          )}
-          <div className="flex gap-2 border-b border-border px-3 py-2">
-            <button
-              type="button"
-              onClick={() => setSeason('summer')}
-              aria-pressed={season === 'summer'}
-              className={`cad-btn min-h-11 flex-1 ${season === 'summer' ? 'cad-btn--active' : 'cad-btn--line'}`}
-            >
-              Sommer
-            </button>
-            <button
-              type="button"
-              onClick={() => setSeason('winter')}
-              aria-pressed={season === 'winter'}
-              className={`cad-btn min-h-11 flex-1 ${season === 'winter' ? 'cad-btn--active' : 'cad-btn--line'}`}
-            >
-              Winter
-            </button>
-          </div>
-        </section>
+        {(domainCapabilities.hasCardDetailLevel || domainCapabilities.hasSeasonSelection) && (
+          <section aria-label="Darstellung">
+            <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">
+              Darstellung
+            </p>
+            {domainCapabilities.hasCardDetailLevel &&
+              row(
+                detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
+                isCircuitsView ? 'Nur im Detailplan' : 'Detailgrad der Bauteilkarte',
+                () => {
+                  if (isCircuitsView) return;
+                  setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail');
+                },
+                'phone-detail-level',
+                isCircuitsView
+              )}
+            {domainCapabilities.hasSeasonSelection && (
+              <div className="flex gap-2 border-b border-border px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => setSeason('summer')}
+                  aria-pressed={season === 'summer'}
+                  className={`cad-btn min-h-11 flex-1 ${season === 'summer' ? 'cad-btn--active' : 'cad-btn--line'}`}
+                >
+                  Sommer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSeason('winter')}
+                  aria-pressed={season === 'winter'}
+                  className={`cad-btn min-h-11 flex-1 ${season === 'winter' ? 'cad-btn--active' : 'cad-btn--line'}`}
+                >
+                  Winter
+                </button>
+              </div>
+            )}
+          </section>
+        )}
 
         <section aria-label="Hilfe">
           <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Hilfe</p>

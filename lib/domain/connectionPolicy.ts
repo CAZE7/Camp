@@ -28,6 +28,7 @@
  * dritte Kopie kann so nicht unbemerkt entstehen.
  */
 
+import { FUSED_BUSBAR_MINUS_HANDLES, FUSED_BUSBAR_PLUS_HANDLES } from './fusedBusbar';
 import { SOLAR_NODE_TYPES } from './handleDomains';
 
 /** Betriebsart, in der eine Verbindung gezogen wird. */
@@ -41,8 +42,10 @@ export type ConnectionMode = 'electric' | 'water';
  */
 export const ELECTRIC_NODE_TYPES: readonly string[] = [
   'battery',
+  'powerstation',
   'shunt',
   'busbar',
+  'fusedBusbar',
   'mpptController',
   'dcdcCharger',
   'acBatteryCharger',
@@ -51,6 +54,7 @@ export const ELECTRIC_NODE_TYPES: readonly string[] = [
   'inverter',
   'shorePower',
   'transferSwitch',
+  'electroblock',
   'consumer',
   'consumer230v',
   'fuse',
@@ -66,6 +70,10 @@ export const WATER_NODE_TYPES: readonly string[] = [
   'pump',
   'accumulator',
   'preFilter',
+  'boiler',
+  'mixingValve',
+  'drinkingFilter',
+  'frostDrain',
   'sink',
   'shower',
 ];
@@ -91,8 +99,24 @@ export const NON_CONNECTABLE_NODE_TYPES: readonly string[] = ['roofWindow', 'roo
 export type HandlePolarity = 'plus' | 'minus' | null;
 
 export function handlePolarity(handleId: string | null | undefined): HandlePolarity {
-  if (handleId === 'plus') return 'plus';
-  if (handleId === 'minus') return 'minus';
+  if (
+    handleId === 'plus' ||
+    handleId === 'pv_plus' ||
+    handleId === 'dc_in_plus' ||
+    handleId === 'dc_out_plus' ||
+    (typeof handleId === 'string' && FUSED_BUSBAR_PLUS_HANDLES.includes(handleId))
+  ) {
+    return 'plus';
+  }
+  if (
+    handleId === 'minus' ||
+    handleId === 'pv_minus' ||
+    handleId === 'dc_in_minus' ||
+    handleId === 'dc_out_minus' ||
+    (typeof handleId === 'string' && FUSED_BUSBAR_MINUS_HANDLES.includes(handleId))
+  ) {
+    return 'minus';
+  }
   return null;
 }
 
@@ -109,8 +133,8 @@ export function isConnectableNodeType(nodeType: string | undefined, mode: Connec
   return mode === 'water' ? WATER_NODE_TYPES.includes(nodeType) : ELECTRIC_NODE_TYPES.includes(nodeType);
 }
 
-/** Rolle einer Sammelschiene: Plus-, Minus-Schiene oder unbekannt. */
-export type BusbarRole = 'positive' | 'negative' | 'unknown';
+/** Rolle einer Sammelschiene: Plus-, Minus-, Zweipol-Schiene oder unbekannt. */
+export type BusbarRole = 'positive' | 'negative' | 'dual' | 'unknown';
 
 /**
  * Rolle einer Sammelschiene aus `data.role`, ersatzweise aus dem Label —
@@ -121,11 +145,12 @@ export type BusbarRole = 'positive' | 'negative' | 'unknown';
  * direkter Kurzschluss über die Batterie. Die Polaritätsregel sieht ihn
  * NICHT, weil beide Schienen denselben Handle-Namen tragen können
  * (`plus` an der Plus-Schiene → `plus` an der Minus-Schiene): gleicher Name,
- * entgegengesetzte Rolle.
+ * entgegengesetzte Rolle. Eine zweipolige Sammelschiene (`dual`, z. B.
+ * Lynx Distributor) führt dagegen beide Pole getrennt auf `plus` und `minus`.
  */
 export function busbarRoleOf(data: Record<string, unknown> | undefined): BusbarRole {
   const role = typeof data?.role === 'string' ? data.role : '';
-  if (role === 'positive' || role === 'negative') return role;
+  if (role === 'positive' || role === 'negative' || role === 'dual') return role;
   const label = typeof data?.label === 'string' ? data.label : '';
   if (/minus|negativ/i.test(label)) return 'negative';
   if (/plus|positiv/i.test(label)) return 'positive';

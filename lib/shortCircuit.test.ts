@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   BATTERY_RI_MILLIOHM_AT_100AH,
   FUSE_BREAKING_CAPACITY_A,
+  FUSE_SPECS,
   bankEquivalentRiMilliOhm,
   bankShortCircuitCurrentA,
   batteryShortCircuitCurrentA,
@@ -9,6 +10,8 @@ import {
   cableLoopResistanceOhm,
   internalResistanceMilliOhmOf,
   isFuseType,
+  isFuseTypeRatedForVoltage,
+  maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
 } from './shortCircuit';
 import { VDE_SOLAR_VMP_VOLTAGE } from './vde-standards';
@@ -298,6 +301,41 @@ describe('DOM-002 — Abschaltvermögen der Sicherung', () => {
     expect(isFuseType('mrbf')).toBe(true);
     expect(isFuseType('ATO')).toBe(false);
   });
+
+  it('32-V-Bauformen (ATO/MIDI/MEGA/ANL) liefern bei 51,2 V ehrlich null und bleiben bei 12,8 V / 25,6 V unverändert', () => {
+    for (const ft of ['ato', 'midi', 'mega', 'anl'] as const) {
+      expect(maxVoltageVOfFuseType(ft)).toBe(32);
+      expect(isFuseTypeRatedForVoltage(ft, 12.8)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 25.6)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 32)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 51.2)).toBe(false);
+      expect(breakingCapacityAOf(ft, undefined, 12.8)).toBe(FUSE_BREAKING_CAPACITY_A[ft]);
+      expect(breakingCapacityAOf(ft, undefined, 25.6)).toBe(FUSE_BREAKING_CAPACITY_A[ft]);
+      expect(breakingCapacityAOf(ft, undefined, 51.2)).toBeNull();
+    }
+  });
+
+  it('48-V-fähige Bauformen (MRBF bis 58 V, Class T bis 160 V) und Hilfsfunktionen verhalten sich katalogkonform', () => {
+    expect(FUSE_SPECS.mrbf.maxVoltageV).toBe(58);
+    expect(FUSE_SPECS.classT.maxVoltageV).toBe(160);
+    expect(maxVoltageVOfFuseType('mrbf')).toBe(58);
+    expect(maxVoltageVOfFuseType('classT')).toBe(160);
+    expect(maxVoltageVOfFuseType('unknown')).toBeNull();
+
+    expect(isFuseTypeRatedForVoltage('mrbf', 51.2)).toBe(true);
+    expect(isFuseTypeRatedForVoltage('mrbf', 60)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('classT', 51.2)).toBe(true);
+    expect(isFuseTypeRatedForVoltage('classT', 165)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('unknown', 12.8)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('mrbf', 0)).toBe(false);
+
+    expect(breakingCapacityAOf('mrbf', undefined, 51.2)).toBe(2000);
+    expect(breakingCapacityAOf('mrbf', undefined, 60)).toBeNull();
+    expect(breakingCapacityAOf('classT', undefined, 51.2)).toBe(20000);
+    expect(breakingCapacityAOf('classT', undefined, 165)).toBeNull();
+    // Expliziter Datenblattwert überschreibt die Tabelle auch bei 51,2 V
+    expect(breakingCapacityAOf('mega', 5000, 51.2)).toBe(5000);
+  });
 });
 
 describe('DOM-002 — Regelanker begründet die Bauformwahl', () => {
@@ -328,5 +366,101 @@ describe('DOM-002 — Regelanker begründet die Bauformwahl', () => {
 
   it('Solar-Teilmenge dieses Tests: Vmp-Anker bleibt 18 V (ELE-007-Pin)', () => {
     expect(VDE_SOLAR_VMP_VOLTAGE).toBe(18);
+  });
+});
+
+describe('Spannungsskalierung des Batterie-Innenwiderstands (24 V / 48 V)', () => {
+  it('skaliert die Faustformel proportional zu nominalVoltage / chemistryReferenceVoltage', () => {
+    // LiFePO4 (Ref 12,8 V, 3 mΩ @ 100 Ah): 12,8 V → 3 mΩ, 25,6 V → 6 mΩ, 51,2 V → 12 mΩ
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp12', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 })
+      )
+    ).toBeCloseTo(3, 10);
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp24', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 25.6 })
+      )
+    ).toBeCloseTo(6, 10);
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp48', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 51.2 })
+      )
+    ).toBeCloseTo(12, 10);
+
+    // AGM (Ref 12,0 V, 5 mΩ @ 100 Ah): 24 V → 10 mΩ, 48 V → 20 mΩ
+    expect(
+      internalResistanceMilliOhmOf(battery('agm24', { capacity: 100, chemistry: 'AGM', nominalVoltage: 24 }))
+    ).toBeCloseTo(10, 10);
+    expect(
+      internalResistanceMilliOhmOf(battery('agm48', { capacity: 100, chemistry: 'AGM', nominalVoltage: 48 }))
+    ).toBeCloseTo(20, 10);
+
+    // Gel / Blei (Ref 12,0 V, 6 mΩ @ 100 Ah): 24 V → 12 mΩ, 48 V → 24 mΩ
+    expect(
+      internalResistanceMilliOhmOf(battery('gel24', { capacity: 100, chemistry: 'Gel', nominalVoltage: 24 }))
+    ).toBeCloseTo(12, 10);
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('blei48', { capacity: 100, chemistry: 'Blei', nominalVoltage: 48 })
+      )
+    ).toBeCloseTo(24, 10);
+
+    // Expliziter Datenblattwert schlägt auch bei 48 V die skalierte Faustformel
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp48-explicit', {
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 51.2,
+          internalResistance: 9.5,
+        })
+      )
+    ).toBe(9.5);
+  });
+
+  it('nativer 51,2-V-100-Ah-LiFePO4-Block entspricht physikalisch 4× 12,8 V 100 Ah in Reihe', () => {
+    const native48 = battery('renogy-48', {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 51.2,
+    });
+    const series4x12 = [1, 2, 3, 4].map((i) =>
+      battery(`s-${i}`, {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'bank-4s',
+        bankTopology: 'series',
+      })
+    );
+
+    expect(internalResistanceMilliOhmOf(native48)).toBeCloseTo(12, 10);
+    expect(bankEquivalentRiMilliOhm(series4x12)).toBeCloseTo(12, 10);
+    expect(batteryShortCircuitCurrentA(native48)).toBeCloseTo(4266.67, 1);
+    expect(bankShortCircuitCurrentA(series4x12)).toBeCloseTo(4266.67, 1);
+  });
+
+  it('2× parallele 51,2-V-100-Ah-LiFePO4-Blöcke: Ri = 6 mΩ, Ik = 8533,3 A (< 20 kA Class T)', () => {
+    const parallel48 = [
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        bankId: 'house-48v',
+        bankTopology: 'parallel',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        bankId: 'house-48v',
+        bankTopology: 'parallel',
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(parallel48)).toBeCloseTo(6, 10);
+    const ik = bankShortCircuitCurrentA(parallel48);
+    expect(ik).toBeCloseTo(8533.33, 1);
+    expect(ik!).toBeLessThan(breakingCapacityAOf('classT', undefined, 51.2)!);
   });
 });

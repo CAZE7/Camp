@@ -86,6 +86,35 @@ describe('CanvasDisplayOptions', () => {
     fireEvent.click(screen.getByTestId('detail-level-overview'));
     expect(handlers.onSelectDetailLevel).toHaveBeenCalledWith('overview');
   });
+
+  it('sperrt Hauptstromkreis mit Hinweis und lässt Domänenfilter sowie Detailgrad aktiv', () => {
+    const handlers = props();
+    render(
+      <CanvasDisplayOptions
+        {...handlers}
+        variant="flow"
+        backboneGroupingDisabled
+        backboneGroupingDisabledReason="Nur im Detailplan verfügbar"
+      />
+    );
+
+    const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+    expect(backboneBtn).toBeDisabled();
+    expect(backboneBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
+    expect(backboneBtn).toHaveAttribute('aria-label', 'Hauptstromkreis — Nur im Detailplan verfügbar');
+    expect(screen.getByTestId('backbone-grouping-disabled-note')).toHaveTextContent(
+      'Nur im Detailplan verfügbar'
+    );
+
+    fireEvent.click(backboneBtn);
+    expect(handlers.onToggleBackboneGrouping).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '12V' }));
+    expect(handlers.onToggleDomain).toHaveBeenCalledWith('DC_12V');
+
+    fireEvent.click(screen.getByTestId('detail-level-overview'));
+    expect(handlers.onSelectDetailLevel).toHaveBeenCalledWith('overview');
+  });
 });
 
 describe('CanvasDisplayOptions · Mehrfach-Umschalter und Schließen', () => {
@@ -123,6 +152,67 @@ describe('CanvasDisplayOptions · Mehrfach-Umschalter und Schließen', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     fireEvent.pointerDown(document.body);
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    matchMediaSpy.mockRestore();
+  });
+
+  it('stellt den Fokus beim Schließen per Escape, Schließen-Knopf oder Detailgrad-Wahl wieder her, nicht aber bei Klick außerhalb', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 2047.98px)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          onchange: null,
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+    const handlers = props();
+    render(
+      <div>
+        <CanvasDisplayOptions {...handlers} />
+        <button type="button" data-testid="outside-canvas-btn">
+          Außen
+        </button>
+      </div>
+    );
+
+    const trigger = screen.getByTestId('canvas-display-options');
+
+    // 1. Escape while focused inside panel restores focus to trigger.
+    fireEvent.click(trigger);
+    const domainBtn = screen.getByRole('button', { name: '12V' });
+    domainBtn.focus();
+    expect(document.activeElement).toBe(domainBtn);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+
+    // 2. Close button restores focus to trigger.
+    fireEvent.click(trigger);
+    const closeBtn = screen.getByRole('button', { name: 'Ansichtsoptionen schließen' });
+    closeBtn.focus();
+    fireEvent.click(closeBtn);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+
+    // 3. Detail-level selection closes popover and restores focus to trigger.
+    fireEvent.click(trigger);
+    const detailBtn = screen.getByTestId('detail-level-overview');
+    detailBtn.focus();
+    fireEvent.click(detailBtn);
+    expect(handlers.onSelectDetailLevel).toHaveBeenCalledWith('overview');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+
+    // 4. Outside pointer click dismisses without pulling focus back to trigger.
+    fireEvent.click(trigger);
+    const outsideBtn = screen.getByTestId('outside-canvas-btn');
+    outsideBtn.focus();
+    fireEvent.pointerDown(outsideBtn);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(outsideBtn);
+
     matchMediaSpy.mockRestore();
   });
 });

@@ -1,13 +1,69 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { create } from 'zustand';
 import { FloatingMetricsCard } from './FloatingMetricsCard';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
+import type { SolarYieldPresetId } from '../../../lib/energyBalance';
+
+interface OverrideStoreState {
+  energyBalancePresetId: SolarYieldPresetId | null;
+  setEnergyBalancePresetId: (presetId: SolarYieldPresetId | null) => void;
+  energyBalanceManualYieldOpen: boolean;
+  setEnergyBalanceManualYieldOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  energyBalanceManualYieldInput: string;
+  setEnergyBalanceManualYieldInput: (value: string) => void;
+  energyBalanceDrivingHoursOverride: number | undefined;
+  setEnergyBalanceDrivingHoursOverride: (hours: number | undefined) => void;
+  energyBalanceShoreEnabled: boolean;
+  setEnergyBalanceShoreEnabled: (enabled: boolean | ((prev: boolean) => boolean)) => void;
+  energyBalanceShoreHoursOverride: number | undefined;
+  setEnergyBalanceShoreHoursOverride: (hours: number | undefined) => void;
+}
+
+const useOverrideStore = create<OverrideStoreState>((set) => ({
+  energyBalancePresetId: null,
+  setEnergyBalancePresetId: (presetId) => set({ energyBalancePresetId: presetId }),
+  energyBalanceManualYieldOpen: false,
+  setEnergyBalanceManualYieldOpen: (open) =>
+    set((state) => ({
+      energyBalanceManualYieldOpen:
+        typeof open === 'function' ? open(state.energyBalanceManualYieldOpen) : open,
+    })),
+  energyBalanceManualYieldInput: '',
+  setEnergyBalanceManualYieldInput: (value) => set({ energyBalanceManualYieldInput: value }),
+  energyBalanceDrivingHoursOverride: undefined,
+  setEnergyBalanceDrivingHoursOverride: (hours) => set({ energyBalanceDrivingHoursOverride: hours }),
+  energyBalanceShoreEnabled: false,
+  setEnergyBalanceShoreEnabled: (enabled) =>
+    set((state) => ({
+      energyBalanceShoreEnabled:
+        typeof enabled === 'function' ? enabled(state.energyBalanceShoreEnabled) : enabled,
+    })),
+  energyBalanceShoreHoursOverride: undefined,
+  setEnergyBalanceShoreHoursOverride: (hours) => set({ energyBalanceShoreHoursOverride: hours }),
+}));
+
+function resetOverrideStore() {
+  useOverrideStore.setState({
+    energyBalancePresetId: null,
+    energyBalanceManualYieldOpen: false,
+    energyBalanceManualYieldInput: '',
+    energyBalanceDrivingHoursOverride: undefined,
+    energyBalanceShoreEnabled: false,
+    energyBalanceShoreHoursOverride: undefined,
+  });
+}
 
 // Mock the stores and hooks
 const mockPlannerStore = vi.fn();
 vi.mock('../../../store/usePlannerStore', () => ({
-  usePlannerStore: (selector: (state: ReturnType<typeof mockPlannerStore>) => unknown) =>
-    selector(mockPlannerStore()),
+  usePlannerStore: (selector: (state: Record<string, unknown>) => unknown) =>
+    useOverrideStore((overrideState) =>
+      selector({
+        ...overrideState,
+        ...(mockPlannerStore() as Record<string, unknown>),
+      })
+    ),
 }));
 
 const mockAppStore = vi.fn();
@@ -23,6 +79,7 @@ vi.mock('../hooks/useDashboardMetrics', () => ({
 describe('FloatingMetricsCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetOverrideStore();
 
     // Default planner store state
     mockPlannerStore.mockReturnValue({
@@ -119,6 +176,10 @@ describe('FloatingMetricsCard', () => {
 
 /** QA B-02 (Regression): Ohne Verbrauch steht nicht „Unendlich“, sondern der Grund dazu. */
 describe('FloatingMetricsCard · Autonomie ohne Verbrauch (B-02)', () => {
+  beforeEach(() => {
+    resetOverrideStore();
+  });
+
   it('erklärt, was fehlt, statt Unendlich anzuzeigen', () => {
     mockDashboardMetrics.mockReturnValue({
       autarkyStr: AUTARKY_NOT_CALCULATED,
@@ -155,6 +216,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetOverrideStore();
     mockPlannerStore.mockReturnValue({
       nodes: fullPlanNodes,
       edges: [],
@@ -177,7 +239,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     });
   });
 
-  it('zeigt im Sommer-Preset Selbsttragend + 100% SoC und markiert im Winter-Flachdach-Preset den ersten DoD-Tag', () => {
+  it('zeigt im Sommer-Preset Selbsttragend + 100% SoC und markiert im Winter-Flachdach-Preset den ersten Entladegrenze-Tag', () => {
     render(<FloatingMetricsCard />);
     const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
     expect(toggle).toHaveTextContent('Selbsttragend');
@@ -185,14 +247,14 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
 
     expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
-    expect(screen.getByTestId('eb-assumptions')).toHaveTextContent('4,20 kWh/kWp/Tag');
-    expect(screen.getByTestId('eb-assumptions')).toHaveTextContent('Derating 1,15');
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('4,20 kWh/kWp/Tag');
 
-    // Wechsel auf Winter Flachdach (15 %) → Defizit & DoD-Grenze markiert
+    // Wechsel auf Winter Flachdach (15 %) → Defizit, Pille synchronisiert & Entladegrenze markiert
     fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
+    expect(toggle).toHaveTextContent('Winter Flachdach');
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
     expect(screen.getByTestId('eb-dod-breach-note')).toHaveTextContent(
-      /DoD-Grenze \(10 % SoC\) erreicht an Tag/
+      /Entladegrenze \(10 % Ladezustand\) erreicht an Tag/
     );
 
     // Fahrzeit-Slider + Landstrom-Toggle erhöhen die Tagesladung sofort
@@ -200,22 +262,124 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
   });
 
+  it('synchronisiert das Pillen-Label mit dem aktiven Preset und zeigt Manuell nur bei gültiger Eingabe', () => {
+    render(<FloatingMetricsCard />);
+    const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+    expect(toggle).toHaveTextContent('Sommer');
+    fireEvent.click(toggle);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Übergang' }));
+    expect(toggle).toHaveTextContent('Übergang');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
+    expect(toggle).toHaveTextContent('Winter Flachdach');
+
+    // Manuell öffnen mit leerer Eingabe → Pille bleibt beim aktiven Preset
+    fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
+    expect(toggle).toHaveTextContent('Winter Flachdach');
+
+    // Ungültige (negative) Eingabe → Pille bleibt beim aktiven Preset
+    const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
+    fireEvent.change(manualInput, { target: { value: '-2' } });
+    expect(toggle).toHaveTextContent('Winter Flachdach');
+
+    // Gültige manuelle Eingabe → Pille zeigt „Manuell“
+    fireEvent.change(manualInput, { target: { value: '1.5' } });
+    expect(toggle).toHaveTextContent('Manuell');
+
+    // Zurück auf Preset-Auswahl → Pille folgt wieder dem Preset
+    fireEvent.click(screen.getByRole('button', { name: 'Winter Süd' }));
+    expect(toggle).toHaveTextContent('Winter Süd');
+  });
+
+  it('behält Szenario-Overrides über Unmount und Remount (z. B. mobiler Tab-Wechsel) bei', () => {
+    const { unmount } = render(<FloatingMetricsCard mobile />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
+    fireEvent.change(screen.getByLabelText('Fahrzeit (Ladebooster)'), { target: { value: '2.5' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom' }));
+
+    unmount();
+
+    render(<FloatingMetricsCard mobile />);
+    const toggleAfterRemount = screen.getByRole('button', { name: /Energiebilanz/ });
+    expect(toggleAfterRemount).toHaveTextContent('Winter Flachdach');
+
+    fireEvent.click(toggleAfterRemount);
+    expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
+    expect((screen.getByLabelText('Fahrzeit (Ladebooster)') as HTMLInputElement).value).toBe('2.5');
+    const restoredSwitch = screen.getByRole('switch', { name: 'Landstrom' });
+    expect(restoredSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(restoredSwitch).toHaveTextContent('Aktiv');
+  });
+
+  it('klappt Rechenannahmen standardmäßig ein und erklärt Modellannahmen in Klartext ohne Roh-Akronyme', () => {
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    // Klartext-Labels direkt sichtbar
+    expect(screen.getByText('230V Wechselrichter')).toBeInTheDocument();
+    expect(screen.getByText('Ladebooster')).toBeInTheDocument();
+    expect(screen.getByText('5-Tage-Verlauf (Ladezustand)')).toBeInTheDocument();
+
+    // Rechenannahmen-Disclosure ist standardmäßig eingeklappt
+    const disclosure = screen.getByRole('button', { name: 'Rechenannahmen' });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('eb-assumptions')).not.toBeInTheDocument();
+
+    // Nach Klick erscheinen die ausgeschriebenen Modellannahmen ohne Eingabewiederholung
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    const assumptions = screen.getByTestId('eb-assumptions');
+    expect(assumptions).toHaveTextContent('Entladegrenze');
+    expect(assumptions).toHaveTextContent('Ladefaktor');
+    expect(assumptions).toHaveTextContent('1,15');
+    expect(assumptions).toHaveTextContent('Solarregler-Wirkungsgrad');
+    expect(assumptions).toHaveTextContent('Wechselrichter-Wirkungsgrad');
+
+    // Keine wiederholten Szenario-Eingaben und keine unerklärten Roh-Akronyme
+    expect(assumptions).not.toHaveTextContent('kWh/kWp/Tag');
+    expect(assumptions).not.toHaveTextContent('Fahrt');
+    expect(assumptions).not.toHaveTextContent('Landstrom');
+    expect(assumptions).not.toHaveTextContent(/\b(DoD|SoC|Derating|MPPT|WR)\b/);
+  });
+
   it('unterstützt manuellen kWh/kWp/Tag-Ertrag und Landstrom-Toggle', () => {
     render(<FloatingMetricsCard />);
     fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
 
-    // Manuellen Ertrag aktivieren
-    fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
+    // Selbsttragend-Badge nutzt kontraststarke surface-panel-Fläche statt bg-moss/15
+    const selfSustainingBadge = screen.getByText('Autarkie: Selbsttragend');
+    expect(selfSustainingBadge).toHaveClass('bg-surface-panel', 'border-moss/40', 'text-moss');
+    expect(selfSustainingBadge).not.toHaveClass('bg-moss/15');
+
+    // Manuellen Ertrag aktivieren (aria-expanded für Disclosure)
+    const manualToggle = screen.getByRole('button', { name: 'Manuell' });
+    expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(manualToggle);
+    expect(screen.getByRole('button', { name: 'Preset' })).toHaveAttribute('aria-expanded', 'true');
     const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
     fireEvent.change(manualInput, { target: { value: '0.5' } });
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,50 kWh/kWp/Tag');
 
-    // Landstrom aktivieren und auf 4 h/Tag setzen → wieder selbsttragend
-    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom aktivieren' });
+    // Defizit-Badge nutzt kontraststarke surface-panel-Fläche statt bg-signal/15
+    const deficitBadge = screen.getByText(/Autarkie: .* Tage/);
+    expect(deficitBadge).toHaveClass('bg-surface-panel', 'border-signal/40', 'text-signal');
+    expect(deficitBadge).not.toHaveClass('bg-signal/15');
+
+    // Landstrom aktivieren: stabiler Accessible Name „Landstrom“, Zustand über aria-checked
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom' });
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(shoreSwitch).toHaveTextContent('Aus');
+    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom' });
+    expect(shoreSlider).toBeDisabled();
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
-    fireEvent.change(screen.getByLabelText('Landstrom'), { target: { value: '4' } });
+    expect(screen.getByRole('switch', { name: 'Landstrom' })).toBe(shoreSwitch);
+    expect(shoreSwitch).toHaveTextContent('Aktiv');
+    expect(shoreSlider).not.toBeDisabled();
+    fireEvent.change(shoreSlider, { target: { value: '4' } });
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
   });
 
@@ -263,5 +427,220 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+  });
+
+  it('nutzt beim Aktivieren von Landstrom zuerst die Gerätewerte (shoreHours), erlaubt Slider-Override und Zurücksetzen', () => {
+    mockPlannerStore.mockReturnValue({
+      nodes: [
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 200, chemistry: 'LiFePO4' },
+        },
+        { id: 'sp1', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 16 } },
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { continuousPower: 2400, chargerAmps: 120, shoreHours: 3.5 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 0, y: 0 },
+          data: { label: 'Kühlbox', watts: 60, hours: 10 },
+        },
+      ],
+      edges: [],
+      season: 'winter',
+      viewMode: 'electric',
+    });
+
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    // Landstrom aktivieren ohne Slider-Änderung → Gerätewert 3,5 h/Tag aktiv, kein Reset-Button
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom' });
+    fireEvent.click(shoreSwitch);
+
+    expect(screen.getByText(/3,5 h\/Tag/)).toBeInTheDocument();
+    expect(screen.getByText(/\(Gerätewert\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Zurücksetzen/i })).not.toBeInTheDocument();
+    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom' }) as HTMLInputElement;
+    expect(shoreSlider.value).toBe('3.5');
+    expect(shoreSlider).toHaveAttribute('aria-valuetext', '3,5 Stunden pro Tag, Gerätewert');
+
+    // Slider bewegen → manueller Szenario-Override aktiv, Reset-Button erscheint
+    fireEvent.change(shoreSlider, { target: { value: '6' } });
+    expect(screen.getByText('6,0 h/Tag')).toBeInTheDocument();
+    expect(shoreSlider).toHaveAttribute('aria-valuetext', '6,0 Stunden pro Tag');
+    expect(screen.queryByText(/\(Gerätewert\)/)).not.toBeInTheDocument();
+    const resetButton = screen.getByRole('button', { name: /Zurücksetzen/i });
+    expect(resetButton).toBeInTheDocument();
+
+    // Reset klicken → zurück zum Gerätewert (3,5 h/Tag)
+    fireEvent.click(resetButton);
+    expect(screen.getByText(/3,5 h\/Tag/)).toBeInTheDocument();
+    expect(screen.getByText(/\(Gerätewert\)/)).toBeInTheDocument();
+    expect(shoreSlider).toHaveAttribute('aria-valuetext', '3,5 Stunden pro Tag, Gerätewert');
+    expect(screen.queryByRole('button', { name: /Zurücksetzen/i })).not.toBeInTheDocument();
+  });
+
+  it('schließt das Desktop-Popover per Escape mit Fokusrückgabe und per Außenklick, bleibt aber bei offenem Modal und im Mobile-Modus offen', () => {
+    const { unmount } = render(
+      <div>
+        <button type="button">Außerhalb</button>
+        <FloatingMetricsCard />
+      </div>
+    );
+
+    const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+    const panelId = toggle.getAttribute('aria-controls');
+    expect(panelId).toBeTruthy();
+
+    fireEvent.click(toggle);
+    const region = screen.getByRole('region', { name: 'Energiebilanz' });
+    expect(region).toHaveAttribute('id', panelId!);
+    expect(region).toHaveAttribute('tabindex', '0');
+
+    // Fokus in das Popover setzen → Escape schließt und gibt Fokus an den Auslöser zurück
+    region.focus();
+    expect(document.activeElement).toBe(region);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Energiebilanz' })).not.toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(toggle);
+
+    // Wieder öffnen → bei offenem Modal-Dialog bleibt das Popover bei Escape offen
+    fireEvent.click(toggle);
+    expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+    } finally {
+      modal.remove();
+    }
+
+    // Außenklick schließt das Desktop-Popover
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Außerhalb' }));
+    expect(screen.queryByRole('region', { name: 'Energiebilanz' })).not.toBeInTheDocument();
+
+    unmount();
+
+    // Mobile Inline-Modus: weder Escape noch Außenklick schließen das Panel, kein tabIndex am Inline-Container
+    render(
+      <div>
+        <button type="button">Außerhalb</button>
+        <FloatingMetricsCard mobile />
+      </div>
+    );
+    const mobileToggle = screen.getByRole('button', { name: /Energiebilanz/ });
+    fireEvent.click(mobileToggle);
+    const mobileRegion = screen.getByRole('region', { name: 'Energiebilanz' });
+    expect(mobileRegion).not.toHaveAttribute('tabindex');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Außerhalb' }));
+    expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+  });
+
+  it('bietet Slider-aria-valuetext, höfliche Live-Statusmeldungen, 5-Tage-Chart-Textalternative und text-ink-soft-Hinweise', () => {
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    // Slider aria-valuetext
+    const drivingSlider = screen.getByLabelText('Fahrzeit (Ladebooster)');
+    expect(drivingSlider).toHaveAttribute('aria-valuetext', '0,0 Stunden pro Tag');
+    const shoreSlider = screen.getByRole('slider', { name: 'Landstrom' });
+    expect(shoreSlider).toHaveAttribute('aria-valuetext', '0,0 Stunden pro Tag');
+
+    // Live-Region ist beim ersten Mount leer (kein Mount-Rauschen)
+    const liveStatus = screen.getByRole('status');
+    expect(liveStatus).toHaveAttribute('aria-live', 'polite');
+    expect(liveStatus).toHaveAttribute('aria-atomic', 'true');
+    expect(liveStatus).toHaveTextContent('');
+
+    // 5-Tage-Chart trägt role="img", aussagekräftiges aria-label und blendet Balken-Fragmente für Screenreader aus
+    const chart = screen.getByTestId('eb-five-day-soc');
+    expect(chart).toHaveAttribute('role', 'img');
+    const summerLabel = chart.getAttribute('aria-label') ?? '';
+    expect(summerLabel).toContain('Tag 1:');
+    expect(summerLabel).toContain('Tag 5:');
+    expect(summerLabel).toContain('Entladegrenze 10 %');
+    const barColumns = chart.querySelectorAll('[data-day]');
+    expect(barColumns).toHaveLength(5);
+    barColumns.forEach((column) => {
+      expect(column).toHaveAttribute('aria-hidden', 'true');
+      expect(column).toHaveAttribute('data-dod-breach');
+    });
+
+    // Szenario-Wechsel auf Winter Flachdach aktualisiert Live-Status und Chart-aria-label inkl. Entladegrenze-Tag
+    fireEvent.click(screen.getByRole('button', { name: 'Winter Flachdach' }));
+    expect(liveStatus).toHaveTextContent(/Szenario Winter Flachdach/);
+    expect(liveStatus).toHaveTextContent(/Netto-Bilanz/);
+    expect(liveStatus).toHaveTextContent(/Autarkie .* Tage/);
+    expect(liveStatus).toHaveTextContent(/Entladegrenze \(10 % Ladezustand\) erreicht an Tag/);
+
+    const winterLabel = chart.getAttribute('aria-label') ?? '';
+    expect(winterLabel).toMatch(/Entladegrenze erstmals unterschritten an Tag \d/);
+
+    // Fahrzeit-Slider aktualisiert aria-valuetext und Live-Status
+    fireEvent.change(drivingSlider, { target: { value: '2' } });
+    expect(drivingSlider).toHaveAttribute('aria-valuetext', '2,0 Stunden pro Tag');
+    expect(liveStatus).toHaveTextContent(/Autarkie selbsttragend/);
+  });
+
+  it('nutzt text-ink-soft statt nicht definiertem text-muted-ink für Hinweistexte', () => {
+    mockPlannerStore.mockReturnValue({
+      nodes: [
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 100, chemistry: 'LiFePO4' },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 0, y: 0 },
+          data: { label: 'Lampe', watts: 10, hours: 0 },
+        },
+      ],
+      edges: [],
+      season: 'summer',
+      viewMode: 'electric',
+    });
+    mockDashboardMetrics.mockReturnValue({
+      autarkyStr: AUTARKY_NOT_CALCULATED,
+      dailyConsumptionAh: 0,
+      chargingTimeStr: 'Kein Ladegerät',
+      solarNodesCount: 0,
+      totalSolarVoltage: 0,
+      totalSolarAmps: 0,
+      hasDirectBatteryToConsumer: false,
+      systemVoltage: 12.8,
+    });
+
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    const zeroConsumptionHint = screen.getByText(/Bei Verbrauchern die Nutzung in h\/Tag eintragen/);
+    expect(zeroConsumptionHint).toHaveClass('text-ink-soft');
+    expect(zeroConsumptionHint).not.toHaveClass('text-muted-ink');
+
+    fireEvent.change(screen.getByLabelText('Fahrzeit (Ladebooster)'), { target: { value: '1' } });
+    const noB2bHint = screen.getByText('Kein Ladebooster im Plan');
+    expect(noB2bHint).toHaveClass('text-ink-soft');
+    expect(noB2bHint).not.toHaveClass('text-muted-ink');
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Landstrom' }));
+    fireEvent.change(screen.getByRole('slider', { name: 'Landstrom' }), { target: { value: '2' } });
+    const noAcHint = screen.getByText('Kein AC-Ladegerät im Plan');
+    expect(noAcHint).toHaveClass('text-ink-soft');
+    expect(noAcHint).not.toHaveClass('text-muted-ink');
   });
 });

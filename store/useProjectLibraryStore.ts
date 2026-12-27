@@ -231,6 +231,67 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
     });
   };
 
+  type SnapshotOpResult<T> = { ok: true; value: T } | { ok: false };
+
+  const runSnapshotOp = async <T>(op: () => Promise<T>): Promise<SnapshotOpResult<T>> => {
+    try {
+      return { ok: true, value: await op() };
+    } catch {
+      enterFallbackMode();
+      return { ok: false };
+    }
+  };
+
+  const syncActiveProjectSnapshot = async (
+    projectId: string,
+    content: PlannerProjectContent,
+    projects: ProjectLibraryEntry[]
+  ): Promise<ProjectLibraryEntry[] | null> => {
+    const now = new Date().toISOString();
+    const counts = computeProjectCounts(content);
+    const saved = await runSnapshotOp(() => snapshotStore.put(projectId, content, now));
+    if (!saved.ok) return null;
+
+    const nextProjects = projects.map((entry) =>
+      entry.id === projectId
+        ? {
+            ...entry,
+            updatedAt: now,
+            nodeCount: counts.nodeCount,
+            edgeCount: counts.edgeCount,
+          }
+        : entry
+    );
+    persistManifest(nextProjects, projectId);
+    return nextProjects;
+  };
+
+  const commitNewActiveProject = async (
+    title: string,
+    content: PlannerProjectContent,
+    existingProjects: ProjectLibraryEntry[]
+  ): Promise<ProjectLibraryEntry | null> => {
+    const now = new Date().toISOString();
+    const counts = computeProjectCounts(content);
+    const entry: ProjectLibraryEntry = {
+      id: createProjectId(),
+      title,
+      createdAt: now,
+      updatedAt: now,
+      nodeCount: counts.nodeCount,
+      edgeCount: counts.edgeCount,
+    };
+
+    const saved = await runSnapshotOp(() => snapshotStore.put(entry.id, content, now));
+    if (!saved.ok) return null;
+
+    const nextProjects = [entry, ...existingProjects];
+    persistManifest(nextProjects, entry.id);
+    set({ projects: nextProjects, activeProjectId: entry.id });
+    applyContentToPlannerStore(content);
+    return entry;
+  };
+
   return {
     initialized: false,
     storageMode: 'indexeddb',
@@ -258,12 +319,8 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
           enterFallbackMode();
           return;
         }
-        try {
-          await snapshotStore.openCheck();
-        } catch {
-          enterFallbackMode();
-          return;
-        }
+        const opened = await runSnapshotOp(() => snapshotStore.openCheck());
+        if (!opened.ok) return;
 
         const storage = getManifestStorage();
         const existingManifest = readProjectLibraryManifest(storage);
@@ -298,12 +355,8 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
             edgeCount: counts.edgeCount,
           };
 
-          try {
-            await snapshotStore.put(entry.id, initialContent, now);
-          } catch {
-            enterFallbackMode();
-            return;
-          }
+          const saved = await runSnapshotOp(() => snapshotStore.put(entry.id, initialContent, now));
+          if (!saved.ok) return;
 
           persistManifest([entry], entry.id);
           set({
@@ -324,31 +377,16 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
         const currentHasElements =
           currentStoreContent.nodes.length + currentStoreContent.waterNodes.length > 0;
 
-        let storedActive: PlannerProjectContent | null;
-        try {
-          storedActive = await snapshotStore.get(activeId);
-        } catch {
-          enterFallbackMode();
-          return;
-        }
+        const storedActiveResult = await runSnapshotOp(() => snapshotStore.get(activeId));
+        if (!storedActiveResult.ok) return;
+        const storedActive = storedActiveResult.value;
 
         let updatedProjects = existingManifest.projects;
         if (!storedActive) {
           // Aktiver Snapshot fehlt in IndexedDB → aktuellen Store-Stand sichern.
-          const now = new Date().toISOString();
-          const counts = computeProjectCounts(currentStoreContent);
-          try {
-            await snapshotStore.put(activeId, currentStoreContent, now);
-          } catch {
-            enterFallbackMode();
-            return;
-          }
-          updatedProjects = updatedProjects.map((entry) =>
-            entry.id === activeId
-              ? { ...entry, updatedAt: now, nodeCount: counts.nodeCount, edgeCount: counts.edgeCount }
-              : entry
-          );
-          persistManifest(updatedProjects, activeId);
+          const synced = await syncActiveProjectSnapshot(activeId, currentStoreContent, updatedProjects);
+          if (!synced) return;
+          updatedProjects = synced;
         } else if (!currentHasElements) {
           const storedHasElements = storedActive.nodes.length + storedActive.waterNodes.length > 0;
           if (storedHasElements) {
@@ -362,19 +400,9 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
             activeEntry &&
             (activeEntry.nodeCount !== counts.nodeCount || activeEntry.edgeCount !== counts.edgeCount)
           ) {
-            const now = new Date().toISOString();
-            try {
-              await snapshotStore.put(activeId, currentStoreContent, now);
-            } catch {
-              enterFallbackMode();
-              return;
-            }
-            updatedProjects = updatedProjects.map((entry) =>
-              entry.id === activeId
-                ? { ...entry, updatedAt: now, nodeCount: counts.nodeCount, edgeCount: counts.edgeCount }
-                : entry
-            );
-            persistManifest(updatedProjects, activeId);
+            const synced = await syncActiveProjectSnapshot(activeId, currentStoreContent, updatedProjects);
+            if (!synced) return;
+            updatedProjects = synced;
           }
         }
 
@@ -406,27 +434,8 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
       if (storageMode !== 'indexeddb' || !activeProjectId) return false;
 
       const content = captureCurrentPlannerContent();
-      const now = new Date().toISOString();
-      const counts = computeProjectCounts(content);
-
-      try {
-        await snapshotStore.put(activeProjectId, content, now);
-      } catch {
-        enterFallbackMode();
-        return false;
-      }
-
-      const nextProjects = projects.map((entry) =>
-        entry.id === activeProjectId
-          ? {
-              ...entry,
-              updatedAt: now,
-              nodeCount: counts.nodeCount,
-              edgeCount: counts.edgeCount,
-            }
-          : entry
-      );
-      persistManifest(nextProjects, activeProjectId);
+      const nextProjects = await syncActiveProjectSnapshot(activeProjectId, content, projects);
+      if (!nextProjects) return false;
       set({ projects: nextProjects });
       return true;
     },
@@ -442,30 +451,11 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
           if (!flushed) return null;
         }
         const emptyContent = createEmptyProjectContent();
-        const now = new Date().toISOString();
         const currentProjects = get().projects;
-        const entry: ProjectLibraryEntry = {
-          id: createProjectId(),
-          title: title
-            ? normalizeProjectTitle(title, DEFAULT_NEW_PROJECT_TITLE)
-            : makeUniqueTitle(DEFAULT_NEW_PROJECT_TITLE, currentProjects),
-          createdAt: now,
-          updatedAt: now,
-          nodeCount: 0,
-          edgeCount: 0,
-        };
-
-        try {
-          await snapshotStore.put(entry.id, emptyContent, now);
-        } catch {
-          enterFallbackMode();
-          return null;
-        }
-
-        const nextProjects = [entry, ...currentProjects];
-        persistManifest(nextProjects, entry.id);
-        set({ projects: nextProjects, activeProjectId: entry.id });
-        applyContentToPlannerStore(emptyContent);
+        const nextTitle = title
+          ? normalizeProjectTitle(title, DEFAULT_NEW_PROJECT_TITLE)
+          : makeUniqueTitle(DEFAULT_NEW_PROJECT_TITLE, currentProjects);
+        const entry = await commitNewActiveProject(nextTitle, emptyContent, currentProjects);
         return entry;
       } finally {
         set({ busy: false });
@@ -490,43 +480,19 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
         if (sourceId === get().activeProjectId) {
           sourceContent = captureCurrentPlannerContent();
         } else {
-          try {
-            sourceContent = await snapshotStore.get(sourceId);
-          } catch {
-            enterFallbackMode();
-            return null;
-          }
+          const fetched = await runSnapshotOp(() => snapshotStore.get(sourceId));
+          if (!fetched.ok) return null;
+          sourceContent = fetched.value;
         }
         if (!sourceContent) return null;
 
         const sanitized = sanitizePlannerProjectContent(sourceContent);
-        const now = new Date().toISOString();
-        const counts = computeProjectCounts(sanitized);
         const currentProjects = get().projects;
         const copyTitle = title
           ? normalizeProjectTitle(title, `${sourceEntry.title} (Kopie)`)
           : makeUniqueTitle(`${sourceEntry.title} (Kopie)`, currentProjects);
 
-        const entry: ProjectLibraryEntry = {
-          id: createProjectId(),
-          title: copyTitle,
-          createdAt: now,
-          updatedAt: now,
-          nodeCount: counts.nodeCount,
-          edgeCount: counts.edgeCount,
-        };
-
-        try {
-          await snapshotStore.put(entry.id, sanitized, now);
-        } catch {
-          enterFallbackMode();
-          return null;
-        }
-
-        const nextProjects = [entry, ...currentProjects];
-        persistManifest(nextProjects, entry.id);
-        set({ projects: nextProjects, activeProjectId: entry.id });
-        applyContentToPlannerStore(sanitized);
+        const entry = await commitNewActiveProject(copyTitle, sanitized, currentProjects);
         return entry;
       } finally {
         set({ busy: false });
@@ -568,13 +534,9 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
           if (!flushed) return false;
         }
 
-        let targetContent: PlannerProjectContent | null;
-        try {
-          targetContent = await snapshotStore.get(targetId);
-        } catch {
-          enterFallbackMode();
-          return false;
-        }
+        const fetched = await runSnapshotOp(() => snapshotStore.get(targetId));
+        if (!fetched.ok) return false;
+        const targetContent = fetched.value;
         if (!targetContent) return false;
 
         const currentProjects = get().projects;
@@ -603,49 +565,26 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
           if (!flushed) return false;
         }
 
-        try {
-          await snapshotStore.delete(targetId);
-        } catch {
-          enterFallbackMode();
-          return false;
-        }
+        const deleted = await runSnapshotOp(() => snapshotStore.delete(targetId));
+        if (!deleted.ok) return false;
 
         const remaining = get().projects.filter((entry) => entry.id !== targetId);
 
         if (remaining.length === 0) {
           // Letztes Projekt gelöscht → sauberes, leeres Projekt aktivieren statt kaputtem Store.
-          const emptyContent = createEmptyProjectContent();
-          const now = new Date().toISOString();
-          const fallbackEntry: ProjectLibraryEntry = {
-            id: createProjectId(),
-            title: DEFAULT_NEW_PROJECT_TITLE,
-            createdAt: now,
-            updatedAt: now,
-            nodeCount: 0,
-            edgeCount: 0,
-          };
-          try {
-            await snapshotStore.put(fallbackEntry.id, emptyContent, now);
-          } catch {
-            enterFallbackMode();
-            return false;
-          }
-          persistManifest([fallbackEntry], fallbackEntry.id);
-          set({ projects: [fallbackEntry], activeProjectId: fallbackEntry.id });
-          applyContentToPlannerStore(emptyContent);
-          return true;
+          const fallbackEntry = await commitNewActiveProject(
+            DEFAULT_NEW_PROJECT_TITLE,
+            createEmptyProjectContent(),
+            remaining
+          );
+          return fallbackEntry !== null;
         }
 
         if (deletingActive) {
           const nextActive = remaining[0]!;
-          let nextContent: PlannerProjectContent | null;
-          try {
-            nextContent = await snapshotStore.get(nextActive.id);
-          } catch {
-            enterFallbackMode();
-            return false;
-          }
-          const resolvedContent = nextContent ?? createEmptyProjectContent();
+          const fetched = await runSnapshotOp(() => snapshotStore.get(nextActive.id));
+          if (!fetched.ok) return false;
+          const resolvedContent = fetched.value ?? createEmptyProjectContent();
           persistManifest(remaining, nextActive.id);
           set({ projects: remaining, activeProjectId: nextActive.id });
           applyContentToPlannerStore(resolvedContent);
@@ -673,29 +612,12 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
         }
 
         const sanitized = sanitizePlannerProjectContent(content);
-        const now = new Date().toISOString();
-        const counts = computeProjectCounts(sanitized);
         const currentProjects = get().projects;
-        const entry: ProjectLibraryEntry = {
-          id: createProjectId(),
-          title: makeUniqueTitle(title, currentProjects),
-          createdAt: now,
-          updatedAt: now,
-          nodeCount: counts.nodeCount,
-          edgeCount: counts.edgeCount,
-        };
-
-        try {
-          await snapshotStore.put(entry.id, sanitized, now);
-        } catch {
-          enterFallbackMode();
-          return null;
-        }
-
-        const nextProjects = [entry, ...currentProjects];
-        persistManifest(nextProjects, entry.id);
-        set({ projects: nextProjects, activeProjectId: entry.id });
-        applyContentToPlannerStore(sanitized);
+        const entry = await commitNewActiveProject(
+          makeUniqueTitle(title, currentProjects),
+          sanitized,
+          currentProjects
+        );
         return entry;
       } finally {
         set({ busy: false });

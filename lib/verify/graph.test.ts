@@ -22,6 +22,7 @@ import {
   protectionsOf,
 } from './graph';
 import { fixtureEdge, fixtureNode, healthyDcPlan, houseBattery, plusEdge } from './planFixtures';
+import { verifyPlan } from './index';
 
 describe('lib/verify/graph — Vertrag mit der Bauteil-Registry (ARCH-Regel A)', () => {
   it('deklariert für jedes Registry-Bauteil dessen Handle-Menge', () => {
@@ -192,6 +193,18 @@ describe('lib/verify/graph — Bauteilverhalten', () => {
     expect(componentBehavior(fixtureNode('g', 'ground'))).toMatchObject({ kind: 'REFERENCE' });
     expect(componentBehavior(fixtureNode('b', 'busbar'))).toMatchObject({ kind: 'PASSIVE' });
     expect(componentBehavior(fixtureNode('k', 'conduit'))).toMatchObject({ kind: 'PASSIVE' });
+    expect(componentBehavior(fixtureNode('ats1', 'transferSwitch', { interlocked: true }))).toEqual({
+      kind: 'TRANSFER_SWITCH',
+      interlocked: true,
+    });
+    expect(componentBehavior(fixtureNode('ats2', 'transferSwitch', { interlocked: false }))).toEqual({
+      kind: 'TRANSFER_SWITCH',
+      interlocked: false,
+    });
+    expect(componentBehavior(fixtureNode('ats3', 'transferSwitch'))).toEqual({
+      kind: 'TRANSFER_SWITCH',
+      interlocked: null,
+    });
     expect(componentBehavior(fixtureNode('w', 'pump'))).toMatchObject({ kind: 'NON_ELECTRICAL' });
     expect(componentBehavior(fixtureNode('r', 'roofWindow'))).toMatchObject({ kind: 'NON_ELECTRICAL' });
   });
@@ -248,9 +261,15 @@ describe('lib/verify/graph — Schutzorgane an Kanten', () => {
     expect(devices[1]).toMatchObject({
       type: 'rcd',
       ratedResidualCurrentA: 0.03,
-      residualType: 'A',
+      residualType: null,
       poles: 2,
     });
+    expect(
+      edgeAcDevices({
+        fuseSize: 10,
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'A' },
+      })[1]
+    ).toMatchObject({ type: 'rcd', residualType: 'A' });
     expect(
       edgeAcDevices({
         fuseSize: 10,
@@ -496,5 +515,150 @@ describe('lib/verify/graph — Randfälle der Modellbildung', () => {
     // ausgab — Regel M: keine stille Ersatzannahme.)
     expect(graph.cableById.get('e-bat-fuse')?.currentA).toBeNull();
     expect(graph.cableById.get('e-bat-fuse')?.currentSource).toContain('nicht bestimmbar');
+  });
+
+  it('setzt positionFromSourceM von fusedBusbar-Slot-Sicherungen abhängig vom Endpunkt', () => {
+    const nodes = [
+      houseBattery('bat1'),
+      fixtureNode('bus1', 'fusedBusbar', {
+        label: 'Lynx Distributor 1',
+        rating: 1000,
+        slot1Rating: 100,
+        slot1FuseType: 'mega',
+        slot2Rating: 60,
+        slot2FuseType: 'mega',
+      }),
+      fixtureNode('bus2', 'fusedBusbar', {
+        label: 'Lynx Distributor 2',
+        rating: 1000,
+        slot1Rating: 80,
+        slot1FuseType: 'mega',
+      }),
+      fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+    ];
+    const edges = [
+      // Zielseitige fusedBusbar mit bekannter Länge (3,0 m)
+      fixtureEdge('e-bat-bus1', 'bat1', 'plus', 'bus1', 'slot-1-plus', { length: 3, crossSection: 50 }),
+      // Zielseitige fusedBusbar ohne Längenangabe -> positionFromSourceM: null
+      fixtureEdge('e-bat-bus1-nolength', 'bat1', 'plus', 'bus1', 'slot-2-plus', { crossSection: 50 }),
+      // Minus-Slot darf keine Sicherung erzeugen
+      fixtureEdge('e-bat-bus1-minus', 'bat1', 'minus', 'bus1', 'slot-1-minus', {
+        length: 3,
+        crossSection: 50,
+      }),
+      // Quellseitige fusedBusbar (Lastabgang) -> positionFromSourceM: 0
+      fixtureEdge('e-bus1-load', 'bus1', 'slot-2-plus', 'load1', 'plus', { length: 2.5, crossSection: 16 }),
+      // Kaskadierte fusedBusbar -> fusedBusbar: beide Slot-Sicherungen mit 0 und lengthM
+      fixtureEdge('e-bus1-bus2', 'bus1', 'slot-1-plus', 'bus2', 'slot-1-plus', {
+        length: 1.5,
+        crossSection: 35,
+      }),
+    ];
+
+    const graph = buildConductionGraph(nodes, edges);
+
+    expect(graph.cableById.get('e-bat-bus1')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: 3,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 100, variant: 'mega' },
+      },
+    ]);
+
+    expect(graph.cableById.get('e-bat-bus1-nolength')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: null,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 60, variant: 'mega' },
+      },
+    ]);
+
+    expect(graph.cableById.get('e-bat-bus1-minus')?.protections).toEqual([]);
+
+    expect(graph.cableById.get('e-bus1-load')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: 0,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 60, variant: 'mega' },
+      },
+    ]);
+
+    expect(graph.cableById.get('e-bus1-bus2')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: 0,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 100, variant: 'mega' },
+      },
+      {
+        host: 'node',
+        hostId: 'bus2',
+        positionFromSourceM: 1.5,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 80, variant: 'mega' },
+      },
+    ]);
+  });
+});
+
+describe('lib/verify/graph — Elektroblock-Normalisierung und hasInternalShunt-Default', () => {
+  it('setzt hasInternalShunt standardmäßig auf true, respektiert explizites false und normalisiert Legacy-Enums', () => {
+    const graph = buildConductionGraph(
+      [
+        fixtureNode('ebl-default', 'electroblock', {
+          eblModel: 'schaudt-ebl-99',
+          trennrelaisMode: 'bypassed',
+          shuntRouting: 'ebl_internal',
+        }),
+        fixtureNode('ebl-no-shunt', 'electroblock', {
+          eblModel: 'cbe-ds300',
+          hasInternalTrennrelais: false,
+          hasInternalShunt: false,
+          shuntRouting: 'internal',
+        }),
+      ],
+      []
+    );
+
+    const defaultEbl = graph.electroblocks.find((e) => e.nodeId === 'ebl-default');
+    expect(defaultEbl).toMatchObject({
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: true,
+      trennrelaisMode: 'booster-loop',
+      hasInternalShunt: true,
+      shuntRouting: 'internal',
+    });
+
+    const noShuntEbl = graph.electroblocks.find((e) => e.nodeId === 'ebl-no-shunt');
+    expect(noShuntEbl).toMatchObject({
+      hasInternalTrennrelais: false,
+      hasInternalShunt: false,
+      shuntRouting: 'internal',
+    });
+  });
+
+  it('wertet TOPO-008 aus, wenn hasInternalShunt am Elektroblock weggelassen wird (Default true)', () => {
+    const report = verifyPlan({
+      nodes: [
+        houseBattery(),
+        fixtureNode('shunt-1', 'shunt', { label: 'SmartShunt 500A', rating: 500 }),
+        fixtureNode('ebl-1', 'electroblock', {
+          label: 'Schaudt EBL 99',
+          shuntRouting: 'internal',
+        }),
+      ],
+      edges: [],
+    });
+
+    const topo008 = report.events.filter((e) => e.ruleId === 'TOPO-008-ebl-internal-shunt-conflict');
+    expect(topo008).toHaveLength(1);
+    expect(topo008[0]?.entity.id).toBe('ebl-1');
   });
 });

@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Node } from '@xyflow/react';
 import {
   Droplets,
   CookingPot,
@@ -12,13 +13,19 @@ import {
   Box,
 } from 'lucide-react';
 import {
+  customPresetToHardwarePreset,
   getComponentSpec,
   listHardwarePresets,
+  listHardwarePresetsForType,
   listSelectableSpecs,
   type ComponentSpec,
   type HardwarePreset,
+  type ResolvableHardwarePreset,
 } from '../registry';
 import type { NodeDataPatch } from '../nodes/types';
+import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
+import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
+import { useCustomPresets } from './useCustomPresets';
 
 export type Comp = {
   type: string;
@@ -29,6 +36,8 @@ export type Comp = {
   watts?: number;
   /** Optionale Preset-ID für kuratierte Hardware-Modelle. */
   presetId?: string;
+  /** Kennzeichnet benutzerdefinierte lokale Modelle (Eigene Modelle). */
+  isCustomPreset?: boolean;
   /** Herstellername (für Suche und Markenfilter). */
   manufacturer?: string;
   /** Modellbezeichnung laut Datenblatt. */
@@ -127,6 +136,193 @@ export const useHardwarePresetCatalog = (
     }
     return result;
   }, [mode, systemVoltage, includeIncompatible]);
+};
+
+const toCustomPresetComp = (preset: CustomHardwarePreset, voltageMismatch = false): Comp => {
+  const spec = getComponentSpec(preset.type);
+  const watts = typeof preset.data.watts === 'number' ? preset.data.watts : undefined;
+  return {
+    type: preset.type,
+    label: preset.label,
+    category: 'Eigene Modelle',
+    description: preset.description,
+    icon: spec?.icon ?? Box,
+    ...(watts !== undefined ? { watts } : {}),
+    presetId: preset.id,
+    isCustomPreset: true,
+    manufacturer: preset.manufacturer,
+    model: preset.model,
+    specsSummary: preset.specsSummary,
+    ...(preset.supportedVoltages ? { supportedVoltages: preset.supportedVoltages } : {}),
+    ...(voltageMismatch ? { voltageMismatch: true } : {}),
+    data: {
+      presetId: preset.id,
+      manufacturer: preset.manufacturer,
+      model: preset.model,
+      ...preset.data,
+    },
+  };
+};
+
+/**
+ * Nutzerdefinierte Hardware-Modelle aus localStorage, gefiltert nach Betriebsart
+ * und Systemspannung analog zu den eingebauten Presets.
+ */
+export const useCustomPresetCatalog = (
+  mode: 'electric' | 'water',
+  customPresets: readonly CustomHardwarePreset[],
+  options?: HardwarePresetCatalogOptions
+): Comp[] => {
+  const systemVoltage = options?.systemVoltage ?? 12;
+  const includeIncompatible = options?.includeIncompatible ?? false;
+  return React.useMemo(() => {
+    const modePresets = customPresets.filter((preset) => preset.mode === mode);
+    if (mode !== 'electric') {
+      return modePresets.map((preset) => toCustomPresetComp(preset, false));
+    }
+    const result: Comp[] = [];
+    for (const preset of modePresets) {
+      const compatible = isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage);
+      if (!compatible && !includeIncompatible) continue;
+      result.push(toCustomPresetComp(preset, !compatible));
+    }
+    return result;
+  }, [mode, customPresets, systemVoltage, includeIncompatible]);
+};
+
+export interface VoltageAwareHardwarePreset extends ResolvableHardwarePreset {
+  /** Markiert Presets, deren Nennspannung nicht zur aktiven Systemspannung passt. */
+  voltageMismatch?: boolean;
+}
+
+export interface UnifiedPresetCatalogOptions {
+  /** Aktive Betriebsart (`electric` oder `water`). */
+  mode?: 'electric' | 'water';
+  /** Optionaler Knotentyp-Filter (z. B. für den Inspector-Picker). */
+  nodeType?: string | null;
+  /** Aktuelle Plan-Knoten zur Bestimmung der Systemspannung über `getDisplaySystemVoltage`. */
+  nodes?: readonly Node[];
+  /** Explizite Systemspannung (überschreibt die Ableitung aus `nodes`). */
+  systemVoltage?: number;
+  /** Inkompatible Presets (anderer Spannung) mit einblenden. */
+  includeIncompatible?: boolean;
+}
+
+export interface UnifiedPresetCatalogResult {
+  /** Aktive Systemspannung des Plans (12, 24 oder 48 V). */
+  systemVoltage: number;
+  /** Eingebaute Presets als Katalog-Einträge für die Sidebar. */
+  hardwarePresets: Comp[];
+  /** Eigene Modelle als Katalog-Einträge für die Sidebar. */
+  customPresets: Comp[];
+  /**
+   * Einheitliche Preset-Liste (zuerst Eigene Modelle, dann Standardmodelle)
+   * mit Spannungsfilter und `voltageMismatch`-Markierung für den Inspector.
+   */
+  resolvablePresets: VoltageAwareHardwarePreset[];
+  /** Alle gespeicherten eigenen Modelle (ungefiltert, für Drift-Vergleich & Patch). */
+  customPresetRecords: readonly CustomHardwarePreset[];
+  /** Anzahl der aktuell spannungsmäßig inkompatiblen Modelle (eingebaut + eigen). */
+  incompatibleCount: number;
+  /** Sortierte Liste der abweichenden Nennspannungen (z. B. `[24, 48]`). */
+  incompatibleVoltages: readonly number[];
+  removePreset: (presetId: string) => void;
+  renamePreset: (presetId: string, nextLabel: string) => void;
+}
+
+/**
+ * Gemeinsamer spannungsbewusster Preset-Katalog-Hook für Sidebar und Inspector.
+ *
+ * Führt eingebaute Presets und `useCustomPresets()` zusammen, filtert elektrische
+ * Modelle gegen die aktive Systemspannung (`getSystemVoltage(nodes)`) über
+ * `isPresetCompatibleWithVoltage` und liefert die Anzahl ausgeblendeter Modelle
+ * anderer Spannung für den einheitlichen Hinweis-Banner.
+ */
+export const useUnifiedPresetCatalog = (
+  options?: UnifiedPresetCatalogOptions
+): UnifiedPresetCatalogResult => {
+  const mode = options?.mode ?? 'electric';
+  const nodeType = options?.nodeType;
+  const nodes = options?.nodes;
+  const explicitVoltage = options?.systemVoltage;
+  const includeIncompatible = options?.includeIncompatible ?? false;
+
+  const { presets: customPresetRecords, removePreset, renamePreset } = useCustomPresets();
+
+  const systemVoltage = React.useMemo(() => {
+    if (mode !== 'electric') return 12;
+    if (explicitVoltage !== undefined) return explicitVoltage;
+    return getDisplaySystemVoltage(nodes ?? []);
+  }, [mode, explicitVoltage, nodes]);
+
+  const catalog = React.useMemo(() => {
+    const builtinBase =
+      nodeType !== undefined
+        ? listHardwarePresetsForType(nodeType).filter((preset) => preset.mode === mode)
+        : listHardwarePresets(mode);
+    const customBase = customPresetRecords.filter(
+      (preset) => preset.mode === mode && (nodeType === undefined || preset.type === nodeType)
+    );
+
+    const hardwareComps: Comp[] = [];
+    const customComps: Comp[] = [];
+    const resolvableCustom: VoltageAwareHardwarePreset[] = [];
+    const resolvableBuiltin: VoltageAwareHardwarePreset[] = [];
+    let incompatibleCount = 0;
+    const incompatibleVoltageSet = new Set<number>();
+
+    const collectIncompatibleVoltages = (supportedVoltages: readonly number[] | undefined) => {
+      if (!supportedVoltages) return;
+      for (const v of supportedVoltages) {
+        if (v !== systemVoltage) {
+          incompatibleVoltageSet.add(v);
+        }
+      }
+    };
+
+    for (const preset of customBase) {
+      const compatible =
+        mode !== 'electric' || isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage);
+      if (!compatible) {
+        incompatibleCount += 1;
+        collectIncompatibleVoltages(preset.supportedVoltages);
+        if (!includeIncompatible) continue;
+      }
+      customComps.push(toCustomPresetComp(preset, !compatible));
+      const resolved = customPresetToHardwarePreset(preset);
+      resolvableCustom.push(!compatible ? { ...resolved, voltageMismatch: true } : resolved);
+    }
+
+    for (const preset of builtinBase) {
+      const compatible =
+        mode !== 'electric' || isPresetCompatibleWithVoltage(preset.supportedVoltages, systemVoltage);
+      if (!compatible) {
+        incompatibleCount += 1;
+        collectIncompatibleVoltages(preset.supportedVoltages);
+        if (!includeIncompatible) continue;
+      }
+      hardwareComps.push(toPresetComp(preset, !compatible));
+      resolvableBuiltin.push(!compatible ? { ...preset, voltageMismatch: true } : preset);
+    }
+
+    const incompatibleVoltages = Array.from(incompatibleVoltageSet).sort((a, b) => a - b);
+
+    return {
+      hardwarePresets: hardwareComps,
+      customPresets: customComps,
+      resolvablePresets: [...resolvableCustom, ...resolvableBuiltin],
+      incompatibleCount,
+      incompatibleVoltages,
+    };
+  }, [mode, nodeType, customPresetRecords, systemVoltage, includeIncompatible]);
+
+  return {
+    systemVoltage,
+    ...catalog,
+    customPresetRecords,
+    removePreset,
+    renamePreset,
+  };
 };
 
 /**

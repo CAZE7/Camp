@@ -1,10 +1,12 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
+import { resolveConsumer230vEfficiency } from '../../../lib/domain/converterEfficiency';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { getEdgeDomain } from '../../../lib/electrical';
-import { getSystemVoltage, VDE_INVERTER_EFFICIENCY } from '../../../lib/vde-standards';
+import { isHeaterConsumer } from '../../../lib/energyBalance';
+import { getSystemVoltage } from '../../../lib/vde-standards';
 import type { PlannerError } from '../../../lib/planner/plannerError';
-import { nodeLabelOf, safeText } from '../../../lib/safeText';
+import { nodeLabelOf } from '../../../lib/safeText';
 import { compareIds } from '../../../lib/sortOrder';
 import { designatorMapFor } from '../../nodes/designators';
 import { traceCircuit } from './circuitTrace';
@@ -71,15 +73,62 @@ function formatFuseLabel(fuseSizeA: number | null, fuseType: string | null, acKi
   return suffix ? `${fuseSizeA} A ${suffix}` : `${fuseSizeA} A`;
 }
 
-function isHeaterConsumer(node: Node): boolean {
-  const label = safeText(node.data?.label).toLowerCase();
-  return (
-    node.type === 'heater' || label.includes('heiz') || label.includes('heater') || label.includes('autoterm')
-  );
+/**
+ * Wählt im getracten Stromkreis den Sicherungsknoten mit dem kürzesten
+ * Graph-Hop-Abstand zum Verbraucher (BFS, deterministischer Tie-Breaker über ID).
+ */
+function findClosestFuseNode(
+  startNodeId: string,
+  circuitNodeIds: readonly string[],
+  circuitEdgeIds: readonly string[],
+  edges: readonly Edge<CableEdgeData>[],
+  nodeById: ReadonlyMap<string, Node>
+): Node | undefined {
+  const circuitEdgeSet = new Set(circuitEdgeIds);
+  const adjacency = new Map<string, string[]>();
+  for (const edge of edges) {
+    if (!circuitEdgeSet.has(edge.id)) continue;
+    const fromTarget = adjacency.get(edge.target) ?? [];
+    fromTarget.push(edge.source);
+    adjacency.set(edge.target, fromTarget);
+    const fromSource = adjacency.get(edge.source) ?? [];
+    fromSource.push(edge.target);
+    adjacency.set(edge.source, fromSource);
+  }
+  for (const neighbors of adjacency.values()) {
+    neighbors.sort(compareIds);
+  }
+
+  const visited = new Set<string>([startNodeId]);
+  let frontier: string[] = [startNodeId];
+  while (frontier.length > 0) {
+    const nextFrontier: string[] = [];
+    const foundFuses: Node[] = [];
+    for (const current of frontier) {
+      for (const neighbor of adjacency.get(current) ?? []) {
+        if (visited.has(neighbor)) continue;
+        visited.add(neighbor);
+        const node = nodeById.get(neighbor);
+        if (node?.type === 'fuse') {
+          foundFuses.push(node);
+        }
+        nextFrontier.push(neighbor);
+      }
+    }
+    if (foundFuses.length > 0) {
+      foundFuses.sort((a, b) => compareIds(a.id, b.id));
+      return foundFuses[0];
+    }
+    frontier = nextFrontier;
+  }
+
+  return circuitNodeIds.map((id) => nodeById.get(id)).find((node) => node?.type === 'fuse');
 }
 
 function computeDailyAh(
   node: Node,
+  nodes: readonly Node[],
+  edges: readonly Edge[],
   sysVoltage: number,
   season: 'summer' | 'winter'
 ): { watts: number; hoursPerDay: number; dailyAh: number } {
@@ -90,7 +139,8 @@ function computeDailyAh(
     return { watts, hoursPerDay, dailyAh: 0 };
   }
   if (node.type === 'consumer230v') {
-    const ah = ((watts / sysVoltage) * hoursPerDay) / Number(VDE_INVERTER_EFFICIENCY);
+    const inverterEff = resolveConsumer230vEfficiency(node, nodes, edges).fraction;
+    const ah = ((watts / sysVoltage) * hoursPerDay) / inverterEff;
     return { watts, hoursPerDay, dailyAh: Math.round(ah * 100) / 100 };
   }
   let ah = (watts / sysVoltage) * hoursPerDay;
@@ -127,7 +177,7 @@ function resolveCircuitStatus(
   if (!hasFeedEdge) {
     return { status: 'warning', statusMessage: 'Nicht angeschlossen' };
   }
-  if (domain === 'DC_12V' && (fuseSizeA === null || fuseSizeA <= 0)) {
+  if ((domain === 'DC_12V' || domain === 'AC_230V') && (fuseSizeA === null || fuseSizeA <= 0)) {
     return { status: 'warning', statusMessage: 'Keine Sicherung eingetragen' };
   }
   return { status: 'ok', statusMessage: 'OK' };
@@ -178,7 +228,7 @@ export function deriveCircuitTable(
       typeof refEdge?.data?.fuseSize === 'number' && Number.isFinite(refEdge.data.fuseSize)
         ? refEdge.data.fuseSize
         : null;
-    const fuseNode = circuitNodeIds.map((id) => nodeById.get(id)).find((node) => node?.type === 'fuse');
+    const fuseNode = findClosestFuseNode(consumer.id, circuitNodeIds, circuitEdgeIds, edges, nodeById);
     const fuseNodeRating =
       typeof (fuseNode?.data as { rating?: unknown } | undefined)?.rating === 'number'
         ? Number((fuseNode?.data as { rating?: number }).rating)
@@ -208,7 +258,13 @@ export function deriveCircuitTable(
 
     const currentA = refEdge ? (currentModel.byEdgeId.get(refEdge.id)?.operatingCurrent ?? null) : null;
 
-    const { watts, hoursPerDay, dailyAh } = computeDailyAh(consumer, sysVoltage, season);
+    const { watts, hoursPerDay, dailyAh } = computeDailyAh(
+      consumer,
+      nodes as Node[],
+      edges as Edge[],
+      sysVoltage,
+      season
+    );
 
     // Status anhand der direkten Kanten + Verbraucher-Knoten (nicht des gesamten
     // Upstream-Hauptstrangs, damit ein Batterie-Hinweis nicht alle Kreise rot färbt).
@@ -325,8 +381,8 @@ export function getCircuitTableComputeCount(): number {
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   const raw = value === null || value === undefined ? '' : String(value);
-  // Neutralize spreadsheet formula injection (=, +, -, @ at start).
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  // Neutralize spreadsheet formula injection (=, +, -, @, \t, \r at start).
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n;]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }

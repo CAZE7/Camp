@@ -68,6 +68,9 @@ export const LEGACY_APP_PREFERENCES_STORAGE_KEY = 'werft-app-preferences-v1';
 /** Speicher-Schlüssel des Dach-Planers (Fahrzeugauswahl und platzierte Dachkomponenten). */
 export const DACH_PLANER_STORAGE_KEY = 'elektroplaner-dach-v1';
 
+/** Speicher-Schlüssel der nutzerdefinierten Hardware-Modelle (Custom Presets). */
+export const CUSTOM_PRESETS_STORAGE_KEY = 'elektroplaner-custom-presets-v1';
+
 /**
  * Liest einen Eintrag synchron. Ein Promise (asynchroner Speicher) gilt als
  * „nichts vorhanden" — die Übernahme darf einen laufenden Ladevorgang nicht

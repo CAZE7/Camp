@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import { applyAdvancedLayout } from './routingV2Adapter';
-import { setElkInstanceForTest } from '../routing/elk/runner';
+import { setElkInstanceForTest, setElkWorkerFactoryForTest, type ElkWorkerLike } from '../routing/elk/runner';
 import type { ElkGraph } from '../routing/elk/graph';
 import type { CableEdgeData } from '../../components/edges/CableEdge';
 
@@ -201,8 +201,72 @@ describe('routingV2Adapter - advanced layout integration', () => {
   }, 20_000);
 
   afterEach(() => {
+    setElkWorkerFactoryForTest(null);
     setElkInstanceForTest(null);
   });
+
+  it('fällt bei ELK-Worker-Fehler (onerror) sofort auf Dagre zurück und terminiert den Worker', async () => {
+    let terminated = false;
+    setElkWorkerFactoryForTest((): ElkWorkerLike => {
+      const worker: ElkWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage: () => {
+          queueMicrotask(() => worker.onerror?.({ message: 'worker failure' } as ErrorEvent));
+        },
+        terminate: () => {
+          terminated = true;
+        },
+      };
+      return worker;
+    });
+
+    const nodes = [node('a', 'battery', 0, 0), node('b', 'busbar', 160, 0)];
+    const edges = [edge('e1', 'a', 'b')];
+
+    const result = await applyAdvancedLayout(nodes, edges, 'LR');
+    expect(terminated).toBe(true);
+    expect(result.engine).toBe('dagre');
+    expect(result.nodes).toHaveLength(2);
+    expect(result.nodes.every((n) => Number.isFinite(n.position.x) && Number.isFinite(n.position.y))).toBe(
+      true
+    );
+  }, 20_000);
+
+  it('fällt bei ELK-Worker-Timeout auf Dagre zurück und terminiert den hängenden Worker', async () => {
+    vi.useFakeTimers();
+    let terminated = false;
+    try {
+      setElkWorkerFactoryForTest((): ElkWorkerLike => ({
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage: () => {
+          // Hängender Worker ohne Antwort
+        },
+        terminate: () => {
+          terminated = true;
+        },
+      }));
+
+      const nodes = [node('a', 'battery', 0, 0), node('b', 'busbar', 160, 0)];
+      const edges = [edge('e1', 'a', 'b')];
+
+      const pending = applyAdvancedLayout(nodes, edges, 'LR');
+      await vi.advanceTimersByTimeAsync(3500);
+      const result = await pending;
+
+      expect(terminated).toBe(true);
+      expect(result.engine).toBe('dagre');
+      expect(result.nodes).toHaveLength(2);
+      expect(result.nodes.every((n) => Number.isFinite(n.position.x) && Number.isFinite(n.position.y))).toBe(
+        true
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
 
   /**
    * Konsolidierungs-Invariante: Der Layout-Adapter darf KEINE Kabelgeometrie

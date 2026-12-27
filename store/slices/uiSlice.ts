@@ -79,10 +79,24 @@ export type UiSlice = Pick<
   | 'isKabelplanOpen'
   | 'setKabelplanOpen'
   | 'toggleKabelplan'
+  | 'isCanvasSearchOpen'
+  | 'setCanvasSearchOpen'
   | 'systemMessage'
   | 'setSystemMessage'
   | 'season'
   | 'setSeason'
+  | 'energyBalancePresetId'
+  | 'setEnergyBalancePresetId'
+  | 'energyBalanceManualYieldOpen'
+  | 'setEnergyBalanceManualYieldOpen'
+  | 'energyBalanceManualYieldInput'
+  | 'setEnergyBalanceManualYieldInput'
+  | 'energyBalanceDrivingHoursOverride'
+  | 'setEnergyBalanceDrivingHoursOverride'
+  | 'energyBalanceShoreEnabled'
+  | 'setEnergyBalanceShoreEnabled'
+  | 'energyBalanceShoreHoursOverride'
+  | 'setEnergyBalanceShoreHoursOverride'
   | 'vehicleTemplateId'
   | 'setVehicleTemplateId'
   | 'waterWarning'
@@ -112,6 +126,7 @@ export type UiSlice = Pick<
   | 'plannerMode'
   | 'setPlannerMode'
   | 'planView'
+  | 'lastCanvasView'
   | 'setPlanView'
   | 'activeDomains'
   | 'toggleDomain'
@@ -139,7 +154,18 @@ export type UiSlice = Pick<
 export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   viewMode: 'electric',
   setViewMode: (mode) =>
-    set((state) => (state.viewMode === mode ? state : { viewMode: mode, firstTappedHandle: null })),
+    set((state) =>
+      state.viewMode === mode
+        ? state
+        : {
+            viewMode: mode,
+            firstTappedHandle: null,
+            selectedNodes: [],
+            selectedEdges: [],
+            highlightedNodeId: null,
+            highlightedEdgeId: null,
+          }
+    ),
   isSidebarOpen: true,
   setSidebarOpen: (isOpen) => set({ isSidebarOpen: isOpen }),
   toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
@@ -153,6 +179,9 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   isKabelplanOpen: false,
   setKabelplanOpen: (isOpen) => set({ isKabelplanOpen: isOpen }),
   toggleKabelplan: () => set((state) => ({ isKabelplanOpen: !state.isKabelplanOpen })),
+  isCanvasSearchOpen: false,
+  setCanvasSearchOpen: (isOpen) =>
+    set((state) => (state.isCanvasSearchOpen === isOpen ? state : { isCanvasSearchOpen: isOpen })),
   systemMessage: null,
   setSystemMessage: (msg) => set({ systemMessage: msg }),
   plannerErrors: [],
@@ -179,6 +208,36 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
     })),
   season: 'summer',
   setSeason: (season) => set({ season }),
+  energyBalancePresetId: null,
+  setEnergyBalancePresetId: (presetId) =>
+    set((state) => (state.energyBalancePresetId === presetId ? state : { energyBalancePresetId: presetId })),
+  energyBalanceManualYieldOpen: false,
+  setEnergyBalanceManualYieldOpen: (open) =>
+    set((state) => {
+      const next = typeof open === 'function' ? open(state.energyBalanceManualYieldOpen) : open;
+      return state.energyBalanceManualYieldOpen === next ? state : { energyBalanceManualYieldOpen: next };
+    }),
+  energyBalanceManualYieldInput: '',
+  setEnergyBalanceManualYieldInput: (value) =>
+    set((state) =>
+      state.energyBalanceManualYieldInput === value ? state : { energyBalanceManualYieldInput: value }
+    ),
+  energyBalanceDrivingHoursOverride: undefined,
+  setEnergyBalanceDrivingHoursOverride: (hours) =>
+    set((state) =>
+      state.energyBalanceDrivingHoursOverride === hours ? state : { energyBalanceDrivingHoursOverride: hours }
+    ),
+  energyBalanceShoreEnabled: false,
+  setEnergyBalanceShoreEnabled: (enabled) =>
+    set((state) => {
+      const next = typeof enabled === 'function' ? enabled(state.energyBalanceShoreEnabled) : enabled;
+      return state.energyBalanceShoreEnabled === next ? state : { energyBalanceShoreEnabled: next };
+    }),
+  energyBalanceShoreHoursOverride: undefined,
+  setEnergyBalanceShoreHoursOverride: (hours) =>
+    set((state) =>
+      state.energyBalanceShoreHoursOverride === hours ? state : { energyBalanceShoreHoursOverride: hours }
+    ),
   vehicleTemplateId: null,
   setVehicleTemplateId: (vehicleTemplateId) =>
     set((state) => (state.vehicleTemplateId === vehicleTemplateId ? state : { vehicleTemplateId })),
@@ -241,7 +300,15 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   // Darstellungsart des Elektrikplans (Detailplan / Einlinien / Stromkreise).
   // Unabhängig von viewMode und plannerMode; reine Lese-Ableitung (Regel Q).
   planView: 'detail',
-  setPlanView: (view) => set((state) => (state.planView === view ? state : { planView: view })),
+  lastCanvasView: 'detail',
+  setPlanView: (view) =>
+    set((state) => {
+      if (state.planView === view) return state;
+      return {
+        planView: view,
+        ...(view !== 'circuits' ? { lastCanvasView: view } : {}),
+      };
+    }),
   // Erst ein Auto-Wire-Lauf erzeugt einen Bericht; `null` heißt „noch nie
   // gelaufen“ und ist bewusst von „gelaufen, keine Konflikte“ unterscheidbar.
   autoWireReport: null,
@@ -307,6 +374,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         nodes: nodesWithUniqueDesignators(plan.nodes as PlannerFlowNode[]),
         edges: plan.edges as Edge<CableEdgeData>[],
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
         waterNodes: nodesWithUniqueDesignators(plan.waterNodes as PlannerFlowNode[]),
         waterEdges: plan.waterEdges as PlannerWaterEdge[],
         selectedNodes: [],
@@ -352,6 +420,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
           }
         : { lockedMutationErrors: [] }),
       electricalRevision: state.electricalRevision + 1,
+      contentRevision: (state.contentRevision ?? 0) + 1,
       selectedNodes: [],
       selectedEdges: [],
       highlightedNodeId: null,
@@ -401,6 +470,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
           waterNodes: nextWaterNodes,
           waterEdges: nextWaterEdges,
           electricalRevision: state.electricalRevision + 1,
+          contentRevision: (state.contentRevision ?? 0) + 1,
         }),
         readOnlyShare: false,
         readOnlySharePlan: null,

@@ -10,7 +10,7 @@ import { DecimalInput } from '@/components/ui/DecimalInput';
 import { type RoofNodeData } from '@/components/nodes/types';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
-import { readPersistedSchematicSolarWatts } from '@/lib/sizingHandoff';
+import { listQueuedNonSolarHandoffs, readPersistedSchematicSolarWatts } from '@/lib/sizingHandoff';
 import { track } from '@/components/analytics/Analytics';
 import { Sun, Home, Check, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 
@@ -21,31 +21,265 @@ function trackDachUsed(): void {
   track('calc_used', { calc_name: 'dach', page_path: window.location.pathname });
 }
 
-export function DachPanel({
+export interface DachSelectedNodeEditorProps {
+  selectedNode: Node<RoofNodeData>;
+  updateSelectedNodeWatts: (watts: number) => void;
+  updateSelectedNodeWidth: (widthCm: number) => void;
+  updateSelectedNodeHeight: (heightCm: number) => void;
+  updateSelectedNodePosition: (axis: 'x' | 'y', valueCm: number) => void;
+  nudgeSelectedNode: (dxCm: number, dyCm: number) => void;
+  className?: string;
+}
+
+export function DachSelectedNodeEditor({
   selectedNode,
   updateSelectedNodeWatts,
   updateSelectedNodeWidth,
   updateSelectedNodeHeight,
   updateSelectedNodePosition,
   nudgeSelectedNode,
-  totalRoofSolarWatts,
-  solarPanelCount = 0,
-  vehicleId,
-}: {
-  selectedNode: Node<RoofNodeData> | undefined;
-  updateSelectedNodeWatts: (watts: number) => void;
-  updateSelectedNodeWidth: (widthCm: number) => void;
-  updateSelectedNodeHeight: (heightCm: number) => void;
-  updateSelectedNodePosition: (axis: 'x' | 'y', valueCm: number) => void;
-  nudgeSelectedNode: (dxCm: number, dyCm: number) => void;
+  className,
+}: DachSelectedNodeEditorProps) {
+  const isSolar = selectedNode.type === 'roofSolar';
+  const isWindow = selectedNode.type === 'roofWindow';
+  if (!isSolar && !isWindow) return null;
+
+  return (
+    <Card
+      className={cn('w-72 max-w-full rounded-none border border-rule bg-bone shadow-xl ring-0', className)}
+    >
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-ink">
+          {isSolar ? (
+            <Sun className="h-4 w-4 shrink-0 text-copper" aria-hidden="true" />
+          ) : (
+            <Home className="h-4 w-4 shrink-0 text-warn-info" aria-hidden="true" />
+          )}
+          {isSolar ? 'Solarpanel anpassen' : 'Dachfenster anpassen'}
+        </CardTitle>
+        <CardDescription className="text-xs text-ink-soft">
+          Änderungen gelten sofort für die Dachfläche.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {isSolar && (
+          <div className="space-y-1.5">
+            <Label htmlFor="dach-watts-input" className="text-xs font-semibold text-ink-soft">
+              Leistung (Wp)
+            </Label>
+            <div className="relative">
+              <DecimalInput
+                id="dach-watts-input"
+                value={selectedNode.data.watts ?? 0}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === '') return; // beim Editieren nicht auf 0 zwingen
+                  updateSelectedNodeWatts(Number(raw));
+                  trackDachUsed();
+                }}
+                className="h-11 pr-8"
+                min={0}
+                aria-describedby="watts-unit"
+              />
+              <span
+                id="watts-unit"
+                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-semibold text-ink-soft"
+              >
+                W
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="dach-width-input" className="text-xs font-semibold text-ink-soft">
+              Breite (cm)
+            </Label>
+            <div className="relative">
+              <DecimalInput
+                id="dach-width-input"
+                value={Math.round(selectedNode.data.width || (isSolar ? 100 : 40))}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === '') return;
+                  updateSelectedNodeWidth(Number(raw));
+                  trackDachUsed();
+                }}
+                className="h-11 pr-9"
+                min={10}
+                aria-describedby="width-unit"
+              />
+              <span
+                id="width-unit"
+                className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
+              >
+                cm
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="dach-height-input" className="text-xs font-semibold text-ink-soft">
+              Länge (cm)
+            </Label>
+            <div className="relative">
+              <DecimalInput
+                id="dach-height-input"
+                value={Math.round(selectedNode.data.height || (isSolar ? 60 : 40))}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === '') return;
+                  updateSelectedNodeHeight(Number(raw));
+                  trackDachUsed();
+                }}
+                className="h-11 pr-9"
+                min={10}
+                aria-describedby="height-unit"
+              />
+              <span
+                id="height-unit"
+                className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
+              >
+                cm
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="dach-pos-x-input" className="text-xs font-semibold text-ink-soft">
+              Position X (cm)
+            </Label>
+            <div className="relative">
+              <DecimalInput
+                id="dach-pos-x-input"
+                value={Math.round(selectedNode.position.x / 2)}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (raw === '') return;
+                  const parsed = Number(raw);
+                  if (!Number.isFinite(parsed)) return;
+                  updateSelectedNodePosition('x', parsed);
+                  trackDachUsed();
+                }}
+                className="h-11 pr-9"
+                aria-describedby="pos-x-unit"
+              />
+              <span
+                id="pos-x-unit"
+                className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
+              >
+                cm
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="dach-pos-y-input" className="text-xs font-semibold text-ink-soft">
+              Position Y (cm)
+            </Label>
+            <div className="relative">
+              <DecimalInput
+                id="dach-pos-y-input"
+                value={Math.round(selectedNode.position.y / 2)}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (raw === '') return;
+                  const parsed = Number(raw);
+                  if (!Number.isFinite(parsed)) return;
+                  updateSelectedNodePosition('y', parsed);
+                  trackDachUsed();
+                }}
+                className="h-11 pr-9"
+                aria-describedby="pos-y-unit"
+              />
+              <span
+                id="pos-y-unit"
+                className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
+              >
+                cm
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-ink-soft">Verschieben ({NUDGE_STEP_CM} cm)</p>
+          <div
+            className="flex items-center justify-between gap-2"
+            role="group"
+            aria-label="Position schrittweise verschieben"
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => {
+                nudgeSelectedNode(-NUDGE_STEP_CM, 0);
+                trackDachUsed();
+              }}
+              aria-label={`${NUDGE_STEP_CM} cm nach links verschieben`}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => {
+                nudgeSelectedNode(0, -NUDGE_STEP_CM);
+                trackDachUsed();
+              }}
+              aria-label={`${NUDGE_STEP_CM} cm nach oben verschieben`}
+            >
+              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => {
+                nudgeSelectedNode(0, NUDGE_STEP_CM);
+                trackDachUsed();
+              }}
+              aria-label={`${NUDGE_STEP_CM} cm nach unten verschieben`}
+            >
+              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => {
+                nudgeSelectedNode(NUDGE_STEP_CM, 0);
+                trackDachUsed();
+              }}
+              aria-label={`${NUDGE_STEP_CM} cm nach rechts verschieben`}
+            >
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export interface DachHandoffCardProps {
   totalRoofSolarWatts: number;
   solarPanelCount?: number;
   vehicleId?: string;
-}) {
-  const isSolar = selectedNode?.type === 'roofSolar';
-  const isWindow = selectedNode?.type === 'roofWindow';
-  const hasSelectedPanel = Boolean(selectedNode && (isSolar || isWindow));
+  className?: string;
+}
 
+export function DachHandoffCard({
+  totalRoofSolarWatts,
+  solarPanelCount = 0,
+  vehicleId,
+  className,
+}: DachHandoffCardProps) {
   const sizingHandoff = useAppStore((state) => state.sizingHandoff);
 
   const [schematicSolarWatts, setSchematicSolarWatts] = useState<number | null>(null);
@@ -62,34 +296,7 @@ export function DachPanel({
   const isSynced =
     schematicSolarWatts !== null && totalRoofSolarWatts > 0 && schematicSolarWatts === totalRoofSolarWatts;
 
-  const queuedItems = useMemo(() => {
-    const items: Array<{ key: string; label: string }> = [];
-    if (sizingHandoff.battery) {
-      items.push({
-        key: 'battery',
-        label: `Batterie: ${Math.round(sizingHandoff.battery.recommendedNominalAh)} Ah ${sizingHandoff.battery.chemistry}`,
-      });
-    }
-    if (sizingHandoff.heater) {
-      items.push({
-        key: 'heater',
-        label: `Heizung: ${sizingHandoff.heater.heaterClassKw} kW Standheizung`,
-      });
-    }
-    if (sizingHandoff.cable) {
-      items.push({
-        key: 'cable',
-        label: `Kabel: ${sizingHandoff.cable.crossSectionMm2.toFixed(1).replace('.', ',')} mm²`,
-      });
-    }
-    if (sizingHandoff.voltageDrop) {
-      items.push({
-        key: 'voltageDrop',
-        label: `Spannungsfall: ${sizingHandoff.voltageDrop.crossSectionMm2.toFixed(1).replace('.', ',')} mm²`,
-      });
-    }
-    return items;
-  }, [sizingHandoff]);
+  const queuedItems = useMemo(() => listQueuedNonSolarHandoffs(sizingHandoff), [sizingHandoff]);
 
   const totalValuesToTransfer = queuedItems.length + (totalRoofSolarWatts > 0 ? 1 : 0);
 
@@ -125,321 +332,149 @@ export function DachPanel({
         );
 
   return (
+    <Card
+      data-testid="dach-handoff-card"
+      className={cn(
+        'w-72 max-w-full rounded-none border border-rule bg-soot text-paper shadow-xl ring-0',
+        className
+      )}
+    >
+      <CardHeader className="pb-2">
+        <CardDescription className="kicker text-paper/70">Schaltplan-Übergabe</CardDescription>
+        <CardTitle className="flex items-baseline justify-between text-base font-semibold text-paper">
+          <span>Solarleistung</span>
+          <span className="measure font-mono text-paper" aria-live="polite">
+            {totalRoofSolarWatts} W
+          </span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="space-y-1.5 border-t border-paper/15 pt-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-paper/70">Im Schaltplan:</span>
+            <span className="measure font-mono text-paper/85">
+              {schematicSolarWatts !== null ? `${schematicSolarWatts} W` : 'Kein Modul'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-paper/70">Neuer Wert vom Dach:</span>
+            <span className={`measure font-mono font-semibold ${isSynced ? 'text-ok' : 'text-warn'}`}>
+              {totalRoofSolarWatts} <span>W</span>
+            </span>
+          </div>
+          {isSynced && (
+            <p className="text-ok flex items-center gap-1.5 pt-0.5 text-xs">
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Synchron mit Schaltplan</span>
+            </p>
+          )}
+          <div
+            className="mt-2 h-1.5 w-full overflow-hidden bg-paper/15"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(barRatio)}
+            aria-label="Solarleistung Dachbelegung"
+          >
+            <div
+              className="h-full bg-copper transition-[width] duration-300"
+              style={{ width: `${barRatio}%` }}
+            />
+          </div>
+        </div>
+
+        {queuedItems.length > 0 && (
+          <div className="border-t border-paper/15 pt-3">
+            <p className="kicker mb-2 text-paper/70">Vorgemerkte Rechner-Werte</p>
+            <ul className="space-y-1.5 text-xs text-paper/90">
+              {queuedItems.map((item) => (
+                <li key={item.key} className="flex items-center gap-2">
+                  <Check className="text-ok h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="pt-1">
+          <Link
+            href="/planer/"
+            onClick={handleTransferAll}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 bg-copper px-3 py-2 text-xs font-medium text-paper transition-colors hover:bg-copper/90 focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
+          >
+            {queuedItems.length > 0 && totalRoofSolarWatts > 0
+              ? `Alle ${totalValuesToTransfer} Werte in Schaltplan übernehmen`
+              : totalRoofSolarWatts > 0
+                ? 'Dach in Schaltplan übernehmen'
+                : 'Schaltplan öffnen'}
+            <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          </Link>
+
+          {queuedItems.length > 0 && totalRoofSolarWatts > 0 && (
+            <Link
+              href="/planer/"
+              onClick={handleTransferRoofOnly}
+              className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center text-xs text-paper/70 transition-colors hover:text-paper focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
+            >
+              Nur Dach übernehmen
+            </Link>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function DachPanel({
+  selectedNode,
+  updateSelectedNodeWatts,
+  updateSelectedNodeWidth,
+  updateSelectedNodeHeight,
+  updateSelectedNodePosition,
+  nudgeSelectedNode,
+  totalRoofSolarWatts,
+  solarPanelCount = 0,
+  vehicleId,
+}: {
+  selectedNode: Node<RoofNodeData> | undefined;
+  updateSelectedNodeWatts: (watts: number) => void;
+  updateSelectedNodeWidth: (widthCm: number) => void;
+  updateSelectedNodeHeight: (heightCm: number) => void;
+  updateSelectedNodePosition: (axis: 'x' | 'y', valueCm: number) => void;
+  nudgeSelectedNode: (dxCm: number, dyCm: number) => void;
+  totalRoofSolarWatts: number;
+  solarPanelCount?: number;
+  vehicleId?: string;
+}) {
+  const isSolar = selectedNode?.type === 'roofSolar';
+  const isWindow = selectedNode?.type === 'roofWindow';
+  const hasSelectedPanel = Boolean(selectedNode && (isSolar || isWindow));
+
+  return (
     <Panel
       position="top-right"
       className={cn(
-        'pointer-events-auto m-3 flex max-w-[calc(100vw-1.5rem)] flex-col gap-3',
+        'pointer-events-auto m-3 hidden max-w-[calc(100vw-1.5rem)] flex-col gap-3 lg:flex',
         hasSelectedPanel && 'max-h-[calc(100%-1.5rem)] overflow-y-auto'
       )}
     >
       {selectedNode && (isSolar || isWindow) && (
-        <Card className="w-72 max-w-full rounded-none border border-rule bg-bone shadow-xl ring-0">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold text-ink">
-              {isSolar ? (
-                <Sun className="h-4 w-4 text-copper" aria-hidden="true" />
-              ) : (
-                <Home className="h-4 w-4 text-warn-info" aria-hidden="true" />
-              )}
-              {isSolar ? 'Solarpanel anpassen' : 'Dachfenster anpassen'}
-            </CardTitle>
-            <CardDescription className="text-xs text-ink-soft">
-              Änderungen gelten sofort für die Dachfläche.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {isSolar && (
-              <div className="space-y-1.5">
-                <Label htmlFor="dach-watts-input" className="text-xs font-semibold text-ink-soft">
-                  Leistung (Wp)
-                </Label>
-                <div className="relative">
-                  <DecimalInput
-                    id="dach-watts-input"
-                    value={selectedNode.data.watts ?? 0}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      if (raw === '') return; // beim Editieren nicht auf 0 zwingen
-                      updateSelectedNodeWatts(Number(raw));
-                      trackDachUsed();
-                    }}
-                    className="h-11 pr-8"
-                    min={0}
-                    aria-describedby="watts-unit"
-                  />
-                  <span
-                    id="watts-unit"
-                    className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-semibold text-ink-soft"
-                  >
-                    W
-                  </span>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="dach-width-input" className="text-xs font-semibold text-ink-soft">
-                  Breite (cm)
-                </Label>
-                <div className="relative">
-                  <DecimalInput
-                    id="dach-width-input"
-                    value={Math.round(selectedNode.data.width || (isSolar ? 100 : 40))}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      if (raw === '') return;
-                      updateSelectedNodeWidth(Number(raw));
-                      trackDachUsed();
-                    }}
-                    className="h-11 pr-9"
-                    min={10}
-                    aria-describedby="width-unit"
-                  />
-                  <span
-                    id="width-unit"
-                    className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
-                  >
-                    cm
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="dach-height-input" className="text-xs font-semibold text-ink-soft">
-                  Länge (cm)
-                </Label>
-                <div className="relative">
-                  <DecimalInput
-                    id="dach-height-input"
-                    value={Math.round(selectedNode.data.height || (isSolar ? 60 : 40))}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      if (raw === '') return;
-                      updateSelectedNodeHeight(Number(raw));
-                      trackDachUsed();
-                    }}
-                    className="h-11 pr-9"
-                    min={10}
-                    aria-describedby="height-unit"
-                  />
-                  <span
-                    id="height-unit"
-                    className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
-                  >
-                    cm
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="dach-pos-x-input" className="text-xs font-semibold text-ink-soft">
-                  Position X (cm)
-                </Label>
-                <div className="relative">
-                  <DecimalInput
-                    id="dach-pos-x-input"
-                    value={Math.round(selectedNode.position.x / 2)}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      if (raw === '') return;
-                      const parsed = Number(raw);
-                      if (!Number.isFinite(parsed)) return;
-                      updateSelectedNodePosition('x', parsed);
-                      trackDachUsed();
-                    }}
-                    className="h-11 pr-9"
-                    aria-describedby="pos-x-unit"
-                  />
-                  <span
-                    id="pos-x-unit"
-                    className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
-                  >
-                    cm
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="dach-pos-y-input" className="text-xs font-semibold text-ink-soft">
-                  Position Y (cm)
-                </Label>
-                <div className="relative">
-                  <DecimalInput
-                    id="dach-pos-y-input"
-                    value={Math.round(selectedNode.position.y / 2)}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      if (raw === '') return;
-                      const parsed = Number(raw);
-                      if (!Number.isFinite(parsed)) return;
-                      updateSelectedNodePosition('y', parsed);
-                      trackDachUsed();
-                    }}
-                    className="h-11 pr-9"
-                    aria-describedby="pos-y-unit"
-                  />
-                  <span
-                    id="pos-y-unit"
-                    className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
-                  >
-                    cm
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-ink-soft">Verschieben ({NUDGE_STEP_CM} cm)</p>
-              <div
-                className="flex items-center justify-between gap-2"
-                role="group"
-                aria-label="Position schrittweise verschieben"
-              >
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  onClick={() => {
-                    nudgeSelectedNode(-NUDGE_STEP_CM, 0);
-                    trackDachUsed();
-                  }}
-                  aria-label={`${NUDGE_STEP_CM} cm nach links verschieben`}
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  onClick={() => {
-                    nudgeSelectedNode(0, -NUDGE_STEP_CM);
-                    trackDachUsed();
-                  }}
-                  aria-label={`${NUDGE_STEP_CM} cm nach oben verschieben`}
-                >
-                  <ArrowUp className="h-4 w-4" aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  onClick={() => {
-                    nudgeSelectedNode(0, NUDGE_STEP_CM);
-                    trackDachUsed();
-                  }}
-                  aria-label={`${NUDGE_STEP_CM} cm nach unten verschieben`}
-                >
-                  <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  onClick={() => {
-                    nudgeSelectedNode(NUDGE_STEP_CM, 0);
-                    trackDachUsed();
-                  }}
-                  aria-label={`${NUDGE_STEP_CM} cm nach rechts verschieben`}
-                >
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <DachSelectedNodeEditor
+          selectedNode={selectedNode}
+          updateSelectedNodeWatts={updateSelectedNodeWatts}
+          updateSelectedNodeWidth={updateSelectedNodeWidth}
+          updateSelectedNodeHeight={updateSelectedNodeHeight}
+          updateSelectedNodePosition={updateSelectedNodePosition}
+          nudgeSelectedNode={nudgeSelectedNode}
+        />
       )}
 
-      <Card
-        data-testid="dach-handoff-card"
-        className="w-72 max-w-full rounded-none border border-rule bg-soot text-paper shadow-xl ring-0"
-      >
-        <CardHeader className="pb-2">
-          <CardDescription className="kicker text-paper/70">Schaltplan-Übergabe</CardDescription>
-          <CardTitle className="flex items-baseline justify-between text-base font-semibold text-paper">
-            <span>Solarleistung</span>
-            <span className="measure font-mono text-paper" aria-live="polite">
-              {totalRoofSolarWatts} W
-            </span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="space-y-1.5 border-t border-paper/15 pt-3 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-paper/70">Im Schaltplan:</span>
-              <span className="measure font-mono text-paper/85">
-                {schematicSolarWatts !== null ? `${schematicSolarWatts} W` : 'Kein Modul'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-paper/70">Neuer Wert vom Dach:</span>
-              <span className={`measure font-mono font-semibold ${isSynced ? 'text-ok' : 'text-warn'}`}>
-                {totalRoofSolarWatts} <span>W</span>
-              </span>
-            </div>
-            {isSynced && (
-              <p className="text-ok flex items-center gap-1.5 pt-0.5 text-xs">
-                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Synchron mit Schaltplan</span>
-              </p>
-            )}
-            <div
-              className="mt-2 h-1.5 w-full overflow-hidden bg-paper/15"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(barRatio)}
-              aria-label="Solarleistung Dachbelegung"
-            >
-              <div
-                className="h-full bg-copper transition-[width] duration-300"
-                style={{ width: `${barRatio}%` }}
-              />
-            </div>
-          </div>
-
-          {queuedItems.length > 0 && (
-            <div className="border-t border-paper/15 pt-3">
-              <p className="kicker mb-2 text-paper/70">Vorgemerkte Rechner-Werte</p>
-              <ul className="space-y-1.5 text-xs text-paper/90">
-                {queuedItems.map((item) => (
-                  <li key={item.key} className="flex items-center gap-2">
-                    <Check className="text-ok h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="pt-1">
-            <Link
-              href="/planer/"
-              onClick={handleTransferAll}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 bg-copper px-3 py-2 text-xs font-medium text-paper transition-colors hover:bg-copper/90 focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
-            >
-              {queuedItems.length > 0 && totalRoofSolarWatts > 0
-                ? `Alle ${totalValuesToTransfer} Werte in Schaltplan übernehmen`
-                : totalRoofSolarWatts > 0
-                  ? 'Dach in Schaltplan übernehmen'
-                  : 'Schaltplan öffnen'}
-              <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            </Link>
-
-            {queuedItems.length > 0 && totalRoofSolarWatts > 0 && (
-              <Link
-                href="/planer/"
-                onClick={handleTransferRoofOnly}
-                className="mt-1.5 inline-flex min-h-9 w-full items-center justify-center text-xs text-paper/70 transition-colors hover:text-paper focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
-              >
-                Nur Dach übernehmen
-              </Link>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+      <DachHandoffCard
+        totalRoofSolarWatts={totalRoofSolarWatts}
+        solarPanelCount={solarPanelCount}
+        vehicleId={vehicleId}
+      />
     </Panel>
   );
 }

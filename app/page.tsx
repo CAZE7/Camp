@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
-import { ArrowRight, BookOpen, CalendarCheck, Calculator, Flame, Sun, Zap } from 'lucide-react';
+import { ArrowRight, CalendarCheck, Flame, Sun, Zap, type LucideIcon } from 'lucide-react';
 import { metadataForPage } from '@/app/seoMetadata';
 import { GuideCard } from '@/components/brand/GuideCard';
 import { PageShell } from '@/components/brand/PageShell';
@@ -12,6 +12,17 @@ import { SiteSection } from '@/components/brand/SiteSection';
 import { ToolCard } from '@/components/brand/ToolCard';
 import { buttonVariants } from '@/components/ui/button';
 import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
+import {
+  HOME_AC_SCOPE_LABEL,
+  HOME_GUIDES,
+  HOME_GUIDES_LEAD,
+  HOME_LEAD,
+  HOME_RECOMMENDED_ORDER,
+  HOME_SUBLEAD,
+  HOME_TOOLS,
+  homeCollectionItems,
+  type HomeToolIconId,
+} from '@/lib/seo/staticContent/home';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
 
 /**
@@ -36,69 +47,12 @@ import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
 
 export const metadata: Metadata = metadataForPage('/');
 
-const TOOLS = [
-  {
-    title: 'Schaltplan',
-    body: '12 V- und 230 V-Anlage zeichnen, verkabeln, Stückliste erzeugen.',
-    href: '/planer',
-    icon: Zap,
-    cta: 'Planer öffnen',
-    primary: true,
-  },
-  {
-    title: 'Dach-Planer',
-    body: 'Solarpanels und Dachluken auf dem Fahrzeug platzieren, Gesamt-Watt ablesen.',
-    href: '/tools/dach',
-    icon: Sun,
-    cta: 'Dach planen',
-  },
-  {
-    title: 'Heizlast',
-    body: 'Benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur.',
-    href: '/tools/heizung',
-    icon: Flame,
-    cta: 'Heizlast prüfen',
-  },
-  {
-    title: 'Ausbau-Fahrplan',
-    body: 'Reihenfolge und Meilensteine für den Ausbau. Starte hier, wenn du keinen Plan hast.',
-    href: '/guides/ausbau-fahrplan',
-    icon: CalendarCheck,
-    cta: 'Fahrplan lesen',
-    recommended: true,
-  },
-];
-
-const GUIDES = [
-  {
-    title: 'Camper-Ausbauguide',
-    body: 'Wissen: Karosserie, Dämmung, Elektrik, Gas und TÜV — mit Normbezug und Praxiswerten.',
-    href: '/guides/camper-ausbauguide',
-    meta: 'Technik',
-    facts: ['Karosserie', 'Dämmung', '12 V', 'TÜV'],
-  },
-  {
-    title: 'Ausbau-Fahrplan',
-    body: 'Die Reihenfolge der Gewerke: was kommt wann, und welche Fehler dich zwei Schritte zurückwerfen.',
-    href: '/guides/ausbau-fahrplan',
-    meta: 'Reihenfolge',
-    facts: ['Vom Entkernen zum Möbelbau'],
-  },
-  {
-    title: 'Holzausbau in sechs Schritten',
-    body: 'Sechs Schritte für den Möbelbau.',
-    href: '/guides/holzausbau',
-    meta: 'Möbelbau',
-    facts: ['6 Schritte'],
-  },
-  {
-    title: 'Ausbau-Dokumentation',
-    body: 'Der eigene Camper: Elektrik-Schritte, Tabelle, Rechenbeispiel.',
-    href: '/camper-ausbau',
-    meta: 'Praxis',
-    facts: ['Rechenbeispiel'],
-  },
-];
+const TOOL_ICONS: Readonly<Record<HomeToolIconId, LucideIcon>> = {
+  zap: Zap,
+  sun: Sun,
+  flame: Flame,
+  calendarCheck: CalendarCheck,
+};
 
 const PAGE_SECTIONS = [
   {
@@ -122,48 +76,9 @@ export default function Home() {
   return (
     <PageShell
       variant="article"
-      className="pb-16 md:pb-0"
-      mainClassName="container-page w-full px-4 pt-4 pb-24 md:px-5 md:pt-8 md:pb-12"
-      bottomNav={
-        <nav
-          className="fixed inset-x-0 bottom-0 z-chrome border-t border-rule bg-surface-panel md:hidden"
-          aria-label="Schnellnavigation"
-        >
-          <div className="mx-auto flex h-16 max-w-lg items-center justify-around px-2">
-            <Link
-              href="/"
-              aria-current="page"
-              className="flex h-full flex-1 flex-col items-center justify-center gap-1 px-1 text-xs leading-none"
-            >
-              <BookOpen className="h-4 w-4" aria-hidden="true" />
-              <span>Start</span>
-            </Link>
-            <Link
-              href="/camper-elektrik"
-              className="flex h-full flex-1 flex-col items-center justify-center gap-1 px-1 text-xs leading-none"
-            >
-              <Zap className="h-4 w-4" aria-hidden="true" />
-              <span>Elektrik</span>
-            </Link>
-            <Link
-              href="/tools/dach"
-              className="flex h-full flex-1 flex-col items-center justify-center gap-1 px-1 text-xs leading-none"
-            >
-              <Sun className="h-4 w-4" aria-hidden="true" />
-              <span>Dach</span>
-            </Link>
-            <Link
-              href="/rechner"
-              className="flex h-full flex-1 flex-col items-center justify-center gap-1 px-1 text-xs leading-none"
-            >
-              <Calculator className="h-4 w-4" aria-hidden="true" />
-              <span>Rechner</span>
-            </Link>
-          </div>
-        </nav>
-      }
+      mainClassName="container-page w-full px-4 pt-4 pb-8 md:px-5 md:pt-8 md:pb-12"
     >
-      <PageStructuredData path="/" />
+      <PageStructuredData path="/" collectionItems={homeCollectionItems()} />
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 md:gap-14">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3">
           <span className="panel-title border border-rule px-2 py-1">12V-PLANER // WERKSTATT</span>
@@ -175,15 +90,16 @@ export default function Home() {
             <p className="kicker">TECHNISCHE PRAXIS // CAMPER-AUSBAU</p>
             <h1 className="h1 mt-4 max-w-3xl">Camper planen — erst der Plan, dann das Blech.</h1>
             <p className="prose-measure mt-6 text-base leading-relaxed text-ink-soft md:text-lg">
-              Dach, Elektrik, Heizung und Sicherheit an einem Ort. Werkzeuge und Guides helfen dir, den
-              Camper-Ausbau strukturiert vorzubereiten.
+              {HOME_LEAD}
             </p>
-            <p className="prose-measure mt-4 text-sm leading-relaxed text-ink-soft">
-              Rechnerwerte unterstützen die Vorbereitung; fachliche Prüfung und Abnahme bleiben separat.
-            </p>
+            <p className="prose-measure mt-4 text-sm leading-relaxed text-ink-soft">{HOME_SUBLEAD}</p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link href="/planer" className={buttonVariants({ variant: 'default' })}>
                 Schaltplan starten
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <Link href="/beispiele" className={buttonVariants({ variant: 'outline' })}>
+                Schaltplan-Beispiele
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <Link href="/guides/ausbau-fahrplan" className={buttonVariants({ variant: 'outline' })}>
@@ -191,9 +107,7 @@ export default function Home() {
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             </div>
-            <p className="caption-xs mt-5 text-ink-soft">
-              Empfohlene Reihenfolge: Fahrplan lesen → Dach planen → Schaltplan zeichnen → Heizlast prüfen.
-            </p>
+            <p className="caption-xs mt-5 text-ink-soft">{HOME_RECOMMENDED_ORDER}</p>
             {/* AUD-002: Die 230-V-Grenze gehört dorthin, wo der Nutzer die
                 Leistungszusage liest — nicht erst ins Warnzentrum. Wortlaut
                 kommt aus lib/verify/acScope.ts, damit Produkt und Engine
@@ -208,7 +122,7 @@ export default function Home() {
               className="prose-measure mt-5 rounded border border-rule bg-paper p-3 text-xs leading-relaxed text-ink-soft"
               data-testid="ac-scope-note"
             >
-              <strong className="font-semibold text-ink">230 V nur als Planungshilfe:</strong>{' '}
+              <strong className="font-semibold text-ink">{HOME_AC_SCOPE_LABEL}</strong>{' '}
               {AC_230V_PRODUCT_SCOPE_NOTE}
             </p>
           </div>
@@ -263,14 +177,14 @@ export default function Home() {
           aside={<span className="panel-title">PLANEN · RECHNEN · DOKUMENTIEREN</span>}
         >
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {TOOLS.map((tool) => (
+            {HOME_TOOLS.map((tool) => (
               <li key={tool.href}>
                 <ToolCard
                   href={tool.href}
                   title={tool.title}
                   body={tool.body}
                   cta={tool.cta}
-                  icon={tool.icon}
+                  icon={TOOL_ICONS[tool.iconId]}
                   primary={tool.primary}
                   badge={tool.recommended ? 'Starte hier' : undefined}
                 />
@@ -285,11 +199,11 @@ export default function Home() {
           id="guides"
           kicker="LESESTOFF // ANLEITUNGEN"
           title="Wissen für den Ausbau"
-          lead="Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge, in der du sie brauchst."
-          aside={<span className="panel-title">{GUIDES.length} BEITRÄGE</span>}
+          lead={HOME_GUIDES_LEAD}
+          aside={<span className="panel-title">{HOME_GUIDES.length} BEITRÄGE</span>}
         >
           <ul className="grid gap-3 lg:grid-cols-2">
-            {GUIDES.map((guide, index) => (
+            {HOME_GUIDES.map((guide, index) => (
               <li key={guide.href}>
                 <GuideCard
                   href={guide.href}

@@ -20,8 +20,8 @@
           ["20 A", "4 mm²", "10 mm²", "25 mm²"],
           ["30 A", "10 mm²", "16 mm²", "35 mm²"],
           ["50 A", "25 mm²", "25 mm²", "50 mm²"],
-          ["80 A", "50 mm²", "50 mm²", "> 70 mm²"],
-          ["100 A", "70 mm²", "70 mm²", "> 70 mm²"]
+          ["80 A", "50 mm²", "50 mm²", "95 mm²"],
+          ["100 A", "70 mm²", "70 mm²", "120 mm²"]
         ]
       },
       "noteTitle": "FORMEL & REGEL",
@@ -280,6 +280,34 @@
       "alt": "Schaltplan-Vorlage EBL-Retrofit (12 V): 200 Ah LiFePO4 mit Smart Shunt, 30 A Ladebooster im EBL-Bypass, 200 W Solar mit MPPT, Landstrom und Bestands-EBL-Verteilung",
       "caption": "Schaltplan-Steckbrief für den EBL-Umbau im Serien-Kastenwagen oder Wohnmobil.",
       "pinDescription": "EBL-Retrofit Schaltplan für Schaudt EBL & CBE DS300: 200 Ah LiFePO4, Smart Shunt, 30 A Ladebooster im Bypass, 200 W Solar mit MPPT und Bestands-EBL-Verteilung — 12v-planer.de."
+    },
+    {
+      "id": "blueprint-powerstation-hybrid",
+      "filename": "blueprint-powerstation-hybrid.png",
+      "layout": "blueprint",
+      "templateId": "powerstation-hybrid",
+      "route": "/camper-elektrik/powerstation-oder-festverbau/",
+      "eyebrow": "SCHALTPLAN-VORLAGE · POWERSTATION",
+      "title": "Powerstation Hybrid (EcoFlow)",
+      "subtitle": "2048-Wh-LiFePO4-Powerstation mit 200 W Solar, 800 W Alternator Charger, Landstrom, 12-V-Verteiler und 230-V-Prüfung.",
+      "badge": "12 V DC · 230 V IT-NETZ",
+      "specs": [
+        ["Powerstation", "2048 Wh LiFePO4 · 2400 W AC (IT-Netz)"],
+        ["Lichtmaschine", "800 W Alternator Charger (50 A · 25 mm²)"],
+        ["Solaranlage", "200 Wp Modul (38 V Voc · 60 V Limit)"],
+        ["12-V-Abgang", "30 A Anderson -> Sicherungskasten -> Kühlbox"],
+        ["230-V-Abgang", "Einzelverbraucher 1200 W (FI/LS Typ B)"]
+      ],
+      "bullets": [
+        "Prüft Kalt-Voc bei −20 °C gegen das PV-Eingangslimit der Powerstation",
+        "Überwacht die 12-V-Ausgangslast gegen das Herstellerlimit (z. B. 10 A / 30 A)",
+        "Warnt bei mehreren 230-V-Lasten im IT-Netz ohne N-PE-Brücke (VDE 0100-721)"
+      ],
+      "flow": ["200 W Solar / Lima", "Powerstation 2 kWh", "12-V-Verteiler", "230-V-Abgang"],
+      "ctaLabel": "Im Planer öffnen: 12v-planer.de/planer/?template=powerstation-hybrid",
+      "alt": "Schaltplan-Vorlage Powerstation Hybrid: EcoFlow DELTA 2 Max (2048 Wh) mit 200 W Solar, 800 W Alternator Charger, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang",
+      "caption": "Schaltplan-Steckbrief für den Powerstation-Hybrid-Ausbau im Camper.",
+      "pinDescription": "Powerstation Hybrid im Camper planen: EcoFlow DELTA 2 Max (2048 Wh), 200 W Solar mit Kalt-Voc-Check, 800 W Alternator Charger, 12-V-Verteiler & 230-V-IT-Netz-Prüfung — 12v-planer.de."
     },
     {
       "id": "rechner-spannungsabfall",

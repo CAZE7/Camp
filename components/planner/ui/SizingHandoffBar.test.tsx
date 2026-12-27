@@ -1,6 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { Edge } from '@xyflow/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlannerFlowNode } from '@/components/nodes/types';
+import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
 import { SizingHandoffBar } from './SizingHandoffBar';
 
 describe('SizingHandoffBar (inverter handoff)', () => {
@@ -52,5 +54,299 @@ describe('SizingHandoffBar (inverter handoff)', () => {
 
     expect(screen.getByText('500 W → 220 W (700 W Spitze)')).toBeInTheDocument();
     expect(screen.getByTestId('sizing-handoff-apply')).toHaveTextContent('Übernehmen');
+  });
+
+  it('shows inline voltage conflict banner and defaults to keep-schematic until user confirms 24 V', () => {
+    const onApply = vi.fn();
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, nominalVoltage: 12, role: 'house' },
+      },
+    ];
+
+    render(
+      <SizingHandoffBar
+        handoff={{
+          battery: {
+            recommendedNominalAh: 200,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 24,
+            chargeCurrentA: 40,
+            dailyEnergyWh: 2400,
+            autonomyDays: 2,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        onApply={onApply}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-voltage-conflict')).toHaveTextContent(
+      'Spannungskonflikt: Rechner 24 V vs. Plan 12 V'
+    );
+    expect(screen.getByTestId('voltage-policy-keep')).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({ voltagePolicy: 'keep-schematic', targetEdgeId: null });
+
+    fireEvent.click(screen.getByTestId('voltage-policy-apply'));
+    expect(screen.getByTestId('voltage-policy-apply')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({ voltagePolicy: 'apply-handoff', targetEdgeId: null });
+  });
+
+  it('preselects the selected DC cable edge and applies cable handoff to chosen edge', () => {
+    const onApply = vi.fn();
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { designator: 'BAT-G1.2', nominalVoltage: 12 },
+      },
+      { id: 'bus-1', type: 'busbar' as const, position: { x: 100, y: 0 }, data: { designator: 'BUS-W1' } },
+      { id: 'inv-1', type: 'inverter' as const, position: { x: 200, y: 0 }, data: { designator: 'INV-U1' } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      { id: 'e-1', source: 'bat-1', target: 'bus-1', data: { edgeDomain: 'DC_12V', crossSection: 10 } },
+      {
+        id: 'e-2',
+        source: 'bus-1',
+        target: 'inv-1',
+        selected: true,
+        data: { edgeDomain: 'DC_12V', crossSection: 25 },
+      },
+    ];
+
+    render(
+      <SizingHandoffBar
+        handoff={{
+          cable: {
+            currentA: 60,
+            lengthM: 2,
+            crossSectionMm2: 16,
+            fuseA: 80,
+            maxFuseA: 80,
+            voltageDropPercent: 1.5,
+            criterion: 'voltageDrop',
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        edges={edges}
+        onApply={onApply}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    const select = screen.getByTestId('sizing-handoff-target-cable') as HTMLSelectElement;
+    expect(select.value).toBe('e-2');
+    expect(screen.getByTestId('sizing-handoff-apply')).toHaveTextContent('Übernehmen');
+
+    fireEvent.change(select, { target: { value: 'e-1' } });
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({ targetEdgeId: 'e-1' });
+
+    fireEvent.change(select, { target: { value: '' } });
+    expect(screen.getByTestId('sizing-handoff-apply')).toHaveTextContent('Verstanden');
+  });
+
+  it('labels cable handoff as an explicit reference note when no DC cable exists', () => {
+    render(
+      <SizingHandoffBar
+        handoff={{
+          voltageDrop: {
+            currentA: 12,
+            lengthM: 4,
+            crossSectionMm2: 4,
+            dropV: 0.4,
+            dropPercent: 3.2,
+            recommendedCrossSectionMm2: 6,
+            verdict: 'verstoss',
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={[]}
+        edges={[]}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-cable-reference-note')).toHaveTextContent(
+      'Hinweis · kein DC-Kabel im Plan'
+    );
+    expect(screen.queryByTestId('sizing-handoff-target-cable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sizing-handoff-apply')).toHaveTextContent('Verstanden');
+  });
+
+  it('previews converted battery Ah under keep-schematic and switches to raw handoff Ah under apply-handoff', () => {
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, nominalVoltage: 12.8, role: 'house' },
+      },
+    ];
+
+    render(
+      <SizingHandoffBar
+        handoff={{
+          battery: {
+            recommendedNominalAh: 112,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 48,
+            chargeCurrentA: 30,
+            dailyEnergyWh: 2688,
+            autonomyDays: 2,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('100 Ah → 420 Ah LiFePO4')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('voltage-policy-apply'));
+    expect(screen.getByText('100 Ah → 112 Ah LiFePO4')).toBeInTheDocument();
+  });
+
+  it('previews recomputed cable gauge and fuse change for 48 V cable handoff on 12.8 V schematic', () => {
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { designator: 'BAT-1', nominalVoltage: 12.8, role: 'house' },
+      },
+      { id: 'bus-1', type: 'busbar' as const, position: { x: 100, y: 0 }, data: { designator: 'BUS-1' } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-1',
+        source: 'bat-1',
+        target: 'bus-1',
+        selected: true,
+        data: { edgeDomain: 'DC_12V', crossSection: 16, fuseSize: 40 },
+      },
+    ];
+
+    render(
+      <SizingHandoffBar
+        handoff={{
+          cable: {
+            currentA: 30,
+            lengthM: 6,
+            crossSectionMm2: 10,
+            fuseA: 32,
+            maxFuseA: 32,
+            voltageDropPercent: 1.34,
+            criterion: 'ampacity',
+            systemVoltageV: 48,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        edges={edges}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-voltage-conflict')).toHaveTextContent(
+      'Spannungskonflikt: Rechner 48 V vs. Plan 12 V'
+    );
+    expect(screen.getByTestId('sizing-handoff-cable-section')).toHaveTextContent('25,0 mm²');
+
+    fireEvent.click(screen.getByTestId('voltage-policy-apply'));
+    expect(screen.getByTestId('sizing-handoff-cable-section')).toHaveTextContent('10,0 mm² · 32 A (48 V)');
+    expect(screen.getByTestId('sizing-handoff-fuse-change')).toHaveTextContent('40 A → 32 A');
+  });
+
+  it('warns when recomputed cable exceeds 70 mm² range and when voltageDrop shrinks cable below existing fuse', () => {
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { designator: 'BAT-1', nominalVoltage: 12.8, role: 'house' },
+      },
+      { id: 'bus-1', type: 'busbar' as const, position: { x: 100, y: 0 }, data: { designator: 'BUS-1' } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-1',
+        source: 'bat-1',
+        target: 'bus-1',
+        selected: true,
+        data: { edgeDomain: 'DC_12V', crossSection: 16, fuseSize: 40 },
+      },
+    ];
+
+    const { unmount } = render(
+      <SizingHandoffBar
+        handoff={{
+          cable: {
+            currentA: 150,
+            lengthM: 15,
+            crossSectionMm2: 95,
+            fuseA: 150,
+            maxFuseA: 150,
+            voltageDropPercent: 1.5,
+            criterion: 'ampacity',
+            systemVoltageV: 48,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        edges={edges}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-cable-exceeds-range')).toHaveTextContent('Normreihe');
+    expect(screen.getByTestId('sizing-handoff-apply')).toHaveTextContent('Verstanden');
+    unmount();
+
+    render(
+      <SizingHandoffBar
+        handoff={{
+          voltageDrop: {
+            currentA: 20,
+            lengthM: 3,
+            crossSectionMm2: 10,
+            dropV: 0.21,
+            dropPercent: 1.78,
+            recommendedCrossSectionMm2: 10,
+            verdict: 'planungsgrenze',
+            systemVoltageV: 12,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        edges={edges}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-fuse-change')).toHaveTextContent('40 A → 32 A');
   });
 });

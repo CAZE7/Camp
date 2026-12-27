@@ -778,15 +778,15 @@ describe('collectEdgeErrors — ELE-011 (Sicherung vs. Nicht-Normquerschnitt)', 
     };
   };
 
-  it('95 mm² + 125 A: KEIN kritisches „Sicherung zu groß“ (war false-critical, erwartet=100)', () => {
-    const { maxFuse, conservativeMaxFuse } = limitsFor(95);
+  it('240 mm² + 250 A: KEIN kritisches „Sicherung zu groß“ (oberhalb 185 mm² konservativ erwartet=200)', () => {
+    const { maxFuse, conservativeMaxFuse } = limitsFor(240);
     const errors = collectEdgeErrors({
       edgeDomain: 'DC_12V',
-      data: { length: 3, crossSection: 95, edgeDomain: 'DC_12V', fuseSize: 125, fuseOffset: 0.1 },
-      I: 83.3,
+      data: { length: 3, crossSection: 240, edgeDomain: 'DC_12V', fuseSize: 250, fuseOffset: 0.1 },
+      I: 180,
       maxFuse,
       conservativeMaxFuse,
-      crossSection: 95,
+      crossSection: 240,
       isPlus: true,
       sourceNodeType: 'battery',
       targetNodeType: 'consumer',
@@ -798,19 +798,19 @@ describe('collectEdgeErrors — ELE-011 (Sicherung vs. Nicht-Normquerschnitt)', 
     const gap = errors.find((err) => err.ruleId === 'fuse-undetermined');
     expect(gap).toBeDefined();
     expect(gap!.severity).toBe('info');
-    expect(gap!.measuredValue).toBe(125);
-    expect(gap!.expectedValue).toBe(100);
+    expect(gap!.measuredValue).toBe(250);
+    expect(gap!.expectedValue).toBe(200);
   });
 
-  it('95 mm² + 100 A: konservativ zulässig, keine Meldung', () => {
-    const { maxFuse, conservativeMaxFuse } = limitsFor(95);
+  it('240 mm² + 200 A: konservativ zulässig, keine Meldung', () => {
+    const { maxFuse, conservativeMaxFuse } = limitsFor(240);
     const errors = collectEdgeErrors({
       edgeDomain: 'DC_12V',
-      data: { length: 3, crossSection: 95, edgeDomain: 'DC_12V', fuseSize: 100, fuseOffset: 0.1 },
-      I: 80,
+      data: { length: 3, crossSection: 240, edgeDomain: 'DC_12V', fuseSize: 200, fuseOffset: 0.1 },
+      I: 180,
       maxFuse,
       conservativeMaxFuse,
-      crossSection: 95,
+      crossSection: 240,
       isPlus: true,
       sourceNodeType: 'battery',
       targetNodeType: 'consumer',
@@ -1264,5 +1264,277 @@ describe('CableEdge — 2s Solar-String und 48V ohne falsche Fehler', () => {
     expect(baseEdge.style.strokeDasharray).toBe('3 5');
     expect(queryByText(/Gesamt-Drop/)).toBeNull();
     expect(queryByText(/Querschnitt zu klein/)).toBeNull();
+  });
+
+  it('rendert die passende wireId (-W02) im Kantenlabel und respektiert labelCompact und labelHidden', () => {
+    const nodes: Node[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 25.6 },
+      },
+      { id: 'c1', type: 'consumer', position: { x: 250, y: 0 }, data: { label: 'Kühlschrank', watts: 60 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-first',
+        source: 'b1',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 4, fuseSize: 10, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-second',
+        source: 'b1',
+        target: 'c1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 2, crossSection: 4, edgeDomain: 'DC_12V' },
+      },
+    ];
+    act(() => {
+      usePlannerStore.setState({ nodes, edges });
+    });
+    mockReactFlow({
+      getNode: vi.fn((id: string) => nodes.find((n) => n.id === id) ?? null),
+      getNodes: vi.fn().mockReturnValue(nodes),
+    });
+
+    const { getByTestId, queryByTestId, rerender } = renderEdge(
+      <CableEdge
+        id="e-second"
+        source="b1"
+        target="c1"
+        sourceX={0}
+        sourceY={0}
+        targetX={250}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="minus"
+        targetHandle="minus"
+        data={{ length: 2, crossSection: 4, edgeDomain: 'DC_12V' }}
+      />
+    );
+
+    expect(getByTestId('edge-wire-id')).toHaveTextContent('-W02');
+
+    // labelCompact: wireId wird nicht im kompakten Chip gerendert, bleibt aber im Tooltip
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            'e-second',
+            {
+              path: 'M 0,0 L 250,0',
+              waypoints: [
+                { x: 0, y: 0 },
+                { x: 250, y: 0 },
+              ],
+              labelX: 125,
+              labelY: 0,
+              offsetX: 0,
+              offsetY: 0,
+              length: 250,
+              bends: 0,
+              crossings: 0,
+              usedSearch: 'astar',
+              labelCompact: true,
+            },
+          ],
+        ])
+      );
+    });
+    rerender(
+      <CableEdge
+        id="e-second"
+        source="b1"
+        target="c1"
+        sourceX={0}
+        sourceY={0}
+        targetX={250}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="minus"
+        targetHandle="minus"
+        data={{ length: 2, crossSection: 4, edgeDomain: 'DC_12V' }}
+      />
+    );
+    expect(queryByTestId('edge-wire-id')).toBeNull();
+
+    // labelHidden: gar kein Label-Chip
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            'e-second',
+            {
+              path: 'M 0,0 L 250,0',
+              waypoints: [
+                { x: 0, y: 0 },
+                { x: 250, y: 0 },
+              ],
+              labelX: 125,
+              labelY: 0,
+              offsetX: 0,
+              offsetY: 0,
+              length: 250,
+              bends: 0,
+              crossings: 0,
+              usedSearch: 'astar',
+              labelHidden: true,
+            },
+          ],
+        ])
+      );
+    });
+    rerender(
+      <CableEdge
+        id="e-second"
+        source="b1"
+        target="c1"
+        sourceX={0}
+        sourceY={0}
+        targetX={250}
+        targetY={0}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="minus"
+        targetHandle="minus"
+        data={{ length: 2, crossSection: 4, edgeDomain: 'DC_12V' }}
+      />
+    );
+    expect(queryByTestId('edge-label-renderer')).toBeNull();
+  });
+
+  it('rendert verschiebbare Segment-Griffe nur für ausgewählte, editierbare Kabel mit ≥ 2 Segmenten und übernimmt den gesnappten Verlauf beim Loslassen', () => {
+    const uWaypoints = [
+      { x: 176, y: 320 },
+      { x: 176, y: 368 },
+      { x: 496, y: 368 },
+      { x: 496, y: 320 },
+    ];
+    mockReactFlow({
+      getNode: vi.fn(),
+      getNodes: vi.fn().mockReturnValue([]),
+      screenToFlowPosition: vi.fn(({ x, y }: { x: number; y: number }) => ({ x, y })),
+      getViewport: vi.fn().mockReturnValue({ x: 0, y: 0, zoom: 1 }),
+    });
+    act(() => {
+      usePlannerStore.setState({
+        readOnlyShare: false,
+        planView: 'detail',
+        historyPast: [],
+        historyFuture: [],
+        edges: [
+          {
+            id: 'e-drag',
+            source: 'b1',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' },
+          },
+        ],
+      });
+      publishCableRoutes(
+        new Map([
+          [
+            'e-drag',
+            {
+              path: 'M 176 320 L 176 368 L 496 368 L 496 320',
+              waypoints: uWaypoints,
+              labelX: 336,
+              labelY: 368,
+              offsetX: 0,
+              offsetY: 0,
+              length: 416,
+              bends: 2,
+              crossings: 0,
+              usedSearch: 'astar',
+            },
+          ],
+        ])
+      );
+    });
+
+    const baseEdgeProps = {
+      id: 'e-drag',
+      source: 'b1',
+      target: 'c1',
+      sourceX: 176,
+      sourceY: 320,
+      targetX: 496,
+      targetY: 320,
+      sourcePosition: Position.Bottom,
+      targetPosition: Position.Bottom,
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 2, crossSection: 6, edgeDomain: 'DC_12V' as const },
+    };
+
+    // Unselektiert: keine Griffe
+    const { queryByTestId, getByTestId, rerender } = renderEdge(
+      <CableEdge {...baseEdgeProps} selected={false} />
+    );
+    expect(queryByTestId('cable-segment-handle-1')).toBeNull();
+
+    // Selektiert: Griffe für alle 3 Segmente mit korrektem Cursor und ≥ 24 px Trefferzone
+    rerender(
+      <svg>
+        <CableEdge {...baseEdgeProps} selected={true} />
+      </svg>
+    );
+    const leftHandle = getByTestId('cable-segment-handle-0');
+    const bottomHandle = getByTestId('cable-segment-handle-1');
+    const rightHandle = getByTestId('cable-segment-handle-2');
+    expect(leftHandle).toHaveStyle({ cursor: 'ew-resize' });
+    expect(bottomHandle).toHaveStyle({ cursor: 'ns-resize' });
+    expect(rightHandle).toHaveStyle({ cursor: 'ew-resize' });
+    expect(leftHandle).toHaveClass('nodrag', 'nopan');
+    expect(Number(getByTestId('cable-segment-handle-hit-1').getAttribute('r')) * 2).toBeGreaterThanOrEqual(
+      24
+    );
+
+    // Draggen aktualisiert Vorschau + Geisterlinie ohne Store-Schreibzugriff während pointermove
+    act(() => {
+      bottomHandle.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 336, clientY: 368 })
+      );
+    });
+    expect(getByTestId('cable-segment-drag-ghost')).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 336, clientY: 382 }));
+    });
+    expect(usePlannerStore.getState().edges[0]?.data?.lockedWaypoints).toBeUndefined();
+    expect(getByTestId('base-edge').getAttribute('d')).toContain('384');
+
+    // Loslassen schreibt gesnappte Wegpunkte in einem Undo-Schritt in den Store
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 336, clientY: 382 }));
+    });
+    expect(queryByTestId('cable-segment-drag-ghost')).toBeNull();
+    const committed = usePlannerStore.getState().edges[0];
+    expect(committed?.data?.intent).toBe('locked');
+    expect(committed?.data?.locked).toBe(true);
+    expect(committed?.data?.lockedWaypoints).toEqual([
+      { x: 176, y: 320 },
+      { x: 176, y: 384 },
+      { x: 496, y: 384 },
+      { x: 496, y: 320 },
+    ]);
+
+    // readOnlyShare blendet Griffe aus
+    act(() => {
+      usePlannerStore.setState({ readOnlyShare: true });
+    });
+    expect(queryByTestId('cable-segment-handle-1')).toBeNull();
+    act(() => {
+      usePlannerStore.setState({ readOnlyShare: false });
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
+import { normalizeElectroblockNodeData } from '../../lib/domain/electroblock';
 import { sanitizeNodeDataBySchema } from '../../lib/nodeSchema'; // DOM-003
 import { sanitizeEdgeDataBySchema } from '../../lib/edgeSchema'; // DOM-004
 import { createJSONStorage, type PersistOptions } from 'zustand/middleware';
@@ -104,7 +105,8 @@ function stripDangerousKeys<T>(value: T, depth = 0): T {
  */
 function sanitizeNodeData<T extends Node>(node: T): T {
   if (!node.data || typeof node.data !== 'object') return { ...node, data: {} };
-  const { data } = sanitizeNodeDataBySchema(node.type, node.data);
+  const normalized = normalizeElectroblockNodeData(node.type, node.data as Record<string, unknown>);
+  const { data } = sanitizeNodeDataBySchema(node.type, normalized);
   return { ...node, data: data };
 }
 

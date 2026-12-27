@@ -39,8 +39,11 @@ const CHARGER_CONVERTER_TYPES = new Set([
 /** Rang 2 — Speicher und Hauptverteilung. */
 const CORE_DISTRIBUTION_TYPES = new Set([
   'battery',
+  'powerstation',
   'shunt',
   'busbar',
+  'electroblock',
+  'fusedBusbar',
   'fuse',
   'mainSwitch',
   'conduit',

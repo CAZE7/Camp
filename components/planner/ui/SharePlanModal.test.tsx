@@ -88,6 +88,9 @@ describe('SharePlanModal', () => {
     expect(preview.textContent).toContain('&view=ro');
 
     const copyMarkdownBtn = screen.getByTestId('share-copy-markdown');
+    const shareActions = screen.getByTestId('share-actions');
+    expect(shareActions).toContainElement(copyMarkdownBtn);
+    expect(shareActions).toContainElement(screen.getByRole('button', { name: 'Schließen' }));
     copyMarkdownBtn.focus();
     fireEvent.click(copyMarkdownBtn);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
@@ -95,5 +98,85 @@ describe('SharePlanModal', () => {
     expect(String(writeText.mock.calls[1]?.[0])).toContain('&view=ro');
     expect(copyStatus.textContent).toBe('Forum-Zusammenfassung in die Zwischenablage kopiert.');
     expect(document.activeElement).toBe(copyMarkdownBtn);
+  });
+
+  it('wertet im Wasserplan Warnungen und Forum-Markdown mit viewMode water aus', async () => {
+    usePlannerStore.setState({
+      viewMode: 'water',
+      waterWarning: null,
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbaubatterie', capacity: 200 },
+        },
+        {
+          id: 'inv-1',
+          type: 'inverter',
+          position: { x: 240, y: 0 },
+          data: { label: 'Wechselrichter', watts: 2000 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-crit',
+          source: 'bat-1',
+          target: 'inv-1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', crossSection: 1.5, length: 2 },
+        },
+      ],
+      waterNodes: [
+        {
+          id: 'tank-1',
+          type: 'freshWaterTank',
+          position: { x: 0, y: 0 },
+          data: { label: 'Frischwassertank', capacityLiters: 100 },
+        },
+      ],
+      waterEdges: [],
+    });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const preview = await screen.findByTestId('share-markdown-preview');
+    expect(preview.textContent).toContain('### Camper-Wasserplan');
+    expect(preview.textContent).toContain('Der Wasserplan wird nicht fachlich geprüft');
+    expect(preview.textContent).not.toContain('### Camper-Elektrikplan');
+    expect(preview.textContent).not.toContain('Systemspannung:');
+    expect(screen.queryByTestId('share-warnings-badge')).not.toBeInTheDocument();
+  });
+
+  it('unterstützt Roving-tabIndex und Pfeil-/Home-/End-Tasten beim Freigabe-Modus', async () => {
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const roRadio = await screen.findByTestId('share-mode-ro');
+    const editRadio = screen.getByTestId('share-mode-edit');
+
+    expect(roRadio).toHaveAttribute('tabindex', '0');
+    expect(editRadio).toHaveAttribute('tabindex', '-1');
+
+    roRadio.focus();
+    fireEvent.keyDown(roRadio, { key: 'ArrowRight' });
+    expect(editRadio).toHaveFocus();
+    expect(editRadio).toHaveAttribute('aria-checked', 'true');
+    expect(editRadio).toHaveAttribute('tabindex', '0');
+    expect(roRadio).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.keyDown(editRadio, { key: 'Home' });
+    expect(roRadio).toHaveFocus();
+    expect(roRadio).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.keyDown(roRadio, { key: 'End' });
+    expect(editRadio).toHaveFocus();
+    expect(editRadio).toHaveAttribute('aria-checked', 'true');
   });
 });

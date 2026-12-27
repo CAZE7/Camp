@@ -122,7 +122,7 @@ describe('Ungültige Verlegebedingungen im Produktpfad', () => {
 describe('AC-Pfad nutzt dieselbe Bedingung wie der DC-Pfad', () => {
   const acPlan = (extra: Record<string, unknown> = {}) => {
     const nodes = [
-      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 100 } },
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 200 } },
       { id: 'load', type: 'consumer', position: { x: 400, y: 0 }, data: { watts: 3000 } },
     ];
     const edge: CableEdge = {
@@ -131,19 +131,19 @@ describe('AC-Pfad nutzt dieselbe Bedingung wie der DC-Pfad', () => {
       target: 'load',
       sourceHandle: 'ac',
       targetHandle: 'ac',
-      data: { edgeDomain: 'AC_230V', length: 2, crossSection: 95, ...extra },
+      data: { edgeDomain: 'AC_230V', length: 2, crossSection: 240, ...extra },
     };
     return { nodes, edge };
   };
 
-  it('>70-mm²-Zweig: Referenz akzeptiert 100 A, Motorraum nicht', () => {
+  it('>185-mm²-Zweig: Referenz akzeptiert 200 A, Motorraum nicht', () => {
     const reference = acPlan();
     sizeAcEdges([reference.edge], reference.nodes);
-    expect(reference.edge.data!.fuseSize).toBe(100);
+    expect(reference.edge.data!.fuseSize).toBe(200);
 
     const engine = acPlan({ installationCondition: 'engine-bay' });
     sizeAcEdges([engine.edge], engine.nodes);
-    expect(engine.edge.data!.fuseSize).toBeLessThan(100);
+    expect(engine.edge.data!.fuseSize).toBeLessThan(200);
   });
 
   it('ungültige AC-Bedingung ⇒ Warnmarke, kein Absturz', () => {

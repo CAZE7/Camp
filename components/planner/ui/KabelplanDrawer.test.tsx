@@ -4,7 +4,7 @@ import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import type { PlannerFlowNode } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { KabelplanDrawer } from './KabelplanDrawer';
+import { computeMaxDrawerHeight, KabelplanDrawer } from './KabelplanDrawer';
 
 const nodesFixture: PlannerFlowNode[] = [
   {
@@ -119,6 +119,7 @@ describe('KabelplanDrawer', () => {
       store.setSelectedNodes([]);
       store.setSelectedEdges([]);
       store.setHighlightedEdgeId(null);
+      store.setPlanView('detail');
       store.setKabelplanOpen(true);
     });
   });
@@ -241,5 +242,215 @@ describe('KabelplanDrawer', () => {
     expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
 
     window.removeEventListener('show-bom-modal', bomListener);
+  });
+
+  it('zeigt 24 V DC / 48 V DC im Filter, Betriebsmittelkennzeichen, Polarität und kumulierten Spannungsfall', () => {
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.setNodes([
+        {
+          id: 'bat-24',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: '24V LiFePO4', capacity: 200, nominalVoltage: 25.6 },
+        },
+        {
+          id: 'fuse-24',
+          type: 'fuse',
+          position: { x: 200, y: 0 },
+          data: { label: 'Verteiler', rating: 60 },
+        },
+        {
+          id: 'load-24',
+          type: 'consumer',
+          position: { x: 400, y: 0 },
+          data: { label: 'Heizung', watts: 512 },
+        },
+      ]);
+      store.setEdges([
+        {
+          id: 'e-hop1',
+          source: 'bat-24',
+          target: 'fuse-24',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { edgeDomain: 'DC_12V', length: 4, crossSection: 4, fuseSize: 30, fuseType: 'midi' },
+        },
+        {
+          id: 'e-hop2',
+          source: 'fuse-24',
+          target: 'load-24',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 6, fuseSize: 30, fuseType: 'ato' },
+        },
+      ]);
+    });
+
+    render(<KabelplanDrawer />);
+
+    expect(screen.getByTestId('kabelplan-filter-DC_12V')).toHaveTextContent('24 V DC');
+    const hop1Row = screen.getByTestId('kabelplan-row-e-hop1');
+    expect(hop1Row).toHaveTextContent('G1');
+    expect(hop1Row).toHaveTextContent('F1');
+    expect(hop1Row).toHaveTextContent('(+)');
+
+    const hop2Row = screen.getByTestId('kabelplan-row-e-hop2');
+    // Kumulierter Drop über Hop 1 + Hop 2 überschreitet 3 %
+    expect(within(hop2Row).getByLabelText('Spannungsfall überschritten')).toBeInTheDocument();
+
+    act(() => {
+      usePlannerStore.getState().setNodes([
+        {
+          id: 'bat-48',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: '48V LiFePO4', capacity: 100, nominalVoltage: 51.2 },
+        },
+      ]);
+    });
+    expect(screen.getByTestId('kabelplan-filter-DC_12V')).toHaveTextContent('48 V DC');
+  });
+
+  it('wechselt beim Zeilenklick aus der Stromkreis-Ansicht zurück zur letzten Schaltplan-Ansicht vor focusElement', () => {
+    const focusListener = vi.fn();
+    window.addEventListener('planner-focus-element', focusListener);
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.setPlanView('single-line');
+      store.setPlanView('circuits');
+    });
+    expect(usePlannerStore.getState().planView).toBe('circuits');
+    expect(usePlannerStore.getState().lastCanvasView).toBe('single-line');
+
+    render(<KabelplanDrawer />);
+    fireEvent.click(screen.getByTestId('kabelplan-row-e-dc-main'));
+
+    expect(usePlannerStore.getState().planView).toBe('single-line');
+    expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-dc-main');
+    expect(focusListener).toHaveBeenCalledTimes(1);
+    window.removeEventListener('planner-focus-element', focusListener);
+  });
+
+  it('begrenzt die Drawer-Höhe relativ zur Fensterhöhe und aktualisiert die Grenze bei Resize', () => {
+    expect(computeMaxDrawerHeight(600)).toBe(240);
+    expect(computeMaxDrawerHeight(600, 436)).toBe(216);
+    expect(computeMaxDrawerHeight(1600)).toBe(560);
+
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 600 });
+    try {
+      render(<KabelplanDrawer />);
+      const drawer = screen.getByTestId('kabelplan-drawer');
+      const handle = screen.getByTestId('kabelplan-resize-handle');
+
+      expect(Number(handle.getAttribute('aria-valuemax'))).toBe(240);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(240);
+      expect(drawer.style.height).toBe('240px');
+      expect(drawer.style.maxHeight).toBe('240px');
+
+      // ArrowUp darf die Obergrenze nicht überschreiten.
+      fireEvent.keyDown(handle, { key: 'ArrowUp' });
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(240);
+
+      // Vergrößern auf 1000 px erweitert das Limit, anschließendes Verkleinern klemmt wieder.
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 1000 });
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(Number(handle.getAttribute('aria-valuemax'))).toBe(400);
+      fireEvent.keyDown(handle, { key: 'ArrowUp' });
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(264);
+
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 520 });
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(Number(handle.getAttribute('aria-valuemax'))).toBe(208);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(208);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        writable: true,
+        value: originalInnerHeight,
+      });
+    }
+  });
+
+  it('rendert im phoneSheet-Modus als Vollflächen-Blatt ohne Größenregler und meldet Zeilenauswahl', () => {
+    const onSelectRowMobile = vi.fn();
+    render(<KabelplanDrawer phoneSheet onSelectRowMobile={onSelectRowMobile} />);
+
+    const drawer = screen.getByTestId('kabelplan-drawer');
+    expect(drawer).toHaveAttribute('data-phone-sheet', 'true');
+    expect(screen.queryByTestId('kabelplan-resize-handle')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('kabelplan-row-e-dc-main'));
+    expect(onSelectRowMobile).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('kabelplan-close'));
+    expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
+  });
+
+  it('trennt Warnungen- und Hinweise-Filter und zeigt Statusgründe sichtbar in der Tabelle', () => {
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.setEdges([
+        ...edgesFixture,
+        {
+          id: 'e-solar-hint',
+          source: 'pv-1',
+          target: 'mppt-1',
+          sourceHandle: 'plus',
+          targetHandle: 'pv-in',
+          type: 'cableEdge',
+          data: { edgeDomain: 'Solar', length: 3.0, lengthIsAssumption: true, crossSection: 6 },
+        },
+      ]);
+    });
+
+    render(<KabelplanDrawer />);
+
+    expect(screen.getByTestId('kabelplan-filter-warnings')).toHaveTextContent('Warnungen (1)');
+    expect(screen.getByTestId('kabelplan-filter-hints')).toHaveTextContent('Hinweise (1)');
+
+    // Sichtbare Status-Badges ohne Hover
+    expect(screen.getByTestId('kabelplan-status-e-dc-fridge')).toHaveTextContent(/Spannungsfall|Querschnitt/);
+    expect(screen.getByTestId('kabelplan-status-e-solar-hint')).toHaveTextContent(
+      'Länge ist Planungsannahme'
+    );
+
+    // Hinweise-Filter zeigt nur Hinweis-Zeilen (nicht Warnungen)
+    fireEvent.click(screen.getByTestId('kabelplan-filter-hints'));
+    expect(screen.getByTestId('kabelplan-row-e-solar-hint')).toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-row-e-dc-fridge')).not.toBeInTheDocument();
+
+    // Warnungen-Filter zeigt nur elektrische Warnungen
+    fireEvent.click(screen.getByTestId('kabelplan-filter-warnings'));
+    expect(screen.getByTestId('kabelplan-row-e-dc-fridge')).toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-row-e-solar-hint')).not.toBeInTheDocument();
+  });
+
+  it('rendert im phoneSheet-Modus gestapelte Karten mit horizontal scrollbarer Filterleiste und Inline-Bearbeitung', () => {
+    render(<KabelplanDrawer phoneSheet />);
+
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByTestId('kabelplan-card-list')).toBeInTheDocument();
+    expect(screen.getByTestId('kabelplan-mobile-filters')).toBeInTheDocument();
+
+    const fridgeCard = screen.getByTestId('kabelplan-row-e-dc-fridge');
+    expect(fridgeCard).toHaveTextContent('-W02');
+    expect(fridgeCard).toHaveTextContent('Sicherungskasten');
+    expect(fridgeCard).toHaveTextContent('Kompressor-Kühlschrank');
+    expect(fridgeCard).toHaveTextContent('15 A ATO');
+    expect(within(fridgeCard).getByTestId('kabelplan-status-e-dc-fridge')).toBeInTheDocument();
+
+    const lengthInput = within(fridgeCard).getByTestId('kabelplan-length-e-dc-fridge');
+    fireEvent.focus(lengthInput);
+    fireEvent.change(lengthInput, { target: { value: '3,5' } });
+    fireEvent.blur(lengthInput);
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-fridge')?.data?.length).toBe(3.5);
   });
 });

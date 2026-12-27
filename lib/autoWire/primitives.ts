@@ -1,6 +1,6 @@
 import type { Node, Edge } from '../domain/graph'; // ARCH-001
 import type { CableEdgeData } from '../domain/cableEdgeData'; // ARCH-001: aus Komponente in Domäne verschoben
-import { VDE_SIZES } from '../electrical';
+import { MAX_MODELED_CROSS_SECTION_MM2, VDE_SIZES } from '../electrical';
 import { safeText } from '../safeText'; // AUDIT T1
 import {
   crossSectionForVoltageDrop,
@@ -105,7 +105,7 @@ export const DEFAULT_EDGE_CROSS_SECTION: Mm2 = mm2(2.5);
 export const MIN_CROSS_SECTION: Mm2 = mm2(1.5);
 /** Größter Querschnitt der Normreihe. */
 
-export const MAX_CROSS_SECTION: Mm2 = mm2(70);
+export const MAX_CROSS_SECTION: Mm2 = mm2(MAX_MODELED_CROSS_SECTION_MM2);
 
 /** Persistenzgrenze: Querschnitt einer Kante aus `edge.data` lesen. */
 
@@ -153,7 +153,13 @@ export const crossSectionForDrop = (current: Amps, length: Meters, allowedDrop: 
 export const nextStandardCrossSection = (required: Mm2): Mm2 =>
   mm2(VDE_SIZES.find((size) => size >= required) ?? required);
 
-export const CHARGER_TYPES = ['charger', 'mpptController', 'dcdcCharger', 'acBatteryCharger'] as const;
+export const CHARGER_TYPES = [
+  'charger',
+  'mpptController',
+  'dcdcCharger',
+  'acBatteryCharger',
+  'electroblock',
+] as const;
 
 export type CableEdge = Edge<CableEdgeData>;
 

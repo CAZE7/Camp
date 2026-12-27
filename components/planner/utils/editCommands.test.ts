@@ -245,4 +245,46 @@ describe('editCommands', () => {
     expect(await confirmDeleteSelection()).toBe(true);
     expect(usePlannerStore.getState().nodes).toHaveLength(0);
   });
+
+  it('confirmDeleteSelection states bundled conductor count in single-line view and deletes all bundled conductors', async () => {
+    const bat = makeBattery('b1', 0);
+    const inv: PlannerFlowNode = {
+      id: 'inv-1',
+      type: 'inverter',
+      position: { x: 240, y: 0 },
+      data: { label: 'Wechselrichter', power: 1200 },
+    };
+    const ePlus = {
+      id: 'e-plus',
+      source: 'b1',
+      sourceHandle: 'plus',
+      target: 'inv-1',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'DC_12V' as const },
+    };
+    const eMinus = {
+      id: 'e-minus',
+      source: 'b1',
+      sourceHandle: 'minus',
+      target: 'inv-1',
+      targetHandle: 'minus',
+      data: { edgeDomain: 'DC_12V' as const },
+    };
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'single-line',
+      nodes: [bat, inv],
+      edges: [ePlus, eMinus],
+      selectedNodes: [],
+      selectedEdges: [ePlus],
+      electricalRevision: 10,
+    });
+
+    requestConfirmMock.mockResolvedValueOnce(true);
+    expect(await confirmDeleteSelection()).toBe(true);
+    expect(requestConfirmMock).toHaveBeenLastCalledWith(
+      'Dieses Leitungsbündel (2 Leiter) wirklich löschen? Alle gebündelten Leiter werden gemeinsam entfernt. Du kannst die Aktion anschließend rückgängig machen.'
+    );
+    expect(usePlannerStore.getState().edges).toHaveLength(0);
+  });
 });

@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
 import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
@@ -10,6 +10,7 @@ import { SpannungsabfallRechner } from './SpannungsabfallRechner';
 import { WechselrichterRechner } from './WechselrichterRechner';
 import {
   BATTERY_BOUNDS,
+  CABLE_SIZING_BOUNDS,
   HEIZUNG_BOUNDS,
   SOLAR_BOUNDS,
   VOLTAGE_DROP_BOUNDS,
@@ -31,6 +32,10 @@ import {
  */
 
 const status = () => screen.getByRole('status');
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/');
+});
 
 describe('Eingabebereiche der Rechner', () => {
   it('meldet zu viele autarke Tage statt sie durchzurechnen', () => {
@@ -109,9 +114,9 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).not.toContain('Spannungsfall der Leitung');
   });
 
-  it('zeigt bei einer Strecke jenseits der Normreihe keine 70,0-mm²-Empfehlung', () => {
+  it('zeigt bei einer Strecke jenseits der Normreihe keine 185,0-mm²-Empfehlung', () => {
     render(<SpannungsabfallRechner />);
-    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '30' } });
     fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
       target: { value: '100' },
     });
@@ -121,7 +126,56 @@ describe('Spannungsfall-Rechner', () => {
 
     expect(status().textContent).toContain('außerhalb der Normreihe');
     expect(status().textContent).toContain('größte modellierte Normgröße');
-    expect(status().textContent).not.toContain('70,0 mm²');
+    expect(status().textContent).not.toContain('185,0 mm²');
+  });
+
+  it('KabelquerschnittRechner nennt bei Überschreitung die aktuelle 185-mm²- und 205,8-A-Grenze statt 70 mm²', () => {
+    render(<KabelquerschnittRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '250' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), { target: { value: '1' } });
+
+    expect(status().textContent).toContain('185 mm²');
+    expect(status().textContent).toContain('205,8 A');
+    expect(status().textContent).not.toContain('70 mm²');
+
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '25' },
+    });
+
+    expect(status().textContent).toContain('die Reihe endet bei 185 mm²');
+    expect(status().textContent).not.toContain('70 mm²');
+  });
+
+  it('WechselrichterRechner warnt erst oberhalb von 205,8 A mit Verweis auf 185 mm²', () => {
+    render(<WechselrichterRechner />);
+    const firstWattsInput = screen.getAllByLabelText('Leistung in Watt')[0]!;
+    fireEvent.change(firstWattsInput, { target: { value: '2500' } });
+
+    expect(status().textContent).toContain('205,8 A');
+    expect(status().textContent).toContain('185 mm²');
+    expect(status().textContent).not.toContain('70 mm²');
+  });
+
+  it('KabelquerschnittRechner prüft CABLE_SIZING_BOUNDS und formatiert große Werte mit Tausenderpunkt', () => {
+    render(<KabelquerschnittRechner />);
+    const current = screen.getByLabelText('Betriebsstrom I in Ampere') as HTMLInputElement;
+    const length = screen.getByLabelText('Einfache Leitungslänge L in Metern') as HTMLInputElement;
+    expect(current.getAttribute('min')).toBe(String(CABLE_SIZING_BOUNDS.currentA.min));
+    expect(current.getAttribute('max')).toBe(String(CABLE_SIZING_BOUNDS.currentA.max));
+    expect(length.getAttribute('min')).toBe(String(CABLE_SIZING_BOUNDS.lengthM.min));
+    expect(length.getAttribute('max')).toBe(String(CABLE_SIZING_BOUNDS.lengthM.max));
+
+    fireEvent.change(current, { target: { value: '501' } });
+    expect(status().textContent).toContain('Der Betriebsstrom liegt zwischen 0,1 und 500 A.');
+
+    fireEvent.change(current, { target: { value: '10' } });
+    fireEvent.change(length, { target: { value: '101' } });
+    expect(status().textContent).toContain('Die einfache Leitungslänge liegt zwischen 0,1 und 100 m.');
+
+    fireEvent.change(current, { target: { value: '500' } });
+    fireEvent.change(length, { target: { value: '100' } });
+    expect(status().textContent).toMatch(/\d{1,3}(\.\d{3})+,\d mm²/);
   });
 
   it('spiegelt die Bereichsgrenzen in den Feld-Attributen', () => {
@@ -270,6 +324,7 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
 
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText('Autarke Tage ohne Ladung'), { target: { value: '1' } });
     // 1000 Wh / (12 V * 0.90 DoD) = 92,6 Ah → 95 Ah
     expect(status().textContent).toContain('95 Ah');
 
@@ -286,12 +341,12 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
 
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
-    expect(status().textContent).toContain('22,2 A');
-    expect(status().textContent).toContain('MPP 18 V');
+    expect(status().textContent).toContain('29,7 A');
+    expect(status().textContent).toContain('MPPT-Ladestrom (12,8 V)');
 
     fireEvent.change(select, { target: { value: '48' } });
-    expect(status().textContent).toContain('5,6 A');
-    expect(status().textContent).toContain('MPP 72 V');
+    expect(status().textContent).toContain('7,4 A');
+    expect(status().textContent).toContain('MPPT-Ladestrom (51,2 V)');
     expect(status().textContent).toContain('48 V');
     expect(status().textContent).toContain('1,44 V');
   });
@@ -441,40 +496,41 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(status().querySelector('#rechner-fehler')).not.toBeInTheDocument();
   });
 
-  it('LadeboosterVergleich schaltet role="alert" sowie aria-invalid und aria-describedby je Feld um', () => {
+  it('LadeboosterVergleich rendert LadeboosterRechner, leert veraltete Ausgaben bei Fehler und setzt aria-invalid je Feld', async () => {
     const { container } = render(<LadeboosterVergleich />);
-    const ah = screen.getByLabelText('Batteriekapazität (Ah)');
+    const ah = await screen.findByLabelText('Batteriekapazität (Ah)');
     const hours = screen.getByLabelText('Gewünschte Fahrzeit (h)');
     const alternator = screen.getByLabelText('Lichtmaschine (A)');
-    const note = container.querySelector<HTMLElement>('#lb-result-note');
 
-    expect(note).toBeInTheDocument();
-    expect(note).not.toHaveAttribute('role');
     expect(ah).not.toHaveAttribute('aria-invalid');
     expect(hours).not.toHaveAttribute('aria-invalid');
     expect(alternator).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
 
-    fireEvent.input(ah, { target: { value: '10' } });
-    expect(note).toHaveAttribute('role', 'alert');
-    expect(note?.textContent).toContain('Bitte Werte innerhalb der angegebenen Grenzen eingeben');
+    fireEvent.change(ah, { target: { value: '10' } });
+    const errorEl = container.querySelector<HTMLElement>('#ladebooster-fehler');
+    expect(errorEl).toBeInTheDocument();
+    expect(errorEl?.textContent).toContain('zwischen 50 und 1.200 Ah');
+    expect(screen.queryByText('90-A-Klasse')).not.toBeInTheDocument();
     expect(ah).toHaveAttribute('aria-invalid', 'true');
-    expect(ah).toHaveAttribute('aria-describedby', 'lb-result-note');
+    expect(ah).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
     expect(hours).not.toHaveAttribute('aria-invalid');
     expect(hours).not.toHaveAttribute('aria-describedby');
     expect(alternator).not.toHaveAttribute('aria-invalid');
     expect(alternator).not.toHaveAttribute('aria-describedby');
 
-    fireEvent.input(hours, { target: { value: '0' } });
-    fireEvent.input(alternator, { target: { value: '500' } });
+    fireEvent.change(hours, { target: { value: '0' } });
+    fireEvent.change(alternator, { target: { value: '500' } });
     expect(hours).toHaveAttribute('aria-invalid', 'true');
-    expect(hours).toHaveAttribute('aria-describedby', 'lb-result-note');
+    expect(hours).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
     expect(alternator).toHaveAttribute('aria-invalid', 'true');
-    expect(alternator).toHaveAttribute('aria-describedby', 'lb-result-note');
+    expect(alternator).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
 
-    fireEvent.input(ah, { target: { value: '330' } });
-    fireEvent.input(hours, { target: { value: '5' } });
-    fireEvent.input(alternator, { target: { value: '180' } });
-    expect(note).not.toHaveAttribute('role');
+    fireEvent.change(ah, { target: { value: '330' } });
+    fireEvent.change(hours, { target: { value: '5' } });
+    fireEvent.change(alternator, { target: { value: '180' } });
+    expect(container.querySelector('#ladebooster-fehler')).not.toBeInTheDocument();
+    expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
     expect(ah).not.toHaveAttribute('aria-invalid');
     expect(ah).not.toHaveAttribute('aria-describedby');
     expect(hours).not.toHaveAttribute('aria-invalid');
@@ -563,6 +619,31 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(handoff?.dcInputAmps).toBeGreaterThan(20);
     expect(handoff?.updatedAt).toBeGreaterThan(0);
 
+    useAppStore.getState().clearSizingHandoff();
+  });
+
+  it('KabelquerschnittRechner und SpannungsabfallRechner nutzen präzise Kabel-/Hinweis-Übergabetexte und übergeben systemVoltageV', () => {
+    useAppStore.getState().clearSizingHandoff();
+    const { unmount } = render(<KabelquerschnittRechner />);
+    fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText(/Systemspannung/i), { target: { value: '48' } });
+    const cableLink = screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i });
+    expect(cableLink).toBeInTheDocument();
+    expect(screen.getByText(/auf ein wählbares DC-Kabel im Schaltplan/i)).toBeInTheDocument();
+    fireEvent.click(cableLink);
+    expect(useAppStore.getState().sizingHandoff.cable?.systemVoltageV).toBe(48);
+    unmount();
+
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText(/Betriebsstrom/i), { target: { value: '15' } });
+    fireEvent.change(screen.getByLabelText(/Leitungslänge/i), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText(/Systemspannung/i), { target: { value: '24' } });
+    const dropLink = screen.getByRole('link', { name: /Für Schaltplan-Kabel vormerken/i });
+    expect(dropLink).toBeInTheDocument();
+    expect(screen.getByText(/ohne DC-Kabel erscheint der Wert dort als Hinweis/i)).toBeInTheDocument();
+    fireEvent.click(dropLink);
+    expect(useAppStore.getState().sizingHandoff.voltageDrop?.systemVoltageV).toBe(24);
     useAppStore.getState().clearSizingHandoff();
   });
 });

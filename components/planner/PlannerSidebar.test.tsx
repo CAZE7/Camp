@@ -8,7 +8,8 @@ const mockToggleSidebar = vi.fn();
 // AUDIT T1: Zustand als Modul-Konstante, damit der Selektor einen Typ hat
 // (Name beginnt mit `mock`, damit Vitest die Referenz in der Factory erlaubt).
 const mockSidebarStoreState = {
-  viewMode: 'electric',
+  viewMode: 'electric' as 'electric' | 'water',
+  planView: 'detail' as 'detail' | 'single-line' | 'circuits',
   isSidebarOpen: true,
   toggleSidebar: mockToggleSidebar,
   readOnlyShare: false,
@@ -27,6 +28,8 @@ vi.mock('../Sidebar', () => ({
 describe('PlannerSidebar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSidebarStoreState.viewMode = 'electric';
+    mockSidebarStoreState.planView = 'detail';
     mockSidebarStoreState.isSidebarOpen = true;
     mockSidebarStoreState.readOnlyShare = false;
   });
@@ -74,6 +77,28 @@ describe('PlannerSidebar', () => {
     expect(screen.queryByTestId('sidebar-mock')).not.toBeInTheDocument();
     expect(screen.queryByTitle('Sidebar einklappen')).not.toBeInTheDocument();
     expect(screen.queryByTitle('Sidebar ausklappen')).not.toBeInTheDocument();
+  });
+
+  it('hides the component palette and collapse handle in electric single-line view and reappears in detail view', () => {
+    mockSidebarStoreState.planView = 'single-line';
+    const { container, rerender } = render(<PlannerSidebar />);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByTestId('sidebar-mock')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Sidebar einklappen')).not.toBeInTheDocument();
+
+    mockSidebarStoreState.planView = 'detail';
+    rerender(<PlannerSidebar />);
+    expect(screen.getByTestId('sidebar-mock')).toHaveTextContent('Sidebar Mode: electric');
+    expect(screen.getByTitle('Sidebar einklappen')).toBeInTheDocument();
+  });
+
+  it('keeps the component palette visible in water mode even when electric planView is single-line', () => {
+    mockSidebarStoreState.viewMode = 'water';
+    mockSidebarStoreState.planView = 'single-line';
+    render(<PlannerSidebar />);
+
+    expect(screen.getByTestId('sidebar-mock')).toHaveTextContent('Sidebar Mode: water');
   });
 
   it('passes the correct viewMode from store to Sidebar', async () => {

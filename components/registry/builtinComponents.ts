@@ -1,25 +1,40 @@
 import {
-  ArrowLeftRight,
-  Battery,
   Gauge,
-  Network,
-  Sun,
-  RefreshCw,
-  PlugZap,
-  Power,
-  Zap,
-  Lightbulb,
-  Shield,
-  Earth,
-  Cable,
   Droplets,
   Waves,
   Filter,
   ShowerHead,
   CircleGauge,
+  Flame,
+  SlidersHorizontal,
+  ShieldCheck,
+  Snowflake,
 } from 'lucide-react';
+import {
+  IecAcBatteryChargerIcon,
+  IecBatteryIcon,
+  IecBusbarIcon,
+  IecChargerIcon,
+  IecConduitIcon,
+  IecConsumerAcIcon,
+  IecConsumerIcon,
+  IecDcdcChargerIcon,
+  IecElectroblockIcon,
+  IecFuseIcon,
+  IecFusedBusbarIcon,
+  IecGroundIcon,
+  IecInverterIcon,
+  IecMainSwitchIcon,
+  IecMpptControllerIcon,
+  IecPowerstationIcon,
+  IecShoreIcon,
+  IecShuntIcon,
+  IecSolarIcon,
+  IecTransferSwitchIcon,
+} from '../nodes/iecSymbols';
 
 import BatteryNode from '../nodes/BatteryNode';
+import PowerstationNode from '../nodes/PowerstationNode';
 import ConsumerNode from '../nodes/ConsumerNode';
 import ChargerNode from '../nodes/ChargerNode';
 import MpptControllerNode from '../nodes/MpptControllerNode';
@@ -29,16 +44,19 @@ import FuseNode from '../nodes/FuseNode';
 import MainSwitchNode from '../nodes/MainSwitchNode';
 import ShorePowerNode from '../nodes/ShorePowerNode';
 import TransferSwitchNode from '../nodes/TransferSwitchNode';
+import ElectroblockNode from '../nodes/ElectroblockNode';
 import Consumer230VNode from '../nodes/Consumer230VNode';
 import InverterNode from '../nodes/InverterNode';
 import SolarNode from '../nodes/SolarNode';
 import GroundNode from '../nodes/GroundNode';
 import ConduitNode from '../nodes/ConduitNode';
 import BusbarNode from '../nodes/BusbarNode';
+import FusedBusbarNode from '../nodes/FusedBusbarNode';
 import ShuntNode from '../nodes/ShuntNode';
 import WaterNode from '../nodes/WaterNode';
 
 import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
+import { FUSED_BUSBAR_SLOTS, fusedBusbarSlotHandleId } from '../../lib/domain/fusedBusbar';
 import type { ComponentSpec, HandleSpec } from './componentRegistry';
 
 /**
@@ -112,10 +130,32 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Speichert Energie für die Bordelektrik.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: Battery,
+    icon: IecBatteryIcon,
     node: BatteryNode,
     handles: dcPassThrough,
     defaults: BUILTIN_COMPONENT_DEFAULTS.battery,
+  },
+  {
+    id: 'powerstation',
+    label: 'Powerstation',
+    category: 'Strom speichern',
+    description: 'All-in-One-Speicher mit Solar-MPPT, DC-Ladeeingang, 12-V- und 230-V-Ausgang.',
+    purpose: 'Tragbare Powerstation (z. B. EcoFlow, Bluetti, Jackery) für hybride Camper-Setups.',
+    mode: 'electric',
+    domains: ['DC_12V', 'AC_230V', 'Solar'],
+    icon: IecPowerstationIcon,
+    node: PowerstationNode,
+    handles: [
+      { id: 'pv_plus', type: 'target', domain: 'Solar' },
+      { id: 'pv_minus', type: 'target', domain: 'Solar' },
+      { id: 'dc_in_plus', type: 'target', domain: 'DC_12V' },
+      { id: 'dc_in_minus', type: 'target', domain: 'DC_12V' },
+      { id: 'ac_in', type: 'target', domain: 'AC_230V' },
+      { id: 'dc_out_plus', type: 'source', domain: 'DC_12V' },
+      { id: 'dc_out_minus', type: 'source', domain: 'DC_12V' },
+      { id: 'ac_out', type: 'source', domain: 'AC_230V' },
+    ],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.powerstation,
   },
 
   // ── Strom verteilen ───────────────────────────────────────────────────────
@@ -127,12 +167,13 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Misst ein- und ausgehende Batterieströme.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: Gauge,
+    icon: IecShuntIcon,
     node: ShuntNode,
     handles: [
       { id: 'minus', type: 'target', domain: 'DC_12V' },
       { id: 'minus', type: 'source', domain: 'DC_12V' },
     ],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.shunt,
   },
   {
     id: 'busbar',
@@ -142,10 +183,50 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Verteilt Plus oder Minus auf mehrere Leitungen.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: Network,
+    icon: IecBusbarIcon,
     node: BusbarNode,
     handles: dcPassThrough,
     defaults: BUILTIN_COMPONENT_DEFAULTS.busbar,
+  },
+  {
+    id: 'electroblock',
+    label: 'Elektroblock (EBL)',
+    category: 'Strom verteilen',
+    description: 'Werks-Elektroblock (Schaudt, CBE, Nordelettronica) mit 230-V-Lader und 12-V-Verteilung.',
+    purpose: 'Zentrale Werks-Verteilung mit internem 230-V-Ladegerät, Trennrelais und optionalem Shunt.',
+    mode: 'electric',
+    domains: ['DC_12V', 'AC_230V'],
+    icon: IecElectroblockIcon,
+    node: ElectroblockNode,
+    handles: [
+      { id: 'ac_in', type: 'target', domain: 'AC_230V' },
+      { id: 'plus', type: 'target', domain: 'DC_12V' },
+      { id: 'minus', type: 'target', domain: 'DC_12V' },
+      { id: 'plus', type: 'source', domain: 'DC_12V' },
+      { id: 'minus', type: 'source', domain: 'DC_12V' },
+    ],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.electroblock,
+  },
+  {
+    id: 'fusedBusbar',
+    label: 'Sicherungsverteiler',
+    category: 'Strom verteilen',
+    description: 'Zweipoliger DC-Verteiler mit Plus-/Minusschiene und 4 integrierten Abgangssicherungen.',
+    purpose: 'Verteilt Plus und Minus zentral mit 4 abgesicherten Abgängen (z. B. Lynx Distributor).',
+    mode: 'electric',
+    domains: ['DC_12V'],
+    icon: IecFusedBusbarIcon,
+    node: FusedBusbarNode,
+    handles: [
+      ...dcPassThrough,
+      ...FUSED_BUSBAR_SLOTS.flatMap<HandleSpec>((slot) => [
+        { id: fusedBusbarSlotHandleId(slot, 'plus'), type: 'target', domain: 'DC_12V' },
+        { id: fusedBusbarSlotHandleId(slot, 'minus'), type: 'target', domain: 'DC_12V' },
+        { id: fusedBusbarSlotHandleId(slot, 'plus'), type: 'source', domain: 'DC_12V' },
+        { id: fusedBusbarSlotHandleId(slot, 'minus'), type: 'source', domain: 'DC_12V' },
+      ]),
+    ],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar,
   },
 
   // ── Strom laden ───────────────────────────────────────────────────────────
@@ -157,7 +238,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Regelt die Ladung der Batterie durch Solarmodule.',
     mode: 'electric',
     domains: ['DC_12V', 'Solar'],
-    icon: Sun,
+    icon: IecMpptControllerIcon,
     node: MpptControllerNode,
     handles: [
       { id: 'plus', type: 'target', domain: 'Solar' },
@@ -175,7 +256,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Lädt die Aufbaubatterie während der Fahrt.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: RefreshCw,
+    icon: IecDcdcChargerIcon,
     node: DcdcChargerNode,
     handles: dcPassThrough,
     defaults: BUILTIN_COMPONENT_DEFAULTS.dcdcCharger,
@@ -188,7 +269,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Lädt die Batterie über Landstrom.',
     mode: 'electric',
     domains: ['DC_12V', 'AC_230V'],
-    icon: PlugZap,
+    icon: IecAcBatteryChargerIcon,
     node: AcBatteryChargerNode,
     // Mischdomäne: genau ein zentrierter 230-V-AC-Eingang (`ac_in`) links,
     // zwei 12-V-DC-Ausgänge (`plus`/`minus`) rechts. Deckungsgleich mit
@@ -208,7 +289,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Erzeugt Energie aus Sonnenlicht.',
     mode: 'electric',
     domains: ['Solar'],
-    icon: Sun,
+    icon: IecSolarIcon,
     node: SolarNode,
     handles: solarPassThrough,
     defaults: BUILTIN_COMPONENT_DEFAULTS.solar,
@@ -223,7 +304,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Lädt die Aufbaubatterie.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: RefreshCw,
+    icon: IecChargerIcon,
     node: ChargerNode,
     handles: dcPassThrough,
     defaults: BUILTIN_COMPONENT_DEFAULTS.charger,
@@ -239,7 +320,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Erzeugt 230 V aus der Batteriespannung.',
     mode: 'electric',
     domains: ['DC_12V', 'AC_230V'],
-    icon: RefreshCw,
+    icon: IecInverterIcon,
     node: InverterNode,
     handles: [
       { id: 'ac_in', type: 'target', domain: 'AC_230V' },
@@ -257,7 +338,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Verbindet den Camper mit dem 230-V-Netz.',
     mode: 'electric',
     domains: ['AC_230V'],
-    icon: PlugZap,
+    icon: IecShoreIcon,
     node: ShorePowerNode,
     handles: [{ id: 'plus', type: 'source', domain: 'AC_230V' }],
     defaults: BUILTIN_COMPONENT_DEFAULTS.shorePower,
@@ -270,7 +351,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Verriegelte Umschaltung zwischen Landstrom und Wechselrichter für gemeinsame 230-V-Steckdosen.',
     mode: 'electric',
     domains: ['AC_230V'],
-    icon: ArrowLeftRight,
+    icon: IecTransferSwitchIcon,
     node: TransferSwitchNode,
     handles: [
       { id: 'ac_shore_in', type: 'target', domain: 'AC_230V' },
@@ -289,7 +370,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Verbraucher im Gleichstromnetz.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: Lightbulb,
+    icon: IecConsumerIcon,
     node: ConsumerNode,
     handles: dcPassThrough,
     defaults: BUILTIN_COMPONENT_DEFAULTS.consumer,
@@ -302,7 +383,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Verbraucher im Wechselstromnetz.',
     mode: 'electric',
     domains: ['AC_230V'],
-    icon: Zap,
+    icon: IecConsumerAcIcon,
     node: Consumer230VNode,
     handles: [{ id: 'plus', type: 'target', domain: 'AC_230V' }],
     defaults: BUILTIN_COMPONENT_DEFAULTS.consumer230v,
@@ -317,7 +398,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Schützt und verteilt elektrische Stromkreise.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: Shield,
+    icon: IecFuseIcon,
     node: FuseNode,
     handles: [
       { id: 'plus', type: 'target', domain: 'DC_12V' },
@@ -333,7 +414,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Trennt das Bordnetz zentral hinter der Hauptsicherung von der Batterie.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: Power,
+    icon: IecMainSwitchIcon,
     node: MainSwitchNode,
     handles: [
       { id: 'plus', type: 'target', domain: 'DC_12V' },
@@ -349,7 +430,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Stellt einen gemeinsamen Minusanschluss bereit.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: Earth,
+    icon: IecGroundIcon,
     node: GroundNode,
     handles: [
       { id: 'minus', type: 'target', domain: 'DC_12V' },
@@ -364,7 +445,7 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     purpose: 'Schützt Leitungen vor Scheuern und Hitze.',
     mode: 'electric',
     domains: ['DC_12V'],
-    icon: Cable,
+    icon: IecConduitIcon,
     node: ConduitNode,
     handles: [],
     defaults: BUILTIN_COMPONENT_DEFAULTS.conduit,
@@ -410,6 +491,38 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     'Hält Schmutz vor der Pumpe zurück.',
     'Schützt die Pumpe vor Schmutz.',
     Filter
+  ),
+  waterSpec(
+    'boiler',
+    'Boiler',
+    'Fördern & filtern',
+    'Erwärmt Frischwasser per Strom, Gas, Diesel oder Motorwärme.',
+    'Bereitet Warmwasser mit definierter Druckgrenze auf.',
+    Flame
+  ),
+  waterSpec(
+    'mixingValve',
+    'Mischventil',
+    'Fördern & filtern',
+    'Mischt heißes Boiler-Wasser mit Kaltwasser als Verbrühschutz.',
+    'Begrenzt die Warmwasser-Auslauftemperatur sicher.',
+    SlidersHorizontal
+  ),
+  waterSpec(
+    'frostDrain',
+    'Frostschutzventil',
+    'Schutz',
+    'Entleert Boiler und Leitungen bei Frostgefahr automatisch oder manuell.',
+    'Schützt den Wasserkreislauf vor Frostschäden.',
+    Snowflake
+  ),
+  waterSpec(
+    'drinkingFilter',
+    'Trinkwasserfilter',
+    'Schutz',
+    'Aktivkohle- oder Membranfilter vor der Trinkwasser-Entnahme.',
+    'Filtert Geschmack, Schwebstoffe und Keime.',
+    ShieldCheck
   ),
   waterSpec(
     'sink',

@@ -1,36 +1,42 @@
 /**
  * lib/seo/content/beispiele/hub.ts — Übersicht `/beispiele/`.
  *
- * Die drei Karten sind die Vorlagen aus `PLANNER_TEMPLATES`. Die Deep-Links
- * sind dieselben `href`-Werte; ein Test hält das fest.
+ * Anzahl, Namen und Pfade der Übersicht kommen aus `PLANNER_TEMPLATES`
+ * (`lib/planner/templateCatalog.ts`). Die Deep-Links sind dieselben `href`-
+ * Werte; ein Test hält das fest.
  */
 
+import { SYSTEM_VOLTAGES } from '../../../cableSizing';
+import { PLANNER_TEMPLATES } from '../../../planner/templateCatalog';
+import { formatCompactVoltageList, formatHyphenatedVoltageList } from '../../../voltageFormat';
 import type { SeoPageContent } from '../../types';
+
+const TEMPLATE_COUNT = PLANNER_TEMPLATES.length;
+const COMPACT_DC_VOLTAGES = formatCompactVoltageList(SYSTEM_VOLTAGES);
+const DC_HYPHEN_VOLTAGES = formatHyphenatedVoltageList(SYSTEM_VOLTAGES);
 
 export const BEISPIELE_HUB: SeoPageContent = {
   path: '/beispiele/',
   slug: 'beispiele',
   topicId: 'beispiele',
   kind: 'cluster',
-  title: 'Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer',
+  title: `Camper-Schaltplan Beispiele: ${TEMPLATE_COUNT} Vorlagen | 12V-Planer`,
   absoluteTitle: true,
-  description:
-    'Drei echte Camper-Schaltplan-Beispiele: Wochenend-Camper, autarker Kastenwagen und großes Autark-Setup – mit Sicherungen, Querschnitten und Planer-Link.',
-  h1: 'Camper-Schaltplan: drei Beispiele zum Öffnen und Anpassen',
-  lead: 'Hier findest du drei vollständig verkabelte Camper-Schaltpläne aus dem 12V-Planer, vom Wochenend-Camper mit 100 Ah AGM bis zum Autark-Setup mit 200 Ah LiFePO4, 400 W Solar und Landstrom. Jedes Beispiel nennt Bauteile, Kabelquerschnitte, Leitungslängen und Sicherungen. Mit einem Klick öffnest du es im Planer und passt es an dein Fahrzeug an.',
+  description: `${TEMPLATE_COUNT} fertige Camper-Schaltplan-Vorlagen (${COMPACT_DC_VOLTAGES}, 230 V NVS & EBL) – mit Sicherungen, Querschnitten und direktem Planer-Link.`,
+  h1: `Camper-Schaltplan: ${TEMPLATE_COUNT} Beispiele zum Öffnen und Anpassen`,
+  lead: `Hier findest du ${TEMPLATE_COUNT} vollständig verkabelte Camper-Schaltpläne aus dem 12V-Planer — vom Wochenend-Camper mit 100 Ah AGM über ${DC_HYPHEN_VOLTAGES}Autark-Setups bis zu 230 V mit Netzvorrangschaltung und EBL-Nachrüstung. Jedes Beispiel nennt Bauteile, Kabelquerschnitte, Leitungslängen und Sicherungen. Mit einem Klick öffnest du es im Planer und passt es an dein Fahrzeug an.`,
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.6,
   contentRevision: '2026-12',
-  collection: [
-    { name: 'Wochenend-Camper', path: '/beispiele/wochenend-camper/' },
-    { name: 'Autarker Kastenwagen', path: '/beispiele/autarker-kastenwagen/' },
-    { name: 'Großes Autark-Setup', path: '/beispiele/grosses-autark-setup/' },
-  ],
+  collection: PLANNER_TEMPLATES.map((template) => ({
+    name: template.label,
+    path: template.detailPath ?? template.href,
+  })),
   sections: [
     {
       id: 'karten',
-      heading: 'Die drei Vorlagen',
+      heading: `Alle ${TEMPLATE_COUNT} Vorlagen`,
       subsections: [
         {
           heading: 'Wochenend-Camper',
@@ -41,7 +47,7 @@ export const BEISPIELE_HUB: SeoPageContent = {
         {
           heading: 'Autarker Kastenwagen',
           body: [
-            'Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](/beispiele/autarker-kastenwagen/). [Im Planer öffnen](/planer/?template=kastenwagen). Fahrzeugdetails: [Fiat Ducato Elektrik planen](/camper-elektrik/fiat-ducato/).',
+            'Sprinter, Ducato, Transit und Crafter: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30-A-Ladebooster, 500-W-Wechselrichter. [Zur Detailseite](/beispiele/autarker-kastenwagen/). [Im Planer öffnen](/planer/?template=kastenwagen). Fahrzeugdetails: [Fiat Ducato Elektrik planen](/camper-elektrik/fiat-ducato/), [Mercedes Sprinter Elektrik planen](/camper-elektrik/mercedes-sprinter/) und [Ford Transit, VW Crafter & MAN TGE](/camper-elektrik/ford-transit-crafter/).',
           ],
         },
         {
@@ -53,25 +59,31 @@ export const BEISPIELE_HUB: SeoPageContent = {
         {
           heading: 'Autark 24 V',
           body: [
-            '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20-A-Ladebooster, Landstrom und 1200-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-24v).',
+            '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20-A-Ladebooster, Landstrom und 1200-W-Wechselrichter. [Zur Detailseite](/beispiele/autark-24v/). [Im Planer öffnen](/planer/?template=autark-24v).',
           ],
         },
         {
           heading: 'Expedition 48 V',
           body: [
-            '48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-48v).',
+            '48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Zur Detailseite](/beispiele/expedition-48v/). [Im Planer öffnen](/planer/?template=autark-48v).',
           ],
         },
         {
           heading: '230 V mit Netzvorrangschaltung (NVS)',
           body: [
-            'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät vor der Umschaltung, verriegelte 16-A-Netzvorrangschaltung, 200 Ah LiFePO4 und 600-W-Wechselrichter. [Zum NVS-Ratgeber](/camper-elektrik/netzvorrangschaltung/). [Im Planer öffnen](/planer/?template=nvs-230v).',
+            'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät vor der Umschaltung, verriegelte 16-A-Netzvorrangschaltung, 200 Ah LiFePO4 und 600-W-Wechselrichter. [Zur Detailseite](/beispiele/netzvorrangschaltung-230v/). [Zum NVS-Ratgeber](/camper-elektrik/netzvorrangschaltung/). [Im Planer öffnen](/planer/?template=nvs-230v).',
           ],
         },
         {
           heading: 'EBL-Nachrüstung (Serien-Wohnmobil)',
           body: [
-            'Nachrüstung am bestehenden Elektroblock (Schaudt EBL, CBE DS300, Nordelettronica): 200 Ah LiFePO4 mit zentralem Smart Shunt, 30-A-Ladebooster, 200 W Solar mit MPPT, 230-V-Landstrom-Ladegerät und vorhandene EBL-Verteilung an der Sammelschiene. [Zum EBL-Leitfaden](/camper-elektrik/ebl-integration/). [Im Planer öffnen](/planer/?template=ebl-retrofit).',
+            'Nachrüstung am bestehenden Elektroblock (Schaudt EBL, CBE DS300, Nordelettronica): 200 Ah LiFePO4 mit zentralem Smart Shunt, 30-A-Ladebooster, 200 W Solar mit MPPT, 230-V-Landstrom-Ladegerät und vorhandene EBL-Verteilung an der Sammelschiene. [Zur Detailseite](/beispiele/ebl-nachruestung/). [Zum EBL-Leitfaden](/camper-elektrik/ebl-integration/). [Im Planer öffnen](/planer/?template=ebl-retrofit).',
+          ],
+        },
+        {
+          heading: 'Powerstation Hybrid',
+          body: [
+            'Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800-W-Alternator-Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang. [Zur Detailseite](/beispiele/powerstation-hybrid/). [Zum Ratgeber Powerstation vs. Festverbau](/camper-elektrik/powerstation-oder-festverbau/). [Im Planer öffnen](/planer/?template=powerstation-hybrid).',
           ],
         },
       ],
@@ -99,6 +111,8 @@ export const BEISPIELE_HUB: SeoPageContent = {
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen' },
     { href: '/camper-elektrik/fiat-ducato/', label: 'Fiat Ducato Elektrik planen' },
     { href: '/camper-elektrik/vw-t6/', label: 'VW T6 & T6.1 Elektrik planen' },
+    { href: '/camper-elektrik/mercedes-sprinter/', label: 'Mercedes Sprinter Elektrik planen' },
+    { href: '/camper-elektrik/ford-transit-crafter/', label: 'Ford Transit, VW Crafter & MAN TGE Elektrik' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan für den Camper aufbauen' },
     { href: '/camper-elektrik/schaltplan-programme/', label: 'Schaltplan-Programme im Vergleich' },
     { href: '/planer/', label: '12V-Planer öffnen' },

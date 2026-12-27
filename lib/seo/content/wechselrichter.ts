@@ -8,6 +8,7 @@
  * `sizeCable` — dieselbe Funktion wie im Planer.
  */
 
+import { formatMaxCrossSectionLabel, formatMaxDesignCurrentLabel } from '@/lib/ampacityFormat';
 import { sizeCable } from '@/lib/cableSizing';
 import {
   AC_MODEL_VOLTAGE_V,
@@ -19,6 +20,8 @@ import { VDE_INVERTER_EFFICIENCY, dischargeFloorVoltage, DEFAULT_SYSTEM_VOLTAGE 
 import type { SeoPageContent } from '../types';
 
 const FLOOR_V = dischargeFloorVoltage(DEFAULT_SYSTEM_VOLTAGE);
+const MAX_CROSS_SECTION_LABEL = formatMaxCrossSectionLabel();
+const MAX_DESIGN_CURRENT_LABEL = formatMaxDesignCurrentLabel();
 
 /** Eingangsstrom für eine Wechselrichterleistung am 12-V-Bordnetz. */
 const inputCurrent = (outputWatts: number): number => outputWatts / VDE_INVERTER_EFFICIENCY / FLOOR_V;
@@ -75,10 +78,10 @@ export const WECHSELRICHTER_CONTENT: SeoPageContent = {
         caption: 'Modellrechnung: Zuleitung über 1,5 m einfache Länge bei 12 V Nennspannung',
         head: ['Wechselrichter', 'Eingangsstrom', 'Gewählter Querschnitt', 'Sicherung', 'Spannungsfall'],
         rows: SIZING_ROWS,
-        note: 'Der Querschnitt folgt dem Spannungsfall, die Sicherung der Leitungsgrenze. Die Tabelle nennt die größte zulässige Sicherung des Modells, nicht eine 125-%-Reserve für Dauerlast: Bei 1.000 W (98 A) liegt die 100-A-Sicherung bereits sehr nah am Dauerstrom; für Dauerlast ist mehr Reserve oder ein 24-V-System sinnvoll. Bei 2.000 W und 3.000 W reicht die modellierte Normreihe bis 70 mm² nicht; die Tabelle weist das aus. Dann sind 24 V oder eine größere, fachlich ausgelegte Leitung nötig — zum Beispiel zwei parallele Leitungen mit gleicher Länge und getrennter Absicherung. Die konkrete Ausführung plant eine Fachkraft.',
+        note: `Der Querschnitt folgt dem Spannungsfall, die Sicherung der Leitungsgrenze. Die Tabelle nennt die größte zulässige Sicherung des Modells, nicht eine 125-%-Reserve für Dauerlast: Bei 1.000 W (98 A) liegt die 100-A-Sicherung bereits sehr nah am Dauerstrom, und 2.000 W (196 A) erfordern bei 1,5 m bereits ${MAX_CROSS_SECTION_LABEL} mit 200-A-Sicherung am oberen Rand der Normreihe (${MAX_DESIGN_CURRENT_LABEL}); für Dauerlast ist mehr Reserve oder ein 24-V-System sinnvoll. Bei 3.000 W (${inputCurrent(3000).toFixed(0)} A) reicht die modellierte Normreihe bis ${MAX_CROSS_SECTION_LABEL} (${MAX_DESIGN_CURRENT_LABEL}) nicht mehr; die Tabelle weist das aus. Dann sind 24 V oder eine größere, fachlich ausgelegte Leitung nötig — zum Beispiel zwei parallele Leitungen mit gleicher Länge und getrennter Absicherung. Die konkrete Ausführung plant eine Fachkraft.`,
       },
       body: [
-        'Die Tabelle macht sichtbar, warum die Zuleitung so kurz wie möglich sein sollte: Bei 1 000 W entscheidet der Meter über die nächste Normgröße. Bei 2 000 W reicht die modellierte Normreihe selbst auf 1,5 m nicht mehr; dann hilft nur ein größerer Querschnitt außerhalb des Modells oder ein 24-V-Bordnetz. Ein Wechselrichter, der 1 m neben der Batterie sitzt, braucht deutlich weniger Kupfer als einer am Heck.',
+        `Die Tabelle macht sichtbar, warum die Zuleitung so kurz wie möglich sein sollte: Bei 1 000 W entscheidet der Meter über die nächste Normgröße, und schon 2 000 W fordern auf 1,5 m die größte Normstufe (${MAX_CROSS_SECTION_LABEL}). Bei 3 000 W (${inputCurrent(3000).toFixed(0)} A) reicht die modellierte Normreihe bis ${MAX_CROSS_SECTION_LABEL} (${MAX_DESIGN_CURRENT_LABEL}) nicht mehr; dann hilft nur ein größerer Querschnitt außerhalb des Modells oder ein 24-V-Bordnetz. Ein Wechselrichter, der 1 m neben der Batterie sitzt, braucht deutlich weniger Kupfer als einer am Heck.`,
         'Auch die 230-V-Seite sollte nicht ignoriert werden: Ein langes, dünnes Ausgangskabel verschiebt die Verluste nur — aber die bleiben Verluste.',
       ],
     },
@@ -146,7 +149,7 @@ export const WECHSELRICHTER_CONTENT: SeoPageContent = {
   faq: [
     {
       question: 'Wie viel Strom zieht ein 2000-W-Wechselrichter aus der 12-V-Batterie?',
-      answer: `Rechnerisch rund ${inputCurrent(2000).toFixed(0)} A: 2 000 W Ausgangsleistung bei einem Wirkungsgrad von ${VDE_INVERTER_EFFICIENCY.toLocaleString('de-DE')} und der Entladeschlussspannung von ${FLOOR_V.toFixed(1).replace('.', ',')} V. Die Zuleitung über 1,5 m liegt damit außerhalb der modellierten Normreihe bis 70 mm²; nötig sind ein größerer Querschnitt außerhalb des Modells oder ein 24-V-Bordnetz. Die Sicherung schützt den Leiter, nicht das Gerät.`,
+      answer: `Rechnerisch rund ${inputCurrent(2000).toFixed(0)} A: 2 000 W Ausgangsleistung bei einem Wirkungsgrad von ${VDE_INVERTER_EFFICIENCY.toLocaleString('de-DE')} und der Entladeschlussspannung von ${FLOOR_V.toFixed(1).replace('.', ',')} V. Über 1,5 m liegt die Zuleitung damit bei ${MAX_CROSS_SECTION_LABEL} (200-A-Sicherung) am oberen Rand der modellierten Normreihe (${MAX_DESIGN_CURRENT_LABEL}); für höhere Dauerlasten (etwa 3 000 W mit rund ${inputCurrent(3000).toFixed(0)} A) oder mehr Reserve sind ein 24-V-Bordnetz oder eine fachlich geplante Parallelführung nötig. Die Sicherung schützt den Leiter, nicht das Gerät.`,
     },
     {
       question: 'Reicht ein 1000-W-Wechselrichter für eine Kaffeemaschine?',

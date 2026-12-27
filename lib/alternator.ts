@@ -11,6 +11,10 @@
  */
 
 import type { Edge, Node } from './domain/graph';
+import {
+  DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
+  normalizeEfficiencyFraction,
+} from './domain/converterEfficiency';
 import { deriveBatteryBanks } from './electricalGraph/batteryBank';
 import { STANDARD_FUSE_SIZES } from './electrical';
 import { normalizeBatteryChemistry } from './peukert';
@@ -20,7 +24,7 @@ import { toNumber, volts } from './units';
 export const DEFAULT_VEHICLE_BASE_LOAD_AMPS = 20;
 
 /** Konservativer Standard-Wirkungsgrad für DC-DC-Ladebooster (90 %). */
-export const DEFAULT_DCDC_EFFICIENCY = 0.9;
+export const DEFAULT_DCDC_EFFICIENCY = DEFAULT_CONVERTER_EFFICIENCY_FRACTION.dcdcCharger;
 
 /** Warnschwelle der Lichtmaschinen-Auslastung in Prozent (> 80 %). */
 export const ALTERNATOR_WARN_THRESHOLD_PERCENT = 80;
@@ -83,10 +87,7 @@ export function normalizeEfficiency(
   raw: number | null | undefined,
   fallback: number = DEFAULT_DCDC_EFFICIENCY
 ): number {
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0 || raw > 100) {
-    return fallback;
-  }
-  return raw <= 1 ? raw : raw / 100;
+  return normalizeEfficiencyFraction(raw, fallback);
 }
 
 /**

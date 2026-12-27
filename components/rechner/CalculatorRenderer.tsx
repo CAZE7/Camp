@@ -32,6 +32,11 @@ const CALCULATORS: Record<CalculatorId, LazyExoticComponent<ComponentType>> = {
       default: module.WechselrichterRechner,
     }))
   ),
+  ladebooster: lazy(() =>
+    import('@/components/rechner/LadeboosterRechner').then((module) => ({
+      default: module.LadeboosterRechner,
+    }))
+  ),
 };
 
 export function CalculatorSummaryFallback({ calculator }: { calculator: CalculatorId }) {

@@ -912,7 +912,7 @@ describe('Shrinking-Anker (gemeldete Gegenbeispiele)', () => {
       // Bei extremen Strömen darf die Funktion nicht abstürzen,
       // sondern liefert den höchsten normierten Wert zurück.
       const cs = calculateCrossSection(amps(500), meters(5), undefined, 'DC_12V');
-      expect(cs).toBe(70);
+      expect(cs).toBe(185);
     });
 
     it('berechnet Spannungsfall und Querschnitt korrekt im 24-V-Plan', () => {

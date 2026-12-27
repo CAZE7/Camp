@@ -4,11 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, FileText, Lock, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { buildShareUrl, type ShareLinkMode } from '../../../store/sharePlan';
 import { bomToForumMarkdown } from '../utils/bom';
 import { useSharedPlannerValidation } from '../hooks/usePlannerValidation';
 import { subscribeToShareModalOpen } from '../utils/modalEvents';
+import { useCustomPresets } from '../../sidebar/useCustomPresets';
 import { buildPlanExportSnapshot, type PlanExportSnapshot } from '../utils/planExportSnapshot';
 import { useClipboardCopy } from '../hooks/useClipboardCopy';
 
@@ -49,11 +51,20 @@ export function SharePlanModal() {
   useEffect(() => {
     sharedValidationRef.current = sharedValidation;
   }, [sharedValidation]);
+  const { presets: customPresets } = useCustomPresets();
+  const customPresetsRef = useRef(customPresets);
+  useEffect(() => {
+    customPresetsRef.current = customPresets;
+  }, [customPresets]);
 
   useEffect(() => {
     const handleOpen = async () => {
       const state = usePlannerStore.getState();
-      const exportSnapshot = buildPlanExportSnapshot(state, sharedValidationRef.current);
+      const exportSnapshot = buildPlanExportSnapshot(
+        state,
+        sharedValidationRef.current,
+        customPresetsRef.current
+      );
 
       let roUrl: string | null = null;
       let editUrl: string | null = null;
@@ -100,8 +111,9 @@ export function SharePlanModal() {
   const forumMarkdown = useMemo(() => {
     if (!snapshot || snapshot.empty) return '';
     return bomToForumMarkdown(snapshot.bom, {
+      viewMode: snapshot.viewMode,
       shareUrl: snapshot.roUrl,
-      metrics: snapshot.metrics,
+      metrics: snapshot.viewMode === 'water' ? undefined : snapshot.metrics,
       warnings: snapshot.warnings,
       hasCriticalFindings: snapshot.hasCriticalFindings,
       planFingerprint: snapshot.planFingerprint,
@@ -129,7 +141,7 @@ export function SharePlanModal() {
       description="Erstelle einen Link zum Plan oder kopiere eine kompakte Markdown-Zusammenfassung für Camper-Foren."
       className="min-h-0 max-w-2xl min-w-0"
     >
-      <div className="flex flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-5">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-5">
         <div
           role="status"
           aria-live="polite"
@@ -153,48 +165,36 @@ export function SharePlanModal() {
               >
                 Freigabe-Modus
               </span>
-              <div
-                role="radiogroup"
+              <RadioCardGroup<ShareLinkMode>
+                value={mode}
+                onChange={(nextMode) => {
+                  setMode(nextMode);
+                  clearCopied('url');
+                }}
                 aria-labelledby="share-mode-label"
                 className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-2"
               >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === 'readonly'}
+                <RadioCardOption
+                  value="readonly"
                   data-testid="share-mode-ro"
-                  onClick={() => {
-                    setMode('readonly');
-                    clearCopied('url');
-                  }}
-                  className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-sm ${
-                    mode === 'readonly'
-                      ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                  unselectedClassName="text-muted-foreground hover:text-foreground"
                 >
                   <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Nur-Lese-Link (für Foren)
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === 'editable'}
+                </RadioCardOption>
+                <RadioCardOption
+                  value="editable"
                   data-testid="share-mode-edit"
-                  onClick={() => {
-                    setMode('editable');
-                    clearCopied('url');
-                  }}
-                  className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-sm ${
-                    mode === 'editable'
-                      ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                  unselectedClassName="text-muted-foreground hover:text-foreground"
                 >
                   <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Bearbeitbarer Link
-                </button>
-              </div>
+                </RadioCardOption>
+              </RadioCardGroup>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {mode === 'readonly'
                   ? 'Ideal für Forenbeiträge: Helfer sehen deinen Plan schreibgeschützt, ohne dass ihr eigener lokaler Plan überschrieben wird.'
@@ -266,28 +266,10 @@ export function SharePlanModal() {
               </div>
               <pre
                 data-testid="share-markdown-preview"
-                className="max-h-56 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
+                className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
               >
                 {forumMarkdown}
               </pre>
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                data-testid="share-copy-markdown"
-                onClick={() => copyText(forumMarkdown, 'markdown')}
-                disabled={!forumMarkdown}
-                className="min-h-11 w-full gap-2"
-              >
-                {copiedMarkdown ? (
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-4 w-4" aria-hidden="true" />
-                )}
-                {copiedMarkdown
-                  ? 'Forum-Zusammenfassung kopiert!'
-                  : 'Forum-Zusammenfassung kopieren (Markdown)'}
-              </Button>
             </section>
 
             {copyError && (
@@ -308,16 +290,37 @@ export function SharePlanModal() {
         )}
       </div>
 
-      <div className="flex justify-end border-t border-border px-4 py-3 sm:px-5">
+      <div
+        data-testid="share-actions"
+        className="flex shrink-0 flex-col-reverse gap-2 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+      >
         <Button
           type="button"
           variant="ghost"
           size="sm"
           onClick={() => setOpen(false)}
-          className="min-h-10 text-muted-foreground hover:text-foreground"
+          className="min-h-11 text-muted-foreground hover:text-foreground"
         >
           Schließen
         </Button>
+        {!snapshot?.empty && (
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            data-testid="share-copy-markdown"
+            onClick={() => copyText(forumMarkdown, 'markdown')}
+            disabled={!forumMarkdown}
+            className="min-h-11 gap-2"
+          >
+            {copiedMarkdown ? (
+              <Check className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Copy className="h-4 w-4" aria-hidden="true" />
+            )}
+            {copiedMarkdown ? 'Forum-Zusammenfassung kopiert!' : 'Forum-Zusammenfassung kopieren (Markdown)'}
+          </Button>
+        )}
       </div>
     </AccessibleDialog>
   );

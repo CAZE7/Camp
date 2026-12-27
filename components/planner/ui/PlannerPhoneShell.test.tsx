@@ -17,6 +17,7 @@ const planState = vi.hoisted(() => ({
   waterNodes: [] as Array<{ id: string; type?: string; data?: Record<string, unknown> }>,
   waterEdges: [] as Array<{ id: string }>,
   viewMode: 'electric' as 'electric' | 'water',
+  planView: 'detail' as 'detail' | 'single-line' | 'circuits',
   selectedNodes: [] as Array<{ id: string }>,
   selectedEdges: [] as Array<{ id: string }>,
   plannerMessage: null as null | { type: 'success' | 'error' | 'info'; message: string },
@@ -36,10 +37,12 @@ const planState = vi.hoisted(() => ({
   canUndo: false,
   canRedo: false,
   readOnlyShare: false,
+  electricalRevision: 1,
 }));
 
 const spies = vi.hoisted(() => ({
   setPlannerMessage: vi.fn(),
+  applyAutoFixPlan: vi.fn(() => 0),
   setSelectedNodes: vi.fn(),
   setSelectedEdges: vi.fn(),
   focusElement: vi.fn(),
@@ -86,18 +89,32 @@ const warning = vi.hoisted(() => ({
   type: 'critical',
   title: 'Sicherung zu klein',
   message: 'Der Nennstrom liegt über der Sicherung.',
+  remedy: 'Größere Sicherung einsetzen.',
   focusId: 'battery-1',
   focusType: 'node',
 }));
+const liveWarnings = vi.hoisted(() => ({
+  current: [warning] as Array<Record<string, unknown>>,
+}));
 vi.mock('../hooks/useLiveValidation', () => ({
-  useLiveValidation: () => [warning],
+  useLiveValidation: () => liveWarnings.current,
   useVerificationReport: () => ({ verdict: 'ok', coverage: [], findings: [] }),
 }));
-vi.mock('../utils/verificationWarnings', () => ({
-  // `tone` ist 'ok' | 'warn' | 'bad' (`verificationWarnings.ts`). Der Mock stand
-  // auf 'good' — das fiel nicht auf, solange die Hülle kein Siegel rendert.
-  verificationSummary: () => ({ label: 'Alles geprüft', tone: 'ok' }),
-}));
+vi.mock('../utils/verificationWarnings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/verificationWarnings')>();
+  return {
+    ...actual,
+    // `tone` ist 'ok' | 'warn' | 'bad' (`verificationWarnings.ts`). Der Mock stand
+    // auf 'good' — das fiel nicht auf, solange die Hülle kein Siegel rendert.
+    verificationSummary: () => ({
+      label: 'Alles geprüft',
+      tone: 'ok',
+      exercised: 28,
+      notApplicable: 11,
+      decisionRatio: 0.89,
+    }),
+  };
+});
 vi.mock('../utils/verificationActions', () => ({
   nextStepSummary: () => 'Als Nächstes: Verbraucher ergänzen.',
 }));
@@ -107,6 +124,9 @@ const actionSpies = vi.hoisted(() => ({
   runAutoWire: vi.fn(),
   runLayoutV2: vi.fn().mockResolvedValue({ applied: true }),
   runOptimizeRouting: vi.fn(),
+  exportDisabled: false,
+  autoWireDisabled: false,
+  layoutDisabled: false,
   optimizeRoutingDisabled: false,
   runCheck: vi.fn(),
   runGridLayout: vi.fn(),
@@ -117,6 +137,8 @@ const actionSpies = vi.hoisted(() => ({
   pasteDisabled: false,
   duplicateDisabled: false,
   openBom: vi.fn(),
+  toggleKabelplan: vi.fn(),
+  kabelplanDisabled: false,
   exportImage: vi.fn().mockResolvedValue(undefined),
   exportSvg: vi.fn().mockResolvedValue(undefined),
   sharePlan: vi.fn().mockResolvedValue(undefined),
@@ -124,18 +146,23 @@ const actionSpies = vi.hoisted(() => ({
   openProject: vi.fn().mockResolvedValue(undefined),
   openShortcuts: vi.fn(),
   loadTemplate: vi.fn(),
+  openEblWizard: vi.fn(),
 }));
-vi.mock('../hooks/usePlannerActions', () => ({
-  usePlannerActions: () => ({
-    menus: { datei: [], bearbeiten: [], ansicht: [], werkzeuge: [], planung: [], hilfe: [] },
-    overflow: [],
-    busy: null,
-    ...actionSpies,
-    openWarnings: actionSpies.runCheck,
-    openCatalog: vi.fn(),
-    requestReset: vi.fn(),
-  }),
-}));
+vi.mock('../hooks/usePlannerActions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../hooks/usePlannerActions')>();
+  return {
+    ...actual,
+    usePlannerActions: () => ({
+      menus: { datei: [], bearbeiten: [], ansicht: [], werkzeuge: [], planung: [], hilfe: [] },
+      overflow: [],
+      busy: null,
+      ...actionSpies,
+      openWarnings: actionSpies.runCheck,
+      openCatalog: vi.fn(),
+      requestReset: vi.fn(),
+    }),
+  };
+});
 
 vi.mock('./SaveIndicator', () => ({ SaveIndicator: () => <span data-testid="save-indicator" /> }));
 
@@ -151,11 +178,13 @@ import { PHONE_CHROME_QUERY as QUERY_FROM_BREAKPOINTS } from './breakpoints';
 describe('PlannerPhoneShell — Handy-Hülle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    liveWarnings.current = [warning];
     planState.nodes = [];
     planState.edges = [];
     planState.waterNodes = [];
     planState.waterEdges = [];
     planState.viewMode = 'electric';
+    planState.planView = 'detail';
     planState.selectedNodes = [];
     planState.selectedEdges = [];
     planState.plannerMessage = null;
@@ -163,6 +192,10 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     planState.detailLevel = 'detail';
     planState.season = 'summer';
     planState.focusMode = false;
+    actionSpies.exportDisabled = false;
+    actionSpies.autoWireDisabled = false;
+    actionSpies.layoutDisabled = false;
+    actionSpies.optimizeRoutingDisabled = false;
     actionSpies.copyDisabled = false;
     actionSpies.pasteDisabled = false;
     actionSpies.duplicateDisabled = false;
@@ -265,6 +298,57 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(spies.setViewMode).toHaveBeenCalledWith('electric');
   });
 
+  it('Bauteile: Bereichs-Tablist verknüpft tabpanel in leerem und befülltem Zustand und unterstützt Pfeiltasten', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const electricTab = screen.getByTestId('phone-parts-viewmode-electric');
+    const waterTab = screen.getByTestId('phone-parts-viewmode-water');
+    const emptyPanel = screen.getByRole('tabpanel');
+
+    expect(electricTab).toHaveAttribute('tabindex', '0');
+    expect(waterTab).toHaveAttribute('tabindex', '-1');
+    expect(electricTab).toHaveAttribute('aria-controls', emptyPanel.id);
+    expect(waterTab).toHaveAttribute('aria-controls', emptyPanel.id);
+    expect(emptyPanel).toHaveAttribute('aria-labelledby', electricTab.id);
+
+    electricTab.focus();
+    fireEvent.keyDown(electricTab, { key: 'ArrowRight' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    fireEvent.keyDown(waterTab, { key: 'Home' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('electric');
+    expect(electricTab).toHaveFocus();
+
+    fireEvent.keyDown(electricTab, { key: 'End' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    planState.viewMode = 'water';
+    planState.waterNodes = [{ id: 'tank-1', type: 'freshWaterTank', data: { label: 'Frischwassertank' } }];
+    rerender(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const populatedPanel = screen.getByRole('tabpanel');
+    expect(waterTab).toHaveAttribute('tabindex', '0');
+    expect(electricTab).toHaveAttribute('tabindex', '-1');
+    expect(populatedPanel).toHaveAttribute('aria-labelledby', waterTab.id);
+    expect(waterTab).toHaveAttribute('aria-controls', populatedPanel.id);
+  });
+
   it('Bauteile: Zeilen sind die gesetzten Bauteile mit deutschen Typnamen; Antippen setzt die Auswahl und öffnet das Detail', () => {
     planState.nodes = [
       { id: 'solar-1', type: 'solar', data: { label: '200W Solar' } },
@@ -335,6 +419,9 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(within(list).getByTestId('phone-part-tank-1')).toHaveTextContent('Frischwassertank');
     expect(list.textContent).not.toContain('freshWaterTank');
     expect(screen.queryByTestId('phone-part-battery-1')).not.toBeInTheDocument();
+    expect(list.className).toContain('pb-6');
+    expect(list.className).toContain('scroll-pb-6');
+    expect(screen.getByTestId('phone-selection-hint')).toBeInTheDocument();
   });
 
   it('Prüfung: zeigt Befunde und springt über „Im Schaltplan zeigen“ zur Fläche', () => {
@@ -467,9 +554,59 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Winter Flachdach' }));
     expect(within(sheet).getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
 
+    // Stabiler Accessible Name „Landstrom“, Zustand über aria-checked
+    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom' });
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(shoreSwitch).toHaveTextContent('Aus');
+    fireEvent.click(shoreSwitch);
+    expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(within(sheet).getByRole('switch', { name: 'Landstrom' })).toBe(shoreSwitch);
+    expect(shoreSwitch).toHaveTextContent('Aktiv');
+
     fireEvent.click(screen.getByTestId('phone-energy-balance-close'));
     expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
     expect(screen.getByTestId('phone-energy-balance')).toBeInTheDocument();
+  });
+
+  it('Mehr: Energiebilanz-Sheet übernimmt den Fokus beim Öffnen, schützt Escape vor Modalen und stellt den Fokus beim Schließen wieder her', () => {
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const trigger = screen.getByTestId('phone-energy-balance');
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const sheet = screen.getByTestId('phone-energy-balance-sheet');
+    expect(sheet).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(sheet);
+
+    // Ein geöffneter Modal-Dialog über dem Sheet schützt das Sheet vor Escape.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.getByTestId('phone-energy-balance-sheet')).toBeInTheDocument();
+    } finally {
+      modal.remove();
+    }
+
+    // Escape ohne Modal schließt das Sheet und stellt den Fokus auf den Auslöser zurück.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
+
+    // Erneut öffnen und über den Schließen-Knopf schließen -> Fokus kehrt zurück.
+    fireEvent.click(screen.getByTestId('phone-energy-balance'));
+    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance-sheet'));
+
+    const closeBtn = screen.getByTestId('phone-energy-balance-close');
+    closeBtn.focus();
+    fireEvent.click(closeBtn);
+    expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
   });
 
   it('Mehr: Energiebilanz bleibt im Wassermodus ausgeblendet', () => {
@@ -565,6 +702,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       'action-project-open',
       'action-projects',
       'action-reset',
+      'action-template-ebl-wizard',
       'action-template-minimalist',
       'action-template-kastenwagen',
       'action-template-allrounder',
@@ -592,5 +730,266 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     }
     expect(screen.getByTestId('phone-onboarding')).toBeDisabled();
     planState.readOnlyShare = false;
+  });
+
+  it('Mehr: übernimmt die gemeinsamen Sperrzustände für Export, Auto-Wire, Layout und Kabeloptimierung', () => {
+    actionSpies.exportDisabled = true;
+    actionSpies.autoWireDisabled = true;
+    actionSpies.layoutDisabled = true;
+    actionSpies.optimizeRoutingDisabled = true;
+
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    for (const testId of [
+      'action-autowire',
+      'action-layout-v2-menu',
+      'action-optimize-routing',
+      'action-layout',
+      'action-export-image',
+      'action-export-svg',
+    ]) {
+      expect(screen.getByTestId(testId)).toBeDisabled();
+    }
+  });
+
+  it('Mehr: bietet Kabelplan unter Ausgabe im Elektrikplan an und deaktiviert ihn im Wasserplan', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const ausgabe = screen.getByRole('region', { name: 'Ausgabe' });
+    const kabelplanBtn = within(ausgabe).getByTestId('action-kabelplan');
+    expect(kabelplanBtn).toHaveTextContent('Kabelplan');
+    expect(kabelplanBtn).not.toBeDisabled();
+    fireEvent.click(kabelplanBtn);
+    expect(actionSpies.toggleKabelplan).toHaveBeenCalledTimes(1);
+
+    planState.viewMode = 'water';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    expect(
+      within(screen.getByRole('region', { name: 'Ausgabe' })).getByTestId('action-kabelplan')
+    ).toBeDisabled();
+  });
+
+  it('Mehr: blendet im Wasserplan Energie, Vorlagen und Darstellung aus und zeigt „nur im Elektrikplan“ bei gesperrter Elektrik-Automatik', () => {
+    planState.viewMode = 'water';
+    actionSpies.autoWireDisabled = true;
+    actionSpies.optimizeRoutingDisabled = true;
+
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    expect(screen.queryByRole('region', { name: 'Energie' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Vorlagen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Darstellung' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('phone-detail-level')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sommer' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Winter' })).not.toBeInTheDocument();
+    expect(document.querySelectorAll('[data-testid^="action-template-"]')).toHaveLength(0);
+
+    const autoWire = screen.getByTestId('action-autowire');
+    const layoutV2 = screen.getByTestId('action-layout-v2-menu');
+    const optimizeRouting = screen.getByTestId('action-optimize-routing');
+    const gridLayout = screen.getByTestId('action-layout');
+
+    expect(autoWire).toBeDisabled();
+    expect(autoWire).toHaveTextContent('nur im Elektrikplan');
+    expect(optimizeRouting).toBeDisabled();
+    expect(optimizeRouting).toHaveTextContent('nur im Elektrikplan');
+    expect(layoutV2).toHaveTextContent('Leitungen bleiben, wie sie sind');
+    expect(gridLayout).toHaveTextContent('einfache Raster-Ordnung');
+
+    const sections = Array.from(document.querySelectorAll('section[aria-label]')).map((el) =>
+      el.getAttribute('aria-label')
+    );
+    expect(sections).toEqual([
+      'Mehr',
+      'Automatik',
+      'Bearbeiten',
+      'Ausgabe',
+      'Hilfe',
+      'Plan',
+      'Am Desktop verfügbar',
+    ]);
+  });
+
+  it('Mehr: zeigt in der Einlinien-Ansicht „Nur im Detailplan“ für gesperrte Automatik-Zeilen und behält Darstellung aktiv', () => {
+    planState.viewMode = 'electric';
+    planState.planView = 'single-line';
+    actionSpies.autoWireDisabled = true;
+    actionSpies.layoutDisabled = true;
+    actionSpies.optimizeRoutingDisabled = true;
+
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    for (const testId of [
+      'action-autowire',
+      'action-layout-v2-menu',
+      'action-optimize-routing',
+      'action-layout',
+    ]) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent('Nur im Detailplan');
+    }
+
+    const detailBtn = screen.getByTestId('phone-detail-level');
+    expect(detailBtn).not.toBeDisabled();
+    expect(detailBtn).toHaveTextContent('Detailgrad der Bauteilkarte');
+    expect(screen.getByRole('button', { name: 'Sommer' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Winter' })).not.toBeDisabled();
+  });
+
+  it('Mehr: sperrt in der Stromkreise-Ansicht phone-detail-level mit „Nur im Detailplan“ und behält Sommer/Winter aktiv', () => {
+    planState.viewMode = 'electric';
+    planState.planView = 'circuits';
+    actionSpies.autoWireDisabled = true;
+    actionSpies.layoutDisabled = true;
+    actionSpies.optimizeRoutingDisabled = true;
+
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const darstellung = screen.getByRole('region', { name: 'Darstellung' });
+    const detailBtn = within(darstellung).getByTestId('phone-detail-level');
+    expect(detailBtn).toBeDisabled();
+    expect(detailBtn).toHaveTextContent('Nur im Detailplan');
+    fireEvent.click(detailBtn);
+    expect(spies.setDetailLevel).not.toHaveBeenCalled();
+
+    const sommerBtn = within(darstellung).getByRole('button', { name: 'Sommer' });
+    const winterBtn = within(darstellung).getByRole('button', { name: 'Winter' });
+    expect(sommerBtn).not.toBeDisabled();
+    expect(winterBtn).not.toBeDisabled();
+    fireEvent.click(winterBtn);
+    expect(spies.setSeason).toHaveBeenCalledWith('winter');
+
+    for (const testId of [
+      'action-autowire',
+      'action-layout-v2-menu',
+      'action-optimize-routing',
+      'action-layout',
+    ]) {
+      expect(screen.getByTestId(testId)).toHaveTextContent('Nur im Detailplan');
+    }
+  });
+
+  it('Mehr: rendert im Elektrik-Detailplan Energie, Automatik, alle Vorlagen und Darstellung aktiv', () => {
+    planState.viewMode = 'electric';
+    planState.planView = 'detail';
+
+    render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    expect(screen.getByRole('region', { name: 'Energie' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Vorlagen' })).toBeInTheDocument();
+    expect(screen.getByTestId('action-template-ebl-wizard')).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-testid^="action-template-"]')).toHaveLength(9);
+
+    expect(screen.getByTestId('action-autowire')).not.toBeDisabled();
+    expect(screen.getByTestId('action-autowire')).toHaveTextContent('Übernahme erst nach Bestätigung');
+    expect(screen.getByTestId('action-layout-v2-menu')).toHaveTextContent('Leitungen bleiben, wie sie sind');
+    expect(screen.getByTestId('action-optimize-routing')).toHaveTextContent('Geräte bleiben stehen');
+    expect(screen.getByTestId('action-layout')).toHaveTextContent('einfache Raster-Ordnung');
+
+    const detailBtn = screen.getByTestId('phone-detail-level');
+    expect(detailBtn).not.toBeDisabled();
+    expect(detailBtn).toHaveTextContent('Detailgrad der Bauteilkarte');
+    fireEvent.click(detailBtn);
+    expect(spies.setDetailLevel).toHaveBeenCalledWith('overview');
+  });
+
+  it('Mehr: zeigt EBL-Umrüstung planen über den statischen Vorlagen im Elektrikplan und blendet Vorlagen im Wasserplan aus', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const vorlagen = screen.getByRole('region', { name: 'Vorlagen' });
+    const buttons = within(vorlagen).getAllByRole('button');
+    expect(buttons[0]).toHaveAttribute('data-testid', 'action-template-ebl-wizard');
+    expect(buttons[0]).toHaveTextContent('EBL-Umrüstung planen');
+
+    fireEvent.click(buttons[0]!);
+    expect(actionSpies.openEblWizard).toHaveBeenCalledTimes(1);
+
+    planState.viewMode = 'water';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    expect(screen.queryByRole('region', { name: 'Vorlagen' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('action-template-ebl-wizard')).not.toBeInTheDocument();
+  });
+
+  it('Prüfung: gruppiert gleichartige unvollständige Hinweise, zeigt Abhilfezeilen und beschriftetes Prüfsiegel', () => {
+    liveWarnings.current = [
+      {
+        id: 'mega-1',
+        category: 'safety',
+        type: 'info',
+        status: 'incomplete',
+        ruleId: 'PRO-003-tripping-current',
+        title: 'Großer Prüfstrom ≤ 1,45 × Belastbarkeit',
+        message: 'Hersteller-Auslösekennlinie fehlt an Sicherung 1.',
+        remedy: 'Auslöse-Prüfstrom aus dem Hersteller-Datenblatt im Sicherungs-Inspektor eintragen.',
+        focusId: 'edge-1',
+        focusType: 'edge',
+      },
+      {
+        id: 'mega-2',
+        category: 'safety',
+        type: 'info',
+        status: 'incomplete',
+        ruleId: 'PRO-003-tripping-current',
+        title: 'Großer Prüfstrom ≤ 1,45 × Belastbarkeit',
+        message: 'Hersteller-Auslösekennlinie fehlt an Sicherung 2.',
+        remedy: 'Auslöse-Prüfstrom aus dem Hersteller-Datenblatt im Sicherungs-Inspektor eintragen.',
+        focusId: 'edge-2',
+        focusType: 'edge',
+      },
+      warning,
+    ];
+
+    render(
+      <PlannerPhoneLayer
+        view="pruefung"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const seal = screen.getByTestId('verification-seal-toggle');
+    expect(seal).toHaveClass('w-full', 'min-h-11');
+    expect(seal).toHaveTextContent('Prüfbericht · Alles geprüft');
+    expect(seal).toHaveTextContent('28/39 Regeln · 89 %');
+
+    const group = screen.getByTestId('phone-check-group-PRO-003-tripping-current');
+    expect(group).toHaveTextContent('2× gleichartiger Hinweis');
+    expect(group).toHaveTextContent(
+      'So löst du es: Auslöse-Prüfstrom aus dem Hersteller-Datenblatt im Sicherungs-Inspektor eintragen.'
+    );
+    expect(screen.getByTestId('phone-check-list')).toHaveTextContent(
+      'So löst du es: Größere Sicherung einsetzen.'
+    );
+
+    const toggleBtn = within(group).getByRole('button', {
+      name: 'Alle 2 betroffenen Stellen einzeln anzeigen',
+    });
+    expect(toggleBtn).toHaveClass('min-h-11');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleBtn).toHaveTextContent('Einzelne Leitungen einklappen');
+    expect(within(group).getAllByRole('button', { name: 'Im Schaltplan zeigen' })).toHaveLength(2);
   });
 });

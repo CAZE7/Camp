@@ -304,6 +304,46 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     limitation:
       'Zweige ohne modellierte Minusleitung folgen dem Einleiter-Modell (ENGINE_LIMITATIONS) und werden von dieser Prüfung nicht erfasst.',
   },
+  {
+    id: 'TOPO-007-ebl-trennrelais-loop',
+    pass: 2,
+    title: 'EBL-Trennrelais parallel zum Ladebooster aktiv',
+    requirement:
+      'Bei Einbau eines DC-DC-Ladeboosters an einem Werks-Elektroblock (EBL) muss das interne Trennrelais stillgelegt oder der Booster in die Starter-Zuleitung eingeschleift werden.',
+    standard: 'Herstellervorgabe (EBL-/Booster-Handbuch)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'DERIVED',
+    formalTest: '∀ ebl ∈ EBL: (hasInternalTrennrelais(ebl) ∧ ¬trennrelaisDisabled(ebl)) ⇒ ¬∃ booster ∈ DC_DC',
+    abortCriterion:
+      'Aktives internes EBL-Trennrelais bei vorhandenem DC-DC-Ladebooster → FAIL (CRITICAL_SAFETY: Rückstrom-/Parallelschleife)',
+    severity: 'CRITICAL_SAFETY',
+    defaultKind: 'VIOLATION',
+    profile: 'NORM_CORE',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'KEIN Normzitat: Die Regel basiert auf Hersteller-Einbauanleitungen für EBL-Umrüstungen (z. B. Schaudt, CBE, Nordelettronica). Konkrete Stecker-Pinbelegungen und Sicherungsplätze sind ausschließlich dem jeweiligen Herstellerhandbuch zu entnehmen.',
+  },
+  {
+    id: 'TOPO-008-ebl-internal-shunt-conflict',
+    pass: 2,
+    title: 'Konflikt mit internem EBL-Messshunt',
+    requirement:
+      'Bei einem EBL mit internem Messshunt dürfen externe Batteriemonitore, Wechselrichter oder direkte Ladekreise nicht zu widersprüchlicher oder umgangener Strommessung führen.',
+    standard: 'Herstellervorgabe (EBL-Shunt-Handbuch)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'DERIVED',
+    formalTest: '∀ ebl ∈ EBL (hasInternalShunt): shuntRouting = internal ⇒ (shunts = ∅ ∧ inverters = ∅)',
+    abortCriterion:
+      'Interner EBL-Shunt aktiv bei gleichzeitigem externem Shunt oder direktem Wechselrichter/Hochstromkreis → FAIL (CODE_VIOLATION)',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'NORM_CORE',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'KEIN Normzitat: Betrifft die korrekte Ladezustands- und Strommessung bei Werks-EBL-Systemen. Für physische Klemmen und Masseführung gilt das Herstellerhandbuch.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 3 — Strombelastbarkeit & Schutzkoordination
@@ -367,21 +407,21 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
   {
     id: 'AMP-004-breaking-capacity',
     pass: 3,
-    title: 'Abschaltvermögen ≥ prospektiver Kurzschlussstrom',
+    title: 'Abschaltvermögen ≥ I_k & DC-Spannungsfestigkeit',
     requirement:
-      'Das Bemessungs-Abschaltvermögen des Schutzorgans muss den prospektiven Kurzschlussstrom an seinem Einbauort beherrschen.',
+      'Das Schutzorgan muss für die DC-Systemspannung zugelassen sein (U_max,DC ≥ U_sys, Lichtbogenlöschung) und den prospektiven Kurzschlussstrom an seinem Einbauort sicher abschalten (I_cn ≥ I_k).',
     standard: 'Hersteller-Datenblatt / ABYC E-11 AIC-Tabelle (CAMP-Modell lib/shortCircuit.ts)',
     clause: null,
     provenance: 'VERIFIED_DATASHEET',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: '∀ Schutzorgan: I_cn ≥ I_k(fuseOffset)',
-    abortCriterion: '∃ Schutzorgan mit I_cn < I_k → FAIL (CRITICAL_SAFETY)',
+    formalTest: '∀ Schutzorgan: U_max,DC ≥ U_sys ∧ I_cn(U_sys) ≥ I_k(fuseOffset)',
+    abortCriterion: '∃ Schutzorgan mit U_max,DC < U_sys ∨ I_cn < I_k → FAIL (CRITICAL_SAFETY)',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'I_k ist eine Schätzung (Bank-Innenwiderstand, reine Parallelschaltung, 20 °C); Datenblattwerte des konkreten Produkts schlagen die Tabelle.',
+      'I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Datenblattwerte des konkreten Produkts (`fuseBreakingCapacity`, `fuseMaxVoltageV`) schlagen die Tabelle.',
   },
   {
     id: 'AMP-005-selectivity',
@@ -407,20 +447,22 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
   {
     id: 'AMP-006-conduit-fill',
     pass: 3,
-    title: 'Leerrohr-Füllgrad',
-    requirement: 'Der Füllgrad eines Leerrohrs/Kanals darf 40 % des Innenquerschnitts nicht überschreiten.',
-    standard: 'DIN VDE 0100-520 (Leerrohr-Füllgrad)',
+    title: 'Leerrohr-Füllgrad, Häufung & Trennung',
+    requirement:
+      'Der Füllgrad eines Leerrohrs/Kanals darf 40 % des Innenquerschnitts nicht überschreiten; gebündelte Stromkreise müssen mit mindestens min(n_Stromkreise, 9) Häufungs-Stromkreisen bewertet werden, und Band II (230 V AC) sowie Band I (DC-Kleinspannung) dürfen nicht ungetrennt im selben Leerrohr liegen.',
+    standard: 'DIN VDE 0100-520 (Leerrohr)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: 'A_Kabel / A_Innenrohr ≤ 0,40',
-    abortCriterion: '∃ Leerrohr mit Füllgrad > 40 % → FAIL (CODE_VIOLATION)',
+    formalTest: 'A_Kabel / A_Innenrohr ≤ 0,40 ∧ n_Häufung ≥ min(n_Stromkreise, 9) ∧ ¬(AC_LV ∧ DC_ELV)',
+    abortCriterion:
+      '∃ Leerrohr mit Füllgrad > 40 % oder gemischtem AC_LV/DC_ELV-Band → FAIL (CODE_VIOLATION); unterbewertete Häufung → FAIL (EFFICIENCY_WARNING)',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Der Wert 40 % ist im Repo als konservative Korrektur eines unbelegten 60-%-Werts dokumentiert (AUDIT NORM-001); die Leerrohr-Innendurchmesser stammen aus DIN EN 61386.',
+      'Der Füllgrad 40 % ist im Repo als konservative Korrektur eines unbelegten 60-%-Werts dokumentiert (AUDIT NORM-001); die Leerrohr-Innendurchmesser stammen aus DIN EN 61386. Die Häufungsprüfung nutzt VDE_GROUP_FACTORS bis n = 9; eine gemeinsame Führung von 230 V AC und DC wird konservativ beanstandet, da Trennwände oder durchgängige 230-V-Isolationsklassen im Modell nicht hinterlegt sind.',
   },
   {
     id: 'AMP-007-main-switch-ampacity',
@@ -481,6 +523,46 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     contexts: ALL_CONTEXTS,
     limitation:
       'Modelliert den stationären Landstrom-Eingangsstrom als Summe aus 230-V-Durchleitungslast und Lade-Eingangsstrom; dynamische PowerAssist-Unterstützung aus der Batterie wird nicht simuliert.',
+  },
+  {
+    id: 'AMP-010-busbar-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit der DC-Sammelschiene',
+    requirement:
+      'Der maximale Dauerbetriebsstrom über eine DC-Sammelschiene (ein- oder zweipolig, inkl. integrierter Sicherungsabgänge) oder einen Sicherungsverteiler darf deren Nennstrom (I_n,Schiene) und Sicherungsplätze nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (DC-Sammelschiene / Sicherungsverteiler)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,Schiene ≤ I_n,Schiene ∧ (abgesichert ⇒ Abgänge ≤ Sicherungsplätze)',
+    abortCriterion:
+      '∃ Sammelschiene / Sicherungsverteiler mit I_b > I_n oder belegte Abgänge > Sicherungsplätze → FAIL (CODE_VIOLATION); fehlender Nennstrom, fehlende Abgangssicherung oder unbestimmbarer DC-Strom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell je Pol (Maximum aus eingehender und ausgehender DC-Stromsumme zur Vermeidung von Doppelzählung; bei zweipoligen Schienen und Sicherungsverteilern das Maximum aus Plus- und Minus-Sammelschiene); kurzzeitige Anlaufspitzen und Gehäuse-Derating werden nicht gesondert modelliert. Einzelne Abgangssicherungen eines Sicherungsverteilers werden zusätzlich über AMP-001 bis AMP-005 geprüft.',
+  },
+  {
+    id: 'AMP-011-shunt-ampacity',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit des Batterie-Shunts',
+    requirement:
+      'Der maximale Dauerbetriebsstrom über den Batterie-Shunt darf dessen Nennstrom (I_n,Shunt) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Batteriemonitor / Messshunt)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,Shunt ≤ I_n,Shunt',
+    abortCriterion:
+      '∃ Shunt mit I_b > I_n → FAIL (CODE_VIOLATION); fehlender Nennstrom oder unbestimmbarer DC-Strom → UNPROVABLE',
+    severity: 'CODE_VIOLATION',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell an Batterie- und Lastseite des Shunts; kurzzeitige Überlastspitzen und thermisches Derating werden nicht gesondert modelliert.',
   },
 
   // ────────────────────────────────────────────────────────────────────────

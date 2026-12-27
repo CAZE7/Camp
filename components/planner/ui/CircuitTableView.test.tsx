@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CircuitTableView } from './CircuitTableView';
 import { usePlannerStore } from '../../../store/usePlannerStore';
@@ -145,5 +145,202 @@ describe('CircuitTableView', () => {
     const fridgeRow = screen.getByTestId('circuit-row-cons-fridge');
     expect(fridgeRow).toHaveTextContent('24 V DC');
     expect(fridgeRow).not.toHaveTextContent('12 V DC');
+  });
+
+  it('renders PlanViewSwitch on mobile when focusMode is active and PhoneCanvasTools is hidden', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 767px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      act(() => {
+        usePlannerStore.setState({ focusMode: true, planView: 'circuits' });
+      });
+      render(<CircuitTableView />);
+      expect(screen.getByTestId('plan-view-switch')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('plan-view-detail'));
+      expect(usePlannerStore.getState().planView).toBe('detail');
+    } finally {
+      act(() => {
+        usePlannerStore.setState({ focusMode: false, planView: 'circuits' });
+      });
+      matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('uses native aria-pressed selection buttons and does not block Enter/Space on Im Plan (desktop)', () => {
+    const focusSpy = vi.spyOn(usePlannerStore.getState(), 'focusElement');
+    const setSelectedNodesSpy = vi.spyOn(usePlannerStore.getState(), 'setSelectedNodes');
+    try {
+      render(<CircuitTableView returnCanvasView="detail" />);
+
+      const fridgeRow = screen.getByTestId('circuit-row-cons-fridge');
+      expect(fridgeRow).not.toHaveAttribute('tabindex');
+      expect(fridgeRow).toHaveAttribute('data-selected', 'false');
+
+      const selectButton = within(fridgeRow).getByRole('button', { name: 'Kompressorkühlschrank' });
+      expect(selectButton).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(selectButton);
+      expect(selectButton).toHaveAttribute('aria-pressed', 'true');
+      expect(fridgeRow).toHaveAttribute('data-selected', 'true');
+      expect(setSelectedNodesSpy).toHaveBeenCalledTimes(1);
+
+      const jumpButton = screen.getByTestId('circuit-jump-cons-fridge');
+      const enterEvent = createEvent.keyDown(jumpButton, { key: 'Enter' });
+      fireEvent(jumpButton, enterEvent);
+      expect(enterEvent.defaultPrevented).toBe(false);
+
+      const spaceEvent = createEvent.keyDown(jumpButton, { key: ' ' });
+      fireEvent(jumpButton, spaceEvent);
+      expect(spaceEvent.defaultPrevented).toBe(false);
+
+      // Native browser click synthesis on non-prevented Enter/Space exits to canvas
+      fireEvent.click(jumpButton);
+      expect(usePlannerStore.getState().planView).toBe('detail');
+      expect(focusSpy).toHaveBeenCalledWith('cons-fridge', 'node');
+    } finally {
+      focusSpy.mockRestore();
+      setSelectedNodesSpy.mockRestore();
+    }
+  });
+
+  it('uses native aria-pressed selection buttons and does not block Enter/Space on Im Plan (mobile)', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 767px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+    const focusSpy = vi.spyOn(usePlannerStore.getState(), 'focusElement');
+    const setSelectedNodesSpy = vi.spyOn(usePlannerStore.getState(), 'setSelectedNodes');
+
+    try {
+      render(<CircuitTableView returnCanvasView="single-line" />);
+
+      const fridgeCard = screen.getByTestId('circuit-row-cons-fridge');
+      expect(fridgeCard.tagName).toBe('ARTICLE');
+      expect(fridgeCard).not.toHaveAttribute('tabindex');
+      expect(fridgeCard).toHaveAttribute('data-selected', 'false');
+
+      const heading = within(fridgeCard).getByRole('heading', { level: 3 });
+      const selectButton = within(heading).getByRole('button', { name: 'Kompressorkühlschrank' });
+      expect(selectButton).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(selectButton);
+      expect(selectButton).toHaveAttribute('aria-pressed', 'true');
+      expect(fridgeCard).toHaveAttribute('data-selected', 'true');
+      expect(setSelectedNodesSpy).toHaveBeenCalledTimes(1);
+
+      const jumpButton = screen.getByTestId('circuit-jump-cons-fridge');
+      const enterEvent = createEvent.keyDown(jumpButton, { key: 'Enter' });
+      fireEvent(jumpButton, enterEvent);
+      expect(enterEvent.defaultPrevented).toBe(false);
+
+      const spaceEvent = createEvent.keyDown(jumpButton, { key: ' ' });
+      fireEvent(jumpButton, spaceEvent);
+      expect(spaceEvent.defaultPrevented).toBe(false);
+
+      fireEvent.click(jumpButton);
+      expect(usePlannerStore.getState().planView).toBe('single-line');
+      expect(focusSpy).toHaveBeenCalledWith('cons-fridge', 'node');
+    } finally {
+      focusSpy.mockRestore();
+      setSelectedNodesSpy.mockRestore();
+      matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('renders full error and warning status messages inline without title or truncate on desktop and mobile', () => {
+    const longErrorMessage =
+      'Querschnitt 1,5 mm² ist für 35 A Sicherung und 6,0 m Leitungslänge unzulässig unterdimensioniert';
+    const longWarningMessage =
+      'Spannungsfall 4,8 % überschreitet den empfohlenen Richtwert von 3,0 % für diesen DC-Verbraucher';
+
+    act(() => {
+      usePlannerStore.setState({
+        electricalRevision: 3,
+        plannerErrors: [
+          {
+            code: 'CABLE_OVERLOAD',
+            severity: 'critical',
+            category: 'cable',
+            message: longErrorMessage,
+            nodeIds: ['cons-fridge'],
+            edgeIds: [],
+          },
+          {
+            code: 'VOLTAGE_DROP_EXCEEDED',
+            severity: 'warning',
+            category: 'voltage-drop',
+            message: longWarningMessage,
+            nodeIds: ['cons-light'],
+            edgeIds: [],
+          },
+        ],
+      });
+    });
+
+    const { unmount } = render(<CircuitTableView />);
+
+    const desktopErrorText = screen.getByText(longErrorMessage);
+    expect(desktopErrorText).toBeInTheDocument();
+    expect(desktopErrorText).not.toHaveClass('truncate');
+    expect(desktopErrorText.closest('[title]')).toBeNull();
+
+    const desktopWarningText = screen.getByText(longWarningMessage);
+    expect(desktopWarningText).toBeInTheDocument();
+    expect(desktopWarningText).not.toHaveClass('truncate');
+    expect(desktopWarningText.closest('[title]')).toBeNull();
+
+    unmount();
+
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 767px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      render(<CircuitTableView />);
+
+      const mobileErrorText = screen.getByText(longErrorMessage);
+      expect(mobileErrorText).toBeInTheDocument();
+      expect(mobileErrorText).not.toHaveClass('truncate');
+      expect(mobileErrorText.closest('[title]')).toBeNull();
+
+      const mobileWarningText = screen.getByText(longWarningMessage);
+      expect(mobileWarningText).toBeInTheDocument();
+      expect(mobileWarningText).not.toHaveClass('truncate');
+      expect(mobileWarningText.closest('[title]')).toBeNull();
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
   });
 });

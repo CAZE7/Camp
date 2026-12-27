@@ -60,10 +60,9 @@ test('explicit optimization leaves device positions unchanged', async ({ page })
   }
   await showCanvas(page);
   expect(await positions()).toEqual(before);
-  // Der Live-Pfad rechnet in `cableRouteStore` auf dem Hauptthread.
-  // Ein Turbopack-Modul-Worker lässt die Bootstrap-Datei offen und
-  // blockiert `networkidle` (axe auf `/planer/`). Der Client
-  // `routingWorkerClient` bleibt unit-getestet, hängt aber nicht im Lauf.
+  // Live-Routing und explizite Optimierung laufen in `cableRouteStore`
+  // synchron auf dem Hauptthread (ein Turbopack-Modul-Worker ließ die
+  // Bootstrap-Datei offen und blockierte `networkidle` für axe auf `/planer/`).
   expect(errors).toEqual([]);
   // Ein zweiter Lauf auf derselben Eingabe bleibt gesperrt — in der Leiste,
   // im Überlaufmenü oder auf dem Handy in „Mehr“.

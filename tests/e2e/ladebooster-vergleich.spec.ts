@@ -13,7 +13,7 @@ test.describe('Ladebooster-Vergleich', () => {
     await expect(page.getByLabel('Batteriekapazität (Ah)')).toHaveValue('330');
     await expect(page.getByText('79 A · 0,24 C', { exact: true })).toBeVisible();
     await expect(page.getByText('90-A-Klasse', { exact: true })).toBeVisible();
-    await expect(page.getByText('130 A · 72 %', { exact: true })).toBeVisible();
+    await expect(page.getByText('130 A · 72 % (Reserve)', { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: '60–70 A' }).click();
     await expect(page.getByRole('button', { name: '60–70 A' })).toHaveAttribute('aria-pressed', 'true');
@@ -25,10 +25,9 @@ test.describe('Ladebooster-Vergleich', () => {
     await page.getByLabel('Batteriekapazität (Ah)').fill('100');
     await page.getByLabel('Gewünschte Fahrzeit (h)').fill('5');
     await page.getByLabel('Lichtmaschine (A)').fill('180');
-    await page.getByRole('button', { name: 'Berechnen' }).click();
 
     await expect(page.getByText('24 A · 0,24 C', { exact: true })).toBeVisible();
     await expect(page.getByText('30-A-Klasse', { exact: true })).toBeVisible();
-    await expect(page.getByText('53 A · 30 %', { exact: true })).toBeVisible();
+    await expect(page.getByText('53 A · 30 % (Reserve)', { exact: true })).toBeVisible();
   });
 });

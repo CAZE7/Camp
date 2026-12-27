@@ -50,9 +50,9 @@ interface PlanSnapshot {
 const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   simple: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'eaaaf6a24221a02b',
-    decisionRatio: 0.8,
-    coverage: { passed: 15, failed: 1, unprovable: 4, notApplicable: 15 },
+    certificateHash: 'd65fbc37d47f7de2',
+    decisionRatio: 0.8181818181818182,
+    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 17 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 2,
@@ -63,36 +63,37 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   camper: {
     verdict: 'INCOMPLETE',
-    certificateHash: '2432eb6d324d9892',
-    decisionRatio: 0.9545454545454546,
-    coverage: { passed: 21, failed: 0, unprovable: 1, notApplicable: 13 },
+    certificateHash: '7a3ee7fe62ae7705',
+    decisionRatio: 0.9583333333333334,
+    coverage: { passed: 23, failed: 0, unprovable: 1, notApplicable: 15 },
     eventCounts: {
       'AMP-005-selectivity|UNVERIFIABLE': 1,
     },
   },
   solar: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: '34e18cb4eac4df89',
-    decisionRatio: 0.8,
-    coverage: { passed: 15, failed: 1, unprovable: 4, notApplicable: 15 },
+    certificateHash: 'c8f6f42fa5c6b632',
+    decisionRatio: 0.8181818181818182,
+    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 17 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
-      'AMP-005-selectivity|UNVERIFIABLE': 1,
+      'AMP-005-selectivity|UNVERIFIABLE': 2,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
   },
   inverter: {
+    // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) kann AutoWire
+    // die Hauptsicherung selektiv über 100 A anheben (AMP-005|VIOLATION 1 → 0).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'd027aebc8bebc945',
-    decisionRatio: 0.7916666666666666,
-    coverage: { passed: 17, failed: 2, unprovable: 5, notApplicable: 11 },
+    certificateHash: '644392792b3362b0',
+    decisionRatio: 0.7692307692307693,
+    coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 13 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
-      'AMP-005-selectivity|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 1,
@@ -100,31 +101,31 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   acdc: {
+    // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) trägt der
+    // 152-A-Hauptstrang 120 mm² mit passender Sicherung (AMP-001|VIOLATION 9 → 0).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'b73d96b206ab8b53',
-    decisionRatio: 0.7037037037037037,
-    coverage: { passed: 15, failed: 4, unprovable: 8, notApplicable: 8 },
+    certificateHash: '09b9adca324f9473',
+    decisionRatio: 0.75,
+    coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 11 },
     eventCounts: {
-      'AMP-001-ib-in-iz|VIOLATION': 9,
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|VIOLATION': 1,
       'NET-001-pen-forbidden|UNVERIFIABLE': 1,
-      'NET-002-island-fault-loop|UNVERIFIABLE': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 2,
-      'RCD-004-two-pole-switching|UNVERIFIABLE': 2,
+      'RCD-004-two-pole-switching|UNVERIFIABLE': 1,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
   },
   complex: {
     verdict: 'INCOMPLETE',
-    certificateHash: 'f1d3dd3eadae27d5',
-    decisionRatio: 0.8928571428571429,
-    coverage: { passed: 25, failed: 0, unprovable: 3, notApplicable: 7 },
+    certificateHash: '5ffa532d183ea9ce',
+    decisionRatio: 0.9,
+    coverage: { passed: 27, failed: 0, unprovable: 3, notApplicable: 9 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 2,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,

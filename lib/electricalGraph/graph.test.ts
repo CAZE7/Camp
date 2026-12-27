@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { performAutoWiring } from '../autoWire';
 import { buildElectricalGraph, electricalGraphHash, fnv1a, systemVoltageOf } from './graph';
 import type { Edge, Node } from '../domain/graph';
 import { volts } from '../units';
@@ -111,8 +112,8 @@ describe('V2-GRAPH — elektrischer Graph (geometriefrei)', () => {
       bankLink: 'series',
       intent: 'required',
       pinned: true,
-      from: { nodeId: 'b1', handle: 'minus', polarity: 'minus' },
-      to: { nodeId: 'b2', handle: 'plus', polarity: 'plus' },
+      from: { nodeId: 'b1', handle: 'plus', polarity: 'plus' },
+      to: { nodeId: 'b2', handle: 'minus', polarity: 'minus' },
     });
     expect(series.circuits.find((circuit) => circuit.domain === 'DC_12V')?.nodeIds).toEqual(['b1', 'b2']);
   });
@@ -151,18 +152,127 @@ describe('V2-GRAPH — elektrischer Graph (geometriefrei)', () => {
     );
     expect(systemVoltageOf(graph)).toBe(volts(25.6));
     expect(graph.batteryBanks[0]?.capacityAh).toBe(200);
-    expect(graph.connections.filter((connection) => connection.bankLink === 'series')).toHaveLength(2);
-    expect(
-      graph.connections.filter((connection) => connection.bankLink === 'parallel-positive')
-    ).toHaveLength(1);
-    expect(
-      graph.connections.filter((connection) => connection.bankLink === 'parallel-negative')
-    ).toHaveLength(1);
+    const seriesLinks = graph.connections.filter((connection) => connection.bankLink === 'series');
+    const parallelPositive = graph.connections.filter(
+      (connection) => connection.bankLink === 'parallel-positive'
+    );
+    const parallelNegative = graph.connections.filter(
+      (connection) => connection.bankLink === 'parallel-negative'
+    );
+    expect(seriesLinks).toHaveLength(2);
+    expect(seriesLinks).toEqual([
+      expect.objectContaining({
+        bankId: 'matrix',
+        bankLink: 'series',
+        from: { nodeId: 'b1', handle: 'plus', polarity: 'plus' },
+        to: { nodeId: 'b2', handle: 'minus', polarity: 'minus' },
+      }),
+      expect.objectContaining({
+        bankId: 'matrix',
+        bankLink: 'series',
+        from: { nodeId: 'b3', handle: 'plus', polarity: 'plus' },
+        to: { nodeId: 'b4', handle: 'minus', polarity: 'minus' },
+      }),
+    ]);
+    expect(parallelPositive).toEqual([
+      expect.objectContaining({
+        bankId: 'matrix',
+        bankLink: 'parallel-positive',
+        from: { nodeId: 'b2', handle: 'plus', polarity: 'plus' },
+        to: { nodeId: 'b4', handle: 'plus', polarity: 'plus' },
+      }),
+    ]);
+    expect(parallelNegative).toEqual([
+      expect.objectContaining({
+        bankId: 'matrix',
+        bankLink: 'parallel-negative',
+        from: { nodeId: 'b1', handle: 'minus', polarity: 'minus' },
+        to: { nodeId: 'b3', handle: 'minus', polarity: 'minus' },
+      }),
+    ]);
     expect(graph.circuits.find((circuit) => circuit.domain === 'DC_12V')?.nodeIds).toEqual([
       'b1',
       'b2',
       'b3',
       'b4',
+    ]);
+  });
+
+  it('dedupliziert AutoWire-Serienkanten ohne gegenpolige Doppelverbindungen (series und 2s2p)', () => {
+    const assertNoDuplicateBatterySeriesPairs = (nodesInput: Node[]) => {
+      const wired = performAutoWiring(nodesInput, []);
+      expect(wired).not.toBeNull();
+      const graph = buildElectricalGraph(wired!.nodes, wired!.edges);
+      const batteryIds = new Set(
+        wired!.nodes.filter((entry) => entry.type === 'battery').map((entry) => entry.id)
+      );
+      const batteryToBatterySeries = graph.connections.filter((connection) => {
+        if (!batteryIds.has(connection.from.nodeId) || !batteryIds.has(connection.to.nodeId)) return false;
+        return (
+          (connection.from.polarity === 'plus' && connection.to.polarity === 'minus') ||
+          (connection.from.polarity === 'minus' && connection.to.polarity === 'plus')
+        );
+      });
+      // Jedes Batterie-Paar darf höchstens EINE Serienverbindung besitzen (keine gegenpoligen Duplikate).
+      const pairKeys = batteryToBatterySeries.map((connection) =>
+        [connection.from.nodeId, connection.to.nodeId].sort().join('::')
+      );
+      expect(pairKeys.length).toBeGreaterThan(0);
+      expect(new Set(pairKeys).size).toBe(pairKeys.length);
+      // Alle Serienverbindungen stammen aus den expliziten AutoWire-Kanten (synthetische wurden dedupliziert).
+      expect(batteryToBatterySeries.every((connection) => connection.origin === 'plan-edge')).toBe(true);
+    };
+
+    assertNoDuplicateBatterySeriesPairs([
+      node('b1', 'battery', {
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'reihe',
+        bankTopology: 'series',
+      }),
+      node('b2', 'battery', {
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'reihe',
+        bankTopology: 'series',
+      }),
+      node('led', 'consumer', { watts: 24 }),
+    ]);
+
+    assertNoDuplicateBatterySeriesPairs([
+      node('b1', 'battery', {
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'matrix',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      }),
+      node('b2', 'battery', {
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'matrix',
+        bankTopology: 'series-parallel',
+      }),
+      node('b3', 'battery', {
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'matrix',
+        bankTopology: 'series-parallel',
+      }),
+      node('b4', 'battery', {
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'matrix',
+        bankTopology: 'series-parallel',
+      }),
+      node('led', 'consumer', { watts: 24 }),
     ]);
   });
 

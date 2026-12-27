@@ -349,4 +349,187 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
     expect(html).not.toContain('<h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>');
     expect(html).not.toContain('-W01 · Ende A');
   });
+
+  it('zeigt 24 V DC / 48 V DC, Betriebsmittelkennzeichen und Polarität auf parallelen Leitungen und Kabelmarkern', () => {
+    const html = buildPrintReportHtml({
+      ...input(),
+      bom: {
+        systemVoltageV: 24,
+        counts: { battery: 1, inverter: 1 },
+        cableLengths: { '25': 4 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e-plus',
+            fromNodeId: 'b1',
+            fromLabel: 'Aufbaubatterie',
+            fromDesignator: 'G1',
+            fromPolarity: '+',
+            toNodeId: 'inv1',
+            toLabel: 'Wechselrichter',
+            toDesignator: 'U1',
+            toPolarity: '+',
+            domain: 'DC_12V',
+            displayVoltageV: 24,
+            currentA: 60,
+            lengthM: 2,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 25,
+            recommendedCrossSectionMm2: 25,
+            undersized: false,
+            voltageDropPercent: 1.4,
+            hasDropError: false,
+            fuseLabel: '80 A MEGA',
+            fromTermination: 'Rohrkabelschuh 25 mm² M8',
+            toTermination: 'Rohrkabelschuh 25 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 25 mm² M8',
+            hasWarning: false,
+          },
+          {
+            wireId: '-W02',
+            edgeId: 'e-minus',
+            fromNodeId: 'b1',
+            fromLabel: 'Aufbaubatterie',
+            fromDesignator: 'G1',
+            fromPolarity: '-',
+            toNodeId: 'inv1',
+            toLabel: 'Wechselrichter',
+            toDesignator: 'U1',
+            toPolarity: '-',
+            domain: 'DC_12V',
+            displayVoltageV: 24,
+            currentA: 60,
+            lengthM: 2,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 25,
+            recommendedCrossSectionMm2: 25,
+            undersized: false,
+            voltageDropPercent: 1.4,
+            hasDropError: false,
+            fuseLabel: '—',
+            fromTermination: 'Rohrkabelschuh 25 mm² M8',
+            toTermination: 'Rohrkabelschuh 25 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 25 mm² M8',
+            hasWarning: false,
+          },
+        ],
+      },
+    });
+
+    expect(html).toContain('24 V DC');
+    expect(html).not.toContain('12 V DC');
+    expect(html).toContain('G1 Aufbaubatterie (+)');
+    expect(html).toContain('U1 Wechselrichter (+)');
+    expect(html).toContain('G1 Aufbaubatterie (-)');
+    expect(html).toContain('U1 Wechselrichter (-)');
+    expect(html).toContain('-W01 · Ende A (+)');
+    expect(html).toContain('-W01 · Ende B (+)');
+    expect(html).toContain('-W02 · Ende A (-)');
+    expect(html).toContain('-W02 · Ende B (-)');
+
+    const html48 = buildPrintReportHtml({
+      ...input(),
+      bom: {
+        systemVoltageV: 48,
+        counts: { battery: 1, consumer: 1 },
+        cableLengths: { '4': 3 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e-48v',
+            fromNodeId: 'b48',
+            fromLabel: '48V LiFePO4',
+            toNodeId: 'c48',
+            toLabel: 'Last',
+            domain: 'DC_12V',
+            displayVoltageV: 48,
+            currentA: 10,
+            lengthM: 3,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 4,
+            recommendedCrossSectionMm2: 4,
+            undersized: false,
+            voltageDropPercent: 0.51,
+            hasDropError: false,
+            fuseLabel: '20 A ATO',
+            fromTermination: 'Rohrkabelschuh 4 mm² M6',
+            toTermination: 'Aderendhülse 4 mm²',
+            terminationSummary: 'Rohrkabelschuh 4 mm² M6 / Aderendhülse 4 mm²',
+            hasWarning: false,
+          },
+        ],
+      },
+    });
+    expect(html48).toContain('48 V DC');
+    expect(html48).not.toContain('12 V DC');
+  });
+
+  it('erzeugt im Wassermodus einen reinen Wasserbericht ohne Kabelplan, Kabelmarker und Elektro-Prüfbericht', () => {
+    const html = buildPrintReportHtml({
+      bom: {
+        counts: { freshTank: 1, pump: 1 },
+        cableLengths: {},
+        pipeLengths: { cold: 3.5 },
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e1',
+            fromNodeId: 'b1',
+            fromLabel: 'Batterie',
+            toNodeId: 'inv1',
+            toLabel: 'Wechselrichter',
+            domain: 'DC_12V',
+            currentA: 80,
+            lengthM: 2.5,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 16,
+            recommendedCrossSectionMm2: 16,
+            undersized: false,
+            voltageDropPercent: 1.8,
+            hasDropError: false,
+            fuseLabel: '100 A',
+            fromTermination: 'Rohrkabelschuh 16 mm² M8',
+            toTermination: 'Rohrkabelschuh 16 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 16 mm² M8',
+            hasWarning: false,
+          },
+        ],
+      },
+      summary: summary(),
+      assessment: {
+        status: 'entwurf',
+        label: 'Entwurf',
+        explanation:
+          'Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach Herstellerangaben selbst auslegen.',
+        blockers: [],
+        openPoints: 0,
+        counts: { critical: 0, warning: 0, info: 0, total: 0 },
+        canExportDocument: true,
+        planFingerprintHash: null,
+      },
+      generatedAt: '2026-10-12T10:00:00.000Z',
+      projectName: 'Mein Camper',
+      planImage,
+      planViewMode: 'water',
+    });
+
+    expect(html).toContain('Wasserplan (Übersicht)');
+    expect(html).toContain('<h2>Stückliste</h2>');
+    expect(html).toContain('Frischwasserrohr');
+    expect(html).toContain('3,5');
+    expect(html).toContain('Planungsübersicht für das Wasser-Gewerk');
+    expect(html).not.toContain('<h2>Kabelplan (Punkt-zu-Punkt)</h2>');
+    expect(html).not.toContain('<h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>');
+    expect(html).not.toContain('<h2>Prüfbericht</h2>');
+    expect(html).not.toContain('Elektrofachkraft');
+  });
 });

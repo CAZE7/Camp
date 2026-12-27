@@ -1,0 +1,536 @@
+import { describe, expect, it } from 'vitest';
+import { HARDWARE_PRESET_NODE_TYPES } from './hardwarePresetMetadata';
+import {
+  buildCustomPresetDraftFromNode,
+  createCustomPreset,
+  CUSTOM_PRESET_NODE_TYPES,
+  deleteCustomPreset,
+  deriveSpecsSummary,
+  duplicateCustomPreset,
+  exportCustomPresetsJson,
+  extractUsedCustomPresets,
+  importCustomPresetsJson,
+  loadCustomPresets,
+  mergeImportedCustomPresets,
+  renameCustomPreset,
+  sanitizeCustomPresetList,
+  saveCustomPresets,
+  updateCustomPreset,
+} from './customPresets';
+import { CUSTOM_PRESETS_STORAGE_KEY, type MinimalStorage } from '../storageKeys';
+
+function createMemoryStorage(): MinimalStorage {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
+    },
+  };
+}
+
+describe('lib/domain/customPresets', () => {
+  it('supports create, update, duplicate, delete and storage round-trip', () => {
+    const storage = createMemoryStorage();
+    const { list: list1, created } = createCustomPreset(
+      [],
+      {
+        type: 'battery',
+        label: 'EVE 280Ah Eigenbau',
+        manufacturer: 'EVE',
+        model: 'LF280K',
+        supportedVoltages: [12],
+        data: { capacity: 280, chemistry: 'LiFePO4', bmsContinuousDischarge: 200 },
+      },
+      '2026-01-01T00:00:00.000Z'
+    );
+    expect(created.id).toBe('custom-eve-lf280k');
+    expect(created.specsSummary).toContain('280 Ah');
+    expect(created.specsSummary).toContain('200 A BMS');
+
+    const { list: list2, updated } = updateCustomPreset(
+      list1,
+      created.id,
+      {
+        type: 'battery',
+        label: 'EVE 304Ah Eigenbau',
+        manufacturer: 'EVE',
+        model: 'LF304',
+        supportedVoltages: [12, 24],
+        data: { capacity: 304, chemistry: 'LiFePO4', bmsContinuousDischarge: 250 },
+      },
+      '2026-01-02T00:00:00.000Z'
+    );
+    expect(updated?.label).toBe('EVE 304Ah Eigenbau');
+    expect(updated?.supportedVoltages).toEqual([12, 24]);
+
+    const { list: list3, duplicated } = duplicateCustomPreset(list2, created.id);
+    expect(list3).toHaveLength(2);
+    expect(duplicated?.id).not.toBe(created.id);
+    expect(duplicated?.label).toContain('(Kopie)');
+
+    saveCustomPresets(list3, storage);
+    const loaded = loadCustomPresets(storage);
+    expect(loaded).toHaveLength(2);
+    expect(loaded[0]?.label).toBe('EVE 304Ah Eigenbau');
+
+    const afterDelete = deleteCustomPreset(loaded, created.id);
+    expect(afterDelete).toHaveLength(1);
+  });
+
+  it('exports and imports JSON with strict validation', () => {
+    const { list } = createCustomPreset([], {
+      type: 'fusedBusbar',
+      label: 'Mein Verteiler',
+      manufacturer: 'Custom',
+      model: 'Dist-400',
+      supportedVoltages: [12, 24, 48],
+      data: { rating: 400, slot1Rating: 200, slot1FuseType: 'mega' },
+    });
+
+    const json = exportCustomPresetsJson(list);
+    const imported = importCustomPresetsJson(json, []);
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.importedCount).toBe(1);
+      expect(imported.presets[0]?.type).toBe('fusedBusbar');
+      expect(imported.presets[0]?.data.rating).toBe(400);
+    }
+
+    // Strict rejections
+    expect(importCustomPresetsJson('not-json', []).ok).toBe(false);
+    expect(importCustomPresetsJson('{"schemaVersion":99,"presets":[]}', []).ok).toBe(false);
+    expect(
+      importCustomPresetsJson(
+        JSON.stringify({
+          schemaVersion: 1,
+          kind: '12v-planer-custom-presets',
+          exportedAt: '2026-01-01T00:00:00.000Z',
+          presets: [{ id: 'bad', type: 'unknownType', manufacturer: 'X', model: 'Y', data: {} }],
+        }),
+        []
+      ).ok
+    ).toBe(false);
+  });
+
+  it('builds a draft from a placed canvas node and derives specs summaries', () => {
+    const draft = buildCustomPresetDraftFromNode({
+      type: 'shunt',
+      data: { label: 'Mein 300A Shunt', rating: 300, manufacturer: 'Votronic', model: '400 S' },
+    });
+    expect(draft).not.toBeNull();
+    expect(draft?.type).toBe('shunt');
+    expect(draft?.data.rating).toBe(300);
+
+    expect(buildCustomPresetDraftFromNode({ type: 'ground', data: {} })).toBeNull();
+    expect(deriveSpecsSummary('transferSwitch', { transferSwitchAmps: 16 }, [12])).toBe('16 A ATS · 12 V');
+  });
+
+  it('derives CUSTOM_PRESET_NODE_TYPES from HARDWARE_PRESET_NODE_TYPES including electroblock and shorePower', () => {
+    expect(CUSTOM_PRESET_NODE_TYPES).toEqual(HARDWARE_PRESET_NODE_TYPES);
+    expect(CUSTOM_PRESET_NODE_TYPES).toHaveLength(16);
+    expect(CUSTOM_PRESET_NODE_TYPES).toContain('powerstation');
+    expect(CUSTOM_PRESET_NODE_TYPES).toContain('electroblock');
+    expect(CUSTOM_PRESET_NODE_TYPES).toContain('shorePower');
+
+    expect(
+      deriveSpecsSummary(
+        'electroblock',
+        { amps: 20, hasInternalTrennrelais: true, hasInternalShunt: true },
+        [12, 24]
+      )
+    ).toBe('20 A Lader · Internes Trennrelais · Interner Shunt · 12/24 V');
+
+    expect(
+      deriveSpecsSummary('shorePower', { rating: 16, systemForm: 'TN-S', hasRcd: true }, [12, 24, 48])
+    ).toBe('16 A · 230 V AC · TN-S · FI/LS · 12/24/48 V');
+  });
+
+  it('infers voltage for batteries and inverters, defaults electroblocks to [12], and defaults other electric parts to [12, 24, 48]', () => {
+    const bat12 = buildCustomPresetDraftFromNode({
+      type: 'battery',
+      data: { label: '12V Akku', capacity: 100, nominalVoltage: 12.8 },
+    });
+    const bat24 = buildCustomPresetDraftFromNode({
+      type: 'battery',
+      data: { label: '24V Akku', capacity: 200, nominalVoltage: 25.6 },
+    });
+    const bat48 = buildCustomPresetDraftFromNode({
+      type: 'battery',
+      data: { label: '48V Akku', capacity: 100, nominalVoltage: 51.2 },
+    });
+    expect(bat12?.supportedVoltages).toEqual([12]);
+    expect(bat24?.supportedVoltages).toEqual([24]);
+    expect(bat48?.supportedVoltages).toEqual([48]);
+
+    const inv12 = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: '12V Inverter', nominalVoltage: 12 },
+    });
+    const inv24 = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: '24V Inverter', nominalVoltage: 24 },
+    });
+    const inv48FromSystemV = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: '48V Inverter', systemVoltageV: 48 },
+    });
+    const invNominalWins = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: '24V Edited Inverter', nominalVoltage: 24, systemVoltageV: 12 },
+    });
+    const invUnset = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: 'Generic Inverter', continuousPower: 1000 },
+    });
+    expect(inv12?.supportedVoltages).toEqual([12]);
+    expect(inv24?.supportedVoltages).toEqual([24]);
+    expect(inv48FromSystemV?.supportedVoltages).toEqual([48]);
+    expect(invNominalWins?.supportedVoltages).toEqual([24]);
+    expect(invUnset?.supportedVoltages).toEqual([12, 24, 48]);
+
+    const eblDraft = buildCustomPresetDraftFromNode({
+      type: 'electroblock',
+      data: { label: 'Mein EBL' },
+    });
+    expect(eblDraft?.supportedVoltages).toEqual([12]);
+
+    for (const type of ['mpptController', 'shorePower', 'fuse', 'fusedBusbar'] as const) {
+      const draft = buildCustomPresetDraftFromNode({
+        type,
+        data: { label: `Mein ${type}` },
+      });
+      expect(draft?.supportedVoltages, `${type} should default to [12, 24, 48]`).toEqual([12, 24, 48]);
+    }
+
+    const pumpDraft = buildCustomPresetDraftFromNode({
+      type: 'pump',
+      data: { label: 'Meine Pumpe', watts: 80 },
+    });
+    expect(pumpDraft?.supportedVoltages).toBeUndefined();
+  });
+
+  it('strips instance-scoped keys (bankId, bankTopology, bankSeries, bankParallel, acSourceId, concurrentDevices) when drafting and creating presets', () => {
+    const batteryDraft = buildCustomPresetDraftFromNode({
+      type: 'battery',
+      data: {
+        label: 'Bank-Akku',
+        designator: 'G1',
+        starterAutoLayoutX: 100,
+        starterAutoLayoutY: 200,
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 25.6,
+        bankId: 'house-bank',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+        concurrentDevices: ['c1'],
+      },
+    });
+    expect(batteryDraft).not.toBeNull();
+    for (const leakedKey of [
+      'label',
+      'designator',
+      'starterAutoLayoutX',
+      'starterAutoLayoutY',
+      'bankId',
+      'bankTopology',
+      'bankSeries',
+      'bankParallel',
+      'concurrentDevices',
+    ]) {
+      expect(leakedKey in (batteryDraft?.data ?? {}), `${leakedKey} leaked in draft`).toBe(false);
+    }
+
+    const eblDraft = buildCustomPresetDraftFromNode({
+      type: 'electroblock',
+      data: {
+        label: 'Mein EBL',
+        amps: 18,
+        acSourceId: 'shore-1',
+        concurrentDevices: ['c2'],
+        designator: 'U1',
+      },
+    });
+    expect(eblDraft).not.toBeNull();
+    expect('acSourceId' in (eblDraft?.data ?? {})).toBe(false);
+    expect('concurrentDevices' in (eblDraft?.data ?? {})).toBe(false);
+
+    const { created } = createCustomPreset([], {
+      type: 'electroblock',
+      label: 'Mein EBL 24V',
+      manufacturer: 'Schaudt',
+      model: 'EBL-Custom',
+      supportedVoltages: [12, 24, 48],
+      data: {
+        amps: 22,
+        acSourceId: 'shore-99',
+        concurrentDevices: ['load-1'],
+        designator: 'U9',
+      },
+    });
+    expect('acSourceId' in created.data).toBe(false);
+    expect('concurrentDevices' in created.data).toBe(false);
+    expect('designator' in created.data).toBe(false);
+    expect(created.data.amps).toBe(22);
+  });
+
+  it('derives specs summaries across all remaining hardware types and empty fallback', () => {
+    expect(deriveSpecsSummary('mpptController', { amps: 30, maxPvVoltage: 100 }, [12, 24])).toBe(
+      '30 A · 100 V PV · 12/24 V'
+    );
+    expect(deriveSpecsSummary('dcdcCharger', { amps: 50 })).toBe('50 A');
+    expect(deriveSpecsSummary('acBatteryCharger', { amps: 25 })).toBe('25 A');
+    expect(deriveSpecsSummary('solar', { watts: 200, vmp: 21.6 })).toBe('200 Wp · 21.6 V Vmp');
+    expect(deriveSpecsSummary('inverter', { continuousPower: 1600, surgePower: 3000 })).toBe(
+      '1600 W · 3000 W Peak'
+    );
+    expect(deriveSpecsSummary('inverter', { watts: 1200 })).toBe('1200 W');
+    expect(deriveSpecsSummary('busbar', { rating: 250 })).toBe('250 A');
+    expect(deriveSpecsSummary('shunt', { rating: 500 })).toBe('500 A');
+    expect(deriveSpecsSummary('mainSwitch', { rating: 275 })).toBe('275 A');
+    expect(deriveSpecsSummary('fuse', { rating: 100, fuseType: 'mega' })).toBe('100 A · mega');
+    expect(deriveSpecsSummary('pump', { watts: 65 })).toBe('65 W');
+    expect(deriveSpecsSummary('pump', {})).toBe('Wasserpumpe');
+  });
+
+  it('handles create/update/duplicate/rename edge cases, ID collisions, and water mode', () => {
+    expect(() =>
+      createCustomPreset([], { type: 'battery', manufacturer: '  ', model: 'X', data: {} })
+    ).toThrow('Hersteller');
+    expect(() =>
+      createCustomPreset([], { type: 'battery', manufacturer: 'ACME', model: ' ', data: {} })
+    ).toThrow('Modellbezeichnung');
+
+    // Empty slug fallback + ID collision counter (2, 3) + water mode (no supportedVoltages)
+    const r1 = createCustomPreset([], {
+      type: 'pump',
+      manufacturer: '!!!',
+      model: '???',
+      description: 'Eigene Druckpumpe',
+      data: { watts: 45, label: 'ignored', nested: { ignored: true } as never },
+    });
+    expect(r1.created.id).toBe('custom-model');
+    expect(r1.created.mode).toBe('water');
+    expect(r1.created.supportedVoltages).toBeUndefined();
+    expect(r1.created.description).toBe('Eigene Druckpumpe');
+
+    const r2 = createCustomPreset(r1.list, {
+      type: 'pump',
+      manufacturer: '!!!',
+      model: '???',
+      data: { watts: 50 },
+    });
+    const r3 = createCustomPreset(r2.list, {
+      type: 'pump',
+      manufacturer: '!!!',
+      model: '???',
+      data: { watts: 55 },
+    });
+    expect(r2.created.id).toBe('custom-model-2');
+    expect(r3.created.id).toBe('custom-model-3');
+
+    // updateCustomPreset: missing ID, empty fields, water mode, default voltages
+    expect(
+      updateCustomPreset(r1.list, 'does-not-exist', {
+        type: 'pump',
+        manufacturer: 'A',
+        model: 'B',
+        data: {},
+      }).updated
+    ).toBeNull();
+    expect(() =>
+      updateCustomPreset(r1.list, r1.created.id, {
+        type: 'pump',
+        manufacturer: '',
+        model: 'B',
+        data: {},
+      })
+    ).toThrow('Hersteller');
+    expect(() =>
+      updateCustomPreset(r1.list, r1.created.id, {
+        type: 'pump',
+        manufacturer: 'A',
+        model: '',
+        data: {},
+      })
+    ).toThrow('Modellbezeichnung');
+
+    const updatedElectric = updateCustomPreset(r1.list, r1.created.id, {
+      type: 'busbar',
+      manufacturer: 'Victron',
+      model: 'Bus',
+      data: { rating: 250 },
+    });
+    expect(updatedElectric.updated?.supportedVoltages).toEqual([12]);
+
+    const updatedWater = updateCustomPreset(updatedElectric.list, r1.created.id, {
+      type: 'pump',
+      manufacturer: 'Shurflo',
+      model: 'TrailKing',
+      data: { watts: 60 },
+    });
+    expect(updatedWater.updated?.supportedVoltages).toBeUndefined();
+
+    // duplicateCustomPreset missing ID
+    expect(duplicateCustomPreset(r1.list, 'missing').duplicated).toBeNull();
+
+    // renameCustomPreset: blank no-op and valid rename
+    expect(renameCustomPreset(r1.list, r1.created.id, '   ')[0]?.label).toBe(r1.created.label);
+    const renamed = renameCustomPreset(r1.list, r1.created.id, '  Neue Pumpe  ', '2026-05-01T00:00:00.000Z');
+    expect(renamed[0]?.label).toBe('Neue Pumpe');
+    expect(renamed[0]?.updatedAt).toBe('2026-05-01T00:00:00.000Z');
+  });
+
+  it('covers strict import validation branches, replace deduplication, merge updates, and storage/project helpers', () => {
+    const baseEnvelope = (presets: unknown) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: '12v-planer-custom-presets',
+        exportedAt: '2026-01-01T00:00:00.000Z',
+        presets,
+      });
+
+    // Envelope-level rejections
+    expect(importCustomPresetsJson('[]', []).ok).toBe(false);
+    expect(
+      importCustomPresetsJson(JSON.stringify({ kind: 'wrong', schemaVersion: 1, presets: [] }), []).ok
+    ).toBe(false);
+    expect(
+      importCustomPresetsJson(
+        JSON.stringify({ kind: '12v-planer-custom-presets', schemaVersion: '2', presets: [] }),
+        []
+      ).ok
+    ).toBe(false);
+    expect(
+      importCustomPresetsJson(
+        JSON.stringify({ kind: '12v-planer-custom-presets', schemaVersion: null, presets: [] }),
+        []
+      ).ok
+    ).toBe(false);
+    expect(
+      importCustomPresetsJson(
+        JSON.stringify({ kind: '12v-planer-custom-presets', schemaVersion: 1, presets: 'nope' }),
+        []
+      ).ok
+    ).toBe(false);
+
+    // Entry-level rejections
+    expect(importCustomPresetsJson(baseEnvelope([null]), []).ok).toBe(false);
+    expect(importCustomPresetsJson(baseEnvelope([{ type: null }]), []).ok).toBe(false);
+    expect(
+      importCustomPresetsJson(baseEnvelope([{ type: 'battery', manufacturer: '', model: 'M' }]), []).ok
+    ).toBe(false);
+    expect(
+      importCustomPresetsJson(
+        baseEnvelope([{ type: 'battery', manufacturer: 'A', model: 'B', supportedVoltages: [36] }]),
+        []
+      ).ok
+    ).toBe(false);
+    expect(
+      importCustomPresetsJson(
+        baseEnvelope([{ type: 'battery', manufacturer: 'A', model: 'B', supportedVoltages: [] }]),
+        []
+      ).ok
+    ).toBe(false);
+    expect(
+      importCustomPresetsJson(
+        baseEnvelope([{ type: 'battery', manufacturer: 'A', model: 'B', supportedVoltages: '12' }]),
+        []
+      ).ok
+    ).toBe(false);
+    expect(
+      importCustomPresetsJson(
+        baseEnvelope([{ type: 'battery', manufacturer: 'A', model: 'B', data: [] }]),
+        []
+      ).ok
+    ).toBe(false);
+
+    // Replace mode with duplicate IDs + pump + minimal fields
+    const replaced = importCustomPresetsJson(
+      baseEnvelope([
+        { id: 'dup-id', type: 'battery', manufacturer: 'EVE', model: 'A' },
+        { id: 'dup-id', type: 'battery', manufacturer: 'EVE', model: 'B', supportedVoltages: [48, 24] },
+        { type: 'pump', manufacturer: '!!!', model: '???' },
+      ]),
+      [],
+      'replace',
+      '2026-06-01T00:00:00.000Z'
+    );
+    expect(replaced.ok).toBe(true);
+    if (replaced.ok) {
+      expect(replaced.presets).toHaveLength(3);
+      expect(replaced.presets[0]?.id).toBe('dup-id');
+      expect(replaced.presets[1]?.id).not.toBe('dup-id');
+      expect(replaced.presets[1]?.supportedVoltages).toEqual([24, 48]);
+      expect(replaced.presets[2]?.mode).toBe('water');
+
+      // Merge mode overwrites existing ID and appends new ID
+      const merged = importCustomPresetsJson(
+        baseEnvelope([
+          { id: 'dup-id', type: 'battery', manufacturer: 'EVE', model: 'A-Updated', data: { capacity: 300 } },
+          { id: 'brand-new', type: 'shunt', manufacturer: 'Victron', model: '500A', data: { rating: 500 } },
+        ]),
+        replaced.presets,
+        'merge'
+      );
+      expect(merged.ok).toBe(true);
+      if (merged.ok) {
+        expect(merged.presets).toHaveLength(4);
+        expect(merged.presets.find((p) => p.id === 'dup-id')?.model).toBe('A-Updated');
+      }
+    }
+
+    // Storage edge cases (empty, invalid JSON, non-array, throwing setItem)
+    const storage = createMemoryStorage();
+    expect(loadCustomPresets(storage)).toEqual([]);
+    storage.setItem(CUSTOM_PRESETS_STORAGE_KEY, '{bad-json');
+    expect(loadCustomPresets(storage)).toEqual([]);
+    storage.setItem(CUSTOM_PRESETS_STORAGE_KEY, '{}');
+    expect(loadCustomPresets(storage)).toEqual([]);
+    storage.setItem(
+      CUSTOM_PRESETS_STORAGE_KEY,
+      JSON.stringify([{ type: 'battery', manufacturer: 'EVE', model: 'LF280' }, { type: 'invalid' }])
+    );
+    expect(loadCustomPresets(storage)).toHaveLength(1);
+
+    const brokenStorage: MinimalStorage = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('quota');
+      },
+      removeItem: () => undefined,
+    };
+    expect(loadCustomPresets(brokenStorage)).toEqual([]);
+    expect(saveCustomPresets([], brokenStorage)).toBe(false);
+
+    // sanitizeCustomPresetList, extractUsedCustomPresets, mergeImportedCustomPresets
+    expect(sanitizeCustomPresetList(undefined)).toEqual({ presets: [], droppedCount: 0 });
+    expect(sanitizeCustomPresetList('bad')).toEqual({ presets: [], droppedCount: 1 });
+    const sanitized = sanitizeCustomPresetList([
+      { id: 'p1', type: 'shunt', manufacturer: 'V', model: 'S1', data: { rating: 300 } },
+      { id: 'p1', type: 'shunt', manufacturer: 'V', model: 'S1', data: { rating: 300 } },
+      { type: 'invalid' },
+    ]);
+    expect(sanitized.presets).toHaveLength(1);
+    expect(sanitized.droppedCount).toBe(2);
+
+    expect(extractUsedCustomPresets([], sanitized.presets)).toEqual([]);
+    expect(extractUsedCustomPresets([{ data: {} }], sanitized.presets)).toEqual([]);
+    expect(extractUsedCustomPresets([{ data: { presetId: 'p1' } }], sanitized.presets)).toHaveLength(1);
+
+    const mergeStorage = createMemoryStorage();
+    expect(mergeImportedCustomPresets([], mergeStorage)).toEqual([]);
+    const afterFirstMerge = mergeImportedCustomPresets(sanitized.presets, mergeStorage);
+    expect(afterFirstMerge).toHaveLength(1);
+    // Re-importing same ID does not duplicate
+    const afterSecondMerge = mergeImportedCustomPresets(sanitized.presets, mergeStorage);
+    expect(afterSecondMerge).toHaveLength(1);
+  });
+});

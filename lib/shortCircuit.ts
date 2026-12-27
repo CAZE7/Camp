@@ -71,31 +71,81 @@ export type FuseType = 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT';
 
 export const FUSE_TYPES: readonly FuseType[] = ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT'];
 
+/** Spannungsband-Eintrag für das DC-Abschaltvermögen einer Sicherungsbauform. */
+export interface FuseVoltageBand {
+  readonly maxVolts: number;
+  readonly capacity: number;
+}
+
 /**
- * Abschaltvermögen (A) der Bauformen — Hersteller-Datenblattanker à ≤ 32 V DC
- * (Quellenlage im Dateikopf, VERIFIED 2026-09-08: Littelfuse-Datenblätter +
- * Blue-Sea-„Quick Guide to Fuses"). MIDI ist der konservative Minimalanker der
- * Herstellerstreuung (2 000 Littelfuse vs. 5 000 Blue Sea). MRBF ist
- * spannungsabhängig (s. breakingCapacityAOf): der Tabellenwert gilt für den
- * 12-V-Systemkorridor (Nenn 12,8 V, Ladefenster ≤ 14,6 V).
- * Das Datenblatt des konkreten Produkts schlägt die Tabelle
- * (edge.data.fuseBreakingCapacity).
+ * Einheitlicher DC-Sicherungskatalog (Hersteller-Datenblattanker, VERIFIED):
+ * maximale zulässige DC-Nennspannung (`maxVoltageV`) und spannungsabhängiges
+ * Abschaltvermögen je Bauform.
+ */
+export interface FuseSpec {
+  readonly maxVoltageV: number;
+  readonly breakingCapacityByVoltage: readonly FuseVoltageBand[];
+}
+
+/**
+ * Einheitliche DC-Spezifikation je Bauform (Littelfuse + Blue Sea):
+ * Standard-Kfz-/Bolzensicherungen (`ato`, `midi`, `mega`, `anl`) sind
+ * konservativ auf max. 32 V DC begrenzt; 48-V-Systeme (51,2 V nominal)
+ * erfordern `mrbf` (bis 58 V DC / 2 kA) oder `classT` (bis 160 V DC / 20 kA)
+ * bzw. explizite Datenblattwerte (`fuseMaxVoltageV` + `fuseBreakingCapacity`).
+ */
+export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
+  ato: {
+    maxVoltageV: 32,
+    breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 1_000 }],
+  },
+  midi: {
+    maxVoltageV: 32,
+    breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
+  },
+  mega: {
+    maxVoltageV: 32,
+    breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
+  },
+  anl: {
+    maxVoltageV: 32,
+    breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 6_000 }],
+  },
+  mrbf: {
+    maxVoltageV: 58,
+    breakingCapacityByVoltage: [
+      { maxVolts: 16, capacity: 10_000 }, // 12-V-Systeme inkl. Ladefenster (@14 V DC)
+      { maxVolts: 32, capacity: 5_000 }, // 24-V-Systeme (@32 V DC)
+      { maxVolts: 58, capacity: 2_000 }, // 48-V-Systeme (@58 V DC)
+    ],
+  },
+  classT: {
+    maxVoltageV: 160,
+    breakingCapacityByVoltage: [{ maxVolts: 160, capacity: 20_000 }],
+  },
+};
+
+/**
+ * Abschaltvermögen (A) der Bauformen — Hersteller-Datenblattanker für den
+ * 12-V-Referenzkorridor (Quellenlage im Dateikopf, VERIFIED 2026-09-08:
+ * Littelfuse-Datenblätter + Blue-Sea-„Quick Guide to Fuses"). MIDI ist der
+ * konservative Minimalanker der Herstellerstreuung (2 000 Littelfuse vs.
+ * 5 000 Blue Sea). Spannungsabhängigkeit und DC-Spannungsgrenzen führt
+ * `FUSE_SPECS` / `breakingCapacityAOf`. Das Datenblatt des konkreten Produkts
+ * schlägt die Tabelle (`edge.data.fuseBreakingCapacity` / `fuseMaxVoltageV`).
  */
 export const FUSE_BREAKING_CAPACITY_A: Record<FuseType, number> = {
-  ato: 1_000,
-  midi: 2_000,
-  mega: 2_000,
-  anl: 6_000,
-  mrbf: 10_000,
-  classT: 20_000,
+  ato: FUSE_SPECS.ato.breakingCapacityByVoltage[0]!.capacity,
+  midi: FUSE_SPECS.midi.breakingCapacityByVoltage[0]!.capacity,
+  mega: FUSE_SPECS.mega.breakingCapacityByVoltage[0]!.capacity,
+  anl: FUSE_SPECS.anl.breakingCapacityByVoltage[0]!.capacity,
+  mrbf: FUSE_SPECS.mrbf.breakingCapacityByVoltage[0]!.capacity,
+  classT: FUSE_SPECS.classT.breakingCapacityByVoltage[0]!.capacity,
 };
 
 /** MRBF-Abschaltvermögen (A) je Nennspannungskorridor — Blue-Sea-Datenblatt. */
-export const MRBF_BREAKING_CAPACITY_BY_VOLTAGE: ReadonlyArray<{ maxVolts: number; capacity: number }> = [
-  { maxVolts: 16, capacity: 10_000 }, // 12-V-Systeme inkl. Ladefenster (@14 V DC)
-  { maxVolts: 32, capacity: 5_000 }, // 24-V-Systeme (@32 V DC)
-  { maxVolts: 58, capacity: 2_000 }, // 48-V-Systeme (@58 V DC)
-];
+export const MRBF_BREAKING_CAPACITY_BY_VOLTAGE: ReadonlyArray<FuseVoltageBand> =
+  FUSE_SPECS.mrbf.breakingCapacityByVoltage;
 
 /** Anzeige-Namen der Bauformen (EdgeInspector). */
 export const FUSE_TYPE_LABELS: Record<FuseType, string> = {
@@ -111,8 +161,9 @@ export const isFuseType = (value: unknown): value is FuseType =>
   typeof value === 'string' && (FUSE_TYPES as readonly string[]).includes(value);
 
 /**
- * Ri-Kennwert (mΩ) je 100 Ah nach Chemie — Faustformel-Anker, s. Dateikopf.
- * LiFePO4 inkl. typischem BMS-Innenwiderstand.
+ * Ri-Kennwert (mΩ) je 100 Ah nach Chemie — Faustformel-Anker für die
+ * 12-V-Referenzspannung (12,8 V für LiFePO4, 12,0 V für AGM/Gel/Blei),
+ * s. Dateikopf. LiFePO4 inkl. typischem BMS-Innenwiderstand.
  */
 export const BATTERY_RI_MILLIOHM_AT_100AH: Record<string, number> = {
   LiFePO4: 3,
@@ -120,6 +171,19 @@ export const BATTERY_RI_MILLIOHM_AT_100AH: Record<string, number> = {
   Gel: 6,
   // Nassblei: gleicher Blei-Familienanker wie Gel (6 mΩ/100 Ah).
   Blei: 6,
+};
+
+/**
+ * 12-V-Referenzspannung (V) je Batteriechemie für die Spannungsskalierung der
+ * Ri-Faustformel: ein nativer 25,6-V-Block (8S) hat doppelt so viele Zellen in
+ * Reihe wie ein 12,8-V-Block (4S) und damit den doppelten Innenwiderstand; ein
+ * 51,2-V-Block (16S) den vierfachen.
+ */
+export const BATTERY_REFERENCE_VOLTAGE_V: Record<string, number> = {
+  LiFePO4: 12.8,
+  AGM: 12.0,
+  Gel: 12.0,
+  Blei: 12.0,
 };
 
 const dataOf = (node: Node | undefined): Record<string, unknown> | undefined => node?.data;
@@ -135,7 +199,9 @@ export function explicitInternalResistanceMilliOhmOf(node: Node | undefined): nu
 /**
  * Geschätzter Innenwiderstand (mΩ) EINES Batterieblocks:
  * Datenblatt (internalResistance) schlägt Faustformel
- * RI(100 Ah) × 100 / Kapazität(Ah). null, wenn weder Datenblatt noch
+ * RI(100 Ah, 12 V) × (100 / Kapazität(Ah)) × (U_nom / U_ref).
+ * Fehlt `nominalVoltage`, gilt die Chemie-Referenzspannung (Faktor 1 —
+ * 12-V-Referenzwerte bleiben unverändert). null, wenn weder Datenblatt noch
  * Chemie+Kapazität eine Schätzung erlauben (unehrlich raten statt null —
  * der Aufrufer meldet dann „Daten fehlen").
  */
@@ -146,7 +212,9 @@ export function internalResistanceMilliOhmOf(node: Node | undefined): number | n
   if (capacity === null) return null;
   const chemistry = normalizeBatteryChemistry(dataOf(node)?.chemistry) ?? 'LiFePO4';
   const ri100 = BATTERY_RI_MILLIOHM_AT_100AH[chemistry] ?? BATTERY_RI_MILLIOHM_AT_100AH['LiFePO4']!;
-  return (ri100 * 100) / capacity;
+  const referenceVoltageV = BATTERY_REFERENCE_VOLTAGE_V[chemistry] ?? BATTERY_REFERENCE_VOLTAGE_V['LiFePO4']!;
+  const nominalVoltageV = finitePositive(dataOf(node)?.nominalVoltage) ?? referenceVoltageV;
+  return ((ri100 * 100) / capacity) * (nominalVoltageV / referenceVoltageV);
 }
 
 /** Nennspannung des Blocks (data.nominalVoltage), sonst Systemdefault. */
@@ -320,12 +388,34 @@ export function shortCircuitAtFuseA(
   return voltage / rTotal;
 }
 
+/** Maximale zulässige DC-Nennspannung (V) einer Sicherungsbauform laut Katalog, sonst null. */
+export function maxVoltageVOfFuseType(fuseType: unknown): number | null {
+  if (!isFuseType(fuseType)) return null;
+  return FUSE_SPECS[fuseType].maxVoltageV;
+}
+
+/**
+ * Prüft, ob die Standard-Bauform für die angegebene DC-Systemspannung zugelassen
+ * ist (`systemVoltageV <= FUSE_SPECS[fuseType].maxVoltageV`).
+ */
+export function isFuseTypeRatedForVoltage(fuseType: unknown, systemVoltageV: number): boolean {
+  const maxVoltageV = maxVoltageVOfFuseType(fuseType);
+  if (maxVoltageV === null) return false;
+  if (typeof systemVoltageV !== 'number' || !Number.isFinite(systemVoltageV) || systemVoltageV <= 0) {
+    return false;
+  }
+  return systemVoltageV <= maxVoltageV;
+}
+
 /**
  * Wirksames Abschaltvermögen (A) einer abgesicherten Kante:
  * explizites Datenfeld (Datenblatt) schlägt Bauform-Tabelle, sonst null
  * (= nicht bewertbar — Aufrufer meldet „Typ angeben", statt zu schweigen).
- * `systemVoltageV` steuert den MRBF-Korridor (Blue-Sea-Datenblatt: 10/5/2 kA
- * für 14/32/58 V DC); ohne Angabe gilt der 12-V-Wert aus der Tabelle.
+ * `systemVoltageV` prüft für ALLE Bauformen die DC-Spannungsgrenze aus
+ * `FUSE_SPECS` (32 V für ATO/MIDI/MEGA/ANL, 58 V für MRBF, 160 V für Class T)
+ * und steuert den MRBF-Korridor (10/5/2 kA für 16/32/58 V DC). Überschreitet
+ * `systemVoltageV` die Bauform-Spannungsgrenze ohne expliziten Datenblattwert,
+ * liefert die Funktion ehrlich `null`. Ohne `systemVoltageV` gilt der 12-V-Wert.
  */
 export function breakingCapacityAOf(
   fuseType: unknown,
@@ -335,9 +425,11 @@ export function breakingCapacityAOf(
   const explicit = finitePositive(explicitA);
   if (explicit !== null) return explicit;
   if (!isFuseType(fuseType)) return null;
-  if (fuseType === 'mrbf' && typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV)) {
-    const band = MRBF_BREAKING_CAPACITY_BY_VOLTAGE.find((b) => systemVoltageV <= b.maxVolts);
-    return band ? band.capacity : null; // > 58 V: außerhalb der Bauform — ehrlich null
+  const spec = FUSE_SPECS[fuseType];
+  if (typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV)) {
+    if (systemVoltageV > spec.maxVoltageV) return null;
+    const band = spec.breakingCapacityByVoltage.find((b) => systemVoltageV <= b.maxVolts);
+    return band ? band.capacity : null;
   }
   return FUSE_BREAKING_CAPACITY_A[fuseType];
 }

@@ -3,9 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Node } from '@xyflow/react';
 import type { RoofNodeData } from '@/components/nodes/types';
 import DachPlanerPage from './page';
+import DachPlanerInner from './DachPlanerInner';
 import { DachPanel } from './components/DachPanel';
 import { useAppStore } from '@/lib/store';
-import { DACH_PLANER_STORAGE_KEY } from '@/lib/storageKeys';
+import { DACH_PLANER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
 
 const { screenToFlowPositionMock, rfMockState } = vi.hoisted(() => ({
   screenToFlowPositionMock: vi.fn(({ x, y }: { x: number; y: number }) => ({
@@ -35,6 +36,18 @@ vi.mock('@/lib/store', () => {
 // Mock Next/Link
 vi.mock('next/link', () => ({
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+// Mock next/dynamic to resolve DachPlanerInner synchronously in JSDOM tests
+vi.mock('next/dynamic', () => ({
+  default: (loader: () => Promise<unknown>) => {
+    if (loader.toString().includes('DachPlanerInner')) {
+      return function DynamicDachPlanerInnerStub() {
+        return <DachPlanerInner />;
+      };
+    }
+    return () => null;
+  },
 }));
 
 // Mock React Flow
@@ -315,11 +328,22 @@ describe('DachPlanerPage', () => {
     consoleErrorSpy.mockRestore();
   });
 
-  it('allows changing vehicle model via select', () => {
+  it('allows changing vehicle model via select and updates roof dimensions and persisted state', () => {
     render(<DachPlanerPage />);
 
-    const selectTrigger = screen.getByRole('combobox');
+    const selectTrigger = screen.getByRole('combobox', { name: 'Fahrzeug Modell' }) as HTMLSelectElement;
     expect(selectTrigger).toBeInTheDocument();
+    expect(selectTrigger.tagName).toBe('SELECT');
+    expect(screen.getByText(/140 × 267 cm/)).toBeInTheDocument();
+
+    fireEvent.change(selectTrigger, { target: { value: 'sprinter-l2' } });
+    expect(selectTrigger.value).toBe('sprinter-l2');
+    expect(screen.getByText(/135 × 337 cm/)).toBeInTheDocument();
+
+    const persisted = JSON.parse(window.localStorage.getItem(DACH_PLANER_STORAGE_KEY) ?? '{}') as {
+      selectedVehicleId?: string;
+    };
+    expect(persisted.selectedVehicleId).toBe('sprinter-l2');
   });
 
   it('exposes named aside landmark, h2 section headings, and polite live regions', () => {
@@ -339,6 +363,85 @@ describe('DachPlanerPage', () => {
     const liveWattRegions = document.querySelectorAll('[aria-live="polite"]');
     // Header total watts + DachPanel total watts + safe-zone confirmation
     expect(liveWattRegions.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('renders a single primary handoff CTA, widened sidebar, full-width vehicle trigger, and non-shrinking Plus icons', () => {
+    render(<DachPlanerPage />);
+
+    // Competing sub-header / sidebar "Im Schaltplan öffnen" buttons are removed
+    expect(screen.queryByText(/Im Schaltplan öffnen/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
+    expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
+
+    const aside = screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    expect(aside.className).toContain('lg:w-80');
+
+    const trigger = screen.getByRole('combobox', { name: 'Fahrzeug Modell' });
+    expect(trigger.className).toContain('w-full');
+
+    const solarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+    const windowBtn = screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i });
+    expect(solarBtn.className).toContain('shrink-0');
+    expect(windowBtn.className).toContain('shrink-0');
+    expect(solarBtn.querySelector('svg')?.getAttribute('class')).toContain('shrink-0');
+    expect(windowBtn.querySelector('svg')?.getAttribute('class')).toContain('shrink-0');
+  });
+
+  it('hydrates vehicle from PLANNER_STORAGE_KEY after mount', async () => {
+    window.localStorage.setItem(
+      PLANNER_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          vehicleTemplateId: 'sprinter-l2',
+          nodes: [{ id: 'battery-1', type: 'battery', position: { x: 0, y: 0 }, data: {} }],
+        },
+        version: 2,
+      })
+    );
+
+    render(<DachPlanerPage />);
+
+    // Sprinter L2H2 usable roof dimensions: 135 x 337 cm
+    expect(await screen.findByText(/135 × 337 cm/)).toBeInTheDocument();
+  });
+
+  it('renders mobile vehicle bar, docked bottom sheet, and no floating overlay on < lg viewports', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 1023px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Vehicle strip sits above the canvas and floating ReactFlow Panel is omitted
+      expect(screen.getByTestId('dach-mobile-vehicle-bar')).toBeInTheDocument();
+      expect(screen.queryByTestId('rf-panel')).not.toBeInTheDocument();
+      expect(screen.getByTestId('dach-mobile-dock')).toBeInTheDocument();
+      expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
+
+      // Open component picker sheet and add a window
+      fireEvent.click(screen.getByRole('button', { name: /Bauteile/i }));
+      expect(screen.getByTestId('dach-mobile-sheet')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
+      expect(rfMockState.latestNodes.some((n) => n.type === 'roofWindow')).toBe(true);
+
+      // Open handoff sheet — still keeps single unique dach-handoff-card
+      fireEvent.click(screen.getByRole('button', { name: /200 W/i }));
+      expect(screen.getAllByTestId('dach-handoff-card')).toHaveLength(1);
+      expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
   });
 });
 
@@ -403,5 +506,50 @@ describe('DachPanel non-drag position controls', () => {
     expect(nudgeNode).toHaveBeenNthCalledWith(2, 0, -5);
     expect(nudgeNode).toHaveBeenNthCalledWith(3, 0, 5);
     expect(nudgeNode).toHaveBeenNthCalledWith(4, 5, 0);
+  });
+
+  it('lists and counts queued inverter handoffs in DachPanel', () => {
+    const mockedStore = vi.mocked(useAppStore);
+    const prevImpl = mockedStore.getMockImplementation();
+    mockedStore.mockImplementation((selector) => {
+      const state = {
+        calculatedSolarWatts: 0,
+        sizingHandoff: {
+          inverter: {
+            continuousWatts: 2000,
+            peakSurgeWatts: 4000,
+            dcInputAmps: 180,
+            systemVoltageV: 12,
+            updatedAt: 1000,
+          },
+        },
+      };
+      return typeof selector === 'function' ? selector(state as never) : state;
+    });
+
+    try {
+      render(
+        <DachPanel
+          selectedNode={undefined}
+          updateSelectedNodeWatts={vi.fn()}
+          updateSelectedNodeWidth={vi.fn()}
+          updateSelectedNodeHeight={vi.fn()}
+          updateSelectedNodePosition={vi.fn()}
+          nudgeSelectedNode={vi.fn()}
+          totalRoofSolarWatts={400}
+          solarPanelCount={2}
+          vehicleId="ducato-l2h2"
+        />
+      );
+
+      expect(screen.getByText('Wechselrichter: 2000 W (12 V)')).toBeInTheDocument();
+      expect(screen.getByText(/Alle 2 Werte in Schaltplan übernehmen/i)).toBeInTheDocument();
+    } finally {
+      if (prevImpl) {
+        mockedStore.mockImplementation(prevImpl);
+      } else {
+        mockedStore.mockReset();
+      }
+    }
   });
 });

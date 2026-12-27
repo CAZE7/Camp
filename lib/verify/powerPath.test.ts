@@ -134,6 +134,242 @@ describe('lib/verify/powerPath — VDR-002 (kumulierter Pfad)', () => {
     expect(check.status).toBe('PASS');
     expect(check.evaluatedEntities).toBe(0);
   });
+
+  it('überbrückt eine unterdimensionierte Batteriezuleitung nicht über einen Wechselrichter an der Sammelschiene', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'Plus-Sammelschiene', polarity: 'plus' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-bus', 'bat1', 'plus', 'bus1', 'plus', {
+          crossSection: 1.5,
+          length: 8,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-bus-inv', 'bus1', 'plus', 'inv1', 'plus', {
+          crossSection: 35,
+          length: 0.5,
+          fuseSize: 150,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-bus-load', 'bus1', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-load-ret', 'load1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-inv-ret', 'inv1', 'minus', 'bat1', 'minus', { crossSection: 35, length: 0.5 }),
+      ],
+    };
+
+    const check = checkVoltageDropPath(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.evaluatedEntities).toBe(1);
+    expect(check.events[0]?.calculatedValue).toBeGreaterThan(10);
+    expect(check.events[0]?.message).toContain('2 Leitung(en)');
+  });
+
+  it('überbrückt eine unterdimensionierte Batteriezuleitung weder über Ausgang noch Eingang eines Ladeboosters', () => {
+    const makeBoosterPlan = (boosterDirection: 'output-to-bus' | 'bus-to-input'): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'Plus-Sammelschiene', polarity: 'plus' }),
+        fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster', maxCurrent: 30 }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-bus', 'bat1', 'plus', 'bus1', 'plus', {
+          crossSection: 1.5,
+          length: 8,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        boosterDirection === 'output-to-bus'
+          ? fixtureEdge('e-dcdc-bus', 'dcdc1', 'plus', 'bus1', 'plus', {
+              crossSection: 16,
+              length: 0.5,
+              fuseSize: 40,
+              fuseType: 'midi',
+            })
+          : fixtureEdge('e-bus-dcdc', 'bus1', 'plus', 'dcdc1', 'plus', {
+              crossSection: 16,
+              length: 0.5,
+              fuseSize: 40,
+              fuseType: 'midi',
+            }),
+        fixtureEdge('e-bus-load', 'bus1', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-load-ret', 'load1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 0.5 }),
+      ],
+    });
+
+    for (const direction of ['output-to-bus', 'bus-to-input'] as const) {
+      const check = checkVoltageDropPath(contextOf(makeBoosterPlan(direction)));
+      expect(check.status, direction).toBe('FAIL');
+      expect(check.evaluatedEntities, direction).toBe(1);
+      expect(check.events[0]?.calculatedValue, direction).toBeGreaterThan(10);
+      expect(check.events[0]?.message, direction).toContain('2 Leitung(en)');
+    }
+  });
+
+  it('meldet UNPROVABLE bei fehlenden Maßen der Batteriezuleitung trotz Wandler an derselben Sammelschiene', () => {
+    const makeIncompleteFeederPlan = (converter: 'inverter' | 'dcdcCharger'): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'Plus-Sammelschiene', polarity: 'plus' }),
+        converter === 'inverter'
+          ? fixtureNode('conv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 })
+          : fixtureNode('conv1', 'dcdcCharger', { label: 'Ladebooster', maxCurrent: 30 }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-bus', 'bat1', 'plus', 'bus1', 'plus', {
+          crossSection: undefined,
+          length: undefined,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        converter === 'inverter'
+          ? fixtureEdge('e-bus-conv', 'bus1', 'plus', 'conv1', 'plus', {
+              crossSection: 35,
+              length: 0.5,
+              fuseSize: 150,
+              fuseType: 'mega',
+            })
+          : fixtureEdge('e-conv-bus', 'conv1', 'plus', 'bus1', 'plus', {
+              crossSection: 16,
+              length: 0.5,
+              fuseSize: 40,
+              fuseType: 'midi',
+            }),
+        fixtureEdge('e-bus-load', 'bus1', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-load-ret', 'load1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 0.5 }),
+      ],
+    });
+
+    for (const converter of ['inverter', 'dcdcCharger'] as const) {
+      const check = checkVoltageDropPath(contextOf(makeIncompleteFeederPlan(converter)));
+      expect(check.status, converter).toBe('UNPROVABLE');
+      expect(check.evaluatedEntities, converter).toBe(0);
+      expect(check.events[0]?.kind, converter).toBe('UNVERIFIABLE');
+    }
+  });
+
+  it('berechnet ΔU in einem reinen Wandler-DC-Segment weiterhin vom Wandlerausgang', () => {
+    const mpptOnlyPlan = (crossSection: number, length: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('pv1', 'solar', { label: 'Solarmodul', watts: 200 }),
+        fixtureNode('mppt1', 'mpptController', { label: 'MPPT-Regler' }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 100, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-pv-mppt', 'pv1', 'plus', 'mppt1', 'plus', { crossSection: 6, length: 4 }),
+        fixtureEdge('e-mppt-load', 'mppt1', 'plus', 'load1', 'plus', {
+          crossSection,
+          length,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-load-ret', 'load1', 'minus', 'mppt1', 'minus', { crossSection, length }),
+      ],
+    });
+
+    const mpptPass = checkVoltageDropPath(contextOf(mpptOnlyPlan(10, 1)));
+    expect(mpptPass.status).toBe('PASS');
+    expect(mpptPass.evaluatedEntities).toBe(1);
+
+    const mpptFail = checkVoltageDropPath(contextOf(mpptOnlyPlan(1.5, 8)));
+    expect(mpptFail.status).toBe('FAIL');
+    expect(mpptFail.evaluatedEntities).toBe(1);
+    expect(mpptFail.events[0]?.calculatedValue).toBeGreaterThan(10);
+    expect(mpptFail.events[0]?.message).toContain('1 Leitung(en)');
+
+    const dcdcOnlyPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('starter1', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 90,
+          chemistry: 'AGM',
+          nominalVoltage: 12.6,
+        }),
+        fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster', maxCurrent: 30 }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 100, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-starter-dcdc', 'starter1', 'plus', 'dcdc1', 'plus', {
+          crossSection: 16,
+          length: 2,
+          fuseSize: 40,
+          fuseType: 'midi',
+        }),
+        fixtureEdge('e-dcdc-load', 'dcdc1', 'plus', 'load1', 'plus', {
+          crossSection: 1.5,
+          length: 8,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-load-ret', 'load1', 'minus', 'dcdc1', 'minus', { crossSection: 1.5, length: 8 }),
+      ],
+    };
+
+    const dcdcFail = checkVoltageDropPath(contextOf(dcdcOnlyPlan));
+    expect(dcdcFail.status).toBe('FAIL');
+    expect(dcdcFail.evaluatedEntities).toBe(1);
+    expect(dcdcFail.events[0]?.calculatedValue).toBeGreaterThan(10);
+    expect(dcdcFail.events[0]?.message).toContain('1 Leitung(en)');
+  });
+
+  it('nutzt einen Wechselrichter ohne Batterie niemals als DC-Quelle (UNPROVABLE)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bus1', 'busbar', { label: 'Plus-Sammelschiene', polarity: 'plus' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 100, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-bus-inv', 'bus1', 'plus', 'inv1', 'plus', { crossSection: 35, length: 0.5 }),
+        fixtureEdge('e-bus-load', 'bus1', 'plus', 'load1', 'plus', { crossSection: 16, length: 0.5 }),
+      ],
+    };
+
+    const check = checkVoltageDropPath(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.evaluatedEntities).toBe(0);
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+  });
 });
 
 describe('lib/verify/powerPath — PWR-001 (Energiebilanz)', () => {
@@ -307,5 +543,228 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
       node.id === 'load1' ? { ...node, data: { ...node.data, watts: -5 } } : node
     );
     expect(() => runPass4(contextOf(plan))).not.toThrow();
+  });
+
+  it('meldet kritischen kumulierten Spannungsfall (> 10 %) mit vollständigem voltageDropTrace über mehrere Hops', () => {
+    const longMultiHop: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'LiFePO4',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'Verteiler', polarity: 'plus' }),
+        fixtureNode('load1', 'consumer', { label: 'Heizung', watts: 240, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-1', 'bat1', 'plus', 'bus1', 'plus', {
+          crossSection: 1.5,
+          length: 5,
+          fuseSize: 25,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-2', 'bus1', 'plus', 'load1', 'plus', {
+          crossSection: 1.5,
+          length: 5,
+          fuseSize: 25,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-ret', 'load1', 'minus', 'bat1', 'minus', { crossSection: 1.5, length: 10 }),
+      ],
+    };
+    const check = checkVoltageDropPath(contextOf(longMultiHop));
+    expect(check.status).toBe('FAIL');
+    expect(check.events[0]?.details?.voltageDropTrace).toBeDefined();
+    expect(check.events[0]?.details?.voltageDropTrace?.lengthM).toBeCloseTo(10, 6);
+    expect(check.events[0]?.details?.voltageDropTrace?.crossSectionMm2).toBe(1.5);
+  });
+
+  it('meldet UNPROVABLE für VDR-002, wenn eine Zwischenleitung keinen Querschnitt oder keine Länge hat', () => {
+    const missingEdgeData = withEdge(healthyDcPlan(), 'e-fuse-load', { length: undefined });
+    const check = checkVoltageDropPath(contextOf(missingEdgeData));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+  });
+
+  it('PWR-001: berücksichtigt den Wirkungsgrad des speisenden Wechselrichters (92 % statt starr 85 %)', () => {
+    // 100 Ah LiFePO4 → ~90 Ah nutzbar (≈ 1152 Wh @ 12,8 V).
+    // 1000 Wh AC-Last: bei 85 % = 1176,5 Wh (> 1152 Wh → FAIL), bei 92 % = 1087,0 Wh (< 1152 Wh → PASS).
+    const makeAcPlan = (efficiency: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbau',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 1500,
+          efficiency,
+        }),
+        fixtureNode('ac1', 'consumer230v', {
+          label: 'Kaffeemaschine',
+          watts: 1000,
+          hours: 1,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-ac', 'inv1', 'plus', 'ac1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    });
+
+    const res85 = checkEnergyBalance(contextOf(makeAcPlan(85)));
+    const res92 = checkEnergyBalance(contextOf(makeAcPlan(92)));
+    expect(res85.status).toBe('FAIL');
+    expect(res92.status).toBe('PASS');
+  });
+
+  it('PWR-001: 4S 48 V 100 Ah LiFePO4 Bank scheitert bei 12.000 Wh Tagesbedarf statt Falsch-PASS (400 Ah)', () => {
+    const makeBat = (id: string) =>
+      fixtureNode(id, 'battery', {
+        label: `Block ${id}`,
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'bank-48v',
+        bankTopology: 'series',
+      });
+    const plan: FixturePlan = {
+      nodes: [
+        makeBat('b1'),
+        makeBat('b2'),
+        makeBat('b3'),
+        makeBat('b4'),
+        fixtureNode('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 100,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Dauerlast', watts: 500, hours: 24 }),
+      ],
+      edges: [],
+    };
+
+    const check = checkEnergyBalance(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    // 12.000 Wh / 51,2 V = 234,375 Ah Bedarf vs. 100 Ah Bank (~86,9 Ah nutzbar)
+    expect(check.events[0]?.calculatedValue).toBeCloseTo(12000 / 51.2, 2);
+    expect(Number(check.events[0]?.allowedLimit)).toBeLessThan(90);
+    expect(check.events[0]?.message).toContain('100 Ah');
+  });
+
+  it('PWR-001: 2S2P 24 V 100 Ah LiFePO4 Bank scheitert bei 6.000 Wh Tagesbedarf und teilt Peukert auf 2 Stränge', () => {
+    const sp = {
+      role: 'house',
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      bankId: 'bank-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', { label: 'B1', ...sp }),
+        fixtureNode('b2', 'battery', { label: 'B2', ...sp }),
+        fixtureNode('b3', 'battery', { label: 'B3', ...sp }),
+        fixtureNode('b4', 'battery', { label: 'B4', ...sp }),
+        fixtureNode('load1', 'consumer', { label: 'Dauerlast', watts: 250, hours: 24 }),
+      ],
+      edges: [],
+    };
+
+    const check = checkEnergyBalance(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    // 6.000 Wh / 25,6 V = 234,375 Ah; 2S2P = 200 Ah, I = 9,77 A / 2 Stränge = 4,88 A ≤ C20 (5 A) → 180 Ah nutzbar
+    expect(check.events[0]?.calculatedValue).toBeCloseTo(6000 / 25.6, 2);
+    expect(check.events[0]?.allowedLimit).toBeCloseTo(180, 2);
+    expect(check.events[0]?.message).toContain('200 Ah');
+  });
+
+  it('PWR-001: 2S 24 V 100 Ah Bank und 4S 48 V 100 Ah AGM Bank rechnen mit vollem Strangstrom im Peukert-Modell', () => {
+    const plan2s: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', {
+          label: 'B1',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          bankId: 'bank-2s',
+          bankTopology: 'series',
+        }),
+        fixtureNode('b2', 'battery', {
+          label: 'B2',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          bankId: 'bank-2s',
+          bankTopology: 'series',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 240, hours: 24 }), // 240 Ah @ 24 V → 10 A
+      ],
+      edges: [],
+    };
+    const check2s = checkEnergyBalance(contextOf(plan2s));
+    expect(check2s.status).toBe('FAIL');
+    // 100 * 0.5 * (5/10)^0.12 ≈ 46.008 Ah
+    expect(check2s.events[0]?.allowedLimit).toBeCloseTo(50 * Math.pow(0.5, 0.12), 2);
+
+    const agm4s = {
+      role: 'house',
+      capacity: 100,
+      chemistry: 'AGM',
+      nominalVoltage: 12,
+      bankId: 'bank-4s-agm',
+      bankTopology: 'series',
+    };
+    const plan4sAgm: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', { label: 'B1', ...agm4s }),
+        fixtureNode('b2', 'battery', { label: 'B2', ...agm4s }),
+        fixtureNode('b3', 'battery', { label: 'B3', ...agm4s }),
+        fixtureNode('b4', 'battery', { label: 'B4', ...agm4s }),
+        fixtureNode('load1', 'consumer', { label: 'Last 20 A', watts: 960, hours: 24 }), // 480 Ah @ 48 V → 20 A
+      ],
+      edges: [],
+    };
+    const check4sAgm = checkEnergyBalance(contextOf(plan4sAgm));
+    expect(check4sAgm.status).toBe('FAIL');
+    // 100 * 0.5 * (5/20)^0.12 ≈ 42.337 Ah
+    expect(check4sAgm.events[0]?.allowedLimit).toBeCloseTo(50 * Math.pow(5 / 20, 0.12), 2);
+  });
+
+  it('PWR-001: bleibt UNVERIFIABLE, wenn Aufbaubatterie keine gültige positive Kapazität hat', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', {
+          label: 'Aufbau ohne Ah',
+          role: 'house',
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 60, hours: 4 }),
+      ],
+      edges: [],
+    };
+    const check = checkEnergyBalance(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+    expect(check.events[0]?.message).toContain('keine Aufbaubatterie mit Kapazität');
   });
 });

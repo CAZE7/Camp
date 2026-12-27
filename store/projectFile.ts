@@ -34,6 +34,8 @@
  *    leer. Jede künftige Schemaänderung ergänzt hier einen Schritt `n → n+1`.
  */
 import type { Edge, Node } from '@xyflow/react';
+import { sanitizeCustomPresetList, type CustomHardwarePreset } from '../lib/domain/customPresets';
+import { normalizeElectroblockNodeData } from '../lib/domain/electroblock';
 import { sanitizeEdgeDataBySchema } from '../lib/edgeSchema';
 import { isKnownNodeType, sanitizeNodeDataBySchema } from '../lib/nodeSchema';
 import {
@@ -59,6 +61,8 @@ export interface PlannerProjectContent {
   edges: Edge[];
   waterNodes: Node[];
   waterEdges: Edge[];
+  /** Im Plan verwendete eigene Hardware-Modelle (optional, abwärtskompatibel). */
+  customPresets?: CustomHardwarePreset[];
 }
 
 export type ProjectParseResult =
@@ -133,6 +137,10 @@ export function serializePlannerProject(
   content: PlannerProjectContent,
   savedAt: string = new Date().toISOString()
 ): string {
+  const sanitizedCustomPresets =
+    content.customPresets && content.customPresets.length > 0
+      ? sanitizeCustomPresetList(content.customPresets).presets
+      : [];
   const document = {
     format: PROJECT_FILE_FORMAT,
     formatVersion: PROJECT_FILE_VERSION,
@@ -144,6 +152,7 @@ export function serializePlannerProject(
       edges: content.edges,
       waterNodes: content.waterNodes.map(stripNodeMeasurement),
       waterEdges: content.waterEdges,
+      ...(sanitizedCustomPresets.length > 0 ? { customPresets: sanitizedCustomPresets } : {}),
     },
   };
   return `${JSON.stringify(document, null, 2)}\n`;
@@ -322,7 +331,8 @@ export function parsePlannerProject(text: string): ProjectParseResult {
 
   const sanitizeNode = (node: Node): Node => {
     const raw = (node.data ?? {}) as Record<string, unknown>;
-    const { data, removedFields } = sanitizeNodeDataBySchema(node.type, raw);
+    const normalized = normalizeElectroblockNodeData(node.type, raw);
+    const { data, removedFields } = sanitizeNodeDataBySchema(node.type, normalized);
     if (removedFields.length > 0) {
       warnings.push(`Knoten „${node.id}“: ungültige Werte in ${removedFields.join(', ')} wurden verworfen.`);
     }
@@ -339,6 +349,13 @@ export function parsePlannerProject(text: string): ProjectParseResult {
 
   const electricFiltered = filterKnownNodes(nodes as Node[], edges as Edge[], 'Knoten');
   const waterFiltered = filterKnownNodes(wNodes as Node[], wEdges as Edge[], 'Wasser-Knoten');
+  const customPresetsResult =
+    p.customPresets !== undefined ? sanitizeCustomPresetList(p.customPresets) : null;
+  if (customPresetsResult && customPresetsResult.droppedCount > 0) {
+    warnings.push(
+      `${customPresetsResult.droppedCount} ungültige(s) eigenes Modell(e) in der Projektdatei wurden verworfen.`
+    );
+  }
 
   return {
     ok: true,
@@ -350,6 +367,9 @@ export function parsePlannerProject(text: string): ProjectParseResult {
       edges: electricFiltered.keptEdges.map(sanitizeEdge),
       waterNodes: waterFiltered.keptNodes.map(sanitizeNode),
       waterEdges: waterFiltered.keptEdges.map(sanitizeEdge),
+      ...(customPresetsResult && customPresetsResult.presets.length > 0
+        ? { customPresets: customPresetsResult.presets }
+        : {}),
     },
   };
 }
