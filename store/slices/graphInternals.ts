@@ -112,7 +112,9 @@ export function withHistoryIfChanged<T extends Partial<PlannerState>>(
   state: PlannerState,
   update: T,
   coalesceKey?: string
-): PlannerState | (T & Pick<PlannerState, 'historyPast' | 'historyFuture' | 'canUndo' | 'canRedo'>) {
+):
+  | PlannerState
+  | (T & Pick<PlannerState, 'historyPast' | 'historyFuture' | 'canUndo' | 'canRedo' | 'saveRevision'>) {
   for (const key of Object.keys(update)) {
     const before: unknown = state[key as keyof PlannerState];
     const after: unknown = update[key as keyof T];
@@ -319,8 +321,9 @@ export function withHistory<T extends Partial<PlannerState>>(
   state: PlannerState,
   update: T,
   coalesceKey?: string
-): T & Pick<PlannerState, 'historyPast' | 'historyFuture' | 'canUndo' | 'canRedo'> {
+): T & Pick<PlannerState, 'historyPast' | 'historyFuture' | 'canUndo' | 'canRedo' | 'saveRevision'> {
   const now = Date.now();
+  const nextSaveRevision = update.saveRevision ?? (state.saveRevision ?? 0) + 1;
   if (
     coalesceKey !== undefined &&
     historyCoalesce !== null &&
@@ -337,6 +340,7 @@ export function withHistory<T extends Partial<PlannerState>>(
       historyFuture: [],
       canUndo: true,
       canRedo: false,
+      saveRevision: nextSaveRevision,
     };
   }
   historyCoalesce = coalesceKey !== undefined ? { key: coalesceKey, at: now } : null;
@@ -346,6 +350,7 @@ export function withHistory<T extends Partial<PlannerState>>(
     historyFuture: [],
     canUndo: true,
     canRedo: false,
+    saveRevision: nextSaveRevision,
   };
 }
 

@@ -12,10 +12,12 @@ import {
   LayoutTemplate,
   MoreHorizontal,
   ScanSearch,
+  SlidersHorizontal,
   Workflow,
   X,
   Zap,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
@@ -29,6 +31,7 @@ import {
   type PlannerMessage,
 } from './PlannerMessageSlot';
 import { getAutomationHints, usePlannerActions, type PlannerActions } from '../hooks/usePlannerActions';
+import { useAutoFixReview } from '../hooks/useAutoFixReview';
 import type { ValidationWarning } from '../hooks/useLiveValidation';
 import {
   WithPlannerValidation,
@@ -49,6 +52,7 @@ import { useRoutingStatusView } from './routingStatusView';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
 import { labelOfType } from '../../registry';
 import { EnergyBalanceView, FloatingMetricsCard, useEnergyBalanceState } from './FloatingMetricsCard';
+import { AutoFixReviewDialog } from './AutoFixReviewDialog';
 
 /**
  * Handy-Hülle des Planers — vier Ansichten, ein Meldungsplatz, eine Fußleiste.
@@ -98,15 +102,7 @@ export const PHONE_VIEW_LABELS: Record<PhoneView, string> = {
 
 /** Kopfzeile: Home, Projektname, Speicherzustand — sonst nichts (Spec §5.1). */
 export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
-  const nodes = usePlannerStore((state) => state.nodes);
-  const edges = usePlannerStore((state) => state.edges);
-  const waterNodes = usePlannerStore((state) => state.waterNodes);
-  const waterEdges = usePlannerStore((state) => state.waterEdges);
   const capabilities = usePlannerStore(selectPlannerCapabilities);
-  const revision = useMemo(
-    () => [nodes, edges, waterNodes, waterEdges],
-    [nodes, edges, waterNodes, waterEdges]
-  );
   return (
     <header
       data-testid="planner-phone-header"
@@ -123,7 +119,7 @@ export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
       <span className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-foreground">
         {projectName}
       </span>
-      <SaveIndicator revision={revision} readOnly={!capabilities.canSaveLocally} />
+      <SaveIndicator readOnly={!capabilities.canSaveLocally} />
     </header>
   );
 }
@@ -597,6 +593,16 @@ function PhoneCheckView({
   const routing = viewMode === 'electric' ? routingView : null;
   const [expandedRuleGroups, setExpandedRuleGroups] = useState<Record<string, boolean>>({});
   const displayEntries = useMemo(() => buildFindingDisplayEntries(warnings), [warnings]);
+  const autoFixTriggerRef = useRef<HTMLButtonElement>(null);
+  const {
+    autoFixOpen,
+    openAutoFixReview,
+    closeAutoFixReview,
+    canOpenAutoFixReview,
+    canMutatePlan,
+    autoFixContext,
+    handleApplyAutoFix,
+  } = useAutoFixReview({ warnings, active: true });
 
   const showInCanvas = (warning: ValidationWarning) => {
     if (warning.focusId && warning.focusType) focusElement(warning.focusId, warning.focusType);
@@ -623,6 +629,21 @@ function PhoneCheckView({
         <div className="mt-2.5">
           <VerificationSeal summary={summary} nextStep={next} variant="panel" />
         </div>
+        {canOpenAutoFixReview && (
+          <div className="mt-2.5 border-t border-border pt-2.5">
+            <Button
+              ref={autoFixTriggerRef}
+              type="button"
+              variant="outline"
+              data-testid="open-auto-fix-review"
+              onClick={openAutoFixReview}
+              className="min-h-11 w-full justify-center gap-2 text-xs font-semibold"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              Korrektur-Vorschau öffnen
+            </Button>
+          </div>
+        )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         {viewMode === 'electric' && (
@@ -710,6 +731,16 @@ function PhoneCheckView({
           Wasserplan: Es gelten die Wasser-Hinweise; die elektrische Trassenprüfung läuft hier nicht.
         </p>
       )}
+      <AutoFixReviewDialog
+        open={autoFixOpen && canMutatePlan}
+        onClose={closeAutoFixReview}
+        plan={autoFixContext?.plan ?? null}
+        nodes={autoFixContext?.nodes ?? []}
+        edges={autoFixContext?.edges ?? []}
+        canMutatePlan={canMutatePlan}
+        onApply={handleApplyAutoFix}
+        returnFocusRef={autoFixTriggerRef}
+      />
     </div>
   );
 }

@@ -44,6 +44,10 @@ describe('syncMainRuleset', () => {
         required_status_checks: [
           { context: 'Quality Gate / Typecheck, Tests & Build' },
           { context: 'Quality Gate / End-to-End (Playwright)' },
+          { context: 'Quality Gate / Workflow & Shell Lint' },
+          { context: 'Quality Gate / Requirements-Matrix Konsistenzcheck' },
+          { context: 'CodeQL (javascript-typescript)' },
+          { context: 'CodeQL (actions)' },
         ],
       },
     });

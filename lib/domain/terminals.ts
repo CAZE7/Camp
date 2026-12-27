@@ -97,6 +97,13 @@ export function resolveTerminalSpec(input: ResolveTerminalInput): TerminalSpec {
     return { kind: 'stud', bolt: studBoltForCrossSection(crossSectionMm2) };
   }
 
+  if (nodeType === 'electroblock') {
+    if (domain === 'AC_230V' || crossSectionMm2 < 10) {
+      return { kind: 'ferrule' };
+    }
+    return { kind: 'stud', bolt: studBoltForCrossSection(crossSectionMm2) };
+  }
+
   if (SOLAR_CONNECTOR_NODE_TYPES.has(nodeType)) {
     return { kind: 'mc4' };
   }

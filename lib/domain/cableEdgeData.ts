@@ -1,5 +1,12 @@
 import type { AcProtectionDescriptor } from '../acProtection';
 import type { EdgeIntent } from '../electricalGraph/intent';
+import type { PlannerEdge } from './graph';
+
+/** Kanonischer React-Flow-Kantentyp für alle elektrischen Kabelkanten. */
+export const CABLE_EDGE_TYPE = 'cableEdge' as const;
+
+/** Veralteter Kantentyp aus älteren Generatoren/Altplänen, der auf `CABLE_EDGE_TYPE` normalisiert wird. */
+export const LEGACY_CABLE_EDGE_TYPE = 'cable' as const;
 
 /** Geometriepunkt eines gesperrten, persistierten Kabelwegs. */
 export type CableWaypoint = { x: number; y: number };
@@ -159,3 +166,40 @@ export type CableEdgeData = {
   /** I_z in A aus dem Datenblatt des konkreten Kabels — übersteuert die Tabelle. */
   manufacturerIzA?: number;
 };
+
+/** Parameter zum Erzeugen einer kanonischen elektrischen Kabelkante. */
+export interface CreateCableEdgeParams {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+  data: CableEdgeData;
+}
+
+/**
+ * Erzeugt eine elektrische Kante mit dem kanonischen Kantentyp `CABLE_EDGE_TYPE`.
+ *
+ * Gemeinsamer Domänenvertrag für Generatoren (`lib/eblRetrofit.ts`),
+ * Auto-Wire (`lib/autoWire/routing.ts`) und UI-Registrierung (`EDGE_TYPES`).
+ */
+export function createCableEdge(params: CreateCableEdgeParams): PlannerEdge<CableEdgeData> {
+  return {
+    id: params.id,
+    type: CABLE_EDGE_TYPE,
+    source: params.source,
+    target: params.target,
+    ...(params.sourceHandle !== undefined ? { sourceHandle: params.sourceHandle } : {}),
+    ...(params.targetHandle !== undefined ? { targetHandle: params.targetHandle } : {}),
+    data: params.data,
+  };
+}
+
+/**
+ * Normalisiert den veralteten Kantentyp `'cable'` auf den kanonischen Typ
+ * `'cableEdge'`; alle übrigen Kantentypen (z. B. `'cableEdge'`, `'waterPipe'`)
+ * bleiben unverändert.
+ */
+export function normalizeCableEdgeType(type: string | undefined): string | undefined {
+  return type === LEGACY_CABLE_EDGE_TYPE ? CABLE_EDGE_TYPE : type;
+}
