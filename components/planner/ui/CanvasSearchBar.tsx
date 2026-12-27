@@ -1,10 +1,12 @@
 'use client';
 
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
+  CANVAS_SEARCH_STATE_EVENT,
+  CLOSE_CANVAS_SEARCH_EVENT,
   countSearchableElements,
   OPEN_CANVAS_SEARCH_EVENT,
   searchCanvasElements,
@@ -19,25 +21,62 @@ import {
  */
 type CanvasSearchBarProps = {
   /**
-   * `slot`: sitzt im koordinierten oberen Canvas-HUD-Raster neben den
-   * Modus-Schaltern (kein absolutes Überdecken anderer Panels).
-   * `floating` (Standard): eigenständig oben rechts verankert (z. B. in der
+   * `slot`: sitzt im koordinierten oberen Canvas-HUD-Raster linksbündig
+   * (kein absolutes Überdecken anderer Panels).
+   * `floating` (Standard): oben links verankert (z. B. in der
    * Stromkreise-Ansicht oder im isolierten Komponententest).
    */
   variant?: 'floating' | 'slot';
 };
 
+function isFocusableVisible(element: HTMLElement): boolean {
+  if (element.closest('[inert], [hidden], [aria-hidden="true"]')) return false;
+  if ('disabled' in element && Boolean((element as HTMLButtonElement).disabled)) return false;
+
+  if (typeof element.checkVisibility === 'function') {
+    return element.checkVisibility({ checkVisibilityCSS: true });
+  }
+
+  let current: HTMLElement | null = element;
+  while (current) {
+    const style = window.getComputedStyle(current);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    if (current === document.body) break;
+    current = current.parentElement;
+  }
+  return true;
+}
+
 export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps = {}) {
+  const instanceId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const hasFocusedCurrentRef = useRef(false);
+  const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const openRafRef = useRef<number | null>(null);
   const openRef = useRef(open);
 
   useEffect(() => {
     openRef.current = open;
+    usePlannerStore.getState().setCanvasSearchOpen?.(open);
+    window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open } }));
   }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (openRafRef.current !== null) {
+        window.cancelAnimationFrame(openRafRef.current);
+        openRafRef.current = null;
+      }
+      if (openRef.current) {
+        usePlannerStore.getState().setCanvasSearchOpen?.(false);
+        window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open: false } }));
+      }
+    };
+  }, []);
 
   const { viewMode, nodes, edges, waterNodes, waterEdges } = usePlannerStore(
     useShallow((state) => ({
@@ -68,20 +107,70 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
     input.select();
   }, []);
 
+  const restorePreviousFocus = useCallback(() => {
+    const previous = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (
+      previous &&
+      document.body.contains(previous) &&
+      previous !== document.body &&
+      previous !== document.documentElement &&
+      isFocusableVisible(previous)
+    ) {
+      previous.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const cancelPendingOpenFocus = useCallback(() => {
+    if (openRafRef.current !== null) {
+      window.cancelAnimationFrame(openRafRef.current);
+      openRafRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     const handleOpen = () => {
       if (openRef.current) {
         focusInputAndSelect();
         return;
       }
+      const active = document.activeElement;
+      previousFocusRef.current =
+        active instanceof HTMLElement && active !== document.body && active !== document.documentElement
+          ? active
+          : null;
+      openRef.current = true;
       setOpen(true);
-      window.requestAnimationFrame(() => {
+      cancelPendingOpenFocus();
+      openRafRef.current = window.requestAnimationFrame(() => {
+        openRafRef.current = null;
         focusInputAndSelect();
       });
     };
+    const handleCloseEvent = () => {
+      if (!openRef.current) return;
+      cancelPendingOpenFocus();
+      const active = document.activeElement;
+      const focusMovedOutside =
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        !(containerRef.current?.contains(active) ?? false);
+      if (focusMovedOutside) {
+        previousFocusRef.current = null;
+      } else {
+        restorePreviousFocus();
+      }
+      openRef.current = false;
+      setOpen(false);
+    };
     window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
-    return () => window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
-  }, [focusInputAndSelect]);
+    window.addEventListener(CLOSE_CANVAS_SEARCH_EVENT, handleCloseEvent);
+    return () => {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
+      window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, handleCloseEvent);
+    };
+  }, [cancelPendingOpenFocus, focusInputAndSelect, restorePreviousFocus]);
 
   const focusMatch = useCallback((match: CanvasSearchMatch | undefined, index: number) => {
     if (!match) return;
@@ -112,8 +201,11 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
   };
 
   const handleClose = useCallback(() => {
+    cancelPendingOpenFocus();
+    restorePreviousFocus();
+    openRef.current = false;
     setOpen(false);
-  }, []);
+  }, [cancelPendingOpenFocus, restorePreviousFocus]);
 
   const handleContainerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
@@ -140,8 +232,14 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
   if (!open) return null;
 
   const trimmedQuery = query.trim();
-  const showEmptyState = totalElements === 0 || (trimmedQuery.length > 0 && matches.length === 0);
+  const isEmptyPlanWithoutQuery = totalElements === 0 && trimmedQuery.length === 0;
+  const isNoMatchQuery = trimmedQuery.length > 0 && matches.length === 0;
+  const showEmptyState = isEmptyPlanWithoutQuery || isNoMatchQuery;
+  const emptyStateMessage = isEmptyPlanWithoutQuery ? 'Noch keine Bauteile im Plan' : 'Keine Treffer im Plan';
   const showResults = trimmedQuery.length > 0 && matches.length > 0;
+  const listboxId = `${instanceId}-listbox`;
+  const getOptionId = (index: number) => `${instanceId}-option-${index}`;
+  const activeOptionId = showResults && safeActiveIndex >= 0 ? getOptionId(safeActiveIndex) : undefined;
   const counterText =
     matches.length > 0
       ? `${safeActiveIndex + 1} / ${matches.length}`
@@ -151,11 +249,12 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
 
   const positionClass =
     variant === 'slot'
-      ? 'pointer-events-auto relative z-popover w-80 max-w-full rounded border border-rule-strong bg-surface-panel shadow-md'
-      : 'pointer-events-auto absolute top-3 right-3 z-popover w-80 max-w-[calc(100%-1.5rem)] rounded border border-rule-strong bg-surface-panel shadow-md';
+      ? 'pointer-events-auto relative z-popover w-full max-w-full rounded border border-rule-strong bg-surface-panel shadow-md md:w-80'
+      : 'pointer-events-auto absolute top-3 inset-x-3 z-popover max-w-[calc(100%-1.5rem)] rounded border border-rule-strong bg-surface-panel shadow-md md:right-auto md:left-3 md:w-80';
 
   return (
     <div
+      ref={containerRef}
       data-testid="canvas-search-bar"
       role="search"
       aria-label="Im Plan suchen"
@@ -169,6 +268,11 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
             ref={inputRef}
             data-testid="canvas-search-input"
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showResults}
+            aria-controls={showResults ? listboxId : undefined}
+            aria-activedescendant={activeOptionId}
             value={query}
             onChange={(event) => handleQueryChange(event.target.value)}
             onKeyDown={handleInputKeyDown}
@@ -181,7 +285,7 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
         {counterText && (
           <span
             data-testid="canvas-search-counter"
-            aria-live="polite"
+            aria-live={showEmptyState ? 'off' : 'polite'}
             className="shrink-0 px-1 font-mono text-xs text-muted-foreground tabular-nums"
           >
             {counterText}
@@ -226,10 +330,11 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
 
       {showResults && (
         <div
+          id={listboxId}
           data-testid="canvas-search-results"
           role="listbox"
           aria-label="Suchergebnisse im Plan"
-          className="max-h-64 divide-y divide-rule overflow-y-auto"
+          className="max-h-48 divide-y divide-rule overflow-y-auto md:max-h-32 2xl:max-h-64"
         >
           {matches.map((match, index) => {
             const isActive = index === safeActiveIndex;
@@ -237,8 +342,10 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
             return (
               <button
                 key={`${match.elementType}:${match.id}`}
+                id={getOptionId(index)}
                 type="button"
                 role="option"
+                tabIndex={-1}
                 aria-selected={isActive}
                 data-testid={`canvas-search-result-${index}`}
                 onClick={() => focusMatch(match, index)}
@@ -267,11 +374,13 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
         </div>
       )}
 
-      {showEmptyState && (
-        <div data-testid="canvas-search-empty" className="px-3 py-2.5 text-xs text-muted-foreground">
-          Keine Treffer im Plan
-        </div>
-      )}
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {showEmptyState && (
+          <div data-testid="canvas-search-empty" className="px-3 py-2.5 text-xs text-muted-foreground">
+            {emptyStateMessage}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

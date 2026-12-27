@@ -430,5 +430,44 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
     expect(html).toContain('-W01 · Ende B (+)');
     expect(html).toContain('-W02 · Ende A (-)');
     expect(html).toContain('-W02 · Ende B (-)');
+
+    const html48 = buildPrintReportHtml({
+      ...input(),
+      bom: {
+        systemVoltageV: 48,
+        counts: { battery: 1, consumer: 1 },
+        cableLengths: { '4': 3 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e-48v',
+            fromNodeId: 'b48',
+            fromLabel: '48V LiFePO4',
+            toNodeId: 'c48',
+            toLabel: 'Last',
+            domain: 'DC_12V',
+            displayVoltageV: 48,
+            currentA: 10,
+            lengthM: 3,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 4,
+            recommendedCrossSectionMm2: 4,
+            undersized: false,
+            voltageDropPercent: 0.51,
+            hasDropError: false,
+            fuseLabel: '20 A ATO',
+            fromTermination: 'Rohrkabelschuh 4 mm² M6',
+            toTermination: 'Aderendhülse 4 mm²',
+            terminationSummary: 'Rohrkabelschuh 4 mm² M6 / Aderendhülse 4 mm²',
+            hasWarning: false,
+          },
+        ],
+      },
+    });
+    expect(html48).toContain('48 V DC');
+    expect(html48).not.toContain('12 V DC');
   });
 });

@@ -29,6 +29,10 @@
  */
 
 import type { CableEdgeData } from '../domain/cableEdgeData';
+import {
+  normalizeElectroblockShuntRouting,
+  normalizeElectroblockTrennrelaisMode,
+} from '../domain/electroblock';
 import type { Edge, Node } from '../domain/graph';
 import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
@@ -48,7 +52,11 @@ import {
   FUSED_BUSBAR_PLUS_HANDLES,
   readFusedBusbarSlotForHandle,
 } from '../domain/fusedBusbar';
-import { AC_BATTERY_CHARGER_AC_TARGET_HANDLES, type HandleDomainValue } from '../domain/handleDomains';
+import {
+  AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
+  ELECTROBLOCK_AC_TARGET_HANDLES,
+  type HandleDomainValue,
+} from '../domain/handleDomains';
 
 import { productClassOfFuseType } from './deviceClasses';
 import type {
@@ -57,6 +65,7 @@ import type {
   ComponentBehavior,
   ConductionGraph,
   DomainClass,
+  ElectroblockModel,
   InstallationContext,
   LoadClass,
   Polarity,
@@ -82,6 +91,10 @@ export const FLUID_NODE_TYPES: readonly string[] = [
   'pump',
   'accumulator',
   'preFilter',
+  'boiler',
+  'mixingValve',
+  'drinkingFilter',
+  'frostDrain',
   'sink',
   'shower',
 ];
@@ -105,6 +118,7 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   mpptController: ['plus', 'minus'],
   dcdcCharger: ['plus', 'minus'],
   acBatteryCharger: ['ac_in', 'plus', 'minus'],
+  electroblock: ['ac_in', 'plus', 'minus'],
   solar: ['plus', 'minus'],
   roofSolar: ['plus', 'minus'],
   charger: ['plus', 'minus'],
@@ -122,6 +136,10 @@ export const DECLARED_HANDLES: Readonly<Record<string, readonly string[]>> = Obj
   pump: ['in', 'out'],
   accumulator: ['in', 'out'],
   preFilter: ['in', 'out'],
+  boiler: ['in', 'out'],
+  mixingValve: ['in', 'out'],
+  drinkingFilter: ['in', 'out'],
+  frostDrain: ['in', 'out'],
   sink: ['in', 'out'],
   shower: ['in', 'out'],
   roofWindow: [],
@@ -221,6 +239,15 @@ export function componentBehavior(node: Node): ComponentBehavior {
         outputDomain: 'DC_ELV',
         efficiency: numberField(data, 'efficiency'),
         continuousPowerW: null,
+      };
+    case 'electroblock':
+      return {
+        kind: 'CONVERTER',
+        inputDomain: 'AC_LV',
+        outputDomain: 'DC_ELV',
+        efficiency: numberField(data, 'efficiency'),
+        continuousPowerW: null,
+        dcPassThrough: true,
       };
     case 'charger':
     case 'mpptController':
@@ -351,9 +378,10 @@ export function polarityOfHandle(nodeType: string, handleId: string | null, role
       nodeType === 'shorePower' || nodeType === 'consumer230v' || nodeType === 'transferSwitch';
     const isInverterOutput = nodeType === 'inverter' && role === 'source' && handleId !== 'minus';
     const isAcChargerInput =
-      nodeType === 'acBatteryCharger' &&
-      role === 'target' &&
-      AC_BATTERY_CHARGER_AC_TARGET_HANDLES.includes(handleId);
+      (nodeType === 'acBatteryCharger' &&
+        role === 'target' &&
+        AC_BATTERY_CHARGER_AC_TARGET_HANDLES.includes(handleId)) ||
+      (nodeType === 'electroblock' && role === 'target' && ELECTROBLOCK_AC_TARGET_HANDLES.includes(handleId));
     return isAcSide || isInverterOutput || isAcChargerInput ? 'line' : 'positive';
   }
   if (MINUS_LIKE.has(handleId)) return 'negative';
@@ -492,7 +520,8 @@ function busbarBranchFusePlacement(
       variant: repoVariant,
       ratedCurrentA: rating !== null && rating > 0 ? rating : 0,
       i2A: null,
-      breakingCapacityA: null,
+      breakingCapacityA: numberField(sourceData, 'fuseBreakingCapacity'),
+      maxVoltageV: numberField(sourceData, 'fuseMaxVoltageV'),
     },
     host: 'node',
     hostId: sourceNode.id,
@@ -653,6 +682,7 @@ export function buildConductionGraph(
     const isAc = edgeDomain === 'AC_230V';
     const crossSection = parseQuantity(data?.crossSection, mm2);
     const length = parseQuantity(data?.length, meters);
+    const lengthM = length === null ? null : toNumber(length);
 
     // Topologieabhängiger Betriebsstrom aus dem Stromfluss-Modell (eine
     // Rechnung pro Planlauf, gemeinsam mit UI/Live-Validierung gecacht).
@@ -679,33 +709,43 @@ export function buildConductionGraph(
 
     const cableProtections = protectionsOf(data, edge.id, isAc);
     if (!isAc) {
-      const slotEndpoint =
-        sourceNode.type === 'fusedBusbar'
-          ? { node: sourceNode, handleId: from.handleId }
-          : targetNode.type === 'fusedBusbar'
-            ? { node: targetNode, handleId: to.handleId }
-            : null;
-      if (slotEndpoint) {
+      const slotEndpoints: Array<{
+        node: Node;
+        handleId: string | null;
+        positionFromSourceM: number | null;
+      }> = [];
+      if (sourceNode.type === 'fusedBusbar') {
+        slotEndpoints.push({ node: sourceNode, handleId: from.handleId, positionFromSourceM: 0 });
+      }
+      if (targetNode.type === 'fusedBusbar') {
+        slotEndpoints.push({ node: targetNode, handleId: to.handleId, positionFromSourceM: lengthM });
+      }
+      const slotProtections: ProtectionPlacement[] = [];
+      for (const slotEndpoint of slotEndpoints) {
         const slot = readFusedBusbarSlotForHandle(
           slotEndpoint.node.data as Record<string, unknown> | undefined,
           slotEndpoint.handleId
         );
         if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
-          cableProtections.unshift({
+          slotProtections.push({
             device: {
               type: 'fuse',
               productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
               variant: slot.fuseType,
               ratedCurrentA: slot.rating,
               i2A: null,
-              breakingCapacityA: null,
+              breakingCapacityA: slot.breakingCapacityA,
+              maxVoltageV: slot.maxVoltageV,
             },
             host: 'node',
             hostId: slotEndpoint.node.id,
-            positionFromSourceM: 0,
+            positionFromSourceM: slotEndpoint.positionFromSourceM,
             assumedAtSource: false,
           });
         }
+      }
+      if (slotProtections.length > 0) {
+        cableProtections.unshift(...slotProtections);
       }
       if (cableProtections.length === 0) {
         const branchFuse = busbarBranchFusePlacement(sourceNode, from, isAc);
@@ -722,7 +762,7 @@ export function buildConductionGraph(
       sourceDomain: edgeDomain,
       carrier,
       ...(solarBasisVoltageV !== undefined ? { solarBasisVoltageV } : {}),
-      lengthM: length === null ? null : toNumber(length),
+      lengthM,
       lengthIsAssumption: data?.lengthIsAssumption === true,
       crossSectionMm2: crossSection === null ? null : toNumber(crossSection),
       currentA,
@@ -800,6 +840,32 @@ export function buildConductionGraph(
       loadSide: shuntSides.get(node.id)?.loadSide ?? null,
     }));
 
+  const electroblocks: ElectroblockModel[] = nodeList
+    .filter((node) => node.type === 'electroblock')
+    .map((node) => {
+      const data = node.data as Record<string, unknown> | undefined;
+      const hasInternalTrennrelais = data?.hasInternalTrennrelais !== false;
+      const normalizedMode = normalizeElectroblockTrennrelaisMode(stringField(data, 'trennrelaisMode'));
+      const trennrelaisDisabled =
+        data?.trennrelaisDisabled === true ||
+        normalizedMode === 'disabled' ||
+        normalizedMode === 'booster-loop';
+      const trennrelaisMode: ElectroblockModel['trennrelaisMode'] =
+        normalizedMode ?? (trennrelaisDisabled ? 'disabled' : 'active');
+      const hasInternalShunt = data?.hasInternalShunt !== false;
+      const shuntRouting: ElectroblockModel['shuntRouting'] =
+        normalizeElectroblockShuntRouting(stringField(data, 'shuntRouting')) ?? 'external';
+      return {
+        nodeId: node.id,
+        eblModel: stringField(data, 'eblModel'),
+        hasInternalTrennrelais,
+        trennrelaisDisabled,
+        trennrelaisMode,
+        hasInternalShunt,
+        shuntRouting,
+      };
+    });
+
   return {
     components,
     cables,
@@ -810,6 +876,7 @@ export function buildConductionGraph(
     unmodeledComponents,
     unknownPorts,
     shunts,
+    electroblocks,
     batteryBanks,
     batteryNodes,
     systemVoltageV,

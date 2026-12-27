@@ -47,6 +47,7 @@ describe('Planer-Seite', () => {
 
     const main = screen.getByRole('main');
     expect(main).toHaveAttribute('id', 'main');
+    expect(main).toHaveAttribute('tabindex', '-1');
     expect(screen.getByTestId('mock-planner')).toBeInTheDocument();
     expect(main).toContainElement(screen.getByTestId('mock-planner'));
   });

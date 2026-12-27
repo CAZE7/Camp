@@ -14,6 +14,8 @@ import type {
   VoltageConflictPolicy,
 } from '../../lib/sizingHandoff';
 import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/connectionRules';
+import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
+import type { AlignMode, DistributeMode } from '../../lib/planner/alignDistribute';
 
 export type ReconnectEdgeResult =
   | { status: 'reconnected'; unlockedRoute: boolean }
@@ -117,6 +119,9 @@ export interface PlannerState {
   isKabelplanOpen: boolean;
   setKabelplanOpen: (isOpen: boolean) => void;
   toggleKabelplan: () => void;
+
+  isCanvasSearchOpen: boolean;
+  setCanvasSearchOpen: (isOpen: boolean) => void;
 
   systemMessage: string | null;
   setSystemMessage: (msg: string | null) => void;
@@ -247,6 +252,8 @@ export interface PlannerState {
 
   /** Darstellungsart Detailplan / Einlinien / Stromkreise — siehe `PlanView`. */
   planView: PlanView;
+  /** Zuletzt aktive Zeichenflächen-Ansicht (für Rückkehr aus `circuits`). */
+  lastCanvasView: Exclude<PlanView, 'circuits'>;
   setPlanView: (view: PlanView) => void;
 
   /**
@@ -274,6 +281,8 @@ export interface PlannerState {
   duplicateSelected: () => void;
   copySelected: () => void;
   pasteClipboard: () => void;
+  alignSelectedNodes: (mode: AlignMode) => void;
+  distributeSelectedNodes: (mode: DistributeMode) => void;
   updateNodeData: (id: string, data: NodeDataPatch) => void;
   handleChangeLength: (id: string, length: number) => void;
   handleChangeCrossSection: (id: string, crossSection: number) => void;
@@ -306,6 +315,12 @@ export interface PlannerState {
   /** Speichert den deterministisch ermittelten Startweg für eine gesperrte Alt-Kante ohne Snapshot. */
   captureLockedWaypoints: (id: string, lockedWaypoints: readonly CableWaypoint[]) => void;
   /**
+   * Aktualisiert die manuell gezogenen Wegpunkte einer Leitung, normalisiert
+   * kollineare Zwischenpunkte, fixiert die Leitung (`intent: 'locked'`,
+   * `locked: true`) und schreibt genau einen Undo-Schritt.
+   */
+  setEdgeLockedWaypoints: (id: string, lockedWaypoints: readonly CableWaypoint[]) => void;
+  /**
    * AUDIT DOM-001: AC-Schutzorgan an einer AC-Kante ändern
    * (Bauform/Charakteristik/Abschaltvermögen nach IEC 60898-1).
    * `undefined` setzt das Feld zurück (kein Stempel mehr).
@@ -316,6 +331,12 @@ export interface PlannerState {
    * Batteriepol — Grundlage der 20-cm-Regel in collectEdgeErrors.
    */
   handleChangeFuseOffset: (id: string, fuseOffset: number) => void;
+  /**
+   * Wendet ausgewählte Auto-Fix-Kanten-Patches atomar in einem einzigen
+   * Undo-Schritt an. Sperrt bei `readOnlyShare`, validiert Zahlenfelder und
+   * leert `i2A` bei geändertem `fuseSize`. Gibt die Anzahl geänderter Kanten zurück.
+   */
+  applyAutoFixPlan: (patches: readonly AutoFixEdgePatch[]) => number;
 
   /**
    * Bewertet eine geplante Verbindung gegen den aktiven Modus, Knoten und
@@ -423,7 +444,13 @@ export interface PlannerState {
    * Gibt `false` zurück, wenn die Liste leer ist oder fixierte Leitungen das
    * Ersetzen blockieren.
    */
-  applyCustomPlan: (nodes: PlannerFlowNode[], options?: { vehicleTemplateId?: string | null }) => boolean;
+  applyCustomPlan: (
+    nodes: PlannerFlowNode[],
+    options?: {
+      vehicleTemplateId?: string | null;
+      edges?: Edge<CableEdgeData>[];
+    }
+  ) => boolean;
   /**
    * Kumulierter Spannungsfall bis zu einem Knoten — in Volt (typsicher).
    * Aufrufer, die weiterhin mit `number` rechnen, funktionieren unverändert,

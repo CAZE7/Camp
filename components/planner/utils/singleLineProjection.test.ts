@@ -96,4 +96,63 @@ describe('singleLineProjection', () => {
     }
     expect(routableNodes(withBands)).toHaveLength(TEMPLATE_ALLROUNDER.nodes.length);
   });
+
+  it('pairs fusedBusbar edges only when slot numbers match and never cross-pairs slot-1-plus with slot-2-minus', () => {
+    const nodes: Node[] = [
+      { id: 'fb1', type: 'fusedBusbar', position: { x: 0, y: 0 }, data: { label: 'Lynx' } },
+      { id: 'inv1', type: 'inverter', position: { x: 300, y: 0 }, data: { label: 'WR 1' } },
+      { id: 'c1', type: 'consumer', position: { x: 300, y: 200 }, data: { label: 'Kühlbox', watts: 45 } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      // Matching slot 1 pair on inverter
+      {
+        id: 'e-s1-plus',
+        source: 'fb1',
+        sourceHandle: 'slot-1-plus',
+        target: 'inv1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+      },
+      {
+        id: 'e-s1-minus',
+        source: 'fb1',
+        sourceHandle: 'slot-1-minus',
+        target: 'inv1',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+      },
+      // Mismatched slots on consumer: slot-1-plus and slot-2-minus must NOT pair
+      {
+        id: 'e-c1-s1-plus',
+        source: 'fb1',
+        sourceHandle: 'slot-1-plus',
+        target: 'c1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 3, crossSection: 4 },
+      },
+      {
+        id: 'e-c1-s2-minus',
+        source: 'fb1',
+        sourceHandle: 'slot-2-minus',
+        target: 'c1',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 3, crossSection: 4 },
+      },
+    ];
+
+    const projection = projectSingleLineGraph(nodes, edges);
+
+    // Matching slot-1 pair bundles together
+    const s1Projected = projection.edges.find((edge) => edge.id === 'e-s1-plus');
+    expect(s1Projected?.data?.singleLineConductorCount).toBe(2);
+    expect(s1Projected?.data?.singleLineBundledEdgeIds).toEqual(['e-s1-plus', 'e-s1-minus']);
+    expect(projection.edgeIdToPrimaryId.get('e-s1-minus')).toBe('e-s1-plus');
+
+    // Mismatched slot-1-plus and slot-2-minus remain separate (no cross-slot pairing)
+    const c1Plus = projection.edges.find((edge) => edge.id === 'e-c1-s1-plus');
+    const c1Minus = projection.edges.find((edge) => edge.id === 'e-c1-s2-minus');
+    expect(c1Plus?.data?.singleLineBundledEdgeIds).toEqual(['e-c1-s1-plus']);
+    expect(c1Minus?.data?.singleLineBundledEdgeIds).toEqual(['e-c1-s2-minus']);
+    expect(projection.edgeIdToPrimaryId.get('e-c1-s2-minus')).toBe('e-c1-s2-minus');
+  });
 });

@@ -98,7 +98,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     focusMode,
     setFocusMode,
     isKabelplanOpen,
-    toggleKabelplan,
+    isCanvasSearchOpen,
   } = usePlannerStore(
     useShallow((state) => ({
       viewMode: state.viewMode,
@@ -116,7 +116,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
       focusMode: state.focusMode,
       setFocusMode: state.setFocusMode,
       isKabelplanOpen: state.isKabelplanOpen,
-      toggleKabelplan: state.toggleKabelplan,
+      isCanvasSearchOpen: state.isCanvasSearchOpen ?? false,
     }))
   );
 
@@ -226,12 +226,13 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         onUndo={undo}
         onRedo={redo}
         onAutoWire={actions.runAutoWire}
+        autoWireDisabled={actions.autoWireDisabled}
         onCheck={actions.runCheck}
         onBom={actions.openBom}
         isKabelplanOpen={isKabelplanOpen}
-        onToggleKabelplan={toggleKabelplan}
+        onToggleKabelplan={actions.toggleKabelplan}
         onExport={() => void actions.exportImage()}
-        isEmpty={planNodeCount === 0}
+        exportDisabled={actions.exportDisabled}
         onShare={() => void actions.sharePlan()}
         onLoadTemplate={actions.loadTemplate}
         readOnly={!capabilities.canMutatePlan}
@@ -240,6 +241,8 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         planView={planView}
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode(!focusMode)}
+        onSearch={actions.openSearch}
+        isSearchOpen={isCanvasSearchOpen}
         overflow={actions.overflow}
         openMenu={openMenu}
         onOpenMenu={setOpenMenu}

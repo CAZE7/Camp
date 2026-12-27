@@ -7,24 +7,12 @@
  * abgewiesen statt still auf Defaults zurückzufallen.
  */
 
-import { sanitizeNodeDataBySchema } from '../nodeSchema';
+import { normalizeElectroblockNodeData } from './electroblock';
+import { sanitizeNodeDataBySchema, stripInstanceScopedNodeData } from '../nodeSchema';
 import { CUSTOM_PRESETS_STORAGE_KEY, type MinimalStorage } from '../storageKeys';
+import { HARDWARE_PRESET_NODE_TYPES } from './hardwarePresetMetadata';
 
-export const CUSTOM_PRESET_NODE_TYPES = [
-  'battery',
-  'mpptController',
-  'dcdcCharger',
-  'acBatteryCharger',
-  'solar',
-  'inverter',
-  'pump',
-  'fusedBusbar',
-  'busbar',
-  'shunt',
-  'fuse',
-  'mainSwitch',
-  'transferSwitch',
-] as const;
+export const CUSTOM_PRESET_NODE_TYPES = HARDWARE_PRESET_NODE_TYPES;
 
 export type CustomPresetNodeType = (typeof CUSTOM_PRESET_NODE_TYPES)[number];
 
@@ -77,12 +65,14 @@ export const CUSTOM_PRESET_TYPE_LABELS: Readonly<Record<CustomPresetNodeType, st
   acBatteryCharger: '230-V-Ladegerät',
   solar: 'Solarmodul',
   inverter: 'Wechselrichter',
+  electroblock: 'Elektroblock (EBL)',
   fusedBusbar: 'Sicherungsverteiler (Busbar)',
   busbar: 'Sammelschiene',
   shunt: 'Batteriemonitor (Shunt)',
   fuse: 'Sicherung / Sicherungsblock',
   mainSwitch: 'Batterie-Hauptschalter',
   transferSwitch: 'Netzvorrangschaltung (ATS)',
+  shorePower: 'Landstromeinspeisung',
   pump: 'Wasserpumpe',
 };
 
@@ -112,19 +102,17 @@ function cleanDataRecord(
   rawData: Record<string, unknown>,
   meta: { id: string; manufacturer: string; model: string }
 ): Record<string, CustomPresetDataValue> {
-  const sanitized = sanitizeNodeDataBySchema(type, rawData).data;
+  const sanitized = stripInstanceScopedNodeData(
+    type,
+    sanitizeNodeDataBySchema(type, normalizeElectroblockNodeData(type, rawData)).data
+  );
   const out: Record<string, CustomPresetDataValue> = {
     presetId: meta.id,
     manufacturer: meta.manufacturer,
     model: meta.model,
   };
   for (const [key, value] of Object.entries(sanitized)) {
-    if (
-      key === 'label' ||
-      key === 'designator' ||
-      key === 'starterAutoLayoutX' ||
-      key === 'starterAutoLayoutY'
-    ) {
+    if (key === 'label') {
       continue;
     }
     if (
@@ -210,9 +198,25 @@ export function deriveSpecsSummary(
       if (ftype) parts.push(ftype);
       break;
     }
+    case 'electroblock': {
+      const a = num('amps');
+      if (a) parts.push(`${a} A Lader`);
+      if (data.hasInternalTrennrelais === true) parts.push('Internes Trennrelais');
+      if (data.hasInternalShunt === true) parts.push('Interner Shunt');
+      break;
+    }
     case 'transferSwitch': {
       const ats = num('transferSwitchAmps');
       if (ats) parts.push(`${ats} A ATS`);
+      break;
+    }
+    case 'shorePower': {
+      const rating = num('rating');
+      const systemForm = str('systemForm');
+      if (rating) parts.push(`${rating} A`);
+      parts.push('230 V AC');
+      if (systemForm) parts.push(systemForm);
+      if (data.hasRcd === true) parts.push('FI/LS');
       break;
     }
     case 'pump': {
@@ -389,18 +393,25 @@ export function buildCustomPresetDraftFromNode(node: {
       : rawLabel || CUSTOM_PRESET_TYPE_LABELS[node.type];
   const label = rawLabel || `${rawManufacturer} ${rawModel}`;
 
-  const nominalV = typeof data.nominalVoltage === 'number' ? data.nominalVoltage : undefined;
   let supportedVoltages: CustomPresetVoltage[] | undefined;
   if (modeForCustomPresetType(node.type) === 'electric') {
-    if (nominalV && nominalV >= 40) supportedVoltages = [48];
-    else if (nominalV && nominalV >= 20) supportedVoltages = [24];
-    else supportedVoltages = [12];
+    if (node.type === 'battery') {
+      const nominalV = typeof data.nominalVoltage === 'number' ? data.nominalVoltage : undefined;
+      if (nominalV && nominalV >= 40) supportedVoltages = [48];
+      else if (nominalV && nominalV >= 20) supportedVoltages = [24];
+      else supportedVoltages = [12];
+    } else {
+      supportedVoltages = [...CUSTOM_PRESET_VOLTAGES];
+    }
   }
 
-  const sanitized = sanitizeNodeDataBySchema(node.type, data).data;
+  const sanitized = stripInstanceScopedNodeData(
+    node.type,
+    sanitizeNodeDataBySchema(node.type, normalizeElectroblockNodeData(node.type, data)).data
+  );
   const clean: Record<string, CustomPresetDataValue> = {};
   for (const [k, v] of Object.entries(sanitized)) {
-    if (k === 'label' || k === 'designator' || k === 'starterAutoLayoutX' || k === 'starterAutoLayoutY') {
+    if (k === 'label') {
       continue;
     }
     if (

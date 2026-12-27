@@ -159,9 +159,10 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('quality.yml prüft Lint, Format, Typecheck, Tests (mit Coverage), Perf-Gate und Build', () => {
+  it('quality.yml prüft Lint, Format, Typecheck, Tests (mit Coverage), Perf-Gate, Build und LLMs-Sync', () => {
     const workflow = readWorkflow('quality.yml');
-    const runs = allSteps(workflow).map((step) => step.run ?? '');
+    const steps = allSteps(workflow);
+    const runs = steps.map((step) => step.run ?? '');
     expect(runs.some((run) => run.includes('npm run lint'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run format:check'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run typecheck'))).toBe(true);
@@ -169,6 +170,11 @@ describe('GitHub-Actions-Workflows', () => {
     expect(runs.some((run) => run.includes('npm run perf:edge-routing'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run build'))).toBe(true);
     expect(runs.some((run) => run.includes('npm ci'))).toBe(true);
+    const llmsDiffStep = steps.find((step) =>
+      step.run?.includes('git diff --exit-code -- public/llms.txt public/llms-full.txt')
+    );
+    expect(llmsDiffStep, 'LLMs-Artefakt-Diff-Schritt fehlt in quality.yml').toBeDefined();
+    expect(llmsDiffStep?.['continue-on-error']).not.toBe(true);
   });
 
   it('quality.yml ist als wiederverwendbarer Workflow aufrufbar', () => {
@@ -285,6 +291,50 @@ describe('GitHub-Actions-Workflows', () => {
     expect(hits).toHaveLength(1);
     const window = lines.slice(Math.max(0, hits[0]!.index - 12), hits[0]!.index + 1).join('\n');
     expect(window).toContain('name: IndexNow');
+  });
+
+  it('baselines.yml scheitert fail-fast, prüft Snapshots und lädt Artefakte strikt hoch', () => {
+    const raw = rawWorkflowCode('baselines.yml');
+    expect(raw, 'baselines.yml darf keine Fehler mit continue-on-error: true maskieren').not.toMatch(
+      /continue-on-error:\s*true/
+    );
+
+    const workflow = readWorkflow('baselines.yml');
+    const steps = allSteps(workflow);
+    for (const step of steps) {
+      expect(
+        step['continue-on-error'],
+        `baselines.yml: Schritt "${step.name ?? ''}" darf continue-on-error nicht setzen`
+      ).not.toBe(true);
+    }
+
+    const hashStep = steps.find((step) => step.name === 'Baseline-Hash protokollieren');
+    expect(hashStep, 'Baseline-Hash-Schritt fehlt in baselines.yml').toBeDefined();
+    expect(hashStep?.if, 'Baseline-Hash darf nicht mit if: always() laufen').toBeUndefined();
+
+    const verifyIndex = steps.findIndex(
+      (step) =>
+        step.run?.includes('tests/e2e/visual.spec.ts-snapshots') &&
+        step.run?.includes('tests/e2e/visual-de-pixel.spec.ts-snapshots') &&
+        step.run?.includes('*.png') &&
+        step.run?.includes('exit 1')
+    );
+    const uploadIndex = steps.findIndex((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    expect(verifyIndex, 'Snapshot-Prüfschritt vor dem Upload fehlt in baselines.yml').toBeGreaterThanOrEqual(
+      0
+    );
+    expect(uploadIndex, 'actions/upload-artifact fehlt in baselines.yml').toBeGreaterThan(verifyIndex);
+
+    const uploadStep = steps[uploadIndex]!;
+    expect(
+      uploadStep.if,
+      'actions/upload-artifact in baselines.yml darf kein if: always() setzen'
+    ).toBeUndefined();
+    expect(uploadStep.with?.['if-no-files-found']).toBe('error');
+
+    const summaryStep = steps.find((step) => step.name === 'Befund zusammenfassen');
+    expect(summaryStep, 'Befund-Zusammenfassung fehlt in baselines.yml').toBeDefined();
+    expect(summaryStep?.if).toBe('always()');
   });
 
   it('Deploy triggert per Push auf den Ziel-Default-Branch `main`', () => {

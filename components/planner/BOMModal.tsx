@@ -30,6 +30,7 @@ import {
 } from './utils/printReport';
 import { planCaptureIdentity } from './utils/planCaptureIdentity';
 import { subscribeToBomModalOpen } from './utils/modalEvents';
+import { useCustomPresets } from '../sidebar/useCustomPresets';
 import { buildPlanExportSnapshot, type PlanExportSnapshot } from './utils/planExportSnapshot';
 import { useClipboardCopy } from './hooks/useClipboardCopy';
 
@@ -86,11 +87,20 @@ export function BOMModal() {
   useEffect(() => {
     sharedValidationRef.current = sharedValidation;
   }, [sharedValidation]);
+  const { presets: customPresets } = useCustomPresets();
+  const customPresetsRef = useRef(customPresets);
+  useEffect(() => {
+    customPresetsRef.current = customPresets;
+  }, [customPresets]);
 
   useEffect(() => {
     const handleShowBom = () => {
       const state = usePlannerStore.getState();
-      const exportSnapshot = buildPlanExportSnapshot(state, sharedValidationRef.current);
+      const exportSnapshot = buildPlanExportSnapshot(
+        state,
+        sharedValidationRef.current,
+        customPresetsRef.current
+      );
       const captureIdentity = planCaptureIdentity(state);
       const shouldBuildShareUrl = exportSnapshot.componentCount > 0 && typeof window !== 'undefined';
       setSnapshot({
@@ -141,6 +151,8 @@ export function BOMModal() {
   const recommendedEntries = bomData.recommendedItems ?? [];
   const conduitEntries = useMemo(() => bomData.conduits ?? [], [bomData.conduits]);
   const pipeEntries = useMemo(() => Object.entries(bomData.pipeLengths), [bomData.pipeLengths]);
+  const waterPipeEntries = bomData.waterPipes ?? [];
+  const waterFittingEntries = bomData.waterFittings ?? [];
   const lengthAssumptions: LengthAssumption[] = bomData.lengthAssumptions;
   const inventedLengths = lengthAssumptions.filter((entry) => entry.source === 'fallback');
   const divergingLengths = lengthAssumptions.filter((entry) => entry.source !== 'fallback');
@@ -556,23 +568,72 @@ export function BOMModal() {
               </section>
             )}
 
-            {pipeEntries.length > 0 && (
+            {(waterPipeEntries.length > 0 || pipeEntries.length > 0) && (
               <section aria-labelledby="bom-pipes">
                 <h3 id="bom-pipes" className="mb-2 font-semibold">
-                  Wasserleitungen
+                  Wasserleitungen &amp; Anschlüsse
                 </h3>
                 <ul className="space-y-2 rounded-lg border border-border p-3">
-                  {pipeEntries.map(([type, length]) => (
-                    <li key={type}>
-                      <strong>
-                        {fmtMeters(length)} m {type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}
-                      </strong>
-                      <span className="block text-sm text-muted-foreground">
-                        Durchmesser, Anschlüsse und Reserve passend zu deinen Bauteilen ergänzen.
-                      </span>
-                    </li>
-                  ))}
+                  {waterPipeEntries.length > 0
+                    ? waterPipeEntries.map((pipe) => (
+                        <li key={pipe.key}>
+                          <strong>
+                            {fmtMeters(pipe.meters)} m {pipe.label}
+                          </strong>
+                          <span className="block text-sm text-muted-foreground">
+                            {pipe.pipeType === 'hot'
+                              ? 'Temperatur- und druckfester Trinkwasserschlauch (z. B. ≥ 70 °C) für die Warmwasserstrecke.'
+                              : pipe.pipeType === 'gray'
+                                ? 'Abwasserleitung mit ausreichendem Gefälle zum Grauwassertank; Reserve einplanen.'
+                                : 'Trinkwasserschlauch (KTW/DVGW-geeignet) für Kaltwasser / Druckseite; Reserve einplanen.'}
+                          </span>
+                        </li>
+                      ))
+                    : pipeEntries.map(([type, length]) => (
+                        <li key={type}>
+                          <strong>
+                            {fmtMeters(length)} m{' '}
+                            {type === 'gray'
+                              ? 'Abwasserrohr'
+                              : type === 'hot'
+                                ? 'Warmwasserrohr'
+                                : 'Frischwasserrohr'}
+                          </strong>
+                          <span className="block text-sm text-muted-foreground">
+                            Durchmesser, Anschlüsse und Reserve passend zu deinen Bauteilen ergänzen.
+                          </span>
+                        </li>
+                      ))}
                 </ul>
+                {waterFittingEntries.length > 0 && (
+                  <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+                    {waterFittingEntries.map((fitting) => {
+                      const dim =
+                        fitting.innerDiameterMm !== null
+                          ? `Ø ${fitting.innerDiameterMm} mm`
+                          : 'Ø nicht angegeben';
+                      return (
+                        <li
+                          key={fitting.innerDiameterMm ?? 'none'}
+                          className="flex min-w-0 gap-3 p-3 text-sm"
+                        >
+                          <span className="min-w-10 shrink-0 font-mono font-bold">
+                            {fitting.clampCount} ×
+                          </span>
+                          <span className="min-w-0 break-words">
+                            <strong>
+                              Schlauchschellen (W4) &amp; {fitting.fittingCount} × Fittings ({dim})
+                            </strong>
+                            <span className="block text-xs text-muted-foreground">
+                              2 Schellen und 2 Anschlüsse/Tüllen je Leitungsstrecke; Gewinde (½&quot; /
+                              Steckverbinder) am Bauteil prüfen.
+                            </span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </section>
             )}
 

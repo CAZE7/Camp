@@ -50,9 +50,9 @@ interface PlanSnapshot {
 const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   simple: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: '3ab38f550d14c726',
+    certificateHash: 'd65fbc37d47f7de2',
     decisionRatio: 0.8181818181818182,
-    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 15 },
+    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 17 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 2,
@@ -63,18 +63,18 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   camper: {
     verdict: 'INCOMPLETE',
-    certificateHash: '871494f4a3637f71',
+    certificateHash: '7a3ee7fe62ae7705',
     decisionRatio: 0.9583333333333334,
-    coverage: { passed: 23, failed: 0, unprovable: 1, notApplicable: 13 },
+    coverage: { passed: 23, failed: 0, unprovable: 1, notApplicable: 15 },
     eventCounts: {
       'AMP-005-selectivity|UNVERIFIABLE': 1,
     },
   },
   solar: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'c39dab917b7c8362',
+    certificateHash: 'c8f6f42fa5c6b632',
     decisionRatio: 0.8181818181818182,
-    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 15 },
+    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 17 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
@@ -84,15 +84,16 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   inverter: {
+    // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) kann AutoWire
+    // die Hauptsicherung selektiv über 100 A anheben (AMP-005|VIOLATION 1 → 0).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '19a6eb4b4e212f2c',
-    decisionRatio: 0.8076923076923077,
-    coverage: { passed: 19, failed: 2, unprovable: 5, notApplicable: 11 },
+    certificateHash: '644392792b3362b0',
+    decisionRatio: 0.7692307692307693,
+    coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 13 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
-      'AMP-005-selectivity|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 1,
@@ -100,17 +101,13 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   acdc: {
-    // Nachgezogen nach Opt-in für Wechselrichter-ac_in (`hasTransferSwitch: false`
-    // Default, AutoWire speist nur noch explizite Kombi-WR an `ac_in`):
-    // Die fehlerhafte `shore-1 → inverter-1:ac_in`-Kante entfällt, damit entfällt
-    // der Fehlalarm `NET-002-island-fault-loop|UNVERIFIABLE` (acBatteryCharger am
-    // Landstrom) und `RCD-004-two-pole-switching|UNVERIFIABLE` sinkt 2 → 1.
+    // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) trägt der
+    // 152-A-Hauptstrang 120 mm² mit passender Sicherung (AMP-001|VIOLATION 9 → 0).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '5abda7fbcecb2b80',
+    certificateHash: '09b9adca324f9473',
     decisionRatio: 0.75,
-    coverage: { passed: 17, failed: 4, unprovable: 7, notApplicable: 9 },
+    coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 11 },
     eventCounts: {
-      'AMP-001-ib-in-iz|VIOLATION': 9,
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
@@ -126,9 +123,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   complex: {
     verdict: 'INCOMPLETE',
-    certificateHash: 'd14e0349f92d55f8',
+    certificateHash: '5ffa532d183ea9ce',
     decisionRatio: 0.9,
-    coverage: { passed: 27, failed: 0, unprovable: 3, notApplicable: 7 },
+    coverage: { passed: 27, failed: 0, unprovable: 3, notApplicable: 9 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 2,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,

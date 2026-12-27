@@ -1,5 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ReactFlowProvider } from '@xyflow/react';
 import {
   BatteryInspector,
   ChargerInspector,
@@ -7,6 +8,8 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  ElectroblockInspector,
+  FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
@@ -29,6 +32,9 @@ import { checkIslandFaultLoop } from '../../lib/verify/protection';
 import { voltageDropBudgetPercent } from '../../lib/verify/physics';
 import { VDE_CONDUIT_INNER_DIAMETERS } from '../../lib/vde-standards';
 import { HARDWARE_PRESETS } from '../registry/hardwarePresets';
+import ElectroblockNode from '../nodes/ElectroblockNode';
+import { computeCableCurrents } from '../../lib/electricalGraph/currentFlow';
+import { usePlannerStore } from '../../store/usePlannerStore';
 
 /**
  * AUDIT S1 — die Naht zwischen Anzeige und Modell.
@@ -315,7 +321,7 @@ describe('ShorePowerInspector — I_k der Einspeisung (AUDIT N1)', () => {
   });
 });
 
-describe('InverterInspector — Leistungs-Label & 100-A-Modellgrenze (H2 / M7 / M3)', () => {
+describe('InverterInspector — Leistungs-Label & abgeleitete 185-mm²-Modellgrenze (H2 / M7 / M3)', () => {
   it('aktualisiert automatische Leistungslabels („500W Inverter“ → „2000W Inverter“), lässt eigene Namen aber stehen', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     const invNode: InspectorNode<'inverter'> = {
@@ -341,13 +347,57 @@ describe('InverterInspector — Leistungs-Label & 100-A-Modellgrenze (H2 / M7 / 
         onUpdateNodeData={onUpdateNodeData}
       />
     );
-    expect(screen.getByText(/Modellgrenze Einzelader/)).toBeInTheDocument();
+    // 2000 W bei 12 V (≈ 196,1 A) liegt unter der abgeleiteten 185-mm²-Grenze (205,8 A) → keine Warnung
+    expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Dauerleistung \(W\)/), { target: { value: '1200' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', {
       continuousPower: 1200,
       watts: 1200,
     });
+  });
+
+  it('zeigt bei 12 V 1600 W (~157 A) keine Modellgrenze-Warnung, aber oberhalb von 205,8 A die abgeleitete 185-mm²-Warnung', () => {
+    const inv1600: InspectorNode<'inverter'> = {
+      id: 'inv-1600',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: '1600W Inverter', continuousPower: 1600, watts: 1600 },
+    };
+
+    const { rerender } = render(<InverterInspector node={inv1600} />);
+    expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
+
+    // 2400 W bei 12,8 V * 0,9375 * 0,85 ≈ 235,3 A > 205,8 A → Warnung mit 185 mm² / 205,8 A / 200 A Sicherung
+    rerender(
+      <InverterInspector
+        node={{ ...inv1600, data: { label: 'MultiPlus 12/3000', continuousPower: 2400, watts: 2400 } }}
+      />
+    );
+    const warning = screen.getByText(/Modellgrenze Einzelader/);
+    expect(warning).toHaveTextContent('185 mm²');
+    expect(warning).toHaveTextContent('205,8 A');
+    expect(warning).toHaveTextContent('200 A Sicherung');
+  });
+
+  it('pflegt Nennspannung (V) im InverterInspector und erlaubt das Leeren auf undefined', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const invNode: InspectorNode<'inverter'> = {
+      id: 'inv-voltage',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'MultiPlus 24/3000', continuousPower: 2400, nominalVoltage: 24 },
+    };
+
+    render(<InverterInspector node={invNode} onUpdateNodeData={onUpdateNodeData} />);
+    const voltageInput = screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement;
+    expect(voltageInput.value).toBe('24');
+
+    fireEvent.change(voltageInput, { target: { value: '48' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: 48 });
+
+    fireEvent.change(voltageInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: undefined });
   });
 });
 
@@ -1593,6 +1643,10 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
     fireEvent.change(screen.getByLabelText(/Integrierter Ladestrom/i), { target: { value: '70' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerAmps: 70 });
 
+    const shoreHoursInput = screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i);
+    fireEvent.change(shoreHoursInput, { target: { value: '3.5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { shoreHours: 3.5 });
+
     fireEvent.change(screen.getByLabelText(/Lade-Wirkungsgrad/i), { target: { value: '90' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerEfficiency: 90 });
 
@@ -1609,7 +1663,7 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
       id: 'inv-preset',
       type: 'inverter',
       position: { x: 0, y: 0 },
-      data: { continuousPower: 1300, chargerAmps: 70, chargerEfficiency: 90 },
+      data: { continuousPower: 1300, chargerAmps: 70, chargerEfficiency: 90, shoreHours: 3.5 },
     };
     render(<InverterInspector node={inv} onUpdateNodeData={onUpdateNodeData} />);
     fireEvent.click(screen.getByRole('button', { name: /Kombi: Ladegerät & Netzvorrang/i }));
@@ -1618,6 +1672,11 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
     expect(effInput.value).toBe('90');
     fireEvent.change(effInput, { target: { value: '' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-preset', { chargerEfficiency: undefined });
+
+    const shoreHoursInput = screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i) as HTMLInputElement;
+    expect(shoreHoursInput.value).toBe('3.5');
+    fireEvent.change(shoreHoursInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-preset', { shoreHours: undefined });
   });
 
   it('pflegt transferSwitchAmps und interlocked im TransferSwitchInspector', () => {
@@ -1635,6 +1694,74 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
 
     fireEvent.click(screen.getByLabelText(/Gegeneinander verriegelte Umschaltung/i));
     expect(onUpdateNodeData).toHaveBeenCalledWith('ats-1', { interlocked: false });
+  });
+
+  it('pflegt Landstrom-Ladezeit (shoreHours) im ElectroblockInspector', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const ebl: InspectorNode<'electroblock'> = {
+      id: 'ebl-1',
+      type: 'electroblock',
+      position: { x: 0, y: 0 },
+      data: { amps: 18, shoreHours: 2.5 },
+    };
+    render(<ElectroblockInspector node={ebl} onUpdateNodeData={onUpdateNodeData} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /230-V-Landstrom & Hinweis/i }));
+    const shoreHoursInput = screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i) as HTMLInputElement;
+    expect(shoreHoursInput.value).toBe('2.5');
+
+    fireEvent.change(shoreHoursInput, { target: { value: '4' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ebl-1', { shoreHours: 4 });
+
+    fireEvent.change(shoreHoursInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ebl-1', { shoreHours: undefined });
+  });
+
+  it('InverterInspector normalisiert Legacy-Bruch 0.85 als 85 %, erlaubt Bearbeitung und aktualisiert DC-Eingangsstrom', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const legacyInv: InspectorNode<'inverter'> = {
+      id: 'inv-eff',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { continuousPower: 1000, watts: 1000, efficiency: 0.85 },
+    };
+    const { rerender } = render(
+      <InverterInspector node={legacyInv} nodes={[legacyInv]} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const effInput = screen.getByLabelText(/Effizienz DC→AC \(%\)/i) as HTMLInputElement;
+    expect(effInput.value).toBe('85');
+    // 1000 W / (12.8 * 0.9375 * 0.85) = 98.0 A
+    expect(screen.getByText(/DC-Eingangsstrom ≈ 98,0 A/)).toBeInTheDocument();
+
+    fireEvent.change(effInput, { target: { value: '92' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-eff', { efficiency: 92 });
+
+    rerender(
+      <InverterInspector
+        node={{ ...legacyInv, data: { ...legacyInv.data, efficiency: 92 } }}
+        nodes={[{ ...legacyInv, data: { ...legacyInv.data, efficiency: 92 } }]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    // 1000 W / (12.8 * 0.9375 * 0.92) = 90.6 A
+    expect(screen.getByText(/DC-Eingangsstrom ≈ 90,6 A/)).toBeInTheDocument();
+  });
+
+  it('ChargerInspector zeigt denselben 90-%-Standard für DC-DC wie dcdcReadout samt Regel-M-Hinweis', () => {
+    const dcdcNode: InspectorNode<'dcdcCharger'> = {
+      id: 'dcdc-1',
+      type: 'dcdcCharger',
+      position: { x: 0, y: 0 },
+      data: { amps: 30 },
+    };
+    render(<ChargerInspector node={dcdcNode} nodes={[dcdcNode]} edges={[]} onUpdateNodeData={vi.fn()} />);
+
+    const effInput = screen.getByLabelText(/Effizienz in %/i) as HTMLInputElement;
+    expect(effInput.value).toBe('90');
+    expect(screen.getByText(/Standardwert \(90 %\)/i)).toBeInTheDocument();
+    // 30 A / 0.90 = 33,3 A Eingangsstrom im dcdcReadout
+    expect(screen.getByTestId('dcdc-current-readout')).toHaveTextContent('33,3 A');
   });
 });
 
@@ -1863,5 +1990,290 @@ describe('Schema-abgeleitete Obergrenzen in allen 9 Inspectoren & 100.000-W-Leis
     fireEvent.change(screen.getByLabelText(/Spitzenleistung \(W\)/i), { target: { value: '100000' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-hi', { surgePower: 100_000 });
     inv.unmount();
+  });
+
+  it('bietet Datenblatt-Felder für Max. DC-Spannung und Abschaltvermögen in FusedBusbarInspector und abgesicherter Busbar', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const fb = render(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-1',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 125,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    const slot1MaxV = document.getElementById('fb-1-slot1MaxVoltageV') as HTMLInputElement;
+    const slot1Breaking = document.getElementById('fb-1-slot1BreakingCapacityA') as HTMLInputElement;
+    expect(slot1MaxV).not.toBeNull();
+    expect(slot1Breaking).not.toBeNull();
+
+    fireEvent.change(slot1MaxV, { target: { value: '58' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-1', { slot1MaxVoltageV: 58 });
+    fireEvent.change(slot1Breaking, { target: { value: '2000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-1', { slot1BreakingCapacityA: 2000 });
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-1',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 125,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+            slot1MaxVoltageV: 58,
+            slot1BreakingCapacityA: 2000,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(slot1MaxV, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-1', { slot1MaxVoltageV: undefined });
+    fb.unmount();
+
+    onUpdateNodeData.mockClear();
+    const bus = render(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-1',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    const busMaxV = document.getElementById('bus-1-fuseMaxVoltageV') as HTMLInputElement;
+    const busBreaking = document.getElementById('bus-1-fuseBreakingCapacity') as HTMLInputElement;
+    expect(busMaxV).not.toBeNull();
+    expect(busBreaking).not.toBeNull();
+
+    fireEvent.change(busMaxV, { target: { value: '70' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseMaxVoltageV: 70 });
+    fireEvent.change(busBreaking, { target: { value: '2500' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseBreakingCapacity: 2500 });
+    bus.rerender(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-1',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+            fuseMaxVoltageV: 70,
+            fuseBreakingCapacity: 2500,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(busBreaking, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseBreakingCapacity: undefined });
+    bus.unmount();
+  });
+});
+
+describe('ElectroblockInspector — kanonischer Enum-Vertrag, Gruppen-Steuerung und Wirkungsgrad', () => {
+  beforeEach(() => {
+    usePlannerStore.getState().clearPlan();
+  });
+
+  function seedElectroblockInStore(data: Record<string, unknown> = {}) {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'ebl-1',
+          type: 'electroblock',
+          position: { x: 100, y: 100 },
+          data: {
+            label: 'Schaudt EBL 99',
+            eblModel: 'schaudt-ebl-99',
+            amps: 18,
+            efficiency: 88,
+            hasInternalTrennrelais: true,
+            trennrelaisMode: 'active',
+            trennrelaisDisabled: false,
+            hasInternalShunt: true,
+            shuntRouting: 'external',
+            ...data,
+          },
+        },
+      ],
+      edges: [],
+    });
+  }
+
+  function currentEblNode(): InspectorNode<'electroblock'> {
+    const found = usePlannerStore.getState().nodes.find((n) => n.id === 'ebl-1');
+    if (!found) throw new Error('ebl-1 not found in store');
+    return found as InspectorNode<'electroblock'>;
+  }
+
+  it('schreibt booster-loop und internal über updateNodeData in den Store und rendert passende Badges auf ElectroblockNode', () => {
+    seedElectroblockInStore();
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    const { rerender } = render(
+      <ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />
+    );
+
+    const relaySelect = screen.getByLabelText(/^Internes Trennrelais$/i) as HTMLSelectElement;
+    const shuntSelect = screen.getByLabelText(/Minus- \/ Shunt-Führung/i) as HTMLSelectElement;
+
+    fireEvent.change(relaySelect, { target: { value: 'booster-loop' } });
+    fireEvent.change(shuntSelect, { target: { value: 'internal' } });
+
+    const updated = currentEblNode();
+    expect(updated.data.trennrelaisMode).toBe('booster-loop');
+    expect(updated.data.trennrelaisDisabled).toBe(true);
+    expect(updated.data.shuntRouting).toBe('internal');
+
+    rerender(<ElectroblockInspector node={updated} onUpdateNodeData={updateNodeData} />);
+    expect((screen.getByLabelText(/^Internes Trennrelais$/i) as HTMLSelectElement).value).toBe(
+      'booster-loop'
+    );
+    expect((screen.getByLabelText(/Minus- \/ Shunt-Führung/i) as HTMLSelectElement).value).toBe('internal');
+
+    render(
+      <ReactFlowProvider>
+        <ElectroblockNode
+          id={updated.id}
+          type="electroblock"
+          data={updated.data}
+          selected={false}
+          dragging={false}
+          zIndex={0}
+          isConnectable
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          selectable
+          deletable
+          draggable
+        />
+      </ReactFlowProvider>
+    );
+    expect(screen.getByText('Booster eingeschleift')).toBeInTheDocument();
+    expect(screen.getByText('Interner Shunt aktiv')).toBeInTheDocument();
+  });
+
+  it('deaktiviert die gekoppelten Dropdowns beim Abwählen von Trennrelais/Shunt und aktualisiert ElectroblockNode', () => {
+    seedElectroblockInStore({ trennrelaisMode: 'booster-loop', shuntRouting: 'internal' });
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    const { rerender } = render(
+      <ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />
+    );
+
+    const relayCheckbox = screen.getByLabelText(/EBL besitzt internes Trennrelais/i) as HTMLInputElement;
+    const shuntCheckbox = screen.getByLabelText(/EBL besitzt internen Mess-Shunt/i) as HTMLInputElement;
+    expect(relayCheckbox.checked).toBe(true);
+    expect(shuntCheckbox.checked).toBe(true);
+
+    fireEvent.click(relayCheckbox);
+    fireEvent.click(shuntCheckbox);
+
+    const updated = currentEblNode();
+    expect(updated.data.hasInternalTrennrelais).toBe(false);
+    expect(updated.data.hasInternalShunt).toBe(false);
+
+    rerender(<ElectroblockInspector node={updated} onUpdateNodeData={updateNodeData} />);
+    expect(screen.getByLabelText(/^Internes Trennrelais$/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Minus- \/ Shunt-Führung/i)).toBeDisabled();
+
+    render(
+      <ReactFlowProvider>
+        <ElectroblockNode
+          id={updated.id}
+          type="electroblock"
+          data={updated.data}
+          selected={false}
+          dragging={false}
+          zIndex={0}
+          isConnectable
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          selectable
+          deletable
+          draggable
+        />
+      </ReactFlowProvider>
+    );
+    expect(screen.getByText('Kein Trennrelais')).toBeInTheDocument();
+    expect(screen.getByText('Ohne internen Shunt')).toBeInTheDocument();
+  });
+
+  it('aktualisiert efficiency im Store und speist die AC-Stromberechnung (acLoadDemandOf)', () => {
+    seedElectroblockInStore({ amps: 18, efficiency: 88 });
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    render(<ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />);
+    const effInput = screen.getByLabelText(/Wirkungsgrad \(%\)/i) as HTMLInputElement;
+    expect(effInput.value).toBe('88');
+
+    fireEvent.change(effInput, { target: { value: '75' } });
+    const updated = currentEblNode();
+    expect(updated.data.efficiency).toBe(75);
+
+    const basePlan = (eff: number) =>
+      computeCableCurrents({
+        nodes: [
+          { id: 'shore-1', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 16 } },
+          {
+            id: 'ebl-1',
+            type: 'electroblock',
+            position: { x: 200, y: 0 },
+            data: { amps: 18, efficiency: eff },
+          },
+          {
+            id: 'bat-1',
+            type: 'battery',
+            position: { x: 400, y: 0 },
+            data: { capacity: 200, nominalVoltage: 12.8 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e-ac',
+            source: 'shore-1',
+            sourceHandle: 'plus',
+            target: 'ebl-1',
+            targetHandle: 'ac_in',
+            data: { edgeDomain: 'AC_230V' },
+          },
+          {
+            id: 'e-dc',
+            source: 'ebl-1',
+            sourceHandle: 'plus',
+            target: 'bat-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+        ],
+      });
+
+    const acAt88 = basePlan(88).byEdgeId.get('e-ac')?.operatingCurrent ?? 0;
+    const acAt75 = basePlan(75).byEdgeId.get('e-ac')?.operatingCurrent ?? 0;
+    expect(acAt75).toBeGreaterThan(acAt88);
   });
 });

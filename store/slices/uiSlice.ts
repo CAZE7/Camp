@@ -79,6 +79,8 @@ export type UiSlice = Pick<
   | 'isKabelplanOpen'
   | 'setKabelplanOpen'
   | 'toggleKabelplan'
+  | 'isCanvasSearchOpen'
+  | 'setCanvasSearchOpen'
   | 'systemMessage'
   | 'setSystemMessage'
   | 'season'
@@ -112,6 +114,7 @@ export type UiSlice = Pick<
   | 'plannerMode'
   | 'setPlannerMode'
   | 'planView'
+  | 'lastCanvasView'
   | 'setPlanView'
   | 'activeDomains'
   | 'toggleDomain'
@@ -164,6 +167,9 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   isKabelplanOpen: false,
   setKabelplanOpen: (isOpen) => set({ isKabelplanOpen: isOpen }),
   toggleKabelplan: () => set((state) => ({ isKabelplanOpen: !state.isKabelplanOpen })),
+  isCanvasSearchOpen: false,
+  setCanvasSearchOpen: (isOpen) =>
+    set((state) => (state.isCanvasSearchOpen === isOpen ? state : { isCanvasSearchOpen: isOpen })),
   systemMessage: null,
   setSystemMessage: (msg) => set({ systemMessage: msg }),
   plannerErrors: [],
@@ -252,7 +258,15 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   // Darstellungsart des Elektrikplans (Detailplan / Einlinien / Stromkreise).
   // Unabhängig von viewMode und plannerMode; reine Lese-Ableitung (Regel Q).
   planView: 'detail',
-  setPlanView: (view) => set((state) => (state.planView === view ? state : { planView: view })),
+  lastCanvasView: 'detail',
+  setPlanView: (view) =>
+    set((state) => {
+      if (state.planView === view) return state;
+      return {
+        planView: view,
+        ...(view !== 'circuits' ? { lastCanvasView: view } : {}),
+      };
+    }),
   // Erst ein Auto-Wire-Lauf erzeugt einen Bericht; `null` heißt „noch nie
   // gelaufen“ und ist bewusst von „gelaufen, keine Konflikte“ unterscheidbar.
   autoWireReport: null,

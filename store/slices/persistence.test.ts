@@ -444,4 +444,57 @@ describe('Messwerte sind kein Planinhalt', () => {
     expect(legacyAc?.targetHandle).toBe('ac_in');
     expect(dcOut?.targetHandle).toBe('plus');
   });
+
+  it('migriert Legacy-Elektroblock-Enums (bypassed / ebl_internal) vor Schema-Sanitizing und erhält kanonische Werte beim Round-Trip', () => {
+    const migrated = migratePlannerPersisted(
+      {
+        nodes: [
+          {
+            id: 'ebl-1',
+            type: 'electroblock',
+            position: { x: 100, y: 100 },
+            data: {
+              label: 'Schaudt EBL 99',
+              eblModel: 'schaudt-ebl-99',
+              amps: 18,
+              efficiency: 88,
+              hasInternalTrennrelais: true,
+              trennrelaisMode: 'bypassed',
+              trennrelaisDisabled: true,
+              hasInternalShunt: true,
+              shuntRouting: 'ebl_internal',
+            },
+          },
+          {
+            id: 'ebl-bad',
+            type: 'electroblock',
+            position: { x: 400, y: 100 },
+            data: {
+              label: 'Defektes EBL',
+              trennrelaisMode: 'kaputt',
+              shuntRouting: 'unbekannt',
+            },
+          },
+        ],
+        edges: [],
+      },
+      PLANNER_STORAGE_VERSION
+    );
+
+    const ebl = migrated.nodes?.find((n) => n.id === 'ebl-1');
+    expect(ebl?.data.trennrelaisMode).toBe('booster-loop');
+    expect(ebl?.data.shuntRouting).toBe('internal');
+    expect(ebl?.data.efficiency).toBe(88);
+
+    // Round-Trip mit bereits kanonischen Werten bleibt verlustfrei
+    const roundTripped = migratePlannerPersisted(migrated, PLANNER_STORAGE_VERSION);
+    const eblAfterReload = roundTripped.nodes?.find((n) => n.id === 'ebl-1');
+    expect(eblAfterReload?.data.trennrelaisMode).toBe('booster-loop');
+    expect(eblAfterReload?.data.shuntRouting).toBe('internal');
+
+    // Echte ungültige Werte werden weiterhin gemäß Regel N verworfen
+    const badEbl = migrated.nodes?.find((n) => n.id === 'ebl-bad');
+    expect(badEbl?.data).not.toHaveProperty('trennrelaisMode');
+    expect(badEbl?.data).not.toHaveProperty('shuntRouting');
+  });
 });

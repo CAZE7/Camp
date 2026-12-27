@@ -19,6 +19,8 @@ export interface FusedBusbarSlotConfig {
   rating: number | null;
   fuseType: FuseType | null;
   label: string;
+  maxVoltageV: number | null;
+  breakingCapacityA: number | null;
 }
 
 export function fusedBusbarSlotHandleId(
@@ -80,7 +82,9 @@ export function readFusedBusbarSlot(
   const fuseType: FuseType | null = isFuseType(rawType) ? rawType : null;
   const rawLabel = data?.[`slot${slot}Label`];
   const label = typeof rawLabel === 'string' ? rawLabel.trim() : '';
-  return { slot, rating, fuseType, label };
+  const maxVoltageV = parsePositiveNumber(data?.[`slot${slot}MaxVoltageV`]);
+  const breakingCapacityA = parsePositiveNumber(data?.[`slot${slot}BreakingCapacityA`]);
+  return { slot, rating, fuseType, label, maxVoltageV, breakingCapacityA };
 }
 
 export function readFusedBusbarSlots(data: Record<string, unknown> | undefined): FusedBusbarSlotConfig[] {

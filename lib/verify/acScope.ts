@@ -16,9 +16,11 @@
  * Datengrundlage und Abgrenzung: docs/AC-230V-MODELLGRENZEN.md
  */
 
+import { TRANSFER_SWITCH_AC_TARGET_HANDLES } from '../domain/handleDomains';
 import {
   buildAcSystem,
   findAcBackfeedFindings,
+  getTransferSwitchInputSources,
   isCombiTransferInverter,
   isInterlockedTransferSwitch,
 } from '../electricalGraph/acSystem';
@@ -224,12 +226,17 @@ export function hasModeledTransferDevice(
   if (findAcBackfeedFindings(nodes, edges).length > 0) return false;
 
   const circuitBySource = new Map(acSystem.circuits.map((circuit) => [circuit.sourceId, circuit]));
+  const transferSwitchInputs = getTransferSwitchInputSources(nodes, edges);
 
   return nodes.some((node) => {
     if (isInterlockedTransferSwitch(node)) {
-      const hasUpstreamFeed = acSystem.circuits.some(
-        (circuit) => circuit.sourceId !== node.id && circuit.distributionIds.includes(node.id)
-      );
+      const terminalFeeds = transferSwitchInputs.get(node.id);
+      const hasUpstreamFeed =
+        terminalFeeds !== undefined &&
+        TRANSFER_SWITCH_AC_TARGET_HANDLES.some((handle) => {
+          const upstreamSources = terminalFeeds.get(handle);
+          return upstreamSources !== undefined && upstreamSources.some((srcId) => srcId !== node.id);
+        });
       const outputCircuit = circuitBySource.get(node.id);
       const hasDownstreamFeed =
         outputCircuit !== undefined &&

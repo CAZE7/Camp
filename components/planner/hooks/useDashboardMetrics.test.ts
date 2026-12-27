@@ -746,6 +746,47 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
     expect(result.current.chargingTimeStr).toBe('Kein Ladegerät');
   });
 
+  it('nutzt den Wirkungsgrad des verknüpften Wechselrichters (92 %) für den 230-V-Tagesverbrauch', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat1',
+        type: 'battery',
+        data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        data: { label: 'Inverter 92%', continuousPower: 1500, watts: 1500, efficiency: 92 },
+        position: { x: 200, y: 0 },
+      },
+      {
+        id: 'c230',
+        type: 'consumer230v',
+        data: { label: 'Kaffeemaschine', watts: 920, hours: 1 },
+        position: { x: 400, y: 0 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-ac',
+        source: 'inv1',
+        target: 'c230',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    const { result } = renderHook(() => useDashboardMetrics(nodes, edges, 'summer', 0));
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    // 920 W * 1 h / 12.8 V / 0.92 = 78.125 Ah
+    expect(result.current.dailyConsumptionAh).toBeCloseTo(920 / 12.8 / 0.92, 4);
+  });
+
   it('recalculates charging time and energyBalance after chargerAmps changes within debounce window', () => {
     const initialNodes: Node[] = [
       {
@@ -787,5 +828,216 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
 
     // (100 / 70) * 1.15 = 1.6428 → 1.6 Stunden
     expect(result.current.chargingTimeStr).toBe('1.6 Stunden');
+  });
+
+  describe('Battery bank topology alignment (2S, 4S, 2S2P, 4S AGM)', () => {
+    const mkBat = (id: string, data: Record<string, unknown>): Node => ({
+      id,
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: {
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        ...data,
+      },
+    });
+
+    it('aligns 4S 48 V 100 Ah LiFePO4 autarky, charging time, and energyBalance without 4x inflation', () => {
+      const nodes: Node[] = [
+        mkBat('b1', { bankId: 'bank-48v', bankTopology: 'series' }),
+        mkBat('b2', { bankId: 'bank-48v', bankTopology: 'series' }),
+        mkBat('b3', { bankId: 'bank-48v', bankTopology: 'series' }),
+        mkBat('b4', { bankId: 'bank-48v', bankTopology: 'series' }),
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 0, y: 0 },
+          data: { watts: 500, hours: 24 }, // 12.000 Wh / 51,2 V = 234,375 Ah/Tag
+        },
+        {
+          id: 'ch1',
+          type: 'acBatteryCharger',
+          position: { x: 0, y: 0 },
+          data: { amps: 20 },
+        },
+      ];
+
+      const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
+      expect(result.current.systemVoltage).toBeCloseTo(51.2, 2);
+      expect(result.current.energyBalance.nominalCapacityAh).toBe(100);
+      expect(result.current.energyBalance.usableCapacityAh).toBeLessThan(90);
+      // Ladezeit für 100 Ah bei 20 A: (100 / 20) * 1.15 = 5.8 Stunden (nicht 23.0 Stunden)
+      expect(result.current.chargingTimeStr).toBe('5.8 Stunden');
+      // ~86.9 Ah / (234.375 / 24) ≈ 8.9 h → 0 Tage / 8 Stunden (nicht 1 Tag / 12 Stunden)
+      expect(result.current.autarkyStr).toBe('0 Tage / 8 Stunden');
+    });
+
+    it('uses 200 Ah and splits Peukert current across 2 parallel strings for 2S2P 24 V 100 Ah LiFePO4', () => {
+      const sp = {
+        bankId: 'bank-2s2p',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+      };
+      const nodes: Node[] = [
+        mkBat('b1', sp),
+        mkBat('b2', sp),
+        mkBat('b3', sp),
+        mkBat('b4', sp),
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 0, y: 0 },
+          data: { watts: 250, hours: 24 }, // 6.000 Wh / 25,6 V = 234,375 Ah/Tag → 9,77 A / 2 = 4,88 A ≤ C20
+        },
+        {
+          id: 'ch1',
+          type: 'acBatteryCharger',
+          position: { x: 0, y: 0 },
+          data: { amps: 20 },
+        },
+      ];
+
+      const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
+      expect(result.current.systemVoltage).toBeCloseTo(25.6, 2);
+      expect(result.current.energyBalance.nominalCapacityAh).toBe(200);
+      expect(result.current.energyBalance.usableCapacityAh).toBeCloseTo(180, 2);
+      // Ladezeit für 200 Ah bei 20 A: (200 / 20) * 1.15 = 11.5 Stunden
+      expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+      // 180 / (234.375 / 24) = 18.432 h → 0 Tage / 18 Stunden
+      expect(result.current.autarkyStr).toBe('0 Tage / 18 Stunden');
+    });
+
+    it('uses 100 Ah and full string current for 2S 24 V 100 Ah bank', () => {
+      const nodes: Node[] = [
+        mkBat('b1', { chemistry: 'AGM', nominalVoltage: 12, bankId: 'bank-2s', bankTopology: 'series' }),
+        mkBat('b2', { chemistry: 'AGM', nominalVoltage: 12, bankId: 'bank-2s', bankTopology: 'series' }),
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 0, y: 0 },
+          data: { watts: 240, hours: 24 }, // 240 Ah @ 24 V → 10 A
+        },
+        {
+          id: 'ch1',
+          type: 'acBatteryCharger',
+          position: { x: 0, y: 0 },
+          data: { amps: 10 },
+        },
+      ];
+
+      const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
+      expect(result.current.energyBalance.nominalCapacityAh).toBe(100);
+      expect(result.current.energyBalance.usableCapacityAh).toBeCloseTo(50 * Math.pow(0.5, 0.12), 2);
+      // Ladezeit für 100 Ah bei 10 A: 11.5 Stunden
+      expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+      // 46.008 / 10 = 4.6 h → 0 Tage / 4 Stunden
+      expect(result.current.autarkyStr).toBe('0 Tage / 4 Stunden');
+    });
+
+    it('applies full 20 A string current to 4S 48 V 100 Ah AGM bank and reports ~2 h autarky instead of 10 h', () => {
+      const agm4s = {
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+        bankId: 'bank-4s-agm',
+        bankTopology: 'series',
+      };
+      const nodes: Node[] = [
+        mkBat('b1', agm4s),
+        mkBat('b2', agm4s),
+        mkBat('b3', agm4s),
+        mkBat('b4', agm4s),
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 0, y: 0 },
+          data: { watts: 960, hours: 24 }, // 20 A Dauerstrom @ 48 V
+        },
+      ];
+
+      const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
+      expect(result.current.systemVoltage).toBeCloseTo(48, 2);
+      expect(result.current.energyBalance.nominalCapacityAh).toBe(100);
+      // 100 * 0.5 * (5/20)^0.12 ≈ 42.337 Ah → 42.337 / 20 = 2.117 h → 0 Tage / 2 Stunden
+      expect(result.current.energyBalance.usableCapacityAh).toBeCloseTo(50 * Math.pow(5 / 20, 0.12), 2);
+      expect(result.current.autarkyStr).toBe('0 Tage / 2 Stunden');
+    });
+
+    it('recalculates after debounce when bankId, bankTopology, bankSeries, or bankParallel changes', () => {
+      const baseNodes = (extra: Record<string, unknown>): Node[] => [
+        mkBat('b1', extra),
+        mkBat('b2', extra),
+        mkBat('b3', extra),
+        mkBat('b4', extra),
+        { id: 'ch1', type: 'acBatteryCharger', position: { x: 0, y: 0 }, data: { amps: 20 } },
+      ];
+
+      // Start: 4P (400 Ah → (400 / 20) * 1.15 = 23.0 Stunden)
+      const { result, rerender } = renderHook(
+        ({ nodes }) => useDashboardMetrics(nodes, emptyEdges, 'summer', 0),
+        {
+          initialProps: {
+            nodes: baseNodes({ bankId: 'bank-a', bankTopology: 'parallel' }),
+          },
+        }
+      );
+      expect(result.current.chargingTimeStr).toBe('23.0 Stunden');
+      expect(result.current.energyBalance.nominalCapacityAh).toBe(400);
+
+      // Edit bankTopology: parallel → series (100 Ah → 5.8 Stunden)
+      rerender({ nodes: baseNodes({ bankId: 'bank-a', bankTopology: 'series' }) });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(result.current.chargingTimeStr).toBe('5.8 Stunden');
+      expect(result.current.energyBalance.nominalCapacityAh).toBe(100);
+
+      // Edit bankTopology + bankSeries + bankParallel: series → 2S2P (200 Ah → 11.5 Stunden)
+      rerender({
+        nodes: baseNodes({
+          bankId: 'bank-a',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+        }),
+      });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+      expect(result.current.energyBalance.nominalCapacityAh).toBe(200);
+
+      // Edit only bankSeries / bankParallel: 2S2P → 4S1P (100 Ah → 5.8 Stunden)
+      rerender({
+        nodes: baseNodes({
+          bankId: 'bank-a',
+          bankTopology: 'series-parallel',
+          bankSeries: 4,
+          bankParallel: 1,
+        }),
+      });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(result.current.chargingTimeStr).toBe('5.8 Stunden');
+      expect(result.current.energyBalance.nominalCapacityAh).toBe(100);
+
+      // Edit only bankId on two batteries to split into two separate 2S banks (100 + 100 = 200 Ah)
+      const splitNodes: Node[] = [
+        mkBat('b1', { bankId: 'bank-a', bankTopology: 'series' }),
+        mkBat('b2', { bankId: 'bank-a', bankTopology: 'series' }),
+        mkBat('b3', { bankId: 'bank-b', bankTopology: 'series' }),
+        mkBat('b4', { bankId: 'bank-b', bankTopology: 'series' }),
+        { id: 'ch1', type: 'acBatteryCharger', position: { x: 0, y: 0 }, data: { amps: 20 } },
+      ];
+      rerender({ nodes: splitNodes });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(result.current.energyBalance.nominalCapacityAh).toBe(200);
+      expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+    });
   });
 });

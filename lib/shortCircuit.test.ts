@@ -368,3 +368,99 @@ describe('DOM-002 — Regelanker begründet die Bauformwahl', () => {
     expect(VDE_SOLAR_VMP_VOLTAGE).toBe(18);
   });
 });
+
+describe('Spannungsskalierung des Batterie-Innenwiderstands (24 V / 48 V)', () => {
+  it('skaliert die Faustformel proportional zu nominalVoltage / chemistryReferenceVoltage', () => {
+    // LiFePO4 (Ref 12,8 V, 3 mΩ @ 100 Ah): 12,8 V → 3 mΩ, 25,6 V → 6 mΩ, 51,2 V → 12 mΩ
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp12', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 })
+      )
+    ).toBeCloseTo(3, 10);
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp24', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 25.6 })
+      )
+    ).toBeCloseTo(6, 10);
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp48', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 51.2 })
+      )
+    ).toBeCloseTo(12, 10);
+
+    // AGM (Ref 12,0 V, 5 mΩ @ 100 Ah): 24 V → 10 mΩ, 48 V → 20 mΩ
+    expect(
+      internalResistanceMilliOhmOf(battery('agm24', { capacity: 100, chemistry: 'AGM', nominalVoltage: 24 }))
+    ).toBeCloseTo(10, 10);
+    expect(
+      internalResistanceMilliOhmOf(battery('agm48', { capacity: 100, chemistry: 'AGM', nominalVoltage: 48 }))
+    ).toBeCloseTo(20, 10);
+
+    // Gel / Blei (Ref 12,0 V, 6 mΩ @ 100 Ah): 24 V → 12 mΩ, 48 V → 24 mΩ
+    expect(
+      internalResistanceMilliOhmOf(battery('gel24', { capacity: 100, chemistry: 'Gel', nominalVoltage: 24 }))
+    ).toBeCloseTo(12, 10);
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('blei48', { capacity: 100, chemistry: 'Blei', nominalVoltage: 48 })
+      )
+    ).toBeCloseTo(24, 10);
+
+    // Expliziter Datenblattwert schlägt auch bei 48 V die skalierte Faustformel
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp48-explicit', {
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 51.2,
+          internalResistance: 9.5,
+        })
+      )
+    ).toBe(9.5);
+  });
+
+  it('nativer 51,2-V-100-Ah-LiFePO4-Block entspricht physikalisch 4× 12,8 V 100 Ah in Reihe', () => {
+    const native48 = battery('renogy-48', {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 51.2,
+    });
+    const series4x12 = [1, 2, 3, 4].map((i) =>
+      battery(`s-${i}`, {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'bank-4s',
+        bankTopology: 'series',
+      })
+    );
+
+    expect(internalResistanceMilliOhmOf(native48)).toBeCloseTo(12, 10);
+    expect(bankEquivalentRiMilliOhm(series4x12)).toBeCloseTo(12, 10);
+    expect(batteryShortCircuitCurrentA(native48)).toBeCloseTo(4266.67, 1);
+    expect(bankShortCircuitCurrentA(series4x12)).toBeCloseTo(4266.67, 1);
+  });
+
+  it('2× parallele 51,2-V-100-Ah-LiFePO4-Blöcke: Ri = 6 mΩ, Ik = 8533,3 A (< 20 kA Class T)', () => {
+    const parallel48 = [
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        bankId: 'house-48v',
+        bankTopology: 'parallel',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        bankId: 'house-48v',
+        bankTopology: 'parallel',
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(parallel48)).toBeCloseTo(6, 10);
+    const ik = bankShortCircuitCurrentA(parallel48);
+    expect(ik).toBeCloseTo(8533.33, 1);
+    expect(ik!).toBeLessThan(breakingCapacityAOf('classT', undefined, 51.2)!);
+  });
+});

@@ -2,13 +2,29 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore as useFlowStore } from '@xyflow/react';
-import { ChevronLeft, ChevronRight, Droplets, Frame, Minimize2, Redo2, Undo2, Zap } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Droplets,
+  Frame,
+  Minimize2,
+  Redo2,
+  Search,
+  SlidersHorizontal,
+  Undo2,
+  Zap,
+} from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import { useMediaQuery } from '../hooks/useMediaCapabilities';
+import { PHONE_LANDSCAPE_QUERY } from './breakpoints';
 import { CanvasDisplayOptions } from './CanvasDisplayOptions';
-import { PlannerModeSwitch } from './PlannerModeSwitch';
-import { PlanViewSwitch } from './PlanViewSwitch';
+import { PLANNER_MODES, PlannerModeSwitch } from './PlannerModeSwitch';
+import { PLAN_VIEWS, PlanViewSwitch } from './PlanViewSwitch';
+import { useDismissableLayer } from './useDismissableLayer';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import type { Domain } from '../utils/domainFilter';
 
 function LivePhoneZoomReadout() {
@@ -26,15 +42,13 @@ function LivePhoneZoomReadout() {
 /**
  * Werkzeugzone des Handy-Schaltplans — IM Fluss, nicht darüber (Spec §6.2).
  *
- * Zwei Zeilen im Hochformat: Verlauf/Zoom, dann Planbereich und Modus. Im
- * flachen Querformat (Höhe ≤ 500 px) bleibt es eine waagerecht scrollbare
- * Zeile. „Darstellung“ ist ein zugeklappter Bereich DIESER Zone: Aufklappen
- * vergrößert die Zone und verkleinert die Fläche — es entsteht kein
- * `fixed`-Popover über dem Plan.
- *
- * Die Modus-Erklärung steht als eine gekürzte Zeile hier (voller Satz in
- * `title` und `aria-label`), damit das schwebende Kärtchen im Canvas auf dem
- * Handy entfallen kann.
+ * Eine kompakte, nicht umbrechende Primärzeile (≤ 60 px hoch) im Hoch- wie
+ * Querformat. Sekundäre Steuerungen (Bereich, Arbeitsmodus, Darstellungsart,
+ * Zoom, Fokus, Darstellungsoptionen, Modus-Hinweis) liegen im Hochformat in
+ * einem aufklappbaren, höhenbegrenzten Blatt (`max-height: 45dvh`) direkt
+ * unterhalb der Primärzeile im normalen Fluss. Im flachen Querformat stehen
+ * Modus- und Ansichtsumschalter kompakt neben den Primäraktionen; Zoom,
+ * Bereich, Fokus und „Darstellung“ öffnen über den kompakten Auslöser.
  */
 export function PhoneCanvasTools({
   zoomPercent,
@@ -71,14 +85,42 @@ export function PhoneCanvasTools({
   const setBackboneGrouping = usePlannerStore((state) => state.setBackboneGrouping);
   const detailLevel = usePlannerStore((state) => state.detailLevel);
   const setDetailLevel = usePlannerStore((state) => state.setDetailLevel);
-  const [displayOpen, setDisplayOpen] = useState(false);
+  const isCanvasSearchOpen = usePlannerStore((state) => state.isCanvasSearchOpen ?? false);
+  const isLandscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const selectionCount = usePlannerStore((state) => state.selectedNodes.length + state.selectedEdges.length);
 
+  const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
   const showElectricDisplayControls = !isCircuitsView && domainCapabilities.hasElectricDisplayControls;
+  const canOpenSheet = isLandscape ? showElectricDisplayControls : true;
+
+  // Render-Zeit-Abgleich statt setState im Effect (react-hooks/set-state-in-effect):
+  // Schließt das Blatt, wenn der Wechsel ins Querformat oder in eine Ansicht
+  // ohne Blattinhalt (z. B. Stromkreise/Wasser im Querformat) erfolgt.
+  const [syncedSheetAvailability, setSyncedSheetAvailability] = useState({
+    isLandscape,
+    canOpenSheet,
+  });
+  if (
+    syncedSheetAvailability.isLandscape !== isLandscape ||
+    syncedSheetAvailability.canOpenSheet !== canOpenSheet
+  ) {
+    setSyncedSheetAvailability({ isLandscape, canOpenSheet });
+    if (!canOpenSheet || syncedSheetAvailability.isLandscape !== isLandscape) {
+      setSheetOpen(false);
+    }
+  }
+
+  useDismissableLayer({
+    open: sheetOpen,
+    refs: [wrapRef],
+    onDismiss: () => setSheetOpen(false),
+  });
 
   const updateScrollCues = useCallback(() => {
     const el = toolbarRef.current;
@@ -102,7 +144,7 @@ export function PhoneCanvasTools({
       window.removeEventListener('resize', updateScrollCues);
       observer?.disconnect();
     };
-  }, [updateScrollCues, viewMode, planView, displayOpen]);
+  }, [updateScrollCues, viewMode, planView, sheetOpen, isLandscape]);
 
   const scrollToolbarBy = useCallback((delta: number) => {
     const el = toolbarRef.current;
@@ -114,12 +156,24 @@ export function PhoneCanvasTools({
     }
   }, []);
 
-  const caption =
+  const baseCaption =
     plannerMode === 'physisch'
       ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
       : plannerMode === 'pruefung'
         ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
         : 'Planung: Was gehört elektrisch zusammen?';
+  const caption = isSingleLineView
+    ? `Einlinien-Übersicht: Detailbearbeitung im Detailplan. ${baseCaption}`
+    : baseCaption;
+
+  const activeModeShort = PLANNER_MODES.find((entry) => entry.mode === plannerMode)?.short ?? 'Plan';
+  const activeViewShort = PLAN_VIEWS.find((entry) => entry.view === planView)?.short ?? 'Detail';
+  const summaryLabel =
+    viewMode === 'water'
+      ? 'Wasser'
+      : isCircuitsView
+        ? activeViewShort
+        : `${activeModeShort} · ${activeViewShort}`;
 
   const zoomIn = () => window.dispatchEvent(new CustomEvent('planner-zoom-in'));
   const zoomOut = () => window.dispatchEvent(new CustomEvent('planner-zoom-out'));
@@ -155,6 +209,25 @@ export function PhoneCanvasTools({
     </div>
   );
 
+  const searchButton = (
+    <button
+      type="button"
+      data-testid="phone-search"
+      onClick={() => {
+        setSheetOpen(false);
+        window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+      }}
+      aria-label="Im Plan suchen"
+      aria-pressed={isCanvasSearchOpen}
+      title="Im Plan suchen"
+      className={`cad-btn min-h-11 min-w-11 shrink-0 justify-center ${
+        isCanvasSearchOpen ? 'cad-btn--active' : 'cad-btn--line'
+      }`}
+    >
+      <Search size={18} aria-hidden="true" />
+    </button>
+  );
+
   const detailButton = (
     <button
       type="button"
@@ -166,14 +239,90 @@ export function PhoneCanvasTools({
           ? `Details (${selectionCount}): Eigenschaften der Auswahl öffnen`
           : 'Details: Eigenschaften der Auswahl öffnen'
       }
-      className={`cad-btn cad-btn--line min-h-11 shrink-0 ${isCircuitsView ? 'ml-auto' : ''}`}
+      className="cad-btn cad-btn--line min-h-11 shrink-0 px-2 text-xs"
     >
       Details{selectionCount > 0 ? ` (${selectionCount})` : ''}
     </button>
   );
 
+  const zoomControls = (
+    <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Zoom">
+      <button
+        type="button"
+        data-testid="phone-zoom-out"
+        aria-label="Verkleinern"
+        onClick={zoomOut}
+        className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+      >
+        −
+      </button>
+      {zoomPercent !== undefined ? (
+        <span
+          className="min-w-10 shrink-0 text-center text-xs text-ink-soft tabular-nums"
+          data-testid="phone-zoom"
+        >
+          {Math.round(zoomPercent)} %
+        </span>
+      ) : (
+        <LivePhoneZoomReadout />
+      )}
+      <button
+        type="button"
+        data-testid="phone-zoom-in"
+        aria-label="Vergrößern"
+        onClick={zoomIn}
+        className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+      >
+        +
+      </button>
+    </div>
+  );
+
+  const focusButton = (
+    <button
+      type="button"
+      data-testid="phone-focus-toggle"
+      aria-pressed={focusMode}
+      aria-label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
+      onClick={() => setFocusMode(!focusMode)}
+      className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
+    >
+      {focusMode ? <Minimize2 size={18} aria-hidden="true" /> : <Frame size={18} aria-hidden="true" />}
+    </button>
+  );
+
+  const displayOptions = (
+    <div
+      id="phone-display-options"
+      data-testid="phone-display-options"
+      className="border-t border-border p-2"
+    >
+      <CanvasDisplayOptions
+        variant="flow"
+        activeDomains={activeDomains}
+        onToggleDomain={onToggleDomain}
+        trunkMode={trunkMode}
+        onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
+        backboneGrouping={backboneGrouping}
+        onToggleBackboneGrouping={() => {
+          if (!selectPlannerCapabilities(usePlannerStore.getState()).canToggleBackboneGrouping) return;
+          setBackboneGrouping(!backboneGrouping);
+        }}
+        backboneGroupingDisabled={!capabilities.canToggleBackboneGrouping}
+        backboneGroupingDisabledReason={
+          isSingleLineView ? 'Nur im Detailplan verfügbar — Einlinien nutzt Funktionszonen' : undefined
+        }
+        detailLevel={detailLevel}
+        onSelectDetailLevel={setDetailLevel}
+      />
+    </div>
+  );
+
   return (
-    <div className="planner-phone-toolbar-wrap relative flex min-w-0 shrink-0 items-stretch border-b border-border bg-surface-panel">
+    <div
+      ref={wrapRef}
+      className="planner-phone-toolbar-wrap relative flex min-w-0 shrink-0 items-stretch border-b border-border bg-surface-panel"
+    >
       {canScrollLeft && (
         <button
           type="button"
@@ -190,23 +339,9 @@ export function PhoneCanvasTools({
         data-testid="phone-canvas-toolbar"
         data-overflow-left={canScrollLeft ? 'true' : 'false'}
         data-overflow-right={canScrollRight ? 'true' : 'false'}
-        // Die Zone liegt IM Fluss und darf die Fläche nicht auffressen. Im
-        // flachen Querformat (393 px hoch) schob der aufgeklappte Bereich
-        // „Darstellung“ die Zeichenfläche auf 0 px und lief unter die Fußleiste
-        // (gemessen 852×393). Deshalb scrollt die Zone ab einer Höhengrenze in
-        // sich (`overscroll-behavior: contain`) — der Deckel setzt CSS, weil er
-        // von der Fensterhöhe abhängt (33dvh, nie bis zur Fußleiste).
-        className="planner-phone-toolbar flex min-w-0 flex-1 flex-col overflow-x-auto overflow-y-auto overscroll-contain bg-surface-panel"
+        className="planner-phone-toolbar flex min-w-0 flex-1 flex-col overflow-x-auto bg-surface-panel"
       >
-        {/*
-        Hochformat: Die Zeile BRICHT UM, statt seitlich zu scrollen (Spec §6.2
-        sieht Scrollen nur im flachen Querformat vor). Bei 320 px passen neun
-        Knöpfe à 44 px nicht in eine Zeile; „Übersicht“ und „Darstellung“
-        lagen hinter dem rechten Rand (gemessen: rechte Kante 339 bzw. 494 px
-        im 320-px-Fenster) und waren damit unerreichbar. Im Querformat bleibt
-        es bei EINER Zeile, dort scrollt sie waagerecht.
-      */}
-        <div className="flex flex-wrap items-center gap-1 overflow-x-auto overscroll-x-contain px-2 py-1">
+        <div className="planner-phone-toolbar__primary flex flex-nowrap items-center gap-1 px-1.5 py-1">
           <button
             type="button"
             data-testid="mobile-undo"
@@ -227,140 +362,163 @@ export function PhoneCanvasTools({
           >
             <Redo2 size={18} aria-hidden="true" />
           </button>
-          <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
-          {isCircuitsView ? (
+          {isLandscape && searchButton}
+
+          {!isCircuitsView && (
+            <button
+              type="button"
+              // Alte Kennung bewusst beibehalten: Die E2E-Suite misst „Übersicht“
+              // seit der ersten Handy-Runde unter `mobile-overview`; die Aktion
+              // ist dieselbe (`planner-fit-view`, volle Ansicht).
+              data-testid="mobile-overview"
+              onClick={onFitView}
+              className="cad-btn cad-btn--line min-h-11 shrink-0 px-2 text-xs"
+            >
+              Übersicht
+            </button>
+          )}
+
+          {detailButton}
+
+          {isLandscape ? (
             <>
-              {areaTabs}
-              {detailButton}
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                data-testid="phone-zoom-out"
-                aria-label="Verkleinern"
-                onClick={zoomOut}
-                className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-              >
-                −
-              </button>
-              {zoomPercent !== undefined ? (
-                <span
-                  className="min-w-10 shrink-0 text-center text-xs text-ink-soft tabular-nums"
-                  data-testid="phone-zoom"
-                >
-                  {Math.round(zoomPercent)} %
-                </span>
-              ) : (
-                <LivePhoneZoomReadout />
+              {(isCircuitsView || viewMode === 'water') && (
+                <>
+                  <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
+                  {areaTabs}
+                </>
               )}
-              <button
-                type="button"
-                data-testid="phone-zoom-in"
-                aria-label="Vergrößern"
-                onClick={zoomIn}
-                className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                // Alte Kennung bewusst beibehalten: Die E2E-Suite misst „Übersicht“
-                // seit der ersten Handy-Runde unter `mobile-overview`; die Aktion
-                // ist dieselbe (`planner-fit-view`, volle Ansicht).
-                data-testid="mobile-overview"
-                onClick={onFitView}
-                className="cad-btn cad-btn--line min-h-11 shrink-0"
-              >
-                Übersicht
-              </button>
-              {/*
-              Eigenschaften der Auswahl. Im Handy-Entwurf öffnete ein ZWEITES
-              Antippen auf dem Schaltplan das Detail (Spec §7); auf einer
-              Zeichenfläche mit Pan- und Verbindungsgesten ist ein Doppeltipp
-              jedoch nicht verlässlich von „zwei Verbindungsversuchen“ zu
-              unterscheiden. Der Weg ist deshalb ein sichtbarer Knopf — dieselbe
-              Ebene, dieselbe Store-Auswahl, nur ohne Gestenrisiko.
-            */}
-              {detailButton}
-              {domainCapabilities.hasElectricDisplayControls && (
+              {viewMode === 'water' && (
+                <>
+                  <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
+                  {zoomControls}
+                  {focusButton}
+                </>
+              )}
+              {!isCircuitsView && domainCapabilities.hasElectricDisplayControls && (
+                <div className="planner-phone-toolbar__switch shrink-0">
+                  <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+                </div>
+              )}
+              {viewMode === 'electric' && (
+                <div className="planner-phone-toolbar__switch shrink-0">
+                  <PlanViewSwitch view={planView} onSelect={setPlanView} />
+                </div>
+              )}
+              {showElectricDisplayControls && (
                 <button
                   type="button"
                   data-testid="phone-display-toggle"
-                  aria-expanded={displayOpen}
-                  aria-controls="phone-display-options"
-                  onClick={() => setDisplayOpen((open) => !open)}
-                  className="cad-btn cad-btn--line min-h-11 shrink-0"
+                  aria-expanded={sheetOpen}
+                  aria-controls="phone-controls-sheet"
+                  onClick={() => setSheetOpen((open) => !open)}
+                  className={`cad-btn ml-auto min-h-11 shrink-0 gap-1 px-2 text-xs ${
+                    sheetOpen ? 'cad-btn--active' : 'cad-btn--line'
+                  }`}
                 >
-                  Darstellung
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                  <span>Darstellung</span>
                 </button>
               )}
-              <button
-                type="button"
-                data-testid="phone-focus-toggle"
-                aria-pressed={focusMode}
-                aria-label={focusMode ? 'Fokusmodus verlassen' : 'Vollbild (Fokusmodus)'}
-                onClick={() => setFocusMode(!focusMode)}
-                className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
-              >
-                {focusMode ? (
-                  <Minimize2 size={18} aria-hidden="true" />
-                ) : (
-                  <Frame size={18} aria-hidden="true" />
-                )}
-              </button>
             </>
+          ) : (
+            <button
+              type="button"
+              data-testid="phone-controls-toggle"
+              aria-expanded={sheetOpen}
+              aria-controls="phone-controls-sheet"
+              aria-label={`${summaryLabel}: Ansicht und Darstellung ${sheetOpen ? 'schließen' : 'öffnen'}`}
+              onClick={() => setSheetOpen((open) => !open)}
+              className={`planner-phone-summary-pill cad-btn ml-auto min-h-11 min-w-0 shrink-0 gap-1 rounded-full px-2.5 text-xs font-semibold ${
+                sheetOpen ? 'planner-phone-summary-pill--open' : ''
+              }`}
+            >
+              {viewMode === 'water' ? (
+                <Droplets size={14} aria-hidden="true" className="shrink-0" />
+              ) : (
+                <Zap size={14} aria-hidden="true" className="shrink-0" />
+              )}
+              <span className="truncate">{summaryLabel}</span>
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className={`shrink-0 transition-transform ${sheetOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
           )}
         </div>
 
-        {!isCircuitsView && (
-          <div className="flex items-center gap-1 border-t border-rule px-2 py-1">
-            {areaTabs}
-            {domainCapabilities.hasElectricDisplayControls && (
+        {sheetOpen && canOpenSheet && (
+          <div
+            id="phone-controls-sheet"
+            data-testid="phone-controls-sheet"
+            className="planner-phone-controls-sheet flex flex-col border-t border-rule bg-surface-panel"
+          >
+            {isLandscape ? (
               <>
-                <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
-                <div className="min-w-0 shrink-0">
-                  <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+                <div className="flex flex-wrap items-center gap-2 px-2 py-1.5">
+                  {areaTabs}
+                  <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
+                  {zoomControls}
+                  <div className="ml-auto flex shrink-0 items-center">{focusButton}</div>
                 </div>
+                {showElectricDisplayControls && (
+                  <>
+                    <p
+                      data-testid="planner-mode-caption"
+                      title={caption}
+                      aria-label={caption}
+                      className="border-t border-rule px-2 py-1 text-xs text-ink-soft"
+                    >
+                      {caption}
+                    </p>
+                    {displayOptions}
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5 px-2 py-1.5">
+                  {areaTabs}
+                  {!isCircuitsView && domainCapabilities.hasElectricDisplayControls && (
+                    <>
+                      <span className="cad-toolbar__sep shrink-0" aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+                      </div>
+                    </>
+                  )}
+                  <div className="ml-auto shrink-0">{searchButton}</div>
+                </div>
+
+                {viewMode === 'electric' && (
+                  <div className="flex items-center border-t border-rule px-2 py-1.5">
+                    <PlanViewSwitch view={planView} onSelect={setPlanView} />
+                  </div>
+                )}
+
+                {!isCircuitsView && (
+                  <div className="flex items-center justify-between gap-2 border-t border-rule px-2 py-1.5">
+                    {zoomControls}
+                    {focusButton}
+                  </div>
+                )}
+
+                {showElectricDisplayControls && (
+                  <>
+                    <p
+                      data-testid="planner-mode-caption"
+                      title={caption}
+                      aria-label={caption}
+                      className="border-t border-rule px-2 py-1.5 text-xs text-ink-soft"
+                    >
+                      {caption}
+                    </p>
+                    {displayOptions}
+                  </>
+                )}
               </>
             )}
-          </div>
-        )}
-
-        {viewMode === 'electric' && (
-          <div className="flex items-center border-t border-rule px-2 py-1">
-            <PlanViewSwitch view={planView} onSelect={setPlanView} />
-          </div>
-        )}
-
-        {showElectricDisplayControls && (
-          <p
-            data-testid="planner-mode-caption"
-            title={caption}
-            aria-label={caption}
-            className="truncate border-t border-rule px-2 py-1 text-xs text-ink-soft"
-          >
-            {caption}
-          </p>
-        )}
-
-        {showElectricDisplayControls && displayOpen && (
-          <div
-            id="phone-display-options"
-            data-testid="phone-display-options"
-            className="border-t border-border p-2"
-          >
-            <CanvasDisplayOptions
-              variant="flow"
-              activeDomains={activeDomains}
-              onToggleDomain={onToggleDomain}
-              trunkMode={trunkMode}
-              onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
-              backboneGrouping={backboneGrouping}
-              onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
-              detailLevel={detailLevel}
-              onSelectDetailLevel={setDetailLevel}
-            />
           </div>
         )}
       </div>

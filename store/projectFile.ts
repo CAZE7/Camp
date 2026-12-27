@@ -35,6 +35,7 @@
  */
 import type { Edge, Node } from '@xyflow/react';
 import { sanitizeCustomPresetList, type CustomHardwarePreset } from '../lib/domain/customPresets';
+import { normalizeElectroblockNodeData } from '../lib/domain/electroblock';
 import { sanitizeEdgeDataBySchema } from '../lib/edgeSchema';
 import { isKnownNodeType, sanitizeNodeDataBySchema } from '../lib/nodeSchema';
 import {
@@ -330,7 +331,8 @@ export function parsePlannerProject(text: string): ProjectParseResult {
 
   const sanitizeNode = (node: Node): Node => {
     const raw = (node.data ?? {}) as Record<string, unknown>;
-    const { data, removedFields } = sanitizeNodeDataBySchema(node.type, raw);
+    const normalized = normalizeElectroblockNodeData(node.type, raw);
+    const { data, removedFields } = sanitizeNodeDataBySchema(node.type, normalized);
     if (removedFields.length > 0) {
       warnings.push(`Knoten „${node.id}“: ungültige Werte in ${removedFields.join(', ')} wurden verworfen.`);
     }

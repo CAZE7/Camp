@@ -25,22 +25,38 @@ export type CableLengthResolution = { length: number; estimated: boolean };
 
 /**
  * Resolves the electrical length shown/used for a cable edge. Explicit plan
- * data wins; otherwise use the routed path in canvas pixels, then the endpoint
- * distance, and finally the caller's fallback when geometry is unavailable.
+ * data wins; for planning assumptions (`lengthIsAssumption`), the conservative
+ * maximum of stored and routed length is used when both exist. Otherwise use
+ * the routed path in canvas pixels, then the endpoint distance, and finally
+ * the caller's fallback when geometry is unavailable.
  */
 export function resolveCableLength(
   rawLength: unknown,
   sourcePosition: { x: number; y: number } | undefined,
   targetPosition: { x: number; y: number } | undefined,
   routeLengthPx?: number,
-  fallbackMeters = 1
+  fallbackMeters = 1,
+  lengthIsAssumption = false
 ): CableLengthResolution {
-  if (typeof rawLength === 'number' && Number.isFinite(rawLength) && rawLength >= 0) {
-    return { length: rawLength, estimated: false };
+  const storedM =
+    typeof rawLength === 'number' && Number.isFinite(rawLength) && rawLength >= 0 ? rawLength : undefined;
+  const routedM =
+    typeof routeLengthPx === 'number' && Number.isFinite(routeLengthPx) && routeLengthPx >= 0
+      ? routeLengthPx / PX_PER_METER
+      : undefined;
+
+  if (storedM !== undefined) {
+    if (lengthIsAssumption) {
+      return {
+        length: routedM !== undefined ? Math.max(storedM, routedM) : storedM,
+        estimated: true,
+      };
+    }
+    return { length: storedM, estimated: false };
   }
 
-  if (typeof routeLengthPx === 'number' && Number.isFinite(routeLengthPx) && routeLengthPx >= 0) {
-    return { length: routeLengthPx / PX_PER_METER, estimated: true };
+  if (routedM !== undefined) {
+    return { length: routedM, estimated: true };
   }
 
   if (sourcePosition && targetPosition) {
@@ -89,6 +105,8 @@ export type CableEdgeEvaluationInput = {
   dcSystemVoltage?: number;
   /** Optionaler Fallback für Länge ohne Geometrie (Default: 2 m für AC, 1 m für DC/Solar). */
   fallbackLengthMeters?: number;
+  /** Optionale bereits aufgelöste Kabellänge in Metern (z. B. aus `edgeLengthOf` im Kabelplan). */
+  resolvedLengthMeters?: number;
 };
 
 export type CableEdgeEvaluation = EdgeDropInputs & {
@@ -116,6 +134,7 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
     operatingCurrent,
     dcSystemVoltage,
     fallbackLengthMeters,
+    resolvedLengthMeters,
   } = input;
 
   let edgeDomain: 'DC_12V' | 'AC_230V' | 'Solar' =
@@ -130,13 +149,20 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
   const isAC = edgeDomain === 'AC_230V';
   const isSolarPanelEdge = Boolean(solarPanelEndOf(sourceNode, targetNode));
 
-  const lengthResolution = resolveCableLength(
-    edge.data?.length,
-    sourcePosition ?? sourceNode?.position,
-    targetPosition ?? targetNode?.position,
-    routeLengthPx,
-    fallbackLengthMeters ?? (isAC ? 2 : 1)
-  );
+  const lengthIsAssumption = edge.data?.lengthIsAssumption === true;
+  const lengthResolution =
+    typeof resolvedLengthMeters === 'number' &&
+    Number.isFinite(resolvedLengthMeters) &&
+    resolvedLengthMeters >= 0
+      ? { length: resolvedLengthMeters, estimated: lengthIsAssumption }
+      : resolveCableLength(
+          edge.data?.length,
+          sourcePosition ?? sourceNode?.position,
+          targetPosition ?? targetNode?.position,
+          routeLengthPx,
+          fallbackLengthMeters ?? (isAC ? 2 : 1),
+          lengthIsAssumption
+        );
   const { length, estimated: lengthIsEstimated } = lengthResolution;
 
   const I =

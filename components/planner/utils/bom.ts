@@ -27,15 +27,18 @@ import {
   type TerminalSpec,
 } from '../../../lib/domain/terminals';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
+import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
 import { calculateEnergyBalance, defaultPresetForSeason } from '../../../lib/energyBalance';
 import type { PlannerError } from '../../../lib/planner/plannerError';
 import { PX_PER_METER } from '../../../lib/units';
 import { getSystemVoltage, isStarterBatteryNode } from '../../../lib/vde-standards';
+import { resolveWaterPipeType, WATER_PIPE_TYPE_LABELS, type WaterPipeType } from '../../../lib/water';
 import type { CableEdgeData } from '../../edges/CableEdge';
 import { getCableRoute } from '../../edges/utils/cableRouteStore';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorModel';
 import { formatFixedComma } from '../../nodes/formatNumber';
+import { loadCustomPresets, type CustomHardwarePreset } from '../../../lib/domain/customPresets';
 import { compareNodeToPreset, getComponentSpec } from '../../registry';
 import { getDisplaySystemVoltage, normalizeDisplayVoltage } from './systemVoltageLabel';
 
@@ -96,6 +99,24 @@ export interface BomRecommendedEntry {
   label: string;
   count: number;
   reason: string;
+}
+
+/** Wasserleitung gruppiert nach Leitungstyp (fresh/hot/gray) und Innendurchmesser. */
+export interface BomWaterPipeEntry {
+  key: string;
+  pipeType: WaterPipeType;
+  innerDiameterMm: number | null;
+  meters: number;
+  segmentCount: number;
+  label: string;
+}
+
+/** Schlauchschellen und Anschluss-Fittings passend zum Leitungsdurchmesser. */
+export interface BomWaterFittingEntry {
+  innerDiameterMm: number | null;
+  clampCount: number;
+  fittingCount: number;
+  label: string;
 }
 
 /** Nach Rohrtyp gruppierte Leerrohrposition in der Stückliste. */
@@ -174,6 +195,10 @@ export interface BomData {
   chassisGroundReturnCount?: number;
   /** Summe der Wasserleitungslängen (m) je Rohrtyp. */
   pipeLengths: Record<string, number>;
+  /** Wasserleitungen gruppiert nach Leitungstyp (fresh/hot/gray) und Innendurchmesser. */
+  waterPipes?: BomWaterPipeEntry[];
+  /** Schlauchschellen und Fittings je Leitungsdurchmesser. */
+  waterFittings?: BomWaterFittingEntry[];
   /** Nach Rohrtyp gruppierte Leerrohre mit abgeleiteter Längenannahme. */
   conduits?: BomConduitEntry[];
   /** Längen, die nicht aus dem Plan selbst stammen oder sich widersprechen. */
@@ -193,6 +218,8 @@ export interface BomInput {
   edges: readonly Edge<CableEdgeData>[];
   waterNodes: readonly Node[];
   waterEdges: readonly Edge[];
+  /** Optionale nutzerdefinierte Hardware-Modelle für den Drift-Vergleich (`custom-*`). */
+  customPresets?: readonly CustomHardwarePreset[];
 }
 
 export type RouteLookup = (edgeId: string) => { length: number } | undefined;
@@ -233,14 +260,22 @@ function fuseTypeMeta(fuseType: string): { label: string; order: number } {
  * Bestimmt die Standard-Sicherungsbauform für DC-Sicherungen, wenn am Bauteil
  * oder an der Kante keine explizite `fuseType` gepflegt ist:
  * - ≥ 125 A: Class T (`ul248-classT`)
- * - > 40 A: MIDI (`midi`)
- * - ≤ 40 A: ATO (`ato`)
+ * - Systemspannung > 32 V: MRBF (`mrbf`, bis 58 V) bzw. Class T (`ul248-classT`, > 58 V)
+ * - ≤ 32 V und > 40 A: MIDI (`midi`)
+ * - ≤ 32 V und ≤ 40 A: ATO (`ato`)
  */
-export function resolveDefaultDcFuseType(explicitFuseType: unknown, ratingA: number): string {
+export function resolveDefaultDcFuseType(
+  explicitFuseType: unknown,
+  ratingA: number,
+  systemVoltageV?: number
+): string {
   if (typeof explicitFuseType === 'string' && explicitFuseType !== '') {
     return explicitFuseType;
   }
   if (ratingA >= 125) return 'ul248-classT';
+  if (typeof systemVoltageV === 'number' && Number.isFinite(systemVoltageV) && systemVoltageV > 32) {
+    return systemVoltageV <= 58 ? 'mrbf' : 'ul248-classT';
+  }
   if (ratingA > 40) return 'midi';
   return 'ato';
 }
@@ -467,6 +502,7 @@ export function buildCableSchedule(
       routeLengthPx: routed?.length,
       operatingCurrent: currentsByEdgeId.get(edge.id)?.operatingCurrent ?? 0,
       dcSystemVoltage: Number(dcSystemVoltage),
+      resolvedLengthMeters: lengthInfo.meters,
     });
     const domain = evaluation.edgeDomain;
     const cumulativeDropVolts = resolveCumulativeDropVolts(edge.source);
@@ -618,6 +654,8 @@ export function getMemoizedCableSchedule(
 /** Berechnet die Stückliste aus einem Planstand. Deterministisch. */
 export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute): BomData {
   const { nodes, edges, waterNodes, waterEdges } = input;
+  const customPresets = input.customPresets ?? loadCustomPresets();
+  const systemVoltageV = Number(getSystemVoltage(nodes as Node[]));
   const nodesMap = new Map(nodes.map((n) => [n.id, n]));
   const plusOutCountByNode = new Map<string, number>();
   const nodesWithDcMinusEdge = new Set<string>();
@@ -672,7 +710,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     const presetId = trimmedString(data?.presetId);
     const manufacturer = trimmedString(data?.manufacturer);
     const model = trimmedString(data?.model);
-    const presetComparison = compareNodeToPreset(node);
+    const presetComparison = compareNodeToPreset(node, customPresets);
     const isModifiedPreset = presetComparison.isModified;
     const driftSignature = isModifiedPreset
       ? presetComparison.changedFields
@@ -725,7 +763,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         counts.inlineFuseHolder = (counts.inlineFuseHolder || 0) + 1;
         addComponentItem('inlineFuseHolder', node);
         const rating = Number(node.data?.rating);
-        const fuseType = resolveDefaultDcFuseType(node.data?.fuseType, rating);
+        const fuseType = resolveDefaultDcFuseType(node.data?.fuseType, rating, systemVoltageV);
         addFuse(fuseType, rating);
         return;
       }
@@ -844,7 +882,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       const sourceNode = nodesMap.get(edge.source);
       const targetNode = nodesMap.get(edge.target);
       if (edgeFuseA > 0 && !inlineFuseNodeIds.has(edge.source)) {
-        const edgeFuseType = resolveDefaultDcFuseType(edge.data?.fuseType, edgeFuseA);
+        const edgeFuseType = resolveDefaultDcFuseType(edge.data?.fuseType, edgeFuseA, systemVoltageV);
         addFuse(edgeFuseType, edgeFuseA);
         // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb
         // des Sicherungskastens) benötigt einen eigenen fliegenden Sicherungshalter.
@@ -913,20 +951,87 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   });
 
   const pipeLengths: Record<string, number> = {};
+  const waterNodeById = new Map(waterNodes.map((n) => [n.id, n]));
+  const waterLabelOf = (id: string): string => {
+    const data = waterNodeById.get(id)?.data;
+    return typeof data?.label === 'string' && data.label !== '' ? data.label : id;
+  };
+  const waterPipeTypeOrder: Record<WaterPipeType, number> = { fresh: 1, hot: 2, gray: 3 };
+  const waterPipeMaterialLabel: Record<WaterPipeType, string> = {
+    fresh: 'Frischwasserschlauch (Kalt)',
+    hot: 'Warmwasserschlauch (temperaturfest)',
+    gray: 'Abwasserschlauch / -rohr',
+  };
+  const waterPipeBuckets = new Map<string, BomWaterPipeEntry>();
+  const waterFittingBuckets = new Map<string, BomWaterFittingEntry>();
+
   waterEdges.forEach((edge) => {
-    const pipeType: unknown = edge.data?.pipeType;
-    const type = typeof pipeType === 'string' && pipeType !== '' ? pipeType : 'fresh';
+    const type = resolveWaterPipeType(edge, waterNodeById);
+    const rawDiameter = edge.data?.innerDiameterMm;
+    const innerDiameterMm =
+      typeof rawDiameter === 'number' && Number.isFinite(rawDiameter) && rawDiameter > 0 ? rawDiameter : null;
     const length = edgeLengthOf(routeOf(edge.id)?.length, edge.data?.length, FALLBACK_PIPE_METERS);
     pipeLengths[type] = (pipeLengths[type] || 0) + length.meters;
+
+    const pipeKey = `${type}:${innerDiameterMm ?? 'none'}`;
+    const existingPipe = waterPipeBuckets.get(pipeKey);
+    if (existingPipe) {
+      existingPipe.meters += length.meters;
+      existingPipe.segmentCount += 1;
+    } else {
+      const diameterSuffix = innerDiameterMm !== null ? `Ø ${innerDiameterMm} mm` : '(Ø nicht angegeben)';
+      waterPipeBuckets.set(pipeKey, {
+        key: pipeKey,
+        pipeType: type,
+        innerDiameterMm,
+        meters: length.meters,
+        segmentCount: 1,
+        label: `${waterPipeMaterialLabel[type]} ${diameterSuffix}`,
+      });
+    }
+
+    const fittingKey = innerDiameterMm !== null ? String(innerDiameterMm) : 'none';
+    const existingFitting = waterFittingBuckets.get(fittingKey);
+    if (existingFitting) {
+      existingFitting.clampCount += 2;
+      existingFitting.fittingCount += 2;
+    } else {
+      waterFittingBuckets.set(fittingKey, {
+        innerDiameterMm,
+        clampCount: 2,
+        fittingCount: 2,
+        label:
+          innerDiameterMm !== null
+            ? `Ø ${innerDiameterMm} mm (Schlauchschellen W4 & Fittings)`
+            : 'Ø nicht angegeben (Schlauchschellen & Fittings passend ergänzen)',
+      });
+    }
+
     if (length.source === 'fallback' || lengthsDiverge(length)) {
       lengthAssumptions.push({
-        label: `${type === 'gray' ? 'Abwasser' : 'Frischwasser'} ${edge.source} → ${edge.target}`,
+        label: `${WATER_PIPE_TYPE_LABELS[type]} ${waterLabelOf(edge.source)} → ${waterLabelOf(edge.target)}`,
         meters: length.meters,
         source: length.source,
         storedM: length.storedM,
         routedM: length.routedM,
       });
     }
+  });
+
+  const waterPipes = [...waterPipeBuckets.values()].sort((a, b) => {
+    const typeDiff = waterPipeTypeOrder[a.pipeType] - waterPipeTypeOrder[b.pipeType];
+    if (typeDiff !== 0) return typeDiff;
+    if (a.innerDiameterMm === null && b.innerDiameterMm === null) return 0;
+    if (a.innerDiameterMm === null) return 1;
+    if (b.innerDiameterMm === null) return -1;
+    return a.innerDiameterMm - b.innerDiameterMm;
+  });
+
+  const waterFittings = [...waterFittingBuckets.values()].sort((a, b) => {
+    if (a.innerDiameterMm === null && b.innerDiameterMm === null) return 0;
+    if (a.innerDiameterMm === null) return 1;
+    if (b.innerDiameterMm === null) return -1;
+    return a.innerDiameterMm - b.innerDiameterMm;
   });
 
   const fuses = [...fuseBuckets.values()].sort((a, b) => {
@@ -1016,6 +1121,8 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     ...(Object.keys(dcReturnLengths).length > 0 ? { dcReturnLengths } : {}),
     ...(chassisGroundReturnCount > 0 ? { chassisGroundReturnCount } : {}),
     pipeLengths,
+    ...(waterPipes.length > 0 ? { waterPipes } : {}),
+    ...(waterFittings.length > 0 ? { waterFittings } : {}),
     ...(conduits.length > 0 ? { conduits } : {}),
     lengthAssumptions,
     ...(fuses.length > 0 ? { fuses } : {}),
@@ -1092,6 +1199,19 @@ export function bomToJson(bom: BomData): string {
     label: item.label,
     count: item.count,
   }));
+  const waterPipes = (bom.waterPipes ?? []).map((pipe) => ({
+    pipeType: pipe.pipeType,
+    innerDiameterMm: pipe.innerDiameterMm,
+    length: Number(pipe.meters.toFixed(1)),
+    segments: pipe.segmentCount,
+    label: pipe.label,
+  }));
+  const waterFittings = (bom.waterFittings ?? []).map((fitting) => ({
+    innerDiameterMm: fitting.innerDiameterMm,
+    clampCount: fitting.clampCount,
+    fittingCount: fitting.fittingCount,
+    label: fitting.label,
+  }));
   const conduits = (bom.conduits ?? []).map((entry) => ({
     conduitType: entry.conduitType,
     label: entry.label,
@@ -1117,6 +1237,8 @@ export function bomToJson(bom: BomData): string {
       ...(fuses.length > 0 ? { fuses } : {}),
       ...(cableLugs.length > 0 ? { cableLugs } : {}),
       ...(recommended.length > 0 ? { recommended } : {}),
+      ...(waterPipes.length > 0 ? { waterPipes } : {}),
+      ...(waterFittings.length > 0 ? { waterFittings } : {}),
       ...(bom.chassisGroundReturnCount ? { chassisGroundReturnConsumers: bom.chassisGroundReturnCount } : {}),
       ...(assumptions.length > 0 ? { lengthAssumptions: assumptions } : {}),
     },
@@ -1226,15 +1348,45 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
   (bom.recommendedItems ?? []).forEach((item) => {
     push(['Empfehlung', item.label, item.count, 'Stk', '', '', 'Praxisempfehlung']);
   });
-  Object.entries(bom.pipeLengths).forEach(([pipeType, meters]) => {
+  if (bom.waterPipes && bom.waterPipes.length > 0) {
+    bom.waterPipes.forEach((pipe) => {
+      push([
+        'Wasserleitung',
+        pipe.label,
+        '',
+        'm',
+        pipe.innerDiameterMm !== null ? `${pipe.innerDiameterMm} mm` : '',
+        pipe.meters.toFixed(1),
+        `Summe aus ${pipe.segmentCount} ${pipe.segmentCount === 1 ? 'Strecke' : 'Strecken'}`,
+      ]);
+    });
+  } else {
+    Object.entries(bom.pipeLengths).forEach(([pipeType, meters]) => {
+      const label =
+        pipeType === 'gray' ? 'Abwasserrohr' : pipeType === 'hot' ? 'Warmwasserrohr' : 'Frischwasserrohr';
+      push(['Wasserleitung', label, '', 'm', '', meters.toFixed(1), 'Summe der Strecken']);
+    });
+  }
+  (bom.waterFittings ?? []).forEach((fitting) => {
+    const diameterLabel = fitting.innerDiameterMm !== null ? `Ø ${fitting.innerDiameterMm} mm` : '(Ø prüfen)';
+    const dimCol = fitting.innerDiameterMm !== null ? `${fitting.innerDiameterMm} mm` : '';
     push([
-      'Wasserleitung',
-      pipeType === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr',
+      'Wasserzubehoer',
+      `Schlauchschellen (Edelstahl W4) ${diameterLabel}`,
+      fitting.clampCount,
+      'Stk',
+      dimCol,
       '',
-      'm',
+      '2 je Leitungsstrecke',
+    ]);
+    push([
+      'Wasserzubehoer',
+      `Schlauchanschlüsse / Fittings ${diameterLabel}`,
+      fitting.fittingCount,
+      'Stk',
+      dimCol,
       '',
-      meters.toFixed(1),
-      'Summe der Strecken',
+      '2 je Leitungsstrecke',
     ]);
   });
   (bom.conduits ?? []).forEach((entry) => {
@@ -1310,16 +1462,13 @@ export function computeForumMetrics(
 ): ForumMarkdownMetrics {
   const nominalVoltage = Number(getSystemVoltage(nodes as Node[]));
   const systemVoltage = normalizeDisplayVoltage(nominalVoltage);
-  let batteryCapacityAh = 0;
+  const { nominalCapacityAh: batteryCapacityAh } = summarizeHouseBankCapacity(nodes);
   let solarWatts = 0;
   let inverterWatts = 0;
 
   for (const node of nodes) {
     const data = (node.data ?? {}) as Record<string, unknown>;
-    if (node.type === 'battery' && !isStarterBatteryNode(node)) {
-      const cap = Number(data.capacity);
-      if (Number.isFinite(cap) && cap > 0) batteryCapacityAh += cap;
-    } else if (node.type === 'solar' || node.type === 'roofSolar') {
+    if (node.type === 'solar' || node.type === 'roofSolar') {
       const w = Number(data.watts);
       if (Number.isFinite(w) && w > 0) solarWatts += w;
     } else if (node.type === 'inverter') {
@@ -1430,9 +1579,22 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
           : `${entry.count}× (Länge offen)`;
       lines.push(`- ${entry.label}: ${lengthSuffix}`);
     }
-    for (const [pipeType, meters] of pipeEntries) {
-      const label = pipeType === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr';
-      lines.push(`- ${label}: ca. ${formatFixedComma(meters)} m`);
+    if (bom.waterPipes && bom.waterPipes.length > 0) {
+      for (const pipe of bom.waterPipes) {
+        lines.push(`- ${pipe.label}: ca. ${formatFixedComma(pipe.meters)} m`);
+      }
+    } else {
+      for (const [pipeType, meters] of pipeEntries) {
+        const label =
+          pipeType === 'gray' ? 'Abwasserrohr' : pipeType === 'hot' ? 'Warmwasserrohr' : 'Frischwasserrohr';
+        lines.push(`- ${label}: ca. ${formatFixedComma(meters)} m`);
+      }
+    }
+    for (const fitting of bom.waterFittings ?? []) {
+      const dim = fitting.innerDiameterMm !== null ? `Ø ${fitting.innerDiameterMm} mm` : 'Ø prüfen';
+      lines.push(
+        `- Wasser-Zubehör ${dim}: ${fitting.clampCount}× Schlauchschellen W4, ${fitting.fittingCount}× Fittings`
+      );
     }
   }
 

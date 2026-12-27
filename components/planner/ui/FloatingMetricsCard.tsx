@@ -21,12 +21,13 @@ export function useEnergyBalanceState() {
   const [manualYieldInput, setManualYieldInput] = useState('');
   const [drivingHoursOverride, setDrivingHoursOverride] = useState<number | undefined>(undefined);
   const [shoreEnabled, setShoreEnabled] = useState(false);
-  const [shoreHoursOverride, setShoreHoursOverride] = useState<number>(2);
+  const [shoreHoursOverride, setShoreHoursOverride] = useState<number | undefined>(undefined);
 
-  const { nodes, edges, season, viewMode } = usePlannerStore(
+  const { nodes, edges, waterNodes, season, viewMode } = usePlannerStore(
     useShallow((state) => ({
       nodes: state.nodes,
       edges: state.edges,
+      waterNodes: state.waterNodes,
       season: state.season,
       viewMode: state.viewMode,
     }))
@@ -43,13 +44,20 @@ export function useEnergyBalanceState() {
       ? parsedManualYield
       : undefined;
 
-  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts, {
-    solarPresetId: activePresetId,
-    manualYieldKwhPerKwpDay,
-    drivingHoursOverride,
-    shoreChargingEnabled: shoreEnabled,
-    shoreHoursOverride: shoreEnabled ? shoreHoursOverride : 0,
-  });
+  const metrics = useDashboardMetrics(
+    nodes,
+    edges,
+    season,
+    calculatedSolarWatts,
+    {
+      solarPresetId: activePresetId,
+      manualYieldKwhPerKwpDay,
+      drivingHoursOverride,
+      shoreChargingEnabled: shoreEnabled,
+      shoreHoursOverride: shoreEnabled ? shoreHoursOverride : 0,
+    },
+    waterNodes
+  );
 
   // Fallback für Unit-Tests, die useDashboardMetrics ohne energyBalance mocken.
   const balance: EnergyBalanceResult =
@@ -57,6 +65,7 @@ export function useEnergyBalanceState() {
     calculateEnergyBalance({
       nodes,
       edges,
+      waterNodes,
       systemVoltage: metrics.systemVoltage ?? 12.8,
       calculatedSolarWatts,
       scenario: {
@@ -85,7 +94,7 @@ export function useEnergyBalanceState() {
     (displayedConsumptionAh <= 0 && balance.status === 'no_consumption');
 
   const displayDrivingHours = drivingHoursOverride ?? balance.assumptions.drivingHours;
-  const displayShoreHours = shoreEnabled ? shoreHoursOverride : 0;
+  const displayShoreHours = shoreEnabled ? (shoreHoursOverride ?? balance.assumptions.shoreHours) : 0;
 
   return {
     nodes,
@@ -105,6 +114,7 @@ export function useEnergyBalanceState() {
     setDrivingHoursOverride,
     shoreEnabled,
     setShoreEnabled,
+    shoreHoursOverride,
     displayShoreHours,
     setShoreHoursOverride,
     displayedConsumptionAh,
@@ -136,6 +146,7 @@ export function EnergyBalanceView({
     setDrivingHoursOverride,
     shoreEnabled,
     setShoreEnabled,
+    shoreHoursOverride,
     displayShoreHours,
     setShoreHoursOverride,
     displayedConsumptionAh,
@@ -181,7 +192,7 @@ export function EnergyBalanceView({
                   setSelectedPresetId(preset.id);
                   setManualYieldOpen(false);
                 }}
-                className={`!min-h-0 rounded px-2 py-1 text-xs leading-tight font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                className={`rounded px-2 py-1 text-xs leading-tight font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                   isActive
                     ? 'bg-oxide font-semibold text-on-signal'
                     : 'text-ink-soft hover:bg-surface-hover hover:text-ink'
@@ -193,7 +204,7 @@ export function EnergyBalanceView({
           })}
         </div>
 
-        <div className="mt-1 flex items-start justify-between gap-2">
+        <div className="mt-1 flex items-center justify-between gap-2">
           <span
             className="min-w-0 flex-1 font-mono text-[11px] leading-snug break-words text-ink-soft tabular-nums"
             data-testid="eb-yield-caption"
@@ -203,9 +214,9 @@ export function EnergyBalanceView({
           </span>
           <button
             type="button"
-            aria-pressed={manualYieldOpen}
+            aria-expanded={manualYieldOpen}
             onClick={() => setManualYieldOpen((open) => !open)}
-            className="!min-h-0 shrink-0 px-1 py-0.5 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="shrink-0 rounded px-2 py-1 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             {manualYieldOpen ? 'Preset' : 'Manuell'}
           </button>
@@ -233,7 +244,7 @@ export function EnergyBalanceView({
 
       {/* 2. Inline-Steuerung: Fahrzeit (Ladebooster) & Landstrom */}
       <div className="flex flex-col gap-1.5 border-t border-rule/60 pt-2">
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="eb-driving-hours" className="text-xs font-medium text-ink">
               Fahrzeit (Ladebooster)
@@ -257,7 +268,7 @@ export function EnergyBalanceView({
           )}
         </div>
 
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <label htmlFor="eb-shore-hours" className="text-xs font-medium text-ink">
@@ -267,27 +278,40 @@ export function EnergyBalanceView({
                 type="button"
                 role="switch"
                 aria-checked={shoreEnabled}
-                aria-label="Landstrom aktivieren"
                 onClick={() => setShoreEnabled((value) => !value)}
-                className={`!min-h-0 rounded border px-1.5 py-0.5 text-[11px] leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                className={`rounded border px-2.5 py-1 text-xs leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                   shoreEnabled
                     ? 'border-oxide bg-oxide text-on-signal'
-                    : 'border-rule bg-accent/60 text-ink-soft hover:text-ink'
+                    : 'border-control-border bg-accent/60 text-ink-soft hover:text-ink'
                 }`}
               >
-                {shoreEnabled ? 'Aktiv' : 'Aus'}
+                <span className="sr-only">Landstrom</span> {shoreEnabled ? 'Aktiv' : 'Aus'}
               </button>
             </div>
-            <span className="font-mono text-xs font-semibold text-ink tabular-nums">
-              {formatFixedComma(displayShoreHours, 0)} h/Tag
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-xs font-semibold text-ink tabular-nums">
+                {formatFixedComma(displayShoreHours, 1)} h/Tag
+                {shoreEnabled && shoreHoursOverride === undefined && (
+                  <span className="font-normal text-ink-soft"> (Gerätewert)</span>
+                )}
+              </span>
+              {shoreEnabled && shoreHoursOverride !== undefined && (
+                <button
+                  type="button"
+                  onClick={() => setShoreHoursOverride(undefined)}
+                  className="rounded px-1.5 py-0.5 text-[11px] font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  Zurücksetzen
+                </button>
+              )}
+            </div>
           </div>
           <input
             id="eb-shore-hours"
             type="range"
             min="0"
-            max="12"
-            step="1"
+            max="24"
+            step="0.5"
             disabled={!shoreEnabled}
             value={displayShoreHours}
             onChange={(event) => setShoreHoursOverride(Number(event.target.value))}
@@ -388,7 +412,7 @@ export function EnergyBalanceView({
               +{formatFixedComma(balance.netBalanceAh, 1)} Ah / Tag
             </div>
           </div>
-          <span className="rounded bg-moss/15 px-2 py-0.5 text-xs font-semibold text-moss">
+          <span className="rounded border border-moss/40 bg-surface-panel px-2 py-0.5 text-xs font-semibold text-moss">
             Autarkie: Selbsttragend
           </span>
         </div>
@@ -405,7 +429,7 @@ export function EnergyBalanceView({
               −{formatFixedComma(Math.abs(balance.netBalanceAh), 1)} Ah / Tag
             </div>
           </div>
-          <span className="rounded bg-signal/15 px-2 py-0.5 font-mono text-xs font-semibold text-signal tabular-nums">
+          <span className="rounded border border-signal/40 bg-surface-panel px-2 py-0.5 font-mono text-xs font-semibold text-signal tabular-nums">
             Autarkie: {formatFixedComma(balance.netAutonomyDays ?? 0, 1)} Tage
           </span>
         </div>

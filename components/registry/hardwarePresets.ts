@@ -1,12 +1,19 @@
 import type { NodeDataPatch, PlannerNodeType } from '../nodes/types';
-import type { PlannerMode } from './componentRegistry';
+import { getComponentSpec, type PlannerMode } from './componentRegistry';
+import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
+import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
+import type {
+  HardwarePresetManufacturer,
+  HardwarePresetNodeType as DomainHardwarePresetNodeType,
+} from '../../lib/domain/hardwarePresetMetadata';
 
 /**
  * components/registry/hardwarePresets.ts
  *
  * Kuratierter, 100 % lokaler Hardware-Katalog mit realen Camper-Komponenten
- * (Victron Energy, Renogy, Ective, Liontron, Supervolt, Votronic, Büttner,
- * Blue Sea Systems, Mennekes, Seaflo, Shurflo).
+ * (Victron Energy, Renogy, Ective, Votronic, Büttner, Liontron, Supervolt,
+ * Blue Sea Systems, Mennekes, Schaudt / Lippert, CBE, Nordelettronica,
+ * Seaflo, Shurflo).
  *
  * Architekturregel:
  * Hardware-Modelle sind KEINE eigenen React-Flow-Knotentypen — alle
@@ -23,23 +30,7 @@ import type { PlannerMode } from './componentRegistry';
  * bewusst leer, damit Sicherheits- und Kurzschlussprüfungen ehrlich bleiben.
  */
 
-export type HardwarePresetNodeType = Extract<
-  PlannerNodeType,
-  | 'battery'
-  | 'mpptController'
-  | 'dcdcCharger'
-  | 'acBatteryCharger'
-  | 'solar'
-  | 'inverter'
-  | 'fusedBusbar'
-  | 'fuse'
-  | 'mainSwitch'
-  | 'busbar'
-  | 'shunt'
-  | 'transferSwitch'
-  | 'shorePower'
-  | 'pump'
->;
+export type HardwarePresetNodeType = Extract<PlannerNodeType, DomainHardwarePresetNodeType>;
 
 export type SupportedSystemVoltage = 12 | 24 | 48;
 
@@ -52,8 +43,8 @@ export interface HardwarePreset {
   mode: PlannerMode;
   /** Anzeigename in der Palette und als Start-Label auf dem Canvas. */
   label: string;
-  /** Herstellername (für Suche, Markenfilter und Inspector-Metadaten). */
-  manufacturer: string;
+  /** Kanonischer Herstellername (für Suche, Markenfilter und Inspector-Metadaten). */
+  manufacturer: HardwarePresetManufacturer;
   /** Modellbezeichnung laut Datenblatt. */
   model: string;
   /** Gruppierung in der Sidebar (standardmäßig eingeklappt). */
@@ -66,6 +57,27 @@ export interface HardwarePreset {
   supportedVoltages?: readonly SupportedSystemVoltage[];
   /** Vorbelegte `node.data`-Felder inkl. Preset-Metadaten. */
   data: Readonly<NodeDataPatch>;
+}
+
+/**
+ * Einheitlicher Preset-Typ für eingebaute und benutzerdefinierte Modelle
+ * (`custom-*`), die im Picker, beim Modellwechsel und im Drift-Vergleich
+ * gemeinsam aufgelöst werden.
+ */
+export interface ResolvableHardwarePreset {
+  id: string;
+  type: HardwarePresetNodeType;
+  mode: PlannerMode;
+  label: string;
+  manufacturer: string;
+  model: string;
+  category: string;
+  description: string;
+  specsSummary: string;
+  supportedVoltages?: readonly SupportedSystemVoltage[];
+  data: Readonly<NodeDataPatch>;
+  /** `true` für nutzerdefinierte Modelle aus der lokalen Bibliothek. */
+  isCustom?: boolean;
 }
 
 type ElectricPresetInput = Omit<HardwarePreset, 'data' | 'mode' | 'supportedVoltages'> & {
@@ -964,10 +976,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: 'Reiner Sinus-Wechselrichter (400 W Dauerleistung, 900 W Spitze).',
     specsSummary: '400 W Dauer · 900 W Spitze · 12 V · 6 W Leerlauf',
     data: {
+      nominalVoltage: 12,
       continuousPower: 400,
       watts: 400,
       surgePower: 900,
       idleWatts: 6,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -982,10 +997,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: 'Reiner Sinus-Wechselrichter (1000 W Dauerleistung, 2200 W Spitze).',
     specsSummary: '1000 W Dauer · 2200 W Spitze · 12 V · 8 W Leerlauf',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1000,
       watts: 1000,
       surgePower: 2200,
       idleWatts: 8,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1000,10 +1018,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: '24-V-Sinus-Wechselrichter (1000 W Dauerleistung, 2200 W Spitze).',
     specsSummary: '1000 W Dauer · 2200 W Spitze · 24 V · 9 W Leerlauf',
     data: {
+      nominalVoltage: 24,
       continuousPower: 1000,
       watts: 1000,
       surgePower: 2200,
       idleWatts: 9,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1018,10 +1039,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: '48-V-Sinus-Wechselrichter (1000 W Dauerleistung, 2200 W Spitze).',
     specsSummary: '1000 W Dauer · 2200 W Spitze · 48 V · 10 W Leerlauf',
     data: {
+      nominalVoltage: 48,
       continuousPower: 1000,
       watts: 1000,
       surgePower: 2200,
       idleWatts: 10,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1038,10 +1062,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '1300 W Dauer · 12 V · 70 A Lader · 16 A ATS',
     // Integriertes automatisches Erdungsrelais (N-PE im Inselbetrieb) laut Victron MultiPlus Datenblatt.
     data: {
+      nominalVoltage: 12,
       continuousPower: 1300,
       watts: 1300,
       surgePower: 2800,
       idleWatts: 10,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 70,
       chargerEfficiency: 90,
       hasTransferSwitch: true,
@@ -1063,10 +1090,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       'Leistungsstarke MultiPlus-Kombi (1600 W Dauer, 3500 W Spitze, 80 A Lader, 32 A ATS, Erdungsrelais).',
     specsSummary: '1600 W Dauer · 12 V · 80 A Lader · 32 A ATS',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1600,
       watts: 1600,
       surgePower: 3500,
       idleWatts: 11,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 80,
       chargerEfficiency: 90,
       hasTransferSwitch: true,
@@ -1088,10 +1118,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       'Hochleistungs-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 6000 W Spitze, 120 A Lader, 50 A ATS, Erdungsrelais).',
     specsSummary: '2400 W Dauer · 12 V · 120 A Lader · 50 A ATS',
     data: {
+      nominalVoltage: 12,
       continuousPower: 2400,
       watts: 2400,
       surgePower: 6000,
       idleWatts: 20,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 120,
       chargerEfficiency: 90,
       hasTransferSwitch: true,
@@ -1113,10 +1146,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       '24-V-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 6000 W Spitze, 70 A Lader, 50 A ATS, Erdungsrelais).',
     specsSummary: '2400 W Dauer · 24 V · 70 A Lader · 50 A ATS',
     data: {
+      nominalVoltage: 24,
       continuousPower: 2400,
       watts: 2400,
       surgePower: 6000,
       idleWatts: 22,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 70,
       chargerEfficiency: 90,
       hasTransferSwitch: true,
@@ -1138,10 +1174,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       '48-V-Wechselrichter-Ladegerät-Kombi (2400 W Dauer, 5500 W Spitze, 35 A Lader, 32 A ATS, Erdungsrelais).',
     specsSummary: '2400 W Dauer · 48 V · 35 A Lader · 32 A ATS',
     data: {
+      nominalVoltage: 48,
       continuousPower: 2400,
       watts: 2400,
       surgePower: 5500,
       idleWatts: 11,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 35,
       chargerEfficiency: 95,
       hasTransferSwitch: true,
@@ -1163,10 +1202,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       'Wechselrichter-Ladegerät-Kombi mit Netzvorrangschaltung (1500 W Dauer, 3000 W Spitze, 20 A Lader, 16 A ATS).',
     specsSummary: '1500 W Dauer · 12 V · 20 A Lader · 16 A ATS',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1500,
       watts: 1500,
       surgePower: 3000,
       idleWatts: 15,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
       chargerAmps: 20,
       chargerEfficiency: 88,
       hasTransferSwitch: true,
@@ -1186,10 +1228,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: '2000-W-Sinuswechselrichter mit 4000 W Spitzenleistung.',
     specsSummary: '2000 W Dauer · 4000 W Spitze · 12 V · 20 W Leerlauf',
     data: {
+      nominalVoltage: 12,
       continuousPower: 2000,
       watts: 2000,
       surgePower: 4000,
       idleWatts: 20,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1204,10 +1249,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: 'Reiner Sinuswechselrichter mit 1500 W Dauer- und 3000 W Spitzenleistung.',
     specsSummary: '1500 W Dauer · 3000 W Spitze · 12 V · 12 W Leerlauf',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1500,
       watts: 1500,
       surgePower: 3000,
       idleWatts: 12,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
   makePreset({
@@ -1222,6 +1270,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     description: '1700-W-Sinuswechselrichter mit integrierter 16-A-Netzvorrangschaltung.',
     specsSummary: '1700 W Dauer · 3000 W Spitze · 16 A NVS',
     data: {
+      nominalVoltage: 12,
       continuousPower: 1700,
       watts: 1700,
       surgePower: 3000,
@@ -1229,6 +1278,8 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
       hasTransferSwitch: true,
       transferSwitchAmps: 16,
       acInputLimitAmps: 16,
+      // UNVERIFIED: Hersteller-Datenblatt-Wirkungsgrad lokal nicht verifiziert — VDE-Standard (85 %).
+      efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
     },
   }),
 
@@ -1237,13 +1288,13 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-lynx-distributor-m10',
     type: 'fusedBusbar',
     mode: 'electric',
-    label: 'Victron Lynx Distributor',
+    label: 'Victron Lynx Distributor (M10)',
     manufacturer: 'Victron Energy',
     model: 'Lynx Distributor (M10, 1000 A)',
     category: 'Modelle: Schutz & Verteilung',
-    description: 'Zweipoliger 1000-A-DC-Sicherungsverteiler mit 4 MEGA-Sicherungsplätzen.',
-    specsSummary: '1000 A Bus · 4× MEGA (250/60/50/40 A) · 12/24/48 V',
-    supportedVoltages: [12, 24, 48] as const,
+    description: 'Zweipoliger 1000-A-DC-Sicherungsverteiler mit 4 MEGA-Sicherungsplätzen (32 V DC).',
+    specsSummary: '1000 A Bus · 4× MEGA (250/60/50/40 A) · 12/24 V',
+    supportedVoltages: [12, 24] as const,
     data: {
       rating: 1000,
       slot1Rating: 250,
@@ -1261,11 +1312,47 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     },
   }),
   makePreset({
+    id: 'victron-lynx-distributor-m10-48v',
+    type: 'fusedBusbar',
+    mode: 'electric',
+    label: 'Victron Lynx Distributor 48V (58V MEGA)',
+    manufacturer: 'Victron Energy',
+    model: 'Lynx Distributor (M10, 1000 A, 58 V MEGA)',
+    category: 'Modelle: Schutz & Verteilung',
+    description:
+      'Zweipoliger 1000-A-DC-Sicherungsverteiler für 48-V-Systeme mit 4 vorbestückten 58-V-MEGA-Sicherungsplätzen (2 kA AIC).',
+    specsSummary: '1000 A Bus · 4× 58 V MEGA (125/60/50/40 A) · 48 V',
+    supportedVoltages: [48] as const,
+    data: {
+      rating: 1000,
+      slot1Rating: 125,
+      slot1FuseType: 'mega',
+      slot1Label: 'Wechselrichter',
+      slot1MaxVoltageV: 58,
+      slot1BreakingCapacityA: 2_000,
+      slot2Rating: 60,
+      slot2FuseType: 'mega',
+      slot2Label: 'DC-DC Wandler',
+      slot2MaxVoltageV: 58,
+      slot2BreakingCapacityA: 2_000,
+      slot3Rating: 50,
+      slot3FuseType: 'mega',
+      slot3Label: 'MPPT Solar',
+      slot3MaxVoltageV: 58,
+      slot3BreakingCapacityA: 2_000,
+      slot4Rating: 40,
+      slot4FuseType: 'mega',
+      slot4Label: '48V Verbraucher',
+      slot4MaxVoltageV: 58,
+      slot4BreakingCapacityA: 2_000,
+    },
+  }),
+  makePreset({
     id: 'blue-sea-safetyhub-150',
     type: 'fusedBusbar',
     mode: 'electric',
     label: 'Blue Sea SafetyHub 150',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'SafetyHub 150 Fuse Block (7748)',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Kompakter zweipoliger Sicherungsverteiler bis 200 A mit 4 MIDI-Hochstromabgängen.',
@@ -1292,7 +1379,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'busbar',
     mode: 'electric',
     label: 'Blue Sea PowerBar 600A',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'PowerBar 600A BusBar (2104)',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Hochstrom-Sammelschiene aus verzinntem Kupfer für bis zu 600 A Dauerstrom.',
@@ -1307,7 +1394,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'busbar',
     mode: 'electric',
     label: 'Blue Sea DualBus Plus 150A',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'DualBus Plus 150A (2722)',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Kompakte 150-A-Sammelschiene mit isolierter Abdeckung für Nebenverteiler.',
@@ -1367,7 +1454,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'mainSwitch',
     mode: 'electric',
     label: 'Blue Sea m-Series 6006 (300A)',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'm-Series Mini On-Off 6006 (300 A)',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Kompakter Batterie-Hauptschalter mit 300 A Dauerstrombelastbarkeit.',
@@ -1397,7 +1484,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'fuse',
     mode: 'electric',
     label: 'Blue Sea ST Blade 12-fach',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'ST Blade Fuse Block 12 Circuits (5026)',
     category: 'Modelle: Schutz & Verteilung',
     description: '12-fach ATO/ATC-Sicherungskasten bis 100 A Gesamtstrom (30 A je Abgang).',
@@ -1413,7 +1500,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'fuse',
     mode: 'electric',
     label: 'Blue Sea MRBF Polsicherung 250A',
-    manufacturer: 'Blue Sea',
+    manufacturer: 'Blue Sea Systems',
     model: 'MRBF Terminal Fuse Block + 250A',
     category: 'Modelle: Schutz & Verteilung',
     description: 'Kompakte Hochstrom-Polsicherung direkt am Batteriepol (10 kA @ 14 V).',
@@ -1512,21 +1599,6 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     },
   }),
   makePreset({
-    id: 'bluesea-m-series-6006-300a',
-    type: 'mainSwitch',
-    mode: 'electric',
-    supportedVoltages: [12, 24, 48],
-    label: 'Blue Sea m-Series 6006 (300A)',
-    manufacturer: 'Blue Sea Systems',
-    model: 'm-Series Mini On-Off Battery Switch 6006',
-    category: 'Modelle: Schutz & Verteilung',
-    description: 'Kompakter Batterie-Hauptschalter (300 A Dauerstrom, max. 48 V DC).',
-    specsSummary: '300 A Dauer · 12/24/48 V DC',
-    data: {
-      rating: 300,
-    },
-  }),
-  makePreset({
     id: 'victron-lynx-power-in-1000a',
     type: 'busbar',
     mode: 'electric',
@@ -1594,7 +1666,7 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     type: 'transferSwitch',
     mode: 'electric',
     supportedVoltages: [12, 24, 48],
-    label: 'Ective US 12 Netzvorrangschaltung',
+    label: 'Ective US 12 (12A ATS)',
     manufacturer: 'Ective',
     model: 'US 12 (230V / 12A ATS)',
     category: 'Modelle: Schutz & Verteilung',
@@ -1636,6 +1708,9 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '11,3 L/min · 3,1 bar · 12 V · 96 W',
     data: {
       watts: 96,
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.1,
+      dailyDutyMinutes: 15,
       kind: 'fresh',
     },
   }),
@@ -1651,6 +1726,9 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '11,3 L/min · 3,8 bar · 12 V · 90 W',
     data: {
       watts: 90,
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.8,
+      dailyDutyMinutes: 15,
       kind: 'fresh',
     },
   }),
@@ -1666,6 +1744,9 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '18,9 L/min · 4,2 bar · 12 V · 180 W',
     data: {
       watts: 180,
+      flowRateLpm: 18.9,
+      cutoffPressureBar: 4.2,
+      dailyDutyMinutes: 15,
       kind: 'fresh',
     },
   }),
@@ -1681,7 +1762,150 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     specsSummary: '7,0 L/min · 1,4 bar · 12 V · 60 W',
     data: {
       watts: 60,
+      flowRateLpm: 7.0,
+      cutoffPressureBar: 1.4,
+      dailyDutyMinutes: 15,
       kind: 'fresh',
+    },
+  }),
+
+  // ── Elektroblöcke (EBL / Verteilermodule) ─────────────────────────────────
+  makePreset({
+    id: 'schaudt-ebl-99',
+    type: 'electroblock',
+    mode: 'electric',
+    supportedVoltages: [12],
+    label: 'Schaudt EBL 99',
+    manufacturer: 'Schaudt / Lippert',
+    model: 'EBL 99 (LAS 1218)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Klassischer Wohnmobil-Elektroblock mit 18-A-Lademodul (Blei/Gel), internem Trennrelais und Mess-Shunt. Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '18 A Lader · Internes Trennrelais · Interner Shunt · 12 V',
+    data: {
+      eblModel: 'schaudt-ebl-99',
+      amps: 18,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: true,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'schaudt-ebl-119',
+    type: 'electroblock',
+    mode: 'electric',
+    supportedVoltages: [12],
+    label: 'Schaudt EBL 119',
+    manufacturer: 'Schaudt / Lippert',
+    model: 'EBL 119 (LAS 1218 Bus)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Serien-Elektroblock mit 18-A-Lademodul, integriertem Trennrelais und Batteriestrom-Shunt. Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '18 A Lader · Internes Trennrelais · Interner Shunt · 12 V',
+    data: {
+      eblModel: 'schaudt-ebl-119',
+      amps: 18,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: true,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'schaudt-ebl-211',
+    type: 'electroblock',
+    mode: 'electric',
+    supportedVoltages: [12],
+    label: 'Schaudt EBL 211',
+    manufacturer: 'Schaudt / Lippert',
+    model: 'EBL 211 (LAS 1218)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Kompakter Kastenwagen-Elektroblock mit 18-A-Lademodul und internem Trennrelais (ohne internen Batteriemonitor-Shunt). Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '18 A Lader · Internes Trennrelais · Kein interner Shunt · 12 V',
+    data: {
+      eblModel: 'schaudt-ebl-211',
+      amps: 18,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: false,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'schaudt-ebl-227',
+    type: 'electroblock',
+    mode: 'electric',
+    supportedVoltages: [12],
+    label: 'Schaudt EBL 227',
+    manufacturer: 'Schaudt / Lippert',
+    model: 'EBL 227 (LAS 1218 Bus)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'OVP-fähiger Elektroblock mit 18-A-Lademodul, internem Trennrelais und Mess-Shunt. Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '18 A Lader · Internes Trennrelais · Interner Shunt · 12 V',
+    data: {
+      eblModel: 'schaudt-ebl-227',
+      amps: 18,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: true,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'cbe-ds300',
+    type: 'electroblock',
+    mode: 'electric',
+    supportedVoltages: [12],
+    label: 'CBE DS300 (+ CB516)',
+    manufacturer: 'CBE',
+    model: 'DS300 Verteiler + CB516-3 (16 A)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Verteilermodul DS300 mit 16-A-Landstromlader und internem Trennrelais (Brücke R37 laut CBE-Handbuch bei Ladebooster beachten).',
+    specsSummary: '16 A Lader · Internes Trennrelais · Kein interner Shunt · 12 V',
+    data: {
+      eblModel: 'cbe-ds300',
+      amps: 16,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: false,
+      shuntRouting: 'external',
+    },
+  }),
+  makePreset({
+    id: 'nordelettronica-ne355',
+    type: 'electroblock',
+    mode: 'electric',
+    supportedVoltages: [12],
+    label: 'Nordelettronica NE355 (+ NE287)',
+    manufacturer: 'Nordelettronica',
+    model: 'NE355 Verteiler + NE287 (17 A)',
+    category: 'Modelle: Elektroblock (EBL)',
+    description:
+      'Sicherungs- und Verteilermodul NE355 mit 17-A-Lader, internem Trennrelais und Strommessung. Pinbelegung laut Herstellerhandbuch prüfen.',
+    specsSummary: '17 A Lader · Internes Trennrelais · Interner Shunt · 12 V',
+    data: {
+      eblModel: 'nordelettronica-ne355',
+      amps: 17,
+      efficiency: 88,
+      hasInternalTrennrelais: true,
+      trennrelaisDisabled: false,
+      trennrelaisMode: 'active',
+      hasInternalShunt: true,
+      shuntRouting: 'external',
     },
   }),
 
@@ -1729,14 +1953,14 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     id: 'victron-lynx-distributor-1000',
     type: 'busbar',
     mode: 'electric',
-    label: 'Victron Lynx Distributor',
+    label: 'Victron Lynx Distributor (1000A)',
     manufacturer: 'Victron Energy',
     model: 'Lynx Distributor (1000 A · 4× MEGA)',
     category: 'Modelle: Schutz & Verteilung',
     description:
-      'Zweipoliger DC-Stromverteilerblock (Plus & Minus) mit 1000 A Sammelschiene und 4 integrierten MEGA-Sicherungsplätzen.',
-    specsSummary: '1000 A · Zweipolig (+/-) · 4× MEGA',
-    supportedVoltages: [12, 24, 48],
+      'Zweipoliger DC-Stromverteilerblock (Plus & Minus) mit 1000 A Sammelschiene und 4 integrierten MEGA-Sicherungsplätzen (32 V DC).',
+    specsSummary: '1000 A · Zweipolig (+/-) · 4× MEGA · 12/24 V',
+    supportedVoltages: [12, 24],
     data: {
       role: 'dual',
       rating: 1000,
@@ -1834,10 +2058,246 @@ const PRESET_BY_ID: ReadonlyMap<string, HardwarePreset> = new Map(
   HARDWARE_PRESETS.map((preset) => [preset.id, preset])
 );
 
-/** Liefert das Hardware-Preset zu einer `presetId` (oder `undefined`). */
+/**
+ * Rückwärtskompatible Aliase für entfernte Duplikat-IDs aus gespeicherten
+ * Nutzerplänen oder geteilten Links.
+ */
+const RETIRED_PRESET_ID_ALIASES: Readonly<Record<string, string>> = {
+  'bluesea-m-series-6006-300a': 'blue-sea-m-series-6006',
+};
+
+/** Liefert das Hardware-Preset zu einer `presetId` (inkl. rückwärtskompatibler Aliase) oder `undefined`. */
 export function getHardwarePreset(presetId: string | undefined): HardwarePreset | undefined {
   if (!presetId) return undefined;
-  return PRESET_BY_ID.get(presetId);
+  const canonicalId = RETIRED_PRESET_ID_ALIASES[presetId] ?? presetId;
+  return PRESET_BY_ID.get(canonicalId);
+}
+
+/** Alias für `getHardwarePreset` zur eindeutigen ID-Auflösung. */
+export function getHardwarePresetById(presetId: string | undefined): HardwarePreset | undefined {
+  return getHardwarePreset(presetId);
+}
+
+/** Konvertiert ein benutzerdefiniertes Modell in die einheitliche Preset-Form. */
+export function customPresetToHardwarePreset(custom: CustomHardwarePreset): ResolvableHardwarePreset {
+  return {
+    id: custom.id,
+    type: custom.type,
+    mode: custom.mode,
+    label: custom.label,
+    manufacturer: custom.manufacturer,
+    model: custom.model,
+    category: custom.category,
+    description: custom.description,
+    specsSummary: custom.specsSummary,
+    ...(custom.supportedVoltages ? { supportedVoltages: custom.supportedVoltages } : {}),
+    data: {
+      presetId: custom.id,
+      manufacturer: custom.manufacturer,
+      model: custom.model,
+      ...custom.data,
+    } as Readonly<NodeDataPatch>,
+    isCustom: true,
+  };
+}
+
+/** Löst ein eingebautes oder benutzerdefiniertes Hardware-Preset anhand seiner `presetId` auf. */
+export function resolveHardwarePreset(
+  presetId: string | undefined,
+  customPresets?: readonly CustomHardwarePreset[]
+): ResolvableHardwarePreset | undefined {
+  if (!presetId) return undefined;
+  const builtin = getHardwarePreset(presetId);
+  if (builtin) return builtin;
+  if (!customPresets || customPresets.length === 0) return undefined;
+  const custom = customPresets.find((preset) => preset.id === presetId);
+  return custom ? customPresetToHardwarePreset(custom) : undefined;
+}
+
+/** Alle Hardware-Presets für einen bestimmten Knotentyp (stabile Reihenfolge). */
+export function listHardwarePresetsForType(nodeType: string | null | undefined): HardwarePreset[] {
+  if (!nodeType) return [];
+  return HARDWARE_PRESETS.filter((preset) => preset.type === nodeType);
+}
+
+/**
+ * Alle verfügbaren Hardware-Presets für einen Knotentyp: zuerst passende
+ * benutzerdefinierte Modelle (`isCustom: true`), danach die eingebauten
+ * Standardmodelle in stabiler Reihenfolge.
+ */
+export function listAllHardwarePresetsForType(
+  nodeType: string | null | undefined,
+  customPresets?: readonly CustomHardwarePreset[]
+): ResolvableHardwarePreset[] {
+  if (!nodeType) return [];
+  const customMatches = (customPresets ?? [])
+    .filter((preset) => preset.type === nodeType)
+    .map(customPresetToHardwarePreset);
+  const builtinMatches = listHardwarePresetsForType(nodeType);
+  return [...customMatches, ...builtinMatches];
+}
+
+/**
+ * Nutzer- und planungsbezogene Felder, die beim Wechsel eines Hardware-Modells
+ * niemals überschrieben oder gelöscht werden dürfen.
+ */
+export const USER_OWNED_PRESET_SWAP_KEYS: ReadonlySet<string> = new Set([
+  'designator',
+  'starterAutoLayoutX',
+  'starterAutoLayoutY',
+  'role',
+  'bankId',
+  'bankTopology',
+  'bankSeries',
+  'bankParallel',
+  'hours',
+  'shoreHours',
+  'acSourceId',
+  'concurrentDevices',
+  'shuntRouting',
+  'trennrelaisDisabled',
+  'trennrelaisMode',
+  'slot1Label',
+  'slot2Label',
+  'slot3Label',
+  'slot4Label',
+]);
+
+/**
+ * Datenblatt-Felder je Hardware-Preset-Typ, die beim Modellwechsel vollständig
+ * durch das neue Preset verwaltet werden. Felder, die das neue Preset nicht
+ * setzt, werden explizit auf `undefined` gesetzt, damit `updateNodeData`
+ * veraltete Werte (z. B. LiFePO4-BMS-Grenzen beim Wechsel auf AGM oder
+ * Kombi-Ladegerätefelder beim Wechsel auf einen reinen Wechselrichter) entfernt.
+ */
+export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType, readonly string[]>> = {
+  battery: [
+    'capacity',
+    'chemistry',
+    'nominalVoltage',
+    'hasInternalBms',
+    'hasExternalBms',
+    'bmsContinuousDischarge',
+    'bmsPeakDischarge',
+    'bmsContinuousCharge',
+    'internalResistance',
+    'peukertExponent',
+  ],
+  mpptController: ['amps', 'efficiency', 'maxPvVoltage', 'maxPvIsc', 'startupVoltageOffset'],
+  dcdcCharger: ['amps', 'efficiency', 'controlSignal', 'dplusRequirement'],
+  acBatteryCharger: ['amps', 'efficiency'],
+  solar: ['watts', 'vmp', 'amps', 'voc', 'isc', 'tempCoefficient'],
+  inverter: [
+    'nominalVoltage',
+    'continuousPower',
+    'watts',
+    'idleWatts',
+    'surgePower',
+    'efficiency',
+    'chargerAmps',
+    'chargerEfficiency',
+    'hasTransferSwitch',
+    'transferSwitchAmps',
+    'acInputLimitAmps',
+    'neutralEarthBond',
+  ],
+  pump: ['watts', 'kind', 'flowRateLpm', 'cutoffPressureBar', 'dailyDutyMinutes'],
+  electroblock: ['amps', 'eblModel', 'efficiency', 'hasInternalShunt', 'hasInternalTrennrelais'],
+  fusedBusbar: [
+    'rating',
+    'slot1FuseType',
+    'slot1Rating',
+    'slot1MaxVoltageV',
+    'slot1BreakingCapacityA',
+    'slot2FuseType',
+    'slot2Rating',
+    'slot2MaxVoltageV',
+    'slot2BreakingCapacityA',
+    'slot3FuseType',
+    'slot3Rating',
+    'slot3MaxVoltageV',
+    'slot3BreakingCapacityA',
+    'slot4FuseType',
+    'slot4Rating',
+    'slot4MaxVoltageV',
+    'slot4BreakingCapacityA',
+  ],
+  busbar: [
+    'rating',
+    'fused',
+    'fuseSlots',
+    'branchFuseRating',
+    'fuseType',
+    'fuseMaxVoltageV',
+    'fuseBreakingCapacity',
+  ],
+  shunt: ['rating'],
+  mainSwitch: ['rating'],
+  fuse: ['rating', 'fuseType', 'fuseMaxVoltageV', 'fuseBreakingCapacity'],
+  transferSwitch: ['interlocked', 'transferSwitchAmps'],
+  shorePower: ['hasRcd', 'rating', 'systemForm'],
+};
+
+/**
+ * Erzeugt einen `NodeDataPatch`, der ein Hardware-Preset sauber auf einen
+ * bestehenden Knoten anwendet:
+ * - löscht veraltete Datenblatt-Felder des vorherigen Modells (`undefined`)
+ * - bewahrt nutzereigene Felder (`designator`, `role`, `bank*`, `hours`, `acSourceId`, …)
+ * - aktualisiert `label` nur, wenn das bisherige Label leer ist, dem
+ *   Bauteil-Standardnamen entspricht oder dem Namen des vorherigen Presets gleicht.
+ */
+export function buildHardwarePresetPatch(
+  preset: ResolvableHardwarePreset,
+  currentData?: Record<string, unknown>,
+  defaultComponentLabel?: string,
+  customPresets?: readonly CustomHardwarePreset[]
+): NodeDataPatch {
+  const patch: Record<string, unknown> = {};
+
+  for (const managedKey of PRESET_MANAGED_KEYS_BY_TYPE[preset.type]) {
+    patch[managedKey] = undefined;
+  }
+
+  for (const [key, value] of Object.entries(preset.data)) {
+    if (USER_OWNED_PRESET_SWAP_KEYS.has(key)) {
+      if (currentData && currentData[key] !== undefined) continue;
+    }
+    patch[key] = value;
+  }
+
+  patch.presetId = preset.id;
+  patch.manufacturer = preset.manufacturer;
+  patch.model = preset.model;
+
+  const currentLabel = typeof currentData?.label === 'string' ? currentData.label.trim() : '';
+  const resolvedDefaultLabel = (defaultComponentLabel ?? getComponentSpec(preset.type)?.label ?? '').trim();
+  const previousPresetId = typeof currentData?.presetId === 'string' ? currentData.presetId.trim() : '';
+  const previousPresetLabel = previousPresetId
+    ? (resolveHardwarePreset(previousPresetId, customPresets)?.label.trim() ?? '')
+    : '';
+
+  const shouldUpdateLabel =
+    currentLabel === '' ||
+    (resolvedDefaultLabel !== '' && currentLabel === resolvedDefaultLabel) ||
+    (previousPresetLabel !== '' && currentLabel === previousPresetLabel);
+
+  if (shouldUpdateLabel) {
+    patch.label = preset.label;
+  }
+
+  return patch as NodeDataPatch;
+}
+
+/**
+ * Erzeugt den Patch zum Lösen eines Knotens von seinem verknüpften Hardware-Modell.
+ * Alle numerischen/elektrischen Werte bleiben unverändert erhalten.
+ */
+export function buildDetachHardwarePresetPatch(): NodeDataPatch {
+  return {
+    presetId: undefined,
+    manufacturer: undefined,
+    model: undefined,
+  };
 }
 
 /** Alle Hardware-Presets für die aktive Betriebsart (`electric` oder `water`). */
@@ -1873,12 +2333,20 @@ const IGNORED_PRESET_COMPARISON_KEYS: ReadonlySet<string> = new Set([
   'model',
   // Plan-Nutzungs- und Verschaltungskontext (ändert nicht die Hardware-SKU)
   'hours',
+  'shoreHours',
   'acSourceId',
   'concurrentDevices',
   'bankId',
   'bankTopology',
   'bankSeries',
   'bankParallel',
+  'shuntRouting',
+  'trennrelaisDisabled',
+  'trennrelaisMode',
+  'slot1Label',
+  'slot2Label',
+  'slot3Label',
+  'slot4Label',
 ]);
 
 export interface PresetComparableNode {
@@ -1894,7 +2362,7 @@ export interface PresetFieldDrift {
 
 export interface PresetComparisonResult {
   /** Aufgelöstes Referenz-Preset, falls `data.presetId` bekannt ist. */
-  preset: HardwarePreset | null;
+  preset: ResolvableHardwarePreset | null;
   /** `true`, sobald `data.presetId` am Knoten gesetzt ist (auch bei unbekannter ID). */
   hasPresetId: boolean;
   /** `true`, wenn der Knoten elektrisch von seinem Referenz-Preset abweicht. */
@@ -1924,14 +2392,17 @@ function presetValuesEqual(a: unknown, b: unknown): boolean {
  * `starterAutoLayoutX/Y`) und Plan-Kontext (`hours`, `acSourceId`,
  * `bankTopology`, …) werden ignoriert.
  */
-export function compareNodeToPreset(node: PresetComparableNode | undefined): PresetComparisonResult {
+export function compareNodeToPreset(
+  node: PresetComparableNode | undefined,
+  customPresets?: readonly CustomHardwarePreset[]
+): PresetComparisonResult {
   const data = node?.data;
   const rawPresetId = typeof data?.presetId === 'string' ? data.presetId.trim() : '';
   if (!rawPresetId) {
     return { preset: null, hasPresetId: false, isModified: false, changedFields: [] };
   }
 
-  const preset = getHardwarePreset(rawPresetId);
+  const preset = resolveHardwarePreset(rawPresetId, customPresets);
   if (!preset) {
     return { preset: null, hasPresetId: true, isModified: false, changedFields: [] };
   }
@@ -1944,6 +2415,7 @@ export function compareNodeToPreset(node: PresetComparableNode | undefined): Pre
   if (data) {
     for (const [key, presetValue] of Object.entries(preset.data)) {
       if (IGNORED_PRESET_COMPARISON_KEYS.has(key)) continue;
+      if (key === 'role' && preset.type === 'battery') continue;
       if (presetValue === undefined) continue;
       const actualValue = data[key];
       if (actualValue === undefined) continue;

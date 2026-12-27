@@ -251,6 +251,11 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
           label: 'Spannungsabfall bei 12 V nachrechnen',
           description: 'Tabelle je Querschnitt und Strom — und wann der Verbraucher abschaltet.',
         },
+        {
+          href: '/camper-elektrik/kuehlschrank-12v/',
+          label: '12-V-Kühlschrank verkabeln und Unterspannung vermeiden',
+          description: 'Kabelquerschnitt, Anlaufstrom und Batteriewächter für Kompressor und Absorber.',
+        },
       ],
     },
     {
@@ -319,6 +324,7 @@ export const KABELQUERSCHNITT_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall bei 12 V' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
+    { href: '/camper-elektrik/kuehlschrank-12v/', label: '12-V-Kühlschrank verkabeln & absichern' },
     { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
     { href: '/rechner/spannungsabfall-12v/', label: 'Spannungsabfall-Rechner' },
     { href: '/planer/', label: '12V-Planer öffnen' },

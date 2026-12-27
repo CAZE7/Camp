@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { siteNodeId, siteUrl } from '@/lib/site';
+import { ORGANIZATION_SAME_AS, SITE_NAME, siteNodeId, siteUrl } from '@/lib/site';
+import { LEGAL_PLACEHOLDER, SITE_LEGAL } from '@/lib/siteLegal';
 
 import {
   authorRef,
   breadcrumbNode,
+  collectionItemListNode,
   dataCatalogNode,
+  DEFAULT_SOFTWARE_HELP,
   howToNode,
   itemListNode,
+  organizationNode,
   pageNodeId,
+  personNode,
   techArticleNode,
+  topicAboutNode,
   webApplicationNode,
   webPageNode,
 } from './jsonLd';
@@ -17,7 +23,10 @@ import { normalizeContentRevision } from './contentRevision';
 import { DATA_CATALOG_LICENSE_URL, DATA_CATALOG_REVISION, DATA_SCHEMA_VERSION } from './datasetMeta';
 import { LLMS_DATA_DATASETS } from './llms';
 import { NORM_CATALOG } from './normCatalog';
+import { RECHNER_LEISTE } from './rechnerLeiste';
+import { HOME_GUIDES, HOME_TOOLS, homeCollectionItems } from './staticContent/home';
 import { DEFAULT_ACTION_PLATFORMS } from './toolDeepLinks';
+import { topicOf } from './topics';
 
 describe('breadcrumbNode', () => {
   it('names the BreadcrumbList from the same visible trail without invalid inLanguage', () => {
@@ -46,6 +55,154 @@ describe('breadcrumbNode', () => {
 describe('authorRef', () => {
   it('references the site-wide Person node', () => {
     expect(authorRef()).toEqual({ '@id': siteNodeId('author') });
+  });
+});
+
+describe('personNode', () => {
+  it('emits verified author credentials with knowsLanguage and knowsAbout without inLanguage', () => {
+    const node = personNode({ basePath: '' });
+
+    expect(node).toEqual({
+      '@type': 'Person',
+      '@id': siteNodeId('author', ''),
+      name: SITE_LEGAL.providerName,
+      url: siteUrl('/ueber-12v-planer/#autor', ''),
+      jobTitle: 'Selbstausbauer und Betreiber von 12v-planer.de',
+      description:
+        'Selbstausbauer und Betreiber von 12v-planer.de; Praxiserfahrung aus dem eigenen Ausbau eines Ducato L2H2 mit 12-V-System, LiFePO4, Ladebooster und Solaranlage.',
+      knowsLanguage: 'de',
+      knowsAbout: [
+        'Camper-Selbstausbau',
+        '12-V-Camper-Elektrik',
+        'Kabelquerschnitt',
+        'LiFePO4-Batterien',
+        'Ladebooster',
+        'Camper-Solaranlagen',
+      ],
+      worksFor: { '@id': siteNodeId('organization', '') },
+    });
+    expect('inLanguage' in node).toBe(false);
+  });
+
+  it('respects a custom basePath for @id, url, and worksFor', () => {
+    const node = personNode({ basePath: '/Camp' });
+    expect(node['@id']).toBe('https://12v-planer.de/Camp/#author');
+    expect(node['url']).toBe('https://12v-planer.de/Camp/ueber-12v-planer/#autor');
+    expect(node['worksFor']).toEqual({ '@id': 'https://12v-planer.de/Camp/#organization' });
+  });
+});
+
+describe('organizationNode', () => {
+  it('emits verified trust fields and city-level PostalAddress without streetAddress or inLanguage', () => {
+    const node = organizationNode({ basePath: '' });
+
+    expect(node['@type']).toBe('Organization');
+    expect(node['@id']).toBe(siteNodeId('organization', ''));
+    expect(node['name']).toBe(SITE_NAME);
+    expect(node['url']).toBe(siteUrl('/', ''));
+    expect(node['founder']).toEqual({ '@id': siteNodeId('author', '') });
+    expect(node['knowsLanguage']).toBe('de');
+    expect('inLanguage' in node).toBe(false);
+    expect(node['sameAs']).toEqual([...ORGANIZATION_SAME_AS]);
+    expect(node['email']).toBe(SITE_LEGAL.email);
+    expect(node['publishingPrinciples']).toBe(siteUrl('/ueber-12v-planer/#methodik', ''));
+    expect(node['correctionsPolicy']).toBe(siteUrl('/ueber-12v-planer/#kontakt', ''));
+    expect(node['contactPoint']).toEqual({
+      '@type': 'ContactPoint',
+      contactType: 'editorial',
+      email: SITE_LEGAL.email,
+      url: siteUrl('/impressum/', ''),
+      availableLanguage: 'de',
+    });
+    expect(node['address']).toEqual({
+      '@type': 'PostalAddress',
+      postalCode: '22547',
+      addressLocality: 'Hamburg',
+      addressCountry: 'DE',
+    });
+    expect('streetAddress' in (node['address'] as Record<string, unknown>)).toBe(false);
+  });
+
+  it('omits email, contactPoint, and address when SITE_LEGAL contains placeholder markers or unparseable city', () => {
+    const placeholderNode = organizationNode({
+      basePath: '',
+      legal: {
+        ...SITE_LEGAL,
+        email: `${LEGAL_PLACEHOLDER}@example.com`,
+        postalCodeAndCity: `${LEGAL_PLACEHOLDER} Musterstadt`,
+      },
+    });
+    expect('email' in placeholderNode).toBe(false);
+    expect('contactPoint' in placeholderNode).toBe(false);
+    expect('address' in placeholderNode).toBe(false);
+    expect(placeholderNode['publishingPrinciples']).toBe(siteUrl('/ueber-12v-planer/#methodik', ''));
+    expect(placeholderNode['correctionsPolicy']).toBe(siteUrl('/ueber-12v-planer/#kontakt', ''));
+
+    const unparseableCityNode = organizationNode({
+      basePath: '',
+      legal: {
+        ...SITE_LEGAL,
+        postalCodeAndCity: 'Hamburg',
+      },
+    });
+    expect('address' in unparseableCityNode).toBe(false);
+    expect(unparseableCityNode['email']).toBe(SITE_LEGAL.email);
+  });
+
+  it('keeps combined root JSON-LD growth under 1 KiB compared to legacy Organization and Person nodes', () => {
+    const org = organizationNode({ basePath: '' });
+    const person = personNode({ basePath: '' });
+    const legacyOrg = { ...org };
+    delete legacyOrg['email'];
+    delete legacyOrg['contactPoint'];
+    delete legacyOrg['publishingPrinciples'];
+    delete legacyOrg['correctionsPolicy'];
+    delete legacyOrg['address'];
+    const legacyPerson = {
+      '@type': 'Person',
+      '@id': person['@id'],
+      name: person['name'],
+      url: person['url'],
+      worksFor: person['worksFor'],
+    };
+
+    const currentBytes = Buffer.byteLength(JSON.stringify([org, person]), 'utf8');
+    const legacyBytes = Buffer.byteLength(JSON.stringify([legacyOrg, legacyPerson]), 'utf8');
+    expect(currentBytes - legacyBytes).toBeLessThan(1024);
+  });
+});
+
+describe('homeCollectionItems', () => {
+  it('deduplicates HOME_TOOLS, RECHNER_LEISTE, and HOME_GUIDES into 11 unique visible internal paths', () => {
+    const items = homeCollectionItems();
+    const paths = items.map((item) => item.path);
+
+    expect(HOME_TOOLS).toHaveLength(4);
+    expect(RECHNER_LEISTE).toHaveLength(6);
+    expect(HOME_GUIDES).toHaveLength(4);
+    expect(items).toHaveLength(11);
+    expect(new Set(paths).size).toBe(11);
+    expect(paths).toEqual([
+      '/planer/',
+      '/tools/dach/',
+      '/tools/heizung/',
+      '/guides/ausbau-fahrplan/',
+      '/camper-elektrik/kabelquerschnitt/',
+      '/rechner/batteriekapazitaet/',
+      '/rechner/solaranlage/',
+      '/rechner/spannungsabfall-12v/',
+      '/guides/camper-ausbauguide/',
+      '/guides/holzausbau/',
+      '/camper-ausbau/',
+    ]);
+
+    const listNode = collectionItemListNode({
+      path: '/',
+      name: 'Camper planen — erst der Plan, dann das Blech.',
+      items,
+    });
+    expect(listNode['numberOfItems']).toBe(11);
+    expect(listNode['itemListElement']).toHaveLength(11);
   });
 });
 
@@ -183,6 +340,55 @@ describe('techArticleNode', () => {
       })
     ).toThrow(RangeError);
   });
+
+  it('emits structured DefinedTerm about entity with parent taxonomy chain when given a Topic', () => {
+    const childTopic = topicOf('lifepo4-umruesten');
+    const node = techArticleNode({
+      path: '/camper-elektrik/lifepo4-umruesten/',
+      headline: 'Von AGM auf LiFePO4 umrüsten',
+      description: 'Umrüst-Checkliste.',
+      about: childTopic,
+    });
+
+    expect(node['about']).toEqual({
+      '@type': 'DefinedTerm',
+      '@id': siteNodeId('topic-lifepo4-umruesten'),
+      name: childTopic.label,
+      description: childTopic.summary,
+      url: siteUrl('/camper-elektrik/lifepo4-umruesten/'),
+      inDefinedTermSet: {
+        '@type': 'DefinedTermSet',
+        '@id': siteNodeId('topic-lifepo4'),
+        name: topicOf('lifepo4').label,
+        description: topicOf('lifepo4').summary,
+        url: siteUrl('/camper-elektrik/lifepo4/'),
+        isPartOf: {
+          '@type': 'DefinedTermSet',
+          '@id': siteNodeId('topic-batterie'),
+          name: topicOf('batterie').label,
+          description: topicOf('batterie').summary,
+          url: siteUrl('/camper-elektrik/batterie/'),
+          isPartOf: {
+            '@type': 'DefinedTermSet',
+            '@id': siteNodeId('topic-camper-elektrik'),
+            name: topicOf('camper-elektrik').label,
+            description: topicOf('camper-elektrik').summary,
+            url: siteUrl('/camper-elektrik/'),
+          },
+        },
+      },
+    });
+
+    const topicWithoutPath = topicAboutNode(topicOf('ausbau'));
+    expect(topicWithoutPath).toEqual({
+      '@type': 'DefinedTerm',
+      '@id': siteNodeId('topic-ausbau'),
+      name: topicOf('ausbau').label,
+      description: topicOf('ausbau').summary,
+    });
+    expect('url' in topicWithoutPath).toBe(false);
+    expect('inDefinedTermSet' in topicWithoutPath).toBe(false);
+  });
 });
 
 describe('howToNode', () => {
@@ -303,6 +509,12 @@ describe('webApplicationNode', () => {
       applicationSubCategory: 'Elektroplanung',
       operatingSystem: 'All',
       browserRequirements: 'HTML5, JavaScript',
+      softwareVersion: DATA_SCHEMA_VERSION,
+      softwareHelp: DEFAULT_SOFTWARE_HELP.map((ref) => ({
+        '@type': 'CreativeWork',
+        name: ref.name,
+        url: siteUrl(ref.path),
+      })),
       inLanguage: 'de-DE',
       mainEntityOfPage: { '@id': pageNodeId('/planer/', 'webpage') },
       isPartOf: { '@id': siteNodeId('website') },
@@ -349,11 +561,27 @@ describe('webApplicationNode', () => {
         dateModified: '2026-13',
       })
     ).toThrow(RangeError);
+
+    const customHelp = webApplicationNode({
+      path: '/tools/heizung/',
+      name: 'Heizlast-Rechner',
+      description: 'Heizlast berechnen.',
+      softwareVersion: '2.0.0',
+      softwareHelp: [{ name: 'Heizungs-Leitfaden', path: '/heizung-daemmung/' }],
+    });
+    expect(customHelp['softwareVersion']).toBe('2.0.0');
+    expect(customHelp['softwareHelp']).toEqual([
+      {
+        '@type': 'CreativeWork',
+        name: 'Heizungs-Leitfaden',
+        url: siteUrl('/heizung-daemmung/'),
+      },
+    ]);
   });
 });
 
 describe('dataCatalogNode', () => {
-  it('builds a single DataCatalog node with SPDX license and all 8 nested Dataset entries (including verification-rules.json and hardware-presets.json) with license, version, and dateModified', () => {
+  it('builds a single DataCatalog node with SPDX license and all 10 nested Dataset entries (including water-rules.json and ebl-retrofit-catalog.json) with license, version, and dateModified', () => {
     const node = dataCatalogNode({ basePath: '' });
     const expectedDateModified = normalizeContentRevision(DATA_CATALOG_REVISION);
     expect(node['@type']).toBe('DataCatalog');
@@ -366,11 +594,17 @@ describe('dataCatalogNode', () => {
     expect(node['publisher']).toEqual({ '@id': siteNodeId('organization', '') });
 
     const datasets = node['dataset'] as Array<Record<string, unknown>>;
-    expect(datasets).toHaveLength(8);
+    expect(datasets).toHaveLength(10);
     expect(datasets).toHaveLength(LLMS_DATA_DATASETS.length);
+    const catalogDescription = node['description'] as string;
+    for (const entry of LLMS_DATA_DATASETS) {
+      expect(catalogDescription).toContain(`/data/${entry.file}`);
+    }
     expect(datasets.some((ds) => ds['url'] === siteUrl('/data/ladebooster-catalog.json', ''))).toBe(true);
     expect(datasets.some((ds) => ds['url'] === siteUrl('/data/verification-rules.json', ''))).toBe(true);
     expect(datasets.some((ds) => ds['url'] === siteUrl('/data/hardware-presets.json', ''))).toBe(true);
+    expect(datasets.some((ds) => ds['url'] === siteUrl('/data/water-rules.json', ''))).toBe(true);
+    expect(datasets.some((ds) => ds['url'] === siteUrl('/data/ebl-retrofit-catalog.json', ''))).toBe(true);
     for (const [index, entry] of LLMS_DATA_DATASETS.entries()) {
       const ds = datasets[index]!;
       const expectedUrl = siteUrl(`/data/${entry.file}`, '');
@@ -382,6 +616,10 @@ describe('dataCatalogNode', () => {
       expect(ds['version']).toBe(DATA_SCHEMA_VERSION);
       expect(ds['dateModified']).toBe(expectedDateModified);
       expect(ds['isAccessibleForFree']).toBe(true);
+      expect(ds['includedInDataCatalog']).toEqual({ '@id': siteNodeId('datacatalog', '') });
+      expect(ds['variableMeasured']).toEqual([...entry.variableMeasured]);
+      expect(ds['measurementTechnique']).toBe(entry.measurementTechnique);
+      expect(ds['keywords']).toEqual([...entry.keywords]);
       expect(ds['distribution']).toEqual({
         '@type': 'DataDownload',
         encodingFormat: 'application/json',

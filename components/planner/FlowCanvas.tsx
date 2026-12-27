@@ -43,6 +43,7 @@ import { useAppStore } from '../../lib/store';
 import { countPendingHandoffs, EMPTY_SIZING_HANDOFF } from '../../lib/sizingHandoff';
 import { handleDomain, type HandleType } from '../../lib/domain/handleDomains';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
+import { SelectionArrangeBar } from './ui/SelectionArrangeBar';
 import { SizingHandoffBar } from './ui/SizingHandoffBar';
 import { useSequentialTapConnect } from './hooks/useSequentialTapConnect';
 import {
@@ -698,6 +699,8 @@ export function FlowCanvas() {
     selectedEdges,
     setSelectedNodes,
     setSelectedEdges,
+    alignSelectedNodes,
+    distributeSelectedNodes,
     highlightedNodeId,
     highlightedEdgeId,
     setHighlightedNodeId,
@@ -742,6 +745,8 @@ export function FlowCanvas() {
       selectedEdges: state.selectedEdges,
       setSelectedNodes: state.setSelectedNodes,
       setSelectedEdges: state.setSelectedEdges,
+      alignSelectedNodes: state.alignSelectedNodes,
+      distributeSelectedNodes: state.distributeSelectedNodes,
       highlightedNodeId: state.highlightedNodeId,
       highlightedEdgeId: state.highlightedEdgeId,
       setHighlightedNodeId: state.setHighlightedNodeId,
@@ -968,6 +973,14 @@ export function FlowCanvas() {
   const sizingHandoff = useAppStore((state) => state.sizingHandoff) ?? EMPTY_SIZING_HANDOFF;
   const hasPendingHandoff =
     countPendingHandoffs(sizingHandoff) > 0 || (calculatedSolarWatts > 0 && !handoffDismissed);
+  const arrangeableSelectedCount = useMemo(() => {
+    const domainNodes = viewMode === 'water' ? waterNodes : nodes;
+    const domainIds = new Set(domainNodes.map((node) => node.id));
+    return selectedNodes.filter((node) => domainIds.has(node.id) && !isPresentationOnlyNode(node)).length;
+  }, [viewMode, waterNodes, nodes, selectedNodes]);
+  const showSelectionArrangeBar = !phoneChrome && !readOnlyShare && arrangeableSelectedCount >= 2;
+  const showSizingHandoff =
+    viewMode === 'electric' && capabilities.canApplySizingHandoff && hasPendingHandoff;
 
   const handleApplySizingHandoff = React.useCallback(
     (options?: ApplySizingHandoffOptions) => {
@@ -1046,12 +1059,9 @@ export function FlowCanvas() {
     };
   }, [coarsePointer]);
 
-  const [lastCanvasView, setLastCanvasView] = useState<'detail' | 'single-line'>('detail');
+  const lastCanvasView = usePlannerStore((state) => state.lastCanvasView ?? 'detail');
   const handleSelectPlanView = React.useCallback(
     (next: 'detail' | 'single-line' | 'circuits') => {
-      if (next === 'detail' || next === 'single-line') {
-        setLastCanvasView(next);
-      }
       setPlanView?.(next);
     },
     [setPlanView]
@@ -1146,7 +1156,8 @@ export function FlowCanvas() {
   // Über den Strukturschlüssel aus IDs und Typen bleibt die Map-Referenz
   // bei reinen Positions-Drags und Daten-Edits identisch, sodass
   // React.memo auf allen 12 Elektro-Knoten greift.
-  const designatorStructureKey = JSON.stringify(rawNodes.map((node) => [node.id, node.type ?? null]));
+  const canonicalNodes = viewMode === 'water' ? waterNodes : nodes;
+  const designatorStructureKey = JSON.stringify(canonicalNodes.map((node) => [node.id, node.type ?? null]));
   const designators = React.useMemo(() => {
     const pairs = JSON.parse(designatorStructureKey) as Array<[string, string | null]>;
     return designatorMapFor(pairs.map(([id, type]) => ({ id, type })));
@@ -1877,8 +1888,28 @@ export function FlowCanvas() {
               >
                 {!phoneChrome && viewMode === 'electric' && (
                   <div className="pointer-events-none flex flex-wrap items-start justify-between gap-2">
-                    <div className="planner-canvas-hud__switches pointer-events-auto">
+                    <div className="planner-canvas-hud__switches pointer-events-auto flex flex-col items-start gap-1.5">
                       <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
+                      {isSingleLineView && (
+                        <div
+                          role="status"
+                          data-testid="single-line-view-notice"
+                          className="flex flex-wrap items-center gap-2 border border-rule-strong bg-surface-raised px-2.5 py-1 font-sans text-xs text-ink-soft"
+                        >
+                          <span>
+                            <strong className="font-medium text-ink">Einlinien-Übersicht:</strong>{' '}
+                            Detailbearbeitung im Detailplan.
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="single-line-return-to-detail"
+                            onClick={() => handleSelectPlanView('detail')}
+                            className="cad-btn cad-btn--line min-h-8 shrink-0 px-2.5 text-xs font-medium text-ink"
+                          >
+                            Zum Detailplan
+                          </button>
+                        </div>
+                      )}
                     </div>
                     <div className="planner-canvas-hud__tools pointer-events-none ml-auto flex flex-wrap items-center justify-end gap-2">
                       <div className="pointer-events-auto relative z-popover">
@@ -1888,7 +1919,18 @@ export function FlowCanvas() {
                           trunkMode={trunkMode}
                           onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
                           backboneGrouping={backboneGrouping}
-                          onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
+                          onToggleBackboneGrouping={() => {
+                            if (
+                              !selectPlannerCapabilities(usePlannerStore.getState()).canToggleBackboneGrouping
+                            ) {
+                              return;
+                            }
+                            setBackboneGrouping(!backboneGrouping);
+                          }}
+                          backboneGroupingDisabled={!capabilities.canToggleBackboneGrouping}
+                          backboneGroupingDisabledReason={
+                            isSingleLineView ? 'Nur im Detailplan verfügbar' : undefined
+                          }
                           detailLevel={detailLevel}
                           onSelectDetailLevel={setDetailLevel}
                         />
@@ -1898,8 +1940,8 @@ export function FlowCanvas() {
                   </div>
                 )}
 
-                <div className="pointer-events-none flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                  {!phoneChrome && viewMode === 'electric' && (
+                {!phoneChrome && viewMode === 'electric' && (
+                  <div className="pointer-events-none flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                     <div className="planner-canvas-hud__switches pointer-events-none flex min-w-0 flex-1 flex-col items-start">
                       <div className="pointer-events-auto">
                         <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
@@ -1924,10 +1966,11 @@ export function FlowCanvas() {
                             : 'Planung: Was gehört elektrisch zusammen?'}
                       </p>
                     </div>
-                  )}
-                  <div className="planner-canvas-hud__search pointer-events-none ml-auto flex max-w-full shrink-0 justify-end">
-                    <CanvasSearchBar variant="slot" />
                   </div>
+                )}
+
+                <div className="planner-canvas-hud__search pointer-events-none flex w-full max-w-full justify-start md:w-auto">
+                  <CanvasSearchBar variant="slot" />
                 </div>
               </Panel>
 
@@ -1952,16 +1995,32 @@ export function FlowCanvas() {
                 </Panel>
               )}
 
-              {viewMode === 'electric' && capabilities.canApplySizingHandoff && hasPendingHandoff && (
-                <Panel position="bottom-center" className="mb-4 w-[min(36rem,calc(100vw-2rem))]">
-                  <SizingHandoffBar
-                    handoff={sizingHandoff}
-                    calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
-                    nodes={nodes}
-                    edges={edges}
-                    onApply={handleApplySizingHandoff}
-                    onDismiss={handleDismissSizingHandoff}
-                  />
+              {(showSelectionArrangeBar || showSizingHandoff) && (
+                <Panel
+                  position="bottom-center"
+                  className="pointer-events-none mb-4 flex flex-col items-center gap-2"
+                >
+                  {showSelectionArrangeBar && (
+                    <div className="pointer-events-auto">
+                      <SelectionArrangeBar
+                        selectedCount={arrangeableSelectedCount}
+                        onAlign={alignSelectedNodes}
+                        onDistribute={distributeSelectedNodes}
+                      />
+                    </div>
+                  )}
+                  {showSizingHandoff && (
+                    <div className="pointer-events-auto w-[min(36rem,calc(100vw-2rem))]">
+                      <SizingHandoffBar
+                        handoff={sizingHandoff}
+                        calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
+                        nodes={nodes}
+                        edges={edges}
+                        onApply={handleApplySizingHandoff}
+                        onDismiss={handleDismissSizingHandoff}
+                      />
+                    </div>
+                  )}
                 </Panel>
               )}
             </ReactFlow>

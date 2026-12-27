@@ -1,8 +1,10 @@
 import { type ResizeDragEvent, type Node, type NodeProps } from '@xyflow/react';
 import type { DcdcControlSignal } from '../../lib/alternator';
+import type { ElectroblockShuntRouting, ElectroblockTrennrelaisMode } from '../../lib/domain/electroblock';
 import type { InverterLoadCategory } from '../../lib/inverterSizing';
 import type { FuseType } from '../../lib/shortCircuit';
 import type { LoadClass } from '../../lib/verify/types';
+import type { BoilerHeatSource, WaterPipeType } from '../../lib/water';
 
 /**
  * Typmodell der Planer-Nodes (AGENTS.md M6-3).
@@ -216,6 +218,10 @@ export interface BusbarNodeData extends CommonNodeData {
   branchFuseRating?: number;
   /** Bauform der integrierten Abgangssicherungen (z. B. mega, midi, ato). */
   fuseType?: FuseType;
+  /** Abschaltvermögen (AIC) in A laut Produktdatenblatt — überschreibt den Bauform-Anker. */
+  fuseBreakingCapacity?: number;
+  /** Maximale DC-Nennspannung (V) laut Produktdatenblatt — überschreibt die Bauform-Spannungsgrenze. */
+  fuseMaxVoltageV?: number;
 }
 
 export interface FusedBusbarNodeData extends CommonNodeData {
@@ -224,15 +230,23 @@ export interface FusedBusbarNodeData extends CommonNodeData {
   slot1Rating?: number;
   slot1FuseType?: FuseType;
   slot1Label?: string;
+  slot1MaxVoltageV?: number;
+  slot1BreakingCapacityA?: number;
   slot2Rating?: number;
   slot2FuseType?: FuseType;
   slot2Label?: string;
+  slot2MaxVoltageV?: number;
+  slot2BreakingCapacityA?: number;
   slot3Rating?: number;
   slot3FuseType?: FuseType;
   slot3Label?: string;
+  slot3MaxVoltageV?: number;
+  slot3BreakingCapacityA?: number;
   slot4Rating?: number;
   slot4FuseType?: FuseType;
   slot4Label?: string;
+  slot4MaxVoltageV?: number;
+  slot4BreakingCapacityA?: number;
 }
 
 export interface FuseNodeData extends CommonNodeData {
@@ -299,6 +313,8 @@ export interface InverterNodeData extends CommonNodeData {
   acSourceId?: string;
   /** Integrierter AC-Ladestrom in A bei Wechselrichter-Ladegerät-Kombi (z. B. MultiPlus 70 A). */
   chargerAmps?: number;
+  /** Tägliche Landstrom-Ladezeit des integrierten Ladegeräts in h/Tag (für die Energiebilanz). */
+  shoreHours?: number;
   /** Wirkungsgrad des integrierten AC-Ladegeräts in Prozent (z. B. 90). */
   chargerEfficiency?: number;
   /** Integrierte Netzvorrangschaltung / automatischer Transferschalter (ATS). */
@@ -315,6 +331,32 @@ export interface TransferSwitchNodeData extends CommonNodeData {
   transferSwitchAmps?: number;
   /** Mechanisch/elektrisch gegeneinander verriegelte Umschaltung (Standard: true). */
   interlocked?: boolean;
+}
+
+/** Werks-Elektroblock (EBL, z. B. Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355). */
+export interface ElectroblockNodeData extends CommonNodeData {
+  /** OEM-Modellbezeichnung (z. B. Schaudt EBL 227). */
+  eblModel?: string;
+  /** Nenn-Ladestrom des internen 230-V-Ladegeräts in A (z. B. 18 A). */
+  amps?: number;
+  /** Wirkungsgrad des internen Ladegeräts in Prozent (z. B. 88). */
+  efficiency?: number;
+  /** Besitzt das EBL ein internes Trennrelais zwischen Starter- und Aufbaubatterie? */
+  hasInternalTrennrelais?: boolean;
+  /** Ist das interne Trennrelais stillgelegt / gebrückt? */
+  trennrelaisDisabled?: boolean;
+  /** Betriebsart des internen Trennrelais bei Ladebooster-Umrüstung. */
+  trennrelaisMode?: ElectroblockTrennrelaisMode;
+  /** Besitzt das EBL einen internen Messshunt? */
+  hasInternalShunt?: boolean;
+  /** Messgrenze: externer Batteriemonitor oder interner EBL-Shunt. */
+  shuntRouting?: ElectroblockShuntRouting;
+  /** Speisende 230-V-Quelle am Landstrom-Eingang. */
+  acSourceId?: string;
+  /** Tägliche Landstrom-Ladedauer in h/Tag. */
+  hours?: number;
+  /** Dedizierte tägliche Landstrom-Ladezeit des EBL-Laders in h/Tag (für die Energiebilanz). */
+  shoreHours?: number;
 }
 
 export interface ShorePowerNodeData extends CommonNodeData {
@@ -345,10 +387,28 @@ export interface ConduitNodeData extends CommonNodeData {
   assignedEdges?: string[];
 }
 
-/** Wasser-Bauteile (Frisch-/Abwassertank, Pumpe, Entnahmestellen …). */
+/** Wasser-Bauteile (Frisch-/Abwassertank, Pumpe, Boiler, Mischventil, Entnahmestellen …). */
 export interface WaterNodeData extends CommonNodeData {
-  /** Farbkodierung: Frisch- vs. Grauwasser. */
-  kind?: 'fresh' | 'gray';
+  /** Farbkodierung: Frisch-, Warm- oder Grauwasser. */
+  kind?: WaterPipeType;
+  /** Tankvolumen in Litern (Frisch- / Abwassertank). */
+  capacityLiters?: number;
+  /** Fördermenge der Wasserpumpe in L/min. */
+  flowRateLpm?: number;
+  /** Abschaltdruck der Wasserpumpe in bar. */
+  cutoffPressureBar?: number;
+  /** Tägliche Laufzeit in Minuten/Tag (Pumpe oder elektrischer Boiler). */
+  dailyDutyMinutes?: number;
+  /** Opt-in: Last in die elektrische Energiebilanz übernehmen. */
+  syncToEnergyBalance?: boolean;
+  /** Boiler-Volumen in Litern. */
+  boilerVolumeLiters?: number;
+  /** Wärmequelle des Boilers. */
+  boilerHeatSource?: BoilerHeatSource;
+  /** Maximal zulässiger Betriebsdruck in bar (z. B. Boiler, Druckausgleichsgefäß). */
+  maxPressureBar?: number;
+  /** Frostschutz-Status (automatisches/manuelles Ablassventil aktiv). */
+  frostDrainProtected?: boolean;
 }
 
 /** Resize-Callback der Dachplanung. */
@@ -413,6 +473,7 @@ export interface NodeDataRegistry {
   inverter: InverterNodeData;
   shorePower: ShorePowerNodeData;
   transferSwitch: TransferSwitchNodeData;
+  electroblock: ElectroblockNodeData;
   shunt: ShuntNodeData;
   solar: SolarNodeData;
   roofSolar: RoofSolarNodeData;
@@ -423,6 +484,10 @@ export interface NodeDataRegistry {
   pump: WaterNodeData;
   accumulator: WaterNodeData;
   preFilter: WaterNodeData;
+  boiler: WaterNodeData;
+  mixingValve: WaterNodeData;
+  drinkingFilter: WaterNodeData;
+  frostDrain: WaterNodeData;
   sink: WaterNodeData;
   shower: WaterNodeData;
 }

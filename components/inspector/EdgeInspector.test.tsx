@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
+import Inspector from '../Inspector';
 import { EdgeInspector } from './EdgeInspector';
 
 describe('EdgeInspector Component', () => {
@@ -149,6 +150,53 @@ describe('V2-INTENT-002: Verbindlichkeit', () => {
     render(<EdgeInspector edge={edge({})} onChangeLength={vi.fn()} onChangeIntent={onChangeIntent} />);
     fireEvent.click(screen.getByTestId('edge-intent-locked'));
     expect(onChangeIntent).toHaveBeenCalledWith('edge-1', 'locked');
+  });
+
+  it('zeigt „Verlauf zurücksetzen“ nur bei vorhandenen lockedWaypoints und setzt auf Automatik zurück', () => {
+    const onChangeIntent = vi.fn();
+    const { rerender } = render(
+      <EdgeInspector edge={edge({})} onChangeLength={vi.fn()} onChangeIntent={onChangeIntent} />
+    );
+    expect(screen.queryByTestId('edge-reset-route')).toBeNull();
+
+    rerender(
+      <EdgeInspector
+        edge={edge({
+          intent: 'locked',
+          locked: true,
+          lockedWaypoints: [
+            { x: 100, y: 50 },
+            { x: 100, y: 112 },
+            { x: 300, y: 112 },
+          ],
+        })}
+        onChangeLength={vi.fn()}
+        onChangeIntent={onChangeIntent}
+      />
+    );
+    const resetButton = screen.getByTestId('edge-reset-route');
+    expect(resetButton).toHaveTextContent('Verlauf zurücksetzen');
+    fireEvent.click(resetButton);
+    expect(onChangeIntent).toHaveBeenCalledWith('edge-1', 'auto');
+  });
+
+  it('blendet „Verlauf zurücksetzen“ im readOnly-Modus aus', () => {
+    render(
+      <EdgeInspector
+        edge={edge({
+          intent: 'locked',
+          locked: true,
+          lockedWaypoints: [
+            { x: 100, y: 50 },
+            { x: 100, y: 112 },
+          ],
+        })}
+        readOnly
+        onChangeLength={vi.fn()}
+        onChangeIntent={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('edge-reset-route')).toBeNull();
   });
 });
 
@@ -584,5 +632,213 @@ describe('EdgeInspector — DC-Spannungsfestigkeit der Sicherungs-Bauform', () =
       />
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('EdgeInspector — Schreibschutz-Modus (readOnly)', () => {
+  const dcEdge: Edge<CableEdgeData> = {
+    id: 'edge-ro-dc',
+    source: 'bat-1',
+    target: 'bus-1',
+    data: {
+      length: 2.5,
+      crossSection: 16,
+      fuseSize: 60,
+      fuseOffset: 0.15,
+      fuseType: 'midi',
+      i2A: 96,
+      edgeDomain: 'DC_12V',
+      locked: true,
+      installationCondition: 'engine-bay',
+    },
+  };
+
+  const acEdge: Edge<CableEdgeData> = {
+    id: 'edge-ro-ac',
+    source: 'shore-1',
+    target: 'c230-1',
+    data: {
+      length: 4,
+      crossSection: 2.5,
+      fuseSize: 16,
+      edgeDomain: 'AC_230V',
+      acProtection: {
+        kind: 'rcbo',
+        characteristic: 'B',
+        breakingCapacityKA: 6,
+        poles: 2,
+        residualType: 'A',
+      },
+    },
+  };
+
+  it('zeigt auf DC-Kabeln im readOnly-Modus über Inspector alle Sektionen aufklappbar und gesperrt', () => {
+    const callbacks = {
+      onChangeLength: vi.fn(),
+      onChangeFuseSize: vi.fn(),
+      onChangeFuseOffset: vi.fn(),
+      onChangeFuseType: vi.fn(),
+      onChangeCableConditions: vi.fn(),
+      onChangeFuseI2: vi.fn(),
+      onChangeAcProtection: vi.fn(),
+      onChangeIntent: vi.fn(),
+      onDelete: vi.fn(),
+    };
+
+    render(<Inspector selectedEdge={dcEdge} readOnly {...callbacks} />);
+
+    expect(screen.getByTestId('inspector-readonly-badge')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Löschen/i })).not.toBeInTheDocument();
+
+    const lengthInput = screen.getByLabelText(/Länge \(m\)/i) as HTMLInputElement;
+    const fuseInput = screen.getByLabelText(/Sicherung \(A\)/i) as HTMLInputElement;
+    expect(lengthInput).toBeVisible();
+    expect(lengthInput.value).toBe('2.5');
+    expect(lengthInput).toBeDisabled();
+    expect(fuseInput).toBeVisible();
+    expect(fuseInput.value).toBe('60');
+    expect(fuseInput).toBeDisabled();
+
+    const routingToggle = screen.getByRole('button', { name: /Automatik & Routing/i });
+    const protectionToggle = screen.getByRole('button', { name: /Schutz & Normdaten/i });
+    const conditionsToggle = screen.getByRole('button', { name: /Verlegebedingungen/i });
+    const calcToggle = screen.getByRole('button', { name: /^Berechnung$/i });
+
+    expect(routingToggle).toBeEnabled();
+    expect(protectionToggle).toBeEnabled();
+    expect(conditionsToggle).toBeEnabled();
+    expect(calcToggle).toBeEnabled();
+
+    fireEvent.click(routingToggle);
+    expect(routingToggle).toHaveAttribute('aria-expanded', 'true');
+    const lockedRadio = screen.getByTestId('edge-intent-locked');
+    expect(lockedRadio).toHaveAttribute('aria-checked', 'true');
+    expect(lockedRadio).toBeDisabled();
+    fireEvent.click(screen.getByTestId('edge-intent-auto'));
+
+    fireEvent.click(protectionToggle);
+    expect(protectionToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText(/Abstand Sicherung/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Sicherungs-Bauform/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Prüfstrom I₂/i)).toBeDisabled();
+
+    fireEvent.click(conditionsToggle);
+    expect(conditionsToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      screen.queryByText(/Verlegebedingungen sind in dieser Ansicht nicht editierbar/i)
+    ).not.toBeInTheDocument();
+    const conditionSelect = screen.getByLabelText(/Einbausituation/i) as HTMLSelectElement;
+    expect(conditionSelect).toBeDisabled();
+    expect(conditionSelect.value).toBe('engine-bay');
+    expect(screen.getByText(/I_z für 16 mm²/i)).toBeVisible();
+    expect(screen.getByText(/größte zulässige Sicherung/i)).toBeVisible();
+    expect(screen.getByText('Rechenweg und Datengrundlage')).toBeVisible();
+
+    fireEvent.click(calcToggle);
+    expect(calcToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Der Kabelquerschnitt wird automatisch/i)).toBeVisible();
+
+    // Versuch einer Änderung darf keinen Callback auslösen
+    fireEvent.change(lengthInput, { target: { value: '9' } });
+    fireEvent.change(fuseInput, { target: { value: '80' } });
+    fireEvent.change(conditionSelect, { target: { value: 'reference' } });
+
+    expect(callbacks.onChangeLength).not.toHaveBeenCalled();
+    expect(callbacks.onChangeFuseSize).not.toHaveBeenCalled();
+    expect(callbacks.onChangeFuseOffset).not.toHaveBeenCalled();
+    expect(callbacks.onChangeFuseType).not.toHaveBeenCalled();
+    expect(callbacks.onChangeCableConditions).not.toHaveBeenCalled();
+    expect(callbacks.onChangeFuseI2).not.toHaveBeenCalled();
+    expect(callbacks.onChangeIntent).not.toHaveBeenCalled();
+    expect(callbacks.onDelete).not.toHaveBeenCalled();
+  });
+
+  it('zeigt auf 230-V-Kabeln im readOnly-Modus Bemessungsstrom In, Schutzorgan, Mehrleiter und Abschaltbewertung', () => {
+    const onChangeFuseSize = vi.fn();
+    const onChangeAcProtection = vi.fn();
+
+    render(
+      <EdgeInspector
+        edge={acEdge}
+        readOnly
+        onChangeLength={vi.fn()}
+        onChangeFuseSize={onChangeFuseSize}
+        onChangeAcProtection={onChangeAcProtection}
+      />
+    );
+
+    const acFuseInput = screen.getByLabelText(/Bemessungsstrom In \(A\)/i) as HTMLInputElement;
+    expect(acFuseInput).toBeVisible();
+    expect(acFuseInput.value).toBe('16');
+    expect(acFuseInput).toBeDisabled();
+
+    const protectionToggle = screen.getByRole('button', { name: /Schutz & Normdaten/i });
+    expect(protectionToggle).toBeEnabled();
+    fireEvent.click(protectionToggle);
+    expect(protectionToggle).toHaveAttribute('aria-expanded', 'true');
+
+    expect(screen.getByText('Schutzorgan (230 V)')).toBeVisible();
+    expect(screen.getByLabelText(/^Bauform$/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Charakteristik/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Abschaltvermögen Icn/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Polzahl/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Fehlerstromtyp/i)).toBeDisabled();
+    expect(screen.getByText(/Mehrleiter:/i)).toBeVisible();
+    expect(screen.getByText(/3G2\.5|3G2,5/i)).toBeVisible();
+    expect(screen.getByTestId('edge-230v-scope-note')).toBeVisible();
+
+    fireEvent.change(acFuseInput, { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText(/Polzahl/i), { target: { value: '1' } });
+    expect(onChangeFuseSize).not.toHaveBeenCalled();
+    expect(onChangeAcProtection).not.toHaveBeenCalled();
+  });
+});
+
+describe('Single-line bundled cable indicator and delete label', () => {
+  const dcEdge: Edge<CableEdgeData> = {
+    id: 'e-inv-plus',
+    source: 'bus-plus',
+    target: 'inv-1',
+    data: { edgeDomain: 'DC_12V', length: 2.5, crossSection: 35, fuseSize: 150 },
+  };
+
+  it('shows bundled conductor notice in EdgeInspector when bundledConductorCount > 1 and hides it for unbundled edges', () => {
+    const { rerender } = render(<EdgeInspector edge={dcEdge} onChangeLength={vi.fn()} />);
+    expect(screen.queryByTestId('edge-single-line-bundle-notice')).not.toBeInTheDocument();
+
+    rerender(<EdgeInspector edge={dcEdge} bundledConductorCount={2} onChangeLength={vi.fn()} />);
+    const notice = screen.getByTestId('edge-single-line-bundle-notice');
+    expect(notice).toBeVisible();
+    expect(notice).toHaveTextContent('Gebündelte Leitung · 2 Leiter (Plus + Minus)');
+    expect(notice).toHaveTextContent(
+      'Länge, Querschnitt und Verlegebedingungen gelten für alle Leiter im Bündel. Sicherungsdaten gelten für den Plusleiter.'
+    );
+  });
+
+  it('shows AC sync scope notice when an AC bundled cable is edited in single-line view', () => {
+    const acEdge: Edge<CableEdgeData> = {
+      id: 'e-ac-l',
+      source: 'inv-1',
+      target: 'sock-1',
+      data: { edgeDomain: 'AC_230V', length: 3, crossSection: 2.5, fuseSize: 16 },
+    };
+    render(<EdgeInspector edge={acEdge} bundledConductorCount={3} onChangeLength={vi.fn()} />);
+    const notice = screen.getByTestId('edge-single-line-bundle-notice');
+    expect(notice).toHaveTextContent('Gebündelte Leitung · 3 Leiter (L/N/PE)');
+    expect(notice).toHaveTextContent(
+      'Länge, Querschnitt, Verlegebedingungen und AC-Schutzorgan gelten für alle Leiter im Bündel.'
+    );
+  });
+
+  it('renders bundle delete button label in Inspector when bundledConductorCount > 1', () => {
+    render(
+      <Inspector
+        selectedEdge={dcEdge}
+        bundledConductorCount={2}
+        onChangeLength={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Bündel löschen \(2 Leiter\)/i })).toBeInTheDocument();
   });
 });

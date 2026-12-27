@@ -103,6 +103,11 @@ export const STROMVERBRAUCH_CONTENT: SeoPageContent = {
           label: 'Batteriegröße nachrechnen',
           description: 'Eigenen Tagesbedarf eingeben und dieselbe Rechnung laufen lassen.',
         },
+        {
+          href: '/camper-elektrik/kuehlschrank-12v/',
+          label: '12-V-Kühlschrank im Camper verkabeln & absichern',
+          description: 'Kompressor vs. Absorber, Anlaufstrom, Unterspannungs-Diagnose und AES/D+.',
+        },
       ],
     },
     {
@@ -181,6 +186,7 @@ export const STROMVERBRAUCH_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
     { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
+    { href: '/camper-elektrik/kuehlschrank-12v/', label: '12-V-Kühlschrank verkabeln & absichern' },
     { href: '/camper-elektrik/solar/', label: 'Solar auslegen' },
     { href: '/planer/', label: '12V-Planer öffnen' },
   ],

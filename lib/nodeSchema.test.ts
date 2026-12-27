@@ -48,6 +48,20 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     expect(good.data.hasRcd).toBe(true);
   });
 
+  it('inverter.efficiency akzeptiert Werte in [0, 100] und verwirft ungültige Werte', () => {
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 92 }).removedFields).toEqual([]);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 0.85 }).removedFields).toEqual([]);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 0 }).removedFields).toEqual([]);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 100 }).removedFields).toEqual([]);
+
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: -5 }).removedFields).toEqual(['efficiency']);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: 101 }).removedFields).toEqual(['efficiency']);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: '92%' }).removedFields).toEqual(['efficiency']);
+    expect(sanitizeNodeDataBySchema('inverter', { efficiency: Number.NaN }).removedFields).toEqual([
+      'efficiency',
+    ]);
+  });
+
   it('Solar-Felder (ELE-007): vmp/voc/isc/tempCoefficient sind Zahlen-Felder', () => {
     const { removedFields, data } = sanitizeNodeDataBySchema('solar', {
       vmp: 19.4,
@@ -108,7 +122,18 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
         'vehicleBaseLoadAmps',
         'smartAlternator',
       ],
-      busbar: ['role', 'rating'],
+      busbar: ['role', 'rating', 'fuseBreakingCapacity', 'fuseMaxVoltageV'],
+      fusedBusbar: [
+        'rating',
+        'slot1MaxVoltageV',
+        'slot1BreakingCapacityA',
+        'slot2MaxVoltageV',
+        'slot2BreakingCapacityA',
+        'slot3MaxVoltageV',
+        'slot3BreakingCapacityA',
+        'slot4MaxVoltageV',
+        'slot4BreakingCapacityA',
+      ],
       shunt: ['rating'],
       fuse: ['rating', 'fuseType', 'i2A', 'fuseBreakingCapacity'],
       charger: ['amps', 'efficiency'],
@@ -118,6 +143,7 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       consumer: ['watts', 'hours', 'loadClass'],
       consumer230v: ['watts', 'hours', 'loadClass', 'loadCategory', 'surgeMultiplier', 'acSourceId'],
       inverter: [
+        'efficiency',
         'continuousPower',
         'surgePower',
         'idleWatts',
@@ -230,6 +256,10 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       'preFilter',
       'sink',
       'shower',
+      'boiler',
+      'mixingValve',
+      'drinkingFilter',
+      'frostDrain',
     ];
     for (const key of allRegistryKeys) {
       expect(isKnownNodeType(key)).toBe(true);
@@ -428,6 +458,70 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
     });
     expect(invalid.removedFields).toEqual(['chemistry']);
     expect(invalid.data.chemistry).toBeUndefined();
+  });
+
+  it('validiert Wasser-Dimensionierungsfelder (Tank, Pumpe, Boiler, Frostschutz) und verwirft ungültige Werte', () => {
+    const validPump = sanitizeNodeDataBySchema('pump', {
+      label: 'Seaflo 33',
+      watts: 90,
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.1,
+      dailyDutyMinutes: 15,
+      syncToEnergyBalance: true,
+    });
+    expect(validPump.removedFields).toEqual([]);
+    expect(validPump.data).toMatchObject({
+      flowRateLpm: 11.3,
+      cutoffPressureBar: 3.1,
+      dailyDutyMinutes: 15,
+      syncToEnergyBalance: true,
+    });
+
+    const validBoiler = sanitizeNodeDataBySchema('boiler', {
+      label: 'Elgena KB6',
+      boilerVolumeLiters: 6,
+      boilerHeatSource: 'electric_12v',
+      maxPressureBar: 2.8,
+      watts: 200,
+      dailyDutyMinutes: 30,
+      syncToEnergyBalance: true,
+    });
+    expect(validBoiler.removedFields).toEqual([]);
+    expect(validBoiler.data.boilerHeatSource).toBe('electric_12v');
+
+    const validTank = sanitizeNodeDataBySchema('freshWaterTank', {
+      capacityLiters: 100,
+      kind: 'fresh',
+    });
+    expect(validTank.removedFields).toEqual([]);
+
+    const validFrost = sanitizeNodeDataBySchema('frostDrain', {
+      frostDrainProtected: true,
+    });
+    expect(validFrost.removedFields).toEqual([]);
+
+    const invalidWater = sanitizeNodeDataBySchema('boiler', {
+      capacityLiters: -10,
+      flowRateLpm: 0,
+      cutoffPressureBar: 25,
+      dailyDutyMinutes: 2000,
+      boilerVolumeLiters: -5,
+      boilerHeatSource: 'nuclear',
+      maxPressureBar: 0,
+      frostDrainProtected: 'ja',
+      syncToEnergyBalance: 1,
+    });
+    expect(invalidWater.removedFields.sort()).toEqual([
+      'boilerHeatSource',
+      'boilerVolumeLiters',
+      'capacityLiters',
+      'cutoffPressureBar',
+      'dailyDutyMinutes',
+      'flowRateLpm',
+      'frostDrainProtected',
+      'maxPressureBar',
+      'syncToEnergyBalance',
+    ]);
   });
 
   it('validiert shorePower.rcdType (AC, A, F, B) und verwirft ungültige Werte', () => {
@@ -673,6 +767,7 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
         consumer230v: ['acSourceId'],
         acBatteryCharger: ['acSourceId'],
         inverter: ['acSourceId'],
+        electroblock: ['acSourceId'],
         conduit: ['assignedEdges'],
       };
 
@@ -689,5 +784,75 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
         expect(actual, `instanceScoped-Klassifizierung weicht für "${nodeType}" ab`).toEqual(expected);
       }
     });
+
+    it('entfernt acSourceId beim Duplizieren eines Elektroblocks und akzeptiert nur kanonische Enums', () => {
+      const stripped = stripInstanceScopedNodeData('electroblock', {
+        label: 'Schaudt EBL 99',
+        designator: 'A1',
+        eblModel: 'schaudt-ebl-99',
+        amps: 18,
+        efficiency: 88,
+        hasInternalTrennrelais: true,
+        trennrelaisMode: 'booster-loop',
+        hasInternalShunt: true,
+        shuntRouting: 'internal',
+        acSourceId: 'shore-1',
+      });
+      expect(stripped).toEqual({
+        label: 'Schaudt EBL 99',
+        eblModel: 'schaudt-ebl-99',
+        amps: 18,
+        efficiency: 88,
+        hasInternalTrennrelais: true,
+        trennrelaisMode: 'booster-loop',
+        hasInternalShunt: true,
+        shuntRouting: 'internal',
+      });
+      expect(stripped).not.toHaveProperty('acSourceId');
+      expect(stripped).not.toHaveProperty('designator');
+
+      const canonical = sanitizeNodeDataBySchema('electroblock', {
+        trennrelaisMode: 'booster-loop',
+        shuntRouting: 'internal',
+      });
+      expect(canonical.removedFields).toEqual([]);
+      expect(canonical.data).toEqual({
+        trennrelaisMode: 'booster-loop',
+        shuntRouting: 'internal',
+      });
+
+      const legacyDirect = sanitizeNodeDataBySchema('electroblock', {
+        trennrelaisMode: 'bypassed',
+        shuntRouting: 'ebl_internal',
+      });
+      expect(legacyDirect.removedFields.sort()).toEqual(['shuntRouting', 'trennrelaisMode']);
+    });
+  });
+
+  describe('shoreHours-Validierung auf inverter und electroblock', () => {
+    it.each(['inverter', 'electroblock'] as const)(
+      'akzeptiert shoreHours im Bereich 0 bis 24 und verwirft Werte außerhalb auf %s',
+      (nodeType) => {
+        expect(getNumericFieldBounds(nodeType, 'shoreHours')).toEqual({
+          min: 0,
+          max: 24,
+          allowZero: true,
+        });
+
+        for (const validValue of [0, 0.5, 3.5, 24]) {
+          expect(isNodeDataFieldValid(nodeType, 'shoreHours', validValue)).toBe(true);
+          const sanitized = sanitizeNodeDataBySchema(nodeType, { shoreHours: validValue });
+          expect(sanitized.removedFields).toEqual([]);
+          expect(sanitized.data.shoreHours).toBe(validValue);
+        }
+
+        for (const invalidValue of [-0.5, -1, 24.5, 25, Number.NaN]) {
+          expect(isNodeDataFieldValid(nodeType, 'shoreHours', invalidValue)).toBe(false);
+          const sanitized = sanitizeNodeDataBySchema(nodeType, { shoreHours: invalidValue });
+          expect(sanitized.removedFields).toEqual(['shoreHours']);
+          expect(sanitized.data.shoreHours).toBeUndefined();
+        }
+      }
+    );
   });
 });

@@ -204,17 +204,33 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     render(<FloatingMetricsCard />);
     fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
 
-    // Manuellen Ertrag aktivieren
-    fireEvent.click(screen.getByRole('button', { name: 'Manuell' }));
+    // Selbsttragend-Badge nutzt kontraststarke surface-panel-Fläche statt bg-moss/15
+    const selfSustainingBadge = screen.getByText('Autarkie: Selbsttragend');
+    expect(selfSustainingBadge).toHaveClass('bg-surface-panel', 'border-moss/40', 'text-moss');
+    expect(selfSustainingBadge).not.toHaveClass('bg-moss/15');
+
+    // Manuellen Ertrag aktivieren (aria-expanded für Disclosure)
+    const manualToggle = screen.getByRole('button', { name: 'Manuell' });
+    expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(manualToggle);
+    expect(screen.getByRole('button', { name: 'Preset' })).toHaveAttribute('aria-expanded', 'true');
     const manualInput = screen.getByLabelText('Ertrag (kWh/kWp/Tag)');
     fireEvent.change(manualInput, { target: { value: '0.5' } });
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent('0,50 kWh/kWp/Tag');
 
-    // Landstrom aktivieren und auf 4 h/Tag setzen → wieder selbsttragend
-    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom aktivieren' });
+    // Defizit-Badge nutzt kontraststarke surface-panel-Fläche statt bg-signal/15
+    const deficitBadge = screen.getByText(/Autarkie: .* Tage/);
+    expect(deficitBadge).toHaveClass('bg-surface-panel', 'border-signal/40', 'text-signal');
+    expect(deficitBadge).not.toHaveClass('bg-signal/15');
+
+    // Landstrom aktivieren: Accessible Name enthält sichtbaren Text („Aus“ / „Aktiv“, WCAG 2.5.3)
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom Aus' });
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(shoreSwitch).toHaveTextContent('Aus');
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
+    expect(shoreSwitch).toHaveTextContent('Aktiv');
     fireEvent.change(screen.getByLabelText('Landstrom'), { target: { value: '4' } });
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
   });
@@ -263,5 +279,60 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+  });
+
+  it('nutzt beim Aktivieren von Landstrom zuerst die Gerätewerte (shoreHours), erlaubt Slider-Override und Zurücksetzen', () => {
+    mockPlannerStore.mockReturnValue({
+      nodes: [
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 200, chemistry: 'LiFePO4' },
+        },
+        { id: 'sp1', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 16 } },
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { continuousPower: 2400, chargerAmps: 120, shoreHours: 3.5 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 0, y: 0 },
+          data: { label: 'Kühlbox', watts: 60, hours: 10 },
+        },
+      ],
+      edges: [],
+      season: 'winter',
+      viewMode: 'electric',
+    });
+
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    // Landstrom aktivieren ohne Slider-Änderung → Gerätewert 3,5 h/Tag aktiv, kein Reset-Button
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom Aus' });
+    fireEvent.click(shoreSwitch);
+
+    expect(screen.getByText(/3,5 h\/Tag/)).toBeInTheDocument();
+    expect(screen.getByText(/\(Gerätewert\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Zurücksetzen/i })).not.toBeInTheDocument();
+    const shoreSlider = screen.getByLabelText('Landstrom') as HTMLInputElement;
+    expect(shoreSlider.value).toBe('3.5');
+
+    // Slider bewegen → manueller Szenario-Override aktiv, Reset-Button erscheint
+    fireEvent.change(shoreSlider, { target: { value: '6' } });
+    expect(screen.getByText('6,0 h/Tag')).toBeInTheDocument();
+    expect(screen.queryByText(/\(Gerätewert\)/)).not.toBeInTheDocument();
+    const resetButton = screen.getByRole('button', { name: /Zurücksetzen/i });
+    expect(resetButton).toBeInTheDocument();
+
+    // Reset klicken → zurück zum Gerätewert (3,5 h/Tag)
+    fireEvent.click(resetButton);
+    expect(screen.getByText(/3,5 h\/Tag/)).toBeInTheDocument();
+    expect(screen.getByText(/\(Gerätewert\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Zurücksetzen/i })).not.toBeInTheDocument();
   });
 });

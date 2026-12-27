@@ -1,0 +1,158 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { AutoFixReviewDialog } from './AutoFixReviewDialog';
+import { WarningCenter } from './WarningCenter';
+import { computeAutoFixPlan } from '../../../lib/verify/autoFixPlan';
+import { fixtureEdge, fixtureNode, houseBattery } from '../../../lib/verify/planFixtures';
+import {
+  PLANNER_VERIFICATION_OPTIONS,
+  verificationReportFor,
+  verificationWarnings,
+} from '../utils/verificationWarnings';
+import { usePlannerStore } from '../../../store/usePlannerStore';
+import type { PlannerFlowNode } from '../../../store/slices/types';
+import type { Edge } from '@xyflow/react';
+import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
+
+function buildFixture() {
+  const nodes: PlannerFlowNode[] = [
+    houseBattery('bat1', 200, 15) as unknown as PlannerFlowNode,
+    fixtureNode('bus1', 'busbar', {
+      label: 'Verteiler',
+      role: 'plus',
+      rating: 250,
+    }) as unknown as PlannerFlowNode,
+    fixtureNode('load1', 'consumer', {
+      label: 'Standheizung',
+      watts: 240,
+      hours: 2,
+    }) as unknown as PlannerFlowNode,
+    fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }) as unknown as PlannerFlowNode,
+    fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }) as unknown as PlannerFlowNode,
+  ];
+  const edges: Edge<CableEdgeData>[] = [
+    fixtureEdge('e-bat-bus', 'bat1', 'plus', 'bus1', 'plus', {
+      crossSection: 16,
+      length: 2,
+      fuseSize: 40,
+      fuseType: 'ato',
+      fuseOffset: 0.45,
+    }) as Edge<CableEdgeData>,
+    fixtureEdge('e-bus-load1', 'bus1', 'plus', 'load1', 'plus', {
+      crossSection: 1.5,
+      length: 2,
+      fuseSize: 15,
+      fuseType: 'ato',
+    }) as Edge<CableEdgeData>,
+    fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', {
+      crossSection: 16,
+      length: 0.5,
+    }) as Edge<CableEdgeData>,
+    fixtureEdge('e-shunt-load1', 'shunt1', 'minus', 'load1', 'minus', {
+      crossSection: 10,
+      length: 3,
+    }) as Edge<CableEdgeData>,
+    fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', {
+      crossSection: 16,
+      length: 0.4,
+    }) as Edge<CableEdgeData>,
+  ];
+  return { nodes, edges };
+}
+
+describe('AutoFixReviewDialog & WarningCenter Integration', () => {
+  beforeEach(() => {
+    const { nodes, edges } = buildFixture();
+    usePlannerStore.setState({
+      nodes,
+      edges,
+      waterNodes: [],
+      waterEdges: [],
+      viewMode: 'electric',
+      planView: 'detail',
+      readOnlyShare: false,
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+      electricalRevision: 1,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('berechnet beim Abwählen einer Leitung das simulierte Sicherheitsurteil live neu und übernimmt nur geprüfte Änderungen', () => {
+    const { nodes, edges } = buildFixture();
+    const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
+    const onApply = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <AutoFixReviewDialog
+        open
+        onClose={onClose}
+        plan={plan}
+        nodes={nodes}
+        edges={edges}
+        canMutatePlan
+        onApply={onApply}
+      />
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Korrektur-Vorschau' })).toBeInTheDocument();
+    expect(screen.getByTestId('auto-fix-simulated-verdict')).toHaveTextContent(
+      /Nach Übernahme: Keine kritischen Fehler/
+    );
+    expect(screen.getByTestId('auto-fix-apply-btn')).toHaveTextContent('2 Änderungen übernehmen');
+
+    // Eine Kante abwählen → simuliertes Urteil springt zurück auf kritische Fehler
+    const checkboxes = screen.getAllByRole('checkbox');
+    expect(checkboxes).toHaveLength(2);
+    fireEvent.click(checkboxes[0]!);
+
+    expect(screen.getByTestId('auto-fix-apply-btn')).toHaveTextContent('1 Änderung übernehmen');
+    expect(screen.getByTestId('auto-fix-simulated-verdict')).toHaveTextContent(/Anlage nicht sicher/);
+
+    // Übernehmen sendet nur den verbliebenen Patch
+    fireEvent.click(screen.getByTestId('auto-fix-apply-btn'));
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply.mock.calls[0]?.[0]).toHaveLength(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('zeigt „Korrektur-Vorschau öffnen“ im WarningCenter, öffnet den Dialog und übernimmt Änderungen in einem Undo-Schritt', () => {
+    const { nodes, edges } = buildFixture();
+    const report = verificationReportFor(nodes, edges);
+    const warnings = verificationWarnings(report);
+
+    render(<WarningCenter warnings={warnings} includeRouting={false} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Planungsprüfung öffnen/ }));
+    const openReviewBtn = screen.getByTestId('open-auto-fix-review');
+    expect(openReviewBtn).toHaveTextContent('Korrektur-Vorschau öffnen');
+
+    fireEvent.click(openReviewBtn);
+    expect(screen.getByTestId('auto-fix-review-dialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('auto-fix-apply-btn'));
+
+    const stateAfter = usePlannerStore.getState();
+    expect(stateAfter.historyPast).toHaveLength(1);
+    expect(stateAfter.edges.find((e) => e.id === 'e-bat-bus')?.data?.fuseOffset).toBe(0);
+    expect(stateAfter.edges.find((e) => e.id === 'e-bus-load1')?.data?.crossSection).toBeGreaterThan(1.5);
+  });
+
+  it('blendet „Korrektur-Vorschau öffnen“ im schreibgeschützten Modus (readOnlyShare) aus', () => {
+    usePlannerStore.setState({ readOnlyShare: true });
+    const { nodes, edges } = buildFixture();
+    const report = verificationReportFor(nodes, edges);
+    const warnings = verificationWarnings(report);
+
+    render(<WarningCenter warnings={warnings} includeRouting={false} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Planungsprüfung öffnen/ }));
+    expect(screen.queryByTestId('open-auto-fix-review')).not.toBeInTheDocument();
+  });
+});

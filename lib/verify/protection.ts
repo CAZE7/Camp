@@ -25,7 +25,7 @@
  */
 
 import { acSourceKindOf, cableLoopContributionOhm, evaluateAcEdgeProtection } from '../acProtection';
-import type { AcProtectionDescriptor } from '../acProtection';
+import type { AcProtectionDescriptor, AcSourceKind, AcTripAssessment, AcTripVerdict } from '../acProtection';
 import { findAcBackfeedFindings } from '../electricalGraph/acSystem';
 import { isOvercurrentProtection, type OvercurrentProtectionDevice } from './deviceClasses';
 
@@ -934,11 +934,85 @@ function acCableSupplyPaths(
   return paths.sort((a, b) => pathSortKey(a).localeCompare(pathSortKey(b)));
 }
 
+interface AcSupplyPathInput {
+  sourceKind: AcSourceKind;
+  supplyProspectiveIkA: number | undefined;
+  upstreamRcd: boolean;
+  upstreamCableLoopOhm: number;
+}
+
+function acTripVerdictRank(verdict: AcTripVerdict): number {
+  switch (verdict) {
+    case 'breaking-capacity-fail':
+      return 6;
+    case 'fail':
+      return 5;
+    case 'inverter-limited':
+      return 4;
+    case 'borderline':
+      return 3;
+    case 'not-modeled':
+    case 'ignored-too-weak-fuse':
+      return 2;
+    case 'rcd-covered':
+      return 1;
+    case 'ok-with-assumption':
+      return 0;
+  }
+}
+
+function isStricterAcAssessment(candidate: AcTripAssessment, current: AcTripAssessment): boolean {
+  const rankDiff = acTripVerdictRank(candidate.verdict) - acTripVerdictRank(current.verdict);
+  if (rankDiff !== 0) return rankDiff > 0;
+  if (candidate.verdict === 'breaking-capacity-fail') {
+    return (candidate.prospectiveIkA ?? -1) > (current.prospectiveIkA ?? -1);
+  }
+  if (candidate.verdict === 'fail' || candidate.verdict === 'borderline') {
+    return (candidate.zsEstimateOhm ?? -1) > (current.zsEstimateOhm ?? -1);
+  }
+  return false;
+}
+
+function pickStrictestAcAssessment(assessments: readonly AcTripAssessment[]): AcTripAssessment {
+  let strictest = assessments[0]!;
+  for (let i = 1; i < assessments.length; i += 1) {
+    const candidate = assessments[i]!;
+    if (isStricterAcAssessment(candidate, strictest)) {
+      strictest = candidate;
+    }
+  }
+  return strictest;
+}
+
+function pathHasValidRcd(rcdResidualCurrentsA: readonly number[]): boolean {
+  return rcdResidualCurrentsA.some(
+    (value) => Number.isFinite(value) && value > 0 && value <= MAX_RCD_RESIDUAL_CURRENT_A + 1e-12
+  );
+}
+
+function pathUpstreamCableLoopOhm(context: PassContext, cableIds: readonly string[]): number {
+  let pathOhm = 0;
+  for (const upstreamEdgeId of cableIds) {
+    const upstreamCable = context.graph.cableById.get(upstreamEdgeId);
+    if (
+      upstreamCable &&
+      upstreamCable.lengthM !== null &&
+      upstreamCable.lengthM > 0 &&
+      upstreamCable.crossSectionMm2 !== null &&
+      upstreamCable.crossSectionMm2 > 0
+    ) {
+      pathOhm += cableLoopContributionOhm(upstreamCable.lengthM, upstreamCable.crossSectionMm2);
+    }
+  }
+  return pathOhm;
+}
+
 export function checkLoopImpedance(context: PassContext): CheckResult {
   const ruleId = 'RCD-005-loop-impedance' as const;
   const acCables = sortedCables(context.graph).filter((cable) => cable.domain === 'AC_LV');
   if (acCables.length === 0) return passedCheck(ruleId, 0);
 
+  const nodeById = new Map(context.nodes.map((node) => [node.id, node]));
   const portGraph = buildPortGraph(context.graph);
   const portsByNode = new Map<string, PortKey[]>();
   for (const [key, port] of [...portGraph.ports.entries()].sort(([a], [b]) => a.localeCompare(b))) {
@@ -964,8 +1038,6 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
     if (withProtection.length === 0) continue;
     const edge = context.edges.find((entry) => entry.id === cable.edgeId);
     const descriptor = edge?.data?.acProtection as AcProtectionDescriptor | undefined;
-    const sourceNode = context.nodes.find((entry) => entry.id === cable.from.nodeId);
-    const supplyProspectiveIkA = prospectiveIkOf(sourceNode?.data);
     const supplyPaths =
       sourceIds.size === 0
         ? []
@@ -978,29 +1050,31 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
             sourceIds,
             integratedRcdSupplies
           );
-    const upstreamRcd =
-      supplyPaths.length > 0 &&
-      supplyPaths.every((path) =>
-        path.rcdResidualCurrentsA.some(
-          (value) => Number.isFinite(value) && value > 0 && value <= MAX_RCD_RESIDUAL_CURRENT_A + 1e-12
-        )
-      );
-    const upstreamCableLoopOhm = supplyPaths.reduce((maxOhm, path) => {
-      let pathOhm = 0;
-      for (const upstreamEdgeId of path.cableIds) {
-        const upstreamCable = context.graph.cableById.get(upstreamEdgeId);
-        if (
-          upstreamCable &&
-          upstreamCable.lengthM !== null &&
-          upstreamCable.lengthM > 0 &&
-          upstreamCable.crossSectionMm2 !== null &&
-          upstreamCable.crossSectionMm2 > 0
-        ) {
-          pathOhm += cableLoopContributionOhm(upstreamCable.lengthM, upstreamCable.crossSectionMm2);
-        }
-      }
-      return Math.max(maxOhm, pathOhm);
-    }, 0);
+    const pathInputs: AcSupplyPathInput[] =
+      supplyPaths.length > 0
+        ? supplyPaths.map((path) => {
+            const terminalNodeId = path.nodeIds[path.nodeIds.length - 1];
+            const terminalNode = terminalNodeId !== undefined ? nodeById.get(terminalNodeId) : undefined;
+            const terminalNodeType =
+              terminalNode?.type ??
+              (terminalNodeId !== undefined
+                ? context.graph.components.get(terminalNodeId)?.nodeType
+                : undefined);
+            return {
+              sourceKind: acSourceKindOf(terminalNodeType),
+              supplyProspectiveIkA: prospectiveIkOf(terminalNode?.data),
+              upstreamRcd: pathHasValidRcd(path.rcdResidualCurrentsA),
+              upstreamCableLoopOhm: pathUpstreamCableLoopOhm(context, path.cableIds),
+            };
+          })
+        : [
+            {
+              sourceKind: acSourceKindOf(cable.from.nodeType),
+              supplyProspectiveIkA: prospectiveIkOf(nodeById.get(cable.from.nodeId)?.data),
+              upstreamRcd: false,
+              upstreamCableLoopOhm: 0,
+            },
+          ];
 
     for (const placement of withProtection) {
       const device = placement.device;
@@ -1019,16 +1093,19 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
         );
         continue;
       }
-      const assessment = evaluateAcEdgeProtection({
-        ratedCurrentA: device.ratedCurrentA > 0 ? device.ratedCurrentA : undefined,
-        descriptor,
-        lengthM: cable.lengthM ?? undefined,
-        crossSection: cable.crossSectionMm2 ?? undefined,
-        sourceKind: acSourceKindOf(cable.from.nodeType),
-        upstreamRcd,
-        supplyProspectiveIkA,
-        upstreamCableLoopOhm,
-      });
+      const assessments = pathInputs.map((input) =>
+        evaluateAcEdgeProtection({
+          ratedCurrentA: device.ratedCurrentA > 0 ? device.ratedCurrentA : undefined,
+          descriptor,
+          lengthM: cable.lengthM ?? undefined,
+          crossSection: cable.crossSectionMm2 ?? undefined,
+          sourceKind: input.sourceKind,
+          upstreamRcd: input.upstreamRcd,
+          supplyProspectiveIkA: input.supplyProspectiveIkA,
+          upstreamCableLoopOhm: input.upstreamCableLoopOhm,
+        })
+      );
+      const assessment = pickStrictestAcAssessment(assessments);
       if (assessment.verdict === 'fail' || assessment.verdict === 'breaking-capacity-fail') {
         const isBreakingFail = assessment.verdict === 'breaking-capacity-fail';
         events.push(

@@ -3,7 +3,12 @@ import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
 import { getNodeLayoutSize } from './utils/layout';
 import { performAutoWiring } from '../../lib/autoWire';
+import { ELECTROBLOCK_DEFAULTS } from '../../lib/domain/electroblock';
+import { DEFAULT_EBL_RETROFIT_CONFIG, EBL_MODELS } from '../../lib/eblRetrofit';
 import { PLANNER_TEMPLATES, type PlannerTemplate } from '../../lib/planner/templateCatalog';
+
+const DEFAULT_EBL_MODEL =
+  EBL_MODELS.find((m) => m.id === DEFAULT_EBL_RETROFIT_CONFIG.eblModelId) ?? EBL_MODELS[0]!;
 
 /**
  * Konventioneller Auslösestrom der in den Vorlagen verwendeten 40-A-MIDI-
@@ -1500,10 +1505,23 @@ export const TEMPLATE_EBL_RETROFIT = {
       data: { label: 'Minus Busbar', rating: 250 },
     },
     {
-      id: 'fusebox-1',
-      type: 'fuse',
+      id: 'ebl-block',
+      type: 'electroblock',
       position: { x: 900, y: 240 },
-      data: { label: 'EBL-Verteilung (Bestand)', rating: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+      data: {
+        label: DEFAULT_EBL_MODEL.label,
+        presetId: DEFAULT_EBL_MODEL.id,
+        manufacturer: DEFAULT_EBL_MODEL.manufacturer,
+        model: DEFAULT_EBL_MODEL.shortName,
+        eblModel: DEFAULT_EBL_MODEL.id,
+        amps: DEFAULT_EBL_MODEL.chargerAmps,
+        efficiency: ELECTROBLOCK_DEFAULTS.efficiency,
+        hasInternalTrennrelais: DEFAULT_EBL_MODEL.hasInternalTrennrelais,
+        trennrelaisMode: DEFAULT_EBL_RETROFIT_CONFIG.trennrelaisMode,
+        trennrelaisDisabled: DEFAULT_EBL_RETROFIT_CONFIG.trennrelaisMode !== 'active',
+        hasInternalShunt: DEFAULT_EBL_MODEL.hasInternalShunt,
+        shuntRouting: DEFAULT_EBL_RETROFIT_CONFIG.shuntMode,
+      },
     },
     {
       id: 'cons-fridge',
@@ -1613,17 +1631,17 @@ export const TEMPLATE_EBL_RETROFIT = {
       data: { length: 1, crossSection: 10, fuseSize: 25, fuseType: 'ato' },
     },
     {
-      id: 'e-busbar-fuse',
+      id: 'e-busbar-ebl',
       source: 'busbar-plus',
       sourceHandle: 'plus',
-      target: 'fusebox-1',
+      target: 'ebl-block',
       targetHandle: 'plus',
       type: 'cableEdge',
       data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
     },
     {
-      id: 'e-fuse-fridge',
-      source: 'fusebox-1',
+      id: 'e-ebl-fridge',
+      source: 'ebl-block',
       sourceHandle: 'plus',
       target: 'cons-fridge',
       targetHandle: 'plus',
@@ -1631,8 +1649,8 @@ export const TEMPLATE_EBL_RETROFIT = {
       data: { length: 3, crossSection: 4, fuseSize: 10, fuseType: 'ato' },
     },
     {
-      id: 'e-fuse-heat',
-      source: 'fusebox-1',
+      id: 'e-ebl-heat',
+      source: 'ebl-block',
       sourceHandle: 'plus',
       target: 'cons-heat',
       targetHandle: 'plus',
@@ -1640,8 +1658,8 @@ export const TEMPLATE_EBL_RETROFIT = {
       data: { length: 4, crossSection: 4, fuseSize: 15, fuseType: 'ato' },
     },
     {
-      id: 'e-fuse-light',
-      source: 'fusebox-1',
+      id: 'e-ebl-light',
+      source: 'ebl-block',
       sourceHandle: 'plus',
       target: 'cons-light',
       targetHandle: 'plus',

@@ -5,7 +5,11 @@ import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import type { PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { PLANNER_SHORTCUTS } from '../hooks/usePlannerActions';
-import { OPEN_CANVAS_SEARCH_EVENT, searchCanvasElements } from '../utils/canvasSearch';
+import {
+  CLOSE_CANVAS_SEARCH_EVENT,
+  OPEN_CANVAS_SEARCH_EVENT,
+  searchCanvasElements,
+} from '../utils/canvasSearch';
 import { CanvasSearchBar } from './CanvasSearchBar';
 
 const electricNodes: PlannerFlowNode[] = [
@@ -353,7 +357,7 @@ describe('CanvasSearchBar', () => {
     }
   });
 
-  it('shows "Keine Treffer im Plan" for zero-match queries and empty plans', async () => {
+  it('shows "Noch keine Bauteile im Plan" on empty plans before typing and "Keine Treffer im Plan" after a non-matching query', async () => {
     render(<CanvasSearchBar />);
     act(() => {
       window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
@@ -364,12 +368,51 @@ describe('CanvasSearchBar', () => {
     expect(screen.getByTestId('canvas-search-empty')).toHaveTextContent('Keine Treffer im Plan');
     expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('0 / 0');
 
-    // Empty plan state
+    // Empty plan state with blank query shows neutral message instead of zero-match error
     act(() => {
       usePlannerStore.setState({ nodes: [], edges: [] });
     });
     fireEvent.change(input, { target: { value: '' } });
+    expect(screen.getByTestId('canvas-search-empty')).toHaveTextContent('Noch keine Bauteile im Plan');
+    expect(screen.queryByTestId('canvas-search-counter')).not.toBeInTheDocument();
+
+    // Typing a non-matching query on an empty plan shows "Keine Treffer im Plan"
+    fireEvent.change(input, { target: { value: 'Batterie' } });
     expect(screen.getByTestId('canvas-search-empty')).toHaveTextContent('Keine Treffer im Plan');
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('0 / 0');
+  });
+
+  it('closes on CLOSE_CANVAS_SEARCH_EVENT and updates isCanvasSearchOpen in store', async () => {
+    render(<CanvasSearchBar />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    await screen.findByTestId('canvas-search-bar');
+    expect(usePlannerStore.getState().isCanvasSearchOpen).toBe(true);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(CLOSE_CANVAS_SEARCH_EVENT));
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    });
+    expect(usePlannerStore.getState().isCanvasSearchOpen).toBe(false);
+  });
+
+  it('anchors floating variant top-left on desktop/tablet and spans with horizontal insets on mobile', async () => {
+    render(<CanvasSearchBar />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const bar = await screen.findByTestId('canvas-search-bar');
+    expect(bar.className).toContain('absolute');
+    expect(bar.className).toContain('top-3');
+    expect(bar.className).toContain('inset-x-3');
+    expect(bar.className).toContain('md:left-3');
+    expect(bar.className).not.toContain('right-3');
   });
 
   it('registers Strg + F in PLANNER_SHORTCUTS', () => {
@@ -386,5 +429,256 @@ describe('CanvasSearchBar', () => {
     expect(bar.className).toContain('relative');
     expect(bar.className).toContain('pointer-events-auto');
     expect(bar.className).not.toContain('absolute');
+  });
+
+  it('exposes combobox ARIA semantics, option IDs, tabIndex=-1, and updates aria-activedescendant on ArrowDown, ArrowUp, and Enter', async () => {
+    render(<CanvasSearchBar />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const input = await screen.findByTestId('canvas-search-input');
+    expect(input).toHaveAttribute('role', 'combobox');
+    expect(input).toHaveAttribute('aria-autocomplete', 'list');
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).not.toHaveAttribute('aria-controls');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+
+    fireEvent.change(input, { target: { value: 'MPPT' } });
+
+    const listbox = screen.getByTestId('canvas-search-results');
+    const option0 = screen.getByTestId('canvas-search-result-0');
+    const option1 = screen.getByTestId('canvas-search-result-1');
+    const option2 = screen.getByTestId('canvas-search-result-2');
+
+    expect(listbox.id).toBeTruthy();
+    expect(option0.id).toBeTruthy();
+    expect(option1.id).toBeTruthy();
+    expect(option2.id).toBeTruthy();
+    expect(new Set([listbox.id, option0.id, option1.id, option2.id]).size).toBe(4);
+
+    for (const option of [option0, option1, option2]) {
+      expect(option).toHaveAttribute('role', 'option');
+      expect(option).toHaveAttribute('tabindex', '-1');
+    }
+
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(input).toHaveAttribute('aria-controls', listbox.id);
+    expect(input).toHaveAttribute('aria-activedescendant', option0.id);
+    expect(option0).toHaveAttribute('aria-selected', 'true');
+
+    // ArrowDown moves active descendant to option 1
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(input).toHaveAttribute('aria-activedescendant', option1.id);
+    expect(option1).toHaveAttribute('aria-selected', 'true');
+    expect(option0).toHaveAttribute('aria-selected', 'false');
+
+    // Enter advances to option 2
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveAttribute('aria-activedescendant', option2.id);
+    expect(option2).toHaveAttribute('aria-selected', 'true');
+
+    // ArrowUp moves back to option 1
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(input).toHaveAttribute('aria-activedescendant', option1.id);
+    expect(option1).toHaveAttribute('aria-selected', 'true');
+
+    // Non-matching query clears aria-controls and aria-activedescendant so no dangling IDREF remains
+    fireEvent.change(input, { target: { value: 'nicht-vorhanden' } });
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).not.toHaveAttribute('aria-controls');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+  });
+
+  it('generates distinct listbox and option IDs across multiple mounted instances', async () => {
+    render(
+      <>
+        <CanvasSearchBar variant="floating" />
+        <CanvasSearchBar variant="slot" />
+      </>
+    );
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const inputs = await screen.findAllByTestId('canvas-search-input');
+    expect(inputs).toHaveLength(2);
+    fireEvent.change(inputs[0]!, { target: { value: 'MPPT' } });
+    fireEvent.change(inputs[1]!, { target: { value: 'MPPT' } });
+
+    const listboxes = screen.getAllByTestId('canvas-search-results');
+    const firstOptions = screen.getAllByTestId('canvas-search-result-0');
+    expect(listboxes[0]!.id).not.toBe(listboxes[1]!.id);
+    expect(firstOptions[0]!.id).not.toBe(firstOptions[1]!.id);
+  });
+
+  it('restores focus to the prior trigger on Escape and close button click without overwriting it on repeated open events', async () => {
+    render(
+      <>
+        <button type="button" data-testid="search-trigger">
+          Suchen
+        </button>
+        <CanvasSearchBar />
+      </>
+    );
+
+    const trigger = screen.getByTestId('search-trigger');
+    trigger.focus();
+    expect(trigger).toHaveFocus();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const input = await screen.findByTestId('canvas-search-input');
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+
+    // Re-dispatching OPEN_CANVAS_SEARCH_EVENT while open must not overwrite previousFocusRef
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+    expect(input).toHaveFocus();
+
+    // Closing via Escape restores focus to the original trigger
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveFocus();
+
+    // Re-open from the same trigger and close via the close button
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+    const closeButton = await screen.findByTestId('canvas-search-close');
+    await waitFor(() => {
+      expect(screen.getByTestId('canvas-search-input')).toHaveFocus();
+    });
+
+    fireEvent.click(closeButton);
+    await waitFor(() => {
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveFocus();
+  });
+
+  it('skips focus restoration when the saved trigger was disconnected before close', async () => {
+    const { rerender } = render(
+      <>
+        <button type="button" data-testid="ephemeral-trigger">
+          Menüpunkt
+        </button>
+        <CanvasSearchBar />
+      </>
+    );
+
+    const trigger = screen.getByTestId('ephemeral-trigger');
+    const focusSpy = vi.spyOn(trigger, 'focus');
+    trigger.focus();
+    focusSpy.mockClear();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const input = await screen.findByTestId('canvas-search-input');
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+
+    // Unmount the trigger (e.g., toolbar menu or mobile sheet closed)
+    rerender(<CanvasSearchBar />);
+    expect(trigger.isConnected).toBe(false);
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    });
+    expect(focusSpy).not.toHaveBeenCalled();
+  });
+
+  it('restores focus on CLOSE_CANVAS_SEARCH_EVENT when focus is inside the bar, but does not steal focus moved elsewhere', async () => {
+    render(
+      <>
+        <button type="button" data-testid="search-trigger">
+          Suchen
+        </button>
+        <button type="button" data-testid="external-dialog-control">
+          Dialog
+        </button>
+        <CanvasSearchBar />
+      </>
+    );
+
+    const trigger = screen.getByTestId('search-trigger');
+    const externalControl = screen.getByTestId('external-dialog-control');
+
+    // Case 1: focus stays inside CanvasSearchBar -> restores to trigger
+    trigger.focus();
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+    const input1 = await screen.findByTestId('canvas-search-input');
+    await waitFor(() => {
+      expect(input1).toHaveFocus();
+    });
+    act(() => {
+      window.dispatchEvent(new CustomEvent(CLOSE_CANVAS_SEARCH_EVENT));
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveFocus();
+
+    // Case 2: user moves focus to an external control (e.g. a dialog) before CLOSE_CANVAS_SEARCH_EVENT
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+    const input2 = await screen.findByTestId('canvas-search-input');
+    await waitFor(() => {
+      expect(input2).toHaveFocus();
+    });
+
+    externalControl.focus();
+    expect(externalControl).toHaveFocus();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(CLOSE_CANVAS_SEARCH_EVENT));
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    });
+    expect(externalControl).toHaveFocus();
+  });
+
+  it('keeps a status live region mounted before empty-state text appears and announces empty-state transitions', async () => {
+    render(<CanvasSearchBar />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const input = await screen.findByTestId('canvas-search-input');
+    const statusRegion = screen.getByRole('status');
+    expect(statusRegion).toHaveAttribute('aria-live', 'polite');
+    expect(statusRegion).toHaveAttribute('aria-atomic', 'true');
+    expect(statusRegion).toBeEmptyDOMElement();
+
+    // Zero-match query mounts canvas-search-empty inside the same persistent status region
+    fireEvent.change(input, { target: { value: 'nicht-vorhanden' } });
+    const noMatchEl = screen.getByTestId('canvas-search-empty');
+    expect(statusRegion).toContainElement(noMatchEl);
+    expect(statusRegion).toHaveTextContent('Keine Treffer im Plan');
+    expect(screen.getByTestId('canvas-search-counter')).toHaveAttribute('aria-live', 'off');
+
+    // Empty plan state with blank query updates the same persistent status region
+    act(() => {
+      usePlannerStore.setState({ nodes: [], edges: [] });
+    });
+    fireEvent.change(input, { target: { value: '' } });
+    expect(statusRegion).toContainElement(screen.getByTestId('canvas-search-empty'));
+    expect(statusRegion).toHaveTextContent('Noch keine Bauteile im Plan');
   });
 });

@@ -4,8 +4,32 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { performAutoWiring } from '../../lib/autoWire';
 import { DEFAULT_CHARGE_WINDOW_HOURS } from '../../lib/batterySizing';
 import { SYSTEM_VOLTAGES, sizeCable } from '../../lib/cableSizing';
+import {
+  analyzeConduitAssignments,
+  countDistinctConduitCircuits,
+  estimateConduitLength,
+} from '../../lib/conduitAssignments';
+import { evaluateConnection } from '../../lib/connectionRules';
+import { CUSTOM_PRESET_NODE_TYPES, createCustomPreset } from '../../lib/domain/customPresets';
+import { FUSED_BUSBAR_SLOTS, readFusedBusbarSlots } from '../../lib/domain/fusedBusbar';
+import {
+  HARDWARE_PRESET_MANUFACTURERS,
+  HARDWARE_PRESET_MANUFACTURER_ALIASES,
+  HARDWARE_PRESET_NODE_TYPES,
+  HARDWARE_PRESET_NODE_TYPE_LABELS,
+} from '../../lib/domain/hardwarePresetMetadata';
+import {
+  DEFAULT_EBL_RETROFIT_CONFIG,
+  EBL_BOOSTER_OPTIONS,
+  EBL_CAPACITY_OPTIONS,
+  EBL_INVERTER_OPTIONS,
+  EBL_MODELS,
+  EBL_SOLAR_OPTIONS,
+  buildEblRetrofitPlan,
+} from '../../lib/eblRetrofit';
 import {
   DERATE_FACTOR,
   FUSE_MAP,
@@ -13,11 +37,20 @@ import {
   VDE_AMPACITY,
   VDE_GROUP_FACTORS,
   VDE_SIZES,
+  selectFuseSize,
 } from '../../lib/electrical';
+import {
+  findAcBackfeedFindings,
+  isCombiTransferInverter,
+  isInterlockedTransferSwitch,
+} from '../../lib/electricalGraph/acSystem';
+import { DECLARABLE_BANK_TOPOLOGIES, deriveBatteryBanks } from '../../lib/electricalGraph/batteryBank';
 import { HEATER_CATALOG } from '../../lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import { pageByPath } from '../../lib/seo/inventory';
+import { webApplicationNode } from '../../lib/seo/jsonLd';
 import {
   ATTRIBUTE,
   EINSATZFAELLE,
@@ -26,6 +59,12 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
+import { generatePageMarkdownFiles } from '../../lib/seo/llms';
+import {
+  PLANNER_CAPABILITIES,
+  PLANNER_CAPABILITY_MANIFEST_FEATURES,
+  type PlannerCapabilityId,
+} from '../../lib/seo/plannerCapabilities';
 import { SITE_ORIGIN } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY } from '../../lib/solarSizing';
 import {
@@ -35,7 +74,11 @@ import {
   VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
+import { buildConductionGraph } from '../../lib/verify/graph';
 import { RULE_MATRIX } from '../../lib/verify/rules';
+import { buildPortGraph } from '../../lib/verify/topology';
+import { verifyWaterPlan } from '../../lib/water/verifyWater';
+import { SINGLE_LINE_PLANNER_CAPABILITIES } from '../../store/plannerCapabilities';
 import {
   FINDING_KINDS,
   INSTALLATION_CONTEXTS,
@@ -43,7 +86,34 @@ import {
   SEVERITY_ORDER,
   VERIFICATION_PROFILES,
 } from '../../lib/verify/types';
+import {
+  BOILER_HEAT_SOURCES,
+  MAX_PRESSURE_PIPE_VELOCITY_MPS,
+  MIN_GRAY_DRAIN_DIAMETER_MM,
+  MIN_GRAY_TO_FRESH_RATIO,
+  WATER_PIPE_INNER_DIAMETERS,
+  WATER_PIPE_TYPES,
+  WATER_PRESSURE_DIAMETER_THRESHOLDS,
+  WATER_RULE_CATEGORIES,
+  WATER_RULE_MATRIX,
+  WATER_RULE_SEVERITIES,
+  recommendedPressureDiameterMm,
+} from '../../lib/water';
+import WaterNode from '../../components/nodes/WaterNode';
+import { FlowCanvas } from '../../components/planner/FlowCanvas';
+import { useLiveValidation } from '../../components/planner/hooks/useLiveValidation';
 import { PLANNER_TEMPLATES, TEMPLATES_DICT } from '../../components/planner/templates';
+import { KabelplanDrawer } from '../../components/planner/ui/KabelplanDrawer';
+import {
+  type BomCableLugEntry,
+  bomToCsv,
+  bomToForumMarkdown,
+  bomToJson,
+  buildBom,
+  buildCableSchedule,
+} from '../../components/planner/utils/bom';
+import { exportPlanImage } from '../../components/planner/utils/exportPlanImage';
+import { buildPrintReportHtml } from '../../components/planner/utils/printReport';
 import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
   DATA_FILE_NAMES,
@@ -53,11 +123,13 @@ import {
   buildBatterySolarConstantsDataset,
   buildCableSizingTablesDataset,
   buildCapabilitiesDataset,
+  buildEblRetrofitCatalogDataset,
   buildHardwarePresetsDataset,
   buildHeaterCatalogDataset,
   buildLadeboosterCatalogDataset,
   buildTemplatesDataset,
   buildVerificationRulesDataset,
+  buildWaterRulesDataset,
   validateExportedDatasets,
 } from './datasets';
 
@@ -89,8 +161,9 @@ afterEach(() => {
 });
 
 describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
-  it('erzeugt alle acht Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
+  it('erzeugt alle zehn Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
     const datasets = buildAllDatasets('abc1234');
+    expect(DATA_FILE_NAMES).toHaveLength(10);
     expect(Object.keys(datasets).sort()).toEqual([...DATA_FILE_NAMES].sort());
 
     for (const fileName of DATA_FILE_NAMES) {
@@ -158,6 +231,8 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(wiringPlanner).toBeDefined();
     expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/verification-rules.json')).toBe(true);
     expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/hardware-presets.json')).toBe(true);
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/water-rules.json')).toBe(true);
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/ebl-retrofit-catalog.json')).toBe(true);
     expect(wiringPlanner!.verification?.totalRules).toBe(RULE_MATRIX.length);
     expect(wiringPlanner!.verification?.passes).toHaveLength(5);
     expect(wiringPlanner!.verification?.passes.reduce((sum, entry) => sum + entry.ruleCount, 0)).toBe(
@@ -170,6 +245,97 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       )
     ).toBe(true);
     expect(wiringPlanner!.features.some((feature) => feature.includes('Victron Energy'))).toBe(true);
+  });
+
+  it('hält capabilities.json, /planer/ WebApplication.featureList und PLANNER_CAPABILITIES exakt synchron', () => {
+    const cap = buildCapabilitiesDataset('abc1234');
+    const plannerTool = cap.tools.find((tool) => tool.id === 'wiring-planner');
+    const plannerPage = pageByPath('/planer/');
+
+    expect(plannerTool).toBeDefined();
+    expect(plannerPage?.webApplication).toBeDefined();
+    expect(PLANNER_CAPABILITIES).toHaveLength(21);
+    expect(new Set(PLANNER_CAPABILITIES.map((entry) => entry.id)).size).toBe(PLANNER_CAPABILITIES.length);
+
+    expect(plannerTool!.features).toHaveLength(PLANNER_CAPABILITY_MANIFEST_FEATURES.length);
+    for (const [index, manifestFeature] of PLANNER_CAPABILITY_MANIFEST_FEATURES.entries()) {
+      const exportedFeature = plannerTool!.features[index];
+      if (manifestFeature.startsWith('Live-Prüfung')) {
+        expect(exportedFeature).toContain(`${RULE_MATRIX.length} deterministischen Prüfregeln`);
+      } else {
+        expect(exportedFeature).toBe(manifestFeature);
+      }
+    }
+
+    const jsonLdNode = webApplicationNode({
+      path: plannerPage!.path,
+      name: plannerPage!.h1,
+      description: plannerPage!.description,
+      subCategory: 'Camper-Elektrik',
+      features: plannerPage!.webApplication!.features,
+      browserRequirements: plannerPage!.webApplication!.browserRequirements,
+    });
+    expect(jsonLdNode.featureList).toEqual([...PLANNER_CAPABILITY_MANIFEST_FEATURES]);
+
+    const presetsDatasetMeta = cap.datasets.find((ds) => ds.file === 'hardware-presets.json');
+    expect(presetsDatasetMeta).toBeDefined();
+    const hardwareFeature = plannerTool!.features.find((feature) => feature.includes('Hardware-Presets'));
+    expect(hardwareFeature).toBeDefined();
+    for (const manufacturer of HARDWARE_PRESET_MANUFACTURERS) {
+      expect(hardwareFeature, `Hersteller ${manufacturer} fehlt in capabilities.json features`).toContain(
+        manufacturer
+      );
+      expect(
+        presetsDatasetMeta!.description,
+        `Hersteller ${manufacturer} fehlt in capabilities.json datasets[hardware-presets.json]`
+      ).toContain(manufacturer);
+    }
+    for (const nodeType of HARDWARE_PRESET_NODE_TYPES) {
+      expect(
+        presetsDatasetMeta!.description,
+        `Kategorie ${HARDWARE_PRESET_NODE_TYPE_LABELS[nodeType]} fehlt in capabilities.json datasets[hardware-presets.json]`
+      ).toContain(HARDWARE_PRESET_NODE_TYPE_LABELS[nodeType]);
+    }
+  });
+
+  it('belegt jede katalogisierte Planer-Fähigkeit mit existierenden Implementierungssymbolen', () => {
+    const sampleLugEntry: BomCableLugEntry = {
+      crossSection: '6',
+      label: 'Rohrkabelschuh 6 mm²',
+      count: 2,
+    };
+    const backingSymbols: Record<PlannerCapabilityId, readonly unknown[]> = {
+      'interactive-schematic': [FlowCanvas],
+      'hardware-presets': [HARDWARE_PRESETS, HARDWARE_PRESET_MANUFACTURERS],
+      'combi-inverter-ats': [isCombiTransferInverter, isInterlockedTransferSwitch],
+      'auto-wiring': [performAutoWiring],
+      'cable-fuse-sizing': [sizeCable, selectFuseSize],
+      'live-validation': [useLiveValidation],
+      'bom-summary': [buildBom],
+      'png-export-local-save': [exportPlanImage],
+      'kabelplan-drawer': [KabelplanDrawer],
+      'cable-lug-schedule': [buildCableSchedule, sampleLugEntry],
+      'workshop-print-packet': [buildPrintReportHtml],
+      'structured-bom-exports': [bomToJson, bomToCsv, bomToForumMarkdown],
+      'battery-bank-topologies': [DECLARABLE_BANK_TOPOLOGIES, deriveBatteryBanks],
+      'ac-backfeed-guard': [evaluateConnection, findAcBackfeedFindings],
+      'shared-chassis-conduction': [buildConductionGraph, buildPortGraph],
+      'water-system-planning': [WaterNode, verifyWaterPlan],
+      'ebl-retrofit-wizard': [EBL_MODELS, buildEblRetrofitPlan],
+      'fused-busbar-distribution': [FUSED_BUSBAR_SLOTS, readFusedBusbarSlots],
+      'custom-hardware-presets': [CUSTOM_PRESET_NODE_TYPES, createCustomPreset],
+      'conduit-bundling': [analyzeConduitAssignments, countDistinctConduitCircuits, estimateConduitLength],
+      'single-line-mode': [SINGLE_LINE_PLANNER_CAPABILITIES],
+    };
+
+    for (const capability of PLANNER_CAPABILITIES) {
+      const symbols = backingSymbols[capability.id];
+      expect(symbols.length, `Keine Belegsymbole für ${capability.id}`).toBeGreaterThan(0);
+      for (const symbol of symbols) {
+        expect(symbol, `Fehlendes Belegsymbol für ${capability.id}`).toBeDefined();
+      }
+    }
+    expect(DECLARABLE_BANK_TOPOLOGIES).toEqual(['single', 'series', 'parallel', 'series-parallel']);
   });
 
   it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/materials.ts und sizeCable() überein', () => {
@@ -278,6 +444,20 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(edgesWithI2A).toBeGreaterThanOrEqual(6);
     expect(edgesWithDomain).toBeGreaterThanOrEqual(5);
     expect(edgesWithAcProtection).toBeGreaterThanOrEqual(3);
+
+    const eblTemplate = dataset.templates.find((t) => t.id === 'ebl-retrofit');
+    expect(eblTemplate).toBeDefined();
+    const eblNode = (eblTemplate?.nodes as Array<Record<string, unknown>>).find(
+      (n) => n.type === 'electroblock'
+    );
+    expect(eblNode).toBeDefined();
+    expect(eblNode?.eblModel).toBe('schaudt-ebl-99');
+    expect(eblNode?.manufacturer).toBe('Schaudt / Lippert');
+    expect(eblNode?.model).toBe('EBL 99');
+    expect(eblNode?.hasInternalTrennrelais).toBe(true);
+    expect(eblNode?.trennrelaisMode).toBe('disabled');
+    expect(eblNode?.hasInternalShunt).toBe(true);
+    expect(eblNode?.shuntRouting).toBe('external');
   });
 
   it('verification-rules.json stimmt exakt mit RULE_MATRIX überein und erhält clause: null', () => {
@@ -339,8 +519,6 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
   it('hardware-presets.json stimmt exakt mit components/registry/hardwarePresets.ts überein', () => {
     const dataset = buildHardwarePresetsDataset('abc1234');
-    expect(dataset.dataset).toBe('hardware-presets');
-    expect(dataset.pagePath).toBe('/planer/');
     const expectedByMode: Record<string, number> = {};
     const expectedByManufacturer: Record<string, number> = {};
     const expectedByNodeType: Record<string, number> = {};
@@ -350,15 +528,23 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       expectedByNodeType[preset.type] = (expectedByNodeType[preset.type] ?? 0) + 1;
     }
 
+    expect(dataset.dataset).toBe('hardware-presets');
+    expect(dataset.pagePath).toBe('/planer/');
     expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
-    expect(dataset.summary.totalCount).toBeGreaterThanOrEqual(45);
+    expect(dataset.summary.totalCount).toBe(97);
     expect(dataset.summary.byMode).toEqual(expectedByMode);
     expect(dataset.summary.byManufacturer).toEqual(expectedByManufacturer);
-    expect(Object.keys(dataset.summary.byManufacturer)).toEqual(
-      expect.arrayContaining(['Victron Energy', 'Renogy', 'Ective', 'Seaflo', 'Shurflo'])
+    expect(Object.keys(dataset.summary.byManufacturer).sort()).toEqual(
+      [...HARDWARE_PRESET_MANUFACTURERS].sort()
     );
+    for (const alias of Object.keys(HARDWARE_PRESET_MANUFACTURER_ALIASES)) {
+      expect(dataset.summary.byManufacturer[alias]).toBeUndefined();
+    }
     expect(dataset.summary.byNodeType).toEqual(expectedByNodeType);
+    expect(Object.keys(dataset.summary.byNodeType).sort()).toEqual([...HARDWARE_PRESET_NODE_TYPES].sort());
+    expect(dataset.summary.byNodeType.electroblock).toBe(6);
     expect(dataset.presets).toHaveLength(HARDWARE_PRESETS.length);
+    expect(new Set(dataset.presets.map((preset) => preset.label)).size).toBe(dataset.presets.length);
 
     for (const [index, live] of HARDWARE_PRESETS.entries()) {
       const exported = dataset.presets[index]!;
@@ -376,14 +562,78 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     }
   });
 
-  it('public/llms.txt und public/llms-full.txt verlinken alle acht JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
+  it('water-rules.json stimmt exakt mit lib/water/ überein und exportiert alle 12 Hydraulikregeln und Konstanten', () => {
+    const dataset = buildWaterRulesDataset('abc1234');
+    expect(dataset.dataset).toBe('water-rules');
+    expect(dataset.summary.totalRules).toBe(12);
+    expect(dataset.rules).toHaveLength(WATER_RULE_MATRIX.length);
+    expect(dataset.constants.WATER_PIPE_TYPES).toEqual([...WATER_PIPE_TYPES]);
+    expect(dataset.constants.WATER_PIPE_INNER_DIAMETERS).toEqual([...WATER_PIPE_INNER_DIAMETERS]);
+    expect(dataset.constants.BOILER_HEAT_SOURCES).toEqual([...BOILER_HEAT_SOURCES]);
+    expect(dataset.constants.MIN_GRAY_TO_FRESH_RATIO).toBe(MIN_GRAY_TO_FRESH_RATIO);
+    expect(dataset.constants.MIN_GRAY_DRAIN_DIAMETER_MM).toBe(MIN_GRAY_DRAIN_DIAMETER_MM);
+    expect(dataset.constants.MAX_PRESSURE_PIPE_VELOCITY_MPS).toBe(MAX_PRESSURE_PIPE_VELOCITY_MPS);
+    expect(dataset.pressurePipeSizing.thresholds).toEqual([...WATER_PRESSURE_DIAMETER_THRESHOLDS]);
+    for (const sample of dataset.pressurePipeSizing.sampleRecommendations) {
+      expect(sample.minInnerDiameterMm).toBe(recommendedPressureDiameterMm(sample.flowRateLpm));
+    }
+    expect(dataset.energyBalanceSync.formulas.boilerElectric230v).toContain('VDE_INVERTER_EFFICIENCY');
+    expect(dataset.enums).toEqual({
+      severities: [...WATER_RULE_SEVERITIES],
+      categories: [...WATER_RULE_CATEGORIES],
+    });
+    expect(dataset.rules.map((r) => r.id)).toEqual(WATER_RULE_MATRIX.map((r) => r.id));
+  });
+
+  it('ebl-retrofit-catalog.json stimmt exakt mit lib/eblRetrofit.ts überein und enthält alle 6 OEM-Modelle', () => {
+    const dataset = buildEblRetrofitCatalogDataset('abc1234');
+    expect(dataset.dataset).toBe('ebl-retrofit-catalog');
+    expect(dataset.summary.totalModels).toBe(6);
+    expect(dataset.models).toEqual([...EBL_MODELS]);
+    expect(dataset.options.EBL_CAPACITY_OPTIONS).toEqual([...EBL_CAPACITY_OPTIONS]);
+    expect(dataset.options.EBL_BOOSTER_OPTIONS).toEqual([...EBL_BOOSTER_OPTIONS]);
+    expect(dataset.options.EBL_SOLAR_OPTIONS).toEqual([...EBL_SOLAR_OPTIONS]);
+    expect(dataset.options.EBL_INVERTER_OPTIONS).toEqual([...EBL_INVERTER_OPTIONS]);
+    expect(dataset.defaultConfig).toEqual(DEFAULT_EBL_RETROFIT_CONFIG);
+    expect(dataset.oemManualDisclaimer).toContain('Herstellerhandbuch');
+    expect(dataset.plannerTemplateId).toBe('ebl-retrofit');
+  });
+
+  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 21 PLANNER_CAPABILITIES', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
+    const planerMdFile = generatePageMarkdownFiles().find((entry) => entry.markdownPath === '/planer.md');
+    expect(planerMdFile).toBeDefined();
+    const planerMd = planerMdFile!.content;
     expect(llms).toContain(PLANNING_AID_DISCLAIMER);
     expect(llmsFull).toContain(PLANNING_AID_DISCLAIMER);
     for (const fileName of DATA_FILE_NAMES) {
       expect(llms).toContain(`https://12v-planer.de/data/${fileName}`);
       expect(llmsFull).toContain(`https://12v-planer.de/data/${fileName}`);
+    }
+    for (const manufacturer of HARDWARE_PRESET_MANUFACTURERS) {
+      expect(llms, `Hersteller ${manufacturer} fehlt in public/llms.txt`).toContain(manufacturer);
+      expect(llmsFull, `Hersteller ${manufacturer} fehlt in public/llms-full.txt`).toContain(manufacturer);
+      expect(planerMd, `Hersteller ${manufacturer} fehlt in public/planer.md`).toContain(manufacturer);
+    }
+    for (const nodeType of HARDWARE_PRESET_NODE_TYPES) {
+      const label = HARDWARE_PRESET_NODE_TYPE_LABELS[nodeType];
+      expect(llms, `Kategorie ${label} fehlt in public/llms.txt`).toContain(label);
+      expect(llmsFull, `Kategorie ${label} fehlt in public/llms-full.txt`).toContain(label);
+      expect(planerMd, `Kategorie ${label} fehlt in public/planer.md`).toContain(label);
+    }
+    for (const capability of PLANNER_CAPABILITIES) {
+      expect(planerMd, `Fähigkeit ${capability.id} fehlt in public/planer.md`).toContain(
+        capability.staticDescription
+      );
+      expect(llmsFull, `Fähigkeit ${capability.id} fehlt in public/llms-full.txt`).toContain(
+        capability.staticDescription
+      );
+      if (capability.intentKeyword) {
+        expect(llms, `Intent-Stichwort ${capability.id} fehlt in public/llms.txt`).toContain(
+          capability.intentKeyword
+        );
+      }
     }
   });
 });

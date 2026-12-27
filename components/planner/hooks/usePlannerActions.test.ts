@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { PLANNER_SHORTCUTS, usePlannerActions, type PlannerMenuGroup } from './usePlannerActions';
+import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
   configureProjectLibraryForTests,
@@ -684,6 +685,10 @@ describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () 
       canApplySizingHandoff: false,
       canOpenOnboarding: false,
       canResetPlan: false,
+      canEditDetailTopology: false,
+      canRunAutoLayout: false,
+      canUseComponentPalette: false,
+      canToggleBackboneGrouping: false,
     });
 
     const saveConfirmItem = result.current.menus.bearbeiten
@@ -956,5 +961,326 @@ describe('usePlannerActions — Stromkreise-Ansicht (Canvas-Aktionen & Bildexpor
     expect(
       findItem(result.current.menus.werkzeuge, (i) => i.label === 'Hauptstromkreis hervorheben')?.disabled
     ).toBe(false);
+  });
+
+  it('stellt „Im Plan suchen“ im Überlaufmenü bereit und sendet OPEN_CANVAS_SEARCH_EVENT', () => {
+    const searchSpy = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, searchSpy);
+    try {
+      const { result } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+      );
+
+      const overflowSearch = findItem(result.current.overflow, (i) => i.testId === 'action-search-menu');
+      expect(overflowSearch).toBeDefined();
+      expect(overflowSearch?.label).toBe('Im Plan suchen');
+      expect(overflowSearch?.hint).toBe('Strg + F');
+
+      act(() => {
+        overflowSearch?.run();
+      });
+      expect(searchSpy).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        result.current.openSearch();
+      });
+      expect(searchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, searchSpy);
+    }
+  });
+});
+
+describe('usePlannerActions — Leerplan-Gating & Auto-Wire-Rückmeldung', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearCableRoutes();
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', readOnlyShare: false });
+  });
+
+  const findItem = (
+    groups: PlannerMenuGroup[],
+    predicate: (item: PlannerMenuGroup['items'][number]) => boolean
+  ) => {
+    for (const group of groups) {
+      const found = group.items.find(predicate);
+      if (found) return found;
+    }
+    return undefined;
+  };
+
+  it('sperrt Export, Auto-Wire, Layout und Kabeloptimierung einheitlich auf leerem Elektrik- und Wasserplan', () => {
+    const { result, rerender } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    expect(result.current.exportDisabled).toBe(true);
+    expect(result.current.autoWireDisabled).toBe(true);
+    expect(result.current.layoutDisabled).toBe(true);
+    expect(result.current.optimizeRoutingDisabled).toBe(true);
+
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-image')?.disabled).toBe(
+      true
+    );
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-svg')?.disabled).toBe(
+      true
+    );
+    expect(findItem(result.current.overflow, (i) => i.testId === 'action-export-image')?.disabled).toBe(true);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-autowire-menu')?.disabled
+    ).toBe(true);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout-v2-menu')?.disabled
+    ).toBe(true);
+    expect(findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout')?.disabled).toBe(
+      true
+    );
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-optimize-routing')?.disabled
+    ).toBe(true);
+
+    // Auch im leeren Wasserplan gesperrt, selbst wenn im Elektrikplan Bauteile liegen.
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'water',
+        nodes: [{ id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: {} } as never],
+        edges: [{ id: 'e1', source: 'b1', target: 'c1', data: {} } as never],
+        waterNodes: [],
+      });
+    });
+    rerender();
+
+    expect(result.current.exportDisabled).toBe(true);
+    expect(result.current.autoWireDisabled).toBe(true);
+    expect(result.current.layoutDisabled).toBe(true);
+    expect(result.current.optimizeRoutingDisabled).toBe(true);
+  });
+
+  it('gibt Export, Auto-Wire und Layout bei platzierten Bauteilen frei, hält Kabeloptimierung bei 0 Leitungen gesperrt', () => {
+    act(() => {
+      usePlannerStore.setState({
+        nodes: [{ id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: {} } as never],
+        edges: [],
+      });
+    });
+
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    expect(result.current.exportDisabled).toBe(false);
+    expect(result.current.autoWireDisabled).toBe(false);
+    expect(result.current.layoutDisabled).toBe(false);
+    expect(result.current.optimizeRoutingDisabled).toBe(true);
+  });
+
+  it('meldet sichtbares Feedback, wenn runAutoWire auf einem nicht-leeren Plan ohne Batterie kein Preview erzeugt', () => {
+    act(() => {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'consumer-1',
+            type: 'consumer',
+            position: { x: 100, y: 100 },
+            data: { label: 'Kühlbox', watts: 45 },
+          } as never,
+        ],
+        edges: [],
+      });
+    });
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    act(() => {
+      result.current.runAutoWire();
+    });
+
+    expect(usePlannerStore.getState().autoWirePreview).toBeNull();
+    expect(onFeedback).toHaveBeenCalledTimes(1);
+    const feedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | undefined;
+    expect(feedback?.type).toBe('info');
+    expect(feedback?.message).toContain('Batterie');
+  });
+});
+
+describe('usePlannerActions — Einlinien-Ansicht (single-line Capability-Vertrag)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'single-line',
+      readOnlyShare: false,
+      backboneGrouping: true,
+    });
+  });
+
+  const findItem = (
+    groups: PlannerMenuGroup[],
+    predicate: (item: PlannerMenuGroup['items'][number]) => boolean
+  ) => {
+    for (const group of groups) {
+      const found = group.items.find(predicate);
+      if (found) return found;
+    }
+    return undefined;
+  };
+
+  it('sperrt Detail-Automatik, Layout, Routing, Palette und Hauptstromkreis-Gruppierung mit Tooltip, behält aber Lese-/Ausgabe- und Projektaktionen aktiv', async () => {
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    // Werkzeuge & Überlauf: Detail-only Aktionen gesperrt mit deutschem Tooltip
+    for (const menuGroups of [result.current.menus.werkzeuge, result.current.overflow]) {
+      const autoWire = findItem(menuGroups, (i) => i.testId === 'action-autowire-menu');
+      const layoutV2 = findItem(menuGroups, (i) => i.testId === 'action-layout-v2-menu');
+      const optimizeRouting = findItem(menuGroups, (i) => i.testId === 'action-optimize-routing');
+      const gridLayout = findItem(menuGroups, (i) => i.testId === 'action-layout');
+
+      expect(autoWire?.disabled).toBe(true);
+      expect(autoWire?.title).toBe('Nur im Detailplan verfügbar');
+      expect(layoutV2?.disabled).toBe(true);
+      expect(layoutV2?.title).toBe('Nur im Detailplan verfügbar');
+      expect(optimizeRouting?.disabled).toBe(true);
+      expect(optimizeRouting?.title).toBe('Nur im Detailplan verfügbar');
+      expect(gridLayout?.disabled).toBe(true);
+      expect(gridLayout?.title).toBe('Nur im Detailplan verfügbar');
+    }
+
+    const backboneItem = findItem(
+      result.current.menus.werkzeuge,
+      (i) => i.label === 'Hauptstromkreis gruppieren'
+    );
+    expect(backboneItem?.disabled).toBe(true);
+    expect(backboneItem?.title).toBe('Nur im Detailplan verfügbar');
+
+    const paletteItem = findItem(result.current.menus.ansicht, (i) => i.label === 'Komponentenpalette');
+    expect(paletteItem?.disabled).toBe(true);
+    expect(paletteItem?.title).toBe('Nur im Detailplan verfügbar');
+
+    const addComponentItem = findItem(
+      result.current.menus.planung,
+      (i) => i.label === 'Bauteil hinzufügen …'
+    );
+    expect(addComponentItem?.disabled).toBe(true);
+    expect(addComponentItem?.title).toBe('Nur im Detailplan verfügbar');
+
+    // Lese-, Ausgabe- und Projektaktionen bleiben aktiv
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-bom')?.disabled).toBeFalsy();
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-image')?.disabled).toBe(
+      false
+    );
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-svg')?.disabled).toBe(
+      false
+    );
+    expect(
+      findItem(result.current.menus.datei, (i) => i.testId === 'action-share-plan')?.disabled
+    ).toBeFalsy();
+    expect(
+      findItem(result.current.menus.datei, (i) => i.testId === 'action-project-save')?.disabled
+    ).toBeFalsy();
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-project-library')?.disabled).toBe(
+      false
+    );
+    expect(
+      findItem(result.current.menus.bearbeiten, (i) => i.label === 'Speichern bestätigen')?.disabled
+    ).toBe(false);
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-check')?.disabled
+    ).toBeFalsy();
+    expect(
+      findItem(result.current.menus.hilfe, (i) => i.label === 'Einführung erneut öffnen')?.disabled
+    ).toBe(false);
+
+    // Programmatische Aufrufe führen in Einlinien keine Detail-Mutationen aus
+    const onLayoutSpy = vi.spyOn(usePlannerStore.getState(), 'onLayout');
+    const onLayoutV2Spy = vi.spyOn(usePlannerStore.getState(), 'onLayoutV2');
+    const autoWireSpy = vi.spyOn(usePlannerStore.getState(), 'autoWireSystem');
+
+    await act(async () => {
+      result.current.runAutoWire();
+      await result.current.runLayoutV2();
+      result.current.runGridLayout();
+      result.current.runOptimizeRouting();
+      backboneItem?.run();
+    });
+
+    expect(autoWireSpy).not.toHaveBeenCalled();
+    expect(onLayoutV2Spy).not.toHaveBeenCalled();
+    expect(onLayoutSpy).not.toHaveBeenCalled();
+    expect(usePlannerStore.getState().backboneGrouping).toBe(true);
+    expect(onFeedback).not.toHaveBeenCalled();
+
+    onLayoutSpy.mockRestore();
+    onLayoutV2Spy.mockRestore();
+    autoWireSpy.mockRestore();
+  });
+});
+
+describe('usePlannerActions — Ausrichten und Verteilen im Bearbeiten-Menü', () => {
+  beforeEach(() => {
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'detail',
+      readOnlyShare: false,
+      nodes: [
+        { id: 'n1', type: 'consumer', position: { x: 16, y: 48 }, data: { label: 'A', watts: 10 } },
+        { id: 'n2', type: 'consumer', position: { x: 240, y: 112 }, data: { label: 'B', watts: 10 } },
+        { id: 'n3', type: 'consumer', position: { x: 640, y: 16 }, data: { label: 'C', watts: 10 } },
+      ],
+      selectedNodes: [],
+      selectedEdges: [],
+    });
+  });
+
+  const findEditItem = (groups: PlannerMenuGroup[], testId: string) =>
+    groups.flatMap((g) => g.items).find((item) => item.testId === testId);
+
+  it('disables align for <2 nodes, enables align & disables distribute for 2 nodes, enables both for >=3 nodes', () => {
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    const nodes = usePlannerStore.getState().nodes;
+
+    // 1 node selected
+    act(() => {
+      usePlannerStore.setState({ selectedNodes: nodes.slice(0, 1) });
+    });
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-align-left')?.disabled).toBe(true);
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-distribute-horizontal')?.disabled).toBe(
+      true
+    );
+
+    // 2 nodes selected
+    act(() => {
+      usePlannerStore.setState({ selectedNodes: nodes.slice(0, 2) });
+    });
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-align-left')?.disabled).toBe(false);
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-distribute-horizontal')?.disabled).toBe(
+      true
+    );
+
+    // 3 nodes selected
+    act(() => {
+      usePlannerStore.setState({ selectedNodes: nodes });
+    });
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-align-top')?.disabled).toBe(false);
+    expect(findEditItem(result.current.menus.bearbeiten, 'action-distribute-horizontal')?.disabled).toBe(
+      false
+    );
+
+    act(() => {
+      findEditItem(result.current.menus.bearbeiten, 'action-align-top')?.run();
+    });
+    expect(usePlannerStore.getState().nodes.map((n) => n.position.y)).toEqual([16, 16, 16]);
   });
 });

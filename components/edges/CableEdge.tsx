@@ -2,12 +2,19 @@ import React, { useMemo, useRef, useState } from 'react';
 import { BaseEdge, type Edge, type EdgeProps, EdgeLabelRenderer, useReactFlow } from '@xyflow/react';
 import { usePlannerStore, getDerivedSystemState, plannerGraphSignature } from '../../store/usePlannerStore';
 import { useShallow } from 'zustand/react/shallow';
-import { edgeLabelNudge } from './utils/pathUtils';
-import { findCablePath, nodesToObstacles } from './utils/pathfinding';
+import { edgeLabelNudge, waypointsToPath } from './utils/pathUtils';
+import { findCablePath, nodesToObstacles, ROUTE_BORDER_RADIUS, type Point } from './utils/pathfinding';
 import { fanOutLanesForEdge } from './utils/routeAll';
 import { useCableRoute } from './utils/cableRouteStore';
 import { crossingSegmentsNear } from './utils/routingCache';
 import { cableStrokeWidth } from './utils/cableStyle';
+import {
+  extractDraggableSegments,
+  moveOrthogonalSegment,
+  waypointsEqual,
+  type SegmentOrientation,
+} from './utils/segmentDrag';
+import { PLANNER_SNAP_GRID } from '../planner/grid';
 import { useMediaQuery, MOBILE_QUERY } from '../planner/hooks/useMediaCapabilities';
 import { isBackboneConnection } from '../planner/utils/backbone';
 import { routeStatusDetailsFor } from '../planner/utils/leitungAria';
@@ -21,6 +28,7 @@ import {
   voltageDropLimitPercent,
   FUSE_MAX_UNPROTECTED_LENGTH_M,
   FUSE_MAX_UNPROTECTED_SOURCE,
+  MAX_MODELED_CROSS_SECTION_MM2,
 } from '../../lib/electrical';
 import { cableSizingFor } from '../../lib/cableConditions';
 import { getSystemVoltage } from '../../lib/vde-standards';
@@ -264,8 +272,7 @@ export const collectEdgeErrors = (input: {
         measuredValue: Number(I.toFixed(1)),
         expectedValue: Number(boundary.maximumModeledCurrentA.toFixed(1)),
         unit: 'A',
-        source:
-          'Modellgrenze: Belastbarkeitstabelle endet bei 70 mm² (VDE_AMPACITY); für höhere Ströme ist eine Leitungsteilung/-parallelführung oder eine andere Spannungsebene zu planen.',
+        source: `Modellgrenze: Belastbarkeitstabelle endet bei ${MAX_MODELED_CROSS_SECTION_MM2} mm² (VDE_AMPACITY); für höhere Ströme ist eine Leitungsteilung/-parallelführung oder eine andere Spannungsebene zu planen.`,
       });
     }
   }
@@ -526,8 +533,15 @@ const CableEdge = function ({
 }: CableEdgeProps) {
   const resolvedSourceHandle = sourceHandle ?? sourceHandleId;
   const resolvedTargetHandle = targetHandle ?? targetHandleId;
-  const { getNode } = useReactFlow();
+  const { getNode, screenToFlowPosition } = useReactFlow();
   const [isHovered, setIsHovered] = useState(false);
+  const [segmentDrag, setSegmentDrag] = useState<{
+    segmentIndex: number;
+    orientation: SegmentOrientation;
+    originalWaypoints: readonly Point[];
+    previewWaypoints: readonly Point[];
+  } | null>(null);
+  const segmentDragCleanupRef = useRef<(() => void) | null>(null);
   // Auf schmalen Displays sind Kabel-Labels der größte Störfaktor: sie
   // überdecken bei 375 px mehr Fläche als der Plan selbst. Deshalb dort
   // ausgeblendet und erst bei Tap auf das Kabel als Tooltip eingeblendet.
@@ -544,6 +558,8 @@ const CableEdge = function ({
   React.useEffect(
     () => () => {
       if (tapTimer.current) clearTimeout(tapTimer.current);
+      segmentDragCleanupRef.current?.();
+      segmentDragCleanupRef.current = null;
     },
     []
   );
@@ -594,10 +610,12 @@ const CableEdge = function ({
   );
 
   const trunkMode = usePlannerStore((state) => state.trunkMode);
+  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
   const globalRoute = useCableRoute(id);
 
   const {
     path: edgePath,
+    waypoints: routeWaypoints,
     labelX,
     labelY,
     routeLengthPx,
@@ -619,6 +637,7 @@ const CableEdge = function ({
     if (globalRoute) {
       return {
         path: globalRoute.path,
+        waypoints: globalRoute.waypoints,
         labelX: globalRoute.labelX,
         labelY: globalRoute.labelY,
         routeLengthPx: globalRoute.length,
@@ -672,6 +691,7 @@ const CableEdge = function ({
     });
     return {
       path: routed.path,
+      waypoints: routed.waypoints,
       labelX: routed.labelX,
       labelY: routed.labelY,
       routeLengthPx: routed.length,
@@ -1004,6 +1024,86 @@ const CableEdge = function ({
     ? [wireId, undersizedTitle, `Länge ${lengthToken} m`].filter(Boolean).join(' · ')
     : undersizedTitle;
 
+  const canDragSegments = Boolean(selected && !readOnlyShare && !isSingleLine);
+  const activeWaypoints = segmentDrag ? segmentDrag.previewWaypoints : routeWaypoints;
+  const previewPath = useMemo(
+    () => (segmentDrag ? waypointsToPath([...segmentDrag.previewWaypoints], ROUTE_BORDER_RADIUS) : null),
+    [segmentDrag]
+  );
+  const activeEdgePath = previewPath ?? edgePath;
+  const draggableSegments = useMemo(
+    () => (canDragSegments ? extractDraggableSegments(activeWaypoints) : []),
+    [canDragSegments, activeWaypoints]
+  );
+
+  const startSegmentDrag = React.useCallback(
+    (event: React.PointerEvent<SVGGElement>, segmentIndex: number, orientation: SegmentOrientation) => {
+      if (readOnlyShare || isSingleLine) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.stopPropagation();
+      event.preventDefault();
+
+      segmentDragCleanupRef.current?.();
+      const startWaypoints = routeWaypoints.map((point) => ({ x: point.x, y: point.y }));
+      let latestWaypoints: Point[] = startWaypoints;
+
+      setSegmentDrag({
+        segmentIndex,
+        orientation,
+        originalWaypoints: startWaypoints,
+        previewWaypoints: startWaypoints,
+      });
+
+      const toFlowPoint = (clientX: number, clientY: number): Point =>
+        typeof screenToFlowPosition === 'function'
+          ? screenToFlowPosition({ x: clientX, y: clientY })
+          : { x: clientX, y: clientY };
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        const flowPoint = toFlowPoint(moveEvent.clientX, moveEvent.clientY);
+        const nextWaypoints = moveOrthogonalSegment(
+          startWaypoints,
+          segmentIndex,
+          flowPoint,
+          PLANNER_SNAP_GRID
+        );
+        if (waypointsEqual(latestWaypoints, nextWaypoints)) return;
+        latestWaypoints = nextWaypoints;
+        setSegmentDrag((prev) => (prev ? { ...prev, previewWaypoints: nextWaypoints } : null));
+      };
+
+      const cleanup = () => {
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('pointermove', handlePointerMove);
+          window.removeEventListener('pointerup', handlePointerUp);
+          window.removeEventListener('pointercancel', handlePointerCancel);
+        }
+        segmentDragCleanupRef.current = null;
+      };
+
+      const handlePointerUp = () => {
+        cleanup();
+        setSegmentDrag(null);
+        if (!waypointsEqual(startWaypoints, latestWaypoints)) {
+          usePlannerStore.getState().setEdgeLockedWaypoints(id, latestWaypoints);
+        }
+      };
+
+      const handlePointerCancel = () => {
+        cleanup();
+        setSegmentDrag(null);
+      };
+
+      segmentDragCleanupRef.current = cleanup;
+      if (typeof window !== 'undefined') {
+        window.addEventListener('pointermove', handlePointerMove);
+        window.addEventListener('pointerup', handlePointerUp);
+        window.addEventListener('pointercancel', handlePointerCancel);
+      }
+    },
+    [id, isSingleLine, readOnlyShare, routeWaypoints, screenToFlowPosition]
+  );
+
   return (
     <>
       {/* R9: Routing-Ausnahmen pro Leitung sichtbar, nicht nur aggregiert im
@@ -1016,7 +1116,7 @@ const CableEdge = function ({
           Der Halo liegt UNTER der Leitung und ändert weder Pfad noch Trefferzone. */}
       {(routeInvalid || routeTight) && (
         <path
-          d={edgePath}
+          d={activeEdgePath}
           fill="none"
           stroke={routeInvalid ? 'var(--error)' : 'var(--text-high)'}
           strokeWidth={renderedStrokeWidth + 6}
@@ -1027,9 +1127,22 @@ const CableEdge = function ({
           aria-hidden="true"
         />
       )}
+      {segmentDrag && (
+        <path
+          data-testid="cable-segment-drag-ghost"
+          d={edgePath}
+          fill="none"
+          stroke={stroke}
+          strokeWidth={Math.max(1.5, renderedStrokeWidth - 0.5)}
+          strokeDasharray="5 4"
+          opacity={0.45}
+          style={{ pointerEvents: 'none' }}
+          aria-hidden="true"
+        />
+      )}
       <BaseEdge
         id={id}
-        path={edgePath}
+        path={activeEdgePath}
         markerEnd={markerEnd}
         interactionWidth={44}
         style={{
@@ -1051,7 +1164,7 @@ const CableEdge = function ({
                 : undefined,
           animation: hasDropError ? 'wire-error-dash 1s linear infinite' : undefined,
           filter: emphasized ? 'drop-shadow(0 0 4px var(--edge-glow))' : undefined,
-          transition: 'stroke-width 0.3s ease, stroke 0.3s ease',
+          transition: segmentDrag ? undefined : 'stroke-width 0.3s ease, stroke 0.3s ease',
           cursor: 'pointer',
         }}
       />
@@ -1211,7 +1324,7 @@ const CableEdge = function ({
       <path
         id={id + '_interaction'}
         className="planner-edge-hit-target"
-        d={edgePath}
+        d={activeEdgePath}
         fill="none"
         stroke="transparent"
         strokeOpacity={0}
@@ -1228,6 +1341,68 @@ const CableEdge = function ({
           {`${length.toFixed(2).replace('.', ',')} m${lengthIsAssumption ? ' (Planungsannahme aus der Vorlage — im Inspektor überschreibbar)' : lengthIsEstimated ? ' (Schätzung: gerouteter Verlegeweg)' : ' (eingetragen)'} | ${String(crossSection).replace('.', ',')} mm²${routeCrossings > 0 ? ` | ${routeCrossings} Kreuzung(en)` : ''}${routeStatusDetails.length > 0 ? ` | ${routeStatusDetails.join('; ')}` : ''}`}
         </title>
       </path>
+
+      {draggableSegments.map((segment) => {
+        const isDraggingThis = segmentDrag?.segmentIndex === segment.index;
+        const isHorizontal = segment.orientation === 'horizontal';
+        const cursor = isHorizontal ? 'ns-resize' : 'ew-resize';
+        const handleTitle = isHorizontal ? 'Segment vertikal verschieben' : 'Segment horizontal verschieben';
+        const iconStroke = isDraggingThis ? 'var(--surface-canvas)' : stroke;
+        return (
+          <g
+            key={`${segment.index}-${segment.orientation}`}
+            transform={`translate(${segment.midpoint.x}, ${segment.midpoint.y})`}
+            className="nodrag nopan cable-segment-handle"
+            data-testid={`cable-segment-handle-${segment.index}`}
+            data-orientation={segment.orientation}
+            data-dragging={isDraggingThis ? 'true' : 'false'}
+            style={{ cursor, pointerEvents: 'all' }}
+            onPointerDown={(event) => startSegmentDrag(event, segment.index, segment.orientation)}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <g style={{ transform: 'scale(calc(1 / max(0.25, var(--planner-viewport-zoom, 1))))' }}>
+              <title>{handleTitle}</title>
+              <circle
+                r={14}
+                fill="transparent"
+                style={{ pointerEvents: 'all' }}
+                data-testid={`cable-segment-handle-hit-${segment.index}`}
+              />
+              <circle
+                r={isDraggingThis ? 11 : 9}
+                fill={isDraggingThis ? stroke : 'var(--surface-panel)'}
+                stroke={isDraggingThis ? 'var(--text-high)' : stroke}
+                strokeWidth={isDraggingThis ? 2 : 1.5}
+                style={{ pointerEvents: 'all' }}
+              />
+              {isHorizontal ? (
+                <path
+                  d="M 0 -5 L 0 5 M -2.5 -2.5 L 0 -5 L 2.5 -2.5 M -2.5 2.5 L 0 5 L 2.5 2.5"
+                  fill="none"
+                  stroke={iconStroke}
+                  strokeWidth={1.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  style={{ pointerEvents: 'none' }}
+                  aria-hidden="true"
+                />
+              ) : (
+                <path
+                  d="M -5 0 L 5 0 M -2.5 -2.5 L -5 0 L -2.5 2.5 M 2.5 -2.5 L 5 0 L 2.5 2.5"
+                  fill="none"
+                  stroke={iconStroke}
+                  strokeWidth={1.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  style={{ pointerEvents: 'none' }}
+                  aria-hidden="true"
+                />
+              )}
+            </g>
+          </g>
+        );
+      })}
     </>
   );
 };

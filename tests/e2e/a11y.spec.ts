@@ -514,7 +514,7 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     await expect(trigger).toBeFocused();
   });
 
-  test('Mobiles Fachwissen-Blatt setzt Fokus, fängt Tab ein und gibt Fokus bei Escape zurück', async ({
+  test('Mobiles Fachwissen-Blatt öffnet als nicht-modales Blatt ohne inert auf Kopf/Fuß und gibt Fokus bei Escape zurück', async ({
     page,
   }) => {
     const width = page.viewportSize()?.width ?? 0;
@@ -530,22 +530,283 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     await helpTrigger.focus();
     await page.keyboard.press('Enter');
 
-    const dialog = page.getByTestId('expert-panel-open');
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toHaveAttribute('role', 'dialog');
-    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const sheet = page.getByTestId('expert-panel-open');
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute('role', 'region');
+    await expect(sheet).not.toHaveAttribute('aria-modal', 'true');
+    await expect(page.getByTestId('planner-bottom-nav')).not.toHaveAttribute('inert');
+    await expect(page.getByTestId('planner-phone-header')).not.toHaveAttribute('inert');
+    await expect(page.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
 
-    await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-
-    await dialog.focus();
-    await page.keyboard.press('Shift+Tab');
-    const trappedAfterShiftTab = await dialog.evaluate(
-      (el) => el.contains(document.activeElement) && document.activeElement !== el
-    );
-    expect(trappedAfterShiftTab).toBe(true);
+    await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 
     await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await expect(sheet).toHaveCount(0);
     await expect(helpTrigger).toBeFocused();
+  });
+});
+
+test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Schalter-Name, Zielgrößen, Abstand und Badge-Kontrast (${colorScheme})`, async ({ page }) => {
+      // reducedMotion deaktiviert die 150-ms-transition-colors (globals.css),
+      // damit axe-core nach Preset-Wechseln stets den Ruhezustand statt eines
+      // Zwischenframes der Farbinterpolation misst.
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/planer/?template=kastenwagen');
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('.react-flow__node').first()).toBeAttached({ timeout: 30_000 });
+
+      const width = page.viewportSize()?.width ?? 0;
+      let region = page.getByRole('region', { name: 'Energiebilanz' });
+
+      if (width < 768) {
+        await page.getByTestId('nav-tab-mehr').click();
+        await page.getByTestId('phone-energy-balance').click();
+        region = page.getByTestId('phone-energy-balance-sheet');
+      } else {
+        await page.getByRole('button', { name: /Energiebilanz/ }).click();
+      }
+      await expect(region).toBeVisible();
+
+      // WCAG 2.2 SC 2.5.8: Zielgrößen >= 24x24 px für Solar-Presets, Manuell-Toggle und Landstrom-Schalter
+      const presetButtons = region.getByRole('group', { name: 'Solarertrag-Preset' }).getByRole('button');
+      const presetCount = await presetButtons.count();
+      expect(presetCount).toBe(4);
+      for (let i = 0; i < presetCount; i += 1) {
+        const box = await presetButtons.nth(i).boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(24);
+        expect(box!.height).toBeGreaterThanOrEqual(24);
+      }
+
+      const manualToggle = region.getByRole('button', { name: 'Manuell' });
+      await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+      const manualBox = await manualToggle.boundingBox();
+      expect(manualBox).not.toBeNull();
+      expect(manualBox!.width).toBeGreaterThanOrEqual(24);
+      expect(manualBox!.height).toBeGreaterThanOrEqual(24);
+      await manualToggle.click();
+      const presetToggle = region.getByRole('button', { name: 'Preset' });
+      await expect(presetToggle).toHaveAttribute('aria-expanded', 'true');
+      await presetToggle.click();
+      await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+
+      // WCAG 2.2 SC 2.5.3 (Label in Name) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
+      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom Aus' });
+      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+      await expect(shoreSwitch).toContainText('Aus');
+
+      const switchBox = await shoreSwitch.boundingBox();
+      const sliderBox = await region.locator('#eb-shore-hours').boundingBox();
+      expect(switchBox).not.toBeNull();
+      expect(sliderBox).not.toBeNull();
+      expect(switchBox!.width).toBeGreaterThanOrEqual(24);
+      expect(switchBox!.height).toBeGreaterThanOrEqual(24);
+      expect(switchBox!.y + switchBox!.height).toBeLessThanOrEqual(sliderBox!.y);
+
+      await shoreSwitch.click();
+      const activeSwitch = region.getByRole('switch', { name: 'Landstrom Aktiv' });
+      await expect(activeSwitch).toHaveAttribute('aria-checked', 'true');
+      await expect(activeSwitch).toContainText('Aktiv');
+      await activeSwitch.click();
+      await expect(region.getByRole('switch', { name: 'Landstrom Aus' })).toHaveAttribute(
+        'aria-checked',
+        'false'
+      );
+
+      const expectNoAxeViolations = async (label: string) => {
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .exclude('.react-flow')
+          .analyze();
+        const blocking = results.violations.filter(
+          (v) => v.impact === 'critical' || v.impact === 'serious' || v.id === 'color-contrast'
+        );
+        expect(
+          blocking,
+          `[${colorScheme} / ${label}]\n` +
+            blocking
+              .map(
+                (v) =>
+                  `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes.map((n) => String(n.target).slice(0, 120)).join('\n  → ')}`
+              )
+              .join('\n')
+        ).toEqual([]);
+      };
+
+      // Zustand 1: Selbsttragend (über Sommer + Fahrzeit absichern)
+      await region.getByRole('button', { name: 'Sommer' }).click();
+      const netRow = region.getByTestId('eb-net-row');
+      if (!(await netRow.textContent())?.includes('Selbsttragend')) {
+        await region.locator('#eb-driving-hours').fill('6');
+      }
+      await expect(netRow).toContainText('Autarkie: Selbsttragend');
+      await expectNoAxeViolations('self_sustaining');
+
+      // Zustand 2: Defizit (Winter Flachdach ohne Fahrt/Landstrom)
+      await region.locator('#eb-driving-hours').fill('0');
+      await region.getByRole('button', { name: 'Winter Flachdach' }).click();
+      await expect(netRow).toContainText(/Autarkie: .* Tage/);
+      await expectNoAxeViolations('deficit');
+    });
+  }
+});
+
+const FOCUS_VISIBILITY_ROUTES = [
+  '/',
+  '/beispiele/',
+  '/guides/ausbau-fahrplan/',
+  '/camper-elektrik/',
+  '/heizung-daemmung/diesel-standheizung/',
+] as const;
+
+test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2.2 SC 2.4.11)', () => {
+  test('berechnet scrollPaddingTop = 65px auf html im hellen Schema', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('65px');
+  });
+
+  test('berechnet scrollPaddingTop = 65px auf html im dunklen Schema', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('65px');
+  });
+
+  test('setzt kein scrollPaddingTop auf /planer/ ohne sticky SiteHeader', async ({ page }) => {
+    await page.goto('/planer/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('auto');
+  });
+
+  for (const route of FOCUS_VISIBILITY_ROUTES) {
+    test(`Shift+Tab vom Footer verdeckt keine fokussierten Elemente unter SiteHeader (${route})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(route);
+      await expect(page.getByRole('banner')).toBeVisible();
+      await expect(page.getByRole('contentinfo')).toBeVisible();
+
+      const lastFooterFocusable = page
+        .getByRole('contentinfo')
+        .locator('a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])')
+        .last();
+      await lastFooterFocusable.scrollIntoViewIfNeeded();
+      await lastFooterFocusable.focus();
+
+      const obscured: Array<{ label: string; top: number; headerBottom: number }> = [];
+      let checked = 0;
+      let reachedHeader = false;
+
+      for (let step = 0; step < 150; step += 1) {
+        await page.keyboard.press('Shift+Tab');
+        const info = await page.evaluate(() => {
+          const active = document.activeElement;
+          const header = document.querySelector('header.sticky');
+          if (!active || !header) return null;
+          if (header.contains(active)) {
+            return { inHeader: true, isBody: false, visible: false, top: 0, headerBottom: 0, label: '' };
+          }
+          if (active === document.body || active === document.documentElement) {
+            return { inHeader: false, isBody: true, visible: false, top: 0, headerBottom: 0, label: '' };
+          }
+          const rect = active.getBoundingClientRect();
+          const headerRect = header.getBoundingClientRect();
+          const label =
+            active.getAttribute('aria-label') || active.textContent?.trim().slice(0, 60) || active.tagName;
+          return {
+            inHeader: false,
+            isBody: false,
+            visible: rect.width > 0 && rect.height > 0,
+            top: rect.top,
+            headerBottom: headerRect.bottom,
+            label,
+          };
+        });
+
+        if (!info || info.isBody) break;
+        if (info.inHeader) {
+          reachedHeader = true;
+          break;
+        }
+        if (info.visible) {
+          checked += 1;
+          if (info.top < info.headerBottom - 0.5) {
+            obscured.push({ label: info.label, top: info.top, headerBottom: info.headerBottom });
+          }
+        }
+      }
+
+      expect(checked).toBeGreaterThan(0);
+      expect(reachedHeader).toBe(true);
+      expect(
+        obscured,
+        obscured
+          .map((o) => `${o.label}: top=${o.top.toFixed(1)} < headerBottom=${o.headerBottom.toFixed(1)}`)
+          .join('\n')
+      ).toEqual([]);
+    });
+  }
+
+  test('Mobilnavigation schließt mit Escape und gibt Fokus an den Menü-Toggle zurück', async ({ page }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 640, 'Mobilnavigation ist nur unter 640 px (sm) aktiv.');
+
+    await page.goto('/');
+    const toggle = page.getByRole('banner').locator('button[aria-controls="site-mobile-nav"]');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-label', 'Menü öffnen');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAttribute('aria-controls', 'site-mobile-nav');
+
+    await toggle.click();
+    const mobileNav = page.locator('#site-mobile-nav');
+    await expect(mobileNav).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toHaveAttribute('aria-label', 'Menü schließen');
+
+    await page.keyboard.press('Tab');
+    await expect.poll(() => mobileNav.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(mobileNav).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAttribute('aria-label', 'Menü öffnen');
+    await expect(toggle).toBeFocused();
+  });
+
+  test('Tab hinter dem letzten Link der Mobilnavigation fokussiert <main> und schließt #site-mobile-nav', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 640, 'Mobilnavigation ist nur unter 640 px (sm) aktiv.');
+
+    await page.goto('/');
+    const toggle = page.getByRole('banner').locator('button[aria-controls="site-mobile-nav"]');
+    await toggle.click();
+
+    const mobileNav = page.locator('#site-mobile-nav');
+    await expect(mobileNav).toBeVisible();
+
+    const lastLink = mobileNav.getByRole('link', { name: 'Planer öffnen' });
+    await lastLink.focus();
+    await expect(lastLink).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(mobileNav).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    const focusedInMain = await page.evaluate(() => Boolean(document.activeElement?.closest('main')));
+    expect(focusedInMain).toBe(true);
   });
 });

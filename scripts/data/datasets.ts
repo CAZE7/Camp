@@ -20,6 +20,7 @@ import {
   allowedVoltageDropFor,
   sizeCable,
 } from '../../lib/cableSizing';
+import { formatHardwarePresetDatasetDescription } from '../../lib/domain/hardwarePresetMetadata';
 import {
   DERATE_FACTOR,
   FUSE_MAP,
@@ -35,6 +36,15 @@ import {
   VOLTAGE_DROP_PCT_PLAN_LIMIT,
   VOLTAGE_DROP_PCT_TARGET,
 } from '../../lib/electrical';
+import {
+  DEFAULT_EBL_RETROFIT_CONFIG,
+  EBL_BOOSTER_OPTIONS,
+  EBL_CAPACITY_OPTIONS,
+  EBL_INVERTER_OPTIONS,
+  EBL_MODELS,
+  EBL_SOLAR_OPTIONS,
+} from '../../lib/eblRetrofit';
+import { EBL_SHUNT_ROUTINGS, EBL_TRENNRELAIS_MODES } from '../../lib/domain/electroblock';
 import { DEFAULT_HEATER, HEATER_CATALOG } from '../../lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
 import {
@@ -88,6 +98,23 @@ import {
   type Provenance,
   type VerificationSeverity,
 } from '../../lib/verify/types';
+import {
+  BOILER_HEAT_SOURCES,
+  BOILER_HEAT_SOURCE_LABELS,
+  MAX_PRESSURE_PIPE_VELOCITY_MPS,
+  MIN_GRAY_DRAIN_DIAMETER_MM,
+  MIN_GRAY_TO_FRESH_RATIO,
+  WATER_PIPE_INNER_DIAMETERS,
+  WATER_PIPE_TYPES,
+  WATER_PIPE_TYPE_LABELS,
+  WATER_PRESSURE_DIAMETER_THRESHOLDS,
+  WATER_RULE_CATEGORIES,
+  WATER_RULE_MATRIX,
+  WATER_RULE_SEVERITIES,
+  recommendedPressureDiameterMm,
+  type WaterFindingSeverity,
+  type WaterRuleCategory,
+} from '../../lib/water';
 import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID, TEMPLATES_DICT } from '../../components/planner/templates';
 import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
@@ -111,6 +138,8 @@ export const DATA_FILE_NAMES = [
   'templates.json',
   'verification-rules.json',
   'hardware-presets.json',
+  'water-rules.json',
+  'ebl-retrofit-catalog.json',
 ] as const;
 
 export type DataFileName = (typeof DATA_FILE_NAMES)[number];
@@ -220,9 +249,14 @@ export function buildCapabilitiesDataset(buildId: string) {
         'verification-rules.json',
         `Alle ${RULE_MATRIX.length} deterministischen Prüfregeln des Planers über 5 Passes mit Normbezügen, Provenance, Schweregraden, formalen Tests und Modellgrenzen.`
       ),
+      datasetEntry('hardware-presets.json', formatHardwarePresetDatasetDescription()),
       datasetEntry(
-        'hardware-presets.json',
-        'Kuratierte Hardware-Presets (Batterien, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter und Wasserpumpen) für Victron Energy, Renogy, Ective, Seaflo und Shurflo mit Datenblattparametern.'
+        'water-rules.json',
+        `Alle ${WATER_RULE_MATRIX.length} deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (${WATER_PIPE_INNER_DIAMETERS[0]}–${WATER_PIPE_INNER_DIAMETERS[WATER_PIPE_INNER_DIAMETERS.length - 1]} mm), Tankverhältnis-Grenzwert (${Math.round(MIN_GRAY_TO_FRESH_RATIO * 100)} %), Druckleitungs-Staffelung und Energiebilanz-Kopplungsformel.`
+      ),
+      datasetEntry(
+        'ebl-retrofit-catalog.json',
+        `OEM-Elektroblock-Katalog mit ${EBL_MODELS.length} Modellen (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355), Nachrüstoptionen für LiFePO4, Ladebooster, Solar und Wechselrichter sowie Herstellerhandbuch-Hinweisen.`
       ),
     ],
     calculators: [
@@ -729,6 +763,8 @@ export function buildCapabilitiesDataset(buildId: string) {
             { path: '/data/templates.json', url: siteUrl('/data/templates.json') },
             { path: '/data/verification-rules.json', url: siteUrl('/data/verification-rules.json') },
             { path: '/data/hardware-presets.json', url: siteUrl('/data/hardware-presets.json') },
+            { path: '/data/water-rules.json', url: siteUrl('/data/water-rules.json') },
+            { path: '/data/ebl-retrofit-catalog.json', url: siteUrl('/data/ebl-retrofit-catalog.json') },
           ],
           modelLimits: [
             'Läuft vollständig lokal im Browser ohne Konto oder Server-Speicherung.',
@@ -1038,6 +1074,14 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'hasTransferSwitch',
     'transferSwitchAmps',
     'acInputLimitAmps',
+    'eblModel',
+    'manufacturer',
+    'model',
+    'hasInternalTrennrelais',
+    'trennrelaisMode',
+    'trennrelaisDisabled',
+    'hasInternalShunt',
+    'shuntRouting',
   ] as const;
 
   for (const key of keys) {
@@ -1293,6 +1337,141 @@ export function buildHardwarePresetsDataset(buildId: string) {
   };
 }
 
+const WATER_PRESSURE_FLOW_SAMPLES_LPM = [7, 10, 11.3, 15, 18] as const;
+const WATER_SYNC_FALLBACK_SYSTEM_VOLTAGE_V = 12.8;
+
+export function buildWaterRulesDataset(buildId: string) {
+  const bySeverity: Record<WaterFindingSeverity, number> = {
+    critical: 0,
+    warning: 0,
+    info: 0,
+  };
+  const byCategory: Record<WaterRuleCategory, number> = {
+    safety: 0,
+    topology: 0,
+    estimation: 0,
+  };
+
+  for (const rule of WATER_RULE_MATRIX) {
+    bySeverity[rule.severity] += 1;
+    byCategory[rule.category] += 1;
+  }
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'water-rules',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Die Hydraulikprüfung bewertet Topologie, Tankverhältnis, Rohrdurchmesser, Boiler-Druckgrenzen, Warmwassertrennung, Frostschutz und Energiebilanz-Duplikate deterministisch auf Basis der eingetragenen Bauteilwerte.',
+      'Regel M (keine stillen Defaults): Fehlende Tankvolumen, Fördermengen, Abschaltdrücke, Boiler-Maximaldrücke oder Rohr-Innendurchmesser werden explizit als offene Prüflücken gemeldet.',
+      'Druckangaben, Sicherheitsventile und Temperaturbeständigkeiten müssen immer aus den Original-Datenblättern von Pumpe, Boiler und Leitungen übernommen werden.',
+    ],
+    pagePath: '/planer/',
+    pageUrl: siteUrl('/planer/'),
+    summary: {
+      totalRules: WATER_RULE_MATRIX.length,
+      bySeverity,
+      byCategory,
+    },
+    constants: {
+      WATER_PIPE_TYPES: [...WATER_PIPE_TYPES],
+      WATER_PIPE_TYPE_LABELS: { ...WATER_PIPE_TYPE_LABELS },
+      WATER_PIPE_INNER_DIAMETERS: [...WATER_PIPE_INNER_DIAMETERS],
+      BOILER_HEAT_SOURCES: [...BOILER_HEAT_SOURCES],
+      BOILER_HEAT_SOURCE_LABELS: { ...BOILER_HEAT_SOURCE_LABELS },
+      MIN_GRAY_TO_FRESH_RATIO,
+      MIN_GRAY_DRAIN_DIAMETER_MM,
+      MAX_PRESSURE_PIPE_VELOCITY_MPS,
+      VDE_INVERTER_EFFICIENCY,
+    },
+    pressurePipeSizing: {
+      formula: 'v = Q / A <= MAX_PRESSURE_PIPE_VELOCITY_MPS',
+      maxVelocityMps: MAX_PRESSURE_PIPE_VELOCITY_MPS,
+      thresholds: WATER_PRESSURE_DIAMETER_THRESHOLDS.map((entry) => ({ ...entry })),
+      sampleRecommendations: WATER_PRESSURE_FLOW_SAMPLES_LPM.map((flowRateLpm) => ({
+        flowRateLpm,
+        minInnerDiameterMm: recommendedPressureDiameterMm(flowRateLpm),
+      })),
+    },
+    energyBalanceSync: {
+      fallbackSystemVoltageV: WATER_SYNC_FALLBACK_SYSTEM_VOLTAGE_V,
+      inverterEfficiency: VDE_INVERTER_EFFICIENCY,
+      formulas: {
+        hours: 'min(24, dailyDutyMinutes / 60)',
+        pump: '(watts / systemVoltage) * hours',
+        boilerElectric12v: '(watts / systemVoltage) * hours',
+        boilerElectric230v: '((watts / systemVoltage) * hours) / VDE_INVERTER_EFFICIENCY',
+        boilerNonElectric:
+          '0 (gas, diesel, engine_coolant, combo werden nicht als direkte elektrische Last addiert)',
+      },
+    },
+    enums: {
+      severities: [...WATER_RULE_SEVERITIES],
+      categories: [...WATER_RULE_CATEGORIES],
+    },
+    rules: WATER_RULE_MATRIX.map((rule) => ({
+      id: rule.id,
+      title: rule.title,
+      severity: rule.severity,
+      severities: [...rule.severities],
+      category: rule.category,
+      categories: [...rule.categories],
+      requirement: rule.requirement,
+      threshold: rule.threshold,
+      remedy: rule.remedy,
+      ...(rule.unverifiedOnMissingInput !== undefined
+        ? { unverifiedOnMissingInput: rule.unverifiedOnMissingInput }
+        : {}),
+    })),
+  };
+}
+
+export function buildEblRetrofitCatalogDataset(buildId: string) {
+  const manufacturers = [...new Set(EBL_MODELS.map((model) => model.manufacturer))].sort();
+  const modelsWithInternalTrennrelais = EBL_MODELS.filter((model) => model.hasInternalTrennrelais).length;
+  const modelsWithInternalShunt = EBL_MODELS.filter((model) => model.hasInternalShunt).length;
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    buildId,
+    site: SITE_NAME,
+    source: SITE_ORIGIN,
+    dataset: 'ebl-retrofit-catalog',
+    disclaimer: PLANNING_AID_DISCLAIMER,
+    modelLimits: [
+      'Physische Steckverbinder-Pinouts, Klemmenbelegungen und Brücken (z. B. zur Trennrelais-Deaktivierung) werden nicht erfunden; maßgeblich ist stets das jeweilige Herstellerhandbuch (Schaudt/Lippert, CBE, Nordelettronica).',
+      'Die angegebenen OEM-Ladeströme (chargerAmps) beziehen sich auf die serienmäßigen EBL-/Begleit-Ladegeräte; die Eignung der Ladekennlinie für LiFePO4 muss laut Herstellerhandbuch geprüft werden.',
+      'Ein aktives internes EBL-Trennrelais parallel zu einem DC-DC-Ladebooster erzeugt eine Rückstrom-Parallelschleife (Prüfregel TOPO-007-ebl-trennrelais-loop).',
+      '230-V-Landstromanschlüsse, Wechselrichter und Netzvorrangschaltungen (NVS) erfordern zwingend eine Prüfung durch eine Elektrofachkraft nach DIN VDE 0100-721.',
+    ],
+    pagePath: '/camper-elektrik/ebl-integration/',
+    pageUrl: siteUrl('/camper-elektrik/ebl-integration/'),
+    plannerTemplateId: 'ebl-retrofit',
+    plannerTemplateUrl: siteUrl('/planer/?template=ebl-retrofit'),
+    oemManualDisclaimer:
+      'Physische Steckverbinder-Pinouts und Brücken (z. B. Trennrelais-Deaktivierung oder Shunt-Umgehung) werden nicht erfunden; für jeden Umbau gilt ausschließlich das Original-Herstellerhandbuch des verbauten Elektroblocks.',
+    summary: {
+      totalModels: EBL_MODELS.length,
+      manufacturers,
+      modelsWithInternalTrennrelais,
+      modelsWithInternalShunt,
+    },
+    models: EBL_MODELS.map((model) => ({ ...model })),
+    options: {
+      EBL_CAPACITY_OPTIONS: [...EBL_CAPACITY_OPTIONS],
+      EBL_BOOSTER_OPTIONS: [...EBL_BOOSTER_OPTIONS],
+      EBL_SOLAR_OPTIONS: [...EBL_SOLAR_OPTIONS],
+      EBL_INVERTER_OPTIONS: [...EBL_INVERTER_OPTIONS],
+      trennrelaisModes: [...EBL_TRENNRELAIS_MODES],
+      shuntModes: [...EBL_SHUNT_ROUTINGS],
+    },
+    defaultConfig: { ...DEFAULT_EBL_RETROFIT_CONFIG },
+  };
+}
+
 export function buildAllDatasets(buildId: string): Record<DataFileName, unknown> {
   return {
     'capabilities.json': buildCapabilitiesDataset(buildId),
@@ -1303,6 +1482,8 @@ export function buildAllDatasets(buildId: string): Record<DataFileName, unknown>
     'templates.json': buildTemplatesDataset(buildId),
     'verification-rules.json': buildVerificationRulesDataset(buildId),
     'hardware-presets.json': buildHardwarePresetsDataset(buildId),
+    'water-rules.json': buildWaterRulesDataset(buildId),
+    'ebl-retrofit-catalog.json': buildEblRetrofitCatalogDataset(buildId),
   };
 }
 

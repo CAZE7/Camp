@@ -627,9 +627,27 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
   });
 
   it('EBL-Nachrüstung (ebl-retrofit) besteht verifyPlan ohne Verstöße und lädt über applyTemplate sauber', () => {
-    const eblFuse = TEMPLATE_EBL_RETROFIT.nodes.find((node) => node.id === 'fusebox-1');
-    expect(eblFuse?.type).toBe('fuse');
-    expect((eblFuse?.data as { label?: string }).label).toContain('EBL');
+    const eblNode = TEMPLATE_EBL_RETROFIT.nodes.find((node) => node.type === 'electroblock');
+    expect(eblNode).toBeDefined();
+    expect(eblNode?.id).toBe('ebl-block');
+    const eblData = eblNode?.data as {
+      label?: string;
+      eblModel?: string;
+      manufacturer?: string;
+      model?: string;
+      hasInternalTrennrelais?: boolean;
+      trennrelaisMode?: string;
+      hasInternalShunt?: boolean;
+      shuntRouting?: string;
+    };
+    expect(eblData.label).toContain('EBL');
+    expect(eblData.eblModel).toBe('schaudt-ebl-99');
+    expect(eblData.manufacturer).toBe('Schaudt / Lippert');
+    expect(eblData.model).toBe('EBL 99');
+    expect(eblData.hasInternalTrennrelais).toBe(true);
+    expect(eblData.trennrelaisMode).toBe('disabled');
+    expect(eblData.hasInternalShunt).toBe(true);
+    expect(eblData.shuntRouting).toBe('external');
 
     const rawReport = verifyPlan({
       nodes: TEMPLATE_EBL_RETROFIT.nodes,

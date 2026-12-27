@@ -341,6 +341,86 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(disabled.recharge.shoreAcAh).toBe(0);
   });
 
+  it('übernimmt opt-in Wasserpumpen- und Elektro-Boiler-Lasten in die Energiebilanz und erkennt doppelte Verbraucher', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 'c1', type: 'consumer', position: pos, data: { label: 'Kühlbox', watts: 38.4, hours: 10 } }, // 30 Ah @ 12.8 V
+    ];
+    const waterNodes: Node[] = [
+      {
+        id: 'wp1',
+        type: 'pump',
+        position: pos,
+        data: { label: 'Seaflo 33', watts: 96, dailyDutyMinutes: 20, syncToEnergyBalance: true }, // 32 Wh = 2.5 Ah
+      },
+      {
+        id: 'wp-off',
+        type: 'pump',
+        position: pos,
+        data: { label: 'Reservepumpe', watts: 60, dailyDutyMinutes: 30, syncToEnergyBalance: false },
+      },
+      {
+        id: 'wb1',
+        type: 'boiler',
+        position: pos,
+        data: {
+          label: 'Elgena 12V Boiler',
+          boilerHeatSource: 'electric_12v',
+          watts: 128,
+          dailyDutyMinutes: 30,
+          syncToEnergyBalance: true,
+        }, // 64 Wh = 5.0 Ah
+      },
+      {
+        id: 'wb-diesel',
+        type: 'boiler',
+        position: pos,
+        data: {
+          label: 'Diesel-Boiler',
+          boilerHeatSource: 'diesel',
+          watts: 500,
+          dailyDutyMinutes: 60,
+          syncToEnergyBalance: true,
+        }, // nicht elektrisch → 0 Ah
+      },
+    ];
+
+    const withWater = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      waterNodes,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+
+    expect(withWater.consumption.waterLoadsAh).toBeCloseTo(7.5, 3);
+    expect(withWater.consumption.waterLoadsWh).toBeCloseTo(96, 2);
+    expect(withWater.consumption.totalAh).toBeCloseTo(37.5, 3);
+    expect(withWater.duplicateWaterLoads).toEqual([]);
+
+    // Doppelte Erfassung bei manuellem Pumpen-Verbraucher im Elektrikplan
+    const withDuplicate = calculateEnergyBalance({
+      nodes: [
+        ...nodes,
+        {
+          id: 'c-pump',
+          type: 'consumer',
+          position: pos,
+          data: { label: 'Wasserpumpe', watts: 90, hours: 0.3 },
+        },
+      ],
+      edges: emptyEdges,
+      waterNodes,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof' },
+    });
+    expect(withDuplicate.duplicateWaterLoads).toHaveLength(1);
+    expect(withDuplicate.duplicateWaterLoads[0]).toMatchObject({
+      waterNodeId: 'wp1',
+      matchingElectricNodeIds: ['c-pump'],
+    });
+  });
+
   it('erzeugt keine Phantom-Landstromladung für autarken MultiPlus (35 A, 12 h Leerlauf) ohne shorePower-Knoten', () => {
     const offGridNodes: Node[] = [
       { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
@@ -505,5 +585,63 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(result.assumptions.hasShoreCharger).toBe(false);
     expect(result.assumptions.shoreHours).toBe(0);
     expect(result.recharge.shoreAcAh).toBe(0);
+  });
+
+  it('nutzt den Wirkungsgrad des verknüpften Wechselrichters (92 %) für 230-V-Verbrauch und Annahmen', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'inv1', type: 'inverter', position: pos, data: { continuousPower: 1500, efficiency: 92 } },
+      { id: 'c230', type: 'consumer230v', position: pos, data: { watts: 920, hours: 1 } },
+    ];
+    const edges = [
+      {
+        id: 'e-ac',
+        source: 'inv1',
+        target: 'c230',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    // 920 Wh / 0.92 = 1000 Wh DC-seitig; 1000 / 12.8 = 78.125 Ah
+    expect(result.consumption.acConsumersWh).toBeCloseTo(1000, 4);
+    expect(result.consumption.acConsumersAh).toBeCloseTo(1000 / 12.8, 4);
+    expect(result.assumptions.inverterEfficiency).toBeCloseTo(0.92, 6);
+  });
+
+  it('berücksichtigt den internen EBL-Lader (electroblock) bei vorhandenem Landstrom und 6-h-Override', () => {
+    const eblNodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'shore', type: 'shorePower', position: pos, data: { label: 'Landstrom 230V', amps: 16 } },
+      { id: 'ebl', type: 'electroblock', position: pos, data: { label: 'Schaudt EBL 99', amps: 18 } },
+      { id: 'c1', type: 'consumer', position: pos, data: { watts: 120, hours: 4 } },
+    ];
+
+    const withShore = calculateEnergyBalance({
+      nodes: eblNodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu', shoreChargingEnabled: true, shoreHoursOverride: 6 },
+    });
+    expect(withShore.assumptions.hasShoreCharger).toBe(true);
+    expect(withShore.recharge.shoreAcAh).toBeCloseTo((18 * 6) / 1.15, 4);
+
+    // Ohne shorePower-Knoten keine Phantom-Landstromladung
+    const withoutShore = calculateEnergyBalance({
+      nodes: eblNodes.filter((n) => n.type !== 'shorePower'),
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu', shoreChargingEnabled: true, shoreHoursOverride: 6 },
+    });
+    expect(withoutShore.assumptions.hasShoreCharger).toBe(false);
+    expect(withoutShore.recharge.shoreAcAh).toBe(0);
   });
 });

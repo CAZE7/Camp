@@ -10,17 +10,26 @@ import {
   ChevronDown,
   Check,
   Crosshair,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import {
+  AUTO_FIXABLE_RULE_IDS,
+  computeAutoFixPlan,
+  type AutoFixEdgePatch,
+} from '../../../lib/verify/autoFixPlan';
 import { type ValidationWarning, SEVERITY_ORDER } from '../hooks/useLiveValidation';
 import { usePlannerFindingCounts } from '../hooks/usePlannerValidation';
+import { PLANNER_VERIFICATION_OPTIONS } from '../utils/verificationWarnings';
 import { toPlainGerman } from '../utils/plainGerman';
 import { useRoutingStatusView } from './routingStatusView';
 import { AC_ASSESSMENT_LABEL } from '../../../lib/verify/acScope';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
+import { AutoFixReviewDialog } from './AutoFixReviewDialog';
 
 interface WarningCenterProps {
   warnings: ValidationWarning[];
@@ -528,6 +537,7 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
     hasRoutingFinding,
   } = findingCounts;
   const [open, setOpen] = useState(false);
+  const [autoFixOpen, setAutoFixOpen] = useState(false);
   const [expandedRuleGroups, setExpandedRuleGroups] = useState<Record<string, boolean>>({});
   const dialogId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -535,6 +545,65 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
   const panelRef = useRef<HTMLDivElement>(null);
   const closePanel = useCallback(() => setOpen(false), []);
   const isInspectorOpen = usePlannerStore((state) => state.isInspectorOpen);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const viewMode = usePlannerStore((state) => state.viewMode);
+  const electricalRevision = usePlannerStore((state) => state.electricalRevision);
+  const hasCandidateFixableViolation = useMemo(
+    () =>
+      warnings.some(
+        (warning) =>
+          warning.status !== 'incomplete' &&
+          !isUnverifiedFinding(warning) &&
+          typeof warning.ruleId === 'string' &&
+          (AUTO_FIXABLE_RULE_IDS as readonly string[]).includes(warning.ruleId)
+      ),
+    [warnings]
+  );
+
+  // Lazy + pro `electricalRevision` memoisiert: Solange WarningCenter und
+  // Korrektur-Vorschau geschlossen sind, laufen keine zusätzlichen
+  // `verifyPlan`-Durchläufe (hält die Single-Run-Invariante auf dem Canvas).
+  const autoFixContext = useMemo(() => {
+    if (
+      (!open && !autoFixOpen) ||
+      !capabilities.canMutatePlan ||
+      viewMode === 'water' ||
+      !hasCandidateFixableViolation
+    ) {
+      return null;
+    }
+    const state = usePlannerStore.getState();
+    const nodes = state.nodes ?? [];
+    const edges = state.edges ?? [];
+    if (nodes.length === 0 || edges.length === 0) return null;
+    const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
+    return { plan, nodes, edges };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `electricalRevision` erfasst alle elektrischen Graph-Änderungen; verhindert Neuberechnung beim Ziehen.
+  }, [
+    open,
+    autoFixOpen,
+    capabilities.canMutatePlan,
+    viewMode,
+    hasCandidateFixableViolation,
+    electricalRevision,
+  ]);
+
+  const canOpenAutoFixReview =
+    capabilities.canMutatePlan && autoFixContext !== null && autoFixContext.plan.edgeDiffs.length > 0;
+
+  const handleApplyAutoFix = useCallback((patches: readonly AutoFixEdgePatch[]) => {
+    const state = usePlannerStore.getState();
+    const applied = state.applyAutoFixPlan?.(patches) ?? 0;
+    if (applied > 0) {
+      state.setPlannerMessage?.({
+        type: 'success',
+        message:
+          applied === 1
+            ? '1 Leitungsänderung aus der Korrektur-Vorschau übernommen.'
+            : `${applied} Leitungsänderungen aus der Korrektur-Vorschau übernommen.`,
+      });
+    }
+  }, []);
   const sorted = useMemo(
     () => [...warnings].sort((a, b) => SEVERITY_ORDER[a.type] - SEVERITY_ORDER[b.type]),
     [warnings]
@@ -794,6 +863,24 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
           </button>
         </div>
 
+        {canOpenAutoFixReview && (
+          <div className="border-b border-rule bg-surface-raised px-3 py-2">
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="open-auto-fix-review"
+              onClick={() => {
+                setOpen(false);
+                setAutoFixOpen(true);
+              }}
+              className="min-h-11 w-full justify-center gap-2 text-xs font-semibold"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              Korrektur-Vorschau öffnen
+            </Button>
+          </div>
+        )}
+
         {routingView && (
           <div className="border-b border-rule px-3 py-2">
             <RoutingStatusSummary view={routingView} />
@@ -875,6 +962,16 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
           })}
         </ul>
       </AccessibleDialog>
+
+      <AutoFixReviewDialog
+        open={autoFixOpen && capabilities.canMutatePlan}
+        onClose={() => setAutoFixOpen(false)}
+        plan={autoFixContext?.plan ?? null}
+        nodes={autoFixContext?.nodes ?? []}
+        edges={autoFixContext?.edges ?? []}
+        canMutatePlan={capabilities.canMutatePlan}
+        onApply={handleApplyAutoFix}
+      />
     </div>
   );
 }

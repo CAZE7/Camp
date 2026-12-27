@@ -3,6 +3,13 @@ import { type Edge } from '@xyflow/react';
 import { AlertTriangle, History } from 'lucide-react';
 import { allowedPoleForNode, handlePolarity } from '../../lib/domain/connectionPolicy';
 import {
+  ELECTROBLOCK_DEFAULTS,
+  normalizeElectroblockShuntRouting,
+  normalizeElectroblockTrennrelaisMode,
+  type ElectroblockShuntRouting,
+  type ElectroblockTrennrelaisMode,
+} from '../../lib/domain/electroblock';
+import {
   FUSED_BUSBAR_SLOTS,
   readFusedBusbarSlot,
   type FusedBusbarSlotNumber,
@@ -17,7 +24,7 @@ import {
   type CableConditionFields,
   type CableConditionPatch,
 } from '../../lib/cableConditions';
-import { getEdgeDomain, groupFactor } from '../../lib/electrical';
+import { getEdgeDomain, getSingleConductorModelLimit, groupFactor } from '../../lib/electrical';
 import { formatFixedComma } from '../nodes/formatNumber';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { type CableEdgeData } from '../edges/CableEdge';
@@ -49,11 +56,15 @@ import {
 } from '../../lib/shortCircuit';
 import type { LoadClass } from '../../lib/verify/types';
 import {
+  calculateInverterDcInputCurrent,
+  DEFAULT_CONVERTER_EFFICIENCY_PERCENT,
+  resolveConverterEfficiency,
+} from '../../lib/domain/converterEfficiency';
+import {
   getSystemVoltage,
   isStarterBatteryLabel,
   VDE_CONDUIT_INNER_DIAMETERS,
   VDE_DISCHARGE_VOLTAGE_FACTOR,
-  VDE_INVERTER_EFFICIENCY,
 } from '../../lib/vde-standards'; // AUTO-003 + H2/M7
 import {
   effectiveSurgeMultiplier,
@@ -391,6 +402,32 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                     </select>
                   )}
                 </InspectorField>
+                <InspectorNumberField
+                  id={`${node.id}-fuseMaxVoltageV`}
+                  label="Max. DC-Spannung (V, Datenblatt, optional)"
+                  help="Maximale zulässige DC-Nennspannung laut Datenblatt (z. B. 58 V oder 70 V für 48-V-MEGA-Sicherungen) — überschreibt die 32-V-Standardgrenze der Bauform."
+                  isFloat
+                  min="0"
+                  allowEmpty
+                  value={busbar.data?.fuseMaxVoltageV ?? ''}
+                  placeholder="z. B. 58 oder 70"
+                  rules={buildSchemaRules('busbar', 'fuseMaxVoltageV', 'V')}
+                  onValidChange={(value) => onUpdateNodeData?.(node.id, { fuseMaxVoltageV: value })}
+                  onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseMaxVoltageV: undefined })}
+                />
+                <InspectorNumberField
+                  id={`${node.id}-fuseBreakingCapacity`}
+                  label="Abschaltvermögen (A, Datenblatt, optional)"
+                  help="Direktangabe des Abschaltvermögens in Ampere aus dem Datenblatt — überschreibt den Tabellen-Anker der Bauform."
+                  isFloat
+                  min="0"
+                  allowEmpty
+                  value={busbar.data?.fuseBreakingCapacity ?? ''}
+                  placeholder="z. B. 2000 (2 kA)"
+                  rules={buildSchemaRules('busbar', 'fuseBreakingCapacity', 'A')}
+                  onValidChange={(value) => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: value })}
+                  onEmptyChange={() => onUpdateNodeData?.(node.id, { fuseBreakingCapacity: undefined })}
+                />
               </div>
             )}
           </div>
@@ -437,7 +474,7 @@ export function FusedBusbarInspector({
 }) {
   const handleSlotPatch = (
     slot: FusedBusbarSlotNumber,
-    field: 'Rating' | 'FuseType' | 'Label',
+    field: 'Rating' | 'FuseType' | 'Label' | 'MaxVoltageV' | 'BreakingCapacityA',
     value: number | string | undefined
   ) => {
     onUpdateNodeData?.(node.id, { [`slot${slot}${field}`]: value });
@@ -530,6 +567,36 @@ export function FusedBusbarInspector({
                       ))}
                     </select>
                   </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <InspectorNumberField
+                    id={`${node.id}-slot${slotNum}MaxVoltageV`}
+                    label="Max. DC-Spannung (V)"
+                    help="Datenblatt-Spannungsgrenze (z. B. 58 V oder 70 V für 48-V-MEGA-Sicherungen)."
+                    isFloat
+                    min="0"
+                    allowEmpty
+                    value={slot.maxVoltageV ?? ''}
+                    placeholder="z. B. 58"
+                    rules={buildSchemaRules('fusedBusbar', `slot${slotNum}MaxVoltageV`, 'V')}
+                    onValidChange={(value) => handleSlotPatch(slotNum, 'MaxVoltageV', value)}
+                    onEmptyChange={() => handleSlotPatch(slotNum, 'MaxVoltageV', undefined)}
+                    inputClassName="min-h-10"
+                  />
+                  <InspectorNumberField
+                    id={`${node.id}-slot${slotNum}BreakingCapacityA`}
+                    label="Abschaltvermögen (A)"
+                    help="Datenblatt-Abschaltvermögen (AIC) in Ampere (z. B. 2000 für 2 kA)."
+                    isFloat
+                    min="0"
+                    allowEmpty
+                    value={slot.breakingCapacityA ?? ''}
+                    placeholder="z. B. 2000"
+                    rules={buildSchemaRules('fusedBusbar', `slot${slotNum}BreakingCapacityA`, 'A')}
+                    onValidChange={(value) => handleSlotPatch(slotNum, 'BreakingCapacityA', value)}
+                    onEmptyChange={() => handleSlotPatch(slotNum, 'BreakingCapacityA', undefined)}
+                    inputClassName="min-h-10"
+                  />
                 </div>
               </div>
             );
@@ -907,6 +974,9 @@ export function ChargerInspector({
     };
   }, [node, nodes, edges]);
 
+  const resolvedEfficiency = resolveConverterEfficiency(node.type, node.data?.efficiency);
+  const defaultEfficiencyPercent = DEFAULT_CONVERTER_EFFICIENCY_PERCENT[node.type];
+
   return (
     <>
       <InspectorSection title="Elektrisch" defaultOpen>
@@ -1078,10 +1148,15 @@ export function ChargerInspector({
           <InspectorNumberField
             id={`${node.id}-efficiency`}
             label="Effizienz in %"
+            help={
+              resolvedEfficiency.isDefault
+                ? `Kein Wert hinterlegt — Standardwert (${defaultEfficiencyPercent} %) für diesen Ladertyp aktiv.`
+                : `Wirkungsgrad für Strom- und Energiebilanzberechnung (Standard: ${defaultEfficiencyPercent} %).`
+            }
             isFloat
-            min="0"
+            min="1"
             max="100"
-            value={node.data?.efficiency ?? 100}
+            value={resolvedEfficiency.percent}
             rules={[COMMON_RULES.efficiency]}
             onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
           />
@@ -1478,6 +1553,11 @@ export function InverterInspector({
   }, [nodes]);
 
   const sysVoltage = React.useMemo(() => getSystemVoltage(nodes ?? []), [nodes]);
+  const resolvedEfficiency = resolveConverterEfficiency('inverter', node.data?.efficiency);
+  const resolvedChargerEfficiency = resolveConverterEfficiency(
+    'inverterCharger',
+    node.data?.chargerEfficiency
+  );
 
   // AUD-005: dieselbe Auswahl, die Karten-Badge und Dashboard-Überlastwarnung
   // auswerten — hier nur angezeigt, nicht in die Kabelauslegung gerechnet.
@@ -1496,8 +1576,9 @@ export function InverterInspector({
     return sizeInverter({
       loads: selectedLoads,
       systemVoltageV: sysVoltage > 0 ? sysVoltage : 12,
+      efficiency: resolvedEfficiency.fraction,
     });
-  }, [consumerNodes, node.data?.concurrentDevices, sysVoltage]);
+  }, [consumerNodes, node.data?.concurrentDevices, sysVoltage, resolvedEfficiency.fraction]);
 
   const selectedWatts = concurrentSizing.continuousWatts;
   const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
@@ -1512,7 +1593,7 @@ export function InverterInspector({
 
   const currentPowerW = Number(node.data?.continuousPower ?? node.data?.watts ?? 0) || 0;
   const floorVoltage = Math.max(1, sysVoltage * VDE_DISCHARGE_VOLTAGE_FACTOR);
-  const dcInputAmps = currentPowerW > 0 ? currentPowerW / (floorVoltage * VDE_INVERTER_EFFICIENCY) : 0;
+  const dcInputAmps = calculateInverterDcInputCurrent(currentPowerW, floorVoltage, node.data?.efficiency);
 
   // M7: Automatische Leistungsbezeichnung („500W Inverter“ → „2000W Inverter“)
   // mitschreiben, ohne individuelle Nutzernamen („MultiPlus Sitzbank“) zu überschreiben.
@@ -1528,6 +1609,8 @@ export function InverterInspector({
     },
     [node.data, node.id, onUpdateNodeData]
   );
+
+  const singleConductorLimit = getSingleConductorModelLimit();
 
   return (
     <>
@@ -1553,20 +1636,53 @@ export function InverterInspector({
                     — jeder direkte Textknoten wird darin zum eigenen Flex-Item,
                     und der Hinweis zerfiel in zwei Spalten. Ein einziges `p` hält
                     den Absatz zusammen. */}
-                {dcInputAmps > 100 && (
+                {dcInputAmps > singleConductorLimit.deratedAmpacityA && (
                   <div className="warn-card warn-card-warning mt-2 p-2 text-xs leading-relaxed">
                     <p>
-                      <strong>Modellgrenze Einzelader (max. 70 mm² / 100 A):</strong> Bei{' '}
-                      {dcInputAmps.toFixed(0)} A DC-Strom reicht eine einzelne Leitung bis 70 mm² im
-                      Planermodell nicht aus. Lösung in der Praxis: Aufbaubank auf{' '}
-                      <strong>24 V / 48 V</strong> auslegen (halbiert bzw. viertelt den Strom), nach
-                      Herstellervorgabe <strong>parallele Zuleitungen</strong> gleicher Länge führen oder
-                      Dauerleistung reduzieren.
+                      <strong>
+                        Modellgrenze Einzelader (max. {singleConductorLimit.maxCrossSectionMm2} mm² /{' '}
+                        {formatFixedComma(singleConductorLimit.deratedAmpacityA, 1)} A,{' '}
+                        {singleConductorLimit.maxStandardFuseA} A Sicherung):
+                      </strong>{' '}
+                      Bei {dcInputAmps.toFixed(0)} A DC-Strom reicht eine einzelne Leitung bis{' '}
+                      {singleConductorLimit.maxCrossSectionMm2} mm² im Planermodell nicht aus. Lösung in der
+                      Praxis: Aufbaubank auf <strong>24 V / 48 V</strong> auslegen (halbiert bzw. viertelt den
+                      Strom), nach Herstellervorgabe <strong>parallele Zuleitungen</strong> gleicher Länge
+                      führen oder Dauerleistung reduzieren.
                     </p>
                   </div>
                 )}
               </>
             }
+          />
+          <InspectorNumberField
+            id={`${node.id}-nominalVoltage`}
+            label="Nennspannung (V)"
+            help="Nennspannung für die Bordnetzebenen-Prüfung (12 V, 24 V oder 48 V)."
+            min="0"
+            step="0.1"
+            isFloat={true}
+            allowEmpty
+            value={node.data?.nominalVoltage ?? ''}
+            placeholder="optional (z. B. 12, 24 oder 48)"
+            rules={buildSchemaRules('inverter', 'nominalVoltage', 'V')}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
+          />
+          <InspectorNumberField
+            id={`${node.id}-efficiency`}
+            label="Effizienz DC→AC (%)"
+            help={
+              resolvedEfficiency.isDefault
+                ? `Kein Wert hinterlegt — konservativer Standardwert (${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter} %) aktiv.`
+                : `Wechselrichter-Wirkungsgrad für DC-Eingangsstrom und 230-V-Energiebilanz (Standard: ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter} %).`
+            }
+            isFloat
+            min="1"
+            max="100"
+            value={resolvedEfficiency.percent}
+            rules={[COMMON_RULES.efficiency]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
           />
           <InspectorNumberField
             id={`${node.id}-surgePower`}
@@ -1736,15 +1852,30 @@ export function InverterInspector({
             onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerAmps: undefined })}
           />
           <InspectorNumberField
+            id={`${node.id}-shoreHours`}
+            label="Landstrom-Ladezeit (h/Tag)"
+            help="Tägliche Ladezeit am Landstrom für die Energiebilanz."
+            min="0"
+            max="24"
+            step="0.5"
+            isFloat
+            allowEmpty
+            value={node.data?.shoreHours ?? ''}
+            placeholder="0 (optional)"
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { shoreHours: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { shoreHours: undefined })}
+          />
+          <InspectorNumberField
             id={`${node.id}-chargerEfficiency`}
             label="Lade-Wirkungsgrad (%)"
-            help="Wirkungsgrad des integrierten Ladegeräts für die AC-Eingangsstromberechnung (leer = Standardwert 90 % wie beim AC-Ladegerät)."
+            help={`Wirkungsgrad des integrierten Ladegeräts für die AC-Eingangsstromberechnung (leer = Standardwert ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverterCharger} % wie beim AC-Ladegerät).`}
             isFloat
             min="1"
             max="100"
             allowEmpty
-            value={node.data?.chargerEfficiency ?? ''}
-            placeholder="optional (Standard: 90 %)"
+            value={resolvedChargerEfficiency.isDefault ? '' : resolvedChargerEfficiency.percent}
+            placeholder={`optional (Standard: ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverterCharger} %)`}
             rules={[COMMON_RULES.efficiency]}
             onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
@@ -2575,6 +2706,194 @@ export function ConduitInspector({
                 : 'Länge nicht bestimmbar (keine Kabellängen)'}
             </div>
           </div>
+        </div>
+      </InspectorSection>
+    </>
+  );
+}
+
+const EBL_TRENNRELAIS_OPTIONS: ReadonlyArray<{
+  value: ElectroblockTrennrelaisMode;
+  label: string;
+}> = [
+  { value: 'active', label: 'Aktiv (Serienzustand)' },
+  { value: 'disabled', label: 'Deaktiviert (z. B. Sicherung / Brücke entfernt)' },
+  { value: 'booster-loop', label: 'Umgehung / Bypass (Booster direkt Starter → Aufbau)' },
+];
+
+const EBL_SHUNT_ROUTING_OPTIONS: ReadonlyArray<{
+  value: ElectroblockShuntRouting;
+  label: string;
+}> = [
+  { value: 'external', label: 'Externer SmartShunt (Alle Minus-Rückleiter zentral)' },
+  { value: 'internal', label: 'Interner EBL-Shunt (Masse über EBL)' },
+];
+
+export function ElectroblockInspector({
+  node,
+  onUpdateNodeData,
+  nodes,
+}: {
+  node: InspectorNode<'electroblock'>;
+  onUpdateNodeData?: InspectorUpdate;
+  nodes?: PlannerFlowNode[];
+}) {
+  const hasInternalTrennrelais =
+    node.data?.hasInternalTrennrelais ?? ELECTROBLOCK_DEFAULTS.hasInternalTrennrelais;
+  const trennrelaisMode: ElectroblockTrennrelaisMode =
+    normalizeElectroblockTrennrelaisMode(node.data?.trennrelaisMode) ??
+    (node.data?.trennrelaisDisabled === true ? 'disabled' : 'active');
+  const hasInternalShunt = node.data?.hasInternalShunt ?? ELECTROBLOCK_DEFAULTS.hasInternalShunt;
+  const shuntRouting: ElectroblockShuntRouting =
+    normalizeElectroblockShuntRouting(node.data?.shuntRouting) ?? 'external';
+  const efficiency = node.data?.efficiency ?? ELECTROBLOCK_DEFAULTS.efficiency;
+
+  return (
+    <>
+      <InspectorSection title="Elektroblock (EBL)">
+        <div className="flex flex-col gap-3">
+          {node.data?.eblModel && (
+            <div className="rounded border border-rule bg-paper/60 px-2.5 py-2 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">Modellkennung:</span> {node.data.eblModel}
+            </div>
+          )}
+
+          <InspectorNumberField
+            isFloat
+            id={`${node.id}-amps`}
+            label="Interner 230-V-Lader (A)"
+            help="Typisch 16–20 A bei serienmäßigen Wohnmobil-EBLs (z. B. Schaudt LAS 1218)."
+            min="1"
+            max="80"
+            value={node.data?.amps ?? ELECTROBLOCK_DEFAULTS.amps}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { amps: val })}
+            rules={[COMMON_RULES.strictlyPositive, { validate: (v) => v <= 80, message: 'Max. 80 A' }]}
+          />
+
+          <InspectorNumberField
+            isFloat
+            id={`${node.id}-efficiency`}
+            label="Wirkungsgrad (%)"
+            help="Typischer Wirkungsgrad für IUoU-Kennlinie bei 230 V Netzbetrieb."
+            min="50"
+            max="100"
+            value={efficiency}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
+            rules={[
+              { validate: (v) => v >= 50, message: 'Min. 50 %' },
+              { validate: (v) => v <= 100, message: 'Max. 100 %' },
+            ]}
+          />
+
+          <div className="flex flex-col gap-3 rounded-lg border border-rule bg-paper/40 p-3">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+              <input
+                type="checkbox"
+                checked={hasInternalTrennrelais}
+                onChange={(e) => onUpdateNodeData?.(node.id, { hasInternalTrennrelais: e.target.checked })}
+                className="rounded border-control-border text-primary focus:ring-ring"
+              />
+              <span>EBL besitzt internes Trennrelais</span>
+            </label>
+
+            <InspectorField
+              controlId={`${node.id}-trennrelaisMode`}
+              label="Internes Trennrelais"
+              help="Bei Nachrüstung eines DC-DC-Ladeboosters muss das interne Trennrelais deaktiviert oder per Bypass umgangen werden, um Rückspeiseschleifen zu verhindern."
+            >
+              {(fieldProps) => (
+                <select
+                  {...fieldProps}
+                  value={trennrelaisMode}
+                  disabled={!hasInternalTrennrelais}
+                  onChange={(e) => {
+                    const next = e.target.value as ElectroblockTrennrelaisMode;
+                    onUpdateNodeData?.(node.id, {
+                      trennrelaisMode: next,
+                      trennrelaisDisabled: next === 'disabled' || next === 'booster-loop',
+                    });
+                  }}
+                  className="insp-field__input min-h-11 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {EBL_TRENNRELAIS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </InspectorField>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-lg border border-rule bg-paper/40 p-3">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+              <input
+                type="checkbox"
+                checked={hasInternalShunt}
+                onChange={(e) => onUpdateNodeData?.(node.id, { hasInternalShunt: e.target.checked })}
+                className="rounded border-control-border text-primary focus:ring-ring"
+              />
+              <span>EBL besitzt internen Mess-Shunt</span>
+            </label>
+
+            <InspectorField
+              controlId={`${node.id}-shuntRouting`}
+              label="Minus- / Shunt-Führung"
+              help="Bei externem SmartShunt gehören alle Minus-Rückleiter auf die Lastseite des externen Shunts, damit kein Strom am Mess-Shunt vorbeifließt."
+            >
+              {(fieldProps) => (
+                <select
+                  {...fieldProps}
+                  value={shuntRouting}
+                  disabled={!hasInternalShunt}
+                  onChange={(e) =>
+                    onUpdateNodeData?.(node.id, {
+                      shuntRouting: e.target.value as ElectroblockShuntRouting,
+                    })
+                  }
+                  className="insp-field__input min-h-11 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {EBL_SHUNT_ROUTING_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </InspectorField>
+          </div>
+        </div>
+      </InspectorSection>
+
+      <InspectorSection title="230-V-Landstrom & Hinweis">
+        <div className="flex flex-col gap-3">
+          <AcSourceSelector
+            nodeId={node.id}
+            value={node.data?.acSourceId}
+            nodes={nodes}
+            onChange={(next) => onUpdateNodeData?.(node.id, { acSourceId: next })}
+            label="Speisende 230-V-Quelle (EBL-Lader)"
+          />
+          <InspectorNumberField
+            id={`${node.id}-shoreHours`}
+            label="Landstrom-Ladezeit (h/Tag)"
+            help="Tägliche Ladezeit am Landstrom für die Energiebilanz."
+            min="0"
+            max="24"
+            step="0.5"
+            isFloat
+            allowEmpty
+            value={node.data?.shoreHours ?? ''}
+            placeholder="0 (optional)"
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { shoreHours: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { shoreHours: undefined })}
+          />
+          <p className="rounded border border-rule bg-paper/60 p-2.5 text-xs leading-relaxed text-muted-foreground">
+            Hinweis: Dieser Plan bildet die elektrische Systemtopologie ab. Physische Steckverbinder,
+            Klemmenbelegungen und Brücken (z. B. Trennrelais-Deaktivierung) richten sich verbindlich nach dem
+            jeweiligen Herstellerhandbuch des Elektroblocks.
+          </p>
         </div>
       </InspectorSection>
     </>

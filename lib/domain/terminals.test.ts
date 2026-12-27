@@ -50,7 +50,7 @@ describe('lib/domain/terminals — Anschluss-Spezifikation (Regel M & ARCH-001)'
   });
 
   it('weist Schraubklemmen-Geräten auch bei ≥ 10 mm² keine M8-Rohrkabelschuhe zu', () => {
-    for (const nodeType of ['mpptController', 'dcdcCharger', 'acBatteryCharger'] as const) {
+    for (const nodeType of ['mpptController', 'dcdcCharger', 'acBatteryCharger', 'acCharger'] as const) {
       for (const crossSectionMm2 of [10, 16, 25]) {
         const spec = resolveTerminalSpec({
           nodeType,
@@ -61,6 +61,23 @@ describe('lib/domain/terminals — Anschluss-Spezifikation (Regel M & ARCH-001)'
         });
         expect(spec).toEqual({ kind: 'ferrule' });
         expect(formatTerminalLabel(spec, crossSectionMm2)).toBe(`Aderendhülse ${crossSectionMm2} mm²`);
+      }
+    }
+  });
+
+  it('weist Solarmodulen (solar und roofSolar) unabhängig vom Querschnitt MC4-Stecker zu', () => {
+    for (const nodeType of ['solar', 'roofSolar'] as const) {
+      for (const crossSectionMm2 of [4, 6, 10]) {
+        const spec = resolveTerminalSpec({
+          nodeType,
+          handleId: 'plus',
+          handleType: 'source',
+          domain: 'Solar',
+          crossSectionMm2,
+        });
+        expect(spec).toEqual({ kind: 'mc4' });
+        expect(formatTerminalLabel(spec, crossSectionMm2)).toBe(`MC4-Stecker ${crossSectionMm2} mm²`);
+        expect(terminalBucketKey(spec, crossSectionMm2)).toBe(`mc4:${crossSectionMm2}`);
       }
     }
   });
@@ -161,7 +178,8 @@ describe('lib/domain/terminals — Anschluss-Spezifikation (Regel M & ARCH-001)'
     expect(terminalBucketKey(unknownSpec, 4)).toBe('unknown:4');
 
     expect(terminalKindSortOrder('stud')).toBeLessThan(terminalKindSortOrder('ferrule'));
-    expect(terminalKindSortOrder('ferrule')).toBeLessThan(terminalKindSortOrder('unknown'));
+    expect(terminalKindSortOrder('ferrule')).toBeLessThan(terminalKindSortOrder('mc4'));
+    expect(terminalKindSortOrder('mc4')).toBeLessThan(terminalKindSortOrder('unknown'));
     expect(studBoltSortOrder('M6')).toBeLessThan(studBoltSortOrder('M8'));
     expect(studBoltSortOrder('M8')).toBeLessThan(studBoltSortOrder('M10'));
     expect(studBoltSortOrder('M10')).toBeLessThan(studBoltSortOrder(undefined));

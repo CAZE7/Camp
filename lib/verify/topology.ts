@@ -101,17 +101,26 @@ export function buildPortGraph(graph: ConductionGraph): PortGraph {
       continue;
     }
 
+    const isDcPassThroughConverter = behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true;
     if (
       behavior.kind !== 'PASSIVE' &&
       behavior.kind !== 'PROTECTION' &&
       behavior.kind !== 'MEASUREMENT' &&
-      behavior.kind !== 'TRANSFER_SWITCH'
+      behavior.kind !== 'TRANSFER_SWITCH' &&
+      !isDcPassThroughConverter
     ) {
       continue;
     }
     const isInterlockedTransferSwitch = behavior.kind === 'TRANSFER_SWITCH' && behavior.interlocked === true;
     const groups = new Map<string, Map<PortKey, PortRef>>();
     for (const port of component.ports) {
+      if (isDcPassThroughConverter) {
+        // Nur DC-Ports (`DC_ELV`, plus/minus) durchverbinden; `ac_in` (`AC_LV`)
+        // bleibt galvanisch vollständig isoliert.
+        if (port.domain !== 'DC_ELV' || (port.polarity !== 'positive' && port.polarity !== 'negative')) {
+          continue;
+        }
+      }
       const key = walkPolarity(port);
       const group = groups.get(key);
       if (group) group.set(port.key, port);
@@ -470,8 +479,10 @@ function checkPositiveToReference(graph: ConductionGraph): CheckResult {
 }
 
 /**
- * Findet gerichtete, ungeschützte Reihenverbindungen (Batterie+ → Batterie−)
- * zwischen gültigen Serien-Partnerbatterien über beliebig viele PASSIVE Knoten.
+ * Findet gerichtete Reihenverbindungen (Batterie+ → Batterie−) zwischen
+ * gültigen Serien-Partnerbatterien über DC_ELV-Leitungen (mit oder ohne
+ * Sicherung) sowie beliebig viele Durchführungen (PASSIVE, PROTECTION,
+ * MEASUREMENT).
  */
 function findSeriesBatteryTargets(
   graph: ConductionGraph,
@@ -489,7 +500,7 @@ function findSeriesBatteryTargets(
       if (seen.has(edge.to)) continue;
       if (edge.kind === 'cable') {
         const cable = edge.cableId === null ? null : graph.cableById.get(edge.cableId);
-        if (!cable || cable.domain !== 'DC_ELV' || cable.protections.length > 0) continue;
+        if (!cable || cable.domain !== 'DC_ELV') continue;
       }
       const port = portGraph.ports.get(edge.to);
       if (!port) continue;
@@ -505,7 +516,10 @@ function findSeriesBatteryTargets(
         }
         continue;
       }
-      if (behaviorOf(graph, port.nodeId).kind !== 'PASSIVE') continue;
+      const behaviorKind = behaviorOf(graph, port.nodeId).kind;
+      if (behaviorKind !== 'PASSIVE' && behaviorKind !== 'PROTECTION' && behaviorKind !== 'MEASUREMENT') {
+        continue;
+      }
       seen.add(edge.to);
       parent.set(edge.to, current);
       queue.push(edge.to);
@@ -653,9 +667,14 @@ function checkShortPathWithoutLoad(graph: ConductionGraph, portGraph: PortGraph)
         if (!cable) return cableId === null;
         return cable.domain === 'DC_ELV' && cable.protections.length === 0;
       },
-      // … und als Zwischenschritt ausschließlich PASSIVE Bauteile (keine Last,
-      // kein Wandler, kein Schutzorgan, keine Messung).
-      acceptIntermediate: (port) => behaviorOf(graph, port.nodeId).kind === 'PASSIVE',
+      // … und als Zwischenschritt ausschließlich PASSIVE Bauteile sowie
+      // DC-Durchleitungs-Wandler (z. B. EBL) auf der DC-Seite (keine Last,
+      // kein normaler Wandler, kein Schutzorgan, keine Messung).
+      acceptIntermediate: (port) => {
+        const behavior = behaviorOf(graph, port.nodeId);
+        if (behavior.kind === 'PASSIVE') return true;
+        return behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true && port.domain === 'DC_ELV';
+      },
     });
     if (!result) continue;
     const path = describePath(graph, result.ports, portGraph);
@@ -986,10 +1005,15 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
       cable.domain === 'DC_ELV' && cable.from.polarity === 'positive' && cable.to.polarity === 'positive'
     );
   };
+  const isDcPassThroughPort = (port: PortRef): boolean => {
+    if (port.domain !== 'DC_ELV') return false;
+    const behavior = behaviorOf(graph, port.nodeId);
+    return behavior.kind === 'CONVERTER' && behavior.dcPassThrough === true;
+  };
   const acceptPositiveIntermediate = (port: PortRef): boolean => {
     if (port.domain !== 'DC_ELV' || port.polarity !== 'positive') return false;
     const kind = behaviorOf(graph, port.nodeId).kind;
-    return kind === 'PASSIVE' || kind === 'PROTECTION' || kind === 'MEASUREMENT';
+    return kind === 'PASSIVE' || kind === 'PROTECTION' || kind === 'MEASUREMENT' || isDcPassThroughPort(port);
   };
 
   const acceptNegativeCable = (cableId: string | null): boolean => {
@@ -1004,7 +1028,13 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
   const acceptNegativeIntermediate = (port: PortRef): boolean => {
     if (!REFERENCE_POLARITIES.has(port.polarity)) return false;
     const kind = behaviorOf(graph, port.nodeId).kind;
-    return kind === 'PASSIVE' || kind === 'PROTECTION' || kind === 'MEASUREMENT' || kind === 'REFERENCE';
+    return (
+      kind === 'PASSIVE' ||
+      kind === 'PROTECTION' ||
+      kind === 'MEASUREMENT' ||
+      kind === 'REFERENCE' ||
+      isDcPassThroughPort(port)
+    );
   };
 
   const candidates = [...graph.components.values()]
@@ -1053,6 +1083,110 @@ function checkDcReturnPath(graph: ConductionGraph, portGraph: PortGraph): CheckR
   return checkOrNotApplicable('TOPO-006-dc-return-path', events, evaluated);
 }
 
+/**
+ * TOPO-007: Aktives internes EBL-Trennrelais parallel zum DC-DC-Ladebooster.
+ *
+ * Wenn ein Werks-Elektroblock ein aktives internes Trennrelais besitzt und
+ * gleichzeitig ein Ladebooster im Plan vorhanden ist, entsteht bei laufendem
+ * Motor eine Parallelschleife zwischen Starter- und LiFePO4-Aufbaubatterie
+ * (Rückstrom / Überlastung der EBL-Klemmen).
+ */
+function checkEblTrennrelaisLoop(graph: ConductionGraph): CheckResult {
+  if (graph.electroblocks.length === 0) {
+    return passedCheck('TOPO-007-ebl-trennrelais-loop', 0);
+  }
+  const boosters = [...graph.components.values()]
+    .filter((component) => component.nodeType === 'dcdcCharger')
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+  if (boosters.length === 0) {
+    return passedCheck('TOPO-007-ebl-trennrelais-loop', graph.electroblocks.length);
+  }
+
+  const events: AuditEvent[] = [];
+  for (const ebl of graph.electroblocks) {
+    if (!ebl.hasInternalTrennrelais || ebl.trennrelaisDisabled || ebl.trennrelaisMode !== 'active') {
+      continue;
+    }
+    const boosterLabels = boosters.map((b) => labelOfNode(graph, b.nodeId)).join(', ');
+    events.push(
+      auditEvent({
+        ruleId: 'TOPO-007-ebl-trennrelais-loop',
+        entity: { kind: 'node', id: ebl.nodeId },
+        calculatedValue: null,
+        allowedLimit: null,
+        message: `Internes Trennrelais im Elektroblock „${labelOfNode(graph, ebl.nodeId)}“ ist aktiv, während ein Ladebooster (${boosterLabels}) vorhanden ist. Das erzeugt eine Trennrelais-Parallelschleife mit Rückstrom zwischen Starter- und Aufbaubatterie.`,
+        autoFixRemedy:
+          'Internes Trennrelais laut Herstellerhandbuch stilllegen (oder den Ladebooster direkt in die Starter-Zuleitung einschleifen) und den Status im Inspektor auf „Stillgelegt“ bzw. „Eingeschleift“ setzen.',
+        counterexample: [
+          `${labelOfNode(graph, ebl.nodeId)} (internes Trennrelais aktiv)`,
+          ...boosters.map((b) => `${labelOfNode(graph, b.nodeId)} (Ladebooster parallel)`),
+        ],
+      })
+    );
+  }
+  return checkFromEvents('TOPO-007-ebl-trennrelais-loop', events, graph.electroblocks.length);
+}
+
+/**
+ * TOPO-008: Konflikt mit internem EBL-Messshunt.
+ *
+ * Wenn der interne EBL-Shunt genutzt werden soll (`shuntRouting === 'internal'`),
+ * aber gleichzeitig ein externer Shunt oder ein direkt an der Batterie hängender
+ * Wechselrichter vorhanden ist, entstehen widersprüchliche oder ungemessene
+ * Strompfade am Serien-Bedienpanel.
+ */
+function checkEblInternalShuntConflict(graph: ConductionGraph): CheckResult {
+  const eblsWithShunt = graph.electroblocks.filter((ebl) => ebl.hasInternalShunt);
+  if (eblsWithShunt.length === 0) {
+    return passedCheck('TOPO-008-ebl-internal-shunt-conflict', 0);
+  }
+
+  const hasExternalShunt = graph.shunts.length > 0;
+  const inverters = [...graph.components.values()]
+    .filter((component) => component.nodeType === 'inverter')
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+  const events: AuditEvent[] = [];
+
+  for (const ebl of eblsWithShunt) {
+    if (ebl.shuntRouting !== 'internal') continue;
+    if (hasExternalShunt) {
+      events.push(
+        auditEvent({
+          ruleId: 'TOPO-008-ebl-internal-shunt-conflict',
+          entity: { kind: 'node', id: ebl.nodeId },
+          calculatedValue: null,
+          allowedLimit: null,
+          message: `Im Elektroblock „${labelOfNode(graph, ebl.nodeId)}“ ist der interne EBL-Shunt aktiv, obwohl ein externer Batteriemonitor (Shunt) im Plan verbaut ist. Zwei konkurrierende Shunt-Messgrenzen führen zu falschen Ladezustandsanzeigen.`,
+          autoFixRemedy:
+            'Externen Batteriemonitor als alleinige Messgrenze am Batterie-Minuspol nutzen (EBL-Shunt umgehen) und im EBL-Inspektor „Externer Batteriemonitor“ wählen.',
+          counterexample: [
+            `${labelOfNode(graph, ebl.nodeId)} (interner Shunt aktiv)`,
+            ...graph.shunts.map((s) => `${labelOfNode(graph, s.nodeId)} (externer Shunt)`),
+          ],
+        })
+      );
+    } else if (inverters.length > 0) {
+      const invLabels = inverters.map((inv) => labelOfNode(graph, inv.nodeId)).join(', ');
+      events.push(
+        auditEvent({
+          ruleId: 'TOPO-008-ebl-internal-shunt-conflict',
+          entity: { kind: 'node', id: ebl.nodeId },
+          calculatedValue: null,
+          allowedLimit: null,
+          message: `Der interne Shunt von „${labelOfNode(graph, ebl.nodeId)}“ erfasst den direkt an der Batterie angeschlossenen Wechselrichter (${invLabels}) nicht — der Ladezustand am Serienpanel weicht ab.`,
+          autoFixRemedy:
+            'Für präzise Ladezustandserfassung aller Verbraucher einen externen Batteriemonitor (Shunt) direkt am Minuspol der Aufbaubatterie einsetzen und im EBL-Inspektor „Externer Batteriemonitor“ wählen.',
+          counterexample: [
+            `${labelOfNode(graph, ebl.nodeId)} (interner Shunt)`,
+            ...inverters.map((inv) => `${labelOfNode(graph, inv.nodeId)} (umgeht EBL-Shunt)`),
+          ],
+        })
+      );
+    }
+  }
+  return checkFromEvents('TOPO-008-ebl-internal-shunt-conflict', events, eblsWithShunt.length);
+}
+
 /** Pass 2 vollständig. */
 export function runPass2(graph: ConductionGraph): CheckResult[] {
   const portGraph = buildPortGraph(graph);
@@ -1065,6 +1199,8 @@ export function runPass2(graph: ConductionGraph): CheckResult[] {
     checkGroundLoops(graph),
     checkFluidBridges(graph),
     checkDcReturnPath(graph, portGraph),
+    checkEblTrennrelaisLoop(graph),
+    checkEblInternalShuntConflict(graph),
   ];
 }
 

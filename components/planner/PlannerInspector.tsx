@@ -4,6 +4,7 @@ import Inspector from '../Inspector';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../lib/store';
+import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
 import { useDashboardMetrics } from './hooks/useDashboardMetrics';
 import { getCableRoute } from '../edges/utils/cableRouteStore';
 
@@ -13,6 +14,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     waterNodes,
     edges,
     waterEdges,
+    electricalRevision,
     viewMode,
     planView,
     season,
@@ -28,6 +30,9 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     setEdgeIntent,
     reconnectEdge,
     deleteSelected,
+    duplicateSelected,
+    alignSelectedNodes,
+    distributeSelectedNodes,
     updateNodeData,
     isInspectorOpen,
     toggleInspector,
@@ -38,6 +43,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       waterNodes: state.waterNodes,
       edges: state.edges,
       waterEdges: state.waterEdges,
+      electricalRevision: state.electricalRevision ?? 0,
       viewMode: state.viewMode,
       planView: state.planView ?? 'detail',
       season: state.season,
@@ -53,6 +59,9 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       setEdgeIntent: state.setEdgeIntent,
       reconnectEdge: state.reconnectEdge,
       deleteSelected: state.deleteSelected,
+      duplicateSelected: state.duplicateSelected,
+      alignSelectedNodes: state.alignSelectedNodes,
+      distributeSelectedNodes: state.distributeSelectedNodes,
       updateNodeData: state.updateNodeData,
       isInspectorOpen: state.isInspectorOpen,
       toggleInspector: state.toggleInspector,
@@ -76,7 +85,37 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
   const selectedEdge = domainEdges.find((e) => e.id === selectedEdgeId) ?? null;
   const selectedNode = domainNodes.find((n) => n.id === selectedNodeId) ?? null;
 
-  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts);
+  const singleLineProjection = React.useMemo(
+    () =>
+      viewMode === 'electric' && planView === 'single-line'
+        ? getMemoizedSingleLineProjection(nodes, edges, electricalRevision)
+        : null,
+    [viewMode, planView, nodes, edges, electricalRevision]
+  );
+
+  const bundledConductorCount = React.useMemo(() => {
+    if (!singleLineProjection || !selectedEdge) return undefined;
+    const primaryId = singleLineProjection.edgeIdToPrimaryId.get(selectedEdge.id) ?? selectedEdge.id;
+    const bundledIds = singleLineProjection.primaryIdToBundledIds.get(primaryId);
+    return bundledIds && bundledIds.length > 1 ? bundledIds.length : undefined;
+  }, [singleLineProjection, selectedEdge]);
+
+  const multiSelectionBundledConductorCount = React.useMemo(() => {
+    if (!singleLineProjection || domainSelectedEdges.length === 0) return undefined;
+    const expanded = new Set<string>();
+    for (const edge of domainSelectedEdges) {
+      const primaryId = singleLineProjection.edgeIdToPrimaryId.get(edge.id) ?? edge.id;
+      const bundledIds = singleLineProjection.primaryIdToBundledIds.get(primaryId);
+      if (bundledIds && bundledIds.length > 0) {
+        for (const id of bundledIds) expanded.add(id);
+      } else {
+        expanded.add(edge.id);
+      }
+    }
+    return expanded.size > domainSelectedEdges.length ? expanded.size : undefined;
+  }, [singleLineProjection, domainSelectedEdges]);
+
+  const metrics = useDashboardMetrics(nodes, edges, season, calculatedSolarWatts, undefined, waterNodes);
   const handleChangeIntent = React.useCallback(
     (id: string, intent: 'auto' | 'user' | 'locked') => {
       const waypoints = intent === 'locked' ? getCableRoute(id)?.waypoints : undefined;
@@ -122,8 +161,11 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
           <Inspector
             selectedEdge={selectedEdge}
             selectedNode={selectedNode}
+            selectedNodes={domainSelectedNodes}
             selectedNodesCount={domainSelectedNodes.length}
             selectedEdgesCount={domainSelectedEdges.length}
+            bundledConductorCount={bundledConductorCount}
+            multiSelectionBundledConductorCount={multiSelectionBundledConductorCount}
             onChangeLength={handleChangeLength}
             onChangeFuseSize={handleChangeFuseSize}
             onChangeFuseOffset={handleChangeFuseOffset}
@@ -137,6 +179,9 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
                 ? undefined
                 : reconnectEdge
             }
+            onAlign={alignSelectedNodes}
+            onDistribute={distributeSelectedNodes}
+            onDuplicate={duplicateSelected}
             onDelete={deleteSelected}
             onUpdateNodeData={updateNodeData}
             edges={edges}

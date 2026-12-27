@@ -61,7 +61,10 @@ const OPEN_FINDINGS: Readonly<Record<string, Readonly<Record<Profile, number>>>>
   camper: { NORM_CORE: 1, CAMP_MODEL: 1, PRACTICE: 1 },
   solar: { NORM_CORE: 7, CAMP_MODEL: 9, PRACTICE: 9 },
   inverter: { NORM_CORE: 12, CAMP_MODEL: 14, PRACTICE: 14 },
-  acdc: { NORM_CORE: 22, CAMP_MODEL: 26, PRACTICE: 28 },
+  // acdc: nach Erweiterung der VDE-Tabelle und MAX_CROSS_SECTION auf 185 mm²
+  // dimensioniert AutoWire den 152-A-Hauptstrang mit 120 mm² und passender Sicherung —
+  // alle 9 AMP-001-Verstöße entfallen.
+  acdc: { NORM_CORE: 16, CAMP_MODEL: 19, PRACTICE: 20 },
   complex: { NORM_CORE: 4, CAMP_MODEL: 4, PRACTICE: 4 },
 };
 

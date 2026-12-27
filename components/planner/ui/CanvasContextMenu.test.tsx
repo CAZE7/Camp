@@ -16,6 +16,7 @@ const store = vi.hoisted(() => {
     plannerMessage: null as { type: 'info' | 'warning' | 'error'; message: string } | null,
     viewMode: 'electric' as 'electric' | 'water',
     planView: 'detail' as 'detail' | 'single-line' | 'circuits',
+    electricalRevision: 0,
     readOnlyShare: false,
     onNodesChange: vi.fn(),
     onWaterNodesChange: vi.fn(),
@@ -69,6 +70,7 @@ describe('CanvasContextMenu', () => {
     store.plannerMessage = null;
     store.viewMode = 'electric';
     store.planView = 'detail';
+    store.electricalRevision = 0;
     store.readOnlyShare = false;
     store.setSelectedNodes.mockImplementation((next: Node[]) => {
       store.selectedNodes = next;
@@ -674,5 +676,50 @@ describe('CanvasContextMenu', () => {
     const readOnlyPaste = screen.getByRole('menuitem', { name: 'Einfügen' });
     expect(readOnlyPaste).toBeDisabled();
     expect(readOnlyPaste).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('shows bundled conductor count in menu item and delete confirmation in single-line view', async () => {
+    store.nodes = [
+      { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      { id: 'inv-1', type: 'inverter', position: { x: 300, y: 0 }, data: { label: 'WR' } },
+    ];
+    store.edges = [
+      {
+        id: 'e-plus',
+        source: 'bat-1',
+        sourceHandle: 'plus',
+        target: 'inv-1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-minus',
+        source: 'bat-1',
+        sourceHandle: 'minus',
+        target: 'inv-1',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+    ];
+    store.electricalRevision = 42;
+    store.planView = 'single-line';
+    requestConfirmMock.mockResolvedValueOnce(false);
+
+    render(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'edge', targetId: 'e-plus', label: 'Leitung' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    const deleteItem = screen.getByRole('menuitem', { name: 'Bündel löschen (2 Leiter)' });
+    expect(deleteItem).toBeInTheDocument();
+    fireEvent.click(deleteItem);
+
+    await waitFor(() => {
+      expect(requestConfirmMock).toHaveBeenCalledWith(
+        'Dieses Leitungsbündel (2 Leiter) wirklich löschen? Alle gebündelten Leiter werden gemeinsam entfernt. Du kannst die Aktion anschließend rückgängig machen.'
+      );
+    });
   });
 });

@@ -350,4 +350,37 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
       expect(parsedWithBadEntry.warnings.join(' ')).toMatch(/eigenes Modell/i);
     }
   });
+
+  it('migriert Legacy-Elektroblock-Enums (bypassed / ebl_internal) beim Projekt-Import ohne Warnungen', () => {
+    const legacyProject = docWith((doc) => {
+      (doc.plan as Record<string, unknown>).nodes = [
+        {
+          id: 'ebl-legacy',
+          type: 'electroblock',
+          position: { x: 200, y: 120 },
+          data: {
+            label: 'Schaudt EBL 99',
+            eblModel: 'schaudt-ebl-99',
+            amps: 18,
+            efficiency: 88,
+            hasInternalTrennrelais: true,
+            trennrelaisMode: 'bypassed',
+            trennrelaisDisabled: true,
+            hasInternalShunt: true,
+            shuntRouting: 'ebl_internal',
+          },
+        },
+      ];
+      (doc.plan as Record<string, unknown>).edges = [];
+    });
+
+    const parsed = parsePlannerProject(legacyProject);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.warnings).toEqual([]);
+      const ebl = parsed.plan.nodes.find((n) => n.id === 'ebl-legacy');
+      expect(ebl?.data.trennrelaisMode).toBe('booster-loop');
+      expect(ebl?.data.shuntRouting).toBe('internal');
+    }
+  });
 });

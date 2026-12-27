@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { getMemoizedSingleLineProjection } from '../../../lib/domain/singleLineProjection';
 import { requestFullFit } from '../../../lib/planner/viewportIntent';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import { confirmDeleteSelection, executePlannerEditCommand } from '../utils/editCommands';
@@ -48,6 +49,7 @@ const ITEM_CLASS = `${ITEM_BASE_CLASS} text-foreground`;
 export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState; onClose: () => void }) {
   const {
     nodes,
+    edges,
     waterNodes,
     selectedNodes,
     selectedEdges,
@@ -55,10 +57,12 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     clipboardDomain,
     viewMode,
     planView,
+    electricalRevision,
     readOnlyShare,
   } = usePlannerStore(
     useShallow((store) => ({
       nodes: store.nodes ?? [],
+      edges: store.edges ?? [],
       waterNodes: store.waterNodes ?? [],
       selectedNodes: store.selectedNodes ?? [],
       selectedEdges: store.selectedEdges ?? [],
@@ -66,6 +70,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
       clipboardDomain: store.clipboardDomain ?? null,
       viewMode: store.viewMode ?? 'electric',
       planView: store.planView ?? 'detail',
+      electricalRevision: store.electricalRevision ?? 0,
       readOnlyShare: Boolean(store.readOnlyShare),
     }))
   );
@@ -115,7 +120,26 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     ? `${selectedDomainNodes.length} Bauteile duplizieren`
     : 'Duplizieren';
   const copyLabel = isMultiNodeTarget ? `${selectedDomainNodes.length} Bauteile kopieren` : 'Kopieren';
-  const deleteLabel = isMultiSelectionTarget ? `${totalSelectedCount} Elemente löschen` : 'Löschen';
+  const bundledConductorCount = (() => {
+    if (
+      state.targetType !== 'edge' ||
+      !state.targetId ||
+      viewMode !== 'electric' ||
+      planView !== 'single-line'
+    ) {
+      return 1;
+    }
+    const projection = getMemoizedSingleLineProjection(nodes, edges, electricalRevision);
+    const primaryId = projection.edgeIdToPrimaryId.get(state.targetId) ?? state.targetId;
+    const bundledIds = projection.primaryIdToBundledIds.get(primaryId);
+    return bundledIds && bundledIds.length > 1 ? bundledIds.length : 1;
+  })();
+
+  const deleteLabel = isMultiSelectionTarget
+    ? `${totalSelectedCount} Elemente löschen`
+    : state.targetType === 'edge' && bundledConductorCount > 1
+      ? `Bündel löschen (${bundledConductorCount} Leiter)`
+      : 'Löschen';
 
   const canReconnectInInspector =
     !readOnlyShare &&
@@ -176,7 +200,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   useClampedPopoverPosition({
     open: true,
     onPosition: place,
-    repositionKey: `${state.targetType}:${state.targetId ?? ''}:${headerLabel ?? ''}:${String(readOnlyShare)}:${String(pasteDisabled)}:${String(fitViewDisabled)}:${String(clearSelectionDisabled)}`,
+    repositionKey: `${state.targetType}:${state.targetId ?? ''}:${headerLabel ?? ''}:${deleteLabel}:${String(readOnlyShare)}:${String(pasteDisabled)}:${String(fitViewDisabled)}:${String(clearSelectionDisabled)}`,
   });
 
   useEffect(() => {
