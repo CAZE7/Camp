@@ -700,6 +700,60 @@ describe('usePlannerStore.applySizingHandoff', () => {
     ).toBe(true);
   });
 
+  it('skips mutating edge and emits CABLE_OVERLOAD warning for stale voltageDrop handoff with null recommendedCrossSectionMm2', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Akku', nominalVoltage: 12.8, capacity: 200, role: 'house' },
+        },
+        { id: 'bus-1', type: 'busbar', position: { x: 200, y: 0 }, data: { label: 'Plus Busbar' } },
+      ],
+      edges: [
+        {
+          id: 'e-dc-1',
+          source: 'bat-1',
+          target: 'bus-1',
+          data: { edgeDomain: 'DC_12V', crossSection: 16, fuseSize: 40, length: 10 },
+        },
+      ],
+      plannerErrors: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff(
+      {
+        voltageDrop: {
+          currentA: 200,
+          lengthM: 10,
+          crossSectionMm2: 2.5,
+          dropV: 28.57,
+          dropPercent: 238.1,
+          recommendedCrossSectionMm2: null,
+          verdict: 'kritisch',
+          systemVoltageV: 12,
+          updatedAt: 100,
+        },
+      },
+      0,
+      { targetEdgeId: 'e-dc-1' }
+    );
+
+    expect(result.cableSkippedExceedsStandardRange).toBe(true);
+    expect(result.updatedEdgeIds).toEqual([]);
+    const edge = usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-1');
+    expect(edge?.data?.crossSection).toBe(16);
+    expect(edge?.data?.fuseSize).toBe(40);
+    expect(
+      usePlannerStore
+        .getState()
+        .plannerErrors.some(
+          (e) => e.code === 'CABLE_OVERLOAD' && e.edgeIds.includes('e-dc-1') && e.severity === 'warning'
+        )
+    ).toBe(true);
+  });
+
   it('clamps oversized fuseSize (40 A -> 32 A) when shrinking a 16 mm² edge to 10 mm² via voltageDrop handoff in one undo step', () => {
     usePlannerStore.setState({
       nodes: [
