@@ -18,6 +18,7 @@ import {
   type AriaLabelConfig,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { Map as MapIcon } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import WaterPipeEdge from '../edges/WaterPipeEdge';
@@ -1222,8 +1223,33 @@ export function FlowCanvas() {
   // müssen dieselben Schalter bedienen. Der Canvas liest nur noch.
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomainStore = usePlannerStore((state) => state.toggleDomain);
+  const isKabelplanOpen = usePlannerStore((state) => Boolean(state.isKabelplanOpen));
   const activeDomains = React.useMemo(() => new Set<Domain>(activeDomainList), [activeDomainList]);
   const [minimapOpen, setMinimapOpen] = useState(false);
+  const [isShortCanvas, setIsShortCanvas] = useState(false);
+  React.useEffect(() => {
+    const el = canvasWrapperRef.current;
+    if (!el) return;
+    const update = () => {
+      const height = el.clientHeight;
+      if (height > 0) setIsShortCanvas(height < 480);
+    };
+    update();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const compactCanvasControls =
+    !phoneChrome &&
+    ((isKabelplanOpen && viewMode === 'electric' && planView !== 'circuits') || isShortCanvas);
+  const [prevCompactControls, setPrevCompactControls] = useState(compactCanvasControls);
+  if (prevCompactControls !== compactCanvasControls) {
+    setPrevCompactControls(compactCanvasControls);
+    if (compactCanvasControls) {
+      setMinimapOpen(false);
+    }
+  }
   React.useEffect(() => {
     const handleToggleMinimap = () => setMinimapOpen((open) => !open);
     window.addEventListener('planner-toggle-minimap', handleToggleMinimap);
@@ -1879,14 +1905,47 @@ export function FlowCanvas() {
               {!phoneChrome && (
                 <Controls
                   showInteractive={false}
-                  className="planner-controls !bottom-32 overflow-hidden rounded border border-border md:!bottom-14"
+                  position={compactCanvasControls ? 'bottom-right' : 'bottom-left'}
+                  orientation={compactCanvasControls ? 'horizontal' : 'vertical'}
+                  className={
+                    compactCanvasControls
+                      ? 'planner-controls planner-controls--compact !right-12 !bottom-3 !left-auto !m-0 overflow-hidden rounded border border-border'
+                      : 'planner-controls !bottom-32 overflow-hidden rounded border border-border md:!bottom-14'
+                  }
                 />
               )}
+              {!phoneChrome && compactCanvasControls && rawNodes.length > 0 && (
+                <Panel
+                  position="bottom-right"
+                  className="planner-minimap-toggle-panel !right-[192px] !bottom-3 !left-auto !m-0"
+                >
+                  <button
+                    type="button"
+                    data-testid="minimap-toggle"
+                    aria-expanded={minimapOpen}
+                    aria-label={minimapOpen ? 'Übersicht ausblenden' : 'Übersicht einblenden'}
+                    title="Übersicht"
+                    onClick={() => setMinimapOpen((open) => !open)}
+                    className={`inline-flex !h-9 !min-h-9 items-center gap-1.5 rounded border px-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
+                      minimapOpen
+                        ? 'border-copper bg-copper/10 text-copper'
+                        : 'border-border bg-surface-raised text-foreground hover:bg-surface-hover'
+                    }`}
+                  >
+                    <MapIcon size={14} aria-hidden="true" />
+                    <span>Übersicht</span>
+                  </button>
+                </Panel>
+              )}
               <TouchZoomFix />
-              {!phoneChrome && rawNodes.length > 0 && (
+              {!phoneChrome && rawNodes.length > 0 && (!compactCanvasControls || minimapOpen) && (
                 <MiniMap
-                  position="bottom-left"
-                  className={`planner-minimap !bottom-32 !left-16 hidden overflow-hidden rounded border border-border lg:!bottom-14 lg:block ${minimapOpen ? 'planner-minimap--open' : ''}`}
+                  position={compactCanvasControls ? 'bottom-right' : 'bottom-left'}
+                  className={
+                    compactCanvasControls
+                      ? 'planner-minimap planner-minimap--compact planner-minimap--open !right-12 !bottom-14 !left-auto !m-0 overflow-hidden rounded border border-border'
+                      : `planner-minimap !bottom-32 !left-16 hidden overflow-hidden rounded border border-border lg:!bottom-14 lg:block ${minimapOpen ? 'planner-minimap--open' : ''}`
+                  }
                   ariaLabel="Miniaturübersicht des Plans"
                   nodeColor={(node) =>
                     isPresentationOnlyNode(node)

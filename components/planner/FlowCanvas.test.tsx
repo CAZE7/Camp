@@ -1921,4 +1921,38 @@ describe('FlowCanvas — Kontextmenü', () => {
     fireEvent.click(screen.getByTestId('arrange-distribute-horizontal'));
     expect(mockDistribute).toHaveBeenCalledWith('horizontal');
   });
+
+  it('klappt MiniMap bei offenem Kabelplan in einen Übersicht-Schalter ein und blendet sie auf Klick ein', () => {
+    const baseState = (usePlannerStore as unknown as { getState: () => PlannerState }).getState();
+    const nodes = [
+      { id: 'b1', type: 'battery', position: { x: 16, y: 32 }, data: { label: 'Batterie', capacity: 100 } },
+    ] as PlannerState['nodes'];
+
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...baseState,
+        viewMode: 'electric',
+        planView: 'detail',
+        isKabelplanOpen: true,
+        nodes,
+      }) as unknown as typeof usePlannerStore
+    );
+
+    render(<FlowCanvas />);
+
+    // MiniMap ist bei offenem Kabelplan standardmäßig eingeklappt
+    expect(screen.queryByTestId('rf-minimap')).not.toBeInTheDocument();
+    const toggle = screen.getByTestId('minimap-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('Übersicht');
+
+    // Klick auf Übersicht blendet die MiniMap ein und wieder aus
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('rf-minimap')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('rf-minimap')).not.toBeInTheDocument();
+  });
 });
