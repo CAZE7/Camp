@@ -14,8 +14,12 @@ vertikale Kartenlayouts:
 
 from __future__ import annotations
 
+import argparse
+from dataclasses import dataclass
+import io
 import json
 import pathlib
+import sys
 from typing import Any
 
 from PIL import Image, ImageCms, ImageDraw, ImageFont
@@ -58,6 +62,29 @@ SRGB_ICC_PROFILE = _deterministic_srgb_profile()
 MARGIN_X = 64
 CONTENT_W = PIN_WIDTH - 2 * MARGIN_X  # 872 px
 FOOTER_H = 112
+
+BLUEPRINT_HEADER_MIN_H = 376
+BLUEPRINT_DIVIDER_H = 4
+BLUEPRINT_HEADER_CLEARANCE = 40
+BLUEPRINT_MIN_CLEARANCE = 36
+
+
+@dataclass(frozen=True)
+class BlueprintHeaderLayout:
+    eyebrow_y: int
+    eyebrow_layer: Image.Image
+    title_y: int
+    title_font: ImageFont.FreeTypeFont
+    title_lines: list[str]
+    subtitle_y: int
+    sub_font: ImageFont.FreeTypeFont
+    sub_lines: list[str]
+    badge_y: int | None
+    badge_font: ImageFont.FreeTypeFont | None
+    content_bottom: int
+    header_h: int
+    divider_top: int
+    clearance: int
 
 
 def _font(fonts: dict[str, pathlib.Path], key: str, size: int) -> ImageFont.FreeTypeFont:
@@ -171,6 +198,28 @@ def draw_wrapped(
     return y
 
 
+def _build_eyebrow_layer(
+    text: str,
+    font_path: pathlib.Path,
+    size: int,
+    max_width: int,
+    tracking: float = 3.0,
+) -> Image.Image:
+    """Erzeugt die gesperrte Beiwort-Textmaske mit Breitenbegrenzung."""
+    from buildOgImages import text_layer
+
+    layer = text_layer(text, font_path, size, tracking)
+    if layer.width > max_width:
+        # Sperrung reduzieren, damit nichts abgeschnitten wird
+        layer = text_layer(text, font_path, size, 0.5)
+    if layer.width > max_width:
+        scale = max_width / layer.width
+        layer = layer.resize(
+            (max(1, round(layer.width * scale)), max(1, round(layer.height * scale)))
+        )
+    return layer
+
+
 def draw_tracked_eyebrow(
     canvas: Image.Image,
     text: str,
@@ -183,19 +232,19 @@ def draw_tracked_eyebrow(
     tracking: float = 3.0,
 ) -> int:
     """Nutzt `text_layer` und `place` aus buildOgImages für gesperrte Beiworte."""
-    from buildOgImages import place, text_layer
+    from buildOgImages import place
 
-    layer = text_layer(text, font_path, size, tracking)
-    if layer.width > max_width:
-        # Sperrung reduzieren, damit nichts abgeschnitten wird
-        layer = text_layer(text, font_path, size, 0.5)
-    if layer.width > max_width:
-        scale = max_width / layer.width
-        layer = layer.resize(
-            (max(1, round(layer.width * scale)), max(1, round(layer.height * scale)))
-        )
+    layer = _build_eyebrow_layer(text, font_path, size, max_width, tracking)
     place(canvas, layer, x, y, color)
     return y + layer.height
+
+
+def _measure_badge_height(text: str, font: ImageFont.FreeTypeFont) -> int:
+    """Berechnet die Höhe einer Badge-Box analog zu `draw_badge`."""
+    pad_y = 10
+    bbox = font.getbbox(text)
+    th = bbox[3] - bbox[1]
+    return th + 2 * pad_y
 
 
 def draw_badge(
@@ -412,34 +461,103 @@ def render_cheatsheet(
     return canvas
 
 
+def measure_blueprint_header(
+    pin: dict[str, Any],
+    fonts: dict[str, pathlib.Path],
+    draw: ImageDraw.ImageDraw | None = None,
+) -> BlueprintHeaderLayout:
+    """Vermisst den dunklen Kopfbereich eines Blueprint-Pins vor dem Zeichnen."""
+    if draw is None:
+        draw = ImageDraw.Draw(Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), BG))
+
+    eyebrow_y = 54
+    eyebrow_layer = _build_eyebrow_layer(pin["eyebrow"], fonts["mono-bold"], 21, CONTENT_W, 2.5)
+    title_y = eyebrow_y + eyebrow_layer.height + 26
+
+    title_font = _font(fonts, "display", 64)
+    title_lines = wrap_text(draw, pin["title"], title_font, CONTENT_W, max_lines=2)
+    subtitle_y = title_y + len(title_lines) * 72 + 14
+
+    sub_font = _font(fonts, "mono", 22)
+    sub_lines = wrap_text(draw, pin["subtitle"], sub_font, CONTENT_W, max_lines=2)
+    sub_bottom = subtitle_y + len(sub_lines) * 32
+
+    badge_text = pin.get("badge")
+    if badge_text:
+        badge_y: int | None = sub_bottom + 22
+        badge_font: ImageFont.FreeTypeFont | None = _font(fonts, "mono-bold", 19)
+        content_bottom = badge_y + _measure_badge_height(badge_text, badge_font)
+    else:
+        badge_y = None
+        badge_font = None
+        content_bottom = sub_bottom
+
+    header_h = max(
+        BLUEPRINT_HEADER_MIN_H,
+        content_bottom + BLUEPRINT_HEADER_CLEARANCE + BLUEPRINT_DIVIDER_H,
+    )
+    divider_top = header_h - BLUEPRINT_DIVIDER_H
+    clearance = divider_top - content_bottom
+
+    return BlueprintHeaderLayout(
+        eyebrow_y=eyebrow_y,
+        eyebrow_layer=eyebrow_layer,
+        title_y=title_y,
+        title_font=title_font,
+        title_lines=title_lines,
+        subtitle_y=subtitle_y,
+        sub_font=sub_font,
+        sub_lines=sub_lines,
+        badge_y=badge_y,
+        badge_font=badge_font,
+        content_bottom=content_bottom,
+        header_h=header_h,
+        divider_top=divider_top,
+        clearance=clearance,
+    )
+
+
 def render_blueprint(
     pin: dict[str, Any], fonts: dict[str, pathlib.Path], domain: str
 ) -> Image.Image:
-    """Layout 2: Schaltplan-Vorlage (alle 5 PLANNER_TEMPLATES)."""
+    """Layout 2: Schaltplan-Vorlage (alle PLANNER_TEMPLATES)."""
+    from buildOgImages import place
+
     canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), BG)
     draw = ImageDraw.Draw(canvas)
 
-    # Dunkler technischer Kopfbereich (Graphit/Soot)
-    header_h = 376
+    # Dunkler technischer Kopfbereich (Graphit/Soot) — Höhe dynamisch vorab vermessen
+    header = measure_blueprint_header(pin, fonts, draw)
+    header_h = header.header_h
     draw.rectangle([0, 0, PIN_WIDTH, header_h], fill=SOOT)
     draw.rectangle([0, 0, PIN_WIDTH, 12], fill=OXIDE)
-    draw.rectangle([0, header_h - 4, PIN_WIDTH, header_h], fill=OXIDE)
+    draw.rectangle([0, header.divider_top, PIN_WIDTH, header_h], fill=OXIDE)
 
-    y = 54
-    y = draw_tracked_eyebrow(canvas, pin["eyebrow"], MARGIN_X, y, fonts["mono-bold"], 21, OXIDE_LIGHT, CONTENT_W, 2.5)
-    y += 26
+    place(canvas, header.eyebrow_layer, MARGIN_X, header.eyebrow_y, OXIDE_LIGHT)
 
-    title_font = _font(fonts, "display", 64)
-    y = draw_wrapped(draw, pin["title"], MARGIN_X, y, title_font, CHROME_TEXT, CONTENT_W, 72, max_lines=2)
-    y += 14
+    y = header.title_y
+    for line in header.title_lines:
+        assert _measure(draw, line, header.title_font) <= CONTENT_W + 1, f"Zeilenüberlauf: {line!r}"
+        draw.text((MARGIN_X, y), line, font=header.title_font, fill=CHROME_TEXT)
+        y += 72
 
-    sub_font = _font(fonts, "mono", 22)
-    y = draw_wrapped(draw, pin["subtitle"], MARGIN_X, y, sub_font, CHROME_TEXT_MED, CONTENT_W, 32, max_lines=2)
-    y += 22
+    y = header.subtitle_y
+    for line in header.sub_lines:
+        assert _measure(draw, line, header.sub_font) <= CONTENT_W + 1, f"Zeilenüberlauf: {line!r}"
+        draw.text((MARGIN_X, y), line, font=header.sub_font, fill=CHROME_TEXT_MED)
+        y += 32
 
-    if pin.get("badge"):
-        badge_font = _font(fonts, "mono-bold", 19)
-        draw_badge(draw, pin["badge"], MARGIN_X, y, badge_font, CHROME, OXIDE_LIGHT, border_color=OXIDE)
+    if pin.get("badge") and header.badge_y is not None and header.badge_font is not None:
+        draw_badge(
+            draw,
+            pin["badge"],
+            MARGIN_X,
+            header.badge_y,
+            header.badge_font,
+            CHROME,
+            OXIDE_LIGHT,
+            border_color=OXIDE,
+        )
 
     # Schematischer Signalfluss-Streifen (4 Blöcke mit Pfeilen)
     y = header_h + 34
@@ -615,8 +733,31 @@ RENDERERS = {
 }
 
 
-def build_pins(fonts: dict[str, pathlib.Path]) -> list[pathlib.Path]:
-    """Erzeugt alle deklarierten 1000×1500 Pinterest-Pin-PNGs in `public/pins/`."""
+def render_pin_png_bytes(
+    pin: dict[str, Any], fonts: dict[str, pathlib.Path], domain: str
+) -> bytes:
+    """Rendert eine Pin-Karte deterministisch als sRGB-PNG in den Arbeitsspeicher."""
+    layout = pin["layout"]
+    renderer = RENDERERS.get(layout)
+    if renderer is None:
+        raise ValueError(f"Unbekanntes Pin-Layout {layout!r} für {pin['id']}")
+
+    _check_glyphs(fonts, _collect_strings(pin) + [domain])
+    canvas = renderer(pin, fonts, domain)
+    assert canvas.size == (PIN_WIDTH, PIN_HEIGHT), f"Falsche Größe: {canvas.size}"
+    assert canvas.mode == "RGB", f"Unerwarteter Farbmodus: {canvas.mode}"
+
+    buf = io.BytesIO()
+    canvas.save(buf, format="PNG", optimize=True, icc_profile=SRGB_ICC_PROFILE)
+    return buf.getvalue()
+
+
+def _display_path(path: pathlib.Path) -> str:
+    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+
+
+def build_pins(fonts: dict[str, pathlib.Path], *, check: bool = False) -> list[pathlib.Path]:
+    """Erzeugt oder prüft (`check=True`) alle 1000×1500 Pinterest-Pin-PNGs in `public/pins/`."""
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     width = manifest.get("width", PIN_WIDTH)
     height = manifest.get("height", PIN_HEIGHT)
@@ -624,29 +765,68 @@ def build_pins(fonts: dict[str, pathlib.Path]) -> list[pathlib.Path]:
         raise ValueError(f"Unerwartete Pin-Größe im Manifest: {width}×{height} (erwartet {PIN_WIDTH}×{PIN_HEIGHT})")
 
     domain = manifest.get("domain", "12v-planer.de")
-    PINS_DIR.mkdir(parents=True, exist_ok=True)
+    if not check:
+        PINS_DIR.mkdir(parents=True, exist_ok=True)
+
     outputs: list[pathlib.Path] = []
+    errors: list[str] = []
 
     for pin in manifest["pins"]:
         layout = pin["layout"]
-        renderer = RENDERERS.get(layout)
-        if renderer is None:
-            raise ValueError(f"Unbekanntes Pin-Layout {layout!r} für {pin['id']}")
+        if layout == "blueprint":
+            header = measure_blueprint_header(pin, fonts)
+            if header.clearance < BLUEPRINT_MIN_CLEARANCE:
+                errors.append(
+                    f"{pin['id']}: Blueprint-Header-Abstand zur Trennlinie zu klein "
+                    f"({header.clearance} px < {BLUEPRINT_MIN_CLEARANCE} px, "
+                    f"content_bottom={header.content_bottom}, divider_top={header.divider_top})"
+                )
 
-        _check_glyphs(fonts, _collect_strings(pin) + [domain])
-        canvas = renderer(pin, fonts, domain)
-        assert canvas.size == (PIN_WIDTH, PIN_HEIGHT), f"Falsche Größe: {canvas.size}"
-        assert canvas.mode == "RGB", f"Unerwarteter Farbmodus: {canvas.mode}"
-
+        png_bytes = render_pin_png_bytes(pin, fonts, domain)
         target = PINS_DIR / pin["filename"]
-        canvas.save(target, format="PNG", optimize=True, icc_profile=SRGB_ICC_PROFILE)
+        label = _display_path(target)
+
+        if check:
+            if not target.exists():
+                errors.append(f"{label}: Datei fehlt — `npm run design:pins` ausführen")
+            else:
+                existing = target.read_bytes()
+                if existing != png_bytes:
+                    errors.append(
+                        f"{label}: Inhalt weicht vom Generator ab "
+                        f"({len(existing)} B auf Platte vs. {len(png_bytes)} B erwartet) — "
+                        "`npm run design:pins` ausführen"
+                    )
+        else:
+            target.write_bytes(png_bytes)
+            print(f"{label} — {PIN_WIDTH}×{PIN_HEIGHT} ({layout})")
+
         outputs.append(target)
-        print(f"{target.relative_to(ROOT)} — {canvas.width}×{canvas.height} ({layout})")
+
+    if errors:
+        detail = "\n".join(f"  - {msg}" for msg in errors)
+        raise SystemExit(f"Pin-Prüfung fehlgeschlagen:\n{detail}")
+
+    if check:
+        print(f"OK — {len(outputs)} Pin-PNGs synchron und Blueprint-Header-Abstände >= {BLUEPRINT_MIN_CLEARANCE} px")
 
     return outputs
+
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Erzeugt oder prüft 1000×1500 Pinterest-Pin-PNGs aus lib/seo/pins.manifest.json."
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Prüft Header-Clearance und bytegenaue Synchronität aller PNGs unter public/pins/ ohne zu schreiben.",
+    )
+    return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
     from buildOgImages import ensure_fonts
 
-    build_pins(ensure_fonts())
+    args = _parse_args(sys.argv[1:])
+    build_pins(ensure_fonts(), check=args.check)
