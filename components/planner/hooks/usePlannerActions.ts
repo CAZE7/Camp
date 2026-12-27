@@ -45,6 +45,7 @@ import {
   selectPlannerCapabilities,
   selectPlannerContentCapabilities,
   type PlannerCapabilities,
+  type PlannerDomainCapabilities,
 } from '../../../store/plannerCapabilities';
 import { useAppStore } from '../../../lib/store';
 import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
@@ -119,9 +120,57 @@ export interface PlannerMenus {
 
 export type PlannerBusy = 'export' | 'wire' | 'layout' | 'layoutV2' | 'check' | null;
 
+export interface PlannerAutomationHints {
+  autoWire: string;
+  layoutV2: string;
+  optimizeRouting: string;
+  gridLayout: string;
+}
+
+/**
+ * Modusabhängige Hinweistexte für Automatik-Einträge.
+ *
+ * Geteilt zwischen Desktop (`menus.werkzeuge` / Überlauf) und Mobil
+ * (`PhoneMoreView`), damit gesperrte Einträge im Wasserplan sowie in
+ * Einlinien- und Stromkreise-Ansicht identische Hinweise zeigen.
+ */
+export function getAutomationHints({
+  domainCapabilities,
+  isSingleLineView,
+  isCircuitsView,
+}: {
+  domainCapabilities: PlannerDomainCapabilities;
+  isSingleLineView: boolean;
+  isCircuitsView: boolean;
+}): PlannerAutomationHints {
+  const isNonDetailElectricView = isSingleLineView || isCircuitsView;
+  return {
+    autoWire: !domainCapabilities.canAutoWire
+      ? 'nur im Elektrikplan'
+      : isNonDetailElectricView
+        ? 'Nur im Detailplan'
+        : 'Übernahme erst nach Bestätigung',
+    layoutV2: isNonDetailElectricView ? 'Nur im Detailplan' : 'Leitungen bleiben, wie sie sind',
+    optimizeRouting: !domainCapabilities.canOptimizeRouting
+      ? 'nur im Elektrikplan'
+      : isNonDetailElectricView
+        ? 'Nur im Detailplan'
+        : 'Geräte bleiben stehen',
+    gridLayout: isNonDetailElectricView ? 'Nur im Detailplan' : 'einfache Raster-Ordnung',
+  };
+}
+
 export interface PlannerActions {
   /** Zentraler Fähigkeitsvertrag für Desktop- und Mobil-Oberflächen. */
   capabilities: PlannerCapabilities;
+  /** Domänen-Fähigkeitsvertrag (Elektrik vs. Wasser) für Desktop- und Mobil-Oberflächen. */
+  domainCapabilities: PlannerDomainCapabilities;
+  /** Aktive Einlinien-Ansicht im Elektrikplan. */
+  isSingleLineView: boolean;
+  /** Aktive Stromkreise-Ansicht im Elektrikplan. */
+  isCircuitsView: boolean;
+  /** Modusabhängige Hinweistexte für Automatik-Einträge (Desktop-Menü & Mobil-Mehr). */
+  automationHints: PlannerAutomationHints;
   menus: PlannerMenus;
   /** Sekundäre Aktionen für den `⋯`-Überlauf der Werkzeugleiste (gleiche Quelle). */
   overflow: PlannerMenuGroup[];
@@ -312,6 +361,10 @@ export function usePlannerActions({
   const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
   const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const automationHints = useMemo(
+    () => getAutomationHints({ domainCapabilities, isSingleLineView, isCircuitsView }),
+    [domainCapabilities, isSingleLineView, isCircuitsView]
+  );
   const SINGLE_LINE_ONLY_DETAIL_TOOLTIP = 'Nur im Detailplan verfügbar';
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
@@ -1031,11 +1084,7 @@ export function usePlannerActions({
             {
               label: 'Automatisch verbinden',
               icon: Wand2,
-              hint: !domainCapabilities.canAutoWire
-                ? 'nur im Elektrikplan'
-                : isSingleLineView
-                  ? 'Nur im Detailplan'
-                  : 'Übernahme erst nach Bestätigung',
+              hint: automationHints.autoWire,
               title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
               testId: 'action-autowire-menu',
               disabled: autoWireDisabled,
@@ -1044,7 +1093,7 @@ export function usePlannerActions({
             {
               label: 'Anordnung anpassen',
               icon: Network,
-              hint: 'Leitungen bleiben, wie sie sind',
+              hint: automationHints.layoutV2,
               title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
               testId: 'action-layout-v2-menu',
               disabled: layoutDisabled,
@@ -1053,7 +1102,7 @@ export function usePlannerActions({
             {
               label: 'Kabelwege optimieren',
               icon: Route,
-              hint: domainCapabilities.canOptimizeRouting ? 'Geräte bleiben stehen' : 'nur im Elektrikplan',
+              hint: automationHints.optimizeRouting,
               title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
               testId: 'action-optimize-routing',
               disabled: optimizeRoutingDisabled,
@@ -1067,7 +1116,7 @@ export function usePlannerActions({
             {
               label: 'Am Raster ausrichten',
               icon: LayoutGrid,
-              hint: 'einfache Raster-Ordnung',
+              hint: automationHints.gridLayout,
               title: isSingleLineView ? SINGLE_LINE_ONLY_DETAIL_TOOLTIP : undefined,
               testId: 'action-layout',
               disabled: layoutDisabled,
@@ -1224,6 +1273,7 @@ export function usePlannerActions({
     }),
     [
       alignSelectedNodes,
+      automationHints,
       autoWireDisabled,
       backboneGrouping,
       capabilities,
@@ -1391,6 +1441,10 @@ export function usePlannerActions({
 
   return {
     capabilities,
+    domainCapabilities,
+    isSingleLineView,
+    isCircuitsView,
+    automationHints,
     menus,
     overflow,
     busy,
