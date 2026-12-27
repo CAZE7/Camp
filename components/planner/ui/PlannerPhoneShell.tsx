@@ -40,7 +40,11 @@ import { PLANNER_TEMPLATES } from '../templates';
 import { PHONE_CHROME_QUERY as PHONE_CHROME_QUERY_SOURCE } from './breakpoints';
 import { usePhoneSheetFocus } from './usePhoneSheetFocus';
 import { requestConfirm } from '../../ui/ConfirmDialog';
-import { toPlainGerman } from '../utils/plainGerman';
+import {
+  buildFindingDisplayEntries,
+  nextStep as formatFindingNextStep,
+  toPlainFindingText,
+} from '../utils/findingPresentation';
 import { useRoutingStatusView } from './routingStatusView';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
 import { labelOfType } from '../../registry';
@@ -290,13 +294,60 @@ export function PlannerPhoneMessageBar({ entryMessage }: { entryMessage: Planner
   );
 }
 
-const EMOJI_PATTERN = /[\p{Extended_Pictographic}\uFE0F]/gu;
-function toPlainFindingText(message: string): string {
-  return toPlainGerman(
-    message
-      .replace(EMOJI_PATTERN, '')
-      .replace(/^\s*(Kritisch|Hinweis|Warnung|Tipp)\s*:\s*/i, '')
-      .trim()
+function FindingNextStepLine({ warning }: { warning: ValidationWarning }) {
+  const stepText = formatFindingNextStep(warning);
+  const prefix = 'So löst du es: ';
+  if (stepText.startsWith(prefix)) {
+    return (
+      <p className="mt-1.5 text-xs leading-relaxed text-foreground">
+        <span className="font-bold">So löst du es:</span> {stepText.slice(prefix.length)}
+      </p>
+    );
+  }
+  return <p className="mt-1.5 text-xs leading-relaxed font-medium text-foreground">{stepText}</p>;
+}
+
+function PhoneFindingCard({
+  warning,
+  onShowInCanvas,
+  nested = false,
+}: {
+  warning: ValidationWarning;
+  onShowInCanvas: (warning: ValidationWarning) => void;
+  nested?: boolean;
+}) {
+  return (
+    <li className={nested ? 'rounded border border-border bg-card px-3 py-2.5' : 'px-3 py-3'}>
+      <p className="text-sm font-semibold text-foreground">
+        {toPlainFindingText(warning.title ?? warning.message)}
+      </p>
+      {warning.title && warning.message && (
+        <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{toPlainFindingText(warning.message)}</p>
+      )}
+      <FindingNextStepLine warning={warning} />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span
+          className={`text-xs font-semibold ${
+            warning.type === 'critical'
+              ? 'text-warn-critical'
+              : warning.type === 'warning'
+                ? 'text-warn-warning'
+                : 'text-warn-info'
+          }`}
+        >
+          {warning.type === 'critical' ? 'Kritisch' : warning.type === 'warning' ? 'Warnung' : 'Hinweis'}
+        </span>
+        {warning.focusId && (
+          <button
+            type="button"
+            onClick={() => onShowInCanvas(warning)}
+            className="cad-btn cad-btn--line min-h-11 text-xs"
+          >
+            Im Schaltplan zeigen
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -544,6 +595,8 @@ function PhoneCheckView({
   const warnings = validation.domainWarnings;
   const routingView = useRoutingStatusView();
   const routing = viewMode === 'electric' ? routingView : null;
+  const [expandedRuleGroups, setExpandedRuleGroups] = useState<Record<string, boolean>>({});
+  const displayEntries = useMemo(() => buildFindingDisplayEntries(warnings), [warnings]);
 
   const showInCanvas = (warning: ValidationWarning) => {
     if (warning.focusId && warning.focusType) focusElement(warning.focusId, warning.focusType);
@@ -552,7 +605,7 @@ function PhoneCheckView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 border-b border-border px-3 py-2">
+      <div className="shrink-0 border-b border-border px-3 py-2.5">
         <h2 className="text-sm font-bold text-foreground">Prüfung</h2>
         <p
           className={`text-xs font-semibold ${summary.tone === 'bad' ? 'text-warn-critical' : 'text-moss'}`}
@@ -560,15 +613,15 @@ function PhoneCheckView({
         >
           {summary.label}
         </p>
-        <p className="text-xs text-ink-soft">{next}</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{next}</p>
         {/* Siegel und Prüfbericht: Am Desktop sitzt das Siegel in der
             Werkzeugleiste, die es in der Hülle nicht gibt (Spec §5.2). Ohne
             diesen Zugang wäre der Bericht — Verdikt, Abdeckung, Modellgrenzen,
             Zertifikat — auf dem Handy unerreichbar; die Fußleiste trägt nur die
             Zahl. Dasselbe Bauteil, dieselbe Zusammenfassung, kein zweiter
             Rechenweg. */}
-        <div className="mt-1">
-          <VerificationSeal summary={summary} nextStep={next} />
+        <div className="mt-2.5">
+          <VerificationSeal summary={summary} nextStep={next} variant="panel" />
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
@@ -582,7 +635,7 @@ function PhoneCheckView({
             <RoutingStatusSummary view={routing} />
           </div>
         )}
-        {warnings.length === 0 ? (
+        {displayEntries.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
             <p className="text-sm font-semibold text-foreground">Keine offenen Befunde.</p>
             <p className="max-w-xs text-xs text-ink-soft">
@@ -592,44 +645,63 @@ function PhoneCheckView({
           </div>
         ) : (
           <ul data-testid="phone-check-list" className="divide-y divide-border">
-            {warnings.map((warning) => (
-              <li key={warning.id} className="px-3 py-2">
-                <p className="text-sm font-semibold text-foreground">
-                  {toPlainFindingText(warning.title ?? warning.message)}
-                </p>
-                {warning.title && warning.message && (
-                  <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
-                    {toPlainFindingText(warning.message)}
-                  </p>
-                )}
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <span
-                    className={`text-xs font-semibold ${
-                      warning.type === 'critical'
-                        ? 'text-warn-critical'
-                        : warning.type === 'warning'
-                          ? 'text-warn-warning'
-                          : 'text-warn-info'
-                    }`}
-                  >
-                    {warning.type === 'critical'
-                      ? 'Kritisch'
-                      : warning.type === 'warning'
-                        ? 'Warnung'
-                        : 'Hinweis'}
+            {displayEntries.map((entry) => {
+              if (entry.kind === 'single') {
+                return (
+                  <PhoneFindingCard
+                    key={entry.warning.id}
+                    warning={entry.warning}
+                    onShowInCanvas={showInCanvas}
+                  />
+                );
+              }
+              const representative = entry.warnings[0]!;
+              const isExpanded = Boolean(expandedRuleGroups[entry.key]);
+              return (
+                <li
+                  key={`group-${entry.key}`}
+                  data-testid={`phone-check-group-${entry.key}`}
+                  className="border-l-4 border-l-warn-warning bg-card px-3 py-3"
+                >
+                  <span className="inline-block rounded bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+                    {entry.warnings.length}× gleichartiger Hinweis
                   </span>
-                  {warning.focusId && (
-                    <button
-                      type="button"
-                      onClick={() => showInCanvas(warning)}
-                      className="cad-btn cad-btn--line min-h-11 text-xs"
-                    >
-                      Im Schaltplan zeigen
-                    </button>
+                  <p className="mt-1.5 text-sm font-bold text-foreground">
+                    {toPlainFindingText(representative.title ?? representative.message)}
+                  </p>
+                  {!isExpanded && representative.title && representative.message && (
+                    <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+                      {toPlainFindingText(representative.message)}
+                    </p>
                   )}
-                </div>
-              </li>
-            ))}
+                  <FindingNextStepLine warning={representative} />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedRuleGroups((prev) => ({ ...prev, [entry.key]: !prev[entry.key] }))
+                    }
+                    aria-expanded={isExpanded}
+                    className="cad-btn cad-btn--line mt-2.5 min-h-11 text-xs"
+                  >
+                    {isExpanded
+                      ? 'Einzelne Leitungen einklappen'
+                      : `Alle ${entry.warnings.length} betroffenen Stellen einzeln anzeigen`}
+                  </button>
+                  {isExpanded && (
+                    <ul className="mt-2.5 flex flex-col gap-2 border-t border-border pt-2.5">
+                      {entry.warnings.map((warning) => (
+                        <PhoneFindingCard
+                          key={warning.id}
+                          warning={warning}
+                          onShowInCanvas={showInCanvas}
+                          nested
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
