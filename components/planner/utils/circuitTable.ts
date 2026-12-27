@@ -381,8 +381,8 @@ export function getCircuitTableComputeCount(): number {
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   const raw = value === null || value === undefined ? '' : String(value);
-  // Neutralize spreadsheet formula injection (=, +, -, @ at start).
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  // Neutralize spreadsheet formula injection (=, +, -, @, \t, \r at start).
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n;]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
