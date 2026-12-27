@@ -448,6 +448,8 @@ export interface PlannerState {
    * ein noch nicht strukturierter Zwischenstand wäre sonst schon „Starter“.
    */
   templateStructurePending: boolean;
+  /** Zuletzt geladene Vorlagen-ID (nicht persistiert; z. B. als Titel-Quelle im Pinterest-Pin-Export). */
+  activeTemplateId: string | null;
   onLayout: () => void;
   /**
    * ELK-Layout (ADR 0018): globaler Layout-Pass für Knotenpositionen.

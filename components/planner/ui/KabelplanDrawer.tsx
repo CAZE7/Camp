@@ -15,12 +15,7 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { VDE_SIZES } from '../../../lib/electrical';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import {
-  formatCrossSectionDe,
-  formatScheduleEndpoint,
-  getMemoizedCableSchedule,
-  type CableScheduleRow,
-} from '../utils/bom';
+import { formatCrossSectionDe, getMemoizedCableSchedule, type CableScheduleRow } from '../utils/bom';
 import { requestBomModalOpen } from '../utils/modalEvents';
 import { getDisplaySystemVoltage } from '../utils/systemVoltageLabel';
 
@@ -52,6 +47,33 @@ export interface KabelplanDrawerProps {
   phoneSheet?: boolean;
   /** Optionaler Rückruf beim Auswählen einer Zeile im Handy-Blatt. */
   onSelectRowMobile?: () => void;
+  /** Optionales Ziel für die Fokus-Rückkehr beim Schließen des Drawers. */
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
+  /** Optionaler Rückruf beim expliziten Schließen über die Schließen-Schaltfläche. */
+  onClose?: () => void;
+}
+
+function isFocusableTrigger(el: HTMLElement | null): el is HTMLElement {
+  if (!el || !el.isConnected) return false;
+  if ('disabled' in el && (el as HTMLButtonElement).disabled) return false;
+  if (el.getAttribute('aria-disabled') === 'true') return false;
+  return true;
+}
+
+export function restoreKabelplanTriggerFocus(returnFocusRef?: React.RefObject<HTMLElement | null>): boolean {
+  if (typeof document === 'undefined') return false;
+  const refTarget = returnFocusRef?.current ?? null;
+  const fallbackTarget = document.querySelector<HTMLElement>('[data-testid="action-kabelplan"]');
+  const target = isFocusableTrigger(refTarget)
+    ? refTarget
+    : isFocusableTrigger(fallbackTarget)
+      ? fallbackTarget
+      : null;
+  if (target) {
+    target.focus({ preventScroll: true });
+    return true;
+  }
+  return false;
 }
 
 function formatNumberDe(value: number, decimals = 1): string {
@@ -104,23 +126,27 @@ function domainIndicatorClass(domain: CableScheduleRow['domain']): string {
 
 function StatusBadge({ row }: { row: CableScheduleRow }) {
   if (row.hasWarning && row.warningReason) {
-    const tooltip = row.hintReason ? `${row.warningReason} · ${row.hintReason}` : row.warningReason;
     return (
-      <span
-        data-testid={`kabelplan-status-${row.edgeId}`}
-        title={tooltip}
-        className="inline-flex max-w-full items-center truncate rounded border border-destructive bg-warn-critical-bg px-1.5 py-0.5 text-[11px] font-semibold text-destructive"
-      >
-        {row.warningReason}
-      </span>
+      <div className="flex flex-col items-start gap-0.5">
+        <span
+          data-testid={`kabelplan-status-${row.edgeId}`}
+          className="inline-flex max-w-full items-center rounded border border-destructive bg-warn-critical-bg px-1.5 py-0.5 text-[11px] leading-tight font-semibold break-words whitespace-normal text-destructive"
+        >
+          {row.warningReason}
+        </span>
+        {row.hintReason && (
+          <span className="text-[11px] leading-tight break-words whitespace-normal text-warn-warning">
+            {row.hintReason}
+          </span>
+        )}
+      </div>
     );
   }
   if (row.hasHint && row.hintReason) {
     return (
       <span
         data-testid={`kabelplan-status-${row.edgeId}`}
-        title={row.hintReason}
-        className="inline-flex max-w-full items-center truncate rounded border border-warn-warning-border bg-warn-warning-bg px-1.5 py-0.5 text-[11px] font-medium text-warn-warning"
+        className="inline-flex max-w-full items-center rounded border border-warn-warning-border bg-warn-warning-bg px-1.5 py-0.5 text-[11px] leading-tight font-medium break-words whitespace-normal text-warn-warning"
       >
         {row.hintReason}
       </span>
@@ -193,7 +219,12 @@ function LengthCellInput({
   );
 }
 
-export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: KabelplanDrawerProps = {}) {
+export function KabelplanDrawer({
+  phoneSheet = false,
+  onSelectRowMobile,
+  returnFocusRef,
+  onClose,
+}: KabelplanDrawerProps = {}) {
   const {
     electricalRevision,
     plannerErrors,
@@ -364,6 +395,14 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
     onSelectRowMobile?.();
   };
 
+  const handleClose = () => {
+    const restored = restoreKabelplanTriggerFocus(returnFocusRef);
+    if (!restored) {
+      onClose?.();
+    }
+    setKabelplanOpen(false);
+  };
+
   const filterOptions: ReadonlyArray<{ id: KabelplanFilter; label: string; isWarn?: boolean }> = [
     { id: 'all', label: 'Alle' },
     { id: 'DC_12V', label: `${displaySystemVoltage} V DC` },
@@ -399,9 +438,11 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
           data-testid="kabelplan-resize-handle"
           onPointerDown={handleResizePointerDown}
           onKeyDown={handleResizeKeyDown}
-          className="flex h-3 shrink-0 cursor-ns-resize items-center justify-center border-b border-rule bg-surface-raised/60 text-ink-soft hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+          className="group flex h-6 shrink-0 cursor-ns-resize items-center justify-center border-b border-rule bg-surface-raised/60 text-ink-soft hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
         >
-          <GripHorizontal size={14} aria-hidden="true" />
+          <span className="inline-flex h-3.5 items-center rounded-full px-2 transition-colors group-hover:bg-surface-panel/80">
+            <GripHorizontal size={14} aria-hidden="true" />
+          </span>
         </div>
       )}
 
@@ -430,7 +471,7 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
               <button
                 type="button"
                 data-testid="kabelplan-close"
-                onClick={() => setKabelplanOpen(false)}
+                onClick={handleClose}
                 aria-label="Kabelplan schließen"
                 title="Kabelplan schließen"
                 className="cad-btn cad-btn--line min-h-11 min-w-11 justify-center"
@@ -522,7 +563,7 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
             <button
               type="button"
               data-testid="kabelplan-close"
-              onClick={() => setKabelplanOpen(false)}
+              onClick={handleClose}
               aria-label="Kabelplan schließen"
               title="Kabelplan schließen"
               className="cad-btn cad-btn--line min-h-11 min-w-11 justify-center"
@@ -576,17 +617,8 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
                   data-testid={`kabelplan-row-${row.edgeId}`}
                   data-wire-id={row.wireId}
                   data-selected={isSelected ? 'true' : 'false'}
-                  aria-selected={isSelected}
-                  tabIndex={0}
                   onClick={() => handleSelectRow(row.edgeId)}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return;
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      handleSelectRow(row.edgeId);
-                    }
-                  }}
-                  className={`flex min-w-0 cursor-pointer flex-col gap-2 rounded border p-3 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
+                  className={`flex min-w-0 cursor-pointer flex-col gap-2 rounded border p-3 text-xs transition-colors ${
                     isSelected
                       ? 'border-copper bg-copper/10'
                       : row.hasWarning
@@ -595,25 +627,32 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
                   }`}
                 >
                   {/* Kopf: Kabel-ID + Status-Badge */}
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <span className="inline-flex shrink-0 items-center font-mono font-semibold tabular-nums">
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      data-testid={`kabelplan-select-${row.edgeId}`}
+                      aria-pressed={isSelected}
+                      aria-label={`Leitung ${row.wireId} auswählen`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleSelectRow(row.edgeId);
+                      }}
+                      className="inline-flex min-h-11 shrink-0 items-center rounded px-1.5 font-mono font-semibold whitespace-nowrap tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+                    >
                       <span
-                        className={`mr-1.5 inline-block h-2 w-2 rounded-full ${domainIndicatorClass(row.domain)}`}
+                        className={`mr-1.5 inline-block h-2 w-2 shrink-0 rounded-full ${domainIndicatorClass(row.domain)}`}
                         aria-hidden="true"
                       />
                       <span className={isSelected ? 'text-copper' : 'text-foreground'}>{row.wireId}</span>
-                    </span>
-                    <div className="min-w-0 truncate">
+                    </button>
+                    <div className="min-w-0">
                       <StatusBadge row={row} />
                     </div>
                   </div>
 
                   {/* Verbindung: Von -> Nach */}
                   <div className="min-w-0 leading-snug">
-                    <div
-                      className="truncate font-medium text-foreground"
-                      title={formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity)}
-                    >
+                    <div className="font-medium break-words whitespace-normal text-foreground">
                       {row.fromDesignator && (
                         <span className="mr-1 font-mono text-ink-soft">{row.fromDesignator}</span>
                       )}
@@ -624,10 +663,7 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
                         </span>
                       )}
                     </div>
-                    <div
-                      className="truncate text-[11px] text-ink-soft"
-                      title={formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity)}
-                    >
+                    <div className="text-[11px] break-words whitespace-normal text-ink-soft">
                       <span aria-hidden="true" className="mr-1">
                         →
                       </span>
@@ -695,20 +731,20 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
                       >
                         <span>{formatNumberDe(row.voltageDropPercent, 2)} %</span>
                         {row.hasDropError && (
-                          <AlertTriangle size={13} aria-label="Spannungsfall überschritten" />
+                          <AlertTriangle size={13} role="img" aria-label="Spannungsfall überschritten" />
                         )}
                       </div>
                     </div>
                     <div className="min-w-0">
                       <div className="text-[11px] text-ink-soft">Sicherung</div>
-                      <div className="truncate font-mono font-medium text-foreground tabular-nums">
+                      <div className="font-mono font-medium break-words whitespace-normal text-foreground tabular-nums">
                         {row.fuseLabel}
                       </div>
                     </div>
                   </div>
 
                   {/* Anschluss */}
-                  <div className="truncate border-t border-rule pt-1.5 text-[11px] text-ink-soft">
+                  <div className="border-t border-rule pt-1.5 text-[11px] break-words whitespace-normal text-ink-soft">
                     <span className="font-medium">Anschluss:</span> {row.terminationSummary}
                   </div>
                 </li>
@@ -824,19 +860,10 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
                     data-testid={`kabelplan-row-${row.edgeId}`}
                     data-wire-id={row.wireId}
                     data-selected={isSelected ? 'true' : 'false'}
-                    aria-selected={isSelected}
-                    tabIndex={0}
                     onClick={() => handleSelectRow(row.edgeId)}
                     onMouseEnter={() => setHighlightedEdgeId(row.edgeId)}
                     onMouseLeave={() => setHighlightedEdgeId(null)}
-                    onKeyDown={(event) => {
-                      if (event.target !== event.currentTarget) return;
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        handleSelectRow(row.edgeId);
-                      }
-                    }}
-                    className={`cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
+                    className={`cursor-pointer transition-colors ${
                       isSelected
                         ? 'border-l-2 border-l-copper bg-copper/10'
                         : row.hasWarning
@@ -844,18 +871,27 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
                           : 'hover:bg-surface-hover'
                     }`}
                   >
-                    <td className="px-2 py-1 font-mono font-semibold whitespace-nowrap tabular-nums">
-                      <span
-                        className={`mr-1.5 inline-block h-2 w-2 rounded-full ${domainIndicatorClass(row.domain)}`}
-                        aria-hidden="true"
-                      />
-                      <span className={isSelected ? 'text-copper' : 'text-foreground'}>{row.wireId}</span>
+                    <td className="px-1 py-0.5 font-mono font-semibold whitespace-nowrap tabular-nums">
+                      <button
+                        type="button"
+                        data-testid={`kabelplan-select-${row.edgeId}`}
+                        aria-pressed={isSelected}
+                        aria-label={`Leitung ${row.wireId} auswählen`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleSelectRow(row.edgeId);
+                        }}
+                        className="inline-flex min-h-11 w-full items-center rounded px-1.5 text-left whitespace-nowrap transition-colors hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+                      >
+                        <span
+                          className={`mr-1.5 inline-block h-2 w-2 shrink-0 rounded-full ${domainIndicatorClass(row.domain)}`}
+                          aria-hidden="true"
+                        />
+                        <span className={isSelected ? 'text-copper' : 'text-foreground'}>{row.wireId}</span>
+                      </button>
                     </td>
                     <td className="px-2 py-1 leading-tight">
-                      <div
-                        className="truncate font-medium text-foreground"
-                        title={formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity)}
-                      >
+                      <div className="font-medium break-words whitespace-normal text-foreground">
                         {row.fromDesignator && (
                           <span className="mr-1 font-mono text-ink-soft">{row.fromDesignator}</span>
                         )}
@@ -866,10 +902,7 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
                           </span>
                         )}
                       </div>
-                      <div
-                        className="truncate text-[11px] text-ink-soft"
-                        title={formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity)}
-                      >
+                      <div className="text-[11px] break-words whitespace-normal text-ink-soft">
                         <span aria-hidden="true" className="mr-1">
                           →
                         </span>
@@ -915,25 +948,21 @@ export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: Kabel
                       className={`px-2 py-1 text-right font-mono whitespace-nowrap tabular-nums ${
                         row.hasDropError ? 'font-semibold text-destructive' : 'text-foreground'
                       }`}
-                      title={row.warningReason ?? row.hintReason}
                     >
                       <span className="inline-flex items-center justify-end gap-1">
                         <span>{formatNumberDe(row.voltageDropPercent, 2)} %</span>
                         {row.hasDropError && (
-                          <AlertTriangle size={13} aria-label="Spannungsfall überschritten" />
+                          <AlertTriangle size={13} role="img" aria-label="Spannungsfall überschritten" />
                         )}
                       </span>
                     </td>
-                    <td
-                      className="truncate px-2 py-1 font-mono whitespace-nowrap text-foreground tabular-nums"
-                      title={row.fuseLabel}
-                    >
+                    <td className="px-2 py-1 font-mono break-words whitespace-normal text-foreground tabular-nums">
                       {row.fuseLabel}
                     </td>
                     <td className="px-2 py-1">
                       <StatusBadge row={row} />
                     </td>
-                    <td className="truncate px-2 py-1 text-ink-soft" title={row.terminationSummary}>
+                    <td className="px-2 py-1 break-words whitespace-normal text-ink-soft">
                       {row.terminationSummary}
                     </td>
                   </tr>

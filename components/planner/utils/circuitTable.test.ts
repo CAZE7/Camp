@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { serializePlannerProject } from '../../../store/projectFile';
 import { decodeSharePlan } from '../../../store/sharePlan';
+import { designatorMapFor } from '../../nodes/designators';
 import { TEMPLATE_KASTENWAGEN } from '../templates';
 import {
   buildCircuitTableCsv,
@@ -11,6 +12,8 @@ import {
   getMemoizedCircuitTable,
   resetCircuitTableCache,
 } from './circuitTable';
+
+vi.mock('../../nodes/designators', { spy: true });
 
 describe('circuitTable', () => {
   beforeEach(() => {
@@ -467,5 +470,35 @@ describe('circuitTable', () => {
     expect(ac?.fuseSizeA).toBeNull();
     expect(ac?.status).toBe('warning');
     expect(ac?.statusMessage).toBe('Keine Sicherung eingetragen');
+  });
+
+  it('preserves persisted data.designator via resolvedDesignator fallback and defaults to empty string when absent', () => {
+    vi.mocked(designatorMapFor).mockReturnValueOnce(new Map());
+
+    const nodes: Node[] = [
+      {
+        id: 'cons-persisted',
+        type: 'consumer',
+        position: { x: 0, y: 0 },
+        data: { label: 'Kühlbox', watts: 45, hours: 6, designator: 'E9' },
+      },
+      {
+        id: 'cons-empty',
+        type: 'consumer',
+        position: { x: 0, y: 100 },
+        data: { label: 'Leselampe', watts: 10, hours: 2 },
+      },
+    ];
+
+    const table = deriveCircuitTable(nodes, [], { season: 'summer', plannerErrors: [] });
+    const persistedRow = table.rows.find((row) => row.consumerNodeId === 'cons-persisted');
+    const emptyRow = table.rows.find((row) => row.consumerNodeId === 'cons-empty');
+
+    expect(persistedRow?.designator).toBe('E9');
+    expect(emptyRow?.designator).toBe('');
+
+    const csv = buildCircuitTableCsv(table.rows, table.totals);
+    expect(csv).toContain('E9;Kühlbox;');
+    expect(csv).toContain('\r\n;Leselampe;');
   });
 });

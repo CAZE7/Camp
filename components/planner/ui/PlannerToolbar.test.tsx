@@ -390,3 +390,69 @@ describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
     }
   });
 });
+
+describe('Werkzeugleiste — Planbereich-Tablist (WCAG 4.1.2 / 2.1.1)', () => {
+  it('setzt roving tabIndex, aria-controls und meldet die aktive Tab-ID', () => {
+    const onActiveDomainTabIdChange = vi.fn();
+    const { rerender } = render(
+      <PlannerToolbar
+        {...baseProps}
+        viewMode="electric"
+        domainPanelId="canvas-panel-1"
+        onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+      />
+    );
+
+    const electricTab = screen.getByTestId('viewmode-electric');
+    const waterTab = screen.getByTestId('viewmode-water');
+
+    expect(electricTab).toHaveAttribute('role', 'tab');
+    expect(electricTab).toHaveAttribute('aria-selected', 'true');
+    expect(electricTab).toHaveAttribute('tabindex', '0');
+    expect(electricTab).toHaveAttribute('aria-controls', 'canvas-panel-1');
+
+    expect(waterTab).toHaveAttribute('role', 'tab');
+    expect(waterTab).toHaveAttribute('aria-selected', 'false');
+    expect(waterTab).toHaveAttribute('tabindex', '-1');
+    expect(waterTab).toHaveAttribute('aria-controls', 'canvas-panel-1');
+    expect(onActiveDomainTabIdChange).toHaveBeenLastCalledWith(electricTab.id);
+
+    rerender(
+      <PlannerToolbar
+        {...baseProps}
+        viewMode="water"
+        domainPanelId="canvas-panel-1"
+        onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+      />
+    );
+
+    expect(electricTab).toHaveAttribute('tabindex', '-1');
+    expect(waterTab).toHaveAttribute('tabindex', '0');
+    expect(onActiveDomainTabIdChange).toHaveBeenLastCalledWith(waterTab.id);
+  });
+
+  it('wechselt den Planbereich und verschiebt den Fokus per Pfeiltasten, Home und End', () => {
+    const onSelectViewMode = vi.fn();
+    render(<PlannerToolbar {...baseProps} viewMode="electric" onSelectViewMode={onSelectViewMode} />);
+
+    const electricTab = screen.getByTestId('viewmode-electric');
+    const waterTab = screen.getByTestId('viewmode-water');
+    electricTab.focus();
+
+    fireEvent.keyDown(electricTab, { key: 'ArrowRight' });
+    expect(onSelectViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    fireEvent.keyDown(waterTab, { key: 'ArrowLeft' });
+    expect(onSelectViewMode).toHaveBeenLastCalledWith('electric');
+    expect(electricTab).toHaveFocus();
+
+    fireEvent.keyDown(electricTab, { key: 'End' });
+    expect(onSelectViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    fireEvent.keyDown(waterTab, { key: 'Home' });
+    expect(onSelectViewMode).toHaveBeenLastCalledWith('electric');
+    expect(electricTab).toHaveFocus();
+  });
+});

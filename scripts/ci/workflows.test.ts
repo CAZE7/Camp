@@ -184,6 +184,12 @@ describe('GitHub-Actions-Workflows', () => {
       '`npm run seo:llms:check` muss vor `npm run build` laufen, da der Build `public/llms*.txt` überschreibt'
     ).toBeGreaterThan(llmsCheckIndex);
     expect(qualitySteps[llmsCheckIndex]?.['continue-on-error']).not.toBe(true);
+    const pinsCheckIndex = qualitySteps.findIndex((step) => step.run?.includes('npm run design:pins:check'));
+    expect(
+      pinsCheckIndex,
+      'Pinterest-Pin-Sync-Schritt (`npm run design:pins:check`) fehlt in quality.yml'
+    ).toBeGreaterThanOrEqual(0);
+    expect(qualitySteps[pinsCheckIndex]?.['continue-on-error']).not.toBe(true);
   });
 
   it('quality.yml ist als wiederverwendbarer Workflow aufrufbar', () => {

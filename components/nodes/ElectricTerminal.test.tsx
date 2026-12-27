@@ -226,6 +226,21 @@ describe('ElectricTerminal — unified domain handles across all 18 electric nod
     atsWrapper.append(atsShore, atsInv);
     expect(resolveHandleAccessibleName(atsShore)).toBe('Land – Landstrom 230V');
     expect(resolveHandleAccessibleName(atsInv)).toBe('WR – Wechselrichter 230V');
+
+    const groundWrapper = document.createElement('div');
+    groundWrapper.className = 'react-flow__node react-flow__node-ground';
+    const groundHandle = document.createElement('div');
+    groundHandle.className = 'react-flow__handle target';
+    groundHandle.dataset.handleid = 'minus';
+    groundWrapper.appendChild(groundHandle);
+    expect(resolveHandleAccessibleName(groundHandle)).toBe('GND Masse');
+  });
+
+  it('uses GND and GND Masse (not PE) for ground terminal pins and accessible labels', () => {
+    expect(getTerminalPinLabel('ground', 'minus', 'target')).toBe('GND');
+    expect(getTerminalPinLabel('ground', 'minus', 'source')).toBe('GND');
+    expect(getTerminalAccessibleLabel('ground', 'minus', 'target')).toBe('GND Masse');
+    expect(getTerminalAccessibleLabel('ground', 'minus', 'source')).toBe('GND Masse');
   });
 
   it('distinguishes fusedBusbar slot inputs (Eingang) from slot outputs (Abgang)', () => {
