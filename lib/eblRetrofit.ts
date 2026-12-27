@@ -17,7 +17,7 @@ import {
   type ElectroblockShuntRouting,
   type ElectroblockTrennrelaisMode,
 } from './domain/electroblock';
-import type { CableEdgeData } from './domain/cableEdgeData';
+import { createCableEdge, type CableEdgeData } from './domain/cableEdgeData';
 import type { PlannerEdge, PlannerNode } from './domain/graph';
 
 export type EblModelId =
@@ -322,9 +322,8 @@ function makeDcEdge(params: {
   fuseOffset?: number;
   label?: string;
 }): PlannerEdge<CableEdgeData> {
-  return {
+  return createCableEdge({
     id: params.id,
-    type: 'cable',
     source: params.source,
     target: params.target,
     sourceHandle: params.sourceHandle,
@@ -338,7 +337,7 @@ function makeDcEdge(params: {
       ...(params.fuseOffset !== undefined ? { fuseOffset: params.fuseOffset } : {}),
       intent: 'auto',
     },
-  };
+  });
 }
 
 function makeAcEdge(params: {
@@ -352,9 +351,8 @@ function makeAcEdge(params: {
   withRcbo?: boolean;
   fuseSize?: number;
 }): PlannerEdge<CableEdgeData> {
-  return {
+  return createCableEdge({
     id: params.id,
-    type: 'cable',
     source: params.source,
     target: params.target,
     sourceHandle: params.sourceHandle,
@@ -377,7 +375,7 @@ function makeAcEdge(params: {
         : {}),
       intent: 'auto',
     },
-  };
+  });
 }
 
 /**
@@ -553,7 +551,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
     data: {
       label: 'Plus-Sammelschiene (+12V)',
       designator: 'X2',
-      pole: 'plus',
+      role: 'positive',
       rating: busbarRating,
     },
   });
@@ -565,7 +563,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
     data: {
       label: 'Minus-Sammelschiene (GND)',
       designator: 'X3',
-      pole: 'minus',
+      role: 'negative',
       rating: busbarRating,
     },
   });

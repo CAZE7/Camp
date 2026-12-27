@@ -3,11 +3,19 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-const MOBILE_NAV_ITEMS = [
+interface MobileNavItem {
+  readonly href: string;
+  readonly label: string;
+  readonly icon: string;
+  readonly accent?: boolean;
+  readonly matchPrefixes?: readonly string[];
+}
+
+const MOBILE_NAV_ITEMS: readonly MobileNavItem[] = [
   {
     href: '/',
     label: 'Start',
-    icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z',
+    icon: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10',
   },
   {
     href: '/camper-elektrik',
@@ -15,21 +23,34 @@ const MOBILE_NAV_ITEMS = [
     icon: 'M13 2 3 14h9l-1 8 10-12h-9l1-8z',
   },
   {
-    href: '/tools/dach',
-    label: 'Dach',
-    icon: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8m0-6v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41',
-  },
-  {
     href: '/rechner',
     label: 'Rechner',
     icon: 'M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m2 4h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h.01M12 19h4',
+    matchPrefixes: ['/rechner', '/tools'],
   },
-] as const;
+  {
+    href: '/guides',
+    label: 'Guides',
+    icon: 'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z',
+    matchPrefixes: ['/guides', '/beispiele'],
+  },
+  {
+    href: '/planer',
+    label: 'Planer',
+    icon: 'M3 7l2 2 4-4M3 17l2 2 4-4M13 6h8M13 12h8M13 18h8',
+    accent: true,
+  },
+];
 
-function isActive(pathname: string | null, href: string): boolean {
+function matchesPrefix(pathname: string, prefix: string): boolean {
+  if (prefix === '/') return pathname === '/';
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+function isActive(pathname: string | null, item: MobileNavItem): boolean {
   if (!pathname) return false;
-  if (href === '/') return pathname === '/';
-  return pathname === href || pathname.startsWith(`${href}/`);
+  const prefixes = item.matchPrefixes ?? [item.href];
+  return prefixes.some((prefix) => matchesPrefix(pathname, prefix));
 }
 
 /**
@@ -47,20 +68,24 @@ export function MobileBottomNav() {
   return (
     <nav
       data-mobile-bottom-nav=""
-      className="fixed inset-x-0 bottom-0 z-chrome border-t border-rule bg-surface-panel md:hidden"
+      className="fixed inset-x-0 bottom-0 z-chrome border-t border-rule bg-surface-panel pb-[env(safe-area-inset-bottom)] md:hidden"
       aria-label="Schnellnavigation"
     >
-      <div className="mx-auto grid h-16 max-w-lg grid-cols-4">
+      <div className="mx-auto grid h-16 max-w-lg grid-cols-5">
         {MOBILE_NAV_ITEMS.map((item) => {
-          const active = isActive(pathname, item.href);
+          const active = isActive(pathname, item);
+          const linkToneClass = item.accent
+            ? 'font-semibold text-oxide hover:text-oxide/80'
+            : active
+              ? 'font-semibold text-ink'
+              : 'font-medium text-ink-soft hover:text-ink';
+
           return (
             <Link
               key={item.href}
               href={item.href}
               aria-current={active ? 'page' : undefined}
-              className={`relative flex h-full flex-col items-center justify-center gap-1 px-1 text-xs leading-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-oxide ${
-                active ? 'font-semibold text-ink' : 'font-medium text-ink-soft hover:text-ink'
-              }`}
+              className={`relative flex h-full flex-col items-center justify-center gap-1 px-1 text-xs leading-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-oxide ${linkToneClass}`}
             >
               {active && (
                 <span
@@ -70,7 +95,7 @@ export function MobileBottomNav() {
               )}
               <svg
                 aria-hidden="true"
-                className="h-5 w-5"
+                className={active && !item.accent ? 'h-5 w-5 text-oxide' : 'h-5 w-5'}
                 fill="none"
                 stroke="currentColor"
                 strokeLinecap="round"

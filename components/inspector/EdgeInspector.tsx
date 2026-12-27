@@ -1,6 +1,7 @@
 import { type Connection, type Edge } from '@xyflow/react';
 import { RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
 import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorReadOnlyContext, InspectorSection, useInspectorReadOnly } from './InspectorSection';
 import { formatFuseTypeOption, RcdTypeSelectField } from './ProtectionControls';
@@ -487,30 +488,29 @@ export function EdgeInspector({
             zu erklären — jeder Auto-Wire-Lauf konnte sie einsammeln. */}
               <fieldset className="flex flex-col">
                 <legend className="insp-field__label">Verbindlichkeit</legend>
-                <div
-                  role="radiogroup"
+                <RadioCardGroup
+                  value={selectedIntent}
+                  onChange={(nextIntent) => {
+                    if (isReadOnly) return;
+                    onChangeIntent?.(edge.id, nextIntent);
+                  }}
+                  readOnly={isReadOnly}
                   aria-label="Verbindlichkeit"
                   aria-describedby="edge-intent-help"
                   className="flex gap-1"
                 >
                   {INTENT_CHOICES.map((choice) => (
-                    <button
+                    <RadioCardOption
                       key={choice.value}
-                      type="button"
-                      role="radio"
+                      value={choice.value}
                       data-testid={`edge-intent-${choice.value}`}
-                      aria-checked={selectedIntent === choice.value}
                       title={choice.hint}
-                      onClick={() => {
-                        if (isReadOnly) return;
-                        onChangeIntent?.(edge.id, choice.value);
-                      }}
-                      className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded border border-border px-1 py-1 text-center text-xs leading-tight font-semibold break-words hyphens-auto text-muted-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-checked:border-accent aria-checked:bg-accent aria-checked:text-foreground"
+                      className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded border border-border px-1 py-1 text-center text-xs leading-tight font-semibold break-words hyphens-auto text-muted-foreground hover:bg-accent aria-checked:border-accent aria-checked:bg-accent aria-checked:text-foreground"
                     >
                       {choice.label}
-                    </button>
+                    </RadioCardOption>
                   ))}
-                </div>
+                </RadioCardGroup>
                 <p id="edge-intent-help" className="insp-field__help">
                   {INTENT_CHOICES.find((choice) => choice.value === selectedIntent)?.hint}
                 </p>

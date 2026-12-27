@@ -1,14 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AutoFixReviewDialog } from './AutoFixReviewDialog';
 import { WarningCenter } from './WarningCenter';
+import { PlannerPhoneView } from './PlannerPhoneShell';
+import type { PlannerActions } from '../hooks/usePlannerActions';
+import { aggregateFindings, type PlannerValidationState } from '../hooks/usePlannerValidation';
 import { computeAutoFixPlan } from '../../../lib/verify/autoFixPlan';
 import { fixtureEdge, fixtureNode, houseBattery } from '../../../lib/verify/planFixtures';
 import {
   PLANNER_VERIFICATION_OPTIONS,
   verificationReportFor,
+  verificationSummary,
   verificationWarnings,
 } from '../utils/verificationWarnings';
+import { nextStepSummary } from '../utils/verificationActions';
 import { buildDomainWarnings } from '../utils/domainWarnings';
 import { toPlainGerman } from '../utils/plainGerman';
 import { TEMPLATE_ALLROUNDER } from '../templates';
@@ -285,5 +290,145 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
       }
       expect(checkbox).toHaveAccessibleDescription(`${valuesEl!.textContent} ${plainReasons.join(' ')}`);
     }
+  });
+});
+
+function buildValidationState(
+  nodes: PlannerFlowNode[],
+  edges: Edge<CableEdgeData>[],
+  viewMode: 'electric' | 'water' = 'electric'
+): PlannerValidationState {
+  const report = verificationReportFor(nodes, edges);
+  const liveWarnings = verificationWarnings(report);
+  const domainWarnings = buildDomainWarnings({ viewMode, nodes, edges, liveWarnings });
+  return {
+    liveWarnings,
+    domainWarnings,
+    findingCounts: aggregateFindings(domainWarnings),
+    verificationReport: report,
+    verificationSummary: verificationSummary(report),
+    nextStep: nextStepSummary(report),
+  };
+}
+
+describe('AutoFixReviewDialog & PhoneCheckView Integration', () => {
+  const stubActions = {} as PlannerActions;
+
+  beforeEach(() => {
+    const { nodes, edges } = buildFixture();
+    usePlannerStore.setState({
+      nodes,
+      edges,
+      waterNodes: [],
+      waterEdges: [],
+      viewMode: 'electric',
+      planView: 'detail',
+      readOnlyShare: false,
+      plannerMessage: null,
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+      electricalRevision: 1,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('zeigt „Korrektur-Vorschau öffnen“ in PhoneCheckView, stellt Fokus beim Schließen wieder her und übernimmt Änderungen inkl. Bestätigung', () => {
+    const { nodes, edges } = buildFixture();
+    const validation = buildValidationState(nodes, edges);
+
+    render(
+      <PlannerPhoneView
+        view="pruefung"
+        actions={stubActions}
+        validation={validation}
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const openReviewBtn = screen.getByTestId('open-auto-fix-review');
+    expect(openReviewBtn).toHaveTextContent('Korrektur-Vorschau öffnen');
+    expect(openReviewBtn).toHaveClass('min-h-11');
+
+    // Öffnen und über Abbrechen schließen -> Fokus kehrt zum Auslöser zurück
+    openReviewBtn.focus();
+    fireEvent.click(openReviewBtn);
+    expect(screen.getByTestId('auto-fix-review-dialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    expect(screen.queryByTestId('auto-fix-review-dialog')).not.toBeInTheDocument();
+    expect(openReviewBtn).toHaveFocus();
+
+    // Erneut öffnen und Änderungen übernehmen -> ein Undo-Schritt + deutsche Bestätigungsmeldung
+    fireEvent.click(openReviewBtn);
+    expect(screen.getByTestId('auto-fix-review-dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('auto-fix-apply-btn'));
+
+    expect(screen.queryByTestId('auto-fix-review-dialog')).not.toBeInTheDocument();
+    const stateAfter = usePlannerStore.getState();
+    expect(stateAfter.historyPast).toHaveLength(1);
+    expect(stateAfter.edges.find((e) => e.id === 'e-bat-bus')?.data?.fuseOffset).toBe(0);
+    expect(stateAfter.edges.find((e) => e.id === 'e-bus-load1')?.data?.crossSection).toBeGreaterThan(1.5);
+    expect(stateAfter.plannerMessage).toEqual({
+      type: 'success',
+      message: '2 Leitungsänderungen aus der Korrektur-Vorschau übernommen.',
+    });
+  });
+
+  it('blendet „Korrektur-Vorschau öffnen“ in PhoneCheckView im schreibgeschützten Modus, im Wasserplan und ohne korrigierbare Verstöße aus', () => {
+    const { nodes, edges } = buildFixture();
+    const validation = buildValidationState(nodes, edges);
+
+    // Schreibgeschützt
+    usePlannerStore.setState({ readOnlyShare: true });
+    const { rerender } = render(
+      <PlannerPhoneView
+        view="pruefung"
+        actions={stubActions}
+        validation={validation}
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('open-auto-fix-review')).not.toBeInTheDocument();
+
+    // Wasserplan
+    act(() => {
+      usePlannerStore.setState({ readOnlyShare: false, viewMode: 'water' });
+    });
+    rerender(
+      <PlannerPhoneView
+        view="pruefung"
+        actions={stubActions}
+        validation={buildValidationState(nodes, edges, 'water')}
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('open-auto-fix-review')).not.toBeInTheDocument();
+
+    // Keine korrigierbaren Verstöße
+    act(() => {
+      usePlannerStore.setState({ readOnlyShare: false, viewMode: 'electric' });
+    });
+    rerender(
+      <PlannerPhoneView
+        view="pruefung"
+        actions={stubActions}
+        validation={{ ...validation, domainWarnings: [] }}
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('open-auto-fix-review')).not.toBeInTheDocument();
   });
 });
