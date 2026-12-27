@@ -242,7 +242,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         planView={planView}
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode(!focusMode)}
-        onSearch={actions.openSearch}
+        onSearch={actions.toggleSearch}
         isSearchOpen={isCanvasSearchOpen}
         overflow={actions.overflow}
         openMenu={openMenu}

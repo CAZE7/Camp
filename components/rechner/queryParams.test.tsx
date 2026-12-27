@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
 import { BATTERY_CHEMISTRIES } from '@/lib/batterySizing';
@@ -18,6 +18,11 @@ import {
   parseLadeboosterSizingQuery,
   parseSolarSizingQuery,
   parseVoltageDropQuery,
+  serializeBatterySizingQuery,
+  serializeCableSizingQuery,
+  serializeInverterSizingQuery,
+  serializeSolarSizingQuery,
+  serializeVoltageDropQuery,
 } from './queryParams';
 
 function setUrlSearch(search: string): void {
@@ -232,5 +237,141 @@ describe('Calculator URL query hydration on mount', () => {
     render(<WechselrichterRechner />);
     expect((screen.getByLabelText('Systemspannung') as HTMLSelectElement).value).toBe('12');
     expect(screen.getByRole('status').textContent).toContain('Erforderliche Dauerleistung');
+  });
+});
+
+describe('queryParams serializers, defaults, presets, URL sync, and copy-link', () => {
+  it('serialisiert alle fünf Elektro-Rechner und liest sie verlustfrei wieder ein', () => {
+    const cable = serializeCableSizingQuery({ currentA: 15, lengthM: 6.5, systemVoltageV: 24 });
+    expect(parseCableSizingQuery(cable, SYSTEM_VOLTAGES)).toEqual({
+      currentRaw: '15',
+      lengthRaw: '6.5',
+      voltage: '24',
+    });
+
+    const drop = serializeVoltageDropQuery({
+      currentA: 10,
+      lengthM: 5,
+      crossSectionMm2: 2.5,
+      systemVoltageV: 12,
+    });
+    expect(parseVoltageDropQuery(drop, SYSTEM_VOLTAGES, VDE_SIZES)).toEqual({
+      currentRaw: '10',
+      lengthRaw: '5',
+      crossSection: '2.5',
+      voltage: '12',
+    });
+
+    const battery = serializeBatterySizingQuery({
+      dailyEnergyWh: 1600,
+      autonomyDays: 3,
+      systemVoltageV: 12,
+      chemistry: 'LiFePO4',
+      reservePercent: 10,
+    });
+    expect(parseBatterySizingQuery(battery, SYSTEM_VOLTAGES, BATTERY_CHEMISTRIES)).toEqual({
+      energyRaw: '1600',
+      daysRaw: '3',
+      voltage: '12',
+      chemistry: 'LiFePO4',
+      reserveRaw: '10',
+    });
+
+    const solar = serializeSolarSizingQuery({
+      dailyEnergyWh: 1200,
+      yieldKwhPerKwpDay: 3,
+      systemVoltageV: 24,
+      panelWatts: 200,
+      deratePercent: 10,
+      winterDesign: true,
+    });
+    expect(parseSolarSizingQuery(solar, SYSTEM_VOLTAGES)).toEqual({
+      energyRaw: '1200',
+      yieldRaw: '3',
+      voltage: '24',
+      panelRaw: '200',
+      derateRaw: '10',
+      winter: true,
+    });
+
+    const inverter = serializeInverterSizingQuery({
+      systemVoltageV: 24,
+      loads: [
+        { name: 'Kühlschrank', watts: 120, loadCategory: 'compressor' },
+        { name: 'Pumpe', watts: 250, loadCategory: 'pump', surgeMultiplier: 4.5 },
+      ],
+    });
+    expect(parseInverterSizingQuery(inverter, SYSTEM_VOLTAGES, INVERTER_LOAD_CATEGORIES)).toEqual({
+      voltage: '24',
+      appliances: [
+        { id: 1, name: 'Kühlschrank', wattsRaw: '120', loadCategory: 'compressor', customMultiplierRaw: '' },
+        { id: 2, name: 'Pumpe', wattsRaw: '250', loadCategory: 'pump', customMultiplierRaw: '4.5' },
+      ],
+    });
+  });
+
+  it('zeigt beim Erstaufruf ohne Query sofort ein Ergebnis und überschreibt die URL erst nach Bearbeitung', () => {
+    const { unmount: unmountBattery } = render(<BatteriekapazitaetRechner />);
+    expect(screen.getByRole('status').textContent).toContain('Empfohlene Nennkapazität');
+    expect(window.location.search).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: /Autark \(1\.600 Wh · 3 Tage\)/ }));
+    expect((screen.getByLabelText('Tagesbedarf in Wattstunden') as HTMLInputElement).value).toBe('1600');
+    expect(window.location.search).toContain('dailyEnergyWh=1600');
+    expect(window.location.search).toContain('autonomyDays=3');
+    unmountBattery();
+
+    setUrlSearch('');
+    const { unmount: unmountSolar } = render(<SolaranlageRechner />);
+    expect(screen.getByRole('status').textContent).toContain('Nötige Modulleistung');
+    expect(window.location.search).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /Ganzjahres-Camper/ }));
+    expect(window.location.search).toContain('winterDesign=true');
+    unmountSolar();
+
+    setUrlSearch('');
+    const { unmount: unmountDrop } = render(<SpannungsabfallRechner />);
+    expect(screen.getByRole('status').textContent).toContain('Spannungsfall der Leitung');
+    expect(window.location.search).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /Ladebooster \(30 A/ }));
+    expect(window.location.search).toContain('currentA=30');
+    expect(window.location.search).toContain('crossSectionMm2=10');
+    unmountDrop();
+
+    setUrlSearch('');
+    const { unmount: unmountCable } = render(<KabelquerschnittRechner />);
+    expect(screen.getByRole('status').textContent).toContain('Empfohlener Querschnitt');
+    expect(window.location.search).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /Kühlbox \(5 A · 4 m\)/ }));
+    expect(window.location.search).toContain('currentA=5');
+    expect(window.location.search).toContain('lengthM=4');
+    unmountCable();
+
+    setUrlSearch('');
+    render(<WechselrichterRechner />);
+    expect(window.location.search).toBe('');
+    fireEvent.change(screen.getByLabelText('Systemspannung'), { target: { value: '24' } });
+    expect(window.location.search).toContain('systemVoltageV=24');
+  });
+
+  it('kopiert über Link kopieren eine vollständige URL mit allen Eingaben und zeigt Inline-Feedback', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<BatteriekapazitaetRechner />);
+    fireEvent.click(screen.getByRole('button', { name: /Link kopieren/i }));
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: /Link kopiert/i })).toBeInTheDocument();
+    });
+
+    const copiedUrl = writeText.mock.calls[0]?.[0] as string;
+    expect(copiedUrl).toContain('dailyEnergyWh=1000');
+    expect(copiedUrl).toContain('autonomyDays=2');
+    expect(copiedUrl).toContain('chemistry=LiFePO4');
   });
 });

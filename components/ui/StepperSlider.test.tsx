@@ -19,7 +19,7 @@ describe('StepperSlider', () => {
 
     expect(screen.getByRole('button', { name: 'Innentemperatur verringern' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Innentemperatur erhöhen' })).toBeInTheDocument();
-    expect(screen.getByRole('slider', { name: 'Innentemperatur' })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Innentemperatur Schieberegler' })).toBeInTheDocument();
     expect(screen.getByText('20.0°C')).toBeInTheDocument();
   });
 
@@ -110,7 +110,7 @@ describe('StepperSlider', () => {
       />
     );
 
-    const slider = screen.getByRole('slider', { name: 'Innentemperatur' });
+    const slider = screen.getByRole('slider', { name: 'Innentemperatur Schieberegler' });
     fireEvent.change(slider, { target: { value: '25' } });
 
     expect(handleChange).toHaveBeenCalledWith(25);
@@ -129,7 +129,7 @@ describe('StepperSlider', () => {
       />
     );
 
-    expect(screen.getByRole('slider', { name: 'Fensterfläche' })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Fensterfläche Schieberegler' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fensterfläche verringern' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fensterfläche erhöhen' })).toBeInTheDocument();
 

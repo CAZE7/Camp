@@ -8,6 +8,7 @@ import {
   CALCULATOR_SELECT_CLASS,
   CalculatorField,
   CalculatorMetricList,
+  CalculatorPresetStrip,
   CalculatorResultPanel,
   CalculatorShell,
   SystemVoltageSelect,
@@ -18,7 +19,12 @@ import {
   parseCalculatorInput,
   rangeMessage,
 } from '@/components/rechner/inputBounds';
-import { parseBatterySizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
+import {
+  parseBatterySizingQuery,
+  serializeBatterySizingQuery,
+  useLocationSearch,
+  useSyncCalculatorQuery,
+} from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import {
   BATTERY_CHEMISTRIES,
@@ -52,6 +58,44 @@ type State =
 
 const ERROR_ID = 'batterie-fehler';
 
+const BATTERY_PRESETS: readonly {
+  readonly id: string;
+  readonly label: string;
+  readonly energyWh: number;
+  readonly autonomyDays: number;
+  readonly voltage: string;
+  readonly chemistry: BatteryChemistry;
+  readonly reservePercent: number;
+}[] = [
+  {
+    id: 'wochenende',
+    label: 'Wochenend-Camper (600 Wh · 1 Tag)',
+    energyWh: 600,
+    autonomyDays: 1,
+    voltage: '12',
+    chemistry: 'LiFePO4',
+    reservePercent: 0,
+  },
+  {
+    id: 'reisefahrzeug',
+    label: 'Reisefahrzeug (1.000 Wh · 2 Tage)',
+    energyWh: 1000,
+    autonomyDays: 2,
+    voltage: '12',
+    chemistry: 'LiFePO4',
+    reservePercent: 0,
+  },
+  {
+    id: 'autark',
+    label: 'Autark (1.600 Wh · 3 Tage)',
+    energyWh: 1600,
+    autonomyDays: 3,
+    voltage: '12',
+    chemistry: 'LiFePO4',
+    reservePercent: 0,
+  },
+];
+
 export function BatteriekapazitaetRechner() {
   const search = useLocationSearch();
   const hydrated = useMemo(
@@ -65,11 +109,18 @@ export function BatteriekapazitaetRechner() {
   const [chemistryOverride, setChemistry] = useState<BatteryChemistry | undefined>(undefined);
   const [reserveOverride, setReserveRaw] = useState<string | undefined>(undefined);
 
-  const energyRaw = energyOverride ?? hydrated.energyRaw ?? '';
-  const daysRaw = daysOverride ?? hydrated.daysRaw ?? '1';
+  const energyRaw = energyOverride ?? hydrated.energyRaw ?? '1000';
+  const daysRaw = daysOverride ?? hydrated.daysRaw ?? '2';
   const voltage = voltageOverride ?? hydrated.voltage ?? '12';
   const chemistry = chemistryOverride ?? hydrated.chemistry ?? 'LiFePO4';
   const reserveRaw = reserveOverride ?? hydrated.reserveRaw ?? '0';
+
+  const hasUserEdited =
+    energyOverride !== undefined ||
+    daysOverride !== undefined ||
+    voltageOverride !== undefined ||
+    chemistryOverride !== undefined ||
+    reserveOverride !== undefined;
 
   const energy = parseCalculatorInput(energyRaw);
   const days = parseCalculatorInput(daysRaw);
@@ -110,6 +161,19 @@ export function BatteriekapazitaetRechner() {
     };
   }
 
+  const shareQuery =
+    state.kind === 'result' && energy !== null && days !== null
+      ? serializeBatterySizingQuery({
+          dailyEnergyWh: energy,
+          autonomyDays: days,
+          systemVoltageV,
+          chemistry,
+          reservePercent: reserve,
+        })
+      : null;
+
+  useSyncCalculatorQuery(shareQuery, hasUserEdited);
+
   const isInvalid = state.kind === 'invalid';
   const energyInvalid = isInvalid && (energy === null || !isWithinBounds(energy, BATTERY_BOUNDS.energyWh));
   const daysInvalid = isInvalid && (days === null || !isWithinBounds(days, BATTERY_BOUNDS.autonomyDays));
@@ -119,6 +183,26 @@ export function BatteriekapazitaetRechner() {
     <CalculatorShell
       inputs={
         <>
+          <CalculatorPresetStrip
+            presets={BATTERY_PRESETS.map((preset) => ({
+              id: preset.id,
+              label: preset.label,
+              active:
+                energy === preset.energyWh &&
+                days === preset.autonomyDays &&
+                voltage === preset.voltage &&
+                chemistry === preset.chemistry &&
+                reserve === preset.reservePercent,
+              onSelect: () => {
+                setEnergyRaw(String(preset.energyWh));
+                setDaysRaw(String(preset.autonomyDays));
+                setVoltage(preset.voltage);
+                setChemistry(preset.chemistry);
+                setReserveRaw(String(preset.reservePercent));
+              },
+            }))}
+          />
+
           <CalculatorField
             id="batterie-energie"
             label="Tagesbedarf in Wattstunden"
@@ -228,6 +312,7 @@ export function BatteriekapazitaetRechner() {
 
               <SizingHandoffFooter
                 summary={`Übergibt ${formatFixedDe(state.result.recommendedNominalAh, 0)} Ah (${CHEMISTRY_LABEL[chemistry]}, ${voltage} V) an den Schaltplan.`}
+                shareQuery={shareQuery ?? ''}
                 onTransfer={() => {
                   if (energy === null || days === null) return;
                   useAppStore.getState().setSizingHandoff('battery', {

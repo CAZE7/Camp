@@ -129,6 +129,27 @@ export interface EnergyBalanceScenario {
   shoreHoursOverride?: number;
 }
 
+export interface ConsumptionComputationResult {
+  breakdown: DailyConsumptionBreakdown;
+  winterHeaterFactorApplied: boolean;
+  effectiveInverterEfficiency: number;
+  duplicateWaterLoads: DuplicateWaterLoadNotice[];
+}
+
+export interface BatteryStatsResult {
+  nominalCapacityAh: number;
+  usableCapacityAh: number;
+  effectiveDod: number;
+  batterySummary: string;
+}
+
+export interface EnergyBalancePrecomputed {
+  /** Ob die vorab berechneten Lasten mit Winter-Heizfaktor (2×) ermittelt wurden. */
+  isWinter: boolean;
+  consumption: ConsumptionComputationResult;
+  battery: BatteryStatsResult;
+}
+
 export interface EnergyBalanceInput {
   nodes: readonly Node[];
   edges: readonly Edge[];
@@ -138,6 +159,8 @@ export interface EnergyBalanceInput {
   /** Fallback-Solarleistung in Wp aus dem Dachplaner, wenn keine Solar-Nodes im Plan liegen. */
   calculatedSolarWatts?: number;
   scenario: EnergyBalanceScenario;
+  /** Optionale vorab berechnete Verbrauchs- und Batterie-Kennzahlen aus den geteilten Basis-Metriken. */
+  precomputed?: EnergyBalancePrecomputed;
 }
 
 export interface DuplicateWaterLoadNotice {
@@ -384,18 +407,14 @@ function computeConsumption(
   };
 }
 
-function computeBatteryStats(
+export function computeBatteryStats(
   nodes: readonly Node[],
   dailyConsumptionAh: number,
-  sysVoltage: number
-): {
-  nominalCapacityAh: number;
-  usableCapacityAh: number;
-  effectiveDod: number;
-  batterySummary: string;
-} {
+  sysVoltage: number,
+  precomputedHouseBank?: ReturnType<typeof summarizeHouseBankCapacity>
+): BatteryStatsResult {
   const averageSystemCurrentA = dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0;
-  const base = summarizeHouseBankCapacity(nodes, { averageSystemCurrentA });
+  const base = precomputedHouseBank ?? summarizeHouseBankCapacity(nodes, { averageSystemCurrentA });
 
   let psNominalAh = 0;
   let psUsableAh = 0;
@@ -510,14 +529,21 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
   const isManualYield = manualYield !== undefined;
   const effectiveYieldKwhPerKwpDay = isManualYield ? manualYield : preset.yieldKwhPerKwpDay;
 
+  const canReusePrecomputed =
+    input.precomputed !== undefined && input.precomputed.isWinter === preset.isWinter;
+
   const {
     breakdown: consumption,
     winterHeaterFactorApplied,
     effectiveInverterEfficiency,
     duplicateWaterLoads,
-  } = computeConsumption(input.nodes, input.edges, input.waterNodes ?? [], sysVoltage, preset.isWinter);
+  } = canReusePrecomputed
+    ? input.precomputed!.consumption
+    : computeConsumption(input.nodes, input.edges, input.waterNodes ?? [], sysVoltage, preset.isWinter);
 
-  const battery = computeBatteryStats(input.nodes, consumption.totalAh, sysVoltage);
+  const battery = canReusePrecomputed
+    ? input.precomputed!.battery
+    : computeBatteryStats(input.nodes, consumption.totalAh, sysVoltage);
   const dodLimitPercent = Math.round(battery.effectiveDod * 100);
   const dodFloorPercent = Math.max(0, Math.min(100, 100 - dodLimitPercent));
 

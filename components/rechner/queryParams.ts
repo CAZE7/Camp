@@ -13,7 +13,7 @@
  * (`initial-js-budget` & `checkCalculatorBundles`).
  */
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 import type { BatteryChemistry } from '@/lib/batterySizing';
 import type { InverterLoadCategory } from '@/lib/inverterSizing';
@@ -26,6 +26,20 @@ const getClientSearch = () => (typeof window !== 'undefined' ? window.location.s
 /** Liest `window.location.search` hydration-sicher auf dem Client (`''` im SSR). */
 export function useLocationSearch(): string {
   return useSyncExternalStore(subscribeNoop, getClientSearch, getServerSearch);
+}
+
+/**
+ * Synchronisiert gültige Nutzereingaben per `history.replaceState` in die URL,
+ * ohne History-Einträge anzulegen und erst nach Hydration + Nutzereingabe.
+ */
+export function useSyncCalculatorQuery(queryString: string | null, shouldSync: boolean): void {
+  useEffect(() => {
+    if (!shouldSync || queryString === null || typeof window === 'undefined') return;
+    const nextSearch = queryString.startsWith('?') || queryString === '' ? queryString : `?${queryString}`;
+    if (window.location.search === nextSearch) return;
+    const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+    window.history.replaceState(window.history.state, '', nextUrl);
+  }, [queryString, shouldSync]);
 }
 
 /**
@@ -249,4 +263,106 @@ export function parseLadeboosterSizingQuery(
     driveHoursRaw: parseNumericParam(params, 'driveHours'),
     alternatorARaw: parseNumericParam(params, 'alternatorA'),
   };
+}
+
+function toQueryString(params: URLSearchParams): string {
+  const serialized = params.toString();
+  return serialized ? `?${serialized}` : '';
+}
+
+export interface CableSizingQueryInput {
+  currentA: number;
+  lengthM: number;
+  systemVoltageV: number;
+}
+
+export function serializeCableSizingQuery(values: CableSizingQueryInput): string {
+  const params = new URLSearchParams();
+  params.set('currentA', String(values.currentA));
+  params.set('lengthM', String(values.lengthM));
+  params.set('systemVoltageV', String(values.systemVoltageV));
+  return toQueryString(params);
+}
+
+export interface VoltageDropQueryInput {
+  currentA: number;
+  lengthM: number;
+  crossSectionMm2: number;
+  systemVoltageV: number;
+}
+
+export function serializeVoltageDropQuery(values: VoltageDropQueryInput): string {
+  const params = new URLSearchParams();
+  params.set('currentA', String(values.currentA));
+  params.set('lengthM', String(values.lengthM));
+  params.set('crossSectionMm2', String(values.crossSectionMm2));
+  params.set('systemVoltageV', String(values.systemVoltageV));
+  return toQueryString(params);
+}
+
+export interface BatterySizingQueryInput {
+  dailyEnergyWh: number;
+  autonomyDays: number;
+  systemVoltageV: number;
+  chemistry: BatteryChemistry;
+  reservePercent: number;
+}
+
+export function serializeBatterySizingQuery(values: BatterySizingQueryInput): string {
+  const params = new URLSearchParams();
+  params.set('dailyEnergyWh', String(values.dailyEnergyWh));
+  params.set('autonomyDays', String(values.autonomyDays));
+  params.set('systemVoltageV', String(values.systemVoltageV));
+  params.set('chemistry', values.chemistry);
+  params.set('reservePercent', String(values.reservePercent));
+  return toQueryString(params);
+}
+
+export interface SolarSizingQueryInput {
+  dailyEnergyWh: number;
+  yieldKwhPerKwpDay: number;
+  systemVoltageV: number;
+  panelWatts: number;
+  deratePercent: number;
+  winterDesign: boolean;
+}
+
+export function serializeSolarSizingQuery(values: SolarSizingQueryInput): string {
+  const params = new URLSearchParams();
+  params.set('dailyEnergyWh', String(values.dailyEnergyWh));
+  params.set('yieldKwhPerKwpDay', String(values.yieldKwhPerKwpDay));
+  params.set('systemVoltageV', String(values.systemVoltageV));
+  params.set('panelWatts', String(values.panelWatts));
+  params.set('deratePercent', String(values.deratePercent));
+  params.set('winterDesign', values.winterDesign ? 'true' : 'false');
+  return toQueryString(params);
+}
+
+export interface InverterLoadQueryInput {
+  name?: string;
+  watts: number;
+  loadCategory: InverterLoadCategory;
+  surgeMultiplier?: number;
+}
+
+export interface InverterSizingQueryInput {
+  systemVoltageV: number;
+  loads: readonly InverterLoadQueryInput[];
+}
+
+export function serializeInverterSizingQuery(values: InverterSizingQueryInput): string {
+  const params = new URLSearchParams();
+  params.set('systemVoltageV', String(values.systemVoltageV));
+  values.loads.slice(0, MAX_HYDRATED_LOADS).forEach((load, index) => {
+    params.set(`loads[${index}].watts`, String(load.watts));
+    params.set(`loads[${index}].loadCategory`, load.loadCategory);
+    if (load.surgeMultiplier !== undefined) {
+      params.set(`loads[${index}].surgeMultiplier`, String(load.surgeMultiplier));
+    }
+    const trimmedName = load.name?.trim().slice(0, 60);
+    if (trimmedName) {
+      params.set(`loads[${index}].name`, trimmedName);
+    }
+  });
+  return toQueryString(params);
 }

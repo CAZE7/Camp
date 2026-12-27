@@ -10,6 +10,7 @@ import {
   CopyPlus,
   Crosshair,
   Maximize2,
+  RotateCcw,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -147,6 +148,20 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     Boolean(state.targetId) &&
     viewMode !== 'water' &&
     planView !== 'single-line';
+  const targetEdge =
+    state.targetType === 'edge' && state.targetId
+      ? edges.find((edge) => edge.id === state.targetId)
+      : undefined;
+  const lockedWaypoints = (targetEdge?.data as { lockedWaypoints?: readonly unknown[] } | undefined)
+    ?.lockedWaypoints;
+  const canResetRoute =
+    !readOnlyShare &&
+    state.targetType === 'edge' &&
+    Boolean(state.targetId) &&
+    viewMode !== 'water' &&
+    planView !== 'single-line' &&
+    Array.isArray(lockedWaypoints) &&
+    lockedWaypoints.length >= 2;
   const ref = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -200,7 +215,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   useClampedPopoverPosition({
     open: true,
     onPosition: place,
-    repositionKey: `${state.targetType}:${state.targetId ?? ''}:${headerLabel ?? ''}:${deleteLabel}:${String(readOnlyShare)}:${String(pasteDisabled)}:${String(fitViewDisabled)}:${String(clearSelectionDisabled)}`,
+    repositionKey: `${state.targetType}:${state.targetId ?? ''}:${headerLabel ?? ''}:${deleteLabel}:${String(readOnlyShare)}:${String(pasteDisabled)}:${String(fitViewDisabled)}:${String(clearSelectionDisabled)}:${String(canResetRoute)}`,
   });
 
   useEffect(() => {
@@ -285,6 +300,24 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
       );
     }
     closeMenu(false);
+  };
+
+  const resetRouteTarget = () => {
+    if (!canResetRoute || !state.targetId) return;
+    const store = usePlannerStore.getState();
+    if (store.readOnlyShare) return;
+    store.setEdgeIntent(state.targetId, 'auto');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('planner-action-feedback', {
+          detail: {
+            type: 'info',
+            message: 'Kabelverlauf zurückgesetzt.',
+          },
+        })
+      );
+    }
+    closeMenu(true);
   };
 
   const duplicateTarget = () => {
@@ -451,6 +484,12 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
             <button type="button" role="menuitem" className={ITEM_CLASS} onClick={reconnectTarget}>
               <ArrowLeftRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               Verbindung umhängen
+            </button>
+          )}
+          {canResetRoute && (
+            <button type="button" role="menuitem" className={ITEM_CLASS} onClick={resetRouteTarget}>
+              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Verlauf zurücksetzen
             </button>
           )}
           <button type="button" role="menuitem" className={ITEM_CLASS} onClick={focusTarget}>

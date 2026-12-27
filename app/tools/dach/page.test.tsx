@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Node } from '@xyflow/react';
 import type { RoofNodeData } from '@/components/nodes/types';
 import DachPlanerPage from './page';
+import DachPlanerInner from './DachPlanerInner';
 import { DachPanel } from './components/DachPanel';
 import { useAppStore } from '@/lib/store';
 import { DACH_PLANER_STORAGE_KEY } from '@/lib/storageKeys';
@@ -35,6 +36,18 @@ vi.mock('@/lib/store', () => {
 // Mock Next/Link
 vi.mock('next/link', () => ({
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+// Mock next/dynamic to resolve DachPlanerInner synchronously in JSDOM tests
+vi.mock('next/dynamic', () => ({
+  default: (loader: () => Promise<unknown>) => {
+    if (loader.toString().includes('DachPlanerInner')) {
+      return function DynamicDachPlanerInnerStub() {
+        return <DachPlanerInner />;
+      };
+    }
+    return () => null;
+  },
 }));
 
 // Mock React Flow
@@ -315,11 +328,22 @@ describe('DachPlanerPage', () => {
     consoleErrorSpy.mockRestore();
   });
 
-  it('allows changing vehicle model via select', () => {
+  it('allows changing vehicle model via select and updates roof dimensions and persisted state', () => {
     render(<DachPlanerPage />);
 
-    const selectTrigger = screen.getByRole('combobox');
+    const selectTrigger = screen.getByRole('combobox', { name: 'Fahrzeug Modell' }) as HTMLSelectElement;
     expect(selectTrigger).toBeInTheDocument();
+    expect(selectTrigger.tagName).toBe('SELECT');
+    expect(screen.getByText(/140 × 267 cm/)).toBeInTheDocument();
+
+    fireEvent.change(selectTrigger, { target: { value: 'sprinter-l2' } });
+    expect(selectTrigger.value).toBe('sprinter-l2');
+    expect(screen.getByText(/135 × 337 cm/)).toBeInTheDocument();
+
+    const persisted = JSON.parse(window.localStorage.getItem(DACH_PLANER_STORAGE_KEY) ?? '{}') as {
+      selectedVehicleId?: string;
+    };
+    expect(persisted.selectedVehicleId).toBe('sprinter-l2');
   });
 
   it('exposes named aside landmark, h2 section headings, and polite live regions', () => {

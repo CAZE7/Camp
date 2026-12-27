@@ -7,6 +7,7 @@ import {
   compareGithubRepoMetadata,
   decideSameAsReciprocity,
   fetchGithubRepoMetadata,
+  isValidPinterestDomainVerifyToken,
   readCanonicalPackageMetadata,
   reciprocityGateModeFromEnv,
   runSameAsReciprocityCheck,
@@ -47,6 +48,55 @@ describe('checkPinterestDomainVerify', () => {
       verifyToken: '',
     });
     expect(result.status).toBe('ok');
+  });
+
+  it.each([
+    ['komplettes meta-Tag', '<meta name="p:domain_verify" content="abc123token" />'],
+    ['doppelte Anführungszeichen', '"abc123token"'],
+    ['einfache Anführungszeichen', "'abc123token'"],
+    ['Leerzeichen im Token', 'abc123 token'],
+    ['führendes/nachgestelltes Leerzeichen', ' abc123token '],
+    ['Zeilenumbruch im Token', 'abc123\ntoken'],
+    ['content-Attributfragment', 'content=abc123token'],
+  ])('lehnt ungültig formatiertes Token ab (%s)', (_label, malformed) => {
+    expect(isValidPinterestDomainVerifyToken(malformed)).toBe(false);
+    const result = checkPinterestDomainVerify({
+      sameAs: ['https://www.pinterest.com/elektroplanercamper/'],
+      verifyToken: malformed,
+    });
+    expect(result.status).toBe('warn');
+    expect(result.warningTitle).toBe('Pinterest-Domain-Verifizierung ungültig');
+    expect(result.warningMessage).toContain('NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY');
+    expect(result.warningMessage).not.toContain(malformed);
+  });
+
+  it('block-Modus liefert Exit-Code 1 bei ungültig formatiertem NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY', async () => {
+    const mockFetch: typeof fetch = () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            description: CANONICAL.description,
+            homepage: CANONICAL.homepage,
+            topics: CANONICAL.keywords,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        )
+      );
+
+    const decision = await runSameAsReciprocityCheck({
+      canonical: CANONICAL,
+      pinterestVerifyToken: '<meta name="p:domain_verify" content="abc123token" />',
+      fetchImpl: mockFetch,
+      mode: 'block',
+    });
+
+    expect(decision.exitCode).toBe(1);
+    expect(decision.annotations).toHaveLength(1);
+    expect(decision.annotations[0]).toMatch(/^::error title=Pinterest-Domain-Verifizierung ungültig::/);
+    expect(decision.summary).toContain('Deploy gestoppt');
   });
 });
 

@@ -43,7 +43,7 @@ export function CalculatorResultPanel({
       role="status"
       aria-live="polite"
       className={cn(
-        'flex min-h-64 flex-col justify-center border border-rule bg-surface-raised p-5',
+        'flex min-h-64 flex-col justify-start border border-rule bg-surface-raised p-5',
         sticky && 'md:sticky md:top-20 md:self-start'
       )}
     >
@@ -149,6 +149,45 @@ export function CalculatorField({
           {hint}
         </p>
       )}
+    </div>
+  );
+}
+
+export interface CalculatorPresetOption {
+  readonly id: string;
+  readonly label: string;
+  readonly active: boolean;
+  readonly onSelect: () => void;
+}
+
+export function CalculatorPresetStrip({
+  label = 'Schnellauswahl:',
+  presets,
+}: {
+  label?: string;
+  presets: readonly CalculatorPresetOption[];
+}) {
+  return (
+    <div className="space-y-1.5">
+      <span className="block text-xs font-medium text-ink-soft">{label}</span>
+      <div role="group" aria-label="Schnellauswahl" className="flex flex-wrap gap-2">
+        {presets.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            aria-pressed={preset.active}
+            onClick={preset.onSelect}
+            className={cn(
+              'border px-2.5 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
+              preset.active
+                ? 'border-ink bg-surface-hover font-medium text-ink'
+                : 'border-control-border bg-surface-raised text-ink hover:border-ink'
+            )}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

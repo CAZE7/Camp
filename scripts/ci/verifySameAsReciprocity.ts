@@ -174,13 +174,24 @@ export function readCanonicalPackageMetadata(packageJsonPath: string): Canonical
   return { repo, description, homepage, keywords };
 }
 
-/** Prüft, ob `NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY` gesetzt ist. */
+const PINTEREST_DOMAIN_VERIFY_TOKEN_RE = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * Prüft, ob ein Pinterest-Domain-Verifizierungstoken das erwartete nackte
+ * Token-Format hat (keine `<meta>`-Tags, Anführungszeichen oder Leerzeichen).
+ */
+export function isValidPinterestDomainVerifyToken(value: string): boolean {
+  return PINTEREST_DOMAIN_VERIFY_TOKEN_RE.test(value);
+}
+
+/** Prüft, ob `NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY` gesetzt und gültig formatiert ist. */
 export function checkPinterestDomainVerify(params: {
   sameAs?: readonly string[];
   verifyToken?: string | null;
 }): ReciprocityCheckItem {
   const sameAs = params.sameAs ?? ORGANIZATION_SAME_AS;
-  const token = (params.verifyToken ?? '').trim();
+  const rawToken = params.verifyToken ?? '';
+  const token = rawToken.trim();
 
   if (!hasPinterestSameAs(sameAs)) {
     return {
@@ -191,27 +202,42 @@ export function checkPinterestDomainVerify(params: {
     };
   }
 
-  if (token.length > 0) {
+  if (token.length === 0) {
     return {
       id: 'pinterest-domain-verify',
       label: 'Pinterest Domain Verify (`p:domain_verify`)',
-      status: 'ok',
+      status: 'warn',
       summary:
-        '`NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY` ist gesetzt; `<meta name="p:domain_verify">` wird gerendert.',
+        '`NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY` ist leer, obwohl ein Pinterest-Profil in `Organization.sameAs` steht. ' +
+        `Checkliste: \`${RECIPROCITY_DOC_PATH}\`.`,
+      warningTitle: 'Pinterest-Domain-Verifizierung fehlt',
+      warningMessage:
+        'NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY ist leer, während Organization.sameAs ein Pinterest-Profil enthält. ' +
+        `Repository-Variable setzen (siehe ${RECIPROCITY_DOC_PATH}).`,
+    };
+  }
+
+  if (!isValidPinterestDomainVerifyToken(rawToken)) {
+    return {
+      id: 'pinterest-domain-verify',
+      label: 'Pinterest Domain Verify (`p:domain_verify`)',
+      status: 'warn',
+      summary:
+        '`NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY` ist ungültig formatiert (nur den nackten Token-Wert ohne `<meta>`-Tag, Anführungszeichen oder Leerzeichen setzen). ' +
+        `Checkliste: \`${RECIPROCITY_DOC_PATH}\`.`,
+      warningTitle: 'Pinterest-Domain-Verifizierung ungültig',
+      warningMessage:
+        'NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY enthält ein ungültiges Format (erwartet wird nur der nackte Token-Wert ohne HTML-Tag, Anführungszeichen oder Leerzeichen). ' +
+        `Repository-Variable korrigieren (siehe ${RECIPROCITY_DOC_PATH}).`,
     };
   }
 
   return {
     id: 'pinterest-domain-verify',
     label: 'Pinterest Domain Verify (`p:domain_verify`)',
-    status: 'warn',
+    status: 'ok',
     summary:
-      '`NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY` ist leer, obwohl ein Pinterest-Profil in `Organization.sameAs` steht. ' +
-      `Checkliste: \`${RECIPROCITY_DOC_PATH}\`.`,
-    warningTitle: 'Pinterest-Domain-Verifizierung fehlt',
-    warningMessage:
-      'NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY ist leer, während Organization.sameAs ein Pinterest-Profil enthält. ' +
-      `Repository-Variable setzen (siehe ${RECIPROCITY_DOC_PATH}).`,
+      '`NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY` ist gesetzt; `<meta name="p:domain_verify">` wird gerendert.',
   };
 }
 
