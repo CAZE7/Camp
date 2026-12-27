@@ -45,9 +45,10 @@ function resolvePinTarget(card: PinCard): {
       );
     }
 
-    // Templates without a dedicated `/beispiele/...` detail page link directly
-    // into `/planer/?template=<id>` on the `schaltplan-vorlagen` board.
-    if (!template.detailPath) {
+    // Templates without a dedicated `/beispiele/...` detail page — or whose
+    // manifest pin card does not target that detail page directly — link into
+    // `/planer/?template=<id>` on the `schaltplan-vorlagen` board.
+    if (!template.detailPath || card.route !== template.detailPath) {
       const templateBoard = getDachBoardBySlug('schaltplan-vorlagen');
       if (!templateBoard) {
         throw new Error('Missing required DACH board "schaltplan-vorlagen" in DACH_BOARDS.');
