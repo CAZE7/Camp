@@ -24,7 +24,7 @@ import { CanvasDisplayOptions } from './CanvasDisplayOptions';
 import { PLANNER_MODES, PlannerModeSwitch } from './PlannerModeSwitch';
 import { PLAN_VIEWS, PlanViewSwitch } from './PlanViewSwitch';
 import { useDismissableLayer } from './useDismissableLayer';
-import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
+import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import type { Domain } from '../utils/domainFilter';
 
 function LivePhoneZoomReadout() {
@@ -121,10 +121,31 @@ export function PhoneCanvasTools({
   useDismissableLayer({
     open: sheetOpen,
     refs: [wrapRef],
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
     returnFocusTo: isLandscape ? landscapeToggleRef : portraitToggleRef,
     ignoreWhenModalOpen: true,
     onDismiss: () => setSheetOpen(false),
   });
+
+  useEffect(() => {
+    const handleOpenCanvasSearch = () => {
+      setSheetOpen(false);
+    };
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpenCanvasSearch);
+    return () => {
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpenCanvasSearch);
+    };
+  }, []);
+
+  const toggleSheet = useCallback(() => {
+    const nextOpen = !sheetOpen;
+    setSheetOpen(nextOpen);
+    if (nextOpen) {
+      window.dispatchEvent(new CustomEvent(CLOSE_CANVAS_SEARCH_EVENT));
+    }
+  }, [sheetOpen]);
 
   const updateScrollCues = useCallback(() => {
     const el = toolbarRef.current;
@@ -416,7 +437,7 @@ export function PhoneCanvasTools({
                   data-testid="phone-display-toggle"
                   aria-expanded={sheetOpen}
                   aria-controls="phone-controls-sheet"
-                  onClick={() => setSheetOpen((open) => !open)}
+                  onClick={toggleSheet}
                   className={`cad-btn ml-auto min-h-11 shrink-0 gap-1 px-2 text-xs ${
                     sheetOpen ? 'cad-btn--active' : 'cad-btn--line'
                   }`}
@@ -434,7 +455,7 @@ export function PhoneCanvasTools({
               aria-expanded={sheetOpen}
               aria-controls="phone-controls-sheet"
               aria-label={`${summaryLabel}: Ansicht und Darstellung ${sheetOpen ? 'schließen' : 'öffnen'}`}
-              onClick={() => setSheetOpen((open) => !open)}
+              onClick={toggleSheet}
               className={`planner-phone-summary-pill cad-btn ml-auto min-h-11 min-w-0 shrink-0 gap-1 rounded-full px-2.5 text-xs font-semibold ${
                 sheetOpen ? 'planner-phone-summary-pill--open' : ''
               }`}

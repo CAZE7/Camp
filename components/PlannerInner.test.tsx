@@ -1015,4 +1015,97 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       plannerState.isKabelplanOpen = false;
     }
   });
+
+  it('ignoriert Escape, wenn event.defaultPrevented bereits durch eine höhere Ebene gesetzt wurde', async () => {
+    const previousSetFocusMode = plannerState.setFocusMode;
+    const localSetFocusMode = vi.fn();
+    plannerState.focusMode = true;
+    plannerState.setFocusMode = localSetFocusMode;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+    setInspectorOpen.mockClear();
+
+    const captureOverlayHandler = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+      }
+    };
+
+    try {
+      render(<PlannerInner />);
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }));
+      });
+      const searchInput = await screen.findByTestId('canvas-search-input');
+      (searchInput as HTMLInputElement).blur();
+      setInspectorOpen.mockClear();
+
+      document.addEventListener('keydown', captureOverlayHandler, true);
+      try {
+        const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+        act(() => {
+          document.dispatchEvent(escEvent);
+        });
+        expect(escEvent.defaultPrevented).toBe(true);
+      } finally {
+        document.removeEventListener('keydown', captureOverlayHandler, true);
+      }
+
+      // Weder CanvasSearchBar noch Fokusmodus oder Auswahl dürfen auf denselben Tastendruck reagieren.
+      expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
+      expect(localSetFocusMode).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
+      expect(setInspectorOpen).not.toHaveBeenCalled();
+    } finally {
+      plannerState.focusMode = false;
+      plannerState.setFocusMode = previousSetFocusMode;
+      plannerState.selectedNodes = [];
+    }
+  });
+
+  it('stoppt nachgelagerte Document-Escape-Listener per stopImmediatePropagation beim Schließen der Canvas-Suche', async () => {
+    const previousSetFocusMode = plannerState.setFocusMode;
+    const localSetFocusMode = vi.fn();
+    plannerState.focusMode = true;
+    plannerState.setFocusMode = localSetFocusMode;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+
+    const trailingDocListener = vi.fn();
+
+    try {
+      render(<PlannerInner />);
+      document.addEventListener('keydown', trailingDocListener);
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }));
+      });
+      const searchInput = await screen.findByTestId('canvas-search-input');
+      (searchInput as HTMLInputElement).blur();
+      expect(searchInput).not.toHaveFocus();
+      trailingDocListener.mockClear();
+
+      const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      act(() => {
+        document.dispatchEvent(escEvent);
+      });
+
+      expect(escEvent.defaultPrevented).toBe(true);
+      expect(trailingDocListener).not.toHaveBeenCalled();
+      await waitFor(() => {
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      });
+      expect(localSetFocusMode).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', trailingDocListener);
+      plannerState.focusMode = false;
+      plannerState.setFocusMode = previousSetFocusMode;
+      plannerState.selectedNodes = [];
+    }
+  });
 });
