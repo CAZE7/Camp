@@ -12,7 +12,13 @@
  */
 import type { Edge, Node } from '@xyflow/react';
 import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
-import { readFusedBusbarSlots } from '../../../lib/domain/fusedBusbar';
+import { handlePolarity } from '../../../lib/domain/connectionPolicy';
+import {
+  parseFusedBusbarSlotHandle,
+  readFusedBusbarSlot,
+  readFusedBusbarSlots,
+  type FusedBusbarSlotNumber,
+} from '../../../lib/domain/fusedBusbar';
 import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
 import {
   formatHandlePolarityLabel,
@@ -660,6 +666,28 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   const plusOutCountByNode = new Map<string, number>();
   const nodesWithDcMinusEdge = new Set<string>();
   const nodesWithPvMinusEdge = new Set<string>();
+  const occupiedFusedBusbarSlots = new Map<string, Set<FusedBusbarSlotNumber>>();
+  const wiredFusedBusbarSlotEdgeIds = new Set<string>();
+
+  const markOccupiedFusedBusbarSlot = (
+    node: Node | undefined,
+    handleId: string | null | undefined,
+    edgeId: string
+  ) => {
+    if (node?.type !== 'fusedBusbar') return;
+    const parsed = parseFusedBusbarSlotHandle(handleId);
+    if (!parsed) return;
+    let slots = occupiedFusedBusbarSlots.get(node.id);
+    if (!slots) {
+      slots = new Set<FusedBusbarSlotNumber>();
+      occupiedFusedBusbarSlots.set(node.id, slots);
+    }
+    slots.add(parsed.slot);
+    const slotCfg = readFusedBusbarSlot(node.data as Record<string, unknown> | undefined, parsed.slot);
+    if (slotCfg.rating !== null) {
+      wiredFusedBusbarSlotEdgeIds.add(edgeId);
+    }
+  };
 
   const isPvEdge = (edge: Edge<CableEdgeData>): boolean => {
     if (edge.data?.edgeDomain === 'Solar') return true;
@@ -669,16 +697,18 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
 
   for (const edge of edges) {
     if (edge.data?.edgeDomain !== 'AC_230V') {
-      if (edge.sourceHandle === 'plus' || edge.sourceHandle === undefined) {
+      if (handlePolarity(edge.sourceHandle) === 'plus' || edge.sourceHandle === undefined) {
         plusOutCountByNode.set(edge.source, (plusOutCountByNode.get(edge.source) ?? 0) + 1);
       }
       const pvEdge = isPvEdge(edge);
-      if (edge.sourceHandle === 'minus') {
+      if (handlePolarity(edge.sourceHandle) === 'minus') {
         (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).add(edge.source);
       }
-      if (edge.targetHandle === 'minus') {
+      if (handlePolarity(edge.targetHandle) === 'minus') {
         (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).add(edge.target);
       }
+      markOccupiedFusedBusbarSlot(nodesMap.get(edge.source), edge.sourceHandle, edge.id);
+      markOccupiedFusedBusbarSlot(nodesMap.get(edge.target), edge.targetHandle, edge.id);
     }
   }
 
@@ -778,9 +808,14 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     if (node.type === 'fusedBusbar') {
       counts[node.type] = (counts[node.type] || 0) + 1;
       addComponentItem(node.type, node);
-      for (const slot of readFusedBusbarSlots(node.data as Record<string, unknown> | undefined)) {
-        if (slot.fuseType && slot.rating !== null) {
-          addFuse(slot.fuseType, slot.rating);
+      const occupied = occupiedFusedBusbarSlots.get(node.id);
+      if (occupied && occupied.size > 0) {
+        for (const slot of readFusedBusbarSlots(node.data as Record<string, unknown> | undefined)) {
+          if (!occupied.has(slot.slot)) continue;
+          if (slot.rating !== null) {
+            const fuseType = resolveDefaultDcFuseType(slot.fuseType, slot.rating, systemVoltageV);
+            addFuse(fuseType, slot.rating);
+          }
         }
       }
       return;
@@ -877,11 +912,12 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       cableLengths[crossSection] = (cableLengths[crossSection] || 0) + length.meters;
 
       // Zweig-Sicherungen auf Kanten (nicht doppelt zählen, wenn Quelle bereits
-      // eine Einzelsicherung `inlineFuseNodeIds` ist).
+      // eine Einzelsicherung `inlineFuseNodeIds` ist oder die Sicherung aus einem
+      // verdrahteten `fusedBusbar`-Slot stammt).
       const edgeFuseA = Number(edge.data?.fuseSize);
       const sourceNode = nodesMap.get(edge.source);
       const targetNode = nodesMap.get(edge.target);
-      if (edgeFuseA > 0 && !inlineFuseNodeIds.has(edge.source)) {
+      if (edgeFuseA > 0 && !inlineFuseNodeIds.has(edge.source) && !wiredFusedBusbarSlotEdgeIds.has(edge.id)) {
         const edgeFuseType = resolveDefaultDcFuseType(edge.data?.fuseType, edgeFuseA, systemVoltageV);
         addFuse(edgeFuseType, edgeFuseA);
         // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb
@@ -894,7 +930,8 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
 
       // M10: Einpolig gezeichnete DC- und PV-Zweige (nur Pluskante im Schaltbild,
       // keine passende Minuskante am Zielknoten — PV- und DC-Seite getrennt prüfen):
-      const isPlusEdge = edge.sourceHandle !== 'minus' && edge.targetHandle !== 'minus';
+      const isPlusEdge =
+        handlePolarity(edge.sourceHandle) !== 'minus' && handlePolarity(edge.targetHandle) !== 'minus';
       const pvEdge = isPvEdge(edge);
       const targetHasMinusReturn = targetNode
         ? (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).has(targetNode.id)

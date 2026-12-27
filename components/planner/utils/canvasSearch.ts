@@ -1,5 +1,6 @@
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
+import { readFusedBusbarSlots } from '../../../lib/domain/fusedBusbar';
 import { formatWireId } from '../../../lib/domain/terminals';
 import { FUSE_TYPE_LABELS, isFuseType } from '../../../lib/shortCircuit';
 import type { PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
@@ -180,6 +181,15 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
     const fuseTypeLabel = isFuseType(fuseType) ? FUSE_TYPE_LABELS[fuseType] : '';
     const rcdType = readString(data?.rcdType);
     const controlSignal = readString(data?.controlSignal);
+    const eblModel = readString(data?.eblModel);
+    const slotSearchTerms =
+      node.type === 'fusedBusbar'
+        ? readFusedBusbarSlots(data).flatMap((slot) => [
+            slot.label,
+            slot.fuseType ?? '',
+            slot.fuseType ? FUSE_TYPE_LABELS[slot.fuseType] : '',
+          ])
+        : [];
     const nodeType = readString(node.type);
     const typeLabel = labelOfType(node.type, nodeType || 'Bauteil');
 
@@ -188,10 +198,12 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
       designator,
       manufacturer,
       model,
+      eblModel,
       presetId,
       bankId,
       fuseType,
       fuseTypeLabel,
+      ...slotSearchTerms,
       rcdType,
       rcdType ? `typ ${rcdType}` : '',
       controlSignal,

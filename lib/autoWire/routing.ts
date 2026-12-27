@@ -1,5 +1,12 @@
 import type { Node } from '../domain/graph'; // ARCH-001
 import { BUILTIN_COMPONENT_DEFAULTS } from '../domain/componentDefaults';
+import {
+  FUSED_BUSBAR_SLOTS,
+  parseFusedBusbarSlotHandle,
+  readFusedBusbarSlot,
+  type FusedBusbarSlotConfig,
+  type FusedBusbarSlotNumber,
+} from '../domain/fusedBusbar';
 import { type Meters, type Mm2 } from '../units';
 import { safeText } from '../safeText'; // AUDIT T1
 import {
@@ -104,6 +111,8 @@ function nextAutoEdgeId(edgeIdRef: AutoEdgeIdRef, prefix: 'e-auto-' | 'e-auto-ac
   return id;
 }
 
+export type DcEdgeHandleSpec = 'plus' | 'minus' | { sourceHandle: string; targetHandle: string };
+
 export function addDcEdge(
   newEdges: CableEdge[],
   dcEdges: CableEdge[],
@@ -111,19 +120,21 @@ export function addDcEdge(
   existingConnections: Set<string>,
   sourceId: string,
   targetId: string,
-  handle: 'plus' | 'minus',
+  handle: DcEdgeHandleSpec,
   length: Meters,
   domain: 'DC_12V' | 'Solar' = 'DC_12V'
 ): CableEdge | null {
-  const key = `${sourceId}|${targetId}|${handle}|${handle}`;
+  const sourceHandle = typeof handle === 'string' ? handle : handle.sourceHandle;
+  const targetHandle = typeof handle === 'string' ? handle : handle.targetHandle;
+  const key = `${sourceId}|${targetId}|${sourceHandle}|${targetHandle}`;
   if (existingConnections.has(key)) return null;
   existingConnections.add(key);
   const edge: CableEdge = {
     id: nextAutoEdgeId(edgeIdRef, 'e-auto-'),
     source: sourceId,
     target: targetId,
-    sourceHandle: handle,
-    targetHandle: handle,
+    sourceHandle,
+    targetHandle,
     type: 'cableEdge',
     // AUDIT D2: Herkunft als DATENFELD, nicht als ID-Präfix — AutoWire
     // erkennt seine eigenen Kanten am Flag wieder und ersetzt nur die.
@@ -137,6 +148,142 @@ export function addDcEdge(
   newEdges.push(edge);
   dcEdges.push(edge);
   return edge;
+}
+
+export type FusedBusbarBranchRole = 'inverter' | 'dcdcCharger' | 'mpptController' | 'charger' | 'fuse';
+
+const FUSED_BUSBAR_ROLE_LABEL_PATTERNS: Readonly<Record<FusedBusbarBranchRole, RegExp>> = {
+  inverter: /wechselrichter|inverter|\bwr\b/i,
+  dcdcCharger: /ladebooster|booster|dc.?dc|b2b/i,
+  mpptController: /mppt|solar|laderegler|lader|charger/i,
+  charger: /mppt|solar|laderegler|lader|charger/i,
+  fuse: /verbraucher|verteiler|sicherung|fuse|bordnetz|12v|24v|48v/i,
+};
+
+const FUSED_BUSBAR_DEFAULT_SLOT_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, FusedBusbarSlotNumber>> = {
+  inverter: 1,
+  dcdcCharger: 2,
+  mpptController: 3,
+  charger: 3,
+  fuse: 4,
+};
+
+const FUSED_BUSBAR_DEFAULT_RATING_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, number>> = {
+  inverter: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot1Rating,
+  dcdcCharger: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot2Rating,
+  mpptController: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot3Rating,
+  charger: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot3Rating,
+  fuse: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot4Rating,
+};
+
+function labelMatchesOtherRole(label: string, role: FusedBusbarBranchRole): boolean {
+  if (!label) return false;
+  for (const [otherRole, pattern] of Object.entries(FUSED_BUSBAR_ROLE_LABEL_PATTERNS) as Array<
+    [FusedBusbarBranchRole, RegExp]
+  >) {
+    if (otherRole === role) continue;
+    if (
+      (role === 'mpptController' && otherRole === 'charger') ||
+      (role === 'charger' && otherRole === 'mpptController')
+    ) {
+      continue;
+    }
+    if (pattern.test(label)) return true;
+  }
+  return false;
+}
+
+/**
+ * Deterministischer Slot-Vergeber für zweipolige Sicherungsverteiler (`fusedBusbar`).
+ *
+ * - Reserviert nutzerbelegte Plätze (`userEdges`) über `parseFusedBusbarSlotHandle`
+ *   auf Quell- und Zielseite, damit manuelle Verkabelung nie überschrieben wird.
+ * - Ordnet freie Plätze 1–4 rollen- und nennstromgerecht zu (`Wechselrichter`,
+ *   `Ladebooster`, `MPPT Solar`, `12V Verbraucher` nach `BUILTIN_COMPONENT_DEFAULTS.fusedBusbar`).
+ * - Gibt `null` zurück, wenn alle vier Plätze belegt sind (Überlauf auf Durchgangsklemme).
+ */
+export class FusedBusbarSlotAllocator {
+  private readonly slots: readonly FusedBusbarSlotConfig[];
+  private readonly occupiedSlots = new Set<FusedBusbarSlotNumber>();
+  private readonly nodeToSlot = new Map<string, FusedBusbarSlotNumber>();
+
+  constructor(fusedBusbarNode: Node, userEdges: readonly CableEdge[]) {
+    const data = fusedBusbarNode.data as Record<string, unknown> | undefined;
+    this.slots = FUSED_BUSBAR_SLOTS.map((slot) => readFusedBusbarSlot(data, slot));
+
+    // Sort user edges deterministically so multiple user-wired slots for the
+    // same peer always resolve to the lowest slot number.
+    const sortedEdges = [...userEdges].sort((left, right) => compareIds(left.id, right.id));
+    for (const edge of sortedEdges) {
+      if (edge.source === fusedBusbarNode.id) {
+        const parsed = parseFusedBusbarSlotHandle(edge.sourceHandle);
+        if (parsed) {
+          this.occupiedSlots.add(parsed.slot);
+          const existing = this.nodeToSlot.get(edge.target);
+          if (existing === undefined || parsed.slot < existing) {
+            this.nodeToSlot.set(edge.target, parsed.slot);
+          }
+        }
+      }
+      if (edge.target === fusedBusbarNode.id) {
+        const parsed = parseFusedBusbarSlotHandle(edge.targetHandle);
+        if (parsed) {
+          this.occupiedSlots.add(parsed.slot);
+          const existing = this.nodeToSlot.get(edge.source);
+          if (existing === undefined || parsed.slot < existing) {
+            this.nodeToSlot.set(edge.source, parsed.slot);
+          }
+        }
+      }
+    }
+  }
+
+  /** Gibt den bereits zugewiesenen oder neu vergebenen Slot (1–4) zurück, sonst `null`. */
+  allocate(nodeId: string, role: FusedBusbarBranchRole): FusedBusbarSlotNumber | null {
+    const existing = this.nodeToSlot.get(nodeId);
+    if (existing !== undefined) return existing;
+
+    const freeSlots = this.slots.filter((cfg) => !this.occupiedSlots.has(cfg.slot));
+    if (freeSlots.length === 0) return null;
+
+    const labelPattern = FUSED_BUSBAR_ROLE_LABEL_PATTERNS[role];
+    const defaultSlot = FUSED_BUSBAR_DEFAULT_SLOT_BY_ROLE[role];
+    const targetRating = FUSED_BUSBAR_DEFAULT_RATING_BY_ROLE[role];
+
+    const byRatingDistance = (left: FusedBusbarSlotConfig, right: FusedBusbarSlotConfig): number => {
+      const leftDist = left.rating !== null ? Math.abs(left.rating - targetRating) : Number.POSITIVE_INFINITY;
+      const rightDist =
+        right.rating !== null ? Math.abs(right.rating - targetRating) : Number.POSITIVE_INFINITY;
+      return leftDist - rightDist || left.slot - right.slot;
+    };
+
+    // 1. Expliziter Label-Treffer für die Zweig-Rolle
+    const labelMatches = freeSlots.filter((cfg) => cfg.label !== '' && labelPattern.test(cfg.label));
+    if (labelMatches.length > 0) {
+      const chosen = [...labelMatches].sort(byRatingDistance)[0]!;
+      return this.claim(nodeId, chosen.slot);
+    }
+
+    // 2. Kanonischer Standard-Slot für die Rolle (falls frei und nicht explizit anderweitig beschriftet)
+    const canonical = freeSlots.find(
+      (cfg) => cfg.slot === defaultSlot && !labelMatchesOtherRole(cfg.label, role)
+    );
+    if (canonical) {
+      return this.claim(nodeId, canonical.slot);
+    }
+
+    // 3. Nächstliegender Nennstrom zum Standard-Slot der Rolle (bevorzugt unbeschriftete/passende Plätze)
+    const unlabeledOrNeutral = freeSlots.filter((cfg) => !labelMatchesOtherRole(cfg.label, role));
+    const ratingPool = unlabeledOrNeutral.length > 0 ? unlabeledOrNeutral : freeSlots;
+    const chosen = [...ratingPool].sort(byRatingDistance)[0]!;
+    return this.claim(nodeId, chosen.slot);
+  }
+
+  private claim(nodeId: string, slot: FusedBusbarSlotNumber): FusedBusbarSlotNumber {
+    this.occupiedSlots.add(slot);
+    this.nodeToSlot.set(nodeId, slot);
+    return slot;
+  }
 }
 
 export function addDcSeriesEdge(

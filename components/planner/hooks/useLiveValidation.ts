@@ -2095,6 +2095,7 @@ const AUTO_WIRE_CATEGORY: Readonly<Record<AutoWireConflict['kind'], ValidationWa
   'ambiguous-ac-source': 'topology',
   'load-exceeds-limit': 'safety',
   'voltage-mismatch': 'safety',
+  'fused-busbar-slot-overflow': 'topology',
 };
 
 /**
@@ -2119,4 +2120,5 @@ const AUTO_WIRE_TITLE: Readonly<Record<AutoWireConflict['kind'], string>> = {
   'ambiguous-ac-source': '230-V-Quelle ist nicht eindeutig',
   'load-exceeds-limit': 'Last übersteigt die zulässige Belastbarkeit',
   'voltage-mismatch': 'Bauteil passt nicht zur Spannungsebene',
+  'fused-busbar-slot-overflow': 'Sicherungsverteiler-Plätze erschöpft',
 };
