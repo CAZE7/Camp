@@ -130,7 +130,12 @@ export type ContentSection = {
 
 /** Kennung der eingebauten Rechner (Zuordnung erfolgt in `components/rechner`). */
 export type CalculatorId =
-  'spannungsabfall' | 'batteriekapazitaet' | 'solaranlage' | 'kabelquerschnitt' | 'wechselrichter';
+  | 'spannungsabfall'
+  | 'batteriekapazitaet'
+  | 'solaranlage'
+  | 'kabelquerschnitt'
+  | 'wechselrichter'
+  | 'ladebooster';
 
 /** Frage/Antwort-Paar — dieselbe Zeichenkette für Anzeige und strukturierte Daten. */
 export type FaqEntry = {

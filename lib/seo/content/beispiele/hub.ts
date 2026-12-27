@@ -80,6 +80,12 @@ export const BEISPIELE_HUB: SeoPageContent = {
             'Nachrüstung am bestehenden Elektroblock (Schaudt EBL, CBE DS300, Nordelettronica): 200 Ah LiFePO4 mit zentralem Smart Shunt, 30-A-Ladebooster, 200 W Solar mit MPPT, 230-V-Landstrom-Ladegerät und vorhandene EBL-Verteilung an der Sammelschiene. [Zur Detailseite](/beispiele/ebl-nachruestung/). [Zum EBL-Leitfaden](/camper-elektrik/ebl-integration/). [Im Planer öffnen](/planer/?template=ebl-retrofit).',
           ],
         },
+        {
+          heading: 'Powerstation Hybrid',
+          body: [
+            'Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800-W-Alternator-Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang. [Zur Detailseite](/beispiele/powerstation-hybrid/). [Zum Ratgeber Powerstation vs. Festverbau](/camper-elektrik/powerstation-oder-festverbau/). [Im Planer öffnen](/planer/?template=powerstation-hybrid).',
+          ],
+        },
       ],
     },
     {

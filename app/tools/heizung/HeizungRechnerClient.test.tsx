@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HEATER_CATALOG } from '@/lib/heaterCatalog';
+import { PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
 import { useAppStore } from '@/lib/store';
 import { HeizungRechnerClient } from './HeizungRechnerClient';
 
@@ -41,6 +42,7 @@ describe('HeizungRechnerClient handoff', () => {
   const originalIntersectionObserver = globalThis.IntersectionObserver;
 
   beforeEach(() => {
+    window.localStorage.clear();
     useAppStore.getState().clearSizingHandoff();
   });
 
@@ -185,5 +187,23 @@ describe('HeizungRechnerClient handoff', () => {
     expect(screen.getByText('≤ 2.200 W:')).toBeInTheDocument();
     expect(screen.getByText('2.200 – 4.500 W:')).toBeInTheDocument();
     expect(screen.getByText('> 4.500 W:')).toBeInTheDocument();
+  });
+
+  it('hydrates vehicle selection from PLANNER_STORAGE_KEY after mount', async () => {
+    window.localStorage.setItem(
+      PLANNER_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          vehicleTemplateId: 'sprinter-l3',
+        },
+        version: 2,
+      })
+    );
+
+    render(<HeizungRechnerClient />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Fahrzeug')).toHaveValue('sprinter-l3');
+    });
   });
 });

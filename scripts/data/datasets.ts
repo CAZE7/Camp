@@ -629,8 +629,8 @@ export function buildCapabilitiesDataset(buildId: string) {
       {
         id: 'ladebooster-sizing',
         name: 'Ladestrom-Rechner (Ladebooster)',
-        pagePath: '/camper-elektrik/ladebooster/',
-        pageUrl: siteUrl('/camper-elektrik/ladebooster/'),
+        pagePath: '/rechner/ladebooster/',
+        pageUrl: siteUrl('/rechner/ladebooster/'),
         deepLink: deepLinkFor('ladebooster-sizing'),
         datasetPath: '/data/ladebooster-catalog.json',
         datasetUrl: siteUrl('/data/ladebooster-catalog.json'),

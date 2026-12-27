@@ -278,8 +278,7 @@ export const TOPICS: readonly Topic[] = [
     label: 'Schaltplan-Beispiele',
     path: '/beispiele/',
     role: 'pillar',
-    summary:
-      'Sieben verkabelte Camper-Schaltpläne aus den Vorlagen des 12V-Planers, zum Öffnen und Anpassen.',
+    summary: 'Acht verkabelte Camper-Schaltpläne aus den Vorlagen des 12V-Planers, zum Öffnen und Anpassen.',
   },
   {
     id: 'wochenend-camper',
@@ -338,6 +337,15 @@ export const TOPICS: readonly Topic[] = [
     role: 'cluster',
     summary:
       'Serien-Wohnmobil mit Elektroblock (Schaudt EBL / CBE), 200 Ah LiFePO4, 30-A-Booster und 200 W Solar.',
+  },
+  {
+    id: 'powerstation-hybrid',
+    label: 'Powerstation Hybrid',
+    parent: 'beispiele',
+    path: '/beispiele/powerstation-hybrid/',
+    role: 'cluster',
+    summary:
+      'Tragbare 2048-Wh-LiFePO4-Powerstation mit 200 W Solar, 800-W-Alternator-Charger, Landstrom, 12-V-Verteilung und 230-V-Abgang.',
   },
   {
     id: 'rechner',

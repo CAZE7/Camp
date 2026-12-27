@@ -60,12 +60,12 @@ describe('/beispiele/ Galerie', () => {
     expect(screen.getByRole('heading', { name: 'EBL-Nachrüstung', level: 3 })).toBeInTheDocument();
 
     fireEvent.click(within(filterGroup).getByRole('button', { name: 'Mit 230 V' }));
-    expect(screen.getAllByRole('article')).toHaveLength(6);
+    expect(screen.getAllByRole('article')).toHaveLength(7);
 
     fireEvent.click(within(filterGroup).getByRole('button', { name: '12 V' }));
-    expect(screen.getAllByRole('article')).toHaveLength(5);
+    expect(screen.getAllByRole('article')).toHaveLength(6);
 
-    fireEvent.click(within(filterGroup).getByRole('button', { name: 'Alle (7)' }));
-    expect(screen.getAllByRole('article')).toHaveLength(7);
+    fireEvent.click(within(filterGroup).getByRole('button', { name: 'Alle (8)' }));
+    expect(screen.getAllByRole('article')).toHaveLength(8);
   });
 });

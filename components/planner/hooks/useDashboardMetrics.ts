@@ -23,6 +23,7 @@ import { solarArrayTopologyOf, solarVmpOf } from '../../../lib/solar';
 
 import {
   calculateEnergyBalance,
+  computeBatteryStats,
   defaultPresetForSeason,
   isHeaterConsumer,
   solarFactorForPreset,
@@ -122,8 +123,9 @@ function computeBaseDashboardMetrics(
   const houseBankSummary = summarizeHouseBankCapacity(nodes, {
     averageSystemCurrentA: dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0,
   });
-  const usableCapacityAh = houseBankSummary.usableCapacityAh;
-  const nominalCapacityAh = houseBankSummary.nominalCapacityAh;
+  const batteryStats = computeBatteryStats(nodes, dailyConsumptionAh, sysVoltage, houseBankSummary);
+  const usableCapacityAh = batteryStats.usableCapacityAh;
+  const nominalCapacityAh = batteryStats.nominalCapacityAh;
 
   const autarkyStr = calculateAutarky(usableCapacityAh, dailyConsumptionAh);
 
@@ -171,10 +173,10 @@ function computeBaseDashboardMetrics(
       isWinter,
       consumption: consumptionResult,
       battery: {
-        nominalCapacityAh: houseBankSummary.nominalCapacityAh,
-        usableCapacityAh: houseBankSummary.usableCapacityAh,
-        effectiveDod: houseBankSummary.effectiveDod,
-        batterySummary: houseBankSummary.batterySummary,
+        nominalCapacityAh: batteryStats.nominalCapacityAh,
+        usableCapacityAh: batteryStats.usableCapacityAh,
+        effectiveDod: batteryStats.effectiveDod,
+        batterySummary: batteryStats.batterySummary,
       },
     },
   };
@@ -321,6 +323,7 @@ export function useDashboardMetrics(
                 (n.data !== prev.data &&
                   (n.data?.watts !== prev.data?.watts ||
                     n.data?.capacity !== prev.data?.capacity ||
+                    n.data?.capacityWh !== prev.data?.capacityWh ||
                     n.data?.amps !== prev.data?.amps ||
                     n.data?.hours !== prev.data?.hours ||
                     n.data?.nominalVoltage !== prev.data?.nominalVoltage ||
@@ -518,6 +521,9 @@ function categorizeNodes(nodes: Node[]) {
         if (Math.max(0, Number((n.data as InverterNodeData | undefined)?.chargerAmps) || 0) > 0) {
           result.chargers.push(n);
         }
+        break;
+      case 'powerstation':
+        result.inverters.push(n);
         break;
       case 'solar':
       case 'roofSolar':

@@ -105,6 +105,51 @@ export interface BatteryNodeData extends CommonNodeData {
   smartAlternator?: boolean;
 }
 
+export interface PowerstationNodeData extends CommonNodeData {
+  /** Speicherkapazität in Wh laut Datenblatt (z. B. 2048 Wh). */
+  capacityWh?: number;
+  /** Zellchemie (LiFePO4, AGM, Gel, Blei). */
+  chemistry?: string;
+  /** Interne bzw. 12-V-Ausgangs-Nennspannung in V (Standard: 12,8 V). */
+  nominalVoltage?: number;
+  /** Maximal zulässige PV-Eingangsspannung (Voc,max) in V. */
+  maxPvVoltage?: number;
+  /** Maximal zulässiger PV-Kurzschlussstrom (Isc,max) in A. */
+  maxPvIsc?: number;
+  /** Maximaler DC-Ladeeingangsstrom in A (z. B. 50 A über Alternator Charger). */
+  maxDcInAmps?: number;
+  /** Maximal zulässiger Dauerstrom am geregelten 12-V-DC-Ausgang in A (z. B. 30 A). */
+  maxDcOutAmps?: number;
+  /** Kurzzeitige AC-Spitzenleistung (Surge) in W. */
+  surgePower?: number;
+  /** Leerlaufverbrauch (AC-Wechselrichter aktiv) in W. */
+  idleWatts?: number;
+  /** Wechselrichter-Wirkungsgrad in Prozent (Standard: 85 %). */
+  efficiency?: number;
+  /** N-PE-Erdungsbezug im Inselbetrieb ('never' = portables IT-Netz ohne PE). */
+  neutralEarthBond?: 'always' | 'dynamic' | 'never';
+  /** Integrierter Fehlerstrom-Schutzschalter (FI/RCD). */
+  hasRcd?: boolean;
+  /** Typ eines integrierten FI/RCD. */
+  rcdType?: 'AC' | 'A' | 'F' | 'B';
+  /** Herstellerbeleg für fehlende glatte Gleichfehlerströme. */
+  rcdProofNoSmoothDc?: boolean;
+  /** Integrierte Netzvorrangschaltung / EPS-Bypass. */
+  hasTransferSwitch?: boolean;
+  /** Zulässiger Schaltstrom des integrierten Transferschalters in A. */
+  transferSwitchAmps?: number;
+  /** Maximaler AC-Landstrom-Eingangsstrom in A. */
+  acInputLimitAmps?: number;
+  /** Interner AC-Ladestrom auf Batteriespannung in A. */
+  chargerAmps?: number;
+  /** Tägliche AC-Leerlauf-/Betriebsstunden. */
+  hours?: number;
+  /** Tägliche Landstrom-Ladedauer in h/Tag. */
+  shoreHours?: number;
+  /** Speisende 230-V-Landstromquelle am AC-Eingang. */
+  acSourceId?: string;
+}
+
 export interface ConsumerNodeData extends CommonNodeData {
   /** Nutzung in Stunden pro Tag. */
   hours?: number;
@@ -458,6 +503,7 @@ export interface RoofSolarNodeData extends RoofNodeData {
  */
 export interface NodeDataRegistry {
   battery: BatteryNodeData;
+  powerstation: PowerstationNodeData;
   busbar: BusbarNodeData;
   fusedBusbar: FusedBusbarNodeData;
   charger: ChargerNodeData;

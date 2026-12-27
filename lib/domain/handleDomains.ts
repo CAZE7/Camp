@@ -63,6 +63,15 @@ export const AC_BATTERY_CHARGER_AC_TARGET_HANDLES: readonly string[] = ['ac_in',
 /** AC-Zielhandle eines Werks-Elektroblocks (230-V-Landstromeingang). */
 export const ELECTROBLOCK_AC_TARGET_HANDLES: readonly string[] = ['ac_in'];
 
+/** Powerstation-Zielhandles: Solar (PV), DC-Ladeeingang und 230-V-Landstrom. */
+export const POWERSTATION_SOLAR_TARGET_HANDLES: readonly string[] = ['pv_plus', 'pv_minus'];
+export const POWERSTATION_DC_TARGET_HANDLES: readonly string[] = ['dc_in_plus', 'dc_in_minus'];
+export const POWERSTATION_AC_TARGET_HANDLES: readonly string[] = ['ac_in'];
+
+/** Powerstation-Quellhandles: geregelter 12-V-DC-Ausgang und 230-V-AC-Ausgang. */
+export const POWERSTATION_DC_SOURCE_HANDLES: readonly string[] = ['dc_out_plus', 'dc_out_minus'];
+export const POWERSTATION_AC_SOURCE_HANDLES: readonly string[] = ['ac_out'];
+
 const isIn = (list: readonly string[], value: string | null | undefined): boolean =>
   typeof value === 'string' && list.includes(value);
 
@@ -114,6 +123,16 @@ export function handleDomain(
       return isIn(INVERTER_AC_TARGET_HANDLES, handleId) ? 'AC_230V' : 'DC_12V';
     }
     return isIn(INVERTER_AC_SOURCE_HANDLES, handleId) ? 'AC_230V' : 'DC_12V';
+  }
+
+  if (nodeType === 'powerstation') {
+    if (handleType === 'target') {
+      if (isIn(POWERSTATION_SOLAR_TARGET_HANDLES, handleId)) return 'Solar';
+      if (isIn(POWERSTATION_AC_TARGET_HANDLES, handleId)) return 'AC_230V';
+      return 'DC_12V';
+    }
+    if (isIn(POWERSTATION_AC_SOURCE_HANDLES, handleId)) return 'AC_230V';
+    return 'DC_12V';
   }
 
   return 'DC_12V';

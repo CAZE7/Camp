@@ -177,6 +177,29 @@ export function SizingHandoffBar({
       });
     }
 
+    if (handoff.ladebooster) {
+      const existingBooster = nodes.find((n) => n.type === 'dcdcCharger');
+      const currentAmps =
+        typeof existingBooster?.data?.amps === 'number' &&
+        Number.isFinite(existingBooster.data.amps) &&
+        existingBooster.data.amps > 0
+          ? existingBooster.data.amps
+          : null;
+      const sizedAmps = Math.round(handoff.ladebooster.sizedCurrentA);
+      const nextText = `${formatFixedDe(sizedAmps, 0)} A (${handoff.ladebooster.deviceClass})`;
+      items.push({
+        key: 'ladebooster',
+        label: 'Ladebooster',
+        detail: existingBooster
+          ? currentAmps !== null
+            ? `${formatFixedDe(currentAmps, 0)} A → ${nextText}`
+            : `aktualisieren → ${nextText}`
+          : `neu: ${nextText}`,
+        suffix: `(${formatFixedDe(handoff.ladebooster.totalAlternatorLoadA, 0)} A Lima · ${formatFixedDe(handoff.ladebooster.alternatorUtilizationPercent, 0)} %)`,
+        isNew: !existingBooster,
+      });
+    }
+
     return items;
   }, [handoff, nodes, resolvedHandoff.battery, solarTarget]);
 
