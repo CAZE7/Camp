@@ -97,20 +97,19 @@ export interface FuseSpec {
  *   (51,2 V nominal) erfordern `mrbf` (bis 58 V DC / 2 kA) oder `classT`
  *   (bis 160 V DC / 20 kA) bzw. explizite Datenblattwerte (`fuseMaxVoltageV` +
  *   `fuseBreakingCapacity`).
- * - Nennstrombereiche laut Herstellerkatalog:
- *   `ato` 1–30 A (Standard-Flachsicherungsblock / Blue Sea ST Blade max. 30 A),
- *   `midi` 30–200 A (Littelfuse MIDI 498 / Blue Sea AMI),
- *   `mega` 40–500 A (Littelfuse MEGA 298),
- *   `anl` 35–750 A (Blue Sea ANL 5122–5137),
- *   `mrbf` 30–300 A (Blue Sea / Bussmann MRBF 5175–5190),
- *   `classT` 100–400 A (Littelfuse JLLN / Bussmann JJN 160 VDC ab 100 A,
- *   Blue Sea Class T bis 400 A).
+ * - Nennstrombereiche laut Herstellerkatalog (`minCurrentA`–`maxCurrentA`):
+ *   - `ato` (ISO 8820-3 / Littelfuse 257): 1–40 A
+ *   - `midi` (Littelfuse MIDI 498 / Blue Sea AMI): 30–200 A
+ *   - `mega` (Littelfuse MEGA 298): 40–500 A
+ *   - `anl` (Littelfuse / Blue Sea ANL): konservativ 35–500 A
+ *   - `mrbf` (Blue Sea / Bussmann MRBF 5175–5191): 30–300 A
+ *   - `classT` (Littelfuse JLLN / Bussmann JJN 160 VDC / Blue Sea 5112–5121): 100–400 A
  */
 export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   ato: {
     maxVoltageV: 32,
     minCurrentA: 1,
-    maxCurrentA: 30,
+    maxCurrentA: 40,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 1_000 }],
   },
   midi: {
@@ -128,7 +127,7 @@ export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   anl: {
     maxVoltageV: 32,
     minCurrentA: 35,
-    maxCurrentA: 750,
+    maxCurrentA: 500,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 6_000 }],
   },
   mrbf: {
@@ -416,6 +415,12 @@ export function shortCircuitAtFuseA(
 export function maxVoltageVOfFuseType(fuseType: unknown): number | null {
   if (!isFuseType(fuseType)) return null;
   return FUSE_SPECS[fuseType].maxVoltageV;
+}
+
+/** Maximaler Nennstrom (A) einer Sicherungsbauform laut Katalog, sonst null. */
+export function maxCurrentAOfFuseType(fuseType: unknown): number | null {
+  if (!isFuseType(fuseType)) return null;
+  return FUSE_SPECS[fuseType].maxCurrentA;
 }
 
 /**

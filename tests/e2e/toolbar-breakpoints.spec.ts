@@ -190,4 +190,104 @@ test.describe('Werkzeugleiste — Grober Zeiger (pointer: coarse)', () => {
     expect(metrics1120!.overflow).toBeLessThanOrEqual(0);
     expect(metrics1120!.smallButtons).toEqual([]);
   });
+
+  test('kompaktiert action-autowire auf schmalen Touch-Tablets (768–860 px) ohne Überlapp und mit 44-px-Zielen', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Coarse-Pointer-Tablet-Sweep läuft einmal im Desktop-Projekt mit hasTouch.'
+    );
+
+    const COARSE_TABLET_WIDTHS = [768, 800, 820, 834, 860] as const;
+
+    await page.setViewportSize({ width: 768, height: 800 });
+    await openPlanner(page);
+
+    const isCoarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    test.skip(!isCoarse, 'Browser emuliert pointer: coarse nicht über hasTouch.');
+
+    const measureTabletToolbar = () =>
+      page.evaluate(() => {
+        const actions = document.querySelector<HTMLElement>('.cad-toolbar__actions');
+        const autowire = document.querySelector<HTMLElement>("[data-testid='action-autowire']");
+        const electric = document.querySelector<HTMLElement>("[data-testid='viewmode-electric']");
+        const water = document.querySelector<HTMLElement>("[data-testid='viewmode-water']");
+        if (!actions || !autowire || !electric || !water) return null;
+
+        const autowireRect = autowire.getBoundingClientRect();
+        const electricRect = electric.getBoundingClientRect();
+        const waterRect = water.getBoundingClientRect();
+        const smallButtons: Array<{ label: string; width: number; height: number }> = [];
+
+        const buttons = document.querySelectorAll<HTMLButtonElement>(
+          '.cad-toolbar__actions button, .cad-toolbar__views button'
+        );
+        for (const button of buttons) {
+          const style = window.getComputedStyle(button);
+          if (style.display === 'none' || style.visibility === 'hidden') continue;
+          const rect = button.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) continue;
+          if (rect.width < 43.5 || rect.height < 43.5) {
+            smallButtons.push({
+              label: button.dataset.testid ?? button.getAttribute('aria-label') ?? 'button',
+              width: Number(rect.width.toFixed(1)),
+              height: Number(rect.height.toFixed(1)),
+            });
+          }
+        }
+
+        return {
+          overflow: actions.scrollWidth - actions.clientWidth,
+          overlapElectric: Number(Math.max(0, autowireRect.right - electricRect.left).toFixed(1)),
+          overlapWater: Number(Math.max(0, autowireRect.right - waterRect.left).toFixed(1)),
+          smallButtons,
+        };
+      });
+
+    const autowire = page.getByTestId('action-autowire');
+
+    for (const width of COARSE_TABLET_WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+
+      await expect(autowire).toBeVisible();
+      await expect(autowire.locator('.tb-label--kurz')).toBeVisible();
+      await expect(autowire.locator('.tb-label--mittel')).toBeHidden();
+
+      const metrics = await measureTabletToolbar();
+      expect(metrics, `Toolbar-Metriken bei ${width}px fehlen`).not.toBeNull();
+      expect(
+        metrics!.overflow,
+        `.cad-toolbar__actions läuft bei ${width}px (pointer: coarse) um ${metrics!.overflow}px über`
+      ).toBeLessThanOrEqual(0);
+      expect(
+        metrics!.overlapElectric,
+        `action-autowire überlappt viewmode-electric bei ${width}px um ${metrics!.overlapElectric}px`
+      ).toBe(0);
+      expect(
+        metrics!.overlapWater,
+        `action-autowire überlappt viewmode-water bei ${width}px um ${metrics!.overlapWater}px`
+      ).toBe(0);
+      expect(metrics!.smallButtons, `Zu kleine Touch-Ziele bei ${width}px`).toEqual([]);
+    }
+
+    // Wasser-Ansicht (deaktivierter action-autowire-Knopf) bei 768 px ebenfalls frei von Überlapp.
+    await page.setViewportSize({ width: 768, height: 800 });
+    await page.getByTestId('viewmode-water').click();
+    await expect(autowire).toBeDisabled();
+    await expect(autowire.locator('.tb-label--kurz')).toBeVisible();
+    await expect(autowire.locator('.tb-label--mittel')).toBeHidden();
+
+    const waterMetrics = await measureTabletToolbar();
+    expect(waterMetrics).not.toBeNull();
+    expect(waterMetrics!.overflow).toBeLessThanOrEqual(0);
+    expect(waterMetrics!.overlapElectric).toBe(0);
+    expect(waterMetrics!.overlapWater).toBe(0);
+    expect(waterMetrics!.smallButtons).toEqual([]);
+
+    // Ab 900 px bleibt auf groben Zeigern wieder das volle Label sichtbar.
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(autowire.locator('.tb-label--mittel')).toBeVisible();
+    await expect(autowire.locator('.tb-label--kurz')).toBeHidden();
+  });
 });

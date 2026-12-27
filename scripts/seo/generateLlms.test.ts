@@ -3,12 +3,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { hydrateBeispielPage } from '../../components/seo/beispielAusVorlage';
+import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import {
   generateLlmsFullTxt,
   generateLlmsTopicBundles,
   generateLlmsTxt,
   LLMS_TOPIC_BUNDLES,
+  markdownPathForRoute,
 } from '../../lib/seo/llms';
+import { checkEmptyMarkdownTables, checkUnexpandedTemplateTokens } from './checks';
 import { checkLlmsArtifacts, runGenerateLlms } from './generateLlms';
 
 const tempDirs: string[] = [];
@@ -24,8 +28,12 @@ function seedCheckedInLlmsFiles(
   transform: (content: string) => string = (value) => value
 ): void {
   writeFileSync(join(dir, 'llms.txt'), transform(generateLlmsTxt()), 'utf8');
-  writeFileSync(join(dir, 'llms-full.txt'), transform(generateLlmsFullTxt()), 'utf8');
-  for (const bundle of generateLlmsTopicBundles()) {
+  writeFileSync(
+    join(dir, 'llms-full.txt'),
+    transform(generateLlmsFullTxt(undefined, hydrateBeispielPage)),
+    'utf8'
+  );
+  for (const bundle of generateLlmsTopicBundles(undefined, hydrateBeispielPage)) {
     writeFileSync(join(dir, bundle.fileName), transform(bundle.content), 'utf8');
   }
 }
@@ -78,7 +86,7 @@ describe('scripts/seo/generateLlms --check', () => {
     const dir = createTempDir();
     seedCheckedInLlmsFiles(dir);
     const driftedIndex = `${generateLlmsTxt()}\n<!-- drift -->\n`;
-    const validFull = generateLlmsFullTxt();
+    const validFull = generateLlmsFullTxt(undefined, hydrateBeispielPage);
     writeFileSync(join(dir, 'llms.txt'), driftedIndex, 'utf8');
 
     const out: string[] = [];
@@ -151,5 +159,33 @@ describe('scripts/seo/generateLlms --check', () => {
       expect(existsSync(join(dir, bundle.fileName))).toBe(true);
       expect(log).toContain(bundle.fileName);
     }
+
+    const fullContent = readFileSync(join(dir, 'llms-full.txt'), 'utf8');
+    const elektrikContent = readFileSync(join(dir, 'llms-elektrik.txt'), 'utf8');
+    expect(checkUnexpandedTemplateTokens(join(dir, 'llms-full.txt'), fullContent)).toEqual([]);
+    expect(checkEmptyMarkdownTables(join(dir, 'llms-full.txt'), fullContent)).toEqual([]);
+    expect(checkUnexpandedTemplateTokens(join(dir, 'llms-elektrik.txt'), elektrikContent)).toEqual([]);
+    expect(checkEmptyMarkdownTables(join(dir, 'llms-elektrik.txt'), elektrikContent)).toEqual([]);
+
+    for (const template of PLANNER_TEMPLATES) {
+      expect(template.detailPath).toBeDefined();
+      const mdPath = join(dir, markdownPathForRoute(template.detailPath!).replace(/^\/+/, ''));
+      expect(existsSync(mdPath), mdPath).toBe(true);
+      const mdContent = readFileSync(mdPath, 'utf8');
+      expect(checkUnexpandedTemplateTokens(mdPath, mdContent)).toEqual([]);
+      expect(checkEmptyMarkdownTables(mdPath, mdContent)).toEqual([]);
+    }
+
+    expect(
+      checkUnexpandedTemplateTokens('llms-elektrik.txt', `${elektrikContent}\nVerbrauch: {{tagesWh}} Wh`).map(
+        (finding) => finding.rule
+      )
+    ).toEqual(['llms-platzhalter']);
+    expect(
+      checkEmptyMarkdownTables(
+        'llms-elektrik.txt',
+        `${elektrikContent}\n| Bauteil | Wert |\n| --- | --- |\n`
+      ).map((finding) => finding.rule)
+    ).toEqual(['markdown-tabelle-leer']);
   });
 });

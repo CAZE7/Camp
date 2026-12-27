@@ -145,6 +145,24 @@ describe('usePlannerStore', () => {
       });
       expect(result.current.season).toBe('winter');
     });
+
+    it('replaces open menu overlay when switching to a different menu key', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      act(() => {
+        result.current.openOverlay({ id: 'menu', key: 'datei' });
+      });
+      expect(result.current.overlay).toEqual({ id: 'menu', key: 'datei' });
+
+      act(() => {
+        result.current.openOverlay({ id: 'menu', key: 'bearbeiten' });
+      });
+      expect(result.current.overlay).toEqual({ id: 'menu', key: 'bearbeiten' });
+
+      act(() => {
+        result.current.closeOverlay('menu');
+      });
+      expect(result.current.overlay).toBeNull();
+    });
   });
 
   describe('Handle Interactions', () => {

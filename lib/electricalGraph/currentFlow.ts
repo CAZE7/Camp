@@ -326,6 +326,8 @@ interface NetMember {
   isFlexibleSource: boolean;
   isFixedSource: boolean;
   isSink: boolean;
+  /** Darf Durchleitungsstrom tragen, auch wenn `isFixedSource` gilt (z. B. EBL-Verteilungsblock). */
+  allowsPassThrough: boolean;
   /** Lastnachfrage in A (null = nicht deklariert) — relevant, wenn isSink. */
   loadDemand: number | null;
   /** Versorgungsfähigkeit in A (null = nicht deklariert) — relevant, wenn isFixedSource. */
@@ -901,7 +903,7 @@ function buildFlowNet(
   const memberFor = (node: Node, kind: NetKind): NetMember => {
     const type = node.type ?? '';
     const label = nodeLabelOf(node);
-    const base = { nodeId: '', node: node.id, nodeType: type, label };
+    const base = { nodeId: '', node: node.id, nodeType: type, label, allowsPassThrough: false };
     if (node.type === 'battery') {
       return {
         ...base,
@@ -941,11 +943,13 @@ function buildFlowNet(
           const acInLimit = numberField(data, 'acInputLimitAmps');
           const invDemand = inverterAcInputDemandOf(node);
           const acLoad =
-            invDemand !== null && invDemand > 0
-              ? invDemand
-              : acInLimit !== null && acInLimit > 0
-                ? acInLimit
-                : null;
+            invDemand === null
+              ? null
+              : invDemand > 0
+                ? invDemand
+                : acInLimit !== null && acInLimit > 0
+                  ? acInLimit
+                  : null;
           return {
             ...base,
             nodeId: node.id,
@@ -1067,6 +1071,7 @@ function buildFlowNet(
           isFlexibleSource: false,
           isFixedSource: supply !== null,
           isSink: false,
+          allowsPassThrough: true,
           loadDemand: null,
           supply,
         };
@@ -1727,7 +1732,12 @@ function runNetFlows(
 
   const passThrough = (nodeId: string): boolean => {
     const member = net.members.get(nodeId);
-    return member !== undefined && !member.isFlexibleSource && !member.isFixedSource && !member.isSink;
+    return (
+      member !== undefined &&
+      !member.isFlexibleSource &&
+      (!member.isFixedSource || member.allowsPassThrough) &&
+      !member.isSink
+    );
   };
   const isFlexible = (nodeId: string): boolean => net.members.get(nodeId)?.isFlexibleSource === true;
 
@@ -1792,6 +1802,7 @@ function runNetFlows(
       const cached = mandatorySumCache.get(sinkId);
       if (cached !== undefined) return cached;
       const total = fixedSources.reduce((sum, id) => {
+        if (passThrough(id)) return sum;
         const m = net.members.get(id);
         if (m === undefined || m.supply === null || !(m.supply > 0)) return sum;
         if (hasBypass(sinkId, id)) return sum;
@@ -1834,30 +1845,34 @@ function runNetFlows(
           );
           handled = true;
           // (a4b) Pflichtspeisung: Lasten, die nur über diese Quelle
-          // versorgt werden können (Reihen-Topologie).
-          for (const sinkId of sinks) {
-            const sinkMember = net.members.get(sinkId);
-            const demand = sinkMember?.loadDemand ?? null;
-            if (demand === null || !(demand > 0)) continue;
-            if (hasBypass(sinkId, sourceId)) continue;
-            const paths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
-            if (paths.length === 0) continue;
-            // Alle Pflichtquellen dieser Last: Pro-Rata nach Versorgungsfähigkeit.
-            const mandatorySum = mandatorySumFor(sinkId);
-            const amount = demand * (mandatorySum > 0 ? supply / mandatorySum : 1);
-            if (!(amount > 1e-9)) continue;
-            applyFlow(
-              net,
-              flows,
-              paths,
-              Math.min(demand, amount),
-              sourceId,
-              member.label,
-              'source',
-              'load',
-              splitInfo,
-              dataFor
-            );
+          // versorgt werden können (Reihen-Topologie). Durchleitungs-Quellen
+          // (z. B. EBL-Verteilungsblock) werden übersprungen, weil Schritt (b)
+          // ihre nachgelagerten Lasten bereits zur Batterie durchleitet.
+          if (!passThrough(sourceId)) {
+            for (const sinkId of sinks) {
+              const sinkMember = net.members.get(sinkId);
+              const demand = sinkMember?.loadDemand ?? null;
+              if (demand === null || !(demand > 0)) continue;
+              if (hasBypass(sinkId, sourceId)) continue;
+              const paths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
+              if (paths.length === 0) continue;
+              // Alle Pflichtquellen dieser Last: Pro-Rata nach Versorgungsfähigkeit.
+              const mandatorySum = mandatorySumFor(sinkId);
+              const amount = demand * (mandatorySum > 0 ? supply / mandatorySum : 1);
+              if (!(amount > 1e-9)) continue;
+              applyFlow(
+                net,
+                flows,
+                paths,
+                Math.min(demand, amount),
+                sourceId,
+                member.label,
+                'source',
+                'load',
+                splitInfo,
+                dataFor
+              );
+            }
           }
         }
       }
@@ -1917,33 +1932,34 @@ function runNetFlows(
 
 /**
  * Eine Kante ist UNBESTIMMBAR, wenn mindestens eine Last ohne Stromangabe
- * (loadDemand = null) existiert, von der JEDE Leitungspfad zur flexiblen
- * Quelle durch diese Kante läuft. Dann ist ihr Strom nicht berechenbar —
- * und darf nicht als 0 A ausgegeben werden.
+ * (loadDemand = null) existiert, die eine speisende Quelle (flexible Quelle
+ * oder fixe Quelle mit supply > 0) erreichen kann und deren JEDER
+ * Leitungspfad zu einer solchen Quelle durch diese Kante läuft. Dann ist ihr
+ * Strom nicht berechenbar — und darf nicht als 0 A ausgegeben werden.
  */
 function undeterminedEdge(net: FlowNet, edgeId: string): boolean {
   const nullSinks: string[] = [];
-  let hasFlexibleSource = false;
+  let hasSource = false;
+  const isSupplyingSource = (member: NetMember | undefined): boolean =>
+    member !== undefined &&
+    (member.isFlexibleSource || (member.isFixedSource && member.supply !== null && member.supply > 0));
+
   for (const [nodeId, member] of net.members) {
     if (member.isSink && member.loadDemand === null) nullSinks.push(nodeId);
-    if (member.isFlexibleSource) hasFlexibleSource = true;
+    if (isSupplyingSource(member)) hasSource = true;
   }
-  if (nullSinks.length === 0 || !hasFlexibleSource) return false;
+  if (nullSinks.length === 0 || !hasSource) return false;
 
-  const isFlexible = (nodeId: string): boolean => net.members.get(nodeId)?.isFlexibleSource === true;
+  const isSource = (nodeId: string): boolean => isSupplyingSource(net.members.get(nodeId));
   const canPass = (nodeId: string): boolean => {
     const member = net.members.get(nodeId);
     return member !== undefined && !member.isFlexibleSource && !member.isSink;
   };
 
   for (const sinkId of nullSinks) {
-    const anySourceReachable = canReach(
-      net,
-      sinkId,
-      (nodeId) => nodeId !== sinkId && isFlexible(nodeId),
-      canPass,
-      edgeId
-    );
+    const isTarget = (nodeId: string): boolean => nodeId !== sinkId && isSource(nodeId);
+    if (!canReach(net, sinkId, isTarget, canPass)) continue;
+    const anySourceReachable = canReach(net, sinkId, isTarget, canPass, edgeId);
     if (!anySourceReachable) return true;
   }
   return false;

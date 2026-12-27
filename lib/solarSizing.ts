@@ -88,6 +88,8 @@ export type SolarMonthlyCoverage = {
   coverageFactor: number;
   /** true, wenn der empfohlene Generator den Design-Bedarf im Monat voll deckt. */
   isSelfSustaining: boolean;
+  /** true, wenn dieser Monat den manuellen Ertrag statt der regionalen Flachdachkurve nutzt. */
+  isManualOverride: boolean;
 };
 
 export type SolarSizingResult = {
@@ -203,7 +205,10 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
   const expectedYieldWh = (recommendedPeakWatts / KWP_REFERENCE_WATTS) * yieldWhPerKwpDay;
 
   const monthlyCoverage: SolarMonthlyCoverage[] = SOLAR_MONTHS.map((m) => {
-    const mBaseYield = getMonthlyFlatRoofYield(resolvedRegion.id, m);
+    const isManualOverride = isManualYield && m === resolvedMonth;
+    const mBaseYield = isManualOverride
+      ? baseYieldKwhPerKwpDay
+      : getMonthlyFlatRoofYield(resolvedRegion.id, m);
     const mEffectiveYield = mBaseYield * derateFactor;
     const mExpectedWh = (recommendedPeakWatts / KWP_REFERENCE_WATTS) * mEffectiveYield * 1000;
     const mCoverageFactor = mExpectedWh / designDemandWh;
@@ -217,6 +222,7 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
       expectedDailyYieldWh: mExpectedWh,
       coverageFactor: mCoverageFactor,
       isSelfSustaining: mCoverageFactor >= 1 - 1e-9,
+      isManualOverride,
     };
   });
 
