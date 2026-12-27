@@ -848,7 +848,7 @@ export function LadeboosterVergleich() {
               wird. Er empfiehlt kein Produkt und verkauft nichts.
             </p>
           </div>
-          <div className="mt-4">
+          <div className="lb-rechner-host mt-4">
             <CalculatorRenderer calculator="ladebooster" />
           </div>
           <p className="lb-note mt-2">
