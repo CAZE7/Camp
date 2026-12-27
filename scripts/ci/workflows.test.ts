@@ -398,6 +398,19 @@ describe('GitHub-Actions-Workflows', () => {
     expect(smokeStep?.run).toContain('200');
   });
 
+  it('Post-Deploy Smoke-Check prüft p:domain_verify im Live-HTML, wenn die Variable gesetzt ist', () => {
+    const workflow = readWorkflow('deploy.yml');
+    const deploySteps = workflow.jobs.deploy?.steps ?? [];
+    const smokeStep = deploySteps.find((step) => step.name?.includes('Smoke-Check'));
+    expect(smokeStep, 'Smoke-Check-Schritt fehlt im deploy-Job').toBeDefined();
+    expect(smokeStep?.env?.['PINTEREST_DOMAIN_VERIFY']).toBe(
+      '${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}'
+    );
+    expect(smokeStep?.run).toContain('p:domain_verify');
+    expect(smokeStep?.run).toContain('PINTEREST_DOMAIN_VERIFY');
+    expect(smokeStep?.run).not.toContain('${{');
+  });
+
   it('laufende Produktiv-Deploys werden nie abgebrochen, neue Runs reihen sich ein', () => {
     const workflow = readWorkflow('deploy.yml');
     // Befund aus den echten Runs: mit cancel-in-progress: true in der
