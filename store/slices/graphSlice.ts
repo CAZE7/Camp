@@ -2695,11 +2695,15 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       const { continuousWatts, peakSurgeWatts, systemVoltageV } = handoff.inverter;
       const existingInverter = nextNodes.find((n) => n.type === 'inverter');
       const existingInverterVoltage =
-        typeof existingInverter?.data?.systemVoltageV === 'number' &&
-        Number.isFinite(existingInverter.data.systemVoltageV) &&
-        existingInverter.data.systemVoltageV > 0
-          ? existingInverter.data.systemVoltageV
-          : null;
+        typeof existingInverter?.data?.nominalVoltage === 'number' &&
+        Number.isFinite(existingInverter.data.nominalVoltage) &&
+        existingInverter.data.nominalVoltage > 0
+          ? existingInverter.data.nominalVoltage
+          : typeof existingInverter?.data?.systemVoltageV === 'number' &&
+              Number.isFinite(existingInverter.data.systemVoltageV) &&
+              existingInverter.data.systemVoltageV > 0
+            ? existingInverter.data.systemVoltageV
+            : null;
       const nextInverterVoltage =
         voltageCheck.compatible || shouldConvertVoltage
           ? systemVoltageV
