@@ -39,6 +39,27 @@ type SortDir = 'asc' | 'desc';
 const MIN_DRAWER_HEIGHT = 180;
 const MAX_DRAWER_HEIGHT = 560;
 const DEFAULT_DRAWER_HEIGHT = 280;
+const MIN_CANVAS_HEIGHT = 220;
+const FALLBACK_VIEWPORT_HEIGHT = 800;
+
+export function computeMaxDrawerHeight(availableHeight: number, canvasRegionHeight?: number): number {
+  const viewportCap = Math.min(
+    MAX_DRAWER_HEIGHT,
+    Math.max(MIN_DRAWER_HEIGHT, Math.floor(availableHeight * 0.4))
+  );
+  if (canvasRegionHeight !== undefined && canvasRegionHeight > 0) {
+    const canvasSafeCap = Math.max(MIN_DRAWER_HEIGHT, canvasRegionHeight - MIN_CANVAS_HEIGHT);
+    return Math.min(viewportCap, canvasSafeCap);
+  }
+  return viewportCap;
+}
+
+export interface KabelplanDrawerProps {
+  /** Vollflächiges Blatt auf dem Handy (ohne Größenregler). */
+  phoneSheet?: boolean;
+  /** Optionaler Rückruf beim Auswählen einer Zeile im Handy-Blatt. */
+  onSelectRowMobile?: () => void;
+}
 
 function formatNumberDe(value: number, decimals = 1): string {
   if (!Number.isFinite(value)) return '—';
@@ -153,7 +174,7 @@ function LengthCellInput({
   );
 }
 
-export function KabelplanDrawer() {
+export function KabelplanDrawer({ phoneSheet = false, onSelectRowMobile }: KabelplanDrawerProps = {}) {
   const {
     electricalRevision,
     plannerErrors,
@@ -178,12 +199,50 @@ export function KabelplanDrawer() {
     }))
   );
 
-  const [drawerHeight, setDrawerHeight] = useState(DEFAULT_DRAWER_HEIGHT);
+  const [maxDrawerHeight, setMaxDrawerHeight] = useState(() =>
+    computeMaxDrawerHeight(typeof window !== 'undefined' ? window.innerHeight : FALLBACK_VIEWPORT_HEIGHT)
+  );
+  const [drawerHeight, setDrawerHeight] = useState(() =>
+    Math.min(
+      DEFAULT_DRAWER_HEIGHT,
+      computeMaxDrawerHeight(typeof window !== 'undefined' ? window.innerHeight : FALLBACK_VIEWPORT_HEIGHT)
+    )
+  );
+  const effectiveHeight = Math.min(maxDrawerHeight, Math.max(MIN_DRAWER_HEIGHT, drawerHeight));
   const [filter, setFilter] = useState<KabelplanFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('wireId');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const drawerRef = useRef<HTMLElement>(null);
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
   const dragStateRef = useRef<{ startY: number; startHeight: number } | null>(null);
+
+  useEffect(() => {
+    if (phoneSheet || typeof window === 'undefined') return;
+    const measureCap = () => {
+      const parentEl = drawerRef.current?.parentElement;
+      const parentHeight = parentEl?.clientHeight ?? 0;
+      let canvasRegionHeight: number | undefined;
+      if (parentHeight > 0 && parentEl) {
+        const statusBarEl = parentEl.querySelector<HTMLElement>('.planner-statusbar');
+        const statusBarHeight = statusBarEl?.offsetHeight ?? 0;
+        canvasRegionHeight = Math.max(0, parentHeight - statusBarHeight);
+      }
+      const nextMax = computeMaxDrawerHeight(window.innerHeight, canvasRegionHeight);
+      setMaxDrawerHeight(nextMax);
+      setDrawerHeight((prev) => Math.min(nextMax, Math.max(MIN_DRAWER_HEIGHT, prev)));
+    };
+    window.addEventListener('resize', measureCap);
+    const parentEl = drawerRef.current?.parentElement;
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver === 'function' && parentEl) {
+      observer = new ResizeObserver(measureCap);
+      observer.observe(parentEl);
+    }
+    return () => {
+      window.removeEventListener('resize', measureCap);
+      observer?.disconnect();
+    };
+  }, [phoneSheet]);
 
   // Memoisierte Ableitung über `electricalRevision`: Positions-Drags auf dem Canvas
   // lösen keine Neuberechnung des Kabelplans aus (Befund B15).
@@ -244,12 +303,12 @@ export function KabelplanDrawer() {
 
   const handleResizePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
-    dragStateRef.current = { startY: event.clientY, startHeight: drawerHeight };
+    dragStateRef.current = { startY: event.clientY, startHeight: effectiveHeight };
     const onPointerMove = (moveEvent: PointerEvent) => {
       const drag = dragStateRef.current;
       if (!drag) return;
       const deltaY = drag.startY - moveEvent.clientY;
-      const clamped = Math.min(MAX_DRAWER_HEIGHT, Math.max(MIN_DRAWER_HEIGHT, drag.startHeight + deltaY));
+      const clamped = Math.min(maxDrawerHeight, Math.max(MIN_DRAWER_HEIGHT, drag.startHeight + deltaY));
       setDrawerHeight(clamped);
     };
     const onPointerUp = () => {
@@ -264,16 +323,21 @@ export function KabelplanDrawer() {
   const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setDrawerHeight((prev) => Math.min(MAX_DRAWER_HEIGHT, prev + 24));
+      setDrawerHeight(Math.min(maxDrawerHeight, effectiveHeight + 24));
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setDrawerHeight((prev) => Math.max(MIN_DRAWER_HEIGHT, prev - 24));
+      setDrawerHeight(Math.max(MIN_DRAWER_HEIGHT, effectiveHeight - 24));
     }
   };
 
   const handleSelectRow = (edgeId: string) => {
+    const state = usePlannerStore.getState();
+    if (state.planView === 'circuits') {
+      state.setPlanView?.(state.lastCanvasView ?? 'detail');
+    }
     focusElement(edgeId, 'edge');
     setHighlightedEdgeId(edgeId);
+    onSelectRowMobile?.();
   };
 
   const filterOptions: ReadonlyArray<{ id: KabelplanFilter; label: string; isWarn?: boolean }> = [
@@ -286,27 +350,35 @@ export function KabelplanDrawer() {
 
   return (
     <section
+      ref={drawerRef}
       data-testid="kabelplan-drawer"
+      data-phone-sheet={phoneSheet ? 'true' : 'false'}
       aria-label="Kabelplan"
-      style={{ height: `${drawerHeight}px` }}
-      className="flex shrink-0 flex-col border-t border-rule-strong bg-surface-panel"
+      style={phoneSheet ? undefined : { height: `${effectiveHeight}px`, maxHeight: `${maxDrawerHeight}px` }}
+      className={
+        phoneSheet
+          ? 'absolute inset-0 z-sheet flex h-full flex-col bg-surface-panel'
+          : 'flex max-h-[max(180px,40dvh)] shrink-0 flex-col border-t border-rule-strong bg-surface-panel'
+      }
     >
       {/* Größenregler */}
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Höhe des Kabelplans anpassen"
-        aria-valuemin={MIN_DRAWER_HEIGHT}
-        aria-valuemax={MAX_DRAWER_HEIGHT}
-        aria-valuenow={drawerHeight}
-        tabIndex={0}
-        data-testid="kabelplan-resize-handle"
-        onPointerDown={handleResizePointerDown}
-        onKeyDown={handleResizeKeyDown}
-        className="flex h-3 shrink-0 cursor-ns-resize items-center justify-center border-b border-rule bg-surface-raised/60 text-ink-soft hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-      >
-        <GripHorizontal size={14} aria-hidden="true" />
-      </div>
+      {!phoneSheet && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Höhe des Kabelplans anpassen"
+          aria-valuemin={MIN_DRAWER_HEIGHT}
+          aria-valuemax={maxDrawerHeight}
+          aria-valuenow={effectiveHeight}
+          tabIndex={0}
+          data-testid="kabelplan-resize-handle"
+          onPointerDown={handleResizePointerDown}
+          onKeyDown={handleResizeKeyDown}
+          className="flex h-3 shrink-0 cursor-ns-resize items-center justify-center border-b border-rule bg-surface-raised/60 text-ink-soft hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+        >
+          <GripHorizontal size={14} aria-hidden="true" />
+        </div>
+      )}
 
       {/* Kopfzeile mit Filtern und Druckbericht-Zugang */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-surface-panel px-3 py-1.5">

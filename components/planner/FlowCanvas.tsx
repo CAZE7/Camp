@@ -1059,12 +1059,9 @@ export function FlowCanvas() {
     };
   }, [coarsePointer]);
 
-  const [lastCanvasView, setLastCanvasView] = useState<'detail' | 'single-line'>('detail');
+  const lastCanvasView = usePlannerStore((state) => state.lastCanvasView ?? 'detail');
   const handleSelectPlanView = React.useCallback(
     (next: 'detail' | 'single-line' | 'circuits') => {
-      if (next === 'detail' || next === 'single-line') {
-        setLastCanvasView(next);
-      }
       setPlanView?.(next);
     },
     [setPlanView]

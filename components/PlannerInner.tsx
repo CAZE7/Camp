@@ -372,6 +372,8 @@ function PlannerShell() {
   const isInspectorOpen = usePlannerStore((state) => state.isInspectorOpen);
   const setInspectorOpen = usePlannerStore((state) => state.setInspectorOpen);
   const isKabelplanOpen = usePlannerStore((state) => state.isKabelplanOpen);
+  const setKabelplanOpen = usePlannerStore((state) => state.setKabelplanOpen);
+  const planView = usePlannerStore((state) => state.planView ?? 'detail');
   const focusMode = usePlannerStore((state) => state.focusMode);
   const setFocusMode = usePlannerStore((state) => state.setFocusMode);
   // Die zwei Stufen der Strukturierung: Vorlage lädt/verbindet
@@ -625,6 +627,11 @@ function PlannerShell() {
           state.setFocusMode(false);
           return;
         }
+        if (state.isKabelplanOpen && state.viewMode === 'electric' && state.planView !== 'circuits') {
+          event.preventDefault();
+          state.setKabelplanOpen?.(false);
+          return;
+        }
         // Escape hebt zuerst die Auswahl auf (Standard-Bedeutung). Der
         // Inspector schließt dadurch auf allen Geräteklassen über den
         // Auswahl-Effekt — die dritte Spalte selbst bleibt am Desktop als
@@ -773,6 +780,9 @@ function PlannerShell() {
   const entryMessage = entryNotice ? { type: entryNotice.type, message: entryNotice.message } : null;
   /** Katalog/Detail sind auf dem Handy volle Ebenen (Spec §7) — dann schweigt die Ansicht. */
   const sheetOpen = activeTab !== 'canvas';
+  const canShowKabelplan =
+    Boolean(isKabelplanOpen) && viewMode === 'electric' && !focusMode && planView !== 'circuits';
+  const phoneKabelplanOpen = phoneChrome && canShowKabelplan;
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomain = usePlannerStore((state) => state.toggleDomain);
   const activeDomains = useMemo(() => new Set(activeDomainList), [activeDomainList]);
@@ -886,7 +896,7 @@ function PlannerShell() {
               Fläche (Spec §6.2) und nur in der Ansicht „Schaltplan“ — sonst
               wäre sie hinter Katalog/Detail eine zweite, unsichtbare Leiste.
               Bei offenem Fokusmodus entfällt sie wie Kopf und Fuß. */}
-          {phoneChrome && phoneView === 'schaltplan' && !focusMode && !expertOpen && (
+          {phoneChrome && phoneView === 'schaltplan' && !focusMode && !expertOpen && !phoneKabelplanOpen && (
             <PhoneCanvasTools
               onFitView={() => requestFullFit()}
               onOpenDetail={openPhoneDetail}
@@ -909,10 +919,14 @@ function PlannerShell() {
               data-testid="planner-canvas-surface"
               className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
               inert={
-                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen) ? true : undefined
+                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen || phoneKabelplanOpen)
+                  ? true
+                  : undefined
               }
               aria-hidden={
-                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen) ? true : undefined
+                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen || phoneKabelplanOpen)
+                  ? true
+                  : undefined
               }
             >
               <React.Suspense fallback={<CanvasSkeleton />}>
@@ -946,18 +960,31 @@ function PlannerShell() {
                 unsichtbar und nicht bedienbar; als Karte in der 346-px-Fläche
                 blieb davon 0×0 px (im Browser gemessen 2026-11-10). */}
             <ExpertPanel open={expertOpen} onOpenChange={setExpertOpen} phoneSheet={phoneChrome} />
-            {phoneChrome && !expertOpen && phoneView !== 'schaltplan' && !sheetOpen && (
-              <PlannerPhoneLayer
-                view={phoneView}
-                onSelectView={setPhoneView}
-                onOpenCatalog={openPhoneCatalog}
-                onOpenDetail={openPhoneDetail}
+            {phoneKabelplanOpen && (
+              <KabelplanDrawer
+                phoneSheet
+                onSelectRowMobile={() => {
+                  setKabelplanOpen?.(false);
+                  setPhoneView('schaltplan');
+                }}
               />
             )}
+            {phoneChrome &&
+              !expertOpen &&
+              !phoneKabelplanOpen &&
+              phoneView !== 'schaltplan' &&
+              !sheetOpen && (
+                <PlannerPhoneLayer
+                  view={phoneView}
+                  onSelectView={setPhoneView}
+                  onOpenCatalog={openPhoneCatalog}
+                  onOpenDetail={openPhoneDetail}
+                />
+              )}
           </div>
 
           {/* Synchronisierter Kabelplan-Drawer unterhalb der Zeichenfläche */}
-          {!phoneChrome && isKabelplanOpen && viewMode === 'electric' && <KabelplanDrawer />}
+          {!phoneChrome && canShowKabelplan && <KabelplanDrawer />}
 
           {/* Statuszeile unter der Zeichenfläche: Cursor, Zoom, Raster,
               Prüfstatus — wie in Konstruktionswerkzeugen üblich. In der
@@ -1042,6 +1069,7 @@ function PlannerShell() {
           onSelectView={(view) => {
             closePanels();
             setExpertOpen(false);
+            setKabelplanOpen?.(false);
             setPhoneView(view);
           }}
         />

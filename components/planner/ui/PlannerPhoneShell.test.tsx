@@ -120,6 +120,8 @@ const actionSpies = vi.hoisted(() => ({
   pasteDisabled: false,
   duplicateDisabled: false,
   openBom: vi.fn(),
+  toggleKabelplan: vi.fn(),
+  kabelplanDisabled: false,
   exportImage: vi.fn().mockResolvedValue(undefined),
   exportSvg: vi.fn().mockResolvedValue(undefined),
   sharePlan: vi.fn().mockResolvedValue(undefined),
@@ -633,5 +635,26 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     ]) {
       expect(screen.getByTestId(testId)).toBeDisabled();
     }
+  });
+
+  it('Mehr: bietet Kabelplan unter Ausgabe im Elektrikplan an und deaktiviert ihn im Wasserplan', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const ausgabe = screen.getByRole('region', { name: 'Ausgabe' });
+    const kabelplanBtn = within(ausgabe).getByTestId('action-kabelplan');
+    expect(kabelplanBtn).toHaveTextContent('Kabelplan');
+    expect(kabelplanBtn).not.toBeDisabled();
+    fireEvent.click(kabelplanBtn);
+    expect(actionSpies.toggleKabelplan).toHaveBeenCalledTimes(1);
+
+    planState.viewMode = 'water';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    expect(
+      within(screen.getByRole('region', { name: 'Ausgabe' })).getByTestId('action-kabelplan')
+    ).toBeDisabled();
   });
 });
