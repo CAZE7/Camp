@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { getMemoizedSingleLineProjection } from '../../../lib/domain/singleLineProjection';
 import { requestFullFit } from '../../../lib/planner/viewportIntent';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
@@ -95,8 +96,13 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     selectedNodeIds.has(targetId) &&
     selectedDomainNodes.length > 1;
 
+  const capabilities = selectPlannerCapabilities({ readOnlyShare, viewMode, planView });
+  const canEditGraphElements = capabilities.canEditGraphElements;
+  const detailPlanOnlyTooltip =
+    !canEditGraphElements && !capabilities.isReadOnly ? 'Nur im Detailplan verfügbar' : undefined;
+
   const canPaste =
-    !readOnlyShare &&
+    canEditGraphElements &&
     clipboardNodes.length > 0 &&
     (clipboardDomain === null || clipboardDomain === undefined || clipboardDomain === viewMode);
   const pasteDisabled = !canPaste;
@@ -215,7 +221,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   useClampedPopoverPosition({
     open: true,
     onPosition: place,
-    repositionKey: `${state.targetType}:${state.targetId ?? ''}:${headerLabel ?? ''}:${deleteLabel}:${String(readOnlyShare)}:${String(pasteDisabled)}:${String(fitViewDisabled)}:${String(clearSelectionDisabled)}:${String(canResetRoute)}`,
+    repositionKey: `${state.targetType}:${state.targetId ?? ''}:${headerLabel ?? ''}:${deleteLabel}:${String(readOnlyShare)}:${String(canEditGraphElements)}:${String(pasteDisabled)}:${String(fitViewDisabled)}:${String(clearSelectionDisabled)}:${String(canResetRoute)}`,
   });
 
   useEffect(() => {
@@ -242,7 +248,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
 
   const deleteTarget = async () => {
     const store = usePlannerStore.getState();
-    if (store.readOnlyShare) return;
+    if (!selectPlannerCapabilities(store).canEditGraphElements) return;
     // Menü zuerst ohne Fokus-Rückgabe schließen: Die Rückfrage ist ein eigener
     // Dialog — Fokus darf nicht hinter das Modal zurückspringen.
     closeMenu(false);
@@ -323,7 +329,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   const duplicateTarget = () => {
     if (state.targetType !== 'node' || !state.targetId) return;
     const store = usePlannerStore.getState();
-    if (store.readOnlyShare) return;
+    if (!selectPlannerCapabilities(store).canEditGraphElements) return;
     if (ensureNodeSelectionForCommand(store, state.targetId)) {
       executePlannerEditCommand('duplicate');
     }
@@ -333,7 +339,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   const copyTarget = () => {
     if (state.targetType !== 'node' || !state.targetId) return;
     const store = usePlannerStore.getState();
-    if (store.readOnlyShare) return;
+    if (!selectPlannerCapabilities(store).canEditGraphElements) return;
     if (ensureNodeSelectionForCommand(store, state.targetId)) {
       executePlannerEditCommand('copy');
     }
@@ -342,7 +348,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
 
   const pasteTarget = () => {
     const store = usePlannerStore.getState();
-    if (store.readOnlyShare) return;
+    if (!selectPlannerCapabilities(store).canEditGraphElements) return;
     executePlannerEditCommand('paste');
     closeMenu(true);
   };
@@ -455,7 +461,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
               </div>
             </div>
           )}
-          {!readOnlyShare && state.targetType === 'node' && state.targetId && (
+          {canEditGraphElements && state.targetType === 'node' && state.targetId && (
             <>
               <button type="button" role="menuitem" className={ITEM_CLASS} onClick={duplicateTarget}>
                 <CopyPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -474,6 +480,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
               className={ITEM_CLASS}
               disabled={pasteDisabled}
               aria-disabled={pasteDisabled ? 'true' : undefined}
+              title={detailPlanOnlyTooltip}
               onClick={pasteTarget}
             >
               <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -496,7 +503,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
             <Crosshair className="h-4 w-4 shrink-0" aria-hidden="true" />
             Ansehen und markieren
           </button>
-          {!readOnlyShare && (
+          {canEditGraphElements && (
             <button
               type="button"
               role="menuitem"
@@ -519,6 +526,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
             className={ITEM_CLASS}
             disabled={pasteDisabled}
             aria-disabled={pasteDisabled ? 'true' : undefined}
+            title={detailPlanOnlyTooltip}
             onClick={pasteTarget}
           >
             <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />

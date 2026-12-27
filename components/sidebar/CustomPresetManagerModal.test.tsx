@@ -161,4 +161,27 @@ describe('CustomPresetManagerModal', () => {
     fireEvent.click(screen.getByTestId('custom-preset-save'));
     expect(statusRegion).toHaveTextContent('„Delta 150Ah“ gespeichert.');
   });
+
+  it('renders electrical spec fields for powerstation and saves a preset with formatted summary', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'powerstation' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Meine DELTA Pro' } });
+    fireEvent.change(screen.getByTestId('custom-preset-manufacturer'), { target: { value: 'EcoFlow' } });
+    fireEvent.change(screen.getByTestId('custom-preset-model'), { target: { value: 'DELTA Pro' } });
+
+    fireEvent.change(screen.getByLabelText('Kapazität (Wh)'), { target: { value: '3600' } });
+    fireEvent.change(screen.getByLabelText('Nennspannung (V)'), { target: { value: '12.8' } });
+    fireEvent.change(screen.getByLabelText('230-V-Dauerleistung (W)'), { target: { value: '3600' } });
+    fireEvent.change(screen.getByLabelText('Lade-Wirkungsgrad (%)'), { target: { value: '90' } });
+    fireEvent.click(screen.getByLabelText('Integrierter FI-Schutzschalter (RCD)'));
+    fireEvent.click(screen.getByLabelText('Herstellernachweis: keine glatten Gleichfehlerströme'));
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    expect(screen.getByTestId('custom-preset-feedback')).toHaveTextContent('gespeichert');
+    const list = screen.getByTestId('custom-preset-list');
+    expect(list).toHaveTextContent('Meine DELTA Pro');
+    expect(list).toHaveTextContent('3600 Wh · LiFePO4 · 3600 W AC');
+  });
 });

@@ -246,7 +246,7 @@ describe('editCommands', () => {
     expect(usePlannerStore.getState().nodes).toHaveLength(0);
   });
 
-  it('confirmDeleteSelection states bundled conductor count in single-line view and deletes all bundled conductors', async () => {
+  it('blocks confirmDeleteSelection and element edit commands in single-line and circuits views while keeping undo/redo active', async () => {
     const bat = makeBattery('b1', 0);
     const inv: PlannerFlowNode = {
       id: 'inv-1',
@@ -270,21 +270,49 @@ describe('editCommands', () => {
       targetHandle: 'minus',
       data: { edgeDomain: 'DC_12V' as const },
     };
-    usePlannerStore.setState({
-      viewMode: 'electric',
-      planView: 'single-line',
-      nodes: [bat, inv],
-      edges: [ePlus, eMinus],
-      selectedNodes: [],
-      selectedEdges: [ePlus],
-      electricalRevision: 10,
-    });
 
-    requestConfirmMock.mockResolvedValueOnce(true);
-    expect(await confirmDeleteSelection()).toBe(true);
-    expect(requestConfirmMock).toHaveBeenLastCalledWith(
-      'Dieses Leitungsbündel (2 Leiter) wirklich löschen? Alle gebündelten Leiter werden gemeinsam entfernt. Du kannst die Aktion anschließend rückgängig machen.'
-    );
-    expect(usePlannerStore.getState().edges).toHaveLength(0);
+    for (const planView of ['single-line', 'circuits'] as const) {
+      vi.clearAllMocks();
+      usePlannerStore.setState({
+        readOnlyShare: false,
+        viewMode: 'electric',
+        planView,
+        nodes: [bat, inv],
+        edges: [ePlus, eMinus],
+        selectedNodes: [bat],
+        selectedEdges: [ePlus],
+        clipboardNodes: [bat],
+        clipboardDomain: 'electric',
+        historyPast: [
+          {
+            nodes: [bat],
+            edges: [],
+            waterNodes: [],
+            waterEdges: [],
+          },
+        ],
+        historyFuture: [],
+        canUndo: true,
+        canRedo: false,
+        plannerMessage: null,
+        electricalRevision: 10,
+      });
+
+      const onFeedback = vi.fn();
+      expect(await confirmDeleteSelection()).toBe(false);
+      expect(requestConfirmMock).not.toHaveBeenCalled();
+      expect(executePlannerEditCommand('duplicate', { onFeedback })).toBe(false);
+      expect(executePlannerEditCommand('copy', { onFeedback })).toBe(false);
+      expect(executePlannerEditCommand('paste', { onFeedback })).toBe(false);
+      expect(onFeedback).not.toHaveBeenCalled();
+      expect(usePlannerStore.getState().nodes).toHaveLength(2);
+      expect(usePlannerStore.getState().edges).toHaveLength(2);
+
+      // Workspace-level undo/redo stays allowed in non-detail views.
+      expect(executePlannerEditCommand('undo', { onFeedback })).toBe(true);
+      expect(usePlannerStore.getState().nodes).toHaveLength(1);
+      expect(executePlannerEditCommand('redo', { onFeedback })).toBe(true);
+      expect(usePlannerStore.getState().nodes).toHaveLength(2);
+    }
   });
 });
