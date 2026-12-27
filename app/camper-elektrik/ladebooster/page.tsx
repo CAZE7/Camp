@@ -9,6 +9,7 @@ import { CONTENT_PAGES } from '@/lib/seo/content';
 import { pageByPath } from '@/lib/seo/inventory';
 import { itemListNode, pageNodeId, webApplicationNode } from '@/lib/seo/jsonLd';
 import { buildLadeboosterItemListItems } from '@/lib/seo/ladeboosterGeraete';
+import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import type { SeoPageContent } from '@/lib/seo/types';
 import { siteUrl } from '@/lib/site';
 
@@ -45,6 +46,7 @@ export default function LadeboosterPage() {
    * geschrieben.
    */
   const ladeboosterApp = pageByPath(LADEBOOSTER_PAGE.path)?.webApplication;
+  const deepLink = toolDeepLinkByPath(LADEBOOSTER_PAGE.path);
   const bilder = freigegebeneBilder().filter((bild) => bild.seite === LADEBOOSTER_PAGE.path);
   const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
   const screenshot =
@@ -66,6 +68,7 @@ export default function LadeboosterPage() {
             browserRequirements: ladeboosterApp.browserRequirements,
           }
         : {}),
+      ...(deepLink ? { potentialAction: potentialActionInputForTool(deepLink) } : {}),
     }),
     itemListNode({
       path: LADEBOOSTER_PAGE.path,
