@@ -7,12 +7,18 @@ import {
   CALCULATOR_SELECT_CLASS,
   CalculatorField,
   CalculatorMetricList,
+  CalculatorPresetStrip,
   CalculatorResultPanel,
   CalculatorShell,
   SystemVoltageSelect,
 } from './CalculatorPrimitives';
 import { VOLTAGE_DROP_BOUNDS, isWithinBounds, parseCalculatorInput, rangeMessage } from './inputBounds';
-import { parseVoltageDropQuery, useLocationSearch } from './queryParams';
+import {
+  parseVoltageDropQuery,
+  serializeVoltageDropQuery,
+  useLocationSearch,
+  useSyncCalculatorQuery,
+} from './queryParams';
 import { SizingHandoffFooter } from './SizingHandoffFooter';
 import { Label } from '@/components/ui/label';
 import { SYSTEM_VOLTAGES, type VoltageDropResult, voltageDropFor } from '@/lib/cableSizing';
@@ -42,6 +48,40 @@ type State =
 
 const ERROR_ID = 'spannung-fehler';
 
+const VOLTAGE_DROP_PRESETS: readonly {
+  readonly id: string;
+  readonly label: string;
+  readonly currentA: number;
+  readonly lengthM: number;
+  readonly crossSection: string;
+  readonly voltage: string;
+}[] = [
+  {
+    id: 'kuehlbox',
+    label: 'Kühlbox (5 A · 4 m · 2,5 mm²)',
+    currentA: 5,
+    lengthM: 4,
+    crossSection: '2.5',
+    voltage: '12',
+  },
+  {
+    id: 'strang',
+    label: 'Verbraucherstrang (10 A · 5 m · 2,5 mm²)',
+    currentA: 10,
+    lengthM: 5,
+    crossSection: '2.5',
+    voltage: '12',
+  },
+  {
+    id: 'ladebooster',
+    label: 'Ladebooster (30 A · 3 m · 10 mm²)',
+    currentA: 30,
+    lengthM: 3,
+    crossSection: '10',
+    voltage: '12',
+  },
+];
+
 export function SpannungsabfallRechner() {
   const search = useLocationSearch();
   const hydrated = useMemo(() => parseVoltageDropQuery(search, SYSTEM_VOLTAGES, VDE_SIZES), [search]);
@@ -51,10 +91,16 @@ export function SpannungsabfallRechner() {
   const [crossSectionOverride, setCrossSection] = useState<string | undefined>(undefined);
   const [voltageOverride, setVoltage] = useState<string | undefined>(undefined);
 
-  const currentRaw = currentOverride ?? hydrated.currentRaw ?? '';
-  const lengthRaw = lengthOverride ?? hydrated.lengthRaw ?? '';
+  const currentRaw = currentOverride ?? hydrated.currentRaw ?? '10';
+  const lengthRaw = lengthOverride ?? hydrated.lengthRaw ?? '5';
   const crossSection = crossSectionOverride ?? hydrated.crossSection ?? '2.5';
   const voltage = voltageOverride ?? hydrated.voltage ?? '12';
+
+  const hasUserEdited =
+    currentOverride !== undefined ||
+    lengthOverride !== undefined ||
+    crossSectionOverride !== undefined ||
+    voltageOverride !== undefined;
 
   const current = parseCalculatorInput(currentRaw);
   const length = parseCalculatorInput(lengthRaw);
@@ -82,6 +128,18 @@ export function SpannungsabfallRechner() {
     state = { kind: 'result', result: voltageDropFor(current, length, section, systemVoltageV) };
   }
 
+  const shareQuery =
+    state.kind === 'result' && current !== null && length !== null
+      ? serializeVoltageDropQuery({
+          currentA: current,
+          lengthM: length,
+          crossSectionMm2: section,
+          systemVoltageV,
+        })
+      : null;
+
+  useSyncCalculatorQuery(shareQuery, hasUserEdited);
+
   const isInvalid = state.kind === 'invalid';
   const currentInvalid =
     isInvalid && (current === null || !isWithinBounds(current, VOLTAGE_DROP_BOUNDS.currentA));
@@ -92,6 +150,24 @@ export function SpannungsabfallRechner() {
     <CalculatorShell
       inputs={
         <>
+          <CalculatorPresetStrip
+            presets={VOLTAGE_DROP_PRESETS.map((preset) => ({
+              id: preset.id,
+              label: preset.label,
+              active:
+                current === preset.currentA &&
+                length === preset.lengthM &&
+                crossSection === preset.crossSection &&
+                voltage === preset.voltage,
+              onSelect: () => {
+                setCurrentRaw(String(preset.currentA));
+                setLengthRaw(String(preset.lengthM));
+                setCrossSection(preset.crossSection);
+                setVoltage(preset.voltage);
+              },
+            }))}
+          />
+
           <CalculatorField
             id="spannung-strom"
             label="Betriebsstrom I in Ampere"
@@ -186,6 +262,7 @@ export function SpannungsabfallRechner() {
               <SizingHandoffFooter
                 primaryLabel="Für Schaltplan-Kabel vormerken"
                 summary={`Übernimmt ${formatFixedDe(state.result.recommendedCrossSectionMm2 ?? section, 1)} mm² (${formatFixedDe(state.result.dropPercent, 2)} % ΔU) auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
+                shareQuery={shareQuery ?? ''}
                 onTransfer={() => {
                   if (current === null || length === null) return;
                   useAppStore.getState().setSizingHandoff('voltageDrop', {

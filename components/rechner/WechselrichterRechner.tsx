@@ -20,7 +20,13 @@ import {
   parseCalculatorInput,
   rangeMessage,
 } from '@/components/rechner/inputBounds';
-import { parseInverterSizingQuery, useLocationSearch } from '@/components/rechner/queryParams';
+import {
+  type InverterLoadQueryInput,
+  parseInverterSizingQuery,
+  serializeInverterSizingQuery,
+  useLocationSearch,
+  useSyncCalculatorQuery,
+} from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
 import {
   MAX_MODELED_DESIGN_CURRENT_A,
@@ -114,6 +120,7 @@ export function WechselrichterRechner() {
 
   const voltage = voltageOverride ?? hydrated.voltage ?? '12';
   const appliances: readonly ApplianceRow[] = appliancesOverride ?? hydrated.appliances ?? INITIAL_APPLIANCES;
+  const hasUserEdited = voltageOverride !== undefined || appliancesOverride !== undefined;
 
   const systemVoltageV = Number(voltage);
 
@@ -146,6 +153,7 @@ export function WechselrichterRechner() {
 
   let state: State;
   const parsedLoads: InverterLoadInput[] = [];
+  const serializableLoads: InverterLoadQueryInput[] = [];
   const invalidWattsRowIds = new Set<number>();
   const invalidMultiplierRowIds = new Set<number>();
   let activeError: ActiveValidationError | null = null;
@@ -202,6 +210,12 @@ export function WechselrichterRechner() {
         loadCategory: row.loadCategory,
         surgeMultiplier,
       });
+      serializableLoads.push({
+        name: row.name,
+        watts,
+        loadCategory: row.loadCategory,
+        surgeMultiplier,
+      });
     }
   }
 
@@ -218,6 +232,16 @@ export function WechselrichterRechner() {
       }),
     };
   }
+
+  const shareQuery =
+    state.kind === 'result'
+      ? serializeInverterSizingQuery({
+          systemVoltageV,
+          loads: serializableLoads,
+        })
+      : null;
+
+  useSyncCalculatorQuery(shareQuery, hasUserEdited);
 
   return (
     <CalculatorShell
@@ -418,6 +442,7 @@ export function WechselrichterRechner() {
 
               <SizingHandoffFooter
                 summary={`Übergibt ${formatFixedDe(state.result.continuousWatts, 0)} W Dauerleistung (${formatFixedDe(state.result.peakSurgeWatts, 0)} W Spitze, ${formatFixedDe(systemVoltageV, 0)} V) an den Schaltplan.`}
+                shareQuery={shareQuery ?? ''}
                 onTransfer={() => {
                   useAppStore.getState().setSizingHandoff('inverter', {
                     continuousWatts: state.result.continuousWatts,
