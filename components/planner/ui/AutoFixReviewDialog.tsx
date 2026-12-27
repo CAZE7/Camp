@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type RefObject } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardList } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ export interface AutoFixReviewDialogProps {
   edges: readonly PlanEdge[];
   canMutatePlan: boolean;
   onApply: (patches: readonly AutoFixEdgePatch[]) => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 function formatNumberDe(value: number): string {
@@ -83,6 +84,7 @@ export function AutoFixReviewDialog({
   edges,
   canMutatePlan,
   onApply,
+  returnFocusRef,
 }: AutoFixReviewDialogProps) {
   const idPrefix = useId();
   const planSignature = plan
@@ -168,13 +170,14 @@ export function AutoFixReviewDialog({
       title="Korrektur-Vorschau"
       description={subtitle}
       data-testid="auto-fix-review-dialog"
+      {...(returnFocusRef ? { returnFocusRef } : {})}
       className="flex max-h-[min(42rem,90dvh)] w-full max-w-[960px] flex-col overflow-hidden"
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
         {/* Linke Spalte (60 %): Vorgeschlagene Änderungen */}
         <section
           aria-label="Vorgeschlagene Änderungen"
-          className="flex min-h-0 flex-col border-b border-border md:w-[60%] md:border-r md:border-b-0"
+          className="flex shrink-0 flex-col border-b border-border md:min-h-0 md:w-[60%] md:shrink md:border-r md:border-b-0"
         >
           <div className="shrink-0 border-b border-border bg-muted/40 px-5 py-3">
             <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">
@@ -237,7 +240,7 @@ export function AutoFixReviewDialog({
         </section>
 
         {/* Rechte Spalte (40 %): Simuliertes Ergebnis & manuelle Punkte */}
-        <section className="flex min-h-0 flex-col bg-muted/20 md:w-[40%]">
+        <section className="flex shrink-0 flex-col bg-muted/20 md:min-h-0 md:w-[40%] md:shrink">
           <div className="shrink-0 border-b border-border bg-muted/40 px-5 py-3">
             <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">
               Ergebnis nach Übernahme

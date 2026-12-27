@@ -2,8 +2,10 @@ import Link from 'next/link';
 
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { HEATER_CATALOG } from '@/lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS } from '@/lib/heizlast';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { THERMO_CONSTANT_ROWS } from '@/lib/seo/staticContent/heizung';
 
 import { HEIZUNG_FAQ } from './heizungSeoTexte';
@@ -21,6 +23,8 @@ function formatDe(value: number, digits: number): string {
  * `app/tools/heizung/heizungSeoTexte.ts` (identisch zum `FAQPage`-JSON-LD).
  */
 export function HeizungSeoContent() {
+  const pinCards = pinCardsForPath('/tools/heizung/');
+
   return (
     <div className="border-t border-rule bg-paper text-ink">
       <div className="mx-auto w-full max-w-5xl space-y-12 px-5 py-12">
@@ -175,6 +179,8 @@ export function HeizungSeoContent() {
             <FaqAkkordeon entries={HEIZUNG_FAQ} />
           </div>
         </section>
+
+        <PinPreviewSection pins={pinCards} />
 
         <ContentRevisionStamp path="/tools/heizung/" className="border-t border-rule pt-4" />
       </div>

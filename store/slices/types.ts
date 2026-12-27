@@ -22,7 +22,7 @@ export type ReconnectEdgeResult =
   | { status: 'reconnected'; unlockedRoute: boolean }
   | { status: 'unchanged' }
   | { status: 'rejected'; reason: ConnectionRejectionReason }
-  | { status: 'blocked'; reason: 'read-only' | 'not-found' };
+  | { status: 'blocked'; reason: 'read-only' | 'single-line' | 'not-found' };
 
 export type { PlannerFlowNode };
 
@@ -180,6 +180,19 @@ export interface PlannerState {
    * Verifikation beim Ziehen nicht laufen.
    */
   electricalRevision: number;
+  /**
+   * Monoton steigender Revisionszähler für inhaltliche Graph-Änderungen in
+   * Elektrik ODER Wasser (Topologie, Bauteil-/Leitungsdaten, Undo/Redo,
+   * Hydration, Planwechsel). Bleibt bei reinen Positions-, Auswahl- und
+   * Dimensions-Updates unverändert.
+   */
+  contentRevision: number;
+  /**
+   * Monoton steigender Revisionszähler für persistierte Speicher-Checkpoints
+   * (inkl. Drag-Ende, Undo/Redo, Hydration sowie Elektrik- und Wasser-Edits).
+   * Bleibt während laufender Drag-Frames (`dragging: true`) unverändert.
+   */
+  saveRevision: number;
   setNodes: (nodes: PlannerFlowNode[] | ((nds: PlannerFlowNode[]) => PlannerFlowNode[])) => void;
   setEdges: (edges: Edge<CableEdgeData>[] | ((eds: Edge<CableEdgeData>[]) => Edge<CableEdgeData>[])) => void;
 

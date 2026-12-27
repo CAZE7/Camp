@@ -12,25 +12,25 @@ Workflow-Test (`scripts/ci/workflows.test.ts`) prüft die 1:1-Übereinstimmung b
 
 Sechs Kern-Workflows, eine einzige Quelle für die Qualitätsprüfung:
 
-| Datei                                     | Auslöser                                                               | Zweck                                                                                                          |
-| ----------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `.github/workflows/quality.yml`           | `workflow_call`                                                        | **Einzige** Definition von Install, Lint, Workflow-/Shell-Lint, Tests, Build, E2E                              |
-| `.github/workflows/ci.yml`                | Pull Request (alle Branches), `merge_group`, `workflow_dispatch`       | Pflicht-Check für PRs und GitHub Merge Queue (ohne redundante Doppelläufe bei Pushes)                          |
-| `.github/workflows/deploy.yml`            | Push auf den GitHub-Default-Branch, manuell                            | Pages-Build + Deploy + Smoke-Check, **nach** dem Quality Gate                                                  |
-| `.github/workflows/codeql.yml`            | Pull Request, Push auf `main`, wöchentlicher `schedule`, manuell       | Statische Sicherheitsanalyse (CodeQL SAST) für `javascript-typescript` & `actions`                             |
-| `.github/workflows/baselines.yml`         | `workflow_dispatch` (manuell)                                          | Nimmt Linux-Pixel-Baselines fail-fast neu auf, prüft generierte PNGs und lädt `pixel-baselines` strikt hoch    |
-| `.github/workflows/auto-merge-stitch.yml` | Pull Request (`opened`, `reopened`, `ready_for_review`, `synchronize`) | Aktiviert GitHub Auto-Merge (squash) für PRs des `google-labs-stitch[bot]` aus demselben Repo (nicht im Draft) |
+| Datei                                     | Auslöser                                                                        | Zweck                                                                                                          |
+| ----------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/quality.yml`           | `workflow_call`                                                                 | **Einzige** Definition von Install, Lint, Workflow-/Shell-Lint, Tests, Build, E2E                              |
+| `.github/workflows/ci.yml`                | Pull Request (alle Branches), `merge_group`, `workflow_dispatch`                | Pflicht-Check für PRs und GitHub Merge Queue (ohne redundante Doppelläufe bei Pushes)                          |
+| `.github/workflows/deploy.yml`            | Push auf den GitHub-Default-Branch, manuell                                     | Pages-Build + Deploy + Smoke-Check, **nach** dem Quality Gate                                                  |
+| `.github/workflows/codeql.yml`            | Pull Request, `merge_group`, Push auf `main`, wöchentlicher `schedule`, manuell | Statische Sicherheitsanalyse (CodeQL SAST) für `javascript-typescript` & `actions`                             |
+| `.github/workflows/baselines.yml`         | `workflow_dispatch` (manuell)                                                   | Nimmt Linux-Pixel-Baselines fail-fast neu auf, prüft generierte PNGs und lädt `pixel-baselines` strikt hoch    |
+| `.github/workflows/auto-merge-stitch.yml` | Pull Request (`opened`, `reopened`, `ready_for_review`, `synchronize`)          | Aktiviert GitHub Auto-Merge (squash) für PRs des `google-labs-stitch[bot]` aus demselben Repo (nicht im Draft) |
 
 Der Auto-Merge-Workflow ist ein reines Steuerungs-Workflow (nur `gh`-Aufrufe, kein `actions/checkout`): Er setzt ausschließlich Job-Ebene `pull-requests: write` (für `gh pr merge --auto`) und `contents: write` (für `--delete-branch`), während das Top-Level strikt `contents: read` bleibt. Damit greift er nicht in die Write-Permission-Allowlist der Pages-Jobs (deploy.yml) ein. Er ist 1:1 mit `docs/ci/workflows/auto-merge-stitch.yml` identisch (vom Workflow-Test geprüft).
 
 ```
 pull_request / merge_group ─► ci.yml ─────► quality.yml
-                                              ├─► quality (npm ci → lint → format → typecheck → test:coverage → perf:edge-routing → build → LLMs-Sync-Diff)
+                                              ├─► quality (npm ci → lint → format → typecheck → test:coverage → perf:edge-routing → seo:llms:check → build)
                                               ├─► workflow-lint (actionlint mit shellcheck + shellcheck auf Repo-Skripten)
                                               ├─► requirements-matrix-check
                                               ├─► e2e-build (./out einmalig bauen) ─► e2e-shard (4× parallel, --shard=1..4/4) ─► e2e (Aggregator)
                                               └─► visual (Pixel-Baselines & Lighthouse)
-pull_request ───────────────► codeql.yml ─► analyze (Matrix: javascript-typescript, actions)
+pull_request / merge_group ─► codeql.yml ─► analyze (Matrix: javascript-typescript, actions)
 
 push (default) ─► deploy.yml ─► quality.yml (run-visual: false)
                                └─► build (Pages, basePath) ─► deploy ─► smoke-check (HTTP 200)
@@ -62,7 +62,7 @@ npx playwright test --grep-invert "hält die Baseline" --shard=1/4
 
 ### 1.2 CodeQL SAST & Workflow-/Shell-Lint (`actionlint` + `shellcheck`)
 
-- **CodeQL (`.github/workflows/codeql.yml`)**: Analysiert Anwendungscode (`javascript-typescript`) und Workflow-Dateien (`actions`) auf `pull_request`, `push` nach `main`, wöchentlichem `schedule` sowie `workflow_dispatch` (`build-mode: none`, `timeout-minutes: 30`, alle Actions per 40-Zeichen Commit-SHA gepinnt). Berechtigungsmodell: Top-Level `contents: read`; `security-events: write` und `actions: read` ausschließlich auf dem `analyze`-Job (kein anderer Workflow erhält `security-events: write`).
+- **CodeQL (`.github/workflows/codeql.yml`)**: Analysiert Anwendungscode (`javascript-typescript`) und Workflow-Dateien (`actions`) auf `pull_request`, `merge_group`, `push` nach `main`, wöchentlichem `schedule` sowie `workflow_dispatch` (`build-mode: none`, `timeout-minutes: 30`, alle Actions per 40-Zeichen Commit-SHA gepinnt). Berechtigungsmodell: Top-Level `contents: read`; `security-events: write` und `actions: read` ausschließlich auf dem `analyze`-Job (kein anderer Workflow erhält `security-events: write`).
 - **Workflow- & Shell-Lint (`workflow-lint` in `.github/workflows/quality.yml`)**: Läuft parallel und blockierend sowohl auf PRs (`ci.yml`) als auch vor jedem Deploy (`deploy.yml`). Führt `actionlint` (SHA-gepinnt, mit aktivierter `shellcheck`-Integration für eingebettete `run:`-Blöcke) über `.github/workflows/*.yml` sowie `shellcheck` über die Repository-Shell-Skripte aus.
 
 Lokale Prüfung (identisch zu CI):
@@ -124,12 +124,13 @@ und Workflow-Liste gemeinsam angepasst werden.
 - Keine verbotenen Lockfile-Manipulationen
 - `npm ci` ohne Fallback
 - `node-version-file: .nvmrc`
-- Quality Gate führt Lint, Format, Typechecks, Coverage-Tests, Perf-Gate, Build und den blockierenden LLMs-Artefakt-Diff (`public/llms.txt`, `public/llms-full.txt`) aus
+- Quality Gate führt Lint, Format, Typechecks, Coverage-Tests, Perf-Gate, den blockierenden LLMs-Sync-Check (`npm run seo:llms:check` für alle `public/llms*.txt`-Artefakte vor `npm run build`) und den Build aus
 - `run-visual`-Input steht in `quality.yml` auf `default: true`, wird in `ci.yml` nicht deaktiviert und in `deploy.yml` auf `false` gesetzt
 - Trigger-Entkoppelung (`ci.yml` triggert auf `pull_request`, `merge_group` und `workflow_dispatch`; kein redundanter `push`-Trigger)
 - Smoke-Check im Deploy-Job vorhanden
 - `quality.yml` enthält den blockierenden `workflow-lint`-Job (`actionlint` mit `shellcheck` + `shellcheck` für alle Repository-Shell-Skripte)
-- `codeql.yml` scannt `javascript-typescript` und `actions`, setzt `timeout-minutes > 0` und beschränkt `security-events: write` strikt auf den `analyze`-Job
+- `codeql.yml` triggert auf `pull_request`, `merge_group`, `push` (`main`) und `schedule`, scannt `javascript-typescript` und `actions`, setzt `timeout-minutes > 0` und beschränkt `security-events: write` strikt auf den `analyze`-Job
+- Statische Parität zwischen blockierenden Jobs in `quality.yml`/`codeql.yml` und `REQUIRED_STATUS_CHECK_CONTEXTS` in `scripts/maintenance/syncMainRuleset.ts`
 - `baselines.yml` verbietet `continue-on-error: true`, prüft generierte PNG-Snapshots vor dem Upload und erzwingt auf `actions/upload-artifact` `if-no-files-found: error` ohne `if: always()` (nur `Befund zusammenfassen` behält `if: always()`)
 - Minimale Berechtigungen und SHA-Pins auf allen Actions
 
@@ -151,11 +152,16 @@ Regeln im aktiven Repository Ruleset (`enforcement: "active"`):
 2. **Require status checks to pass before merging** (`required_status_checks`, `strict_required_status_checks_policy: true`):
    - Status Check: **`Quality Gate / Typecheck, Tests & Build`**
    - Status Check: **`Quality Gate / End-to-End (Playwright)`**
+   - Status Check: **`Quality Gate / Workflow & Shell Lint`**
+   - Status Check: **`Quality Gate / Requirements-Matrix Konsistenzcheck`**
+   - Status Check: **`CodeQL (javascript-typescript)`**
+   - Status Check: **`CodeQL (actions)`**
    - Wichtig: Exakte Live-Check-Namen ohne `CI / `-Präfix verwenden, damit die Merge Queue nicht endlos auf einen fehlbenannten Check wartet.
+   - **Bewusst nicht verpflichtend (Advisory):** **`Quality Gate / Visuelles Gate (Pixel & Lighthouse)`** bleibt als sichtbarer, nicht-blockierender Hinweis-Check außerhalb von `required_status_checks`. Gründe: `deploy.yml` (Z. 57–58) überspringt den Job explizit mit `run-visual: false`; `quality.yml` (Z. 432–438) trennt Pixelgenauigkeit bewusst von der funktionalen Deploy-Freigabe, nachdem ein einzelner Baseline-Diff den Produktiv-Deploy für 16 Tage blockierte; zudem unterliegt Lighthouse auf geteilten GitHub-Runnern Messstreuungen (`TEST-005` in `docs/ai/KNOWN-PROBLEMS.md`), die sonst die Merge Queue unnötig blockieren würden.
 3. **Require merge queue** (`merge_queue`):
    - `grouping_strategy: "ALLGREEN"`
    - `min_entries_to_merge: 1`, `max_entries_to_merge: 5`
-   - GitHub erstellt vor dem Fortschreiben von `main` einen temporären Merge-Group-Commit, löst `.github/workflows/ci.yml` per `merge_group` aus und verhindert sowohl veraltete semantische Konflikte als auch abgebrochene `deploy.yml`-Läufe bei schnellen Merge-Serien.
+   - GitHub erstellt vor dem Fortschreiben von `main` einen temporären Merge-Group-Commit, löst `.github/workflows/ci.yml` und `.github/workflows/codeql.yml` per `merge_group` aus und verhindert sowohl veraltete semantische Konflikte als auch abgebrochene `deploy.yml`-Läufe bei schnellen Merge-Serien.
 4. **CODEOWNERS**: `.github/CODEOWNERS` ist hinterlegt (`* @CAZE7`).
 
 ### 4.2 GitHub CLI Befehle für Repository Ruleset & Merge Queue
@@ -186,7 +192,11 @@ gh api -X POST repos/CAZE7/Camp/rulesets \
         "strict_required_status_checks_policy": true,
         "required_status_checks": [
           { "context": "Quality Gate / Typecheck, Tests & Build" },
-          { "context": "Quality Gate / End-to-End (Playwright)" }
+          { "context": "Quality Gate / End-to-End (Playwright)" },
+          { "context": "Quality Gate / Workflow & Shell Lint" },
+          { "context": "Quality Gate / Requirements-Matrix Konsistenzcheck" },
+          { "context": "CodeQL (javascript-typescript)" },
+          { "context": "CodeQL (actions)" }
         ]
       }
     },
@@ -207,7 +217,7 @@ gh api -X POST repos/CAZE7/Camp/rulesets \
 EOF
 ```
 
-Empfohlenes Betreiber-Skript zum lokalen Drift-Check (`--dry-run`, beendet mit Exit-Code 1 bei Abweichungen) sowie zum Anlegen/Aktualisieren und Verifizieren (`--execute`, Repo-Admin erforderlich):
+Empfohlenes Betreiber-Skript zum lokalen Drift-Check (`--dry-run`, beendet mit Exit-Code 1 bei Abweichungen) sowie zum Anlegen/Aktualisieren und Verifizieren (`--execute`, Repo-Admin erforderlich; **erst ausführen, nachdem der `merge_group:`-Trigger in `.github/workflows/codeql.yml` auf `main` gemergt wurde**, damit die Merge Queue nicht auf unausgelöste CodeQL-Checks wartet):
 
 ```bash
 # 1. Live-Ruleset auf Drift prüfen (schreibfrei, Exit-Code != 0 bei Abweichung)

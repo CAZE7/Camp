@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Circle, Lock } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { usePlannerStore } from '../../../store/usePlannerStore';
 import { useSaveFailure } from '../hooks/useSaveFailure';
 import { saveFailureNotice } from '../utils/saveFailureText';
 
@@ -28,7 +30,7 @@ function relativeSaveTime(date: Date | null): string {
   return `vor ${minutes} Minute${minutes === 1 ? '' : 'n'}`;
 }
 
-export function SaveIndicator({ revision, readOnly = false }: { revision: unknown[]; readOnly?: boolean }) {
+function SaveIndicatorView({ revision, readOnly = false }: { revision: unknown[]; readOnly?: boolean }) {
   const saveFailure = useSaveFailure();
   const hasSaveFailure = saveFailure !== null;
   const [saved, setSaved] = useState(!hasSaveFailure);
@@ -121,4 +123,24 @@ export function SaveIndicator({ revision, readOnly = false }: { revision: unknow
       </span>
     </span>
   );
+}
+
+function ConnectedSaveIndicator({ readOnly }: { readOnly: boolean }) {
+  const saveRevision = usePlannerStore((state) => state.saveRevision);
+  const fallbackRevision = usePlannerStore(
+    useShallow((state) =>
+      typeof state.saveRevision === 'number'
+        ? null
+        : [state.nodes, state.edges, state.waterNodes, state.waterEdges]
+    )
+  );
+  const revision = useMemo(() => fallbackRevision ?? [saveRevision], [fallbackRevision, saveRevision]);
+  return <SaveIndicatorView revision={revision} readOnly={readOnly} />;
+}
+
+export function SaveIndicator({ revision, readOnly = false }: { revision?: unknown[]; readOnly?: boolean }) {
+  if (revision !== undefined) {
+    return <SaveIndicatorView revision={revision} readOnly={readOnly} />;
+  }
+  return <ConnectedSaveIndicator readOnly={readOnly} />;
 }
