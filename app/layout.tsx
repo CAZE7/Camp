@@ -131,8 +131,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         >
           Zum Hauptinhalt springen
         </a>
-        {children}
         <Analytics />
+        {children}
       </body>
     </html>
   );

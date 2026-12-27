@@ -5,6 +5,7 @@ import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
+  Cpu,
   Droplets,
   Home,
   Layers,
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { useAppStore } from '../../../lib/store';
 import { SaveIndicator } from './SaveIndicator';
@@ -711,6 +712,7 @@ function PhoneMoreView({
   const setSeason = usePlannerStore((state) => state.setSeason);
   const storeCapabilities = usePlannerStore(selectPlannerCapabilities);
   const capabilities = actions.capabilities ?? storeCapabilities;
+  const domainCapabilities = usePlannerStore(selectDomainCapabilities);
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
@@ -818,10 +820,25 @@ function PhoneMoreView({
             )}
         </section>
 
-        {capabilities.canMutatePlan && (
+        {capabilities.canMutatePlan && domainCapabilities.canLoadTemplates && (
           <section aria-label="Vorlagen">
             <p className="px-3 pt-3 text-xs font-semibold tracking-wide text-ink-soft uppercase">Vorlagen</p>
             <div className="px-3 py-2">
+              <button
+                type="button"
+                data-testid="action-template-ebl-wizard"
+                onClick={actions.openEblWizard}
+                className="mb-2 flex w-full items-start gap-2.5 border border-l-[3px] border-border border-l-oxide bg-surface-raised px-3 py-2.5 text-left text-sm transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <Cpu size={16} className="mt-0.5 shrink-0 text-oxide" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-foreground">EBL-Umrüstung planen</span>
+                  <span className="block text-xs text-ink-soft">
+                    Schaudt EBL oder CBE DS300 in 4 Schritten auf LiFePO4, Ladebooster und Solar umrüsten.
+                  </span>
+                </span>
+                <ChevronRight size={16} className="shrink-0 self-center text-ink-soft" aria-hidden="true" />
+              </button>
               {PLANNER_TEMPLATES.map((template) => (
                 <button
                   key={template.id}

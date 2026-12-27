@@ -263,25 +263,6 @@ export default defineConfig(
   },
 
   {
-    // Legacy CommonJS benchmark scripts (require() syntax).
-    // scripts/design-audit/vergleichen.js uses ESM import and stays module.
-    files: ['scripts/benchmark.js', 'scripts/benchmark_inverter.js'],
-    languageOptions: {
-      sourceType: 'commonjs',
-      globals: {
-        __dirname: 'readonly',
-        __filename: 'readonly',
-        exports: 'readonly',
-        module: 'readonly',
-        require: 'readonly',
-      },
-    },
-    rules: {
-      '@typescript-eslint/no-require-imports': 'off',
-    },
-  },
-
-  {
     // Playwright page.evaluate() scripts access browser globals inside the page context.
     files: [
       'scripts/design-audit/mess-computed-styles.mjs',

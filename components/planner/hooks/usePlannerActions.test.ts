@@ -1284,3 +1284,84 @@ describe('usePlannerActions — Ausrichten und Verteilen im Bearbeiten-Menü', (
     expect(usePlannerStore.getState().nodes.map((n) => n.position.y)).toEqual([16, 16, 16]);
   });
 });
+
+describe('usePlannerActions — EBL-Umrüstung planen (Menüleiste & gemeinsame Aktion)', () => {
+  beforeEach(() => {
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', readOnlyShare: false });
+  });
+
+  const findPlanungItem = (groups: PlannerMenuGroup[], testId: string) =>
+    groups.flatMap((g) => g.items).find((item) => item.testId === testId);
+
+  it('bietet EBL-Umrüstung planen im Planung-Menü an und feuert open-ebl-wizard im bearbeitbaren Elektrikplan', () => {
+    const onOpenWizard = vi.fn();
+    window.addEventListener('open-ebl-wizard', onOpenWizard);
+
+    try {
+      const { result } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+      );
+
+      const item = findPlanungItem(result.current.menus.planung, 'action-template-ebl-wizard');
+      expect(item).toBeDefined();
+      expect(item?.label).toBe('EBL-Umrüstung planen');
+      expect(item?.disabled).toBe(false);
+
+      act(() => {
+        item?.run();
+      });
+      expect(onOpenWizard).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        result.current.openEblWizard();
+      });
+      expect(onOpenWizard).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener('open-ebl-wizard', onOpenWizard);
+    }
+  });
+
+  it('deaktiviert EBL-Umrüstung planen in readOnlyShare und blockiert programmatische Aufrufe', () => {
+    usePlannerStore.setState({ readOnlyShare: true });
+    const onOpenWizard = vi.fn();
+    window.addEventListener('open-ebl-wizard', onOpenWizard);
+
+    try {
+      const { result } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+      );
+
+      const item = findPlanungItem(result.current.menus.planung, 'action-template-ebl-wizard');
+      expect(item?.disabled).toBe(true);
+
+      act(() => {
+        result.current.openEblWizard();
+      });
+      expect(onOpenWizard).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('open-ebl-wizard', onOpenWizard);
+    }
+  });
+
+  it('blendet EBL-Umrüstung planen im Wasserplan aus und blockiert programmatische Aufrufe', () => {
+    usePlannerStore.setState({ viewMode: 'water' });
+    const onOpenWizard = vi.fn();
+    window.addEventListener('open-ebl-wizard', onOpenWizard);
+
+    try {
+      const { result } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+      );
+
+      expect(findPlanungItem(result.current.menus.planung, 'action-template-ebl-wizard')).toBeUndefined();
+
+      act(() => {
+        result.current.openEblWizard();
+      });
+      expect(onOpenWizard).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('open-ebl-wizard', onOpenWizard);
+    }
+  });
+});

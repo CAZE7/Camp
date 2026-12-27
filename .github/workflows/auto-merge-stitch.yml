@@ -16,6 +16,8 @@ name: Auto-Merge Stitch-Bot-PRs
 #     meldet der Workflow einen klaren Fehler und überspringt Auto-Merge ohne
 #     Fallback.
 #   - Kein `actions/checkout` nötig (nur Token-Erzeugung + `gh` auf dem Runner).
+#   - PR-bezogene `concurrency`-Gruppe verhindert parallele Läufe auf
+#     demselben Pull Request.
 #   - `timeout-minutes` ist gesetzt, damit ein hängender Lauf das Gate nicht
 #     blockiert.
 #   - Diese Datei ist 1:1 mit docs/ci/workflows/auto-merge-stitch.yml
@@ -27,6 +29,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: auto-merge-stitch-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   enable-auto-merge:
@@ -105,12 +111,5 @@ jobs:
           fi
 
           echo "Aktiviere Auto-Merge (squash) für ${PR_URL} ..."
-          if gh pr merge "${PR_URL}" --auto --squash --delete-branch; then
-            echo "Auto-Merge aktiviert."
-          else
-            # Temporär nicht greifend (z. B. noch laufende/rote Checks, die den
-            # Merge blockieren). Nicht rot färben: Ein erneuter `synchronize`-/
-            # `ready_for_review`-Lauf versucht es später erneut.
-            echo "Hinweis: Auto-Merge konnte in diesem Moment nicht aktiviert werden."
-            echo "Der Workflow wiederholt den Versuch bei synchronize / ready_for_review."
-          fi
+          gh pr merge "${PR_URL}" --auto --squash --delete-branch
+          echo "Auto-Merge aktiviert."

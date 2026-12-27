@@ -435,22 +435,44 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('Schreibrechte gibt es nur in den Pages-Jobs', () => {
-    const workflow = readWorkflow('deploy.yml');
-    for (const [jobId, job] of Object.entries(workflow.jobs)) {
-      const permissions = job.permissions;
-      if (typeof permissions !== 'object' || permissions === null) continue;
-      const writeScopes = Object.entries(permissions)
-        .filter(([, value]) => value === 'write')
-        .map(([scope]) => scope);
-      if (writeScopes.length === 0) continue;
-      expect(['build', 'deploy'], `Job ${jobId} hat unerwartete Schreibrechte`).toContain(jobId);
-      if (jobId === 'build') {
-        // build-Job braucht pages:write (upload-pages-artifact) sowie
-        // id-token:write + attestations:write für actions/attest-build-provenance.
-        expect(writeScopes.sort()).toEqual(['attestations', 'id-token', 'pages']);
-      } else {
-        expect(writeScopes.sort()).toEqual(['id-token', 'pages']);
+  it('Schreibrechte gibt es nur in der expliziten Job-Allowlist', () => {
+    const ALLOWED_WRITE_SCOPES: Record<string, readonly string[]> = {
+      // build-Job braucht pages:write (upload-pages-artifact) sowie
+      // id-token:write + attestations:write für actions/attest-build-provenance.
+      'deploy.yml/build': ['attestations', 'id-token', 'pages'],
+      // deploy-Job braucht pages:write + id-token:write für actions/deploy-pages.
+      'deploy.yml/deploy': ['id-token', 'pages'],
+      // analyze-Job lädt SARIF-Ergebnisse nach GitHub Code Scanning hoch.
+      'codeql.yml/analyze': ['security-events'],
+    };
+
+    for (const file of WORKFLOW_FILES) {
+      const workflow = readWorkflow(file);
+      if (typeof workflow.permissions === 'string') {
+        expect(
+          workflow.permissions,
+          `${file} darf top-level keine String-Schreibrechte (${workflow.permissions}) setzen`
+        ).not.toMatch(/write/i);
+      }
+      for (const [jobId, job] of Object.entries(workflow.jobs)) {
+        const permissions = job.permissions;
+        if (typeof permissions === 'string') {
+          expect(
+            permissions,
+            `${file}/${jobId} darf keine String-Schreibrechte (${permissions}) setzen`
+          ).not.toMatch(/write/i);
+          continue;
+        }
+        if (typeof permissions !== 'object' || permissions === null) continue;
+        const writeScopes = Object.entries(permissions)
+          .filter(([, value]) => value === 'write')
+          .map(([scope]) => scope)
+          .sort();
+        if (writeScopes.length === 0) continue;
+        const key = `${file}/${jobId}`;
+        const allowed = ALLOWED_WRITE_SCOPES[key];
+        expect(allowed, `Job ${key} hat unerwartete Schreibrechte: ${writeScopes.join(', ')}`).toBeDefined();
+        expect(writeScopes, `Job ${key} weicht von der Write-Permission-Allowlist ab`).toEqual(allowed);
       }
     }
   });
@@ -467,22 +489,47 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('id-token:write ist ausschließlich auf build/deploy und attestations:write nur auf build', () => {
-    const workflow = readWorkflow('deploy.yml');
-    for (const [jobId, job] of Object.entries(workflow.jobs)) {
-      if (job.uses) continue; // Reusable-Workflow-Aufruf: Permissions kommen vom Caller.
-      const permissions = job.permissions;
-      if (typeof permissions !== 'object' || permissions === null) continue;
-      const scopes = permissions as Record<string, string>;
-      if (scopes['id-token'] === 'write') {
-        expect(['build', 'deploy'], 'id-token:write darf nur auf build und deploy stehen').toContain(jobId);
+  it('id-token:write ist ausschließlich auf deploy.yml build/deploy und attestations:write nur auf deploy.yml build', () => {
+    for (const file of WORKFLOW_FILES) {
+      const workflow = readWorkflow(file);
+      if (typeof workflow.permissions === 'string') {
+        expect(
+          workflow.permissions,
+          `${file} darf top-level keine String-Schreibrechte (${workflow.permissions}) setzen`
+        ).not.toMatch(/write/i);
+      } else if (typeof workflow.permissions === 'object' && workflow.permissions !== null) {
+        expect(
+          workflow.permissions['id-token'],
+          `${file} darf top-level kein id-token:write tragen`
+        ).not.toBe('write');
+        expect(
+          workflow.permissions['attestations'],
+          `${file} darf top-level kein attestations:write tragen`
+        ).not.toBe('write');
       }
-      if (scopes['attestations'] === 'write') {
-        expect(jobId, 'attestations:write darf nur auf dem build-Job stehen').toBe('build');
+      for (const [jobId, job] of Object.entries(workflow.jobs)) {
+        const permissions = job.permissions;
+        if (typeof permissions === 'string') {
+          expect(
+            permissions,
+            `${file}/${jobId} darf keine String-Schreibrechte (${permissions}) setzen`
+          ).not.toMatch(/write/i);
+          continue;
+        }
+        if (typeof permissions !== 'object' || permissions === null) continue;
+        if (permissions['id-token'] === 'write') {
+          expect(file, `${file}/${jobId} darf kein id-token:write tragen`).toBe('deploy.yml');
+          expect(['build', 'deploy'], 'id-token:write darf nur auf build und deploy stehen').toContain(jobId);
+        }
+        if (permissions['attestations'] === 'write') {
+          expect(file, `${file}/${jobId} darf kein attestations:write tragen`).toBe('deploy.yml');
+          expect(jobId, 'attestations:write darf nur auf dem build-Job stehen').toBe('build');
+        }
       }
     }
-    const buildPerms = workflow.jobs.build?.permissions as Record<string, string> | undefined;
-    const deployPerms = workflow.jobs.deploy?.permissions as Record<string, string> | undefined;
+    const deployWorkflow = readWorkflow('deploy.yml');
+    const buildPerms = deployWorkflow.jobs.build?.permissions as Record<string, string> | undefined;
+    const deployPerms = deployWorkflow.jobs.deploy?.permissions as Record<string, string> | undefined;
     expect(buildPerms?.['attestations']).toBe('write');
     expect(buildPerms?.['id-token']).toBe('write');
     expect(deployPerms?.['id-token']).toBe('write');
@@ -618,7 +665,7 @@ describe('GitHub-Actions-Workflows', () => {
       );
     }
 
-    for (const file of ['quality.yml', 'ci.yml', 'deploy.yml']) {
+    for (const file of WORKFLOW_FILES.filter((file) => file !== 'codeql.yml')) {
       const wf = readWorkflow(file);
       const topPerms = typeof wf.permissions === 'object' && wf.permissions !== null ? wf.permissions : {};
       expect(
@@ -708,12 +755,44 @@ describe('GitHub-Actions-Workflows', () => {
   });
 
   it('Jobs haben ein Zeitlimit, damit hängende Läufe nicht das Gate blockieren', () => {
-    for (const file of ['quality.yml', 'deploy.yml', 'codeql.yml', 'auto-merge-stitch.yml']) {
+    for (const file of WORKFLOW_FILES) {
       const workflow = readWorkflow(file);
       for (const [jobId, job] of Object.entries(workflow.jobs)) {
         if (job.uses) continue; // Reusable-Workflow-Aufruf erbt sein Limit.
         expect(job['timeout-minutes'], `${file}/${jobId} ohne timeout-minutes`).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('auto-merge-stitch.yml serialisiert PR-Läufe per concurrency und maskiert keine gh-pr-merge-Fehler', () => {
+    const workflow = readWorkflow('auto-merge-stitch.yml');
+    expect(workflow.concurrency).toEqual({
+      group: 'auto-merge-stitch-${{ github.event.pull_request.number }}',
+      'cancel-in-progress': true,
+    });
+
+    const raw = rawWorkflowCode('auto-merge-stitch.yml');
+    expect(raw, 'auto-merge-stitch.yml darf keine Fehler mit continue-on-error: true maskieren').not.toMatch(
+      /continue-on-error:\s*true/
+    );
+
+    const steps = allSteps(workflow);
+    for (const step of steps) {
+      expect(
+        step['continue-on-error'],
+        `auto-merge-stitch.yml: Schritt "${step.name ?? ''}" darf continue-on-error nicht setzen`
+      ).not.toBe(true);
+    }
+
+    const mergeStep = steps.find((step) => step.run?.includes('gh pr merge'));
+    expect(mergeStep, 'gh pr merge-Schritt fehlt in auto-merge-stitch.yml').toBeDefined();
+    const runScript = mergeStep?.run ?? '';
+    expect(runScript).toContain('set -euo pipefail');
+    expect(runScript, 'gh pr merge darf nicht per if-Bedingung maskiert werden').not.toMatch(
+      /\bif\s+gh\s+pr\s+merge\b/
+    );
+    expect(runScript, 'gh pr merge darf keinen ||-Fallback enthalten').not.toMatch(
+      /gh\s+pr\s+merge[^\n]*\|\|/
+    );
   });
 });
