@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -94,15 +94,7 @@ export const PHONE_VIEW_LABELS: Record<PhoneView, string> = {
 
 /** Kopfzeile: Home, Projektname, Speicherzustand — sonst nichts (Spec §5.1). */
 export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
-  const nodes = usePlannerStore((state) => state.nodes);
-  const edges = usePlannerStore((state) => state.edges);
-  const waterNodes = usePlannerStore((state) => state.waterNodes);
-  const waterEdges = usePlannerStore((state) => state.waterEdges);
   const capabilities = usePlannerStore(selectPlannerCapabilities);
-  const revision = useMemo(
-    () => [nodes, edges, waterNodes, waterEdges],
-    [nodes, edges, waterNodes, waterEdges]
-  );
   return (
     <header
       data-testid="planner-phone-header"
@@ -119,7 +111,7 @@ export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
       <span className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-foreground">
         {projectName}
       </span>
-      <SaveIndicator revision={revision} readOnly={!capabilities.canSaveLocally} />
+      <SaveIndicator readOnly={!capabilities.canSaveLocally} />
     </header>
   );
 }
