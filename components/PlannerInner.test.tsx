@@ -1,6 +1,14 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PlannerInner from './PlannerInner';
+import {
+  flushPlannerStorage,
+  getSaveFailure,
+  plannerDebouncedStorage,
+  resetSaveFailure,
+} from '../store/storage';
+import { useProjectLibraryStore } from '../store/useProjectLibraryStore';
+import { saveFailureNotice } from './planner/utils/saveFailureText';
 
 vi.mock('next/dynamic', async () => {
   const { OnboardingWizard } = await import('./planner/OnboardingWizard');
@@ -405,14 +413,19 @@ describe('PlannerInner — responsives Layout', () => {
     });
   });
 
-  it('Desktop: derselbe Kanal funktioniert unverändert', () => {
+  it('Desktop: derselbe Kanal funktioniert unverändert', async () => {
     render(<PlannerInner />);
     (plannerState.setPlannerMessage as ReturnType<typeof vi.fn>).mockClear();
 
     act(() => {
       window.dispatchEvent(new CustomEvent('planner-save', { detail: {} }));
     });
-    expect(plannerState.setPlannerMessage).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(plannerState.setPlannerMessage).toHaveBeenCalledWith({
+        type: 'success',
+        message: 'Plan gespeichert (lokal in diesem Browser).',
+      });
+    });
   });
 
   it('A2/Desktop: Chrome-Leiste statt Handy-Hülle', () => {
@@ -917,6 +930,80 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     }
   });
 
+  it('wartet bei Ctrl+S auf flushActiveProject und meldet einen aktiven Speicherfehler als error', async () => {
+    let resolveFlush!: (value: boolean) => void;
+    const flushPromise = new Promise<boolean>((resolve) => {
+      resolveFlush = resolve;
+    });
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    const flushSpy = vi
+      .spyOn(useProjectLibraryStore.getState(), 'flushActiveProject')
+      .mockImplementation(() => {
+        plannerDebouncedStorage.setItem('elektroplaner-planner-v1', '{}');
+        flushPlannerStorage();
+        return flushPromise;
+      });
+
+    try {
+      render(<PlannerInner />);
+      (plannerState.setPlannerMessage as ReturnType<typeof vi.fn>).mockClear();
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }));
+      });
+
+      expect(flushSpy).toHaveBeenCalledTimes(1);
+      // Solange flushActiveProject noch läuft, darf keine Meldung erscheinen.
+      expect(plannerState.setPlannerMessage).not.toHaveBeenCalled();
+
+      const activeFailure = getSaveFailure();
+      expect(activeFailure).not.toBeNull();
+
+      await act(async () => {
+        resolveFlush(false);
+        await flushPromise;
+      });
+
+      expect(plannerState.setPlannerMessage).toHaveBeenCalledWith({
+        type: 'error',
+        message: saveFailureNotice(activeFailure!),
+      });
+    } finally {
+      flushSpy.mockRestore();
+      setItemSpy.mockRestore();
+      resetSaveFailure();
+    }
+  });
+
+  it('meldet bei planner-save nach erfolgreichem flushActiveProject ohne Speicherfehler den lokalen Erfolg', async () => {
+    resetSaveFailure();
+    const flushSpy = vi
+      .spyOn(useProjectLibraryStore.getState(), 'flushActiveProject')
+      .mockResolvedValue(true);
+
+    try {
+      render(<PlannerInner />);
+      (plannerState.setPlannerMessage as ReturnType<typeof vi.fn>).mockClear();
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent('planner-save'));
+      });
+
+      await waitFor(() => {
+        expect(plannerState.setPlannerMessage).toHaveBeenCalledWith({
+          type: 'success',
+          message: 'Plan gespeichert (lokal in diesem Browser).',
+        });
+      });
+      expect(flushSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      flushSpy.mockRestore();
+      resetSaveFailure();
+    }
+  });
+
   it('schließt das mobile Fachwissen-Blatt bei jedem Fußtab in einem Tippen und hält die Fläche inert', () => {
     viewportMock.phone = true;
     try {
@@ -1031,6 +1118,99 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     } finally {
       viewportMock.phone = false;
       plannerState.isKabelplanOpen = false;
+    }
+  });
+
+  it('ignoriert Escape, wenn event.defaultPrevented bereits durch eine höhere Ebene gesetzt wurde', async () => {
+    const previousSetFocusMode = plannerState.setFocusMode;
+    const localSetFocusMode = vi.fn();
+    plannerState.focusMode = true;
+    plannerState.setFocusMode = localSetFocusMode;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+    setInspectorOpen.mockClear();
+
+    const captureOverlayHandler = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+      }
+    };
+
+    try {
+      render(<PlannerInner />);
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }));
+      });
+      const searchInput = await screen.findByTestId('canvas-search-input');
+      (searchInput as HTMLInputElement).blur();
+      setInspectorOpen.mockClear();
+
+      document.addEventListener('keydown', captureOverlayHandler, true);
+      try {
+        const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+        act(() => {
+          document.dispatchEvent(escEvent);
+        });
+        expect(escEvent.defaultPrevented).toBe(true);
+      } finally {
+        document.removeEventListener('keydown', captureOverlayHandler, true);
+      }
+
+      // Weder CanvasSearchBar noch Fokusmodus oder Auswahl dürfen auf denselben Tastendruck reagieren.
+      expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
+      expect(localSetFocusMode).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
+      expect(setInspectorOpen).not.toHaveBeenCalled();
+    } finally {
+      plannerState.focusMode = false;
+      plannerState.setFocusMode = previousSetFocusMode;
+      plannerState.selectedNodes = [];
+    }
+  });
+
+  it('stoppt nachgelagerte Document-Escape-Listener per stopImmediatePropagation beim Schließen der Canvas-Suche', async () => {
+    const previousSetFocusMode = plannerState.setFocusMode;
+    const localSetFocusMode = vi.fn();
+    plannerState.focusMode = true;
+    plannerState.setFocusMode = localSetFocusMode;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+
+    const trailingDocListener = vi.fn();
+
+    try {
+      render(<PlannerInner />);
+      document.addEventListener('keydown', trailingDocListener);
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true }));
+      });
+      const searchInput = await screen.findByTestId('canvas-search-input');
+      (searchInput as HTMLInputElement).blur();
+      expect(searchInput).not.toHaveFocus();
+      trailingDocListener.mockClear();
+
+      const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      act(() => {
+        document.dispatchEvent(escEvent);
+      });
+
+      expect(escEvent.defaultPrevented).toBe(true);
+      expect(trailingDocListener).not.toHaveBeenCalled();
+      await waitFor(() => {
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      });
+      expect(localSetFocusMode).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', trailingDocListener);
+      plannerState.focusMode = false;
+      plannerState.setFocusMode = previousSetFocusMode;
+      plannerState.selectedNodes = [];
     }
   });
 });

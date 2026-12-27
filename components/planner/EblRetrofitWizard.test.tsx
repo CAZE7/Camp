@@ -96,4 +96,73 @@ describe('EblRetrofitWizard', () => {
     expect(eblNode?.data?.trennrelaisDisabled).toBe(true);
     expect(eblNode?.data?.shuntRouting).toBe('internal');
   });
+
+  it('setzt planView von circuits auf detail zurück, setzt viewMode auf electric und feuert planner-template-loaded', async () => {
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'circuits',
+    });
+
+    const onTemplateLoaded = vi.fn();
+    window.addEventListener('planner-template-loaded', onTemplateLoaded);
+    const onClose = vi.fn();
+
+    try {
+      render(<EblRetrofitWizard open onClose={onClose} initialStep={4} />);
+      fireEvent.click(screen.getByTestId('ebl-wizard-generate'));
+
+      await waitFor(() => {
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      window.removeEventListener('planner-template-loaded', onTemplateLoaded);
+    }
+
+    const state = usePlannerStore.getState();
+    expect(state.viewMode).toBe('electric');
+    expect(state.planView).toBe('detail');
+    expect(onTemplateLoaded).toHaveBeenCalledTimes(1);
+  });
+
+  it('erhält waterNodes und waterEdges, wenn applyCustomPlan von water auf electric umschaltet', () => {
+    const waterNodes = [
+      { id: 'wt-1', type: 'waterTank', position: { x: 0, y: 0 }, data: { label: 'Frischwasser' } },
+    ];
+    const waterEdges = [{ id: 'we-1', source: 'wt-1', target: 'wt-1' }];
+    usePlannerStore.setState({
+      viewMode: 'water',
+      planView: 'circuits',
+      waterNodes,
+      waterEdges,
+    });
+
+    const applied = usePlannerStore
+      .getState()
+      .applyCustomPlan(
+        [{ id: 'bat-1', type: 'battery', position: { x: 100, y: 100 }, data: { label: 'Batterie' } }],
+        { edges: [] }
+      );
+
+    expect(applied).toBe(true);
+    const state = usePlannerStore.getState();
+    expect(state.viewMode).toBe('electric');
+    expect(state.planView).toBe('detail');
+    expect(state.waterNodes).toEqual(waterNodes);
+    expect(state.waterEdges).toEqual(waterEdges);
+  });
+
+  it('erhält planView single-line beim Erzeugen eines EBL-Plans aus der Einlinien-Ansicht', async () => {
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'single-line' });
+    const onClose = vi.fn();
+    render(<EblRetrofitWizard open onClose={onClose} initialStep={4} />);
+    fireEvent.click(screen.getByTestId('ebl-wizard-generate'));
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    const state = usePlannerStore.getState();
+    expect(state.viewMode).toBe('electric');
+    expect(state.planView).toBe('single-line');
+  });
 });

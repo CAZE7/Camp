@@ -17,6 +17,7 @@
  * verwendet.
  */
 
+import { formatCrossSectionRange } from '../ampacityFormat';
 import { SYSTEM_VOLTAGES } from '../cableSizing';
 import { formatHyphenatedVoltageList, formatVoltageList } from '../voltageFormat';
 import { CONTENT_PAGES } from './content';
@@ -33,6 +34,7 @@ const DC_VOLTAGES_ODER = formatVoltageList(SYSTEM_VOLTAGES, 'oder');
 const DC_HYPHEN_UND = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'und');
 const DC_HYPHEN_ODER = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'oder');
 const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
+const CROSS_SECTION_RANGE = formatCrossSectionRange();
 
 /**
  * Fähigkeitsangaben je eingebettetem Rechner — maschinenlesbare Grundlage für
@@ -45,7 +47,7 @@ const CALCULATOR_WEB_APPLICATIONS: Record<CalculatorId, WebApplicationCapabiliti
     features: [
       `Kabelquerschnitt für ${DC_HYPHEN_UND}Kupferleitungen berechnen`,
       'Spannungsfall-Grenze und Strombelastbarkeit nach DIN VDE 0298-4 abgleichen',
-      'Auf die nächste genormte Leitungsgröße (1,5 bis 70 mm²) aufrunden',
+      `Auf die nächste genormte Leitungsgröße (${CROSS_SECTION_RANGE}) aufrunden`,
       'Passende maximale Sicherungsgröße zur gewählten Leitung bestimmen',
     ],
   },
