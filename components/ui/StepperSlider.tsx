@@ -2,6 +2,7 @@
 
 import type React from 'react';
 import { Minus, Plus } from 'lucide-react';
+import { formatFixedDe } from '@/components/nodes/formatNumber';
 import { cn } from '@/lib/utils';
 
 interface StepperSliderProps {
@@ -77,7 +78,7 @@ export function StepperSlider({
           className="range-slider w-full"
         />
         <span className="mt-1 rounded border border-control-border bg-surface-raised px-2.5 py-0.5 text-xs font-semibold text-ink tabular-nums select-none">
-          {value.toFixed(step < 1 ? 1 : 0)}
+          {formatFixedDe(value, step < 1 ? 1 : 0)}
           {unit}
         </span>
       </div>

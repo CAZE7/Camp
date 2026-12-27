@@ -341,7 +341,9 @@ describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 
     ];
 
     const summaries = Array.from(document.querySelectorAll('details > summary')).filter(
-      (el) => !el.closest('[aria-labelledby="heizung-faq-titel"]')
+      (el) =>
+        !el.closest('[aria-labelledby="heizung-faq-titel"]') &&
+        el.parentElement?.getAttribute('data-testid') !== 'heizung-details-disclosure'
     );
     expect(summaries).toHaveLength(expectedTitles.length);
 
