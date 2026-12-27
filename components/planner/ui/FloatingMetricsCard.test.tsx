@@ -684,6 +684,7 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent(/März/);
     const unpinBtn = screen.getByTestId('eb-unpin-month');
     expect(unpinBtn).toHaveTextContent('März fixiert ×');
+    expect(unpinBtn).toHaveAccessibleName(/^März fixiert/);
 
     // Klick auf die Lösen-Pille setzt energyBalanceMonth auf null (zurück zu Juni).
     fireEvent.click(unpinBtn);

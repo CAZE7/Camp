@@ -383,10 +383,10 @@ export function EnergyBalanceView({
               type="button"
               data-testid="eb-unpin-month"
               onClick={() => setSelectedMonth(null)}
-              aria-label={`Fixierten Monat ${balance.assumptions.monthLabel} aufheben und zur Saison zurückkehren`}
-              className="inline-flex shrink-0 items-center gap-1 rounded border border-oxide/40 bg-oxide/10 px-2 py-0.5 font-mono text-[11px] font-medium text-oxide transition-colors hover:bg-oxide/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              aria-label={`${balance.assumptions.monthLabel} fixiert – Fixierung aufheben und zur Saison zurückkehren`}
+              className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-oxide/40 bg-oxide/10 px-2 py-0.5 font-mono text-[11px] font-medium text-oxide transition-colors hover:bg-oxide/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
-              <span>{balance.assumptions.monthLabel} fixiert ×</span>
+              <span>{balance.assumptions.monthLabel} fixiert</span> <span aria-hidden="true">×</span>
             </button>
           )}
         </div>
