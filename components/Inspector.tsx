@@ -627,10 +627,23 @@ function TypeSpecificInspector({
         />
       );
     case 'fusedBusbar':
-      return <FusedBusbarInspector node={typedAs(node, 'fusedBusbar')} onUpdateNodeData={onUpdateNodeData} />;
+      return (
+        <FusedBusbarInspector
+          node={typedAs(node, 'fusedBusbar')}
+          onUpdateNodeData={onUpdateNodeData}
+          systemVoltage={nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined}
+        />
+      );
     case 'busbar':
     case 'ground':
-      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
+      return (
+        <ComponentInfoInspector
+          node={node}
+          onUpdateNodeData={onUpdateNodeData}
+          edges={edges}
+          systemVoltage={nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined}
+        />
+      );
     case 'freshWaterTank':
     case 'grayWaterTank':
       return <WaterTankInspector node={node} onUpdateNodeData={onUpdateNodeData} />;

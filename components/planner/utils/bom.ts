@@ -16,6 +16,7 @@ import { handlePolarity } from '../../../lib/domain/connectionPolicy';
 import {
   parseFusedBusbarSlotHandle,
   readFusedBusbarSlot,
+  readFusedBusbarSlotForHandle,
   readFusedBusbarSlots,
   type FusedBusbarSlotNumber,
 } from '../../../lib/domain/fusedBusbar';
@@ -413,15 +414,30 @@ function formatScheduleFuseLabel(
 
   const edgeFuse = Number(edge.data?.fuseSize);
   const sourceFuse = sourceNode?.type === 'fuse' ? Number(sourceNode.data?.rating) : Number.NaN;
+  const rawFusedBusbarSlot =
+    sourceNode?.type === 'fusedBusbar'
+      ? readFusedBusbarSlotForHandle(
+          sourceNode.data as Record<string, unknown> | undefined,
+          edge.sourceHandle
+        )
+      : null;
+  const fusedBusbarSlot =
+    rawFusedBusbarSlot &&
+    rawFusedBusbarSlot.polarity === 'plus' &&
+    rawFusedBusbarSlot.rating !== null &&
+    rawFusedBusbarSlot.rating > 0
+      ? rawFusedBusbarSlot
+      : null;
   const fuseSizeA =
     Number.isFinite(edgeFuse) && edgeFuse > 0
       ? edgeFuse
       : Number.isFinite(sourceFuse) && sourceFuse > 0
         ? sourceFuse
-        : undefined;
+        : (fusedBusbarSlot?.rating ?? undefined);
   const rawFuseType =
     trimmedString(edge.data?.fuseType) ??
-    (sourceNode?.type === 'fuse' ? trimmedString(sourceNode.data?.fuseType) : undefined);
+    (sourceNode?.type === 'fuse' ? trimmedString(sourceNode.data?.fuseType) : undefined) ??
+    (fusedBusbarSlot?.fuseType ? trimmedString(fusedBusbarSlot.fuseType) : undefined);
 
   if (fuseSizeA === undefined) return { fuseLabel: '—' };
   const shortType = rawFuseType ? (FUSE_SHORT_LABELS[rawFuseType] ?? rawFuseType.toUpperCase()) : '';

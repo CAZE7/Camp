@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { resolveConsumer230vEfficiency } from '../../../lib/domain/converterEfficiency';
+import { readFusedBusbarSlotForHandle } from '../../../lib/domain/fusedBusbar';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { getEdgeDomain } from '../../../lib/electrical';
 import { isHeaterConsumer } from '../../../lib/energyBalance';
@@ -62,6 +63,7 @@ const FUSE_TYPE_LABELS: Record<string, string> = {
   anl: 'ANL',
   mrbf: 'MRBF',
   classT: 'Class T',
+  'ul248-classT': 'Class T',
   mcb: 'LS',
   rcbo: 'FI/LS',
 };
@@ -73,56 +75,89 @@ function formatFuseLabel(fuseSizeA: number | null, fuseType: string | null, acKi
   return suffix ? `${fuseSizeA} A ${suffix}` : `${fuseSizeA} A`;
 }
 
+interface ResolvedCircuitProtection {
+  nodeId: string;
+  rating: number | null;
+  fuseType: string | null;
+}
+
 /**
- * Wählt im getracten Stromkreis den Sicherungsknoten mit dem kürzesten
- * Graph-Hop-Abstand zum Verbraucher (BFS, deterministischer Tie-Breaker über ID).
+ * Wählt im getracten Stromkreis die Sicherungsquelle (Sicherungsknoten oder
+ * abgesicherter `fusedBusbar`-Slot) mit dem kürzesten Graph-Hop-Abstand zum
+ * Verbraucher (BFS, deterministischer Tie-Breaker über ID).
  */
-function findClosestFuseNode(
+function findClosestCircuitProtection(
   startNodeId: string,
   circuitNodeIds: readonly string[],
   circuitEdgeIds: readonly string[],
   edges: readonly Edge<CableEdgeData>[],
   nodeById: ReadonlyMap<string, Node>
-): Node | undefined {
+): ResolvedCircuitProtection | undefined {
   const circuitEdgeSet = new Set(circuitEdgeIds);
-  const adjacency = new Map<string, string[]>();
+  const adjacency = new Map<string, Array<{ neighborId: string; edge: Edge<CableEdgeData> }>>();
   for (const edge of edges) {
     if (!circuitEdgeSet.has(edge.id)) continue;
     const fromTarget = adjacency.get(edge.target) ?? [];
-    fromTarget.push(edge.source);
+    fromTarget.push({ neighborId: edge.source, edge });
     adjacency.set(edge.target, fromTarget);
     const fromSource = adjacency.get(edge.source) ?? [];
-    fromSource.push(edge.target);
+    fromSource.push({ neighborId: edge.target, edge });
     adjacency.set(edge.source, fromSource);
   }
-  for (const neighbors of adjacency.values()) {
-    neighbors.sort(compareIds);
+  for (const links of adjacency.values()) {
+    links.sort((a, b) => compareIds(a.neighborId, b.neighborId) || compareIds(a.edge.id, b.edge.id));
   }
 
   const visited = new Set<string>([startNodeId]);
   let frontier: string[] = [startNodeId];
   while (frontier.length > 0) {
     const nextFrontier: string[] = [];
-    const foundFuses: Node[] = [];
+    const foundProtections: ResolvedCircuitProtection[] = [];
     for (const current of frontier) {
-      for (const neighbor of adjacency.get(current) ?? []) {
-        if (visited.has(neighbor)) continue;
-        visited.add(neighbor);
-        const node = nodeById.get(neighbor);
-        if (node?.type === 'fuse') {
-          foundFuses.push(node);
+      for (const { neighborId, edge } of adjacency.get(current) ?? []) {
+        const node = nodeById.get(neighborId);
+        if (node?.type === 'fusedBusbar') {
+          const handleId = edge.source === neighborId ? edge.sourceHandle : edge.targetHandle;
+          const slot = readFusedBusbarSlotForHandle(
+            node.data as Record<string, unknown> | undefined,
+            handleId
+          );
+          if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
+            foundProtections.push({
+              nodeId: node.id,
+              rating: slot.rating,
+              fuseType: slot.fuseType,
+            });
+          }
         }
-        nextFrontier.push(neighbor);
+        if (visited.has(neighborId)) continue;
+        visited.add(neighborId);
+        if (node?.type === 'fuse') {
+          const rawRating = (node.data as { rating?: unknown } | undefined)?.rating;
+          const rating = typeof rawRating === 'number' && Number.isFinite(rawRating) ? rawRating : null;
+          const rawFuseType = (node.data as { fuseType?: unknown } | undefined)?.fuseType;
+          const fuseType = typeof rawFuseType === 'string' ? rawFuseType : null;
+          foundProtections.push({ nodeId: node.id, rating, fuseType });
+        }
+        nextFrontier.push(neighborId);
       }
     }
-    if (foundFuses.length > 0) {
-      foundFuses.sort((a, b) => compareIds(a.id, b.id));
-      return foundFuses[0];
+    if (foundProtections.length > 0) {
+      foundProtections.sort((a, b) => compareIds(a.nodeId, b.nodeId));
+      return foundProtections[0];
     }
     frontier = nextFrontier;
   }
 
-  return circuitNodeIds.map((id) => nodeById.get(id)).find((node) => node?.type === 'fuse');
+  const fallbackFuse = circuitNodeIds.map((id) => nodeById.get(id)).find((node) => node?.type === 'fuse');
+  if (!fallbackFuse) return undefined;
+  const rawRating = (fallbackFuse.data as { rating?: unknown } | undefined)?.rating;
+  const rawFuseType = (fallbackFuse.data as { fuseType?: unknown } | undefined)?.fuseType;
+  return {
+    nodeId: fallbackFuse.id,
+    rating: typeof rawRating === 'number' && Number.isFinite(rawRating) ? rawRating : null,
+    fuseType: typeof rawFuseType === 'string' ? rawFuseType : null,
+  };
 }
 
 function computeDailyAh(
@@ -223,22 +258,25 @@ export function deriveCircuitTable(
         : (refEdge?.data?.edgeDomain ??
           getEdgeDomain(sourceType, targetType, refEdge?.sourceHandle, refEdge?.targetHandle));
 
-    // Sicherungsdaten aus der primären Zuleitung oder vorgelagertem Sicherungskasten.
+    // Sicherungsdaten aus der primären Zuleitung, vorgelagertem Sicherungskasten oder fusedBusbar-Slot.
     const refFuse =
-      typeof refEdge?.data?.fuseSize === 'number' && Number.isFinite(refEdge.data.fuseSize)
+      typeof refEdge?.data?.fuseSize === 'number' &&
+      Number.isFinite(refEdge.data.fuseSize) &&
+      refEdge.data.fuseSize > 0
         ? refEdge.data.fuseSize
         : null;
-    const fuseNode = findClosestFuseNode(consumer.id, circuitNodeIds, circuitEdgeIds, edges, nodeById);
-    const fuseNodeRating =
-      typeof (fuseNode?.data as { rating?: unknown } | undefined)?.rating === 'number'
-        ? Number((fuseNode?.data as { rating?: number }).rating)
-        : null;
-    const fuseSizeA = refFuse ?? fuseNodeRating;
+    const protection = findClosestCircuitProtection(
+      consumer.id,
+      circuitNodeIds,
+      circuitEdgeIds,
+      edges,
+      nodeById
+    );
+    const fuseSizeA = refFuse ?? protection?.rating ?? null;
     const fuseType =
       (typeof refEdge?.data?.fuseType === 'string' ? refEdge.data.fuseType : null) ??
-      (typeof (fuseNode?.data as { fuseType?: unknown } | undefined)?.fuseType === 'string'
-        ? String((fuseNode?.data as { fuseType?: string }).fuseType)
-        : null);
+      protection?.fuseType ??
+      null;
     const acKind = refEdge?.data?.acProtection?.kind ?? null;
 
     // Adernzahl: AC = 3 (L/N/PE), DC = 2 (+/−) sobald Hin- und Rückleiter oder DC-Kreis.
@@ -289,7 +327,7 @@ export function deriveCircuitTable(
       fuseSizeA,
       fuseType,
       fuseLabel: formatFuseLabel(fuseSizeA, fuseType, acKind),
-      fuseNodeId: fuseNode?.id ?? null,
+      fuseNodeId: protection?.nodeId ?? null,
       primaryEdgeId: refEdge?.id ?? null,
       circuitNodeIds,
       circuitEdgeIds,

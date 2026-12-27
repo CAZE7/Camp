@@ -180,6 +180,14 @@ describe('lib/domain/terminals — Anschluss-Spezifikation (Regel M & ARCH-001)'
   it('formatiert Handle-Polaritäten für DC, Solar und AC', () => {
     expect(formatHandlePolarityLabel('plus', 'DC_12V')).toBe('+');
     expect(formatHandlePolarityLabel('minus', 'DC_12V')).toBe('-');
+    expect(formatHandlePolarityLabel('slot-1-plus', 'DC_12V')).toBe('F1+');
+    expect(formatHandlePolarityLabel('slot-1-minus', 'DC_12V')).toBe('F1-');
+    expect(formatHandlePolarityLabel('slot-2-plus', 'DC_12V')).toBe('F2+');
+    expect(formatHandlePolarityLabel('slot-2-minus', 'DC_12V')).toBe('F2-');
+    expect(formatHandlePolarityLabel('slot-3-plus', 'DC_12V')).toBe('F3+');
+    expect(formatHandlePolarityLabel('slot-3-minus', 'DC_12V')).toBe('F3-');
+    expect(formatHandlePolarityLabel('slot-4-plus', 'DC_12V')).toBe('F4+');
+    expect(formatHandlePolarityLabel('slot-4-minus', 'DC_12V')).toBe('F4-');
     expect(formatHandlePolarityLabel('plus', 'Solar')).toBe('+');
     expect(formatHandlePolarityLabel('minus', 'Solar')).toBe('-');
     expect(formatHandlePolarityLabel('ac_shore_in', 'AC_230V')).toBe('AC Landstrom');

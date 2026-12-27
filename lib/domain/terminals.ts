@@ -14,6 +14,7 @@
  */
 
 import { handlePolarity } from './connectionPolicy';
+import { parseFusedBusbarSlotHandle } from './fusedBusbar';
 import type { HandleDomainValue, HandleType } from './handleDomains';
 
 export type StudBoltSize = 'M6' | 'M8' | 'M10';
@@ -189,6 +190,11 @@ export function formatHandlePolarityLabel(
     if (handleId === 'ac_in' || handleId === 'ac-in') return 'AC IN';
     if (handleId === 'ac_out' || handleId === 'ac-out') return 'AC OUT';
     return 'L/N/PE';
+  }
+
+  const fusedSlot = parseFusedBusbarSlotHandle(handleId);
+  if (fusedSlot) {
+    return `F${fusedSlot.slot}${fusedSlot.polarity === 'plus' ? '+' : '-'}`;
   }
 
   const polarity = handlePolarity(handleId);

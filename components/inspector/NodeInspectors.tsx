@@ -107,6 +107,26 @@ export interface BaseNodeInspectorProps {
   node: PlannerFlowNode;
   onUpdateNodeData?: InspectorUpdate;
   edges?: Edge[];
+  /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
+  systemVoltage?: number;
+}
+
+function underRatedFuseWarningMessage(
+  fuseType: FuseType | null,
+  explicitMaxV: number | null,
+  systemVoltage?: number
+): string | null {
+  if (fuseType === null) return null;
+  const effectiveMaxV = explicitMaxV ?? maxVoltageVOfFuseType(fuseType);
+  if (
+    effectiveMaxV === null ||
+    typeof systemVoltage !== 'number' ||
+    !Number.isFinite(systemVoltage) ||
+    systemVoltage <= effectiveMaxV
+  ) {
+    return null;
+  }
+  return `${FUSE_TYPE_LABELS[fuseType]} ist nur bis ${effectiveMaxV} V DC zugelassen — nicht geeignet für ${systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V (Lichtbogengefahr). Für 48-V-Systeme MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA) wählen oder Datenblatt-Spannung eintragen.`;
 }
 
 const LOAD_CLASS_OPTIONS: ReadonlyArray<{ value: LoadClass; label: string }> = [
@@ -236,7 +256,12 @@ const COMPONENT_HELP: Record<string, string> = {
   shower: 'Die Dusche benötigt einen Frischwasser-Zulauf und einen getrennten Abwasser-Ablauf.',
 };
 
-export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNodeInspectorProps) {
+export function ComponentInfoInspector({
+  node,
+  onUpdateNodeData,
+  edges,
+  systemVoltage,
+}: BaseNodeInspectorProps) {
   const [detachedNotice, setDetachedNotice] = useState<{ nodeId: string; message: string } | null>(null);
 
   if (node.type === 'busbar') {
@@ -390,28 +415,56 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                   onValidChange={(value) => onUpdateNodeData?.(node.id, { branchFuseRating: value })}
                   onEmptyChange={() => onUpdateNodeData?.(node.id, { branchFuseRating: undefined })}
                 />
-                <InspectorField controlId={`${node.id}-fuseType`} label="Sicherungs-Bauform">
-                  {(fieldProps) => (
-                    <select
-                      {...fieldProps}
-                      value={isFuseType(busbar.data?.fuseType) ? busbar.data.fuseType : ''}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        onUpdateNodeData?.(node.id, {
-                          fuseType: val === '' ? undefined : (val as FuseType),
-                        });
-                      }}
-                      className="insp-field__input min-h-11"
+                {(() => {
+                  const selectedBusbarFuseType = isFuseType(busbar.data?.fuseType)
+                    ? busbar.data.fuseType
+                    : null;
+                  const explicitBusbarMaxV =
+                    typeof busbar.data?.fuseMaxVoltageV === 'number' &&
+                    Number.isFinite(busbar.data.fuseMaxVoltageV) &&
+                    busbar.data.fuseMaxVoltageV > 0
+                      ? busbar.data.fuseMaxVoltageV
+                      : null;
+                  const busbarVoltageAlert = underRatedFuseWarningMessage(
+                    selectedBusbarFuseType,
+                    explicitBusbarMaxV,
+                    systemVoltage
+                  );
+                  return (
+                    <InspectorField
+                      controlId={`${node.id}-fuseType`}
+                      label="Sicherungs-Bauform"
+                      afterHelp={
+                        busbarVoltageAlert ? (
+                          <p className="mt-1 text-xs text-destructive" role="alert">
+                            {busbarVoltageAlert}
+                          </p>
+                        ) : undefined
+                      }
                     >
-                      <option value="">— nicht angegeben —</option>
-                      {FUSE_TYPES.map((ft) => (
-                        <option key={ft} value={ft}>
-                          {FUSE_TYPE_LABELS[ft]}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </InspectorField>
+                      {(fieldProps) => (
+                        <select
+                          {...fieldProps}
+                          value={selectedBusbarFuseType ?? ''}
+                          onChange={(event) => {
+                            const val = event.target.value;
+                            onUpdateNodeData?.(node.id, {
+                              fuseType: val === '' ? undefined : (val as FuseType),
+                            });
+                          }}
+                          className="insp-field__input min-h-11"
+                        >
+                          <option value="">— nicht angegeben —</option>
+                          {FUSE_TYPES.map((ft) => (
+                            <option key={ft} value={ft}>
+                              {formatFuseTypeOption(ft, systemVoltage)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </InspectorField>
+                  );
+                })()}
                 <InspectorNumberField
                   id={`${node.id}-fuseMaxVoltageV`}
                   label="Max. DC-Spannung (V, Datenblatt, optional)"
@@ -478,9 +531,12 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
 export function FusedBusbarInspector({
   node,
   onUpdateNodeData,
+  systemVoltage,
 }: {
   node: InspectorNode<'fusedBusbar'>;
   onUpdateNodeData?: InspectorUpdate;
+  /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
+  systemVoltage?: number;
 }) {
   const handleSlotPatch = (
     slot: FusedBusbarSlotNumber,
@@ -516,17 +572,26 @@ export function FusedBusbarInspector({
         <div className="flex flex-col gap-3">
           {FUSED_BUSBAR_SLOTS.map((slotNum) => {
             const slot = readFusedBusbarSlot(node.data as Record<string, unknown> | undefined, slotNum);
+            const slotVoltageAlert = underRatedFuseWarningMessage(
+              slot.fuseType,
+              slot.maxVoltageV,
+              systemVoltage
+            );
+            const slotHeaderSummary = [
+              slot.rating !== null ? `${slot.rating} A` : 'offen',
+              slot.fuseType ? FUSE_TYPE_LABELS[slot.fuseType] : null,
+            ]
+              .filter(Boolean)
+              .join(' · ');
             return (
               <div
                 key={slotNum}
                 data-testid={`inspector-fused-slot-${slotNum}`}
                 className="flex flex-col gap-2 rounded border border-border bg-muted/30 p-2.5"
               >
-                <div className="flex items-center justify-between text-xs font-semibold text-foreground">
-                  <span className="font-mono">Abgang F{slotNum}</span>
-                  <span className="font-mono text-muted-foreground">
-                    {slot.rating ?? '—'} A · {slot.fuseType ?? '—'}
-                  </span>
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-foreground">
+                  <span className="shrink-0 font-mono">Abgang F{slotNum}</span>
+                  <span className="truncate font-mono text-muted-foreground">{slotHeaderSummary}</span>
                 </div>
                 <div className="flex flex-col">
                   <label htmlFor={`${node.id}-slot${slotNum}Label`} className="insp-field__label">
@@ -561,23 +626,31 @@ export function FusedBusbarInspector({
                     </label>
                     <select
                       id={`${node.id}-slot${slotNum}FuseType`}
-                      value={slot.fuseType ?? 'mega'}
+                      value={slot.fuseType ?? ''}
                       onChange={(event) => {
                         const next = event.target.value;
-                        if (isFuseType(next)) {
+                        if (next === '') {
+                          handleSlotPatch(slotNum, 'FuseType', undefined);
+                        } else if (isFuseType(next)) {
                           handleSlotPatch(slotNum, 'FuseType', next);
                         }
                       }}
                       className="insp-field__input min-h-10"
                     >
+                      <option value="">— nicht angegeben —</option>
                       {FUSE_TYPES.map((ft) => (
                         <option key={ft} value={ft}>
-                          {FUSE_TYPE_LABELS[ft]}
+                          {formatFuseTypeOption(ft, systemVoltage)}
                         </option>
                       ))}
                     </select>
                   </div>
                 </div>
+                {slotVoltageAlert && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {slotVoltageAlert}
+                  </p>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <InspectorNumberField
                     id={`${node.id}-slot${slotNum}MaxVoltageV`}

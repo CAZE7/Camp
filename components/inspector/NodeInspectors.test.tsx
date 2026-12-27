@@ -2144,6 +2144,117 @@ describe('Schema-abgeleitete Obergrenzen in allen 9 Inspectoren & 100.000-W-Leis
     expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseBreakingCapacity: undefined });
     bus.unmount();
   });
+
+  it('zeigt 48-V-Spannungsgrenzen, formatierte Slot-Header und Inline-Warnungen in FusedBusbarInspector und abgesicherter Busbar', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const fb = render(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-48',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 200,
+            slot1FuseType: 'classT',
+            slot3Rating: 60,
+            slot3FuseType: 'mega',
+          },
+        }}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    // Slot header badges formatted via FUSE_TYPE_LABELS and null-safe
+    expect(screen.getByTestId('inspector-fused-slot-1')).toHaveTextContent('200 A · Class T');
+    expect(screen.getByTestId('inspector-fused-slot-3')).toHaveTextContent('60 A · MEGA-Sicherung');
+    expect(screen.getByTestId('inspector-fused-slot-4')).toHaveTextContent('offen');
+    expect(screen.getByTestId('inspector-fused-slot-4')).not.toHaveTextContent('— A');
+
+    // Dropdown uses formatFuseTypeOption with 48V incompatibility text
+    const slot3Select = document.getElementById('fb-48-slot3FuseType') as HTMLSelectElement;
+    const optionTexts = Array.from(slot3Select.options).map((o) => o.text);
+    expect(optionTexts.find((t) => t.includes('MEGA'))).toContain('nicht für 51,2 V geeignet');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).toContain('bis 58 V DC');
+    expect(optionTexts.find((t) => t.includes('Class T'))).toContain('bis 160 V DC');
+
+    // Inline alert shown for under-rated 32V MEGA on 51.2V system
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent(/32 V DC/i);
+    expect(alerts[0]).toHaveTextContent(/Lichtbogengefahr/i);
+
+    // Clearing alert with explicit datasheet maxVoltageV override (58 V >= 51.2 V)
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-48',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 200,
+            slot1FuseType: 'classT',
+            slot3Rating: 60,
+            slot3FuseType: 'mega',
+            slot3MaxVoltageV: 58,
+          },
+        }}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fb.unmount();
+
+    // Fused busbar in ComponentInfoInspector
+    const bus = render(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-48',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          },
+        }}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    const busSelect = document.getElementById('bus-48-fuseType') as HTMLSelectElement;
+    const busOptions = Array.from(busSelect.options).map((o) => o.text);
+    expect(busOptions.find((t) => t.includes('MEGA'))).toContain('nicht für 51,2 V geeignet');
+    expect(screen.getByRole('alert')).toHaveTextContent(/32 V DC/i);
+
+    // Clearing alert with 58V+ fuse type (mrbf)
+    bus.rerender(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-48',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mrbf',
+          },
+        }}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    bus.unmount();
+  });
 });
 
 describe('ElectroblockInspector — kanonischer Enum-Vertrag, Gruppen-Steuerung und Wirkungsgrad', () => {
