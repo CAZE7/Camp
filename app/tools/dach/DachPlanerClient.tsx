@@ -1,21 +1,27 @@
 'use client';
 
 import type React from 'react';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
-import { ReactFlow, Background, Controls, ReactFlowProvider, useReactFlow, type Node } from '@xyflow/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ReactFlow,
+  Background,
+  Controls,
+  ReactFlowProvider,
+  useReactFlow,
+  type FitViewOptions,
+  type Node,
+} from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { useAppStore } from '@/lib/store';
-import { countQueuedNonSolarHandoffs } from '@/lib/sizingHandoff';
-import { readSavedVehicleTemplateId } from '@/lib/onboardingPlan';
+import { readSavedVehicleTemplateId, writeSavedVehicleTemplateId } from '@/lib/onboardingPlan';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { useDachNodes } from './hooks/useDachNodes';
-import { DachPanel } from './components/DachPanel';
+import { DachHandoffCard, DachPanel, DachSelectedNodeEditor } from './components/DachPanel';
+import { useMediaQuery } from '@/components/planner/hooks/useMediaCapabilities';
 import RoofBackgroundNode from '@/components/nodes/RoofBackgroundNode';
 import RoofSolarNode from '@/components/nodes/RoofSolarNode';
 import RoofWindowNode from '@/components/nodes/RoofWindowNode';
@@ -23,16 +29,37 @@ import { type RoofNodeData } from '@/components/nodes/types';
 import { SAFE_MARGINS } from './validation';
 import { withBauteilAria } from '@/components/planner/utils/bauteilAria';
 import { track } from '@/components/analytics/Analytics';
-import { Plus, AlertTriangle, CheckCircle2, ArrowRight, Info, X as XIcon } from 'lucide-react';
+import {
+  Plus,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  X as XIcon,
+  SlidersHorizontal,
+  ArrowRight,
+} from 'lucide-react';
 
 // Outfit wird lokal über @fontsource-variable/outfit gebündelt.
 const outfit = { className: 'font-outfit' };
+
+const COMPACT_VIEWPORT_QUERY = '(max-width: 1023px)';
+
+const DACH_FIT_VIEW_OPTIONS: FitViewOptions = {
+  padding: {
+    top: '88px',
+    bottom: '56px',
+    left: '24px',
+    right: '24px',
+  },
+};
 
 const nodeTypes = {
   roofBackground: RoofBackgroundNode,
   roofSolar: RoofSolarNode,
   roofWindow: RoofWindowNode,
 };
+
+type MobileSheetTab = 'components' | 'editor' | 'handoff';
 
 /** Berechnet einen laienverständlichen Text, wenn ein Node außerhalb der Safe
  *  Zone liegt. Rein anzeigend – die Regel-Logik in validation.ts bleibt
@@ -67,20 +94,16 @@ function trackDachUsed(): void {
   track('calc_used', { calc_name: 'dach', page_path: window.location.pathname });
 }
 
-function resolveInitialVehicleId(): string {
-  if (typeof window !== 'undefined') {
-    const param = new URLSearchParams(window.location.search).get('vehicle');
-    if (param && vehicleTemplates.some((v) => v.id === param)) return param;
-  }
-  const saved = readSavedVehicleTemplateId();
-  if (saved) return saved;
-  return DEFAULT_VEHICLE_TEMPLATE.id;
-}
+const VEHICLE_SELECT_ITEMS = Object.fromEntries(
+  vehicleTemplates.map((vehicle) => [vehicle.id, `${vehicle.brand} ${vehicle.model} ${vehicle.version}`])
+);
 
 function DachPlanerInner() {
-  const [selectedVehicleId, setSelectedVehicleId] = useState(resolveInitialVehicleId);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(DEFAULT_VEHICLE_TEMPLATE.id);
   const [onboardingOpen, setOnboardingOpen] = useState(true);
-  const sizingHandoff = useAppStore((state) => state.sizingHandoff);
+  const [activeMobileSheet, setActiveMobileSheet] = useState<MobileSheetTab | null>(null);
+  const isCompactViewport = useMediaQuery(COMPACT_VIEWPORT_QUERY);
+
   const selectedVehicle = useMemo(
     () => vehicleTemplates.find((v) => v.id === selectedVehicleId) ?? DEFAULT_VEHICLE_TEMPLATE,
     [selectedVehicleId]
@@ -101,6 +124,27 @@ function DachPlanerInner() {
     onNodeResize,
     resetToDefaults,
   } = useDachNodes(selectedVehicle, setSelectedVehicleId);
+
+  // Hydrate vehicle from URL (?vehicle=) or shared planner profile after mount
+  // to avoid SSR/client hydration mismatches.
+  useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get('vehicle');
+    if (param && vehicleTemplates.some((v) => v.id === param)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- SSR-safe vehicle hydration from URL/localStorage
+      setSelectedVehicleId(param);
+      return;
+    }
+    const saved = readSavedVehicleTemplateId();
+    if (saved) {
+      setSelectedVehicleId(saved);
+    }
+  }, []);
+
+  const handleSelectVehicle = useCallback((vehicleId: string) => {
+    setSelectedVehicleId(vehicleId);
+    writeSavedVehicleTemplateId(vehicleId);
+    trackDachUsed();
+  }, []);
 
   const { screenToFlowPosition } = useReactFlow();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
@@ -128,23 +172,6 @@ function DachPlanerInner() {
     () => nodes.filter((n) => n.type === 'roofSolar' && !n.data?.isInvalid).length,
     [nodes]
   );
-
-  const queuedOtherCount = useMemo(() => countQueuedNonSolarHandoffs(sizingHandoff), [sizingHandoff]);
-
-  const totalHandoffCount = queuedOtherCount + (totalRoofSolarWatts > 0 ? 1 : 0);
-
-  const handleOpenPlannerWithHandoff = useCallback(() => {
-    const store = useAppStore.getState();
-    store.setCalculatedSolarWatts(totalRoofSolarWatts);
-    if (totalRoofSolarWatts > 0) {
-      store.setSizingHandoff('roofSolar', {
-        totalWatts: totalRoofSolarWatts,
-        panelCount: validSolarPanelCount,
-        vehicleId: selectedVehicleId,
-        updatedAt: Date.now(),
-      });
-    }
-  }, [selectedVehicleId, totalRoofSolarWatts, validSolarPanelCount]);
 
   // §3.6: Auch der Dachplaner malt React-Flow-Knoten — Name und
   // Rollenbeschreibung gehören an den Knoten, nicht an die Karte.
@@ -187,9 +214,12 @@ function DachPlanerInner() {
         },
       };
       setNodes((nds) => validateNodes([...nds, newNode]));
+      if (isCompactViewport) {
+        setActiveMobileSheet(null);
+      }
       trackDachUsed();
     },
-    [nodes, onNodeResize, setNodes, validateNodes]
+    [isCompactViewport, nodes, onNodeResize, setNodes, validateNodes]
   );
 
   const onDragOver = useCallback((event: React.DragEvent) => {
@@ -240,6 +270,7 @@ function DachPlanerInner() {
   const handleResetCanvas = useCallback(
     (resetBoundary: () => void) => {
       setSelectedVehicleId(DEFAULT_VEHICLE_TEMPLATE.id);
+      writeSavedVehicleTemplateId(DEFAULT_VEHICLE_TEMPLATE.id);
       resetToDefaults(DEFAULT_VEHICLE_TEMPLATE);
       resetBoundary();
     },
@@ -251,51 +282,192 @@ function DachPlanerInner() {
     event.dataTransfer.effectAllowed = 'move';
   };
 
+  const toggleMobileSheet = useCallback((tab: MobileSheetTab) => {
+    setActiveMobileSheet((current) => (current === tab ? null : tab));
+  }, []);
+
+  const vehicleSelectBlock = (
+    <div className="space-y-2">
+      <Label htmlFor="dach-vehicle-select" className="kicker text-ink-soft">
+        Fahrzeug Modell
+      </Label>
+      <Select
+        value={selectedVehicleId}
+        items={VEHICLE_SELECT_ITEMS}
+        onValueChange={(val) => {
+          if (!val) return;
+          handleSelectVehicle(val);
+        }}
+      >
+        <SelectTrigger
+          id="dach-vehicle-select"
+          aria-label="Fahrzeug Modell"
+          className="h-11 w-full border-control-border bg-bone text-[13px] font-medium lg:h-12"
+        >
+          <SelectValue placeholder="Fahrzeug auswählen" />
+        </SelectTrigger>
+        <SelectContent className="border-rule">
+          {vehicleTemplates.map((vehicle) => (
+            <SelectItem key={vehicle.id} value={vehicle.id}>
+              {vehicle.brand} {vehicle.model} {vehicle.version}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <p className="caption-xs text-ink-soft">
+          Nutzbare Dachfläche:{' '}
+          <strong className="text-ink">
+            {roofWidthCm} × {roofHeightCm} cm
+          </strong>
+        </p>
+        <p className="caption-xs text-ink-soft/80">Mit Fahrzeugprofil synchronisiert</p>
+      </div>
+    </div>
+  );
+
+  const componentPickerCards = (
+    <div className="space-y-3">
+      {/* Solarpanel-Karte: Drag + Tap-to-place-Button */}
+      <div
+        className="cursor-grab border border-rule bg-paper p-3 text-sm font-medium text-ink transition-colors hover:border-copper"
+        draggable
+        onDragStart={(e) => onDragStart(e, 'roofSolar')}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div>Solarpanel</div>
+            <div className="caption-xs measure whitespace-nowrap text-copper">200 W · 100 × 60 cm</div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => addNode('roofSolar')}
+            aria-label="Solarpanel aufs Dach setzen"
+            className="min-h-11 shrink-0 gap-1.5 border-copper text-copper hover:bg-paper"
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Aufs Dach
+          </Button>
+        </div>
+        <p className="caption-xs mt-2 text-ink-soft">Ziehen oder tippen — auf Mobilgeräten nur der Button.</p>
+      </div>
+
+      {/* Dachfenster-Karte */}
+      <div
+        className="cursor-grab border border-rule bg-paper p-3 text-sm font-medium text-ink transition-colors hover:border-warn-info"
+        draggable
+        onDragStart={(e) => onDragStart(e, 'roofWindow')}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div>Dachfenster</div>
+            <div className="caption-xs measure text-warn-info">40 × 40 cm</div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => addNode('roofWindow')}
+            aria-label="Dachfenster aufs Dach setzen"
+            className="min-h-11 shrink-0 gap-1.5 border-warn-info text-warn-info hover:bg-paper"
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Aufs Dach
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const validationStatusBlock = (
+    <>
+      {/* Validierungsliste */}
+      {invalidNodes.length > 0 && (
+        <div className="space-y-2">
+          <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-critical">
+            Hinweise
+          </h2>
+          <ul className="space-y-2" role="alert">
+            {invalidNodes.map((n) => {
+              const text = describeOverrun(n, roofWidthCm, roofHeightCm);
+              if (!text) return null;
+              return (
+                <li key={n.id} className="warn-card warn-card-critical text-sm">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span>{text}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {/* Überlappungswarnung */}
+      {overlappingNodes.length > 0 && (
+        <div className="space-y-2">
+          <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-warning">
+            Überlappung
+          </h2>
+          <ul className="space-y-2" role="alert">
+            {overlappingNodes.map((n) => (
+              <li key={n.id} className="warn-card warn-card-warning text-sm">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                <span>
+                  {n.data.label || (n.type === 'roofSolar' ? 'Solarpanel' : 'Dachfenster')} überlappt sich mit
+                  einem anderen Element. Verschiebe es, damit keine Abschattung oder Kollision entsteht.
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Empfehlungshinweis */}
+      {placementCount > 0 && invalidNodes.length === 0 && overlappingNodes.length === 0 && (
+        <div className="warn-card warn-card-ok text-sm" role="status" aria-live="polite">
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <span>Alle Elemente liegen sicher und ohne Überlappung in der Safe Zone.</span>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="flex min-h-[78vh] flex-col">
-      {/* Sub-Header mit Titel + Watt-KPI */}
-      <div className="border-b border-rule bg-bone px-5 py-3">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+      {/* Sub-Header mit Titel + Watt-KPI (einzelner primärer CTA liegt in der Schaltplan-Übergabe) */}
+      <div className="border-b border-rule bg-bone px-4 py-2.5 lg:px-5 lg:py-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
           <h1 className={cn('font-display text-xl font-semibold text-ink md:text-2xl', outfit.className)}>
             Dach-Planer
           </h1>
-          <div className="flex items-center gap-4">
-            <div className="text-right">
-              <p className="kicker text-ink-soft">Solarleistung gesamt</p>
-              <p className="measure text-xl font-semibold text-ink" aria-live="polite">
-                {totalRoofSolarWatts} <span className="caption-xs font-semibold text-ink-soft">W</span>
-              </p>
-            </div>
-            <Link
-              href="/planer/"
-              onClick={handleOpenPlannerWithHandoff}
-              className={cn(buttonVariants({ variant: 'default' }), 'hidden sm:inline-flex')}
-            >
-              {totalHandoffCount > 1
-                ? `${totalHandoffCount} Werte im Schaltplan öffnen`
-                : 'Im Schaltplan öffnen'}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
+          <div className="text-right">
+            <p className="kicker text-ink-soft">Solarleistung gesamt</p>
+            <p className="measure text-xl font-semibold text-ink" aria-live="polite">
+              {totalRoofSolarWatts} <span className="caption-xs font-semibold text-ink-soft">W</span>
+            </p>
           </div>
         </div>
       </div>
 
       {/* Onboarding */}
       {onboardingOpen && placementCount === 0 && (
-        <div className="border-b border-rule bg-warn-info-bg px-5 py-3">
-          <div className="mx-auto flex max-w-5xl items-start justify-between gap-3">
+        <div className="border-b border-rule bg-warn-info-bg px-4 py-3 lg:px-5">
+          <div className="mx-auto flex max-w-6xl items-start justify-between gap-3">
             <div className="flex items-start gap-3 text-sm text-warn-info">
               <Info className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
               <div>
                 <p className="font-semibold">So planst du dein Dach in 3 Schritten:</p>
                 <ol className="mt-1 list-decimal pl-5">
-                  <li>Fahrzeug links auswählen.</li>
+                  <li>Fahrzeug auswählen.</li>
                   <li>
-                    Solarpanel oder Dachfenster hinzufügen (Button „+ Aufs Dach") oder auf die Fläche ziehen.
+                    Solarpanel oder Dachfenster hinzufügen (Button „+ Aufs Dach&quot;) oder auf die Fläche
+                    ziehen.
                   </li>
                   <li>
-                    Position, Größe und Watt rechts anpassen — über „In Schaltplan übernehmen“ übergibst du
-                    die Gesamtleistung gezielt an den Schaltplan.
+                    Position, Größe und Watt anpassen — über „Dach in Schaltplan übernehmen“ übergibst du die
+                    Gesamtleistung gezielt an den Schaltplan.
                   </li>
                 </ol>
               </div>
@@ -303,7 +475,7 @@ function DachPlanerInner() {
             <button
               type="button"
               onClick={() => setOnboardingOpen(false)}
-              className="flex h-11 w-11 items-center justify-center text-warn-info hover:bg-surface-raised/60 focus-visible:ring-2 focus-visible:ring-warn-info focus-visible:outline-none"
+              className="flex h-11 w-11 shrink-0 items-center justify-center text-warn-info hover:bg-surface-raised/60 focus-visible:ring-2 focus-visible:ring-warn-info focus-visible:outline-none"
               aria-label="Anleitung schließen"
             >
               <XIcon className="h-5 w-5" aria-hidden="true" />
@@ -312,179 +484,43 @@ function DachPlanerInner() {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* Sidebar */}
-        <aside
-          tabIndex={0}
-          aria-label="Dach-Planer Werkzeuge"
-          className="w-full shrink-0 overflow-y-auto border-b border-rule bg-bone p-5 lg:w-72 lg:border-r lg:border-b-0"
+      {/* Kompakter Fahrzeug-Streifen direkt über dem Canvas auf Mobilgeräten (< lg) */}
+      {isCompactViewport && (
+        <div
+          data-testid="dach-mobile-vehicle-bar"
+          className="border-b border-rule bg-bone px-4 py-2.5 lg:hidden"
         >
-          <div className="space-y-3">
-            <Label htmlFor="dach-vehicle-select" className="kicker text-ink-soft">
-              Fahrzeug Modell
-            </Label>
-            <Select
-              value={selectedVehicleId}
-              items={Object.fromEntries(
-                vehicleTemplates.map((vehicle) => [
-                  vehicle.id,
-                  `${vehicle.brand} ${vehicle.model} ${vehicle.version}`,
-                ])
-              )}
-              onValueChange={(val) => {
-                if (!val) return;
-                setSelectedVehicleId(val);
-                trackDachUsed();
-              }}
-            >
-              <SelectTrigger
-                id="dach-vehicle-select"
-                aria-label="Fahrzeug Modell"
-                className="h-12 border-control-border bg-bone text-sm font-medium"
-              >
-                <SelectValue placeholder="Fahrzeug auswählen" />
-              </SelectTrigger>
-              <SelectContent className="border-rule">
-                {vehicleTemplates.map((vehicle) => (
-                  <SelectItem key={vehicle.id} value={vehicle.id}>
-                    {vehicle.brand} {vehicle.model} {vehicle.version}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="caption-xs text-ink-soft">
-              Nutzbare Dachfläche:{' '}
-              <strong className="text-ink">
-                {roofWidthCm} × {roofHeightCm} cm
-              </strong>
-            </p>
-          </div>
+          {vehicleSelectBlock}
+        </div>
+      )}
 
-          <div className="mt-6 space-y-3">
-            <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-ink-soft">
-              Komponenten
-            </h2>
-
-            {/* Solarpanel-Karte: Drag + Tap-to-place-Button */}
-            <div
-              className="cursor-grab border border-rule bg-paper p-3 text-sm font-medium text-ink transition-colors hover:border-copper"
-              draggable
-              onDragStart={(e) => onDragStart(e, 'roofSolar')}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div>Solarpanel</div>
-                  <div className="caption-xs measure text-copper">200 W · 100 × 60 cm</div>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => addNode('roofSolar')}
-                  aria-label="Solarpanel aufs Dach setzen"
-                  className="min-h-11 gap-1 border-copper text-copper hover:bg-paper"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  Aufs Dach
-                </Button>
-              </div>
-              <p className="caption-xs mt-2 text-ink-soft">
-                Ziehen oder tippen — auf Mobilgeräten nur der Button.
-              </p>
-            </div>
-
-            {/* Dachfenster-Karte */}
-            <div
-              className="cursor-grab border border-rule bg-paper p-3 text-sm font-medium text-ink transition-colors hover:border-warn-info"
-              draggable
-              onDragStart={(e) => onDragStart(e, 'roofWindow')}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div>Dachfenster</div>
-                  <div className="caption-xs measure text-warn-info">40 × 40 cm</div>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => addNode('roofWindow')}
-                  aria-label="Dachfenster aufs Dach setzen"
-                  className="min-h-11 gap-1 border-warn-info text-warn-info hover:bg-paper"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  Aufs Dach
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          {/* Validierungsliste */}
-          {invalidNodes.length > 0 && (
-            <div className="mt-6 space-y-2">
-              <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-critical">
-                Hinweise
-              </h2>
-              <ul className="space-y-2" role="alert">
-                {invalidNodes.map((n) => {
-                  const text = describeOverrun(n, roofWidthCm, roofHeightCm);
-                  if (!text) return null;
-                  return (
-                    <li key={n.id} className="warn-card warn-card-critical text-sm">
-                      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                      <span>{text}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-
-          {/* Überlappungswarnung */}
-          {overlappingNodes.length > 0 && (
-            <div className="mt-4 space-y-2">
-              <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-warning">
-                Überlappung
-              </h2>
-              <ul className="space-y-2" role="alert">
-                {overlappingNodes.map((n) => (
-                  <li key={n.id} className="warn-card warn-card-warning text-sm">
-                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                    <span>
-                      {n.data.label || (n.type === 'roofSolar' ? 'Solarpanel' : 'Dachfenster')} überlappt sich
-                      mit einem anderen Element. Verschiebe es, damit keine Abschattung oder Kollision
-                      entsteht.
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Empfehlungshinweis */}
-          {placementCount > 0 && invalidNodes.length === 0 && overlappingNodes.length === 0 && (
-            <div className="warn-card warn-card-ok mt-6 text-sm" role="status" aria-live="polite">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>Alle Elemente liegen sicher und ohne Überlappung in der Safe Zone.</span>
-            </div>
-          )}
-
-          {/* Mobile CTA */}
-          <Link
-            href="/planer/"
-            onClick={handleOpenPlannerWithHandoff}
-            className={cn(buttonVariants({ variant: 'default' }), 'mt-6 flex w-full sm:hidden')}
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        {/* Desktop-Sidebar (lg+) */}
+        {!isCompactViewport && (
+          <aside
+            tabIndex={0}
+            aria-label="Dach-Planer Werkzeuge"
+            className="w-full shrink-0 overflow-y-auto border-b border-rule bg-bone p-4 lg:w-80 lg:border-r lg:border-b-0"
           >
-            {totalHandoffCount > 1
-              ? `${totalHandoffCount} Werte im Schaltplan öffnen`
-              : 'Im Schaltplan öffnen'}
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        </aside>
+            {vehicleSelectBlock}
+
+            <div className="mt-5 space-y-3">
+              <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-ink-soft">
+                Komponenten
+              </h2>
+              {componentPickerCards}
+            </div>
+
+            <div className="mt-5 space-y-4">{validationStatusBlock}</div>
+          </aside>
+        )}
 
         {/* Canvas */}
         <div
-          className="react-flow-wrapper relative min-h-[60vh] flex-1"
+          className={cn(
+            'react-flow-wrapper relative w-full',
+            isCompactViewport ? 'h-[380px] shrink-0' : 'min-h-[60vh] flex-1'
+          )}
           ref={reactFlowWrapper}
           onDrop={onDrop}
           onDragOver={onDragOver}
@@ -533,25 +569,166 @@ function DachPlanerInner() {
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
               fitView
+              fitViewOptions={DACH_FIT_VIEW_OPTIONS}
               minZoom={0.2}
               maxZoom={2}
             >
               <Background />
-              <Controls />
-              <DachPanel
-                selectedNode={selectedNode}
-                updateSelectedNodeWatts={updateSelectedNodeWatts}
-                updateSelectedNodeWidth={updateSelectedNodeWidth}
-                updateSelectedNodeHeight={updateSelectedNodeHeight}
-                updateSelectedNodePosition={updateSelectedNodePosition}
-                nudgeSelectedNode={nudgeSelectedNode}
-                totalRoofSolarWatts={totalRoofSolarWatts}
-                solarPanelCount={validSolarPanelCount}
-                vehicleId={selectedVehicleId}
-              />
+              <Controls fitViewOptions={DACH_FIT_VIEW_OPTIONS} />
+              {!isCompactViewport && (
+                <DachPanel
+                  selectedNode={selectedNode}
+                  updateSelectedNodeWatts={updateSelectedNodeWatts}
+                  updateSelectedNodeWidth={updateSelectedNodeWidth}
+                  updateSelectedNodeHeight={updateSelectedNodeHeight}
+                  updateSelectedNodePosition={updateSelectedNodePosition}
+                  nudgeSelectedNode={nudgeSelectedNode}
+                  totalRoofSolarWatts={totalRoofSolarWatts}
+                  solarPanelCount={validSolarPanelCount}
+                  vehicleId={selectedVehicleId}
+                />
+              )}
             </ReactFlow>
           </ErrorBoundary>
         </div>
+
+        {/* Mobile/Tablet: Angedocktes Bottom-Sheet + gestapelte Karten unter dem Canvas (< lg) */}
+        {isCompactViewport && (
+          <>
+            <div
+              data-testid="dach-mobile-dock"
+              className="sticky bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone shadow-md md:bottom-0 lg:hidden"
+            >
+              {activeMobileSheet !== null && (
+                <div
+                  role="region"
+                  aria-label={
+                    activeMobileSheet === 'components'
+                      ? 'Komponenten hinzufügen'
+                      : activeMobileSheet === 'editor'
+                        ? 'Ausgewähltes Bauteil anpassen'
+                        : 'Schaltplan-Übergabe'
+                  }
+                  data-testid="dach-mobile-sheet"
+                  className="max-h-[52vh] overflow-y-auto border-b border-rule bg-bone px-4 py-3"
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <h2 className="kicker text-ink-soft">
+                      {activeMobileSheet === 'components'
+                        ? 'Komponenten'
+                        : activeMobileSheet === 'editor'
+                          ? 'Bauteil anpassen'
+                          : 'Schaltplan-Übergabe'}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveMobileSheet(null)}
+                      className="flex h-11 w-11 shrink-0 items-center justify-center border border-rule bg-paper text-ink hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                      aria-label="Unteres Panel schließen"
+                    >
+                      <XIcon className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  {activeMobileSheet === 'components' && componentPickerCards}
+
+                  {activeMobileSheet === 'editor' &&
+                    (selectedNode &&
+                    (selectedNode.type === 'roofSolar' || selectedNode.type === 'roofWindow') ? (
+                      <DachSelectedNodeEditor
+                        selectedNode={selectedNode}
+                        updateSelectedNodeWatts={updateSelectedNodeWatts}
+                        updateSelectedNodeWidth={updateSelectedNodeWidth}
+                        updateSelectedNodeHeight={updateSelectedNodeHeight}
+                        updateSelectedNodePosition={updateSelectedNodePosition}
+                        nudgeSelectedNode={nudgeSelectedNode}
+                        className="w-full border-0 shadow-none"
+                      />
+                    ) : (
+                      <p className="border border-rule bg-paper p-3 text-sm text-ink-soft">
+                        Tippe zuerst ein Solarpanel oder Dachfenster auf der Dachfläche an, um Leistung, Maße
+                        oder Position anzupassen.
+                      </p>
+                    ))}
+
+                  {activeMobileSheet === 'handoff' && (
+                    <DachHandoffCard
+                      totalRoofSolarWatts={totalRoofSolarWatts}
+                      solarPanelCount={validSolarPanelCount}
+                      vehicleId={selectedVehicleId}
+                      className="w-full shadow-none"
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-2 px-3 py-2">
+                <button
+                  type="button"
+                  aria-expanded={activeMobileSheet === 'components'}
+                  onClick={() => toggleMobileSheet('components')}
+                  className={cn(
+                    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
+                    activeMobileSheet === 'components'
+                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
+                  )}
+                >
+                  <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Bauteile
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={activeMobileSheet === 'editor'}
+                  onClick={() => toggleMobileSheet('editor')}
+                  className={cn(
+                    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
+                    activeMobileSheet === 'editor'
+                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      : selectedNode
+                        ? 'border-copper bg-surface-raised text-copper hover:bg-surface-hover'
+                        : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
+                  )}
+                >
+                  <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Anpassen
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={activeMobileSheet === 'handoff'}
+                  onClick={() => toggleMobileSheet('handoff')}
+                  className={cn(
+                    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
+                    activeMobileSheet === 'handoff'
+                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      : 'border-copper bg-copper text-paper hover:bg-copper/90'
+                  )}
+                >
+                  <span>{totalRoofSolarWatts} W</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {/* Gestapelte Status- & Übergabe-Karten unter dem Canvas */}
+            <aside
+              tabIndex={0}
+              aria-label="Dach-Planer Werkzeuge"
+              className="space-y-4 border-t border-rule bg-bone px-4 py-4 lg:hidden"
+            >
+              {validationStatusBlock}
+
+              {activeMobileSheet !== 'handoff' && (
+                <DachHandoffCard
+                  totalRoofSolarWatts={totalRoofSolarWatts}
+                  solarPanelCount={validSolarPanelCount}
+                  vehicleId={selectedVehicleId}
+                  className="w-full shadow-none"
+                />
+              )}
+            </aside>
+          </>
+        )}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useState, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -36,7 +36,7 @@ import {
   type HeaterModel,
 } from '@/lib/heaterCatalog';
 import { useAppStore } from '@/lib/store';
-import { readSavedVehicleTemplateId } from '@/lib/onboardingPlan';
+import { readSavedVehicleTemplateId, writeSavedVehicleTemplateId } from '@/lib/onboardingPlan';
 
 export { DEFAULT_HEATER, HEATER_CATALOG };
 
@@ -881,15 +881,25 @@ function ResultsView({
 
 // --- Main Client Component ---
 export function HeizungRechnerClient() {
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      const param = new URLSearchParams(window.location.search).get('vehicle');
-      if (param && vehicleTemplates.some((v) => v.id === param)) return param;
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(DEFAULT_VEHICLE_TEMPLATE.id);
+
+  useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get('vehicle');
+    if (param && vehicleTemplates.some((v) => v.id === param)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- SSR-safe vehicle hydration from URL/localStorage
+      setSelectedVehicleId(param);
+      return;
     }
     const saved = readSavedVehicleTemplateId();
-    if (saved) return saved;
-    return DEFAULT_VEHICLE_TEMPLATE.id;
-  });
+    if (saved) {
+      setSelectedVehicleId(saved);
+    }
+  }, []);
+
+  const handleSelectVehicle = useCallback((vehicleId: string) => {
+    setSelectedVehicleId(vehicleId);
+    writeSavedVehicleTemplateId(vehicleId);
+  }, []);
   const [insulationThickness, setInsulationThickness] = useState<number>(19);
   // Die vier Freitextfelder halten ihren Rohtext, nicht eine geparste Zahl.
   // Grund: `Number('') || 0` machte aus einem leeren oder unsinnigen Feld die 0 —
@@ -1098,7 +1108,7 @@ export function HeizungRechnerClient() {
 
           <VehicleConfiguration
             selectedVehicleId={selectedVehicleId}
-            setSelectedVehicleId={setSelectedVehicleId}
+            setSelectedVehicleId={handleSelectVehicle}
           />
 
           <HeaterSelection

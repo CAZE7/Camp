@@ -5,7 +5,7 @@ import type { RoofNodeData } from '@/components/nodes/types';
 import DachPlanerPage from './page';
 import { DachPanel } from './components/DachPanel';
 import { useAppStore } from '@/lib/store';
-import { DACH_PLANER_STORAGE_KEY } from '@/lib/storageKeys';
+import { DACH_PLANER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
 
 const { screenToFlowPositionMock, rfMockState } = vi.hoisted(() => ({
   screenToFlowPositionMock: vi.fn(({ x, y }: { x: number; y: number }) => ({
@@ -339,6 +339,85 @@ describe('DachPlanerPage', () => {
     const liveWattRegions = document.querySelectorAll('[aria-live="polite"]');
     // Header total watts + DachPanel total watts + safe-zone confirmation
     expect(liveWattRegions.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('renders a single primary handoff CTA, widened sidebar, full-width vehicle trigger, and non-shrinking Plus icons', () => {
+    render(<DachPlanerPage />);
+
+    // Competing sub-header / sidebar "Im Schaltplan öffnen" buttons are removed
+    expect(screen.queryByText(/Im Schaltplan öffnen/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
+    expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
+
+    const aside = screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    expect(aside.className).toContain('lg:w-80');
+
+    const trigger = screen.getByRole('combobox', { name: 'Fahrzeug Modell' });
+    expect(trigger.className).toContain('w-full');
+
+    const solarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+    const windowBtn = screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i });
+    expect(solarBtn.className).toContain('shrink-0');
+    expect(windowBtn.className).toContain('shrink-0');
+    expect(solarBtn.querySelector('svg')?.getAttribute('class')).toContain('shrink-0');
+    expect(windowBtn.querySelector('svg')?.getAttribute('class')).toContain('shrink-0');
+  });
+
+  it('hydrates vehicle from PLANNER_STORAGE_KEY after mount', async () => {
+    window.localStorage.setItem(
+      PLANNER_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          vehicleTemplateId: 'sprinter-l2',
+          nodes: [{ id: 'battery-1', type: 'battery', position: { x: 0, y: 0 }, data: {} }],
+        },
+        version: 2,
+      })
+    );
+
+    render(<DachPlanerPage />);
+
+    // Sprinter L2H2 usable roof dimensions: 135 x 337 cm
+    expect(await screen.findByText(/135 × 337 cm/)).toBeInTheDocument();
+  });
+
+  it('renders mobile vehicle bar, docked bottom sheet, and no floating overlay on < lg viewports', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 1023px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Vehicle strip sits above the canvas and floating ReactFlow Panel is omitted
+      expect(screen.getByTestId('dach-mobile-vehicle-bar')).toBeInTheDocument();
+      expect(screen.queryByTestId('rf-panel')).not.toBeInTheDocument();
+      expect(screen.getByTestId('dach-mobile-dock')).toBeInTheDocument();
+      expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
+
+      // Open component picker sheet and add a window
+      fireEvent.click(screen.getByRole('button', { name: /Bauteile/i }));
+      expect(screen.getByTestId('dach-mobile-sheet')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
+      expect(rfMockState.latestNodes.some((n) => n.type === 'roofWindow')).toBe(true);
+
+      // Open handoff sheet — still keeps single unique dach-handoff-card
+      fireEvent.click(screen.getByRole('button', { name: /200 W/i }));
+      expect(screen.getAllByTestId('dach-handoff-card')).toHaveLength(1);
+      expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
   });
 });
 

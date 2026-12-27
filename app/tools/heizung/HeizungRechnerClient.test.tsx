@@ -1,11 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HEATER_CATALOG } from '@/lib/heaterCatalog';
+import { PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
 import { useAppStore } from '@/lib/store';
 import { HeizungRechnerClient } from './HeizungRechnerClient';
 
 describe('HeizungRechnerClient handoff', () => {
   beforeEach(() => {
+    window.localStorage.clear();
     useAppStore.getState().clearSizingHandoff();
   });
 
@@ -44,5 +46,21 @@ describe('HeizungRechnerClient handoff', () => {
 
     expect(screen.getByText(/Die berechnete Heizlast/i)).toBeInTheDocument();
     expect(container.textContent).not.toContain('Q_total');
+  });
+
+  it('hydrates vehicle selection from PLANNER_STORAGE_KEY after mount', async () => {
+    window.localStorage.setItem(
+      PLANNER_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          vehicleTemplateId: 'sprinter-l3',
+        },
+        version: 2,
+      })
+    );
+
+    render(<HeizungRechnerClient />);
+
+    expect(await screen.findByText(/Mercedes-Benz Sprinter \(906\/907\) L3 \(Long\)/i)).toBeInTheDocument();
   });
 });

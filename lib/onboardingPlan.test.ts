@@ -12,6 +12,7 @@ import {
   readSavedVehicleTemplateId,
   STROMQUELLEN,
   VERBRAUCHER,
+  writeSavedVehicleTemplateId,
   type SystemVoltage,
 } from './onboardingPlan';
 
@@ -173,5 +174,40 @@ describe('lib/onboardingPlan — readSavedVehicleTemplateId', () => {
 
     window.localStorage.setItem(PLANNER_STORAGE_KEY, '{defektes-json');
     expect(readSavedVehicleTemplateId()).toBeNull();
+  });
+
+  it('schreibt eine gültige vehicleTemplateId und bewahrt bestehende Schaltplan-Daten', () => {
+    window.localStorage.setItem(
+      PLANNER_STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          nodes: [{ id: 'battery-1', type: 'battery', position: { x: 0, y: 0 }, data: {} }],
+          edges: [{ id: 'e1', source: 'battery-1', target: 'shunt-1' }],
+          season: 'winter',
+          vehicleTemplateId: 'ducato-l1h1',
+        },
+        version: 2,
+      })
+    );
+
+    writeSavedVehicleTemplateId('sprinter-l2');
+
+    const stored = JSON.parse(window.localStorage.getItem(PLANNER_STORAGE_KEY) ?? '{}') as {
+      state?: { nodes?: unknown[]; edges?: unknown[]; season?: string; vehicleTemplateId?: string };
+      version?: number;
+    };
+    expect(stored.version).toBe(2);
+    expect(stored.state?.vehicleTemplateId).toBe('sprinter-l2');
+    expect(stored.state?.season).toBe('winter');
+    expect(stored.state?.nodes).toHaveLength(1);
+    expect(stored.state?.edges).toHaveLength(1);
+  });
+
+  it('legt PLANNER_STORAGE_KEY bei leerem Speicher an und ignoriert unbekannte IDs', () => {
+    writeSavedVehicleTemplateId('unbekanntes-fahrzeug');
+    expect(window.localStorage.getItem(PLANNER_STORAGE_KEY)).toBeNull();
+
+    writeSavedVehicleTemplateId('transit-l2h2');
+    expect(readSavedVehicleTemplateId()).toBe('transit-l2h2');
   });
 });
