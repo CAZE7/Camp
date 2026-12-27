@@ -976,24 +976,30 @@ function PhoneMoreView({
             </p>
             {row(
               'Kopieren',
-              'Ausgewählte Bauteile in die Zwischenablage kopieren',
+              !capabilities.canEditGraphElements
+                ? 'Nur im Detailplan verfügbar'
+                : 'Ausgewählte Bauteile in die Zwischenablage kopieren',
               actions.copySelected,
               'action-copy',
-              actions.copyDisabled
+              !capabilities.canEditGraphElements || actions.copyDisabled
             )}
             {row(
               'Einfügen',
-              'Bauteile aus der Zwischenablage einfügen',
+              !capabilities.canEditGraphElements
+                ? 'Nur im Detailplan verfügbar'
+                : 'Bauteile aus der Zwischenablage einfügen',
               actions.pasteClipboard,
               'action-paste',
-              actions.pasteDisabled
+              !capabilities.canEditGraphElements || actions.pasteDisabled
             )}
             {row(
               'Duplizieren',
-              'Ausgewählte Bauteile direkt verdoppeln',
+              !capabilities.canEditGraphElements
+                ? 'Nur im Detailplan verfügbar'
+                : 'Ausgewählte Bauteile direkt verdoppeln',
               actions.duplicateSelected,
               'action-duplicate',
-              actions.duplicateDisabled
+              !capabilities.canEditGraphElements || actions.duplicateDisabled
             )}
           </section>
         )}

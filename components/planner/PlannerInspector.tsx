@@ -2,6 +2,7 @@ import React from 'react';
 import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import Inspector from '../Inspector';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../lib/store';
 import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
@@ -127,6 +128,8 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     electricalRevision: rawElectricalRevision,
     includeEnergyBalance: false,
   });
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
+
   const handleChangeIntent = React.useCallback(
     (id: string, intent: 'auto' | 'user' | 'locked') => {
       const waypoints = intent === 'locked' ? getCableRoute(id)?.waypoints : undefined;
@@ -193,8 +196,8 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
             allowRouteReset={!(viewMode === 'electric' && planView === 'single-line')}
             onAlign={alignSelectedNodes}
             onDistribute={distributeSelectedNodes}
-            onDuplicate={duplicateSelected}
-            onDelete={deleteSelected}
+            onDuplicate={capabilities.canEditGraphElements ? duplicateSelected : undefined}
+            onDelete={capabilities.canEditGraphElements ? deleteSelected : undefined}
             onUpdateNodeData={updateNodeData}
             edges={edges}
             chargingTimeStr={metrics.chargingTimeStr}
