@@ -102,6 +102,8 @@ export type ContentLink = {
   href: string;
   label: string;
   description?: RichText;
+  /** Optionale Darstellung als primärer Handlungsbutton statt Fließtext-Link. */
+  variant?: 'default' | 'primary';
 };
 
 /** Ein Abschnitt der Seite: genau eine `h2`, wahlweise mit Inhaltsteilen. */
