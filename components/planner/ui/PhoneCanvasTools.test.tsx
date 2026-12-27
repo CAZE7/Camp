@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge } from '@xyflow/react';
+import { CanvasSearchBar } from './CanvasSearchBar';
 import { PhoneCanvasTools } from './PhoneCanvasTools';
-import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
+import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { PHONE_LANDSCAPE_QUERY } from './breakpoints';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerFlowNode } from '../../../store/slices/types';
@@ -484,5 +485,187 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
     fireEvent.click(backboneBtn);
     expect(usePlannerStore.getState().backboneGrouping).toBe(true);
     expect(screen.getByRole('button', { name: '12V' })).not.toBeDisabled();
+  });
+});
+
+describe('PhoneCanvasTools — gegenseitiger Ausschluss mit Canvas-Suche & Escape-Priorität', () => {
+  beforeEach(() => {
+    usePlannerStore.setState({
+      selectedNodes: [],
+      selectedEdges: [],
+      plannerMode: 'planung',
+      viewMode: 'electric',
+      planView: 'detail',
+      focusMode: false,
+      isCanvasSearchOpen: false,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('sendet CLOSE_CANVAS_SEARCH_EVENT beim Öffnen über phone-controls-toggle (Hochformat) und phone-display-toggle (Querformat), nicht aber beim Schließen', () => {
+    const closeSpy = vi.fn();
+    window.addEventListener(CLOSE_CANVAS_SEARCH_EVENT, closeSpy);
+    try {
+      const { unmount } = render(
+        <div>
+          <PhoneCanvasTools
+            zoomPercent={100}
+            onFitView={vi.fn()}
+            onOpenDetail={vi.fn()}
+            activeDomains={new Set<Domain>(['DC_12V'])}
+            onToggleDomain={vi.fn()}
+          />
+          <CanvasSearchBar variant="slot" />
+        </div>
+      );
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+      });
+      expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
+
+      const portraitToggle = screen.getByTestId('phone-controls-toggle');
+      fireEvent.click(portraitToggle);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+
+      // Schließen des Blatts löst keinen weiteren CLOSE_CANVAS_SEARCH_EVENT aus.
+      fireEvent.click(portraitToggle);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+      unmount();
+
+      const spy = mockLandscapeMediaQuery(true);
+      try {
+        render(
+          <div>
+            <PhoneCanvasTools
+              zoomPercent={100}
+              onFitView={vi.fn()}
+              onOpenDetail={vi.fn()}
+              activeDomains={new Set<Domain>(['DC_12V'])}
+              onToggleDomain={vi.fn()}
+            />
+            <CanvasSearchBar variant="slot" />
+          </div>
+        );
+
+        act(() => {
+          window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+        });
+        expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
+
+        const landscapeToggle = screen.getByTestId('phone-display-toggle');
+        fireEvent.click(landscapeToggle);
+        expect(closeSpy).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+
+        fireEvent.click(landscapeToggle);
+        expect(closeSpy).toHaveBeenCalledTimes(2);
+        expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, closeSpy);
+    }
+  });
+
+  it('schließt das geöffnete Klappblatt bei externem OPEN_CANVAS_SEARCH_EVENT und fokussiert das Suchfeld', async () => {
+    const { unmount } = render(
+      <div>
+        <PhoneCanvasTools
+          zoomPercent={100}
+          onFitView={vi.fn()}
+          onOpenDetail={vi.fn()}
+          activeDomains={new Set<Domain>(['DC_12V'])}
+          onToggleDomain={vi.fn()}
+        />
+        <CanvasSearchBar variant="slot" />
+      </div>
+    );
+
+    fireEvent.click(screen.getByTestId('phone-controls-toggle'));
+    expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+    expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+    const searchInput = await screen.findByTestId('canvas-search-input');
+    await waitFor(() => {
+      expect(searchInput).toHaveFocus();
+    });
+    unmount();
+
+    const spy = mockLandscapeMediaQuery(true);
+    try {
+      render(
+        <div>
+          <PhoneCanvasTools
+            zoomPercent={100}
+            onFitView={vi.fn()}
+            onOpenDetail={vi.fn()}
+            activeDomains={new Set<Domain>(['DC_12V'])}
+            onToggleDomain={vi.fn()}
+          />
+          <CanvasSearchBar variant="slot" />
+        </div>
+      );
+
+      fireEvent.click(screen.getByTestId('phone-display-toggle'));
+      expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+      });
+      expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+      const landscapeInput = await screen.findByTestId('canvas-search-input');
+      await waitFor(() => {
+        expect(landscapeInput).toHaveFocus();
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('fängt Escape im Capture-Phase-Listener ab, verhindert Weiterleitung und lässt Modaldialogen Vorrang', () => {
+    const bubbleListener = vi.fn();
+    document.body.addEventListener('keydown', bubbleListener);
+    try {
+      renderPhoneCanvasTools();
+      fireEvent.click(screen.getByTestId('phone-controls-toggle'));
+      expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+
+      // Bei offenem Modaldialog bleibt das Blatt unberührt und Escape unverändert.
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      document.body.appendChild(dialog);
+      try {
+        const modalEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        document.body.dispatchEvent(modalEsc);
+        expect(modalEsc.defaultPrevented).toBe(false);
+        expect(screen.getByTestId('phone-controls-sheet')).toBeInTheDocument();
+      } finally {
+        dialog.remove();
+      }
+
+      bubbleListener.mockClear();
+      const escEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      act(() => {
+        document.body.dispatchEvent(escEvent);
+      });
+      expect(escEvent.defaultPrevented).toBe(true);
+      expect(bubbleListener).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+    } finally {
+      document.body.removeEventListener('keydown', bubbleListener);
+    }
   });
 });
