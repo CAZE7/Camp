@@ -481,18 +481,32 @@ function Section({ section }: { section: ContentSection }) {
 
       {section.links && section.links.length > 0 && (
         <ul className="prose-measure mt-4 space-y-2">
-          {section.links.map((link) => (
-            <li key={link.href} className="border-t border-rule pt-2">
-              <Link href={link.href} className="font-medium text-ink underline-offset-2 hover:underline">
-                {link.label}
-              </Link>
-              {link.description && (
-                <span className="ml-2 text-base text-ink-soft">
-                  <RichText text={link.description} />
-                </span>
-              )}
-            </li>
-          ))}
+          {section.links.map((link) =>
+            link.variant === 'primary' ? (
+              <li key={link.href} className="pt-1">
+                <Link href={link.href} className={buttonVariants({ variant: 'default' })}>
+                  {link.label}
+                  <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
+                </Link>
+                {link.description && (
+                  <p className="mt-2 text-base text-ink-soft">
+                    <RichText text={link.description} />
+                  </p>
+                )}
+              </li>
+            ) : (
+              <li key={link.href} className="border-t border-rule pt-2">
+                <Link href={link.href} className="font-medium text-ink underline-offset-2 hover:underline">
+                  {link.label}
+                </Link>
+                {link.description && (
+                  <span className="ml-2 text-base text-ink-soft">
+                    <RichText text={link.description} />
+                  </span>
+                )}
+              </li>
+            )
+          )}
         </ul>
       )}
     </section>

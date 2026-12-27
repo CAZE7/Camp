@@ -84,6 +84,29 @@ describe('SeoPage', () => {
     }
   });
 
+  it('rendert section.links mit variant="primary" als primären Button, Standard-Links bleiben Fließtext', () => {
+    const mitPrimaryLink: SeoPageContent = {
+      ...SEITE,
+      sections: [
+        {
+          id: 'oeffnen',
+          heading: 'Vorlage direkt im Planer nutzen',
+          links: [
+            { href: '/planer/?template=kastenwagen', label: 'Im Planer öffnen', variant: 'primary' },
+            { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen dimensionieren' },
+          ],
+        },
+      ],
+    };
+
+    render(<SeoPage page={mitPrimaryLink} />);
+
+    const primaryLink = screen.getByRole('link', { name: 'Im Planer öffnen' });
+    const plainLink = screen.getByRole('link', { name: 'Sicherungen dimensionieren' });
+    expect(primaryLink.className).toBe(buttonVariants({ variant: 'default' }));
+    expect(plainLink.className).not.toContain('bg-primary');
+  });
+
   it('beschreibt die Seite in genau einer Hauptüberschrift', () => {
     render(<SeoPage page={SEITE} />);
 
