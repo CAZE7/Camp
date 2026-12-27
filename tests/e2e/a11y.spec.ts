@@ -246,10 +246,53 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await expect(templateMenu).toBeHidden();
     await expect(templateTrigger).toBeFocused();
 
-    // 2. PlannerMenubar (Ansicht enthält Standard- und menuitemcheckbox-Einträge)
+    // 2. PlannerMenubar (Roving tabIndex, Pfeiltasten auf Leiste & im offenen Dropdown)
+    const menubar = page.getByRole('menubar', { name: 'Hauptmenü des Planers' });
+    const menubarTriggers = menubar.getByRole('menuitem');
+    await expect(menubarTriggers).toHaveCount(7);
+    await expect(menubar.locator('[role="menuitem"][tabindex="0"]')).toHaveCount(1);
+    await expect(menubar.locator('[role="menuitem"][tabindex="-1"]')).toHaveCount(6);
+
+    const projekteTrigger = page.getByTestId('menubar-projekte');
+    const dateiTrigger = page.getByTestId('menubar-datei');
+    const bearbeitenTrigger = page.getByTestId('menubar-bearbeiten');
     const ansichtTrigger = page.getByTestId('menubar-ansicht');
-    await ansichtTrigger.click();
+    const hilfeTrigger = page.getByTestId('menubar-hilfe');
+
+    await projekteTrigger.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(dateiTrigger).toBeFocused();
+    await expect(dateiTrigger).toHaveAttribute('tabindex', '0');
+    await expect(projekteTrigger).toHaveAttribute('tabindex', '-1');
+
+    await page.keyboard.press('End');
+    await expect(hilfeTrigger).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(projekteTrigger).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(projekteTrigger).toBeFocused();
+
+    // ArrowDown öffnet Datei auf dem ersten Eintrag; ArrowRight wechselt ins Nachbarmenü Bearbeiten
+    await page.keyboard.press('ArrowRight');
+    await expect(dateiTrigger).toBeFocused();
+    await page.keyboard.press('ArrowDown');
     const menubarDropdown = page.getByRole('menu', { name: 'Menü' });
+    await expect(menubarDropdown).toBeVisible();
+    await expect(dateiTrigger).toHaveAttribute('aria-expanded', 'true');
+
+    await page.keyboard.press('ArrowRight');
+    await expect(bearbeitenTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(menubarDropdown).toBeVisible();
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(dateiTrigger).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('ArrowLeft');
+    await expect(menubarDropdown).toBeHidden();
+    await expect(projekteTrigger).toBeFocused();
+
+    // Ansicht enthält Standard- und menuitemcheckbox-Einträge; ArrowUp öffnet auf letztem Eintrag
+    await ansichtTrigger.focus();
+    await page.keyboard.press('ArrowUp');
     await expect(menubarDropdown).toBeVisible();
     await expectNoBlockingAxe(page);
 
@@ -259,6 +302,8 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     const checkboxes = menubarDropdown.getByRole('menuitemcheckbox');
     expect(await checkboxes.count()).toBeGreaterThan(0);
     await expect(checkboxes.first()).toHaveAttribute('aria-checked', /true|false/);
+    await expect(allMenubarItems.last()).toBeFocused();
+    await page.keyboard.press('Home');
     await expect(allMenubarItems.first()).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(allMenubarItems.nth(1)).toBeFocused();
