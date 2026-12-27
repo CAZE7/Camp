@@ -37,6 +37,14 @@ describe('Powerstation composite node — presets, template, safety checks & ene
     const failures = report.events.filter((e) => e.kind === 'VIOLATION');
     expect(failures, JSON.stringify(failures, null, 2)).toEqual([]);
 
+    const allChecks = report.passes.flatMap((p) => p.checks);
+    const amp008 = allChecks.find((c) => c.ruleId === 'AMP-008-transfer-switch-ampacity');
+    const amp009 = allChecks.find((c) => c.ruleId === 'AMP-009-ac-input-limit');
+    expect(amp008?.status).toBe('PASS');
+    expect(amp008?.evaluatedEntities).toBeGreaterThanOrEqual(1);
+    expect(amp009?.status).toBe('PASS');
+    expect(amp009?.evaluatedEntities).toBeGreaterThanOrEqual(1);
+
     const net003 = report.events.filter((e) => e.ruleId === 'NET-003-ac-model-scope');
     expect(net003.length).toBeGreaterThan(0);
 
