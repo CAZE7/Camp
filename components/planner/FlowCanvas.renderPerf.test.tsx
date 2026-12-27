@@ -331,7 +331,7 @@ describe('FlowCanvas render-count and isolation regressions', () => {
 
     const { getByTestId } = render(<FlowCanvas />);
     expect(getByTestId('node-b1')).toHaveAttribute('data-designator', 'G1');
-    expect(getByTestId('node-b2')).toHaveAttribute('data-designator', 'G1.2');
+    expect(getByTestId('node-b2')).toHaveAttribute('data-designator', 'G2');
     const initialMap = metrics.lastDesignatorMap;
 
     // Pure data edit preserves DesignatorContext identity
@@ -355,7 +355,7 @@ describe('FlowCanvas render-count and isolation regressions', () => {
     });
     const afterAddMap = metrics.lastDesignatorMap;
     expect(afterAddMap).not.toBe(initialMap);
-    expect(getByTestId('node-b3')).toHaveAttribute('data-designator', 'G1.3');
+    expect(getByTestId('node-b3')).toHaveAttribute('data-designator', 'G3');
 
     // Reordering nodes recomputes immediately
     act(() => {
@@ -366,7 +366,7 @@ describe('FlowCanvas render-count and isolation regressions', () => {
     const afterReorderMap = metrics.lastDesignatorMap;
     expect(afterReorderMap).not.toBe(afterAddMap);
     expect(getByTestId('node-b3')).toHaveAttribute('data-designator', 'G1');
-    expect(getByTestId('node-b1')).toHaveAttribute('data-designator', 'G1.2');
+    expect(getByTestId('node-b1')).toHaveAttribute('data-designator', 'G2');
 
     // Changing a node's type recomputes immediately
     act(() => {

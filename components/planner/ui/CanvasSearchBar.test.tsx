@@ -191,14 +191,14 @@ describe('searchCanvasElements', () => {
   });
 
   it('matches nodes by dynamic designator, label, manufacturer, model, presetId, bankId, and safety specs while ignoring presentation-only nodes', () => {
-    // Dynamic designators: mpptController -> G4, battery #1 -> G1, battery #2 -> G1.2
-    const g4Matches = searchCanvasElements('G4', baseSource);
-    expect(g4Matches.map((m) => m.id)).toEqual(['n-mppt', 'e-solar-mppt', 'e-mppt-batt']);
-    expect(g4Matches[0]?.designator).toBe('G4');
+    // Dynamic designators (IEC 81346 class G): mpptController -> G1, solar -> G2, battery #1 -> G3, battery #2 -> G4
+    const g1Matches = searchCanvasElements('G1', baseSource);
+    expect(g1Matches.map((m) => m.id)).toEqual(['n-mppt', 'e-solar-mppt', 'e-mppt-batt']);
+    expect(g1Matches[0]?.designator).toBe('G1');
 
-    const g12Matches = searchCanvasElements('G1.2', baseSource);
-    expect(g12Matches.map((m) => m.id)).toEqual(['n-batt-2']);
-    expect(g12Matches[0]?.designator).toBe('G1.2');
+    const g4Matches = searchCanvasElements('G4', baseSource);
+    expect(g4Matches.map((m) => m.id)).toEqual(['n-batt-2']);
+    expect(g4Matches[0]?.designator).toBe('G4');
 
     expect(searchCanvasElements('supervolt', baseSource).map((m) => m.id)).toEqual(['n-batt', 'e-mppt-batt']);
     expect(searchCanvasElements('smartsolar', baseSource).map((m) => m.id)).toEqual([
@@ -219,7 +219,7 @@ describe('searchCanvasElements', () => {
   });
 
   it('builds node subtitles from real NodeDataRegistry amperage fields', () => {
-    expect(searchCanvasElements('G4', baseSource)[0]?.subtitle).toContain('30 A');
+    expect(searchCanvasElements('G1', baseSource)[0]?.subtitle).toContain('30 A');
     expect(searchCanvasElements('Hauptsicherung', baseSource)[0]?.subtitle).toContain('200 A');
     expect(searchCanvasElements('Netzvorrangschaltung', baseSource)[0]?.subtitle).toContain('16 A');
     expect(searchCanvasElements('MultiPlus Kombi', baseSource)[0]?.subtitle).toContain('70 A');

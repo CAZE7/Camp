@@ -47,7 +47,13 @@ test.describe('Frischstart: Beispielplan', () => {
     expect(designators.filter((value) => value === 'G5')).toHaveLength(1);
     expect(designators.filter((value) => value === 'W1')).toHaveLength(1);
     expect(designators.filter((value) => value === 'E1')).toHaveLength(1);
-    expect(designators).toEqual(expect.arrayContaining(['G1.2', 'G4', 'G5', 'W1.2', 'E1.2', 'E1.3']));
+    expect(designators).toEqual(
+      expect.arrayContaining(['G1', 'G2', 'G3', 'G4', 'G5', 'W1', 'W2', 'T1', 'E1', 'E2', 'E3', 'E4'])
+    );
+    expect(designators.every((value) => typeof value === 'string' && !value.includes('.'))).toBe(true);
+    expect(designators).not.toContain('PE');
+    expect(designators).not.toContain('W0');
+    expect(designators).not.toContain('U1');
 
     const canvasText = await page
       .locator('.react-flow__node')
