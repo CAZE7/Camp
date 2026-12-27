@@ -197,7 +197,11 @@ function AcSourceSelector({
     () =>
       (nodes ?? []).filter(
         (n) =>
-          (n.type === 'shorePower' || n.type === 'inverter' || n.type === 'transferSwitch') && n.id !== nodeId
+          (n.type === 'shorePower' ||
+            n.type === 'inverter' ||
+            n.type === 'transferSwitch' ||
+            n.type === 'powerstation') &&
+          n.id !== nodeId
       ),
     [nodes, nodeId]
   );
@@ -223,7 +227,9 @@ function AcSourceSelector({
                 ? 'Landstrom'
                 : source.type === 'transferSwitch'
                   ? 'Netzvorrangschaltung'
-                  : 'Wechselrichter';
+                  : source.type === 'powerstation'
+                    ? 'Powerstation'
+                    : 'Wechselrichter';
             const sourceLabel =
               typeof source.data?.label === 'string' && source.data.label.trim() !== ''
                 ? source.data.label.trim()
@@ -1564,7 +1570,7 @@ function TransferSwitchAmpsField({
   onUpdateNodeData,
 }: {
   nodeId: string;
-  nodeType: 'inverter' | 'transferSwitch';
+  nodeType: 'inverter' | 'transferSwitch' | 'powerstation';
   value: number | undefined;
   label: string;
   placeholder: string;
@@ -2977,6 +2983,7 @@ export function PowerstationInspector({
   const surgePower = data.surgePower;
   const idleWatts = data.idleWatts;
   const efficiency = data.efficiency ?? DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter;
+  const resolvedChargerEfficiency = resolveConverterEfficiency('inverterCharger', data.chargerEfficiency);
   const neutralEarthBond = data.neutralEarthBond ?? '';
   const hasRcd = data.hasRcd === true;
   const hasTransferSwitch = data.hasTransferSwitch === true;
@@ -3109,6 +3116,21 @@ export function PowerstationInspector({
               </select>
             )}
           </InspectorField>
+
+          <InspectorNumberField
+            id={`${node.id}-nominalVoltage`}
+            label="Nennspannung (V)"
+            help="Interne bzw. geregelte DC-Ausgangs-Nennspannung (z. B. 12,8 V, 25,6 V oder 51,2 V)."
+            min="0"
+            step="0.1"
+            isFloat
+            allowEmpty
+            value={data.nominalVoltage ?? ''}
+            placeholder="z. B. 12,8"
+            rules={buildSchemaRules('powerstation', 'nominalVoltage', 'V')}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
+          />
         </div>
       </InspectorSection>
 
@@ -3236,7 +3258,7 @@ export function PowerstationInspector({
           <InspectorField
             controlId={`${node.id}-neutralEarthBond`}
             label="Netzform / N-PE-Verbindung"
-            help="Tragbare Powerstations arbeiten im Inselbetrieb typischerweise als isoliertes IT-Netz (kein N-PE-Bond). Bei mehreren 230-V-Verbrauchern greift VDE 0100-410 (NET-002)."
+            help="Tragbare Powerstations arbeiten im Inselbetrieb typischerweise als isoliertes IT-Netz (kein N-PE-Bond). Bei mehreren 230-V-Verbrauchern ist der Fehlerschutz nach VDE 0100-410 erforderlich."
           >
             {(fieldProps) => (
               <select
@@ -3259,6 +3281,31 @@ export function PowerstationInspector({
             )}
           </InspectorField>
 
+          <AcSourceSelector
+            nodeId={node.id}
+            value={data.acSourceId}
+            nodes={nodes}
+            onChange={(acSourceId) => onUpdateNodeData?.(node.id, { acSourceId })}
+            label="Speisende 230-V-Quelle"
+            helpText="Ordnet den AC-Eingang dieser Powerstation bei mehreren 230-V-Quellen eindeutig einer Einspeisung zu."
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-hours`}
+            label="AC-Betriebszeit (h/Tag)"
+            help="Steuert den täglichen Standby-Eigenverbrauch des aktiven 230-V-Wechselrichters in der Energiebilanz."
+            min="0"
+            max="24"
+            step="0.5"
+            isFloat
+            allowEmpty
+            value={data.hours ?? ''}
+            placeholder="Standard: aktive 230-V-Zeit"
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { hours: undefined })}
+          />
+
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
             <input
               type="checkbox"
@@ -3270,15 +3317,32 @@ export function PowerstationInspector({
           </label>
 
           {hasRcd && (
-            <RcdTypeSelectField
-              controlId={`${node.id}-rcdType`}
-              label="FI-Typ des integrierten FI/LS"
-              help="Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC ist unzureichend."
-              value={data.rcdType}
-              onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
-            />
+            <div className="mt-1 flex flex-col gap-2 rounded border border-border p-3">
+              <RcdTypeSelectField
+                controlId={`${node.id}-rcdType`}
+                label="FI-Typ des integrierten FI/LS"
+                help="Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC ist unzureichend."
+                value={data.rcdType}
+                onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
+              />
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={data.rcdProofNoSmoothDc === true}
+                  onChange={(event) =>
+                    onUpdateNodeData?.(node.id, { rcdProofNoSmoothDc: event.target.checked })
+                  }
+                  className="rounded border-control-border text-primary focus:ring-ring"
+                />
+                <span>Herstellernachweis: keine glatten Gleichfehlerströme</span>
+              </label>
+            </div>
           )}
+        </div>
+      </InspectorSection>
 
+      <InspectorSection title="Ladegerät & AC-Bypass">
+        <div className="flex flex-col gap-3">
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
             <input
               type="checkbox"
@@ -3288,6 +3352,61 @@ export function PowerstationInspector({
             />
             <span>Integrierter AC-Bypass / USV-Durchleitung</span>
           </label>
+
+          <TransferSwitchAmpsField
+            nodeId={node.id}
+            nodeType="powerstation"
+            value={data.transferSwitchAmps}
+            label="Transferschalter-Nennstrom (A)"
+            placeholder="optional (z. B. 10 oder 16)"
+            help="Maximal zulässiger Durchleitungsstrom des integrierten AC-Bypass / USV-Umschalters."
+            onUpdateNodeData={onUpdateNodeData}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-acInputLimitAmps`}
+            label="AC-Eingangslimit (A)"
+            help="Maximaler 230-V-Landstrom-Eingangsstrom der Powerstation (z. B. 10 A oder 16 A)."
+            isFloat
+            min="0"
+            max="1000"
+            allowEmpty
+            value={data.acInputLimitAmps ?? ''}
+            placeholder="optional (z. B. 10)"
+            rules={buildSchemaRules('powerstation', 'acInputLimitAmps', 'A')}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { acInputLimitAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { acInputLimitAmps: undefined })}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-chargerAmps`}
+            label="Integrierter Ladestrom (A)"
+            help="Interner AC-Ladestrom auf Batteriespannung (zählt in Energiebilanz und AC-Eingangsstrom mit)."
+            isFloat
+            min="0"
+            max="1000"
+            allowEmpty
+            value={data.chargerAmps ?? ''}
+            placeholder="optional (z. B. 100)"
+            rules={buildSchemaRules('powerstation', 'chargerAmps', 'A')}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerAmps: undefined })}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-chargerEfficiency`}
+            label="Lade-Wirkungsgrad (%)"
+            help={`Wirkungsgrad des integrierten AC-Ladegeräts für die AC-Eingangsstromberechnung (leer = Standardwert ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverterCharger} %).`}
+            isFloat
+            min="1"
+            max="100"
+            allowEmpty
+            value={resolvedChargerEfficiency.isDefault ? '' : resolvedChargerEfficiency.percent}
+            placeholder={`optional (Standard: ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverterCharger} %)`}
+            rules={[COMMON_RULES.efficiency]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
+          />
 
           <InspectorNumberField
             id={`${node.id}-shoreHours`}

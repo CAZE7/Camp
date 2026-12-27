@@ -13,6 +13,7 @@ import {
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
+  PowerstationInspector,
   RoofSolarInspector,
   RoofWindowInspector,
   ShorePowerInspector,
@@ -33,6 +34,8 @@ import { voltageDropBudgetPercent } from '../../lib/verify/physics';
 import { VDE_CONDUIT_INNER_DIAMETERS } from '../../lib/vde-standards';
 import { HARDWARE_PRESETS } from '../registry/hardwarePresets';
 import ElectroblockNode from '../nodes/ElectroblockNode';
+import PowerstationNode from '../nodes/PowerstationNode';
+import { TEMPLATE_POWERSTATION_HYBRID } from '../planner/templates';
 import { computeCableCurrents } from '../../lib/electricalGraph/currentFlow';
 import { usePlannerStore } from '../../store/usePlannerStore';
 
@@ -2438,5 +2441,132 @@ describe('ElectroblockInspector — kanonischer Enum-Vertrag, Gruppen-Steuerung 
     const acAt88 = basePlan(88).byEdgeId.get('e-ac')?.operatingCurrent ?? 0;
     const acAt75 = basePlan(75).byEdgeId.get('e-ac')?.operatingCurrent ?? 0;
     expect(acAt75).toBeGreaterThan(acAt88);
+  });
+});
+
+describe('PowerstationInspector, AcSourceSelector & PowerstationNode Parität', () => {
+  it('bietet alle 8 bisher fehlenden elektrischen Felder und persistiert Änderungen', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const shoreNode: InspectorNode<'shorePower'> = {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 0, y: 0 },
+      data: { label: 'Landstrom 16 A', rating: 16 },
+    };
+    const psNode: InspectorNode<'powerstation'> = {
+      id: 'ps-1',
+      type: 'powerstation',
+      position: { x: 200, y: 0 },
+      data: {
+        label: 'EcoFlow DELTA 2 Max',
+        capacityWh: 2048,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        continuousPower: 2400,
+        hasRcd: true,
+        rcdType: 'A',
+        rcdProofNoSmoothDc: false,
+        hasTransferSwitch: true,
+        transferSwitchAmps: 10,
+        acInputLimitAmps: 10,
+        chargerAmps: 100,
+        chargerEfficiency: 88,
+        hours: 4,
+        shoreHours: 2,
+      },
+    };
+
+    render(
+      <PowerstationInspector
+        node={psNode}
+        nodes={[shoreNode, psNode]}
+        edges={[]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    // 1. Nennspannung
+    fireEvent.change(screen.getByLabelText(/Nennspannung \(V\)/i), { target: { value: '25.6' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { nominalVoltage: 25.6 });
+
+    // 2. Speisende 230-V-Quelle
+    fireEvent.change(screen.getByLabelText(/Speisende 230-V-Quelle/i), { target: { value: 'shore-1' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { acSourceId: 'shore-1' });
+
+    // 3. AC-Betriebszeit (h/Tag)
+    fireEvent.change(screen.getByLabelText(/AC-Betriebszeit \(h\/Tag\)/i), { target: { value: '6' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { hours: 6 });
+
+    // 4. Herstellernachweis: keine glatten Gleichfehlerströme
+    fireEvent.click(screen.getByLabelText(/Herstellernachweis: keine glatten Gleichfehlerströme/i));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { rcdProofNoSmoothDc: true });
+
+    // 5. Transferschalter-Nennstrom (A)
+    fireEvent.change(screen.getByLabelText(/Transferschalter-Nennstrom \(A\)/i), {
+      target: { value: '16' },
+    });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { transferSwitchAmps: 16 });
+
+    // 6. AC-Eingangslimit (A)
+    fireEvent.change(screen.getByLabelText(/AC-Eingangslimit \(A\)/i), { target: { value: '12' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { acInputLimitAmps: 12 });
+
+    // 7. Integrierter Ladestrom (A)
+    fireEvent.change(screen.getByLabelText(/Integrierter Ladestrom \(A\)/i), { target: { value: '80' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { chargerAmps: 80 });
+
+    // 8. Lade-Wirkungsgrad (%)
+    fireEvent.change(screen.getByLabelText(/Lade-Wirkungsgrad \(%\)/i), { target: { value: '92' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { chargerEfficiency: 92 });
+  });
+
+  it('listet Powerstations in AcSourceSelector auf und löst TEMPLATE_POWERSTATION_HYBRID ohne Unbekannte Quelle auf', () => {
+    const coffeeNode = TEMPLATE_POWERSTATION_HYBRID.nodes.find((n) => n.id === 'cons-coffee') as
+      InspectorNode<'consumer230v'> | undefined;
+    expect(coffeeNode).toBeDefined();
+    if (!coffeeNode) return;
+
+    render(
+      <Consumer230VInspector
+        node={coffeeNode}
+        nodes={TEMPLATE_POWERSTATION_HYBRID.nodes}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    const acSourceSelect = screen.getByLabelText(/Speisende 230-V-Quelle/i) as HTMLSelectElement;
+    expect(acSourceSelect.value).toBe('ps-1');
+    expect(screen.getByRole('option', { name: 'EcoFlow DELTA 2 Max (Powerstation)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Unbekannte Quelle/i })).not.toBeInTheDocument();
+  });
+
+  it('rendert auf PowerstationNode die aufgelöste Nennspannung statt hartcodiertem 12 V Out', () => {
+    render(
+      <ReactFlowProvider>
+        <PowerstationNode
+          id="ps-24"
+          type="powerstation"
+          data={{
+            label: '24V Powerstation',
+            capacityWh: 3072,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 25.6,
+            maxDcOutAmps: 30,
+            continuousPower: 3000,
+            neutralEarthBond: 'dynamic',
+          }}
+          isConnectable
+          selected={false}
+          dragging={false}
+          zIndex={0}
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          selectable
+          deletable
+          draggable
+        />
+      </ReactFlowProvider>
+    );
+    expect(screen.getByText('25,6 V Out (≤30 A)')).toBeInTheDocument();
   });
 });

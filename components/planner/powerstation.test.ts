@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
-import { HARDWARE_PRESETS, getHardwarePreset } from '../registry/hardwarePresets';
+import { HARDWARE_PRESETS, buildHardwarePresetPatch, getHardwarePreset } from '../registry/hardwarePresets';
+import { getBaseBatteryVoltage, getSystemVoltage } from '../../lib/vde-standards';
 import { TEMPLATE_POWERSTATION_HYBRID, TEMPLATES_DICT, resolvePlannerTemplateId } from './templates';
 import { verificationReportFor } from './utils/verificationWarnings';
 import { calculateEnergyBalance } from '../../lib/energyBalance';
@@ -334,5 +335,85 @@ describe('Powerstation composite node — presets, template, safety checks & ene
     expect(balance.consumption.inverterIdleWh).toBeGreaterThan(0);
     expect(balance.recharge.solarWh).toBeGreaterThan(0);
     expect(balance.recharge.b2bDrivingWh).toBeGreaterThan(0);
+  });
+
+  it('löst RCD-002-rcd-type bei Typ A/F mit rcdProofNoSmoothDc auf', () => {
+    const makeNodes = (rcdProofNoSmoothDc: boolean): Node[] => [
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          continuousPower: 2400,
+          neutralEarthBond: 'dynamic',
+          hasRcd: true,
+          rcdType: 'A',
+          rcdProofNoSmoothDc,
+        },
+      },
+      {
+        id: 'cons-1',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Kaffeemaschine', watts: 1200, hours: 0.5, acSourceId: 'ps-1' },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-ac-1',
+        source: 'ps-1',
+        sourceHandle: 'ac_out',
+        target: 'cons-1',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 2, crossSection: 2.5, fuseSize: 16, edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    const unverified = verificationReportFor(makeNodes(false), edges);
+    expect(unverified.events.some((e) => e.ruleId === 'RCD-002-rcd-type' && e.kind === 'UNVERIFIABLE')).toBe(
+      true
+    );
+
+    const verified = verificationReportFor(makeNodes(true), edges);
+    expect(verified.events.some((e) => e.ruleId === 'RCD-002-rcd-type')).toBe(false);
+  });
+
+  it('löscht veraltetes chargerEfficiency beim Powerstation-Preset-Wechsel', () => {
+    const targetPreset = getHardwarePreset('bluetti-ac200l');
+    expect(targetPreset).toBeDefined();
+    if (!targetPreset) return;
+
+    const patch = buildHardwarePresetPatch(targetPreset, {
+      label: 'EcoFlow DELTA 2 Max',
+      presetId: 'ecoflow-delta-2-max',
+      chargerEfficiency: 85,
+    });
+    expect(patch).toHaveProperty('chargerEfficiency', undefined);
+  });
+
+  it('nutzt powerstation.nominalVoltage als Systemspannung wenn keine Batterie existiert', () => {
+    const ps24: Node = {
+      id: 'ps-24',
+      type: 'powerstation',
+      position: { x: 0, y: 0 },
+      data: { label: '24V Powerstation', nominalVoltage: 25.6, chemistry: 'LiFePO4' },
+    };
+    expect(getBaseBatteryVoltage([ps24])).toBe(25.6);
+    expect(getSystemVoltage([ps24])).toBe(25.6);
+
+    // Mit bestehender Batterie bleibt Batterie-Spannung unverändert vorrangig
+    const bat12: Node = {
+      id: 'bat-1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { label: 'Aufbaubatterie', nominalVoltage: 12.8, chemistry: 'LiFePO4', role: 'house' },
+    };
+    expect(getBaseBatteryVoltage([bat12, ps24])).toBe(12.8);
+    expect(getSystemVoltage([bat12, ps24])).toBe(12.8);
   });
 });
