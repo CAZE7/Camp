@@ -298,6 +298,57 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(spies.setViewMode).toHaveBeenCalledWith('electric');
   });
 
+  it('Bauteile: Bereichs-Tablist verknüpft tabpanel in leerem und befülltem Zustand und unterstützt Pfeiltasten', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const electricTab = screen.getByTestId('phone-parts-viewmode-electric');
+    const waterTab = screen.getByTestId('phone-parts-viewmode-water');
+    const emptyPanel = screen.getByRole('tabpanel');
+
+    expect(electricTab).toHaveAttribute('tabindex', '0');
+    expect(waterTab).toHaveAttribute('tabindex', '-1');
+    expect(electricTab).toHaveAttribute('aria-controls', emptyPanel.id);
+    expect(waterTab).toHaveAttribute('aria-controls', emptyPanel.id);
+    expect(emptyPanel).toHaveAttribute('aria-labelledby', electricTab.id);
+
+    electricTab.focus();
+    fireEvent.keyDown(electricTab, { key: 'ArrowRight' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    fireEvent.keyDown(waterTab, { key: 'Home' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('electric');
+    expect(electricTab).toHaveFocus();
+
+    fireEvent.keyDown(electricTab, { key: 'End' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    planState.viewMode = 'water';
+    planState.waterNodes = [{ id: 'tank-1', type: 'freshWaterTank', data: { label: 'Frischwassertank' } }];
+    rerender(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const populatedPanel = screen.getByRole('tabpanel');
+    expect(waterTab).toHaveAttribute('tabindex', '0');
+    expect(electricTab).toHaveAttribute('tabindex', '-1');
+    expect(populatedPanel).toHaveAttribute('aria-labelledby', waterTab.id);
+    expect(waterTab).toHaveAttribute('aria-controls', populatedPanel.id);
+  });
+
   it('Bauteile: Zeilen sind die gesetzten Bauteile mit deutschen Typnamen; Antippen setzt die Auswahl und öffnet das Detail', () => {
     planState.nodes = [
       { id: 'solar-1', type: 'solar', data: { label: '200W Solar' } },

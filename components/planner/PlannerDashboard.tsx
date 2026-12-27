@@ -37,15 +37,34 @@ export { warningDedupeKey };
 /** Eine Meldung im Meldungsplatz (siehe `ui/PlannerMessageSlot.tsx`). */
 type ActionFeedback = PlannerMessage;
 
-export function PlannerDashboard() {
+export interface PlannerDashboardProps {
+  domainPanelId?: string;
+  onActiveDomainTabIdChange?: (tabId: string | null) => void;
+}
+
+export function PlannerDashboard({ domainPanelId, onActiveDomainTabIdChange }: PlannerDashboardProps = {}) {
   return (
     <WithPlannerValidation>
-      {(validation) => <PlannerDashboardContent validation={validation} />}
+      {(validation) => (
+        <PlannerDashboardContent
+          validation={validation}
+          domainPanelId={domainPanelId}
+          onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+        />
+      )}
     </WithPlannerValidation>
   );
 }
 
-function PlannerDashboardContent({ validation }: { validation: PlannerValidationState }) {
+function PlannerDashboardContent({
+  validation,
+  domainPanelId,
+  onActiveDomainTabIdChange,
+}: {
+  validation: PlannerValidationState;
+  domainPanelId?: string;
+  onActiveDomainTabIdChange?: (tabId: string | null) => void;
+}) {
   // EINE Meldung für den ganzen Planer (Meldungsplatz): Aktionsmeldungen und
   // Einstiegstext schreiben in denselben Store-Eintrag. Kein zweiter Kanal.
   const feedback = usePlannerStore((state) => state.plannerMessage) as ActionFeedback | null;
@@ -257,6 +276,8 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         readOnly={!capabilities.canMutatePlan}
         viewMode={viewMode}
         onSelectViewMode={setViewMode}
+        domainPanelId={domainPanelId}
+        onActiveDomainTabIdChange={onActiveDomainTabIdChange}
         planView={planView}
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode(!focusMode)}

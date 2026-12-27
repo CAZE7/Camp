@@ -16,8 +16,6 @@ import {
   Search,
   Undo2,
   Wand2,
-  Zap,
-  Droplets,
   LayoutTemplate,
   Share2,
   ChevronDown,
@@ -28,6 +26,7 @@ import type { PlannerMenuId } from '../hooks/usePlannerActions';
 import { getDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import type { PlanView } from '../../../store/slices/types';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
+import { PlannerDomainTablist } from './PlannerDomainTablist';
 import { PlannerMenuGroupList } from './PlannerMenuGroupList';
 import { computeTriggerAnchoredPosition, useClampedPopoverPosition } from './useClampedPopoverPosition';
 import { useDismissableLayer } from './useDismissableLayer';
@@ -71,6 +70,10 @@ export interface PlannerToolbarProps {
   readOnly?: boolean;
   viewMode: 'electric' | 'water';
   onSelectViewMode: (mode: 'electric' | 'water') => void;
+  /** ID des zugehörigen `role="tabpanel"`-Containers der Zeichenfläche. */
+  domainPanelId?: string;
+  /** Meldet die DOM-ID des aktiven Bereichs-Tabs für `aria-labelledby`. */
+  onActiveDomainTabIdChange?: (tabId: string | null) => void;
   /** Aktive Elektrik-Darstellungsart (Detailplan, Einlinien, Stromkreise). */
   planView?: PlanView;
   focusMode: boolean;
@@ -403,6 +406,8 @@ export function PlannerToolbar({
   readOnly = false,
   viewMode,
   onSelectViewMode,
+  domainPanelId,
+  onActiveDomainTabIdChange,
   planView = 'detail',
   focusMode,
   onToggleFocusMode,
@@ -600,41 +605,16 @@ export function PlannerToolbar({
           scrollenden Aktionsgruppe verschwand „Wasser“ bei 768 px hinter dem
           Speicherzustand (gemessen: Tab 373–417, Statusfeld ab 280). */}
       <div className="cad-toolbar__status" data-testid="planner-toolbar-status">
-        <div
-          className="cad-toolbar__views hidden items-center gap-0.5 md:flex"
-          role="tablist"
-          aria-label="Planbereich wählen"
-        >
-          {/* Symbole plus Beschriftung ab 1024 px (`lg`): Die Beschriftung
-              bleibt im DOM auf jeder Breite, wie der Komponententest
-              (`getByText('Elektrik')`) sie verlangt. */}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'electric'}
-            aria-label="Elektrik: Elektrikplan anzeigen"
-            title="Elektrikplan anzeigen"
-            data-testid="viewmode-electric"
-            onClick={() => onSelectViewMode('electric')}
-            className={`cad-btn ${viewMode === 'electric' ? 'cad-btn--active' : ''}`}
-          >
-            <Zap className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden lg:inline">Elektrik</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'water'}
-            aria-label="Wasser: Wasserplan anzeigen"
-            title="Wasserplan anzeigen"
-            data-testid="viewmode-water"
-            onClick={() => onSelectViewMode('water')}
-            className={`cad-btn ${viewMode === 'water' ? 'cad-btn--active' : ''}`}
-          >
-            <Droplets className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden lg:inline">Wasser</span>
-          </button>
-        </div>
+        {/* Symbole plus Beschriftung ab 1024 px (`lg`): Die Beschriftung
+            bleibt im DOM auf jeder Breite, wie der Komponententest
+            (`getByText('Elektrik')`) sie verlangt. */}
+        <PlannerDomainTablist
+          variant="toolbar"
+          viewMode={viewMode}
+          onSelectViewMode={onSelectViewMode}
+          panelId={domainPanelId}
+          onActiveTabIdChange={onActiveDomainTabIdChange}
+        />
         {statusArea}
         <ToolButton
           label="Im Plan suchen"

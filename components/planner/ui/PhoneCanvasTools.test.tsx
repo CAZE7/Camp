@@ -736,3 +736,102 @@ describe('PhoneCanvasTools — gegenseitiger Ausschluss mit Canvas-Suche & Escap
     }
   });
 });
+
+describe('PhoneCanvasTools — Bereichs-Tablist (WCAG 4.1.2 / 2.1.1)', () => {
+  beforeEach(() => {
+    usePlannerStore.setState({
+      selectedNodes: [],
+      selectedEdges: [],
+      plannerMode: 'planung',
+      viewMode: 'electric',
+      planView: 'detail',
+      focusMode: false,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('verdrahtet aria-controls, roving tabIndex, Tastaturnavigation und onActiveDomainTabIdChange im Klappblatt', () => {
+    const onActiveDomainTabIdChange = vi.fn();
+    render(
+      <PhoneCanvasTools
+        zoomPercent={100}
+        onFitView={vi.fn()}
+        onOpenDetail={vi.fn()}
+        activeDomains={new Set<Domain>(['DC_12V'])}
+        onToggleDomain={vi.fn()}
+        domainPanelId="planner-canvas-panel"
+        onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+      />
+    );
+
+    // Zugeklappt im Hochformat: keine Bereichs-Tablist montiert, kein verwaistes aria-labelledby.
+    expect(onActiveDomainTabIdChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('phone-controls-toggle'));
+    const electricTab = screen.getByTestId('phone-viewmode-electric');
+    const waterTab = screen.getByTestId('phone-viewmode-water');
+
+    expect(electricTab).toHaveAttribute('aria-selected', 'true');
+    expect(electricTab).toHaveAttribute('tabindex', '0');
+    expect(electricTab).toHaveAttribute('aria-controls', 'planner-canvas-panel');
+    expect(waterTab).toHaveAttribute('aria-selected', 'false');
+    expect(waterTab).toHaveAttribute('tabindex', '-1');
+    expect(waterTab).toHaveAttribute('aria-controls', 'planner-canvas-panel');
+    expect(onActiveDomainTabIdChange).toHaveBeenLastCalledWith(electricTab.id);
+
+    electricTab.focus();
+    fireEvent.keyDown(electricTab, { key: 'ArrowRight' });
+    expect(usePlannerStore.getState().viewMode).toBe('water');
+    expect(waterTab).toHaveFocus();
+    expect(waterTab).toHaveAttribute('tabindex', '0');
+    expect(electricTab).toHaveAttribute('tabindex', '-1');
+    expect(onActiveDomainTabIdChange).toHaveBeenLastCalledWith(waterTab.id);
+
+    fireEvent.keyDown(waterTab, { key: 'ArrowLeft' });
+    expect(usePlannerStore.getState().viewMode).toBe('electric');
+    expect(electricTab).toHaveFocus();
+
+    fireEvent.keyDown(electricTab, { key: 'End' });
+    expect(usePlannerStore.getState().viewMode).toBe('water');
+    expect(waterTab).toHaveFocus();
+
+    fireEvent.keyDown(waterTab, { key: 'Home' });
+    expect(usePlannerStore.getState().viewMode).toBe('electric');
+    expect(electricTab).toHaveFocus();
+
+    // Schließen des Klappblatts meldet null zurück.
+    fireEvent.click(screen.getByTestId('phone-controls-toggle'));
+    expect(onActiveDomainTabIdChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('verdrahtet die Bereichs-Tablist auch in der Querformat-Primärzeile ohne doppelte IDs', () => {
+    const spy = mockLandscapeMediaQuery(true);
+    const onActiveDomainTabIdChange = vi.fn();
+    usePlannerStore.setState({ viewMode: 'water', planView: 'detail' });
+    try {
+      render(
+        <PhoneCanvasTools
+          zoomPercent={100}
+          onFitView={vi.fn()}
+          onOpenDetail={vi.fn()}
+          activeDomains={new Set<Domain>(['DC_12V'])}
+          onToggleDomain={vi.fn()}
+          domainPanelId="planner-canvas-panel"
+          onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+        />
+      );
+
+      const electricTab = screen.getByTestId('phone-viewmode-electric');
+      const waterTab = screen.getByTestId('phone-viewmode-water');
+      expect(waterTab).toHaveAttribute('tabindex', '0');
+      expect(electricTab).toHaveAttribute('tabindex', '-1');
+      expect(waterTab).toHaveAttribute('aria-controls', 'planner-canvas-panel');
+      expect(onActiveDomainTabIdChange).toHaveBeenLastCalledWith(waterTab.id);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
