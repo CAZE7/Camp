@@ -1,0 +1,261 @@
+/**
+ * lib/electricalGraph/currentFlow.reachability.test.ts
+ *
+ * Unit tests for BFS reachability (`canReach`), bypass detection (`hasBypass`),
+ * mandatory fixed-source sums (`mandatorySum`), and lazy edge-excluding
+ * `undeterminedEdge` behavior — including parallel busbar meshes with >256
+ * simple paths.
+ */
+import { describe, expect, it } from 'vitest';
+import type { Edge, Node } from '@xyflow/react';
+import { computeCableCurrents } from './currentFlow';
+
+type PlanNode = Node;
+type PlanEdge = Edge;
+
+const node = (id: string, type: string, data: Record<string, unknown>): PlanNode => ({
+  id,
+  type,
+  position: { x: 0, y: 0 },
+  data,
+});
+
+const edge = (
+  id: string,
+  source: string,
+  target: string,
+  sourceHandle: string,
+  targetHandle: string,
+  data: Record<string, unknown> = {}
+): PlanEdge => ({
+  id,
+  source,
+  target,
+  sourceHandle,
+  targetHandle,
+  data,
+});
+
+/**
+ * Builds a 2-wide, `stages`-deep bipartite busbar ladder (`2^(stages-1)` simple
+ * paths between stage 0 and stage `stages - 1`). With `stages = 10`, there are
+ * 512 (> PATH_CAP = 256) distinct simple paths across the ladder.
+ */
+function buildParallelBusbarLadder(stages: number): {
+  nodes: PlanNode[];
+  edges: PlanEdge[];
+  entryIds: [string, string];
+  exitIds: [string, string];
+} {
+  const nodes: PlanNode[] = [];
+  const edges: PlanEdge[] = [];
+
+  for (let s = 0; s < stages; s++) {
+    nodes.push(node(`bus-${s}-a`, 'busbar', { label: `Bus ${s}A` }));
+    nodes.push(node(`bus-${s}-b`, 'busbar', { label: `Bus ${s}B` }));
+  }
+
+  for (let s = 0; s < stages - 1; s++) {
+    edges.push(
+      edge(`e-lad-${s}-aa`, `bus-${s}-a`, `bus-${s + 1}-a`, 'plus', 'plus', { length: 1, crossSection: 10 })
+    );
+    edges.push(
+      edge(`e-lad-${s}-ab`, `bus-${s}-a`, `bus-${s + 1}-b`, 'plus', 'plus', { length: 1, crossSection: 10 })
+    );
+    edges.push(
+      edge(`e-lad-${s}-ba`, `bus-${s}-b`, `bus-${s + 1}-a`, 'plus', 'plus', { length: 1, crossSection: 10 })
+    );
+    edges.push(
+      edge(`e-lad-${s}-bb`, `bus-${s}-b`, `bus-${s + 1}-b`, 'plus', 'plus', { length: 1, crossSection: 10 })
+    );
+  }
+
+  return {
+    nodes,
+    edges,
+    entryIds: ['bus-0-a', 'bus-0-b'],
+    exitIds: [`bus-${stages - 1}-a`, `bus-${stages - 1}-b`],
+  };
+}
+
+describe('BFS reachability, bypass logic, mandatorySum, and undeterminedEdge', () => {
+  it('detects flexible-source bypass across >256 parallel busbar paths without double-injecting charger load flow', () => {
+    // 10-stage ladder => 2^9 = 512 simple paths (> PATH_CAP = 256).
+    const ladder = buildParallelBusbarLadder(10);
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('chg', 'acBatteryCharger', { label: 'Ladegerät 30A', amps: 30 }),
+      node('load', 'consumer', { label: 'Last 10A', watts: 120 }),
+      ...ladder.nodes,
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-entry-a', 'bat', ladder.entryIds[0], 'plus', 'plus', { length: 1, crossSection: 10 }),
+      edge('e-bat-entry-b', 'bat', ladder.entryIds[1], 'plus', 'plus', { length: 1, crossSection: 10 }),
+      edge('e-chg-entry-a', 'chg', ladder.entryIds[0], 'plus', 'plus', { length: 1, crossSection: 10 }),
+      edge('e-exit-load', ladder.exitIds[0], 'load', 'plus', 'plus', { length: 1, crossSection: 10 }),
+      ...ladder.edges,
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    const loadEdge = model.byEdgeId.get('e-exit-load');
+    const chargerEdge = model.byEdgeId.get('e-chg-entry-a');
+
+    // Load receives 10 A from the flexible battery (bypass exists -> charger does not double-inject).
+    expect(loadEdge?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(loadEdge?.calculationMethod).toBe('flow-model');
+    expect(loadEdge?.upstreamSources).not.toContain('chg');
+    // Charger edge carries its 30 A charge flow to the battery.
+    expect(chargerEdge?.operatingCurrent).toBeCloseTo(30, 2);
+    expect(chargerEdge?.calculationMethod).toBe('flow-model');
+  });
+
+  it('splits mandatory load pro-rata across multiple fixed sources when no flexible bypass exists', () => {
+    // Series topology in DC plus net:
+    // bat <-> busIn <-> chg1 (30 A) & chg2 (60 A) <-> busOut <-> load (108 W = 9 A).
+    // Both chg1 and chg2 charge bat (entering (a1) + (a4b)), while passThrough blocks
+    // isFixedSource so load has NO bypass to bat without passing through a fixed source.
+    // mandatorySum = 30 + 60 = 90 A => chg1 delivers 3 A, chg2 delivers 6 A to busOut -> load (9 A).
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('bus-in', 'busbar', { label: 'Eingangsschiene' }),
+      node('chg-1', 'acBatteryCharger', { label: 'Quelle 30A', amps: 30 }),
+      node('chg-2', 'acBatteryCharger', { label: 'Quelle 60A', amps: 60 }),
+      node('bus-out', 'busbar', { label: 'Ausgangsschiene' }),
+      node('load', 'consumer', { label: 'Pflichtlast 9A', watts: 108 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-in', 'bat', 'bus-in', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chg1-in', 'chg-1', 'bus-in', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chg2-in', 'chg-2', 'bus-in', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chg1-out', 'chg-1', 'bus-out', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chg2-out', 'chg-2', 'bus-out', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-out-load', 'bus-out', 'load', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+
+    // Charge flows to battery confirm (a1) + (a4b) path was taken.
+    expect(model.byEdgeId.get('e-chg1-in')?.operatingCurrent).toBeCloseTo(30, 2);
+    expect(model.byEdgeId.get('e-chg2-in')?.operatingCurrent).toBeCloseTo(60, 2);
+    // Pro-rata mandatory supply via mandatorySum: 9 * (30/90) = 3 A, 9 * (60/90) = 6 A.
+    expect(model.byEdgeId.get('e-chg1-out')?.operatingCurrent).toBeCloseTo(3, 2);
+    expect(model.byEdgeId.get('e-chg2-out')?.operatingCurrent).toBeCloseTo(6, 2);
+    expect(model.byEdgeId.get('e-out-load')?.operatingCurrent).toBeCloseTo(9, 2);
+  });
+
+  it('marks bridge cables feeding an unconfigured load as undetermined and non-bridge cables as no-flow even with >256 parallel paths', () => {
+    // 10-stage ladder (512 parallel paths) between bat and bus-9-a/b, plus a single
+    // bridge cable to an unconfigured load (no watts/amps).
+    // Additionally attach a parallel bypass cable directly from bat to bus-9-a,
+    // and an unused stub cable off bus-9-b.
+    const ladder = buildParallelBusbarLadder(10);
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('load-unknown', 'consumer', { label: 'Unkonfigurierte Last' }),
+      node('stub-bus', 'busbar', { label: 'Leerer Abzweig' }),
+      ...ladder.nodes,
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-entry-a', 'bat', ladder.entryIds[0], 'plus', 'plus'),
+      edge('e-bat-entry-b', 'bat', ladder.entryIds[1], 'plus', 'plus'),
+      // Single bridge cable feeding the unconfigured load: removing it disconnects load-unknown from bat.
+      edge('e-bridge-unknown', ladder.exitIds[0], 'load-unknown', 'plus', 'plus'),
+      // Unused stub: removing it leaves load-unknown connected to bat.
+      edge('e-unused-stub', ladder.exitIds[1], 'stub-bus', 'plus', 'plus'),
+      ...ladder.edges,
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+
+    // Bridge cable MUST be undetermined (null).
+    const bridge = model.byEdgeId.get('e-bridge-unknown');
+    expect(bridge?.operatingCurrent).toBeNull();
+    expect(bridge?.calculationMethod).toBe('undetermined');
+
+    // Parallel ladder edges have >256 alternate paths around any single edge -> NOT undetermined (0 A / no-flow).
+    const ladderEdge = model.byEdgeId.get('e-lad-0-aa');
+    expect(ladderEdge?.operatingCurrent).toBe(0);
+    expect(ladderEdge?.calculationMethod).toBe('no-flow');
+
+    const entryA = model.byEdgeId.get('e-bat-entry-a');
+    expect(entryA?.operatingCurrent).toBe(0);
+    expect(entryA?.calculationMethod).toBe('no-flow');
+
+    // Unrelated stub edge is also not a bridge for load-unknown.
+    const stub = model.byEdgeId.get('e-unused-stub');
+    expect(stub?.operatingCurrent).toBe(0);
+    expect(stub?.calculationMethod).toBe('no-flow');
+  });
+
+  it('recognizes a parallel bypass cable around a direct bridge to an unconfigured load even when >256 paths go through the first edge', () => {
+    // Construct a graph where `e-main-feed` feeds a 10-stage ladder (512 paths) to
+    // `load-unknown`, AND a single parallel bypass `e-bypass` connects `bat` directly
+    // to `load-unknown` (via a bypass busbar).
+    // With old PATH_CAP=256 enumeration + post-filtering, if all 256 enumerated paths
+    // traversed `e-main-feed`, post-filtering would falsely report `e-main-feed` as undetermined.
+    // With edge-excluding BFS, `canReach` skips `e-main-feed` and immediately finds `e-bypass`.
+    const ladder = buildParallelBusbarLadder(10);
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('bus-bypass', 'busbar', { label: 'Bypass-Schiene' }),
+      node('load-unknown', 'consumer', { label: 'Unkonfigurierte Last' }),
+      ...ladder.nodes,
+    ];
+    const edges: PlanEdge[] = [
+      // First in lexicographical order so DFS would explore all 512 ladder paths through e-a-main-feed first.
+      edge('e-a-main-feed', 'bat', ladder.entryIds[0], 'plus', 'plus'),
+      edge('e-a-main-exit', ladder.exitIds[0], 'load-unknown', 'plus', 'plus'),
+      // Lexicographically last parallel bypass around e-a-main-feed and the entire ladder.
+      edge('e-z-bypass-1', 'bat', 'bus-bypass', 'plus', 'plus'),
+      edge('e-z-bypass-2', 'bus-bypass', 'load-unknown', 'plus', 'plus'),
+      ...ladder.edges,
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+
+    // Neither e-a-main-feed nor e-z-bypass-1 is a bridge because the other path reaches bat.
+    expect(model.byEdgeId.get('e-a-main-feed')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-a-main-feed')?.calculationMethod).toBe('no-flow');
+    expect(model.byEdgeId.get('e-z-bypass-1')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-z-bypass-1')?.calculationMethod).toBe('no-flow');
+  });
+
+  it('preserves undeterminedEdge pass-through across fixed sources and keeps known-flow edges as flow-model', () => {
+    // bat <-> busIn <-> chg1 (fixed source, 0 supply so no charge flow) & chg2 (fixed source, 0 supply)
+    // <-> busOut <-> load-unknown & load-known (120 W = 10 A).
+    // undeterminedEdge allows passing through fixed sources:
+    // - e-chg1-out has a parallel path via chg2 -> 0 A (no-flow)
+    // - e-out-unknown is a bridge to load-unknown -> null (undetermined)
+    // - e-bat-known (feeding a configured load from bat directly) has known flow > 0 -> flow-model
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('bus-in', 'busbar', { label: 'Eingang' }),
+      node('chg-1', 'acBatteryCharger', { label: 'Lader 1', amps: 0 }),
+      node('chg-2', 'acBatteryCharger', { label: 'Lader 2', amps: 0 }),
+      node('bus-out', 'busbar', { label: 'Ausgang' }),
+      node('load-unknown', 'consumer', { label: 'Unbekannt' }),
+      node('load-known', 'consumer', { label: 'Bekannt 10A', watts: 120 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-in', 'bat', 'bus-in', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chg1-in', 'chg-1', 'bus-in', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chg2-in', 'chg-2', 'bus-in', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chg1-out', 'chg-1', 'bus-out', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chg2-out', 'chg-2', 'bus-out', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-out-unknown', 'bus-out', 'load-unknown', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-known', 'bat', 'load-known', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+
+    // Parallel fixed-source branches allow bypass in undeterminedEdge -> no-flow (0 A).
+    expect(model.byEdgeId.get('e-chg1-out')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-chg1-out')?.calculationMethod).toBe('no-flow');
+    // Bridge to unconfigured load -> undetermined (null).
+    expect(model.byEdgeId.get('e-out-unknown')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-out-unknown')?.calculationMethod).toBe('undetermined');
+    // Known-flow edge skips undeterminedEdge and stays flow-model with 10 A.
+    expect(model.byEdgeId.get('e-bat-known')?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(model.byEdgeId.get('e-bat-known')?.calculationMethod).toBe('flow-model');
+  });
+});
