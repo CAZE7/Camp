@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LadeboosterVergleich } from './LadeboosterVergleich';
 
@@ -28,7 +28,7 @@ describe('LadeboosterVergleich', () => {
       expect(screen.getByText('90-A-Klasse', { exact: true })).toBeInTheDocument();
     });
     expect(screen.getByText('79 A · 0,24 C', { exact: true })).toBeInTheDocument();
-    expect(screen.getByText('130 A · 72 %', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText(/130 A · 72 %/)).toBeInTheDocument();
   });
 
   it('filtert die Gerätekarten nach Klasse', () => {
@@ -175,48 +175,62 @@ describe('LadeboosterVergleich — kein globales CSS', () => {
 });
 
 describe('LadeboosterVergleich — URL-Query-Hydration', () => {
-  it('hydriert gültige Query-Parameter inkl. Dezimalkomma und case-insensitiver Chemie', async () => {
+  it('hydriert gültige Query-Parameter inkl. Dezimalkomma, case-insensitiver Chemie und Auto-Scroll', async () => {
     setUrlSearch('?batteryAh=200&chemistry=LEAD&driveHours=4&alternatorA=150');
-    const { container } = render(<LadeboosterVergleich />);
-
-    await waitFor(() => {
-      expect((container.querySelector('#lb-ah') as HTMLInputElement).value).toBe('200');
+    const scrollIntoViewMock = vi.fn();
+    const originalDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewMock,
     });
-    expect((container.querySelector('#lb-chem') as HTMLSelectElement).value).toBe('lead');
-    expect((container.querySelector('#lb-hours') as HTMLInputElement).value).toBe('4');
-    expect((container.querySelector('#lb-alt') as HTMLInputElement).value).toBe('150');
 
-    expect(container.querySelector('#lb-out-current')?.textContent).toBe('60 A · 0,30 C');
-    expect(container.querySelector('#lb-out-class')?.textContent).toBe('60–70-A-Klasse');
-    expect(container.querySelector('#lb-out-load')?.textContent).toBe('87 A · 58 %');
-    expect(container.querySelector('#lb-result-note')?.getAttribute('role')).toBeNull();
+    try {
+      render(<LadeboosterVergleich />);
+
+      const ahInput = await screen.findByLabelText('Batteriekapazität (Ah)', {}, { timeout: 5000 });
+      expect(ahInput).toHaveValue('200');
+      expect(screen.getByLabelText('Batteriechemie')).toHaveValue('lead');
+      expect(screen.getByLabelText('Gewünschte Fahrzeit (h)')).toHaveValue('4');
+      expect(screen.getByLabelText('Lichtmaschine (A)')).toHaveValue('150');
+
+      expect(screen.getByText('60 A · 0,30 C')).toBeInTheDocument();
+      expect(screen.getByText('60–70-A-Klasse')).toBeInTheDocument();
+      expect(screen.getByText(/87 A · 58 %/)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
+      });
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalDescriptor);
+      } else {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    }
   });
 
   it('fällt bei ungültigen oder unbekannten Query-Parametern sicher auf die Formular-Defaults zurück', async () => {
     setUrlSearch('?batteryAh=abc&chemistry=unknown&driveHours=NaN&alternatorA=');
-    const { container } = render(<LadeboosterVergleich />);
+    render(<LadeboosterVergleich />);
 
-    await waitFor(() => {
-      expect(container.querySelector('#lb-out-class')?.textContent).toBe('90-A-Klasse');
-    });
-    expect((container.querySelector('#lb-ah') as HTMLInputElement).value).toBe('330');
-    expect((container.querySelector('#lb-chem') as HTMLSelectElement).value).toBe('lifepo4');
-    expect((container.querySelector('#lb-hours') as HTMLInputElement).value).toBe('5');
-    expect((container.querySelector('#lb-alt') as HTMLInputElement).value).toBe('180');
-    expect(container.querySelector('#lb-out-current')?.textContent).toBe('79 A · 0,24 C');
-    expect(container.querySelector('#lb-out-load')?.textContent).toBe('130 A · 72 %');
+    const ahInput = await screen.findByLabelText('Batteriekapazität (Ah)', {}, { timeout: 5000 });
+    expect(ahInput).toHaveValue('330');
+    expect(screen.getByLabelText('Batteriechemie')).toHaveValue('lifepo4');
+    expect(screen.getByLabelText('Gewünschte Fahrzeit (h)')).toHaveValue('5');
+    expect(screen.getByLabelText('Lichtmaschine (A)')).toHaveValue('180');
+    expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
+    expect(screen.getByText('79 A · 0,24 C')).toBeInTheDocument();
+    expect(screen.getByText(/130 A · 72 %/)).toBeInTheDocument();
   });
 
-  it('übernimmt numerische Werte außerhalb der Grenzen und löst die bestehende role="alert"-Prüfung aus', async () => {
+  it('übernimmt numerische Werte außerhalb der Grenzen, leert veraltete Ausgaben und markiert aria-invalid', async () => {
     setUrlSearch('?batteryAh=10&chemistry=lifepo4&driveHours=5&alternatorA=180');
     const { container } = render(<LadeboosterVergleich />);
 
-    await waitFor(() => {
-      expect(container.querySelector('#lb-result-note')?.getAttribute('role')).toBe('alert');
-    });
-    const ahInput = container.querySelector('#lb-ah') as HTMLInputElement;
-    expect(ahInput.value).toBe('10');
-    expect(ahInput.getAttribute('aria-invalid')).toBe('true');
-    expect(container.querySelector('#lb-result-note')?.textContent).toContain('50–1200 Ah');
+    const ahInput = await screen.findByLabelText('Batteriekapazität (Ah)', {}, { timeout: 5000 });
+    expect(ahInput).toHaveValue('10');
+    expect(ahInput).toHaveAttribute('aria-invalid', 'true');
+    expect(container.querySelector('#ladebooster-fehler')?.textContent).toContain('50 und 1.200 Ah');
+    expect(screen.queryByText('90-A-Klasse')).not.toBeInTheDocument();
   });
 });

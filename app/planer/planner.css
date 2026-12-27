@@ -2758,7 +2758,7 @@ html.planner-root-active body {
     padding-inline-start: 0.15rem;
   }
 
-  [data-testid='verification-seal-toggle'] svg:last-of-type {
+  .cad-toolbar [data-testid='verification-seal-toggle'] svg:last-of-type {
     display: none;
   }
 }
@@ -5282,6 +5282,21 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 .planner-shell .react-flow__controls-button svg {
   fill: currentColor;
+}
+.planner-shell .planner-controls--compact {
+  display: flex;
+  flex-direction: row !important;
+  height: 2.25rem;
+}
+.planner-shell .planner-controls--compact .react-flow__controls-button {
+  width: 2.75rem;
+  height: 100%;
+  min-height: 2.25rem;
+  border-right: 1px solid var(--rule);
+  border-bottom: 0;
+}
+.planner-shell .planner-controls--compact .react-flow__controls-button:last-child {
+  border-right: 0;
 }
 .planner-shell .planner-minimap {
   border: 1px solid var(--rule-strong);

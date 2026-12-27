@@ -38,6 +38,7 @@ const ALL_SYMBOL_KINDS: readonly NodeSymbolKind[] = [
   'shore',
   'transferSwitch',
   'electroblock',
+  'powerstation',
   'shunt',
   'solar',
   'busbar',
@@ -60,6 +61,7 @@ const SPEC_ID_TO_SYMBOL_KIND: Readonly<Record<string, NodeSymbolKind>> = {
   shorePower: 'shore',
   transferSwitch: 'transferSwitch',
   electroblock: 'electroblock',
+  powerstation: 'powerstation',
   shunt: 'shunt',
   solar: 'solar',
   busbar: 'busbar',
@@ -87,8 +89,8 @@ describe('IEC 60617 NodeSymbol & palette symbol coverage', () => {
       unmount();
     }
 
-    expect(geometrySignatures.size).toBe(19);
-    expect(new Set(geometrySignatures.values()).size).toBe(19);
+    expect(geometrySignatures.size).toBe(20);
+    expect(new Set(geometrySignatures.values()).size).toBe(20);
 
     // Explicitly verify previously duplicated pairs have distinct geometry
     expect(geometrySignatures.get('busbar')).not.toBe(geometrySignatures.get('fusedBusbar'));
@@ -100,8 +102,8 @@ describe('IEC 60617 NodeSymbol & palette symbol coverage', () => {
   it('wires the exact same shared IEC 60617 SVG icons into all 19 electric specs (18 selectable + legacy charger) in builtinComponents', () => {
     const electricSpecs = BUILTIN_COMPONENT_SPECS.filter((spec) => spec.mode === 'electric');
     const selectableElectric = electricSpecs.filter((spec) => spec.selectable !== false);
-    expect(electricSpecs).toHaveLength(19);
-    expect(selectableElectric).toHaveLength(18);
+    expect(electricSpecs).toHaveLength(20);
+    expect(selectableElectric).toHaveLength(19);
 
     for (const spec of electricSpecs) {
       const kind = SPEC_ID_TO_SYMBOL_KIND[spec.id];
@@ -181,11 +183,11 @@ describe('IEC 60617 NodeSymbol & palette symbol coverage', () => {
 
   it('assigns 19 unique collision-free 1-based IEC 81346 designators across all 19 electric types', () => {
     const allTypes = Object.keys(NODE_TYPE_DESIGNATOR_BASE);
-    expect(allTypes).toHaveLength(19);
+    expect(allTypes).toHaveLength(20);
 
     // Standalone defaults are all unique with no PE, W0, U1, or dot suffixes
     const baseValues = Object.values(NODE_TYPE_DESIGNATOR_BASE);
-    expect(new Set(baseValues).size).toBe(19);
+    expect(new Set(baseValues).size).toBe(20);
     expect(baseValues).not.toContain('PE');
     expect(baseValues).not.toContain('W0');
     expect(baseValues).not.toContain('U1');
@@ -195,8 +197,8 @@ describe('IEC 60617 NodeSymbol & palette symbol coverage', () => {
     const nodes = allTypes.map((type, idx) => ({ id: `node-${idx}`, type }));
     const map = designatorMapFor(nodes);
     const assigned = Array.from(map.values());
-    expect(assigned).toHaveLength(19);
-    expect(new Set(assigned).size).toBe(19);
+    expect(assigned).toHaveLength(20);
+    expect(new Set(assigned).size).toBe(20);
     expect(assigned).not.toContain('PE');
     expect(assigned).not.toContain('W0');
     expect(assigned).not.toContain('U1');

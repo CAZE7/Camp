@@ -136,6 +136,7 @@ const CALC_BY_ID_PREFIX: ReadonlyArray<readonly [string, string]> = [
   ['window-area', 'heizlast'],
   ['insulation-coverage', 'heizlast'],
   ['wechselrichter-', 'wechselrichter'],
+  ['ladebooster-', 'ladebooster'],
   ['dach-', 'dach'],
 ];
 

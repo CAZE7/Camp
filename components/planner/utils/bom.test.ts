@@ -1985,6 +1985,100 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(customizedItem?.count).toBe(1);
   });
 
+  it('trennt elektrische Warnungen (hasWarning) von Längen-Hinweisen (hasHint) in buildCableSchedule', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', capacity: 100, nominalVoltage: 12.8 },
+      },
+      {
+        id: 'bus-1',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus Busbar', polarity: 'plus' },
+      },
+      {
+        id: 'load-ok',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        data: { label: 'LED-Licht', watts: 12 },
+      },
+      {
+        id: 'load-drop',
+        type: 'consumer',
+        position: { x: 400, y: 200 },
+        data: { label: 'Heizlüfter', watts: 240 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      // Nur Längenannahme, elektrisch in Ordnung -> hasHint=true, hasWarning=false
+      {
+        id: 'e-assumed',
+        source: 'bat-1',
+        target: 'bus-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1.0, lengthIsAssumption: true, crossSection: 50 },
+      } as Edge<CableEdgeData>,
+      // Länge weicht von Route ab, elektrisch in Ordnung -> hasHint=true, hasWarning=false
+      {
+        id: 'e-diverging',
+        source: 'bus-1',
+        target: 'load-ok',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1.0, crossSection: 2.5 },
+      } as Edge<CableEdgeData>,
+      // Fehlende Länge (Fallback), elektrisch in Ordnung -> hasHint=true, hasWarning=false
+      {
+        id: 'e-fallback',
+        source: 'bus-1',
+        target: 'load-ok',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 4 },
+      } as Edge<CableEdgeData>,
+      // Elektrischer Spannungsfall / zu kleiner Querschnitt -> hasWarning=true
+      {
+        id: 'e-undersized',
+        source: 'bus-1',
+        target: 'load-drop',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 5.0, crossSection: 1.5 },
+      } as Edge<CableEdgeData>,
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, {
+      routeOf: (edgeId) => (edgeId === 'e-diverging' ? { length: 500 } : undefined),
+    });
+
+    const assumed = schedule.find((r) => r.edgeId === 'e-assumed');
+    expect(assumed?.hasWarning).toBe(false);
+    expect(assumed?.warningReason).toBeUndefined();
+    expect(assumed?.hasHint).toBe(true);
+    expect(assumed?.hintReason).toBe('Länge ist Planungsannahme');
+
+    const diverging = schedule.find((r) => r.edgeId === 'e-diverging');
+    expect(diverging?.hasWarning).toBe(false);
+    expect(diverging?.warningReason).toBeUndefined();
+    expect(diverging?.hasHint).toBe(true);
+    expect(diverging?.hintReason).toBe('Länge weicht von Route ab');
+
+    const fallback = schedule.find((r) => r.edgeId === 'e-fallback');
+    expect(fallback?.hasWarning).toBe(false);
+    expect(fallback?.warningReason).toBeUndefined();
+    expect(fallback?.hasHint).toBe(true);
+    expect(fallback?.hintReason).toBe('Länge fehlt (Platzhalter)');
+
+    const undersized = schedule.find((r) => r.edgeId === 'e-undersized');
+    expect(undersized?.hasWarning).toBe(true);
+    expect(undersized?.warningReason).toMatch(/Spannungsfall|Querschnitt zu klein/);
+    expect(undersized?.hasHint).toBe(false);
+  });
+
   it('löst alle EBL-Leitungsenden in buildCableSchedule und buildBom ohne unknown-Warnungen oder unknown-Kabelschuh-Buckets auf', () => {
     const plan = buildEblRetrofitPlan(DEFAULT_EBL_RETROFIT_CONFIG);
     const nodes = plan.nodes as Node[];

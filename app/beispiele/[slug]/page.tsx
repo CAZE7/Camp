@@ -10,6 +10,7 @@ import { EBL_NACHRUESTUNG_CONTENT } from '@/lib/seo/content/beispiele/ebl-nachru
 import { EXPEDITION_48V_CONTENT } from '@/lib/seo/content/beispiele/expedition-48v';
 import { GROSSES_AUTARK_CONTENT } from '@/lib/seo/content/beispiele/grosses-autark-setup';
 import { NETZVORRANGSCHALTUNG_230V_CONTENT } from '@/lib/seo/content/beispiele/netzvorrangschaltung-230v';
+import { POWERSTATION_HYBRID_CONTENT } from '@/lib/seo/content/beispiele/powerstation-hybrid';
 import { WOCHENEND_CAMPER_CONTENT } from '@/lib/seo/content/beispiele/wochenend-camper';
 import type { SeoPageContent } from '@/lib/seo/types';
 
@@ -26,6 +27,7 @@ const SEITEN: readonly { page: SeoPageContent; templateId: BeispielVorlageId }[]
   { page: EXPEDITION_48V_CONTENT, templateId: 'autark-48v' },
   { page: NETZVORRANGSCHALTUNG_230V_CONTENT, templateId: 'nvs-230v' },
   { page: EBL_NACHRUESTUNG_CONTENT, templateId: 'ebl-retrofit' },
+  { page: POWERSTATION_HYBRID_CONTENT, templateId: 'powerstation-hybrid' },
 ];
 
 export function generateStaticParams(): { slug: string }[] {

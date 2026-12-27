@@ -260,15 +260,25 @@ Aktualisiert wurden ausschließlich die sechs betroffenen Linux-Aufnahmen
 `tests/e2e/visual.spec.ts-snapshots/`; alle übrigen Routen-Bilder und die
 DE-Pixel-Baselines blieben unverändert.
 
-**Durchgeführter Refresh (2026-12-27, nach PR #946)** — PR #946 (`9a277573`)
-hat die mobile Bottom-Nav auf fünf Tabs umgestellt und das doppelte untere
-Padding auf `/` (`pb-24` → `pb-8`, exakt −64 px) entfernt, was die vier
-mobilen Startseiten-Aufnahmen auf 375×5536 px bzw. 393×5496 px verkürzte
-(visuell ohne Clipping/Überlappung geprüft). Aktualisiert wurden ausschließlich
-die vier betroffenen Linux-Aufnahmen
-`route-start-{light,dark}-{mobile-375,touch-pixel5}-linux.png` in
-`tests/e2e/visual.spec.ts-snapshots/`; alle übrigen Routen-Bilder und die
-DE-Pixel-Baselines blieben unverändert.
+**Durchgeführter Refresh (2026-12-27, nach PR #946 & PR #952)** — Zwei
+beabsichtigte Mobile-Layout-Änderungen verschoben jeweils vier mobile
+Linux-Aufnahmen über die 2-%-Schwelle:
+
+- PR #946 (`9a277573`) hat auf `/` (`app/page.tsx`) das doppelte mobile
+  Bottom-Padding von `pb-24` auf `pb-8` reduziert (`-64 px` exakt:
+  `5600 → 5536 px` auf `mobile-375`, `5560 → 5496 px` auf `touch-pixel5`) und
+  die 5-Tab-`MobileBottomNav` eingeführt.
+- PR #952 hat den Sticky-Header im `OnboardingWizard` auf `/planer/` unterhalb
+  von `sm` gestapelt (`flex-col ... sm:flex-row`, `min-h-11` Touch-Ziele),
+  sodass alle drei Schritte (`Fahrzeug`, `Quellen`, `Vorschau`) ohne
+  Abschneiden sichtbar sind und `EBL-Umrüstung planen` darunter liegt
+  (7 % Diff; Primär-CTA bleibt oberhalb der Falz, kein Clipping).
+
+Aktualisiert wurden ausschließlich die acht betroffenen Linux-Aufnahmen
+`route-start-{light,dark}-{mobile-375,touch-pixel5}-linux.png` sowie
+`route-planung-{light,dark}-{mobile-375,touch-pixel5}-linux.png` in
+`tests/e2e/visual.spec.ts-snapshots/`; alle übrigen 40 Routen-Bilder (inkl.
+Desktop und Tablet) sowie die DE-Pixel-Baselines blieben unverändert.
 
 ## 5. Lokale Nicht-Pixel-Gates
 

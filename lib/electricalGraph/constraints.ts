@@ -120,6 +120,14 @@ export const CONSTRAINT_FIELD_MAP: Readonly<Record<string, readonly FieldSpec[]>
     { key: 'bmsPeakDischarge', target: 'maxCurrent' },
     { key: 'bmsContinuousCharge', target: 'maxChargeCurrent' },
   ],
+  powerstation: [
+    { key: 'maxPvVoltage', target: 'maxVoltage' },
+    { key: 'maxPvIsc', target: 'maxPvIsc' },
+    { key: 'maxDcInAmps', target: 'maxChargeCurrent' },
+    { key: 'continuousPower', target: 'continuousPower' },
+    { key: 'transferSwitchAmps', target: 'transferSwitchCurrent' },
+    { key: 'acInputLimitAmps', target: 'acInputLimitCurrent' },
+  ],
   busbar: [{ key: 'rating', target: 'continuousCurrent' }],
   fusedBusbar: [{ key: 'rating', target: 'continuousCurrent' }],
   mainSwitch: [{ key: 'rating', target: 'continuousCurrent' }],
@@ -160,6 +168,7 @@ export const COMPONENT_CONSTRAINT_DEFAULTS: Readonly<
   Record<string, Pick<ComponentConstraints, 'allowedDomains' | 'requiredProtection'>>
 > = {
   battery: { allowedDomains: ['DC_12V'], requiredProtection: 'fuse' },
+  powerstation: { allowedDomains: ['DC_12V', 'AC_230V', 'Solar'], requiredProtection: 'fuse' },
   busbar: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
   fusedBusbar: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },
   mainSwitch: { allowedDomains: ['DC_12V'], requiredProtection: 'none' },

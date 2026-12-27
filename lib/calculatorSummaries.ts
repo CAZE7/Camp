@@ -15,6 +15,11 @@ import { sizeBattery } from './batterySizing';
 import { sizeCable, voltageDropFor } from './cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from './electrical';
 import { sizeInverter } from './inverterSizing';
+import {
+  calculateLadeboosterSizing,
+  LADEBOOSTER_CV_PHASE_FACTOR,
+  LADEBOOSTER_DEFAULTS,
+} from './ladeboosterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
 import type { CalculatorId } from './seo/types';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, sizeSolarArray } from './solarSizing';
@@ -212,12 +217,47 @@ function buildWechselrichterSummary(): CalculatorSummary {
   };
 }
 
+function buildLadeboosterSummary(): CalculatorSummary {
+  const result = calculateLadeboosterSizing(LADEBOOSTER_DEFAULTS);
+  const chemistryLabel = LADEBOOSTER_DEFAULTS.chemistry === 'lifepo4' ? 'LiFePO4' : 'AGM / Gel / Blei';
+
+  return {
+    id: 'ladebooster',
+    title: 'Ladebooster-Rechner (Ladestrom & Lichtmaschinenlast)',
+    subtitle:
+      'Referenz-Faustregel für 330 Ah LiFePO4, 5 h Fahrzeit und 180-A-Lichtmaschine (90 % Wirkungsgrad, 20 A Fahrzeuglast).',
+    formula: `I_ziel = (C_Ah / t_h) · ${formatDe(LADEBOOSTER_CV_PHASE_FACTOR, 1)}  |  I_lima = I_booster / 0,9 + 20 A`,
+    formulaNote:
+      '20 % Zuschlag für die Konstantspannungsphase (CV); C-Fenster 0,3–0,5 C (LiFePO4) bzw. 0,2–0,3 C (Blei).',
+    defaultInputs: [
+      {
+        label: 'Batteriekapazität',
+        value: `${formatDe(LADEBOOSTER_DEFAULTS.batteryAh, 0)} Ah (${chemistryLabel})`,
+      },
+      { label: 'Gewünschte Fahrzeit', value: `${formatDe(LADEBOOSTER_DEFAULTS.driveHours, 0)} h` },
+      { label: 'Lichtmaschine', value: `${formatDe(LADEBOOSTER_DEFAULTS.alternatorA, 0)} A` },
+    ],
+    referenceOutputs: [
+      { label: 'Geräteklasse', value: result.deviceClass },
+      {
+        label: 'Bedarf für deine Fahrzeit',
+        value: `${formatDe(result.targetCurrentA, 0)} A · ${formatDe(result.cRate, 2)} C`,
+      },
+      {
+        label: 'Lichtmaschinenlast',
+        value: `${formatDe(result.totalAlternatorLoadA, 0)} A · ${formatDe(result.alternatorUtilizationPercent, 0)} %`,
+      },
+    ],
+  };
+}
+
 const SUMMARIES: Readonly<Record<CalculatorId, CalculatorSummary>> = {
   kabelquerschnitt: buildKabelquerschnittSummary(),
   spannungsabfall: buildSpannungsabfallSummary(),
   batteriekapazitaet: buildBatteriekapazitaetSummary(),
   solaranlage: buildSolaranlageSummary(),
   wechselrichter: buildWechselrichterSummary(),
+  ladebooster: buildLadeboosterSummary(),
 };
 
 /** Liefert die statische Referenzrechnung für einen eingebetteten Rechner. */

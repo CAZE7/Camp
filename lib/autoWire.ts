@@ -159,6 +159,9 @@ export function performAutoWiring(
   existingEdges: CableEdge[] = [],
   options?: AutoWireOptions
 ): AutoWireResult | null {
+  if (initialNodes.some((node) => node.type === 'powerstation')) {
+    return null;
+  }
   const cableRuns = estimateVehicleCableRuns(findVehicleTemplate(options?.vehicleTemplateId));
   const conflicts = createConflictCollector();
   const currentNodes = initialNodes.map((n) => ({ ...n, data: { ...(n.data || {}) } }));

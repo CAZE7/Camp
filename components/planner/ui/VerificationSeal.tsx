@@ -32,6 +32,13 @@ interface VerificationSealProps {
    * Pflichtfeld, damit bestehende Aufrufer nicht brechen.
    */
   nextStep?: string;
+  /**
+   * Darstellungsmodus: `toolbar` (Standard) hält die kompakten Stufen für die
+   * Werkzeugleiste (`.cad-toolbar`), `panel` zeigt auf hellen Flächen (z. B.
+   * mobile Prüfungsansicht) immer die volle Beschriftung mit Verdikt, Abdeckung
+   * und Klapppfeil.
+   */
+  variant?: 'toolbar' | 'panel';
 }
 
 const TONE: Record<
@@ -81,17 +88,22 @@ function Stat({ value, label, hint }: { value: number; label: string; hint: stri
   );
 }
 
-export function VerificationSeal({ summary, nextStep }: VerificationSealProps) {
+export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: VerificationSealProps) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const tone = TONE[summary.tone];
-  const percent = Math.round(summary.decisionRatio * 100);
+  const hasCoverage =
+    Number.isFinite(summary.exercised) &&
+    Number.isFinite(summary.notApplicable) &&
+    Number.isFinite(summary.decisionRatio);
+  const percent = hasCoverage ? Math.round(summary.decisionRatio * 100) : 0;
   // Der Katalog ist die Summe der Regeln, die die Engine überhaupt kennt:
   // ausgeführte plus die, die im Plan keinen Gegenstand hatten. Ohne diese
   // Größe liest „29 Regeln" als wären 29 Prüfungen durchgeführt worden.
-  const katalogRegeln = summary.exercised + summary.notApplicable;
+  const katalogRegeln = hasCoverage ? summary.exercised + summary.notApplicable : 0;
+  const isPanel = variant === 'panel';
 
   // Dynamische Verankerung unter dem Auslöser und allen sichtbaren Leisten
   // (Werkzeugleiste, ReadOnlyShareBanner, PlannerMessageSlot), analog zu
@@ -129,45 +141,77 @@ export function VerificationSeal({ summary, nextStep }: VerificationSealProps) {
         aria-haspopup="dialog"
         aria-controls={panelId}
         // Der zugängliche Name sagt auf jeder Breite dasselbe. Auf schmalen
-        // Geräten ist nur das Symbol sichtbar (Platz in der Kopfzeile, wie
-        // beim Speicher-Indikator); die Bewertung selbst steht im Bericht.
-        aria-label={`Prüfbericht: ${summary.label}. ${summary.exercised} von ${katalogRegeln} Regeln des Katalogs angewandt, ${percent} % entschieden.`}
+        // Geräten ist in der Werkzeugleiste nur das Symbol sichtbar; in der
+        // Panel-Variante (mobile Prüfungsansicht) steht der Text sichtbar da.
+        aria-label={
+          hasCoverage
+            ? `Prüfbericht: ${summary.label}. ${summary.exercised} von ${katalogRegeln} Regeln des Katalogs angewandt, ${percent} % entschieden.`
+            : `Prüfbericht: ${summary.label}.`
+        }
         onClick={() => setOpen((value) => !value)}
-        className={`inline-flex min-h-11 max-w-full min-w-0 shrink items-center gap-2 rounded border bg-card px-2 py-1 text-xs font-semibold text-foreground ${tone.border}`}
+        className={
+          isPanel
+            ? `flex min-h-11 w-full min-w-0 items-center justify-between gap-2.5 rounded border bg-card px-3 py-2 text-left text-xs text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${tone.border}`
+            : `inline-flex min-h-11 max-w-full min-w-0 shrink items-center gap-2 rounded border bg-card px-2 py-1 text-xs font-semibold text-foreground ${tone.border}`
+        }
         title="Bericht der Verifikations-Engine: Verdikt, Abdeckung, Modellgrenzen und Zertifikat"
       >
-        {/* Siegel in drei Stufen (M12, gemessen in der Werkzeugleiste):
-            ganz schmal nur Symbol + Klapppfeil (~50 px), ab `xl` mit
-            Verdikt-Abzeichen (~120 px), ab `2xl` mit der vollen Zeile
-            (~500 px). Die langen Formen waren bei 1440 px der Grund, dass die
-            Aktionsgruppe auf 145 px zusammengedrückt wurde und „Automatisch
-            verbinden“ hinter dem Rand lag — die Angaben selbst sind weiter
-            vollständig im `aria-label`, im Tooltip und im Bericht. */}
-        {tone.icon}
-        <span className="cad-tb-explain">{tone.label}:</span>{' '}
-        {/* `cad-seal-badge` ist der Haken für die Werkzeugleiste: Die
-            Tönungsklassen des Verdikts sind für helle Flächen gemischt und
-            setzen dunkle Schrift (`text-ink`). Auf Graphit bleibt nur die
-            Farbe des Rahmens stehen, die Schrift kommt aus dem Konzept
-            (Designkonzept 2026-12, Chrome-Token). */}
-        <span
-          className={`cad-seal-badge hidden truncate rounded px-1.5 py-0.5 text-xs font-bold 2xl:inline ${tone.badge}`}
-        >
-          {summary.label}
-        </span>{' '}
-        {/* „{n} Regeln angewandt · {x} % entschieden“ bleibt im DOM (Teil des
-            zugänglichen Textes und im `aria-label` des Knopfes), aber ohne
-            eigene Breite: Die Zeile war 314 px breit und ließ in der
-            Werkzeugleiste bei 1920 px keine Aktionsgruppe mehr übrig. Die
-            vollständige Aussage steht im Tooltip, im `aria-label` und im
-            Bericht darunter. */}
-        <span className="sr-only">
-          {summary.exercised} von {katalogRegeln} Regeln angewandt · {percent} % entschieden
-        </span>
-        <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
-          aria-hidden="true"
-        />
+        {isPanel ? (
+          <>
+            <span className="flex min-w-0 items-center gap-2.5">
+              {tone.icon}
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-xs font-bold text-foreground">
+                  {tone.label} · {summary.label}
+                </span>
+                {hasCoverage && (
+                  <span className="mt-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
+                    {summary.exercised}/{katalogRegeln} Regeln · {percent} %
+                  </span>
+                )}
+              </span>
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </>
+        ) : (
+          <>
+            {/* Siegel in drei Stufen (M12, gemessen in der Werkzeugleiste):
+                ganz schmal nur Symbol + Klapppfeil (~50 px), ab `xl` mit
+                Verdikt-Abzeichen (~120 px), ab `2xl` mit der vollen Zeile
+                (~500 px). Die langen Formen waren bei 1440 px der Grund, dass die
+                Aktionsgruppe auf 145 px zusammengedrückt wurde und „Automatisch
+                verbinden“ hinter dem Rand lag — die Angaben selbst sind weiter
+                vollständig im `aria-label`, im Tooltip und im Bericht. */}
+            {tone.icon}
+            <span className="cad-tb-explain">{tone.label}:</span>{' '}
+            {/* `cad-seal-badge` ist der Haken für die Werkzeugleiste: Die
+                Tönungsklassen des Verdikts sind für helle Flächen gemischt und
+                setzen dunkle Schrift (`text-ink`). Auf Graphit bleibt nur die
+                Farbe des Rahmens stehen, die Schrift kommt aus dem Konzept
+                (Designkonzept 2026-12, Chrome-Token). */}
+            <span
+              className={`cad-seal-badge hidden truncate rounded px-1.5 py-0.5 text-xs font-bold 2xl:inline ${tone.badge}`}
+            >
+              {summary.label}
+            </span>{' '}
+            {/* „{n} Regeln angewandt · {x} % entschieden“ bleibt im DOM (Teil des
+                zugänglichen Textes und im `aria-label` des Knopfes), aber ohne
+                eigene Breite: Die Zeile war 314 px breit und ließ in der
+                Werkzeugleiste bei 1920 px keine Aktionsgruppe mehr übrig. Die
+                vollständige Aussage steht im Tooltip, im `aria-label` und im
+                Bericht darunter. */}
+            <span className="sr-only">
+              {summary.exercised} von {katalogRegeln} Regeln angewandt · {percent} % entschieden
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </>
+        )}
       </button>
 
       <AccessibleDialog

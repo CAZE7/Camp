@@ -131,7 +131,8 @@ describe('lib/domain/customPresets', () => {
 
   it('derives CUSTOM_PRESET_NODE_TYPES from HARDWARE_PRESET_NODE_TYPES including electroblock and shorePower', () => {
     expect(CUSTOM_PRESET_NODE_TYPES).toEqual(HARDWARE_PRESET_NODE_TYPES);
-    expect(CUSTOM_PRESET_NODE_TYPES).toHaveLength(15);
+    expect(CUSTOM_PRESET_NODE_TYPES).toHaveLength(16);
+    expect(CUSTOM_PRESET_NODE_TYPES).toContain('powerstation');
     expect(CUSTOM_PRESET_NODE_TYPES).toContain('electroblock');
     expect(CUSTOM_PRESET_NODE_TYPES).toContain('shorePower');
 

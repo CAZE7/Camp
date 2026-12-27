@@ -26,6 +26,7 @@ import {
   IecInverterIcon,
   IecMainSwitchIcon,
   IecMpptControllerIcon,
+  IecPowerstationIcon,
   IecShoreIcon,
   IecShuntIcon,
   IecSolarIcon,
@@ -33,6 +34,7 @@ import {
 } from '../nodes/iecSymbols';
 
 import BatteryNode from '../nodes/BatteryNode';
+import PowerstationNode from '../nodes/PowerstationNode';
 import ConsumerNode from '../nodes/ConsumerNode';
 import ChargerNode from '../nodes/ChargerNode';
 import MpptControllerNode from '../nodes/MpptControllerNode';
@@ -132,6 +134,28 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     node: BatteryNode,
     handles: dcPassThrough,
     defaults: BUILTIN_COMPONENT_DEFAULTS.battery,
+  },
+  {
+    id: 'powerstation',
+    label: 'Powerstation',
+    category: 'Strom speichern',
+    description: 'All-in-One-Speicher mit Solar-MPPT, DC-Ladeeingang, 12-V- und 230-V-Ausgang.',
+    purpose: 'Tragbare Powerstation (z. B. EcoFlow, Bluetti, Jackery) für hybride Camper-Setups.',
+    mode: 'electric',
+    domains: ['DC_12V', 'AC_230V', 'Solar'],
+    icon: IecPowerstationIcon,
+    node: PowerstationNode,
+    handles: [
+      { id: 'pv_plus', type: 'target', domain: 'Solar' },
+      { id: 'pv_minus', type: 'target', domain: 'Solar' },
+      { id: 'dc_in_plus', type: 'target', domain: 'DC_12V' },
+      { id: 'dc_in_minus', type: 'target', domain: 'DC_12V' },
+      { id: 'ac_in', type: 'target', domain: 'AC_230V' },
+      { id: 'dc_out_plus', type: 'source', domain: 'DC_12V' },
+      { id: 'dc_out_minus', type: 'source', domain: 'DC_12V' },
+      { id: 'ac_out', type: 'source', domain: 'AC_230V' },
+    ],
+    defaults: BUILTIN_COMPONENT_DEFAULTS.powerstation,
   },
 
   // ── Strom verteilen ───────────────────────────────────────────────────────

@@ -84,6 +84,16 @@ const waterPassThrough: readonly LayoutPortSpec[] = [
 const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
   // Strom speichern / verteilen / laden
   battery: dcPassThrough,
+  powerstation: [
+    spec('target', 'pv_plus', 'WEST', 0),
+    spec('target', 'pv_minus', 'WEST', 1),
+    spec('target', 'dc_in_plus', 'WEST', 2),
+    spec('target', 'dc_in_minus', 'WEST', 3),
+    spec('target', 'ac_in', 'WEST', 4),
+    spec('source', 'dc_out_plus', 'EAST', 0),
+    spec('source', 'dc_out_minus', 'EAST', 1),
+    spec('source', 'ac_out', 'EAST', 2),
+  ],
   shunt: [spec('target', 'minus', 'WEST', 0), spec('source', 'minus', 'EAST', 0)],
   busbar: dcPassThrough,
   fusedBusbar: [
