@@ -9,7 +9,7 @@ import { PlannerSidebar } from './planner/PlannerSidebar';
 import { PlannerInspector } from './planner/PlannerInspector';
 import { PlannerDashboard } from './planner/PlannerDashboard';
 import { FlowCanvas } from './planner/FlowCanvas';
-import { KabelplanDrawer } from './planner/ui/KabelplanDrawer';
+import { KabelplanDrawer, restoreKabelplanTriggerFocus } from './planner/ui/KabelplanDrawer';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
 import { usePlannerEntryPlan } from './planner/hooks/usePlannerEntryPlan';
 import { isShortcutOverlayToggleEvent } from './planner/hooks/usePlannerActions';
@@ -568,6 +568,8 @@ function PlannerShell() {
   }, [focusMode]);
 
   const canvasSearchOpenRef = useRef(false);
+  const kabelplanTriggerRef = useRef<HTMLElement | null>(null);
+  const shouldRestoreKabelplanFocusRef = useRef(false);
 
   useEffect(() => {
     const onSearchState = (event: Event) => {
@@ -642,6 +644,17 @@ function PlannerShell() {
         }
         if (state.isKabelplanOpen && state.viewMode === 'electric' && state.planView !== 'circuits') {
           event.preventDefault();
+          const drawerEl = document.querySelector('[data-testid="kabelplan-drawer"]');
+          const activeEl = document.activeElement;
+          const focusWasInsideDrawer = Boolean(
+            drawerEl && activeEl instanceof Node && drawerEl.contains(activeEl)
+          );
+          if (focusWasInsideDrawer) {
+            const restored = restoreKabelplanTriggerFocus(kabelplanTriggerRef);
+            if (!restored) {
+              shouldRestoreKabelplanFocusRef.current = true;
+            }
+          }
           state.setKabelplanOpen?.(false);
           return;
         }
@@ -796,6 +809,28 @@ function PlannerShell() {
   const canShowKabelplan =
     Boolean(isKabelplanOpen) && viewMode === 'electric' && !focusMode && planView !== 'circuits';
   const phoneKabelplanOpen = phoneChrome && canShowKabelplan;
+  const prevCanShowKabelplanRef = useRef(canShowKabelplan);
+
+  useEffect(() => {
+    const wasOpen = prevCanShowKabelplanRef.current;
+    prevCanShowKabelplanRef.current = canShowKabelplan;
+
+    if (canShowKabelplan && !wasOpen) {
+      const activeEl = document.activeElement;
+      if (activeEl instanceof HTMLElement && activeEl.getAttribute('data-testid') === 'action-kabelplan') {
+        kabelplanTriggerRef.current = activeEl;
+      } else {
+        kabelplanTriggerRef.current = null;
+      }
+      shouldRestoreKabelplanFocusRef.current = false;
+      return;
+    }
+
+    if (!canShowKabelplan && wasOpen && shouldRestoreKabelplanFocusRef.current) {
+      shouldRestoreKabelplanFocusRef.current = false;
+      restoreKabelplanTriggerFocus(kabelplanTriggerRef);
+    }
+  }, [canShowKabelplan]);
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomain = usePlannerStore((state) => state.toggleDomain);
   const activeDomains = useMemo(() => new Set(activeDomainList), [activeDomainList]);
@@ -992,6 +1027,10 @@ function PlannerShell() {
             {phoneKabelplanOpen && (
               <KabelplanDrawer
                 phoneSheet
+                returnFocusRef={kabelplanTriggerRef}
+                onClose={() => {
+                  shouldRestoreKabelplanFocusRef.current = true;
+                }}
                 onSelectRowMobile={() => {
                   setKabelplanOpen?.(false);
                   setPhoneView('schaltplan');
@@ -1013,7 +1052,14 @@ function PlannerShell() {
           </div>
 
           {/* Synchronisierter Kabelplan-Drawer unterhalb der Zeichenfläche */}
-          {!phoneChrome && canShowKabelplan && <KabelplanDrawer />}
+          {!phoneChrome && canShowKabelplan && (
+            <KabelplanDrawer
+              returnFocusRef={kabelplanTriggerRef}
+              onClose={() => {
+                shouldRestoreKabelplanFocusRef.current = true;
+              }}
+            />
+          )}
 
           {/* Statuszeile unter der Zeichenfläche: Cursor, Zoom, Raster,
               Prüfstatus — wie in Konstruktionswerkzeugen üblich. In der
