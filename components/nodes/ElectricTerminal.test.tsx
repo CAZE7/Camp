@@ -228,6 +228,15 @@ describe('ElectricTerminal — unified domain handles across all 18 electric nod
     expect(resolveHandleAccessibleName(atsInv)).toBe('WR – Wechselrichter 230V');
   });
 
+  it('distinguishes fusedBusbar slot inputs (Eingang) from slot outputs (Abgang)', () => {
+    expect(getTerminalAccessibleLabel('fusedBusbar', 'slot-1-plus', 'target')).toBe('F1 Plus – Eingang');
+    expect(getTerminalAccessibleLabel('fusedBusbar', 'slot-1-minus', 'target')).toBe('F1 Minus – Eingang');
+    expect(getTerminalAccessibleLabel('fusedBusbar', 'slot-1-plus', 'source')).toBe('F1 Plus – Abgang');
+    expect(getTerminalAccessibleLabel('fusedBusbar', 'slot-1-minus', 'source')).toBe('F1 Minus – Abgang');
+    expect(getTerminalPinLabel('fusedBusbar', 'slot-3-plus', 'target')).toBe('F3+');
+    expect(getTerminalPinLabel('fusedBusbar', 'slot-3-minus', 'target')).toBe('F3−');
+  });
+
   it('does not reuse var(--wire-ac) in .node-symbol--measure', () => {
     const plannerCss = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
     const measureBlock = plannerCss.match(/\.node-symbol--measure\s*\{[^}]*\}/)?.[0] ?? '';

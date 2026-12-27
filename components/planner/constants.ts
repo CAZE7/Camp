@@ -1,3 +1,4 @@
+import { CABLE_EDGE_TYPE } from '../../lib/domain/cableEdgeData';
 import CableEdge from '../edges/CableEdge';
 import { buildNodeTypes } from '../registry';
 
@@ -16,7 +17,7 @@ import { buildNodeTypes } from '../registry';
  */
 export const NODE_TYPES = buildNodeTypes();
 
-export const EDGE_TYPES = { cableEdge: CableEdge };
+export const EDGE_TYPES = { [CABLE_EDGE_TYPE]: CableEdge };
 
 export const PLANNER_MIN_ZOOM = 0.25;
 export const PLANNER_MAX_ZOOM = 2;

@@ -1643,8 +1643,18 @@ export function InverterInspector({
             value={node.data?.nominalVoltage ?? ''}
             placeholder="optional (z. B. 12, 24 oder 48)"
             rules={buildSchemaRules('inverter', 'nominalVoltage', 'V')}
-            onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
-            onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
+            onValidChange={(val) =>
+              onUpdateNodeData?.(node.id, {
+                nominalVoltage: val,
+                systemVoltageV: val > 0 ? val : undefined,
+              })
+            }
+            onEmptyChange={() =>
+              onUpdateNodeData?.(node.id, {
+                nominalVoltage: undefined,
+                systemVoltageV: undefined,
+              })
+            }
           />
           <InspectorNumberField
             id={`${node.id}-efficiency`}

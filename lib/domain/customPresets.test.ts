@@ -149,7 +149,7 @@ describe('lib/domain/customPresets', () => {
     ).toBe('16 A · 230 V AC · TN-S · FI/LS · 12/24/48 V');
   });
 
-  it('infers voltage from nominalVoltage for batteries and defaults non-battery electric parts to [12, 24, 48]', () => {
+  it('infers voltage for batteries and inverters, defaults electroblocks to [12], and defaults other electric parts to [12, 24, 48]', () => {
     const bat12 = buildCustomPresetDraftFromNode({
       type: 'battery',
       data: { label: '12V Akku', capacity: 100, nominalVoltage: 12.8 },
@@ -166,7 +166,39 @@ describe('lib/domain/customPresets', () => {
     expect(bat24?.supportedVoltages).toEqual([24]);
     expect(bat48?.supportedVoltages).toEqual([48]);
 
-    for (const type of ['mpptController', 'electroblock', 'shorePower', 'fuse', 'fusedBusbar'] as const) {
+    const inv12 = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: '12V Inverter', nominalVoltage: 12 },
+    });
+    const inv24 = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: '24V Inverter', nominalVoltage: 24 },
+    });
+    const inv48FromSystemV = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: '48V Inverter', systemVoltageV: 48 },
+    });
+    const invNominalWins = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: '24V Edited Inverter', nominalVoltage: 24, systemVoltageV: 12 },
+    });
+    const invUnset = buildCustomPresetDraftFromNode({
+      type: 'inverter',
+      data: { label: 'Generic Inverter', continuousPower: 1000 },
+    });
+    expect(inv12?.supportedVoltages).toEqual([12]);
+    expect(inv24?.supportedVoltages).toEqual([24]);
+    expect(inv48FromSystemV?.supportedVoltages).toEqual([48]);
+    expect(invNominalWins?.supportedVoltages).toEqual([24]);
+    expect(invUnset?.supportedVoltages).toEqual([12, 24, 48]);
+
+    const eblDraft = buildCustomPresetDraftFromNode({
+      type: 'electroblock',
+      data: { label: 'Mein EBL' },
+    });
+    expect(eblDraft?.supportedVoltages).toEqual([12]);
+
+    for (const type of ['mpptController', 'shorePower', 'fuse', 'fusedBusbar'] as const) {
       const draft = buildCustomPresetDraftFromNode({
         type,
         data: { label: `Mein ${type}` },

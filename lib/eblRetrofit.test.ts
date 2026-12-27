@@ -353,4 +353,44 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
       }
     }
   });
+
+  it('emittiert auf jeder erzeugten DC- und AC-Kante den kanonischen Typ cableEdge für alle EBL-Modelle und Optionen', () => {
+    const variants: EblRetrofitConfig[] = [
+      ...EBL_MODELS.map((model) => ({ ...DEFAULT_EBL_RETROFIT_CONFIG, eblModelId: model.id })),
+      {
+        ...DEFAULT_EBL_RETROFIT_CONFIG,
+        inverterWatts: 2000,
+        enableNvs: true,
+        keepShorePower: true,
+        solarWp: 400,
+      },
+      {
+        ...DEFAULT_EBL_RETROFIT_CONFIG,
+        inverterWatts: 1200,
+        enableNvs: false,
+        keepShorePower: false,
+        boosterAmps: 0,
+        solarWp: 0,
+      },
+    ];
+
+    for (const cfg of variants) {
+      const plan = buildEblRetrofitPlan(cfg);
+      expect(plan.edges.length).toBeGreaterThan(0);
+      for (const edge of plan.edges) {
+        expect(edge.type, `Kante ${edge.id} bei ${cfg.eblModelId}`).toBe('cableEdge');
+      }
+    }
+  });
+
+  it('setzt schema-konforme role-Felder (positive/negative) statt pole auf beiden erzeugten Sammelschienen', () => {
+    const plan = buildEblRetrofitPlan(DEFAULT_EBL_RETROFIT_CONFIG);
+    const busPlus = plan.nodes.find((n) => n.id === 'ebl-busbar-plus');
+    const busMinus = plan.nodes.find((n) => n.id === 'ebl-busbar-minus');
+
+    expect(busPlus?.data?.role).toBe('positive');
+    expect(busMinus?.data?.role).toBe('negative');
+    expect('pole' in (busPlus?.data ?? {})).toBe(false);
+    expect('pole' in (busMinus?.data ?? {})).toBe(false);
+  });
 });

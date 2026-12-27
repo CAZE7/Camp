@@ -16,16 +16,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
-import {
-  AUTO_FIXABLE_RULE_IDS,
-  computeAutoFixPlan,
-  type AutoFixEdgePatch,
-} from '../../../lib/verify/autoFixPlan';
 import { type ValidationWarning, SEVERITY_ORDER } from '../hooks/useLiveValidation';
+import { useAutoFixReview } from '../hooks/useAutoFixReview';
 import { usePlannerFindingCounts } from '../hooks/usePlannerValidation';
-import { PLANNER_VERIFICATION_OPTIONS } from '../utils/verificationWarnings';
 import { toPlainGerman } from '../utils/plainGerman';
+import { isUnverifiedFinding } from '../utils/unverifiedFinding';
 import { useRoutingStatusView } from './routingStatusView';
 import { AC_ASSESSMENT_LABEL } from '../../../lib/verify/acScope';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
@@ -82,45 +77,7 @@ function toPlainExplanation(message: string) {
   );
 }
 
-/**
- * Befunde, die keine Verletzung melden, sondern eine **Lücke**: Sie sagen
- * „nicht geprüft“, nicht „kaputt“. Für sie ist die Folge-Zeile der Kategorie
- * falsch — der Prüfbericht zeigte bei „AC-Schutzorgan ohne Datenblatt“ und
- * „MPPT-Eingangsspannung nicht angegeben“ die Zeile „Folge: Reichweite,
- * Ladezeit oder Leistung können schlechter sein als erwartet.“ (Kategorie
- * `estimation`). Das ist die Folge eines falsch geschätzten Verbrauchs, nicht
- * die einer fehlenden Eingabe; die echte Folge ist, dass der Plan den Punkt
- * nicht bewertet hat — und das darf er nicht als „in Ordnung“ aussehen lassen
- * (Regel M: fehlende Eingabe ⇒ UNKNOWN, niemals PASS).
- *
- * Bewusst eine benannte Liste statt einer Muster-Heuristik: „missing-“
- * (Sicherung/FI fehlt) ist ein DEFEKT und behält seine Sicherheits-Folge,
- * „…-missing-…“ (Datenblattwert fehlt) dagegen ist eine Lücke.
- */
-const UNVERIFIED_WARNING_PREFIXES = [
-  'mixed-voltage-unknown',
-  'solar-voc-window-unknown',
-  'solar-voc-missing',
-  'solar-voc-uncomputable',
-  'solar-isc-limit-unknown',
-  'solar-topology-ambiguous',
-  'ac-descriptor-assumed',
-  'ac-protection-not-modeled',
-  'ac-breaking-capacity-reach',
-  'ac-missing-input-',
-  'sc-bank-unknown',
-  'sc-fuse-type-unknown',
-  'battery-bank-missing-counts-',
-];
-
-export function isUnverifiedFinding(warning: ValidationWarning): boolean {
-  // Engine-Befunde tragen die Aussage »nicht entscheidbar« ausdrücklich mit
-  // sich (`unverified`); die Präfixliste bleibt für die Altbefunde, deren
-  // Semantik an ihrer ID hing.
-  return (
-    warning.unverified === true || UNVERIFIED_WARNING_PREFIXES.some((prefix) => warning.id.startsWith(prefix))
-  );
-}
+export { isUnverifiedFinding };
 
 export function consequence(warning: ValidationWarning) {
   if (isUnverifiedFinding(warning))
@@ -537,7 +494,6 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
     hasRoutingFinding,
   } = findingCounts;
   const [open, setOpen] = useState(false);
-  const [autoFixOpen, setAutoFixOpen] = useState(false);
   const [expandedRuleGroups, setExpandedRuleGroups] = useState<Record<string, boolean>>({});
   const dialogId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -545,65 +501,15 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
   const panelRef = useRef<HTMLDivElement>(null);
   const closePanel = useCallback(() => setOpen(false), []);
   const isInspectorOpen = usePlannerStore((state) => state.isInspectorOpen);
-  const capabilities = usePlannerStore(selectPlannerCapabilities);
-  const viewMode = usePlannerStore((state) => state.viewMode);
-  const electricalRevision = usePlannerStore((state) => state.electricalRevision);
-  const hasCandidateFixableViolation = useMemo(
-    () =>
-      warnings.some(
-        (warning) =>
-          warning.status !== 'incomplete' &&
-          !isUnverifiedFinding(warning) &&
-          typeof warning.ruleId === 'string' &&
-          (AUTO_FIXABLE_RULE_IDS as readonly string[]).includes(warning.ruleId)
-      ),
-    [warnings]
-  );
-
-  // Lazy + pro `electricalRevision` memoisiert: Solange WarningCenter und
-  // Korrektur-Vorschau geschlossen sind, laufen keine zusätzlichen
-  // `verifyPlan`-Durchläufe (hält die Single-Run-Invariante auf dem Canvas).
-  const autoFixContext = useMemo(() => {
-    if (
-      (!open && !autoFixOpen) ||
-      !capabilities.canMutatePlan ||
-      viewMode === 'water' ||
-      !hasCandidateFixableViolation
-    ) {
-      return null;
-    }
-    const state = usePlannerStore.getState();
-    const nodes = state.nodes ?? [];
-    const edges = state.edges ?? [];
-    if (nodes.length === 0 || edges.length === 0) return null;
-    const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
-    return { plan, nodes, edges };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `electricalRevision` erfasst alle elektrischen Graph-Änderungen; verhindert Neuberechnung beim Ziehen.
-  }, [
-    open,
+  const {
     autoFixOpen,
-    capabilities.canMutatePlan,
-    viewMode,
-    hasCandidateFixableViolation,
-    electricalRevision,
-  ]);
-
-  const canOpenAutoFixReview =
-    capabilities.canMutatePlan && autoFixContext !== null && autoFixContext.plan.edgeDiffs.length > 0;
-
-  const handleApplyAutoFix = useCallback((patches: readonly AutoFixEdgePatch[]) => {
-    const state = usePlannerStore.getState();
-    const applied = state.applyAutoFixPlan?.(patches) ?? 0;
-    if (applied > 0) {
-      state.setPlannerMessage?.({
-        type: 'success',
-        message:
-          applied === 1
-            ? '1 Leitungsänderung aus der Korrektur-Vorschau übernommen.'
-            : `${applied} Leitungsänderungen aus der Korrektur-Vorschau übernommen.`,
-      });
-    }
-  }, []);
+    openAutoFixReview,
+    closeAutoFixReview,
+    canOpenAutoFixReview,
+    canMutatePlan,
+    autoFixContext,
+    handleApplyAutoFix,
+  } = useAutoFixReview({ warnings, active: open });
   const sorted = useMemo(
     () => [...warnings].sort((a, b) => SEVERITY_ORDER[a.type] - SEVERITY_ORDER[b.type]),
     [warnings]
@@ -871,7 +777,7 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
               data-testid="open-auto-fix-review"
               onClick={() => {
                 setOpen(false);
-                setAutoFixOpen(true);
+                openAutoFixReview();
               }}
               className="min-h-11 w-full justify-center gap-2 text-xs font-semibold"
             >
@@ -964,12 +870,12 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
       </AccessibleDialog>
 
       <AutoFixReviewDialog
-        open={autoFixOpen && capabilities.canMutatePlan}
-        onClose={() => setAutoFixOpen(false)}
+        open={autoFixOpen && canMutatePlan}
+        onClose={closeAutoFixReview}
         plan={autoFixContext?.plan ?? null}
         nodes={autoFixContext?.nodes ?? []}
         edges={autoFixContext?.edges ?? []}
-        canMutatePlan={capabilities.canMutatePlan}
+        canMutatePlan={canMutatePlan}
         onApply={handleApplyAutoFix}
       />
     </div>
