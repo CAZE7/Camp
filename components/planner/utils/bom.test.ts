@@ -1751,4 +1751,186 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(resolveDefaultDcFuseType(undefined, 30, 72)).toBe('ul248-classT');
     expect(resolveDefaultDcFuseType('mega', 60, 51.2)).toBe('mega');
   });
+
+  it('counts only occupied fusedBusbar slot fuses with zero unwired defaults, zero double-counting, and recognizes slot-N-minus as a minus return', () => {
+    const lynx: Node = {
+      id: 'lynx',
+      type: 'fusedBusbar',
+      position: { x: 200, y: 0 },
+      data: {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 250,
+        slot1FuseType: 'mega',
+        slot1Label: 'Wechselrichter',
+        slot2Rating: 60,
+        slot2FuseType: 'mega',
+        slot2Label: 'Ladebooster',
+        slot3Rating: 50,
+        slot3FuseType: 'mega',
+        slot3Label: 'MPPT Solar',
+        slot4Rating: 40,
+        slot4FuseType: 'mega',
+        slot4Label: '12V Verbraucher',
+      },
+    };
+    const inv: Node = {
+      id: 'inv',
+      type: 'inverter',
+      position: { x: 400, y: 0 },
+      data: { label: 'Wechselrichter', watts: 1000 },
+    };
+    const dcdc: Node = {
+      id: 'dcdc',
+      type: 'dcdcCharger',
+      position: { x: 400, y: 120 },
+      data: { label: 'Ladebooster', amps: 30 },
+    };
+
+    // Only slots 1 and 2 are wired (each with plus + minus and edge.data.fuseSize set)
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-inv-plus',
+        source: 'lynx',
+        target: 'inv',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1, crossSection: 35, fuseSize: 250, fuseType: 'mega', edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-inv-minus',
+        source: 'lynx',
+        target: 'inv',
+        sourceHandle: 'slot-1-minus',
+        targetHandle: 'minus',
+        type: 'cableEdge',
+        data: { length: 1, crossSection: 35, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-dcdc-plus',
+        source: 'lynx',
+        target: 'dcdc',
+        sourceHandle: 'slot-2-plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 2, crossSection: 16, fuseSize: 60, fuseType: 'mega', edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-dcdc-minus',
+        source: 'lynx',
+        target: 'dcdc',
+        sourceHandle: 'slot-2-minus',
+        targetHandle: 'minus',
+        type: 'cableEdge',
+        data: { length: 2, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    const bom = buildBom(
+      { nodes: [battery, lynx, inv, dcdc], edges, waterNodes: [], waterEdges: [] },
+      noRoute
+    );
+
+    // Exactly the two wired slot fuses (250 A MEGA and 60 A MEGA), no unwired 50 A / 40 A, no duplicates
+    expect(bom.fuses).toEqual([
+      expect.objectContaining({ fuseType: 'mega', ratingA: 250, count: 1 }),
+      expect.objectContaining({ fuseType: 'mega', ratingA: 60, count: 1 }),
+    ]);
+
+    // Both branches have explicit slot-N-minus returns -> zero synthetic dcReturnLengths added
+    expect(bom.dcReturnLengths).toBeUndefined();
+  });
+
+  it('counts 4 occupied fusedBusbar slot fuses plus 1 pass-through overflow inline fuse exactly once', () => {
+    const lynx: Node = {
+      id: 'lynx',
+      type: 'fusedBusbar',
+      position: { x: 200, y: 0 },
+      data: {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 250,
+        slot1FuseType: 'mega',
+        slot2Rating: 60,
+        slot2FuseType: 'mega',
+        slot3Rating: 50,
+        slot3FuseType: 'mega',
+        slot4Rating: 40,
+        slot4FuseType: 'mega',
+      },
+    };
+    const branches: Node[] = [
+      { id: 'b1', type: 'inverter', position: { x: 400, y: 0 }, data: { label: 'WR', watts: 1000 } },
+      { id: 'b2', type: 'dcdcCharger', position: { x: 400, y: 60 }, data: { label: 'Booster', amps: 30 } },
+      { id: 'b3', type: 'mpptController', position: { x: 400, y: 120 }, data: { label: 'MPPT', amps: 30 } },
+      { id: 'b4', type: 'charger', position: { x: 400, y: 180 }, data: { label: 'Lader', amps: 20 } },
+      {
+        id: 'b5',
+        type: 'fuse',
+        position: { x: 400, y: 240 },
+        data: { label: '12V Sicherungskasten', rating: 30 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 's1p',
+        source: 'lynx',
+        target: 'b1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 35, fuseSize: 250, fuseType: 'mega', edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 's2p',
+        source: 'lynx',
+        target: 'b2',
+        sourceHandle: 'slot-2-plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 16, fuseSize: 60, fuseType: 'mega', edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 's3p',
+        source: 'lynx',
+        target: 'b3',
+        sourceHandle: 'slot-3-plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 10, fuseSize: 50, fuseType: 'mega', edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 's4p',
+        source: 'lynx',
+        target: 'b4',
+        sourceHandle: 'slot-4-plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 10, fuseSize: 40, fuseType: 'mega', edgeDomain: 'DC_12V' },
+      },
+      // 5th branch on pass-through plus with separate inline 30 A MIDI fuse
+      {
+        id: 'overflow',
+        source: 'lynx',
+        target: 'b5',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 6, fuseSize: 30, fuseType: 'midi', edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    const bom = buildBom(
+      { nodes: [battery, lynx, ...branches], edges, waterNodes: [], waterEdges: [] },
+      noRoute
+    );
+
+    const totalFuses = (bom.fuses ?? []).reduce((sum, entry) => sum + entry.count, 0);
+    expect(totalFuses).toBe(5);
+    expect(bom.fuses).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ fuseType: 'mega', ratingA: 250, count: 1 }),
+        expect.objectContaining({ fuseType: 'mega', ratingA: 60, count: 1 }),
+        expect.objectContaining({ fuseType: 'mega', ratingA: 50, count: 1 }),
+        expect.objectContaining({ fuseType: 'mega', ratingA: 40, count: 1 }),
+        expect.objectContaining({ fuseType: 'midi', ratingA: 30, count: 1 }),
+      ])
+    );
+  });
 });

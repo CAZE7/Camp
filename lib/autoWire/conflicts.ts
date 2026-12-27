@@ -36,7 +36,9 @@ export type AutoWireConflictKind =
   /** Last übersteigt die zulässige Belastbarkeit (BMS/Bauteil/System). */
   | 'load-exceeds-limit'
   /** Bauteil passt nicht zur Spannungsebene der Anlage. */
-  | 'voltage-mismatch';
+  | 'voltage-mismatch'
+  /** Mehr Zweige als freie Sicherungsplätze am Sicherungsverteiler — Überlauf auf Durchgangsklemme. */
+  | 'fused-busbar-slot-overflow';
 
 export type AutoWireConflictSeverity = 'info' | 'warning' | 'critical';
 

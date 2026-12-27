@@ -1,5 +1,5 @@
 import type { Node } from '../domain/graph'; // ARCH-001
-import { readFusedBusbarSlotForHandle } from '../domain/fusedBusbar';
+import { readFusedBusbarSlotForHandle, type FusedBusbarSlotConfig } from '../domain/fusedBusbar';
 import { VDE_SIZES, calculateCrossSection, isFuseFeasible, crossSectionForFuse } from '../electrical';
 import { getCableCurrents } from '../electricalGraph/currentFlow';
 import {
@@ -391,6 +391,46 @@ export function sizeDcEdges(
   }
 }
 
+function fusedBusbarPlusSlotForEdge(
+  edge: CableEdge,
+  sourceNode: Node | undefined,
+  targetNode: Node | undefined
+): (FusedBusbarSlotConfig & { polarity: 'plus' | 'minus' }) | null {
+  const fromSource =
+    sourceNode?.type === 'fusedBusbar'
+      ? readFusedBusbarSlotForHandle(
+          sourceNode.data as Record<string, unknown> | undefined,
+          edge.sourceHandle
+        )
+      : null;
+  if (fromSource && fromSource.polarity === 'plus' && fromSource.rating !== null && fromSource.rating > 0) {
+    return fromSource;
+  }
+  const fromTarget =
+    targetNode?.type === 'fusedBusbar'
+      ? readFusedBusbarSlotForHandle(
+          targetNode.data as Record<string, unknown> | undefined,
+          edge.targetHandle
+        )
+      : null;
+  if (fromTarget && fromTarget.polarity === 'plus' && fromTarget.rating !== null && fromTarget.rating > 0) {
+    return fromTarget;
+  }
+  return null;
+}
+
+function isFusedBusbarSlotUnsafe(
+  slotRating: number,
+  fuseCurrent: number,
+  cs: Mm2,
+  sizing: ReturnType<typeof cableSizingFor>
+): boolean {
+  if (!sizing.valid) return true;
+  if (fuseCurrent > 0 && slotRating < fuseCurrent) return true;
+  const boundedCs = cs > MAX_CROSS_SECTION ? MAX_CROSS_SECTION : cs;
+  return slotRating > sizing.maxFuse(boundedCs);
+}
+
 /** @internal für Unit-Tests exportiert. */
 
 export function applyFuseSizes(
@@ -420,19 +460,6 @@ export function applyFuseSizes(
       delete edge.data.fuseType;
       continue;
     }
-    if (sourceNode?.type === 'fusedBusbar') {
-      const slot = readFusedBusbarSlotForHandle(
-        sourceNode.data as Record<string, unknown> | undefined,
-        edge.sourceHandle
-      );
-      if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
-        edge.data.fuseSize = slot.rating;
-        if (slot.fuseType) edge.data.fuseType = slot.fuseType;
-        if (slot.maxVoltageV !== null) edge.data.fuseMaxVoltageV = slot.maxVoltageV;
-        if (slot.breakingCapacityA !== null) edge.data.fuseBreakingCapacity = slot.breakingCapacityA;
-        continue;
-      }
-    }
     const I = currentFromMap(currentsByEdgeId, edge.id);
     // AUDIT ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc
     // (NEC 690.8 × 690.9 als Modellannahme, Quellendoku in lib/solar.ts).
@@ -454,6 +481,18 @@ export function applyFuseSizes(
     if (!VDE_SIZES.includes(cs)) {
       cs = nextStandardCrossSection(cs);
       edge.data.crossSection = cs;
+    }
+
+    const fusedBusbarSlot = fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
+    if (fusedBusbarSlot && fusedBusbarSlot.rating !== null) {
+      edge.data.fuseSize = fusedBusbarSlot.rating;
+      if (fusedBusbarSlot.fuseType) edge.data.fuseType = fusedBusbarSlot.fuseType;
+      if (fusedBusbarSlot.maxVoltageV !== null) edge.data.fuseMaxVoltageV = fusedBusbarSlot.maxVoltageV;
+      if (fusedBusbarSlot.breakingCapacityA !== null) {
+        edge.data.fuseBreakingCapacity = fusedBusbarSlot.breakingCapacityA;
+      }
+      edge.data.fuseWarning = isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, fuseCurrent, cs, sizing);
+      continue;
     }
 
     if (cs > MAX_CROSS_SECTION) {
@@ -745,6 +784,7 @@ export function markInfeasibleSizing(
   sysVoltage: Volts,
   allEdges: CableEdge[] = []
 ): void {
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   for (const edge of dcEdges) {
     if (!edge.data) edge.data = {};
     const I = modelCurrentOf(nodes, allEdges, edge.id);
@@ -757,10 +797,19 @@ export function markInfeasibleSizing(
     const isPlusConductor = edge.sourceHandle?.includes('plus') ?? false;
     const sizing = cableSizingFor(edge.data ?? {});
     const infeasible = isPlusConductor ? !sizing.isFuseFeasible(I, cs) : I > sizing.iz(cs);
+    const sourceNode = nodeMap.get(edge.source);
+    const targetNode = nodeMap.get(edge.target);
+    const fusedBusbarSlot = isPlusConductor ? fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode) : null;
+    const solarPanel = solarPanelEndOf(sourceNode, targetNode);
+    const fuseCurrent = solarPanel ? Math.max(I, solarFuseFloorOf(solarPanel)) : I;
+    const slotUnsafe =
+      fusedBusbarSlot !== null && fusedBusbarSlot.rating !== null
+        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, fuseCurrent, cs, sizing)
+        : false;
     // Ungültige Verlegebedingungen sind eine DATENLÜCKE, kein Rechenfehler:
     // die Leitung wird als nicht ausführbar markiert, statt still mit der
     // 30-°C-Referenz weiterzurechnen (Regel M).
-    edge.data.fuseWarning = !sizing.valid || (I > 0 && infeasible);
+    edge.data.fuseWarning = !sizing.valid || (I > 0 && infeasible) || slotUnsafe;
   }
 }
 

@@ -2539,4 +2539,240 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
     expect(healedConsumer?.data?.edgeDomain).toBe('AC_230V');
     expect(healReport.report().conflicts.filter((c) => c.ruleId === 'ELE-AC-DIRECT')).toHaveLength(2);
   });
+
+  describe('fusedBusbar role-matched slot allocation and slot-aware fuse sizing', () => {
+    const defaultLynxData = {
+      label: 'Victron Lynx Distributor',
+      rating: 1000,
+      slot1Rating: 250,
+      slot1FuseType: 'mega',
+      slot1Label: 'Wechselrichter',
+      slot2Rating: 60,
+      slot2FuseType: 'mega',
+      slot2Label: 'Ladebooster',
+      slot3Rating: 50,
+      slot3FuseType: 'mega',
+      slot3Label: 'MPPT Solar',
+      slot4Rating: 40,
+      slot4FuseType: 'mega',
+      slot4Label: '12V Verbraucher',
+    };
+
+    it('wires inverter, dcdcCharger, mpptController, and fuse box to matching slot-1..slot-4 handles while keeping feeders, ground, and acBatteryCharger on pass-through', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('ms', 'mainSwitch', { label: 'Batterie-Hauptschalter', rating: 250 }),
+        n('shunt', 'shunt', { label: 'Smart Shunt', rating: 500 }),
+        n('lynx', 'fusedBusbar', defaultLynxData),
+        n('inv', 'inverter', { label: 'Wechselrichter', watts: 1000 }),
+        n('dcdc', 'dcdcCharger', { label: 'Ladebooster', amps: 30 }),
+        n('mppt', 'mpptController', { label: 'MPPT Solar', amps: 30 }),
+        n('fb', 'fuse', { label: '12V Sicherungskasten', rating: 40 }),
+        n('c1', 'consumer', { label: 'Kühlbox', watts: 60 }),
+        n('acChg', 'acBatteryCharger', { label: 'Landstrom-Lader', amps: 20 }),
+        n('gnd', 'ground', { label: 'Massepunkt' }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+      expect(out).not.toBeNull();
+
+      // Main battery feeders and ground stay on pass-through plus/minus
+      expect(out.edges.find((ed) => ed.source === 'ms' && ed.target === 'lynx')).toMatchObject({
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+      });
+      expect(out.edges.find((ed) => ed.source === 'shunt' && ed.target === 'lynx')).toMatchObject({
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+      });
+      expect(out.edges.find((ed) => ed.source === 'lynx' && ed.target === 'gnd')).toMatchObject({
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+      });
+
+      // acBatteryCharger lacks DC target ports -> stays on pass-through plus/minus
+      expect(
+        out.edges.find((ed) => ed.source === 'acChg' && ed.target === 'lynx' && ed.sourceHandle === 'plus')
+      ).toMatchObject({ sourceHandle: 'plus', targetHandle: 'plus' });
+      expect(
+        out.edges.find((ed) => ed.source === 'acChg' && ed.target === 'lynx' && ed.sourceHandle === 'minus')
+      ).toMatchObject({ sourceHandle: 'minus', targetHandle: 'minus' });
+
+      // Role-matched dual-pole slots with fusedBusbar as source
+      const invPlus = out.edges.find(
+        (ed) => ed.source === 'lynx' && ed.target === 'inv' && ed.targetHandle === 'plus'
+      );
+      const invMinus = out.edges.find(
+        (ed) => ed.source === 'lynx' && ed.target === 'inv' && ed.targetHandle === 'minus'
+      );
+      expect(invPlus).toMatchObject({ sourceHandle: 'slot-1-plus', targetHandle: 'plus' });
+      expect(invMinus).toMatchObject({ sourceHandle: 'slot-1-minus', targetHandle: 'minus' });
+      expect(invPlus?.data?.fuseSize).toBe(250);
+      expect(invPlus?.data?.fuseType).toBe('mega');
+
+      const dcdcPlus = out.edges.find(
+        (ed) => ed.source === 'lynx' && ed.target === 'dcdc' && ed.targetHandle === 'plus'
+      );
+      const dcdcMinus = out.edges.find(
+        (ed) => ed.source === 'lynx' && ed.target === 'dcdc' && ed.targetHandle === 'minus'
+      );
+      expect(dcdcPlus).toMatchObject({ sourceHandle: 'slot-2-plus', targetHandle: 'plus' });
+      expect(dcdcMinus).toMatchObject({ sourceHandle: 'slot-2-minus', targetHandle: 'minus' });
+      expect(dcdcPlus?.data?.fuseSize).toBe(60);
+      expect(dcdcPlus?.data?.fuseType).toBe('mega');
+
+      const mpptPlus = out.edges.find(
+        (ed) => ed.source === 'lynx' && ed.target === 'mppt' && ed.targetHandle === 'plus'
+      );
+      const mpptMinus = out.edges.find(
+        (ed) => ed.source === 'lynx' && ed.target === 'mppt' && ed.targetHandle === 'minus'
+      );
+      expect(mpptPlus).toMatchObject({ sourceHandle: 'slot-3-plus', targetHandle: 'plus' });
+      expect(mpptMinus).toMatchObject({ sourceHandle: 'slot-3-minus', targetHandle: 'minus' });
+      expect(mpptPlus?.data?.fuseSize).toBe(50);
+      expect(mpptPlus?.data?.fuseType).toBe('mega');
+
+      const fbPlus = out.edges.find(
+        (ed) => ed.source === 'lynx' && ed.target === 'fb' && ed.targetHandle === 'plus'
+      );
+      expect(fbPlus).toMatchObject({ sourceHandle: 'slot-4-plus', targetHandle: 'plus' });
+      expect(fbPlus?.data?.fuseSize).toBe(40);
+      expect(fbPlus?.data?.fuseType).toBe('mega');
+      // fuseBoxFeed lookup via handlePolarity updates fuseBoxNode rating
+      expect(out.nodes.find((nd) => nd.id === 'fb')?.data?.rating).toBe(40);
+      expect(out.report.conflicts.some((c) => c.kind === 'fused-busbar-slot-overflow')).toBe(false);
+    });
+
+    it('is idempotent when Auto-Wire runs twice on the same fusedBusbar plan', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('lynx', 'fusedBusbar', defaultLynxData),
+        n('inv', 'inverter', { label: 'Wechselrichter', watts: 1000 }),
+        n('dcdc', 'dcdcCharger', { label: 'Ladebooster', amps: 30 }),
+        n('mppt', 'mpptController', { label: 'MPPT Solar', amps: 30 }),
+        n('fb', 'fuse', { label: '12V Sicherungskasten', rating: 40 }),
+        n('c1', 'consumer', { label: 'Licht', watts: 40 }),
+      ];
+
+      const run1 = performAutoWiring(nodes)!;
+      const run2 = performAutoWiring(run1.nodes, run1.edges)!;
+
+      const snapshot = (edges: typeof run1.edges) =>
+        edges.map((ed) => ({
+          id: ed.id,
+          source: ed.source,
+          target: ed.target,
+          sourceHandle: ed.sourceHandle,
+          targetHandle: ed.targetHandle,
+          fuseSize: ed.data?.fuseSize,
+          fuseType: ed.data?.fuseType,
+        }));
+
+      expect(snapshot(run2.edges)).toEqual(snapshot(run1.edges));
+    });
+
+    it('reserves user-occupied slots and routes overflow beyond 4 branches to pass-through with a conflict notice', () => {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('lynx', 'fusedBusbar', defaultLynxData),
+        n('inv1', 'inverter', { label: 'WR 1', watts: 1000 }),
+        n('dcdc1', 'dcdcCharger', { label: 'Booster 1', amps: 30 }),
+        n('mppt1', 'mpptController', { label: 'MPPT 1', amps: 30 }),
+        n('chg1', 'charger', { label: 'Zusatzlader', amps: 20 }),
+        n('fb', 'fuse', { label: '12V Sicherungskasten', rating: 40 }),
+        n('c1', 'consumer', { label: 'Pumpe', watts: 50 }),
+      ];
+
+      const out = performAutoWiring(nodes)!;
+
+      // 4 branches allocated to slots 1..4; 5th branch (fuse box) overflows to pass-through plus
+      const slottedBranches = out.edges.filter(
+        (ed) => ed.source === 'lynx' && /^slot-[1-4]-plus$/.test(ed.sourceHandle ?? '')
+      );
+      expect(slottedBranches).toHaveLength(4);
+      expect(new Set(slottedBranches.map((ed) => ed.sourceHandle)).size).toBe(4);
+
+      const overflowFb = out.edges.find((ed) => ed.source === 'lynx' && ed.target === 'fb');
+      expect(overflowFb).toMatchObject({ sourceHandle: 'plus', targetHandle: 'plus' });
+      expect(overflowFb?.data?.fuseSize).toBeGreaterThan(0);
+
+      const overflowConflicts = out.report.conflicts.filter((c) => c.kind === 'fused-busbar-slot-overflow');
+      expect(overflowConflicts).toHaveLength(1);
+      expect(overflowConflicts[0]?.ruleId).toBe('AUTO-FUSED-BUSBAR-OVERFLOW');
+      expect(overflowConflicts[0]?.nodeIds).toContain('lynx');
+      expect(overflowConflicts[0]?.nodeIds).toContain('fb');
+
+      // User-occupied slot reservation: manually wire slot-1 to a custom consumer
+      const userNodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }),
+        n('lynx', 'fusedBusbar', defaultLynxData),
+        n('inv1', 'inverter', { label: 'WR 1', watts: 1000 }),
+        n('custom', 'consumer', { label: 'Sonderlast', watts: 120 }),
+      ];
+      const userEdges = [
+        e({
+          id: 'u-slot1',
+          source: 'lynx',
+          target: 'custom',
+          sourceHandle: 'slot-1-plus',
+          targetHandle: 'plus',
+          data: { length: 1, edgeDomain: 'DC_12V', autoWired: false },
+        }),
+      ];
+      const reservedOut = performAutoWiring(userNodes, userEdges)!;
+      const invEdge = reservedOut.edges.find(
+        (ed) => ed.source === 'lynx' && ed.target === 'inv1' && ed.targetHandle === 'plus'
+      );
+      expect(invEdge?.sourceHandle).not.toBe('slot-1-plus');
+      expect(invEdge?.sourceHandle).toMatch(/^slot-[2-4]-plus$/);
+    });
+
+    it('flags fuseWarning in applyFuseSizes for unsafe slot ratings on both sourceNode and targetNode fusedBusbar handles', () => {
+      const lynx = n('lynx', 'fusedBusbar', {
+        ...defaultLynxData,
+        slot1Rating: 250, // oversized for 10 mm² cable (maxFuse = 30 A)
+        slot2Rating: 10, // undersized for 30 A booster
+      });
+      const inv = n('inv', 'inverter', { label: 'WR', watts: 500 });
+      const booster = n('dcdc', 'dcdcCharger', { label: 'Booster', amps: 30 });
+      const bat = n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' });
+
+      const edges = [
+        e({
+          id: 'e-bat',
+          source: 'bat',
+          target: 'lynx',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 0.2, crossSection: 35, edgeDomain: 'DC_12V' },
+        }),
+        // Source-side fusedBusbar slot: 250 A slot on 10 mm² cable -> oversized -> fuseWarning = true
+        e({
+          id: 'e-inv',
+          source: 'lynx',
+          target: 'inv',
+          sourceHandle: 'slot-1-plus',
+          targetHandle: 'plus',
+          data: { length: 1, crossSection: 10, edgeDomain: 'DC_12V' },
+        }),
+        // Target-side fusedBusbar slot: 10 A slot for 30 A booster -> undersized -> fuseWarning = true
+        e({
+          id: 'e-dcdc',
+          source: 'dcdc',
+          target: 'lynx',
+          sourceHandle: 'plus',
+          targetHandle: 'slot-2-plus',
+          data: { length: 1, crossSection: 16, edgeDomain: 'DC_12V' },
+        }),
+      ];
+
+      applyFuseSizes(edges, [bat, lynx, inv, booster], volts(12), undefined, edges);
+
+      expect(edges[1]?.data?.fuseSize).toBe(250);
+      expect(edges[1]?.data?.fuseWarning).toBe(true);
+      expect(edges[2]?.data?.fuseSize).toBe(10);
+      expect(edges[2]?.data?.fuseType).toBe('mega');
+      expect(edges[2]?.data?.fuseWarning).toBe(true);
+    });
+  });
 });

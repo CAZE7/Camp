@@ -252,6 +252,53 @@ describe('searchCanvasElements', () => {
     expect(searchCanvasElements('Frischwasser', waterSource).map((m) => m.id)).toEqual(['w-tank', 'we-1']);
     expect(searchCanvasElements('Lilie', waterSource).map((m) => m.id)).toEqual(['w-tank']);
   });
+
+  it('indexes fusedBusbar slot labels, slot fuse types (raw and localized), and electroblock eblModel', () => {
+    const extraNodes: PlannerFlowNode[] = [
+      ...electricNodes,
+      {
+        id: 'n-lynx',
+        type: 'fusedBusbar',
+        position: { x: 300, y: 200 },
+        data: {
+          label: 'Victron Lynx Distributor',
+          rating: 1000,
+          slot1Label: 'Wechselrichter',
+          slot1FuseType: 'mega',
+          slot1Rating: 250,
+          slot2Label: 'Ladebooster',
+          slot2FuseType: 'midi',
+          slot2Rating: 60,
+          slot3Label: 'MPPT Solar',
+          slot3FuseType: 'anl',
+          slot3Rating: 50,
+          slot4Label: '12V Verbraucher',
+          slot4FuseType: 'classT',
+          slot4Rating: 40,
+        },
+      },
+      {
+        id: 'n-ebl',
+        type: 'electroblock',
+        position: { x: 420, y: 200 },
+        data: {
+          label: 'Elektroblock',
+          eblModel: 'Schaudt EBL 227',
+          amps: 18,
+        },
+      },
+    ];
+    const extendedSource = { ...baseSource, nodes: extraNodes };
+
+    expect(searchCanvasElements('Ladebooster', extendedSource).map((m) => m.id)).toContain('n-lynx');
+    expect(searchCanvasElements('Wechselrichter', extendedSource).map((m) => m.id)).toContain('n-lynx');
+    expect(searchCanvasElements('12V Verbraucher', extendedSource).map((m) => m.id)).toContain('n-lynx');
+    expect(searchCanvasElements('MEGA', extendedSource).map((m) => m.id)).toContain('n-lynx');
+    expect(searchCanvasElements('classT', extendedSource).map((m) => m.id)).toContain('n-lynx');
+    expect(searchCanvasElements('Class T', extendedSource).map((m) => m.id)).toContain('n-lynx');
+    expect(searchCanvasElements('EBL 227', extendedSource).map((m) => m.id)).toEqual(['n-ebl']);
+    expect(searchCanvasElements('Schaudt', extendedSource).map((m) => m.id)).toEqual(['n-ebl']);
+  });
 });
 
 describe('CanvasSearchBar', () => {
