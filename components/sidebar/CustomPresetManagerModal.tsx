@@ -115,9 +115,11 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
 
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focusedPresetId, setFocusedPresetId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(() => createEmptyForm('battery'));
   const [feedback, setFeedback] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const selectedRecord = useMemo(
     () => (selectedId ? (presets.find((p) => p.id === selectedId) ?? null) : null),
@@ -135,14 +137,50 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
     );
   }, [presets, search]);
 
+  const activeTabbableId = useMemo(() => {
+    if (filteredPresets.length === 0) return null;
+    if (focusedPresetId && filteredPresets.some((p) => p.id === focusedPresetId)) {
+      return focusedPresetId;
+    }
+    if (selectedId && filteredPresets.some((p) => p.id === selectedId)) {
+      return selectedId;
+    }
+    return filteredPresets[0]?.id ?? null;
+  }, [filteredPresets, focusedPresetId, selectedId]);
+
   const selectRecord = (record: CustomHardwarePreset) => {
     setSelectedId(record.id);
+    setFocusedPresetId(record.id);
     setForm(formFromRecord(record));
     setFeedback(null);
   };
 
+  const handleOptionKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const count = filteredPresets.length;
+    if (count === 0) return;
+
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowDown') {
+      nextIndex = (index + 1) % count;
+    } else if (event.key === 'ArrowUp') {
+      nextIndex = (index - 1 + count) % count;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = count - 1;
+    }
+
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextPreset = filteredPresets[nextIndex];
+    if (!nextPreset) return;
+    setFocusedPresetId(nextPreset.id);
+    optionRefs.current.get(nextPreset.id)?.focus();
+  };
+
   const startNew = () => {
     setSelectedId(null);
+    setFocusedPresetId(null);
     setForm(createEmptyForm('battery'));
     setFeedback(null);
   };
@@ -240,6 +278,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
     const removedLabel = selectedRecord.label;
     removePreset(selectedRecord.id);
     setSelectedId(null);
+    setFocusedPresetId(null);
     setForm(createEmptyForm('battery'));
     setFeedback({ tone: 'info', text: `„${removedLabel}“ gelöscht.` });
   };
@@ -308,7 +347,9 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
             type="file"
             accept="application/json,.json"
             data-testid="custom-preset-import-input"
-            className="sr-only"
+            hidden
+            tabIndex={-1}
+            aria-hidden="true"
             onChange={(event) => {
               void handleImportFile(event);
             }}
@@ -347,21 +388,33 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
         </button>
       </div>
 
-      {/* Feedback Banner */}
-      {feedback && (
-        <div
-          role={feedback.tone === 'error' ? 'alert' : 'status'}
-          data-testid="custom-preset-feedback"
-          className={cn(
-            'border-b px-5 py-2 text-xs font-medium',
-            feedback.tone === 'error'
-              ? 'border-destructive/30 bg-destructive/10 text-destructive'
-              : 'border-border bg-muted/50 text-foreground'
-          )}
-        >
-          {feedback.text}
-        </div>
-      )}
+      {/* Feedback Live Regions (persistent mount for reliable screen reader announcements) */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid={feedback?.tone === 'info' ? 'custom-preset-feedback' : undefined}
+        className={
+          feedback?.tone === 'info'
+            ? 'border-b border-border bg-muted/50 px-5 py-2 text-xs font-medium text-foreground'
+            : 'sr-only'
+        }
+      >
+        {feedback?.tone === 'info' ? feedback.text : ''}
+      </div>
+      <div
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        data-testid={feedback?.tone === 'error' ? 'custom-preset-feedback' : undefined}
+        className={
+          feedback?.tone === 'error'
+            ? 'border-b border-destructive/30 bg-destructive/10 px-5 py-2 text-xs font-medium text-destructive'
+            : 'sr-only'
+        }
+      >
+        {feedback?.tone === 'error' ? feedback.text : ''}
+      </div>
 
       {/* Two-Column Body */}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[280px_1fr]">
@@ -395,12 +448,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
             </Button>
           </div>
 
-          <div
-            data-testid="custom-preset-list"
-            className="flex-1 overflow-y-auto p-2"
-            role="listbox"
-            aria-label="Gespeicherte eigene Modelle"
-          >
+          <div data-testid="custom-preset-list" className="flex-1 overflow-y-auto p-2">
             {filteredPresets.length === 0 ? (
               <p className="p-3 text-center text-xs text-muted-foreground">
                 {presets.length === 0
@@ -408,17 +456,28 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                   : 'Keine eigenen Modelle für diesen Suchbegriff.'}
               </p>
             ) : (
-              <div className="flex flex-col gap-1">
-                {filteredPresets.map((preset) => {
+              <div role="listbox" aria-label="Gespeicherte eigene Modelle" className="flex flex-col gap-1">
+                {filteredPresets.map((preset, index) => {
                   const active = preset.id === selectedId;
+                  const isTabbable = preset.id === activeTabbableId;
                   return (
                     <button
                       key={preset.id}
+                      ref={(node) => {
+                        if (node) {
+                          optionRefs.current.set(preset.id, node);
+                        } else {
+                          optionRefs.current.delete(preset.id);
+                        }
+                      }}
                       type="button"
                       role="option"
                       aria-selected={active}
+                      tabIndex={isTabbable ? 0 : -1}
                       data-testid={`custom-preset-item-${preset.id}`}
                       onClick={() => selectRecord(preset)}
+                      onFocus={() => setFocusedPresetId(preset.id)}
+                      onKeyDown={(event) => handleOptionKeyDown(event, index)}
                       className={cn(
                         'flex w-full flex-col gap-0.5 rounded border px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                         active
@@ -521,8 +580,10 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
             </div>
 
             {modeForCustomPresetType(form.type) === 'electric' && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-foreground">Unterstützte Systemspannungen</span>
+              <fieldset className="flex flex-col gap-1.5">
+                <legend className="mb-1.5 text-xs font-medium text-foreground">
+                  Unterstützte Systemspannungen
+                </legend>
                 <div className="flex flex-wrap gap-2">
                   {VOLTAGE_OPTIONS.map((v) => {
                     const checked = form.supportedVoltages.includes(v);
@@ -535,14 +596,14 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleVoltage(v)}
-                          className="h-3.5 w-3.5 rounded border-border"
+                          className="h-3.5 w-3.5 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         />
                         <span>{v} V</span>
                       </label>
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
             )}
 
             <div className="flex flex-col">
@@ -581,7 +642,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                       id="cpm-chemistry"
                       value={strValue(form.data, 'chemistry') || 'LiFePO4'}
                       onChange={(e) => updateDataField('chemistry', e.target.value)}
-                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground"
+                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       {BATTERY_CHEMISTRIES.map((chem) => (
                         <option key={chem} value={chem}>
@@ -674,7 +735,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                       id="cpm-controlSignal"
                       value={strValue(form.data, 'controlSignal') || 'dplus'}
                       onChange={(e) => updateDataField('controlSignal', e.target.value)}
-                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground"
+                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       <option value="dplus">D+ Signal</option>
                       <option value="ign">Zündplus (IGN)</option>
@@ -806,7 +867,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                             value={slot.label}
                             onChange={(e) => updateDataField(`slot${slotNum}Label`, e.target.value)}
                             placeholder={`Abgang ${slotNum}`}
-                            className="h-8 w-full rounded border border-border bg-card px-2 text-xs text-foreground"
+                            className="h-8 w-full rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           />
                           <div className="grid grid-cols-2 gap-2">
                             <input
@@ -818,7 +879,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                               onChange={(e) =>
                                 updateDataField(`slot${slotNum}Rating`, parseOptionalNumber(e.target.value))
                               }
-                              className="h-8 w-full rounded border border-border bg-card px-2 text-xs text-foreground"
+                              className="h-8 w-full rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             />
                             <select
                               aria-label={`Abgang F${slotNum} Sicherungsbauform`}
@@ -828,7 +889,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                                   updateDataField(`slot${slotNum}FuseType`, e.target.value);
                                 }
                               }}
-                              className="h-8 w-full rounded border border-border bg-card px-1.5 text-xs text-foreground"
+                              className="h-8 w-full rounded border border-border bg-card px-1.5 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                               {FUSE_TYPES.map((ft) => (
                                 <option key={ft} value={ft}>
@@ -875,7 +936,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                           updateDataField('fuseType', e.target.value);
                         }
                       }}
-                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground"
+                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       {FUSE_TYPES.map((ft) => (
                         <option key={ft} value={ft}>
@@ -900,7 +961,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                       type="checkbox"
                       checked={form.data.interlocked !== false}
                       onChange={(e) => updateDataField('interlocked', e.target.checked)}
-                      className="h-4 w-4 rounded border-border"
+                      className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     />
                     <span>Gegenseitig verriegelt</span>
                   </label>
@@ -926,7 +987,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                       type="checkbox"
                       checked={Boolean(form.data.hasInternalTrennrelais)}
                       onChange={(e) => updateDataField('hasInternalTrennrelais', e.target.checked)}
-                      className="h-4 w-4 rounded border-border"
+                      className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     />
                     <span>Internes Trennrelais</span>
                   </label>
@@ -935,7 +996,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                       type="checkbox"
                       checked={Boolean(form.data.hasInternalShunt)}
                       onChange={(e) => updateDataField('hasInternalShunt', e.target.checked)}
-                      className="h-4 w-4 rounded border-border"
+                      className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     />
                     <span>Interner Shunt</span>
                   </label>
@@ -958,7 +1019,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                       id="cpm-shore-system"
                       value={strValue(form.data, 'systemForm') || 'TN-S'}
                       onChange={(e) => updateDataField('systemForm', e.target.value)}
-                      className="insp-field__input min-h-9 text-xs"
+                      className="insp-field__input min-h-9 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       {(['TN-S', 'TN-C', 'TT', 'IT'] as const).map((formValue) => (
                         <option key={formValue} value={formValue}>
@@ -972,7 +1033,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                       type="checkbox"
                       checked={form.data.hasRcd !== false}
                       onChange={(e) => updateDataField('hasRcd', e.target.checked)}
-                      className="h-4 w-4 rounded border-border"
+                      className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     />
                     <span>Mit FI/LS (RCD)</span>
                   </label>
