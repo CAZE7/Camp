@@ -37,10 +37,12 @@ const planState = vi.hoisted(() => ({
   canUndo: false,
   canRedo: false,
   readOnlyShare: false,
+  electricalRevision: 1,
 }));
 
 const spies = vi.hoisted(() => ({
   setPlannerMessage: vi.fn(),
+  applyAutoFixPlan: vi.fn(() => 0),
   setSelectedNodes: vi.fn(),
   setSelectedEdges: vi.fn(),
   focusElement: vi.fn(),
@@ -94,11 +96,15 @@ vi.mock('../hooks/useLiveValidation', () => ({
   useLiveValidation: () => [warning],
   useVerificationReport: () => ({ verdict: 'ok', coverage: [], findings: [] }),
 }));
-vi.mock('../utils/verificationWarnings', () => ({
-  // `tone` ist 'ok' | 'warn' | 'bad' (`verificationWarnings.ts`). Der Mock stand
-  // auf 'good' — das fiel nicht auf, solange die Hülle kein Siegel rendert.
-  verificationSummary: () => ({ label: 'Alles geprüft', tone: 'ok' }),
-}));
+vi.mock('../utils/verificationWarnings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/verificationWarnings')>();
+  return {
+    ...actual,
+    // `tone` ist 'ok' | 'warn' | 'bad' (`verificationWarnings.ts`). Der Mock stand
+    // auf 'good' — das fiel nicht auf, solange die Hülle kein Siegel rendert.
+    verificationSummary: () => ({ label: 'Alles geprüft', tone: 'ok' }),
+  };
+});
 vi.mock('../utils/verificationActions', () => ({
   nextStepSummary: () => 'Als Nächstes: Verbraucher ergänzen.',
 }));

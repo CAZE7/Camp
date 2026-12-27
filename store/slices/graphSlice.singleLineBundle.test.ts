@@ -377,4 +377,55 @@ describe('graphSlice single-line bundle mutations', () => {
     expect(remainingIds).not.toContain('e-inv-plus');
     expect(remainingIds).toContain('e-inv-minus');
   });
+
+  it('blocks isValidConnection, onConnect, and reconnectEdge in electric single-line view while allowing detail and water views', () => {
+    const plan = makeDualBusbarPlan();
+    // Remove consumer plus wire so a battery/busbar -> consumer connection would be electrically valid in detail view.
+    plan.edges = plan.edges.filter((e) => e.id !== 'e-c1-plus');
+    seedStore(plan, 'single-line');
+
+    const candidate = {
+      source: 'bus-plus',
+      target: 'c-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    };
+
+    const initialEdges = usePlannerStore.getState().edges;
+    expect(usePlannerStore.getState().isValidConnection(candidate)).toBe(false);
+
+    usePlannerStore.getState().onConnect(candidate);
+    expect(usePlannerStore.getState().edges).toBe(initialEdges);
+    expect(usePlannerStore.getState().edges).toHaveLength(5);
+
+    const reconnectResult = usePlannerStore.getState().reconnectEdge('e-inv-plus', candidate);
+    expect(reconnectResult).toEqual({ status: 'blocked', reason: 'single-line' });
+    expect(usePlannerStore.getState().edges).toBe(initialEdges);
+
+    // Switching back to detail view allows the exact same connection again.
+    usePlannerStore.setState({ planView: 'detail' });
+    expect(usePlannerStore.getState().isValidConnection(candidate)).toBe(true);
+    usePlannerStore.getState().onConnect(candidate);
+    expect(usePlannerStore.getState().edges).toHaveLength(6);
+
+    // Water mode remains connectable even if planView is 'single-line'.
+    usePlannerStore.setState({
+      viewMode: 'water',
+      planView: 'single-line',
+      waterNodes: [
+        { id: 'tank-1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { label: 'Tank' } },
+        { id: 'pump-1', type: 'pump', position: { x: 200, y: 0 }, data: { label: 'Pumpe' } },
+      ],
+      waterEdges: [],
+    });
+    const waterCandidate = {
+      source: 'tank-1',
+      target: 'pump-1',
+      sourceHandle: 'out',
+      targetHandle: 'in',
+    };
+    expect(usePlannerStore.getState().isValidConnection(waterCandidate)).toBe(true);
+    usePlannerStore.getState().onConnect(waterCandidate);
+    expect(usePlannerStore.getState().waterEdges).toHaveLength(1);
+  });
 });

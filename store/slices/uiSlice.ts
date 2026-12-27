@@ -374,6 +374,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         nodes: nodesWithUniqueDesignators(plan.nodes as PlannerFlowNode[]),
         edges: plan.edges as Edge<CableEdgeData>[],
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
         waterNodes: nodesWithUniqueDesignators(plan.waterNodes as PlannerFlowNode[]),
         waterEdges: plan.waterEdges as PlannerWaterEdge[],
         selectedNodes: [],
@@ -419,6 +420,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
           }
         : { lockedMutationErrors: [] }),
       electricalRevision: state.electricalRevision + 1,
+      contentRevision: (state.contentRevision ?? 0) + 1,
       selectedNodes: [],
       selectedEdges: [],
       highlightedNodeId: null,
@@ -468,6 +470,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
           waterNodes: nextWaterNodes,
           waterEdges: nextWaterEdges,
           electricalRevision: state.electricalRevision + 1,
+          contentRevision: (state.contentRevision ?? 0) + 1,
         }),
         readOnlyShare: false,
         readOnlySharePlan: null,
