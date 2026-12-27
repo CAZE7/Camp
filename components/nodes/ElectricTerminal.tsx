@@ -59,7 +59,7 @@ export function getTerminalPinLabel(nodeType: string, handleId: string, handleTy
   if (domain === 'Solar') {
     return handleId === 'minus' ? 'PV−' : 'PV+';
   }
-  if (nodeType === 'ground') return 'PE';
+  if (nodeType === 'ground') return 'GND';
   return handleId === 'minus' ? '−' : '+';
 }
 
@@ -112,7 +112,7 @@ export function getTerminalAccessibleLabel(
   if (domain === 'Solar') {
     return handleId === 'minus' ? 'PV− Solar Minus' : 'PV+ Solar Plus';
   }
-  if (nodeType === 'ground') return 'PE Masse';
+  if (nodeType === 'ground') return 'GND Masse';
   return handleId === 'minus' ? 'Minus' : 'Plus';
 }
 

@@ -334,7 +334,7 @@ export function resolveHandleAccessibleName(handle: HTMLElement): string {
     if (domain === 'Solar') {
       return id.includes('minus') ? 'PV− Solar Minus' : 'PV+ Solar Plus';
     }
-    if (nodeType === 'ground') return 'PE Masse';
+    if (nodeType === 'ground') return 'GND Masse';
   }
 
   return id.includes('plus')

@@ -46,7 +46,7 @@ function formatHandleLabel(
   if (domain === 'Solar') {
     return id.includes('minus') ? 'PV− (Solar)' : 'PV+ (Solar)';
   }
-  if (nodeType === 'ground') return 'PE Masse';
+  if (nodeType === 'ground') return 'GND Masse';
   if (id === 'plus') return 'Plus (+)';
   if (id === 'minus') return 'Minus (−)';
   if (id === 'in') return 'Eingang';
