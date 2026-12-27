@@ -501,7 +501,10 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
     expect(starter.filter((value) => value === 'G5')).toHaveLength(1);
     expect(starter.filter((value) => value === 'W1')).toHaveLength(1);
     expect(starter.filter((value) => value === 'E1')).toHaveLength(1);
-    expect(starter).toEqual(expect.arrayContaining(['G1.2', 'G4', 'G5', 'W1.2', 'E1.2', 'E1.3']));
+    expect(starter).toEqual(
+      expect.arrayContaining(['G1', 'G2', 'G3', 'G4', 'G5', 'W1', 'W2', 'T1', 'E1', 'E2', 'E3', 'E4'])
+    );
+    expect(starter.every((value) => !value.includes('.'))).toBe(true);
   });
 
   it('besteht den eigenen Prüfbericht ohne Fehlschlag und ohne Sicherung 0 auf allen Vorlagen (H1/H6/H7/M13)', () => {

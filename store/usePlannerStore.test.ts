@@ -875,7 +875,7 @@ describe('usePlannerStore', () => {
       expect(result.current.selectedNodes).toHaveLength(1);
       expect(clone.id).not.toBe(battery.id);
       expect(clone.id.startsWith('battery-')).toBe(true);
-      expect(clone.data).toMatchObject({ capacity: 100, chemistry: 'LiFePO4', designator: 'G1.2' });
+      expect(clone.data).toMatchObject({ capacity: 100, chemistry: 'LiFePO4', designator: 'G2' });
       expect(result.current.nodes.find((n) => n.id === 'battery')?.data).toMatchObject({
         designator: 'G1',
       });
@@ -932,8 +932,8 @@ describe('usePlannerStore', () => {
       expect(secondPaste.position.y % 16).toBe(0);
       expect(collidingNodeIds(firstPaste, result.current.nodes)).toEqual([]);
       expect(collidingNodeIds(secondPaste, result.current.nodes)).toEqual([]);
-      expect(firstPaste.data).toMatchObject({ designator: 'E1.2' });
-      expect(secondPaste.data).toMatchObject({ designator: 'E1.3' });
+      expect(firstPaste.data).toMatchObject({ designator: 'E2' });
+      expect(secondPaste.data).toMatchObject({ designator: 'E3' });
     });
 
     it('isolates electric and water domains for copy, paste, and duplicate', () => {
@@ -1302,9 +1302,9 @@ describe('usePlannerStore', () => {
       });
 
       const designators = result.current.nodes.map((n) => n.data.designator);
-      expect(designators).toEqual(['G1', 'G1.2']);
+      expect(designators).toEqual(['G1', 'G2']);
       expect(new Set(designators).size).toBe(designators.length);
-      expect(result.current.selectedNodes[0]?.data.designator).toBe('G1.2');
+      expect(result.current.selectedNodes[0]?.data.designator).toBe('G2');
     });
 
     it('normalizes remaining designators on onNodesChange remove and avoids collisions on subsequent addNode', () => {
@@ -1334,7 +1334,7 @@ describe('usePlannerStore', () => {
       });
 
       const designators = result.current.nodes.map((n) => n.data.designator);
-      expect(designators).toEqual(['G1', 'G1.2']);
+      expect(designators).toEqual(['G1', 'G2']);
       expect(new Set(designators).size).toBe(designators.length);
     });
 
@@ -1351,7 +1351,7 @@ describe('usePlannerStore', () => {
         usePlannerStore.setState({ nodes: [staleBattery], edges: [] });
         result.current.addNode('battery', 'Batterie 3', { x: 448, y: 64 });
       });
-      expect(result.current.nodes.map((n) => n.data.designator)).toEqual(['G1', 'G1.2']);
+      expect(result.current.nodes.map((n) => n.data.designator)).toEqual(['G1', 'G2']);
 
       // Simulate a plan with a stale E1.2 consumer before applySizingHandoff adds a heater consumer
       const staleConsumer: Node = {
@@ -1377,7 +1377,7 @@ describe('usePlannerStore', () => {
       const consumerDesignators = result.current.nodes
         .filter((n) => n.type === 'consumer')
         .map((n) => n.data.designator);
-      expect(consumerDesignators).toEqual(['E1', 'E1.2']);
+      expect(consumerDesignators).toEqual(['E1', 'E2']);
       expect(new Set(consumerDesignators).size).toBe(consumerDesignators.length);
     });
   });

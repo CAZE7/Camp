@@ -223,7 +223,7 @@ describe('migratePlannerPersisted', () => {
     expect(ok?.data).toEqual({ label: 'Aufbau', capacity: 100, chemistry: 'AGM', designator: 'G1' });
     // Falsch getippte BEKANNTE Felder fliegen raus (Leseschicht fällt auf
     // dokumentierte Defaults), unbekannte bleiben:
-    expect(muell?.data).toEqual({ label: 'Alt', designator: 'G1.2' });
+    expect(muell?.data).toEqual({ label: 'Alt', designator: 'G2' });
   });
 
   it('DOM-004: Schema-Validierung entfernt falsch getippte bekannte Kantenfelder', () => {
