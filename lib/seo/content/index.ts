@@ -13,6 +13,7 @@ import { EBL_NACHRUESTUNG_CONTENT } from './beispiele/ebl-nachruestung';
 import { EXPEDITION_48V_CONTENT } from './beispiele/expedition-48v';
 import { GROSSES_AUTARK_CONTENT } from './beispiele/grosses-autark-setup';
 import { NETZVORRANGSCHALTUNG_230V_CONTENT } from './beispiele/netzvorrangschaltung-230v';
+import { POWERSTATION_HYBRID_CONTENT } from './beispiele/powerstation-hybrid';
 import { WOCHENEND_CAMPER_CONTENT } from './beispiele/wochenend-camper';
 import { AC_230V_CONTENT } from './230v';
 import { AGM_CONTENT } from './agm';
@@ -37,6 +38,7 @@ import { NETZVORRANGSCHALTUNG_CONTENT } from './netzvorrangschaltung';
 import { CAMPER_ELEKTRIK_PILLAR } from './pillar';
 import { POWERSTATION_ODER_FESTVERBAU_CONTENT } from './powerstation-oder-festverbau';
 import { RECHNER_HUB_CONTENT } from './rechner-hub';
+import { RECHNER_LADEBOOSTER_CONTENT } from './rechner-ladebooster';
 import { RECHNER_WECHSELRICHTER_CONTENT } from './rechner-wechselrichter';
 import { SCHALTPLAN_CONTENT } from './schaltplan';
 import { SCHALTPLAN_PROGRAMME_CONTENT } from './schaltplan-programme';
@@ -81,11 +83,13 @@ export const CONTENT_PAGES: readonly SeoPageContent[] = [
   EXPEDITION_48V_CONTENT,
   NETZVORRANGSCHALTUNG_230V_CONTENT,
   EBL_NACHRUESTUNG_CONTENT,
+  POWERSTATION_HYBRID_CONTENT,
   RECHNER_HUB_CONTENT,
   SPANNUNGSABFALL_12V_CONTENT,
   BATTERIEKAPAZITAET_CONTENT,
   SOLARANLAGE_CONTENT,
   RECHNER_WECHSELRICHTER_CONTENT,
+  RECHNER_LADEBOOSTER_CONTENT,
   STROMVERBRAUCH_CONTENT,
   KUEHLSCHRANK_12V_CONTENT,
   ELEKTRIK_FEHLER_CONTENT,

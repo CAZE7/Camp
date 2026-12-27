@@ -34,6 +34,40 @@ export function readSavedVehicleTemplateId(): string | null {
   }
 }
 
+/**
+ * Speichert eine gültige `vehicleTemplateId` leichtgewichtig in `PLANNER_STORAGE_KEY`
+ * und bewahrt alle bestehenden Schaltplan-Daten (`nodes`, `edges`, `version` usw.).
+ */
+export function writeSavedVehicleTemplateId(vehicleTemplateId: string): void {
+  if (typeof window === 'undefined') return;
+  if (!vehicleTemplates.some((v) => v.id === vehicleTemplateId)) return;
+  try {
+    const raw = window.localStorage.getItem(PLANNER_STORAGE_KEY);
+    let parsed: Record<string, unknown> = {};
+    if (raw) {
+      const candidate: unknown = JSON.parse(raw);
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        parsed = candidate as Record<string, unknown>;
+      }
+    }
+    const existingState =
+      parsed.state && typeof parsed.state === 'object' && !Array.isArray(parsed.state)
+        ? (parsed.state as Record<string, unknown>)
+        : {};
+    const nextPayload = {
+      ...parsed,
+      state: {
+        ...existingState,
+        vehicleTemplateId,
+      },
+      version: typeof parsed.version === 'number' ? parsed.version : 2,
+    };
+    window.localStorage.setItem(PLANNER_STORAGE_KEY, JSON.stringify(nextPayload));
+  } catch {
+    // Speicher im Privatmodus oder bei defektem JSON nicht überschreiben.
+  }
+}
+
 export type SystemVoltage = (typeof SYSTEM_VOLTAGES)[number];
 
 export type OnboardingSourceId = 'solar' | 'booster' | 'landstrom';

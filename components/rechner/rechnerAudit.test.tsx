@@ -496,40 +496,41 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(status().querySelector('#rechner-fehler')).not.toBeInTheDocument();
   });
 
-  it('LadeboosterVergleich schaltet role="alert" sowie aria-invalid und aria-describedby je Feld um', () => {
+  it('LadeboosterVergleich rendert LadeboosterRechner, leert veraltete Ausgaben bei Fehler und setzt aria-invalid je Feld', async () => {
     const { container } = render(<LadeboosterVergleich />);
-    const ah = screen.getByLabelText('Batteriekapazität (Ah)');
+    const ah = await screen.findByLabelText('Batteriekapazität (Ah)');
     const hours = screen.getByLabelText('Gewünschte Fahrzeit (h)');
     const alternator = screen.getByLabelText('Lichtmaschine (A)');
-    const note = container.querySelector<HTMLElement>('#lb-result-note');
 
-    expect(note).toBeInTheDocument();
-    expect(note).not.toHaveAttribute('role');
     expect(ah).not.toHaveAttribute('aria-invalid');
     expect(hours).not.toHaveAttribute('aria-invalid');
     expect(alternator).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
 
-    fireEvent.input(ah, { target: { value: '10' } });
-    expect(note).toHaveAttribute('role', 'alert');
-    expect(note?.textContent).toContain('Bitte Werte innerhalb der angegebenen Grenzen eingeben');
+    fireEvent.change(ah, { target: { value: '10' } });
+    const errorEl = container.querySelector<HTMLElement>('#ladebooster-fehler');
+    expect(errorEl).toBeInTheDocument();
+    expect(errorEl?.textContent).toContain('zwischen 50 und 1.200 Ah');
+    expect(screen.queryByText('90-A-Klasse')).not.toBeInTheDocument();
     expect(ah).toHaveAttribute('aria-invalid', 'true');
-    expect(ah).toHaveAttribute('aria-describedby', 'lb-result-note');
+    expect(ah).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
     expect(hours).not.toHaveAttribute('aria-invalid');
     expect(hours).not.toHaveAttribute('aria-describedby');
     expect(alternator).not.toHaveAttribute('aria-invalid');
     expect(alternator).not.toHaveAttribute('aria-describedby');
 
-    fireEvent.input(hours, { target: { value: '0' } });
-    fireEvent.input(alternator, { target: { value: '500' } });
+    fireEvent.change(hours, { target: { value: '0' } });
+    fireEvent.change(alternator, { target: { value: '500' } });
     expect(hours).toHaveAttribute('aria-invalid', 'true');
-    expect(hours).toHaveAttribute('aria-describedby', 'lb-result-note');
+    expect(hours).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
     expect(alternator).toHaveAttribute('aria-invalid', 'true');
-    expect(alternator).toHaveAttribute('aria-describedby', 'lb-result-note');
+    expect(alternator).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
 
-    fireEvent.input(ah, { target: { value: '330' } });
-    fireEvent.input(hours, { target: { value: '5' } });
-    fireEvent.input(alternator, { target: { value: '180' } });
-    expect(note).not.toHaveAttribute('role');
+    fireEvent.change(ah, { target: { value: '330' } });
+    fireEvent.change(hours, { target: { value: '5' } });
+    fireEvent.change(alternator, { target: { value: '180' } });
+    expect(container.querySelector('#ladebooster-fehler')).not.toBeInTheDocument();
+    expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
     expect(ah).not.toHaveAttribute('aria-invalid');
     expect(ah).not.toHaveAttribute('aria-describedby');
     expect(hours).not.toHaveAttribute('aria-invalid');

@@ -634,4 +634,27 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
       usePlannerStore.setState({ readOnlyShare: false });
     }
   });
+
+  it('stapelt die Schritt-Kopfzeile unter sm über dem EBL-Knopf und verteilt alle drei Schritte gleichmäßig', () => {
+    render(<OnboardingWizard />);
+
+    const stepper = screen.getByTestId('onboarding-stepper');
+    const stickyHeader = stepper.parentElement;
+    expect(stickyHeader).toHaveClass('flex-col', 'sm:flex-row');
+    expect(stepper).toHaveClass('w-full', 'sm:w-auto', 'sm:flex-1');
+
+    const stepWrappers = Array.from(stepper.children);
+    expect(stepWrappers).toHaveLength(3);
+    for (const wrapper of stepWrappers) {
+      expect(wrapper).toHaveClass('flex-1', 'sm:last:flex-none');
+      expect(wrapper.className).not.toMatch(/(?:^|\s)last:flex-none(?:\s|$)/);
+    }
+
+    for (const btn of within(stepper).getAllByRole('button')) {
+      expect(btn).toHaveClass('min-h-11');
+    }
+
+    const eblBtn = screen.getByTestId('onboarding-open-ebl-wizard');
+    expect(eblBtn).toHaveClass('min-h-11', 'w-full', 'sm:w-auto');
+  });
 });

@@ -13,6 +13,7 @@ export const NODE_TYPE_DESIGNATOR_BASE: Readonly<Record<string, string>> = {
   mpptController: 'G4',
   dcdcCharger: 'G5',
   acBatteryCharger: 'G6',
+  powerstation: 'G7',
   consumer: 'E1',
   consumer230v: 'E2',
   fuse: 'F1',

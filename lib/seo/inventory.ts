@@ -87,26 +87,21 @@ const CALCULATOR_WEB_APPLICATIONS: Record<CalculatorId, WebApplicationCapabiliti
       'Kabelquerschnitt und Absicherung für die Zuleitung zum Wechselrichter prüfen',
     ],
   },
+  ladebooster: {
+    browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
+    features: [
+      'Benötigten Ladestrom aus Batteriekapazität, Batteriechemie (LiFePO4 oder AGM/Gel/Blei) und gewünschter Fahrzeit berechnen',
+      'Passende Ladebooster-Geräteklasse (30 A, 60 A oder 90 A) im passenden C-Fenster einordnen',
+      'Lichtmaschinenlast inklusive 90-%-Wirkungsgrad, 20-A-Fahrzeuglast und Konstantspannungszuschlag abschätzen',
+      'Warnhinweis bei Lichtmaschinenlast über 80 % ausgeben',
+    ],
+  },
 };
 
 /** Liefert die typisierten WebApplication-Fähigkeiten eines eingebauten Rechners. */
 export function webApplicationForCalculator(calculatorId: CalculatorId): WebApplicationCapabilities {
   return CALCULATOR_WEB_APPLICATIONS[calculatorId];
 }
-
-/**
- * Fähigkeitsangaben für den eingebetteten Ladestrom-Rechner auf
- * `/camper-elektrik/ladebooster/` (`LadeboosterVergleich`).
- */
-const LADEBOOSTER_WEB_APPLICATION: WebApplicationCapabilities = {
-  browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
-  features: [
-    'Benötigten Ladestrom aus Batteriekapazität, Batteriechemie (LiFePO4 oder AGM/Gel/Blei) und gewünschter Fahrzeit berechnen',
-    'Passende Ladebooster-Geräteklasse (30 A, 60 A oder 90 A) im passenden C-Fenster einordnen',
-    'Lichtmaschinenlast inklusive 90-%-Wirkungsgrad, 20-A-Fahrzeuglast und Konstantspannungszuschlag abschätzen',
-    'Warnhinweis bei Lichtmaschinenlast über 80 % ausgeben',
-  ],
-};
 
 /** Open-Graph-Typ einer Seite — abgeleitet aus ihren deklarierten Schema-Typen. */
 export function expectedOgTypeFor(entry: Pick<PageEntry, 'structuredData'>): 'website' | 'article' {
@@ -514,22 +509,17 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
   const calculators = [
     ...new Set(page.sections.flatMap((section) => (section.calculator ? [section.calculator] : []))),
   ];
-  const hasCalculator = calculators.length > 0;
-  const primaryCalculator = calculators[0];
   const isLadeboosterPage = page.path === '/camper-elektrik/ladebooster/';
+  const effectiveCalculators =
+    isLadeboosterPage && !calculators.includes('ladebooster')
+      ? [...calculators, 'ladebooster' as const]
+      : calculators;
+  const hasCalculator = effectiveCalculators.length > 0;
+  const primaryCalculator = effectiveCalculators[0];
   const isCollection = (page.collection?.length ?? 0) > 0;
   const hasItemList = (page.itemList?.length ?? 0) > 0;
-  const types = structuredDataOf(
-    (page.faq?.length ?? 0) > 0,
-    hasCalculator || isLadeboosterPage,
-    isCollection,
-    hasItemList
-  );
-  const webApplication = primaryCalculator
-    ? webApplicationForCalculator(primaryCalculator)
-    : isLadeboosterPage
-      ? LADEBOOSTER_WEB_APPLICATION
-      : undefined;
+  const types = structuredDataOf((page.faq?.length ?? 0) > 0, hasCalculator, isCollection, hasItemList);
+  const webApplication = primaryCalculator ? webApplicationForCalculator(primaryCalculator) : undefined;
   return {
     path: page.path,
     label: page.h1,
@@ -554,7 +544,7 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     description: page.description,
     ...(page.absoluteTitle ? { absoluteTitle: true } : {}),
     ...(page.ogImage ? { ogImage: page.ogImage } : {}),
-    ...(hasCalculator ? { calculators } : {}),
+    ...(hasCalculator ? { calculators: effectiveCalculators } : {}),
     ...(webApplication ? { webApplication } : {}),
   };
 }

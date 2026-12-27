@@ -238,4 +238,21 @@ describe('VerificationSeal — Barrierefreiheit & Fokusführung', () => {
     expect(screen.queryByTestId('verification-seal-panel')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('zeigt in der Panel-Variante Beschriftung, Verdikt und Regel-Abdeckung ohne Toolbar-Ausblendung', () => {
+    const summary = summaryFor(healthyDcPlan());
+    render(<VerificationSeal summary={summary} variant="panel" />);
+
+    const trigger = screen.getByTestId('verification-seal-toggle');
+    expect(trigger).toHaveClass('w-full', 'min-h-11');
+    expect(trigger).toHaveTextContent(`Prüfbericht · ${summary.label}`);
+    expect(trigger).toHaveTextContent(
+      `${summary.exercised}/${summary.exercised + summary.notApplicable} Regeln`
+    );
+    expect(trigger.querySelector('.cad-tb-explain')).toBeNull();
+    expect(trigger.querySelector('.cad-seal-badge')).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(screen.getByTestId('verification-seal-panel')).toBeInTheDocument();
+  });
 });

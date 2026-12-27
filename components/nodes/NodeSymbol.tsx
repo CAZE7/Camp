@@ -13,6 +13,12 @@ const SYMBOLS: Record<
   { symbol: IecSymbolIcon; code: string; tone: string; dinCode: string }
 > = {
   battery: { symbol: IEC_SYMBOLS.battery, code: 'BAT', dinCode: 'G1', tone: 'node-symbol--dc' },
+  powerstation: {
+    symbol: IEC_SYMBOLS.powerstation,
+    code: 'PS',
+    dinCode: 'G7',
+    tone: 'node-symbol--dc',
+  },
   charger: { symbol: IEC_SYMBOLS.charger, code: 'CHG', dinCode: 'G2', tone: 'node-symbol--measure' },
   mpptController: {
     symbol: IEC_SYMBOLS.mpptController,

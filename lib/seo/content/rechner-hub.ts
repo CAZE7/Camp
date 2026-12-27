@@ -13,9 +13,9 @@ import { itemListFromSections } from './itemListFromSections';
 const RECHNER_HUB_SECTIONS: readonly ContentSection[] = [
   {
     id: 'elektrik',
-    heading: 'Elektrik: Kabel, Spannung, Batterie, Solar, Wechselrichter',
+    heading: 'Elektrik: Kabel, Spannung, Batterie, Solar, Wechselrichter, Ladebooster',
     body: [
-      'Die fünf elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag, und der Wechselrichter-Rechner prüft Dauerleistung, Anlaufspitzen und DC-Eingangsstrom.',
+      'Die sechs elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag, der Wechselrichter-Rechner prüft Dauerleistung, Anlaufspitzen und DC-Eingangsstrom, und der Ladebooster-Rechner bestimmt Ladestrom, Geräteklasse und Lichtmaschinenlast.',
     ],
     definitions: [
       {
@@ -43,6 +43,11 @@ const RECHNER_HUB_SECTIONS: readonly ContentSection[] = [
         description:
           'Berechnet Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V.',
       },
+      {
+        term: 'Ladebooster',
+        description:
+          'Ermittelt Ziel-Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast aus Batteriekapazität, Chemie und Fahrzeit.',
+      },
     ],
     links: [
       { href: '/camper-elektrik/kabelquerschnitt/', label: '12V-Kabelquerschnitt berechnen' },
@@ -51,6 +56,7 @@ const RECHNER_HUB_SECTIONS: readonly ContentSection[] = [
       { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
       { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
       { href: '/rechner/wechselrichter/', label: 'Wechselrichter-Größe berechnen' },
+      { href: '/rechner/ladebooster/', label: 'Ladebooster-Größe berechnen' },
     ],
   },
   {
@@ -109,9 +115,9 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
   title: 'Rechner für Camper-Elektrik, Solar und Heizlast',
   absoluteTitle: true,
   description:
-    'Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solar, Wechselrichter, Heizlast und Dach.',
+    'Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster, Heizlast und Dach.',
   h1: 'Rechner für den Camper-Ausbau',
-  lead: 'Sieben Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Wechselrichter-Anlaufspitzen bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.',
+  lead: 'Acht Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Ladebooster und Wechselrichter bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
@@ -143,6 +149,7 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
     { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
     { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
     { href: '/rechner/wechselrichter/', label: 'Wechselrichter-Größe berechnen' },
+    { href: '/rechner/ladebooster/', label: 'Ladebooster-Größe berechnen' },
     { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt berechnen' },
     { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall berechnen' },
     { href: '/tools/heizung/', label: 'Heizlast-Rechner' },

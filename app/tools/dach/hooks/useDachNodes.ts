@@ -323,20 +323,24 @@ export function useDachNodes(
     }
 
     if (pendingVehicleIdRef.current) {
-      if (selectedVehicle.id !== pendingVehicleIdRef.current) return;
+      const matchedPending = selectedVehicle.id === pendingVehicleIdRef.current;
       pendingVehicleIdRef.current = null;
-      // Aktualisiert onNodeResize auf allen Knoten nach Übernahme des geladenen Fahrzeugs.
-      setNodes((nds: Node<RoofNodeData>[]) =>
-        validateRoofNodes(
-          nds.map((node) =>
-            node.id === 'background'
-              ? createBackgroundNode(selectedVehicle, onNodeResize)
-              : { ...node, data: { ...node.data, onNodeResize } }
-          ),
-          selectedVehicle
-        )
-      );
-      return;
+      if (matchedPending) {
+        // Aktualisiert onNodeResize auf allen Knoten nach Übernahme des geladenen Fahrzeugs.
+        setNodes((nds: Node<RoofNodeData>[]) =>
+          validateRoofNodes(
+            nds.map((node) =>
+              node.id === 'background'
+                ? createBackgroundNode(selectedVehicle, onNodeResize)
+                : { ...node, data: { ...node.data, onNodeResize } }
+            ),
+            selectedVehicle
+          )
+        );
+        return;
+      }
+      // Ein höher priorisiertes Fahrzeug (URL-Parameter oder geteiltes Fahrzeugprofil)
+      // hat Vorrang vor dem älteren Dach-Speicherstand — unten regulär umschalten.
     }
 
     if (lastVehicleIdRef.current !== selectedVehicle.id) {

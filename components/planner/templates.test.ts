@@ -38,6 +38,7 @@ describe('PLANNER_TEMPLATES', () => {
       'autark-48v',
       'nvs-230v',
       'ebl-retrofit',
+      'powerstation-hybrid',
     ]);
     for (const template of PLANNER_TEMPLATES) {
       expect(TEMPLATES_DICT[template.id], `Vorlage fehlt: ${template.id}`).toBeDefined();

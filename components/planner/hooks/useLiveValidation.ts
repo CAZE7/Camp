@@ -265,6 +265,7 @@ export function useLiveValidation(
     const solarNodes: Node[] = [];
     const chargers: Node[] = [];
     const batteries: Node[] = [];
+    const powerstations: Node[] = [];
     const consumers: Node[] = [];
     const inverters: Node[] = [];
     const dcdcChargers: Node[] = [];
@@ -287,6 +288,9 @@ export function useLiveValidation(
           break;
         case 'battery':
           batteries.push(node);
+          break;
+        case 'powerstation':
+          powerstations.push(node);
           break;
         case 'consumer':
         case 'consumer230v':
@@ -623,7 +627,10 @@ export function useLiveValidation(
     }
 
     nodes.forEach((mppt) => {
-      if (mppt.type !== 'mpptController') return;
+      if (mppt.type !== 'mpptController' && mppt.type !== 'powerstation') return;
+      const isPowerstation = mppt.type === 'powerstation';
+      const deviceKindLabel = isPowerstation ? 'Powerstation' : 'Laderegler';
+      const deviceFallback = isPowerstation ? 'Powerstation' : 'MPPT';
       const mpptData = mppt.data as Record<string, unknown> | undefined;
       const mpptArray = solarTopology.byMpptId.get(mppt.id);
       const hasConnectedStrings = (mpptArray?.strings.length ?? 0) > 0;
@@ -636,7 +643,11 @@ export function useLiveValidation(
           id: `solar-voc-window-unknown-${mppt.id}`,
           category: 'estimation',
           type: 'warning',
-          title: 'MPPT-Eingangsspannung nicht angegeben — Fenster unbewertet',
+          status: 'incomplete',
+          unverified: true,
+          title: isPowerstation
+            ? 'PV-Eingangsspannung der Powerstation fehlt — Fenster unbewertet'
+            : 'MPPT-Eingangsspannung nicht angegeben — Fenster unbewertet',
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-voc-window-unknown',
@@ -644,7 +655,7 @@ export function useLiveValidation(
           expectedValue: 'max. PV-Eingangsspannung laut Datenblatt',
           unit: '',
           source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Voc(T_min) gegen maxPvVoltage',
-          message: `Hinweis: Am Laderegler ist die maximale PV-Eingangsspannung nicht eingetragen. Die Kalt-Voc-Prüfung (Strings können bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C über die Leerlaufspannung hinausgehen) ist damit unbewertet. Wert im Regler-Inspektor eintragen — erst dann prüft das Modell das Eingangsfenster.`,
+          message: `Hinweis: An ${isPowerstation ? 'der Powerstation' : 'dem Laderegler'} ist die maximale PV-Eingangsspannung nicht eingetragen. Die Kalt-Voc-Prüfung (Strings können bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C über die Leerlaufspannung hinausgehen) ist damit unbewertet. Wert im Inspektor eintragen — erst dann prüft das Modell das Eingangsfenster.`,
         });
       } else if (mpptArray && hasConnectedStrings) {
         const worst = mpptArray.maxColdVoc;
@@ -653,7 +664,9 @@ export function useLiveValidation(
             id: `solar-voc-window-${mppt.id}`,
             category: 'safety',
             type: 'critical',
-            title: 'MPPT-Eingangsspannung zu klein für Kalt-Voc',
+            title: isPowerstation
+              ? 'PV-Eingangsspannung der Powerstation zu klein für Kalt-Voc'
+              : 'MPPT-Eingangsspannung zu klein für Kalt-Voc',
             focusId: mppt.id,
             focusType: 'node',
             ruleId: 'ELE-007-voc-window',
@@ -663,10 +676,10 @@ export function useLiveValidation(
             source: 'Modellannahme: Voc(T_min) = Voc_STC · (1 + |TK|·ΔT); TK-Default −0,35 %/K (c-Si)',
             message: `Kritisch: Die Leerlaufspannung des Solar-Strings (${mpptArray.notation}) steigt in der Kälte auf ≈ ${Math.round(
               worst
-            )} V (Auslegungstemperatur ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C) — der Laderegler „${nodeLabel(
+            )} V (Auslegungstemperatur ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C) — ${isPowerstation ? 'die Powerstation' : 'der Laderegler'} „${nodeLabel(
               mppt,
-              'MPPT'
-            )}“ erlaubt aber max. ${maxPvVoltage} V. Überspannung zerstört den Regler. Strings kürzen (weniger Panels in Serie) oder Regler mit höherem PV-Eingangsbereich wählen.`,
+              deviceFallback
+            )}“ erlaubt aber max. ${maxPvVoltage} V. Überspannung zerstört den PV-Eingang. Strings kürzen (weniger Panels in Serie) oder Gerät mit höherem PV-Eingangsbereich wählen.`,
           });
         } else if (mpptArray.missingVoc) {
           warnings.push({
@@ -681,7 +694,7 @@ export function useLiveValidation(
             expectedValue: 'Voc (STC) je Panel',
             unit: '',
             source: 'Modell: Voc-Fensterprüfung nur mit Datenblattwert (schätzen wäre unehrlich)',
-            message: ` Hinweis: Für die Kalt-Voc-Prüfung des Ladereglers fehlt bei mindestens einem Panel der Datenblattwert „Leerlaufspannung Voc“. Trage ihn im Panel-Inspektor ein, damit das Eingangsfenster geprüft werden kann.`,
+            message: ` Hinweis: Für die Kalt-Voc-Prüfung (${deviceKindLabel}) fehlt bei mindestens einem Panel der Datenblattwert „Leerlaufspannung Voc“. Trage ihn im Panel-Inspektor ein, damit das Eingangsfenster geprüft werden kann.`,
           });
         }
         // AUDIT S1: Voc ist eingetragen, aber die Kalt-Voc ist nicht auswertbar.
@@ -698,7 +711,7 @@ export function useLiveValidation(
             expectedValue: 'TK im Bereich −0,20…−0,50 %/K (c-Si)',
             unit: '',
             source: 'Modell: Voc(T) = Voc_STC · (1 + |TK|·(25 °C − T)); Faktor muss positiv sein',
-            message: `Warnung: Bei mindestens einem Panel ist die kalte Leerlaufspannung nicht berechenbar — der eingetragene Temperaturkoeffizient Voc liegt außerhalb des Modellbereichs (üblich sind −0,20 bis −0,50 %/K für c-Si). Die Voc-Fensterprüfung des Ladereglers ist damit AUSGEFALLEN, nicht bestanden. Wert im Panel-Inspektor korrigieren.`,
+            message: `Warnung: Bei mindestens einem Panel ist die kalte Leerlaufspannung nicht berechenbar — der eingetragene Temperaturkoeffizient Voc liegt außerhalb des Modellbereichs (üblich sind −0,20 bis −0,50 %/K für c-Si). Die Voc-Fensterprüfung (${deviceKindLabel}) ist damit AUSGEFALLEN, nicht bestanden. Wert im Panel-Inspektor korrigieren.`,
           });
         }
       }
@@ -712,7 +725,7 @@ export function useLiveValidation(
           id: `solar-isc-limit-unknown-${mppt.id}`,
           category: 'estimation',
           type: 'warning',
-          title: 'MPPT-Kurzschlussstrom (max. PV Isc) nicht angegeben — unbewertet',
+          title: `${deviceKindLabel}-Kurzschlussstrom (max. PV Isc) nicht angegeben — unbewertet`,
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-isc-limit-unknown',
@@ -720,44 +733,43 @@ export function useLiveValidation(
           expectedValue: 'max. PV-Kurzschlussstrom Isc laut Datenblatt',
           unit: '',
           source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft Σ Isc paralleler Strings gegen maxPvIsc',
-          message: `Hinweis: Am Laderegler „${nodeLabel(
+          message: `Hinweis: An ${isPowerstation ? 'der Powerstation' : 'dem Laderegler'} „${nodeLabel(
             mppt,
-            'MPPT'
+            deviceFallback
           )}“ ist der maximal zulässige PV-Kurzschlussstrom (maxPvIsc) nicht eingetragen. Die Kurzschlussstrom-Prüfung (${mpptArray.notation}, Isc ≈ ${mpptArray.combinedIsc.toFixed(
             1
-          )} A) ist damit unbewertet. Datenblattwert im Regler-Inspektor ergänzen.`,
+          )} A) ist damit unbewertet. Datenblattwert im Inspektor ergänzen.`,
         });
       } else if (mpptArray.combinedIsc > maxPvIsc) {
         warnings.push({
           id: `solar-isc-limit-${mppt.id}`,
           category: 'safety',
           type: 'critical',
-          title: 'MPPT-PV-Kurzschlussstrom (Isc) überschritten',
+          title: `${deviceKindLabel}-PV-Kurzschlussstrom (Isc) überschritten`,
           focusId: mppt.id,
           focusType: 'node',
           ruleId: 'ELE-007-isc-limit',
           measuredValue: `Isc gesamt ≈ ${mpptArray.combinedIsc.toFixed(1)} A (${mpptArray.notation})`,
           expectedValue: `max. ${maxPvIsc} A`,
           unit: 'A',
-          source:
-            'Hersteller-Datenblattgrenze: Σ Isc paralleler Strings ≤ maxPvIsc (Victron MPPT-Dimensionierung)',
+          source: 'Hersteller-Datenblattgrenze: Σ Isc paralleler Strings ≤ maxPvIsc',
           message: `Kritisch: Die parallelen Solar-Strings (${mpptArray.notation}) liefern zusammen ≈ ${mpptArray.combinedIsc.toFixed(
             1
-          )} A Kurzschlussstrom — der Laderegler „${nodeLabel(
+          )} A Kurzschlussstrom — ${isPowerstation ? 'die Powerstation' : 'der Laderegler'} „${nodeLabel(
             mppt,
-            'MPPT'
-          )}“ erlaubt aber maximal ${maxPvIsc} A PV-Isc. Zu hoher Kurzschlussstrom kann die Eingangs-Schutzschaltung (Verpolschutz) beschädigen. Weniger Strings parallel schalten (z. B. 2s2p statt 1s4p) oder einen Regler mit höherem max. PV-Isc wählen.`,
+            deviceFallback
+          )}“ erlaubt aber maximal ${maxPvIsc} A PV-Isc. Zu hoher Kurzschlussstrom kann den PV-Eingang beschädigen. Weniger Strings parallel schalten oder Gerät mit höherem max. PV-Isc wählen.`,
         });
       }
 
-      // 3) Mindest-Startspannung: Vmp >= Vbat + startupVoltageOffset (Standard 5 V)
+      // 3) Mindest-Startspannung: Vmp >= Vbat + startupVoltageOffset (nur klassische Buck-MPPT)
       const rawOffset = mpptData?.startupVoltageOffset;
       const startupOffset =
         typeof rawOffset === 'number' && Number.isFinite(rawOffset) && rawOffset >= 0
           ? rawOffset
           : Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET);
       const requiredStartupV = sysVoltage + startupOffset;
-      if (mpptArray.operatingVmp < requiredStartupV) {
+      if (!isPowerstation && mpptArray.operatingVmp < requiredStartupV) {
         warnings.push({
           id: `solar-startup-voltage-${mppt.id}`,
           category: 'topology',
@@ -817,7 +829,10 @@ export function useLiveValidation(
       if (isSourceSolar || isTargetSolar) {
         const otherNode = isSourceSolar ? targetNode : sourceNode;
         const isOtherSolar = otherNode.type === 'solar' || otherNode.type === 'roofSolar';
-        const isCharger = otherNode.type === 'mpptController' || otherNode.type === 'charger';
+        const isCharger =
+          otherNode.type === 'mpptController' ||
+          otherNode.type === 'charger' ||
+          otherNode.type === 'powerstation';
         const isFuse = otherNode.type === 'fuse';
         const isConduit = otherNode.type === 'conduit';
         const isGround = otherNode.type === 'ground'; // Solar minus to ground is sometimes OK
@@ -1615,6 +1630,83 @@ export function useLiveValidation(
       }
     }
 
+    for (const ps of powerstations) {
+      const psData = ps.data as Record<string, unknown> | undefined;
+      const label = nodeLabel(ps, 'Powerstation');
+      const maxDcOutAmps = Number(psData?.maxDcOutAmps ?? 0);
+      const dcOutEdges = (edgesBySource.get(ps.id) ?? []).filter((edge) => {
+        const sh = edge.sourceHandle ?? '';
+        return sh === 'dc_out_plus' || sh === 'plus';
+      });
+
+      if (!Number.isFinite(maxDcOutAmps) || maxDcOutAmps <= 0) {
+        warnings.push({
+          id: `powerstation-dc-out-unknown-${ps.id}`,
+          category: 'estimation',
+          type: 'warning',
+          status: 'incomplete',
+          unverified: true,
+          title: 'Max. 12-V-Ausgangsstrom der Powerstation fehlt',
+          focusId: ps.id,
+          focusType: 'node',
+          ruleId: 'AMP-012-powerstation-dc-out-unknown',
+          measuredValue: 'maxDcOutAmps fehlt',
+          expectedValue: 'max. 12-V-DC-Ausgangsstrom laut Datenblatt (z. B. 10 A oder 30 A)',
+          unit: '',
+          source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft 12-V-Last gegen maxDcOutAmps',
+          remedy: 'Maximalen 12-V-DC-Ausgangsstrom (A) im Powerstation-Inspektor eintragen.',
+          message: `Hinweis: An der Powerstation „${label}“ ist der maximal zulässige 12-V-Ausgangsstrom nicht eingetragen. Die 12-V-Überlastprüfung ist damit unbewertet.`,
+        });
+        continue;
+      }
+
+      if (dcOutEdges.length === 0) continue;
+
+      const dcOutCurrents = dcOutEdges.map((edge) => ({
+        edge,
+        current: currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null,
+      }));
+      if (dcOutCurrents.some((entry) => entry.current === null)) {
+        warnings.push({
+          id: `powerstation-dc-out-current-unknown-${ps.id}`,
+          category: 'estimation',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+          title: '12-V-Ausgangsstrom der Powerstation nicht bestimmbar',
+          focusId: ps.id,
+          focusType: 'node',
+          ruleId: 'AMP-012-powerstation-dc-out',
+          measuredValue: 'unbestimmt',
+          expectedValue: `max. ${maxDcOutAmps} A`,
+          unit: 'A',
+          source: 'Topologie-Strommodell (getCableCurrents)',
+          remedy: 'Leistung (W) oder Strom (A) aller angeschlossenen 12-V-Verbraucher eintragen.',
+          message: `Hinweis: Der 12-V-Ausgangsstrom der Powerstation „${label}“ ist nicht bestimmbar — Prüfung gegen ${maxDcOutAmps} A nicht möglich.`,
+        });
+        continue;
+      }
+
+      const dcOutLoadA = dcOutCurrents.reduce((sum, entry) => sum + (entry.current ?? 0), 0);
+      if (dcOutLoadA > maxDcOutAmps + 1e-9) {
+        warnings.push({
+          id: `powerstation-dc-out-overload-${ps.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: '12-V-DC-Ausgang der Powerstation überlastet',
+          focusId: ps.id,
+          focusType: 'node',
+          ruleId: 'AMP-012-powerstation-dc-out',
+          measuredValue: `${dcOutLoadA.toFixed(1)} A`,
+          expectedValue: `max. ${maxDcOutAmps} A`,
+          unit: 'A',
+          source: 'Topologie-Strommodell (getCableCurrents) vs. maxDcOutAmps',
+          remedy: `12-V-Gesamtlast auf ≤ ${maxDcOutAmps} A reduzieren oder eine Powerstation mit höherem 12-V-DC-Ausgang (z. B. 30 A Anderson) wählen.`,
+          message: `Kritisch: Die angeschlossenen 12-V-Verbraucher ziehen ${dcOutLoadA.toFixed(1)} A — der 12-V-Ausgang der Powerstation „${label}“ ist aber auf max. ${maxDcOutAmps} A begrenzt.`,
+        });
+      }
+    }
+
     // --- Rule E: DC-DC Charger Connection ---
     dcdcChargers.forEach((charger) => {
       const hasInput = (edgesByTarget.get(charger.id)?.length ?? 0) > 0;
@@ -1659,7 +1751,7 @@ export function useLiveValidation(
         // es sonst zwei Meldungen für denselben Sachverhalt.
         if (!hasInput || !hasOutput) continue;
 
-        if (houseBatteries.length === 0) {
+        if (houseBatteries.length === 0 && powerstations.length === 0) {
           warnings.push({
             id: `dcdc-no-house-battery-${charger.id}`,
             category: 'topology',

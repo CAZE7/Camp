@@ -93,6 +93,7 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/beispiele/expedition-48v/',
       '/beispiele/netzvorrangschaltung-230v/',
       '/beispiele/ebl-nachruestung/',
+      '/beispiele/powerstation-hybrid/',
       '/camper-ausbau/',
     ],
   },

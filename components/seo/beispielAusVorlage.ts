@@ -14,16 +14,25 @@ import { TEMPLATES_DICT } from '../planner/templates';
  */
 
 export type BeispielVorlageId =
-  'minimalist' | 'kastenwagen' | 'autark' | 'autark-24v' | 'autark-48v' | 'nvs-230v' | 'ebl-retrofit';
+  | 'minimalist'
+  | 'kastenwagen'
+  | 'autark'
+  | 'autark-24v'
+  | 'autark-48v'
+  | 'nvs-230v'
+  | 'ebl-retrofit'
+  | 'powerstation-hybrid';
 
 const NODE_ORDER = [
   'battery-1',
+  'ps-1',
   'ground-1',
   'starter-1',
   'shore-1',
   'solar-1',
   'charger-1',
   'charger-2',
+  'dcdc-1',
   'ac-charger-1',
   'charger-ac-1',
   'busbar-plus',
@@ -42,16 +51,19 @@ const NODE_ORDER = [
   'cons-fan',
   'cons-230v',
   'cons-induct',
+  'cons-coffee',
 ] as const;
 
 const NODE_LABEL: Record<string, string> = {
   'battery-1': 'Bordbatterie',
+  'ps-1': 'Powerstation',
   'ground-1': 'Massepunkt',
   'starter-1': 'Starterbatterie',
   'shore-1': 'Landstrom',
   'solar-1': 'Solarmodul',
   'charger-1': 'MPPT-Solarregler',
   'charger-2': 'DC-DC-Ladebooster',
+  'dcdc-1': 'Alternator Charger (DC-DC)',
   'ac-charger-1': '230-V-Ladegerät',
   'charger-ac-1': '230-V-LiFePO4-Ladegerät',
   'busbar-plus': 'Plus-Sammelschiene',
@@ -70,6 +82,7 @@ const NODE_LABEL: Record<string, string> = {
   'cons-fan': 'MaxxFan (Dachlüfter)',
   'cons-230v': '230-V-Steckdose',
   'cons-induct': 'E-Bike-Lader / Reisekocher (230 V)',
+  'cons-coffee': 'Kaffeemaschine (230 V)',
 };
 
 const EDGE_LABEL: Record<string, string> = {
@@ -107,6 +120,18 @@ const EDGE_LABEL: Record<string, string> = {
   'e-inv-230': 'Wechselrichter → 230-V-Steckdose',
   'e-inv-induct': 'Wechselrichter → 230-V-Verbraucher',
   'e-shore-inv': 'Landstrom → Wechselrichter',
+  'e-solar-ps-plus': 'Solarmodul + → Powerstation PV +',
+  'e-solar-ps-minus': 'Solarmodul − → Powerstation PV −',
+  'e-starter-dcdc-plus': 'Starterbatterie + → Alternator Charger +',
+  'e-starter-dcdc-minus': 'Starterbatterie − → Alternator Charger −',
+  'e-dcdc-ps-plus': 'Alternator Charger + → Powerstation DC-In +',
+  'e-dcdc-ps-minus': 'Alternator Charger − → Powerstation DC-In −',
+  'e-shore-ps': 'Landstrom → Powerstation AC-In',
+  'e-ps-fusebox-plus': 'Powerstation 12 V Out + → Sicherungskasten',
+  'e-ps-fusebox-minus': 'Powerstation 12 V Out − → Sicherungskasten',
+  'e-fusebox-fridge-plus': 'Sicherungskasten + → Kompressor-Kühlbox',
+  'e-fusebox-fridge-minus': 'Sicherungskasten − → Kompressor-Kühlbox',
+  'e-ps-coffee': 'Powerstation 230 V Out → Kaffeemaschine (230 V)',
 };
 
 const FUSE_TYPE_LABEL: Record<string, string> = {
@@ -180,8 +205,20 @@ function bauteilWert(node: Node): string {
       const form = typeof data.systemForm === 'string' ? `, Netzform ${data.systemForm}` : '';
       return `${de(reqNum(data, 'rating', where))} A${rcd}${form}`;
     }
-    case 'busbar':
+    case 'busbar': {
+      if (data.fused === true && typeof data.rating === 'number' && typeof data.fuseType === 'string') {
+        return `${de(data.rating)} A ${fuseTypeLabel(data.fuseType)}`;
+      }
       return 'Sammelschiene';
+    }
+    case 'powerstation': {
+      const capacityWh = de(reqNum(data, 'capacityWh', where));
+      const chemistry = reqStr(data, 'chemistry', where);
+      const power = de(reqNum(data, 'continuousPower', where));
+      const maxPv = de(reqNum(data, 'maxPvVoltage', where));
+      const maxDcOut = de(reqNum(data, 'maxDcOutAmps', where));
+      return `${capacityWh} Wh ${chemistry}, ${power} W AC, max. ${maxPv} V PV, ${maxDcOut} A 12-V-Ausgang`;
+    }
     case 'shunt':
       return 'Messshunt (Batteriemonitor)';
     case 'acBatteryCharger':
@@ -311,13 +348,26 @@ export function vorlagenKennwerte(templateId: BeispielVorlageId): VorlagenKennwe
   if (!template) throw new Error(`Beispieltabelle: Vorlage ${templateId} fehlt`);
 
   const houseBattery = template.nodes.find((node) => node.id === 'battery-1');
-  if (!houseBattery) throw new Error(`Beispieltabelle: Bordbatterie fehlt in ${templateId}`);
-  const battData = dataOf(houseBattery);
-  const nominalVoltage = reqNum(battData, 'nominalVoltage', houseBattery.id);
-  const systemVoltage: 12 | 24 | 48 = nominalVoltage >= 40 ? 48 : nominalVoltage >= 20 ? 24 : 12;
-  const capacity = de(reqNum(battData, 'capacity', houseBattery.id));
-  const chemistry = reqStr(battData, 'chemistry', houseBattery.id);
-  const batterySummary = `${capacity} Ah ${chemistry}`;
+  const powerstation = template.nodes.find((node) => node.type === 'powerstation');
+  let systemVoltage: 12 | 24 | 48;
+  let batterySummary: string;
+  if (houseBattery) {
+    const battData = dataOf(houseBattery);
+    const nominalVoltage = reqNum(battData, 'nominalVoltage', houseBattery.id);
+    systemVoltage = nominalVoltage >= 40 ? 48 : nominalVoltage >= 20 ? 24 : 12;
+    const capacity = de(reqNum(battData, 'capacity', houseBattery.id));
+    const chemistry = reqStr(battData, 'chemistry', houseBattery.id);
+    batterySummary = `${capacity} Ah ${chemistry}`;
+  } else if (powerstation) {
+    const psData = dataOf(powerstation);
+    const nominalVoltage = reqNum(psData, 'nominalVoltage', powerstation.id);
+    systemVoltage = nominalVoltage >= 40 ? 48 : nominalVoltage >= 20 ? 24 : 12;
+    const capacityWh = de(reqNum(psData, 'capacityWh', powerstation.id));
+    const chemistry = reqStr(psData, 'chemistry', powerstation.id);
+    batterySummary = `${capacityWh} Wh ${chemistry}`;
+  } else {
+    throw new Error(`Beispieltabelle: Bordbatterie fehlt in ${templateId}`);
+  }
 
   const solarNode = template.nodes.find((node) => node.type === 'solar');
   const solarWatts = solarNode ? reqNum(dataOf(solarNode), 'watts', solarNode.id) : null;
@@ -325,7 +375,9 @@ export function vorlagenKennwerte(templateId: BeispielVorlageId): VorlagenKennwe
   const inverterNode = template.nodes.find((node) => node.type === 'inverter');
   const inverterWatts = inverterNode
     ? reqNum(dataOf(inverterNode), 'continuousPower', inverterNode.id)
-    : null;
+    : powerstation
+      ? reqNum(dataOf(powerstation), 'continuousPower', powerstation.id)
+      : null;
 
   const has230v =
     inverterWatts !== null ||

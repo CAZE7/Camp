@@ -8,6 +8,7 @@ import { EXPEDITION_48V_CONTENT } from '@/lib/seo/content/beispiele/expedition-4
 import { BEISPIELE_HUB } from '@/lib/seo/content/beispiele/hub';
 import { GROSSES_AUTARK_CONTENT } from '@/lib/seo/content/beispiele/grosses-autark-setup';
 import { NETZVORRANGSCHALTUNG_230V_CONTENT } from '@/lib/seo/content/beispiele/netzvorrangschaltung-230v';
+import { POWERSTATION_HYBRID_CONTENT } from '@/lib/seo/content/beispiele/powerstation-hybrid';
 import { WOCHENEND_CAMPER_CONTENT } from '@/lib/seo/content/beispiele/wochenend-camper';
 import type { SeoPageContent } from '@/lib/seo/types';
 
@@ -29,10 +30,11 @@ const ALLE_DETAILSEITEN: readonly { id: BeispielVorlageId; page: SeoPageContent 
   { id: 'autark-48v', page: EXPEDITION_48V_CONTENT },
   { id: 'nvs-230v', page: NETZVORRANGSCHALTUNG_230V_CONTENT },
   { id: 'ebl-retrofit', page: EBL_NACHRUESTUNG_CONTENT },
+  { id: 'powerstation-hybrid', page: POWERSTATION_HYBRID_CONTENT },
 ];
 
 describe('Beispielseiten aus den Planer-Vorlagen', () => {
-  it('rechnet die Tagesenergie als Watt mal Stunden der Verbraucher für alle 7 Vorlagen', () => {
+  it('rechnet die Tagesenergie als Watt mal Stunden der Verbraucher für alle 8 Vorlagen', () => {
     expect(tagesenergieWh('minimalist')).toBe(512);
     expect(tagesenergieWh('kastenwagen')).toBe(880);
     expect(tagesenergieWh('autark')).toBe(1010);
@@ -40,6 +42,7 @@ describe('Beispielseiten aus den Planer-Vorlagen', () => {
     expect(tagesenergieWh('autark-48v')).toBe(1660);
     expect(tagesenergieWh('nvs-230v')).toBe(500);
     expect(tagesenergieWh('ebl-retrofit')).toBe(780);
+    expect(tagesenergieWh('powerstation-hybrid')).toBe(810);
   });
 
   it('übernimmt Länge, Querschnitt und Sicherung aus dem Graphen für alle 7 Vorlagen', () => {

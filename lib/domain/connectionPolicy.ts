@@ -42,6 +42,7 @@ export type ConnectionMode = 'electric' | 'water';
  */
 export const ELECTRIC_NODE_TYPES: readonly string[] = [
   'battery',
+  'powerstation',
   'shunt',
   'busbar',
   'fusedBusbar',
@@ -98,11 +99,20 @@ export const NON_CONNECTABLE_NODE_TYPES: readonly string[] = ['roofWindow', 'roo
 export type HandlePolarity = 'plus' | 'minus' | null;
 
 export function handlePolarity(handleId: string | null | undefined): HandlePolarity {
-  if (handleId === 'plus' || (typeof handleId === 'string' && FUSED_BUSBAR_PLUS_HANDLES.includes(handleId))) {
+  if (
+    handleId === 'plus' ||
+    handleId === 'pv_plus' ||
+    handleId === 'dc_in_plus' ||
+    handleId === 'dc_out_plus' ||
+    (typeof handleId === 'string' && FUSED_BUSBAR_PLUS_HANDLES.includes(handleId))
+  ) {
     return 'plus';
   }
   if (
     handleId === 'minus' ||
+    handleId === 'pv_minus' ||
+    handleId === 'dc_in_minus' ||
+    handleId === 'dc_out_minus' ||
     (typeof handleId === 'string' && FUSED_BUSBAR_MINUS_HANDLES.includes(handleId))
   ) {
     return 'minus';
