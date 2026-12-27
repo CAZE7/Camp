@@ -12,7 +12,12 @@ import {
   schematicSolarWattsOf,
   type SizingHandoffState,
 } from './sizingHandoff';
-import { effectiveCableCrossSectionHandoff, listEligibleDcCableEdges } from './sizingHandoffPlanner';
+import {
+  effectiveCableCrossSectionHandoff,
+  listEligibleDcCableEdges,
+  resolveEdgeFuseUpdate,
+  resolveSizingHandoffForSchematic,
+} from './sizingHandoffPlanner';
 import { PLANNER_STORAGE_KEY } from './storageKeys';
 
 describe('lib/sizingHandoff', () => {
@@ -153,6 +158,89 @@ describe('lib/sizingHandoff', () => {
       });
       expect(sanitized.voltageDrop?.recommendedCrossSectionMm2).toBeNull();
       expect(sanitized.cable?.fuseA).toBeNull();
+    });
+
+    it('validates positive finite systemVoltageV on cable and voltageDrop while accepting legacy payloads without it', () => {
+      const legacy = sanitizeSizingHandoff({
+        cable: {
+          currentA: 30,
+          lengthM: 6,
+          crossSectionMm2: 10,
+          fuseA: 32,
+          maxFuseA: 32,
+          voltageDropPercent: 1.5,
+          criterion: 'ampacity',
+          updatedAt: 100,
+        },
+        voltageDrop: {
+          currentA: 30,
+          lengthM: 6,
+          crossSectionMm2: 10,
+          dropV: 0.64,
+          dropPercent: 1.34,
+          recommendedCrossSectionMm2: 10,
+          verdict: 'planungsgrenze',
+          updatedAt: 200,
+        },
+      });
+      expect(legacy.cable).toBeDefined();
+      expect(legacy.cable?.systemVoltageV).toBeUndefined();
+      expect(legacy.voltageDrop).toBeDefined();
+      expect(legacy.voltageDrop?.systemVoltageV).toBeUndefined();
+
+      const withVoltage = sanitizeSizingHandoff({
+        cable: {
+          currentA: 30,
+          lengthM: 6,
+          crossSectionMm2: 10,
+          fuseA: 32,
+          maxFuseA: 32,
+          voltageDropPercent: 1.5,
+          criterion: 'ampacity',
+          systemVoltageV: 48,
+          updatedAt: 100,
+        },
+        voltageDrop: {
+          currentA: 30,
+          lengthM: 6,
+          crossSectionMm2: 10,
+          dropV: 0.64,
+          dropPercent: 1.34,
+          recommendedCrossSectionMm2: 10,
+          verdict: 'planungsgrenze',
+          systemVoltageV: 24,
+          updatedAt: 200,
+        },
+      });
+      expect(withVoltage.cable?.systemVoltageV).toBe(48);
+      expect(withVoltage.voltageDrop?.systemVoltageV).toBe(24);
+
+      expect(
+        sanitizeSizingHandoff({
+          cable: {
+            currentA: 30,
+            lengthM: 6,
+            crossSectionMm2: 10,
+            fuseA: 32,
+            maxFuseA: 32,
+            voltageDropPercent: 1.5,
+            criterion: 'ampacity',
+            systemVoltageV: -48,
+            updatedAt: 100,
+          },
+          voltageDrop: {
+            currentA: 30,
+            lengthM: 6,
+            crossSectionMm2: 10,
+            dropV: 0.64,
+            dropPercent: 1.34,
+            recommendedCrossSectionMm2: 10,
+            verdict: 'planungsgrenze',
+            systemVoltageV: 0,
+            updatedAt: 200,
+          },
+        })
+      ).toEqual({});
     });
 
     it('preserves valid heater.supportedVoltages and strips invalid voltage arrays without dropping legacy heaters', () => {
@@ -452,6 +540,183 @@ describe('lib/sizingHandoff', () => {
       );
       expect(check.compatible).toBe(false);
       expect(check.conflicts[0]?.voltageClass).toBe('unknown');
+    });
+
+    it('flags voltage conflicts for 48 V cable and voltageDrop handoffs on a 12.8 V schematic', () => {
+      const cableCheck = checkHandoffVoltageCompatibility(
+        {
+          cable: {
+            currentA: 30,
+            lengthM: 6,
+            crossSectionMm2: 10,
+            fuseA: 32,
+            maxFuseA: 32,
+            voltageDropPercent: 1.34,
+            criterion: 'ampacity',
+            systemVoltageV: 48,
+            updatedAt: 100,
+          },
+        },
+        12.8
+      );
+      expect(cableCheck.compatible).toBe(false);
+      expect(cableCheck.targetVoltageV).toBe(48);
+      expect(cableCheck.conflicts).toEqual([{ source: 'cable', systemVoltageV: 48, voltageClass: '48V' }]);
+
+      const dropCheck = checkHandoffVoltageCompatibility(
+        {
+          voltageDrop: {
+            currentA: 30,
+            lengthM: 6,
+            crossSectionMm2: 10,
+            dropV: 0.64,
+            dropPercent: 1.34,
+            recommendedCrossSectionMm2: 10,
+            verdict: 'planungsgrenze',
+            systemVoltageV: 48,
+            updatedAt: 200,
+          },
+        },
+        12.8
+      );
+      expect(dropCheck.compatible).toBe(false);
+      expect(dropCheck.targetVoltageV).toBe(48);
+      expect(dropCheck.conflicts).toEqual([
+        { source: 'voltageDrop', systemVoltageV: 48, voltageClass: '48V' },
+      ]);
+    });
+  });
+
+  describe('resolveSizingHandoffForSchematic & resolveEdgeFuseUpdate', () => {
+    it('scales cross-voltage battery Ah to preserve nominal Wh rounded to 5 Ah steps under keep-schematic', () => {
+      const resolved48To12 = resolveSizingHandoffForSchematic(
+        {
+          battery: {
+            recommendedNominalAh: 112,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 48,
+            chargeCurrentA: 30,
+            dailyEnergyWh: 2688,
+            autonomyDays: 2,
+            updatedAt: 100,
+          },
+        },
+        12.8,
+        'keep-schematic'
+      );
+      expect(resolved48To12.battery?.converted).toBe(true);
+      expect(resolved48To12.battery?.effectiveNominalAh).toBe(420);
+      expect((resolved48To12.battery?.effectiveNominalAh ?? 0) * 12.8).toBeCloseTo(112 * 48, 5);
+
+      const resolved12To48 = resolveSizingHandoffForSchematic(
+        {
+          battery: {
+            recommendedNominalAh: 445,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 12,
+            chargeCurrentA: 80,
+            dailyEnergyWh: 2670,
+            autonomyDays: 2,
+            updatedAt: 100,
+          },
+        },
+        51.2,
+        'keep-schematic'
+      );
+      expect(resolved12To48.battery?.converted).toBe(true);
+      expect(resolved12To48.battery?.effectiveNominalAh).toBe(105);
+
+      const resolvedApply = resolveSizingHandoffForSchematic(
+        {
+          battery: {
+            recommendedNominalAh: 112,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 48,
+            chargeCurrentA: 30,
+            dailyEnergyWh: 2688,
+            autonomyDays: 2,
+            updatedAt: 100,
+          },
+        },
+        12.8,
+        'apply-handoff'
+      );
+      expect(resolvedApply.battery?.converted).toBe(false);
+      expect(resolvedApply.battery?.effectiveNominalAh).toBe(112);
+    });
+
+    it('recomputes conflicting cable sizing for kept schematic voltage and flags exceedsStandardRange', () => {
+      const recomputed = resolveSizingHandoffForSchematic(
+        {
+          cable: {
+            currentA: 30,
+            lengthM: 6,
+            crossSectionMm2: 10,
+            fuseA: 32,
+            maxFuseA: 32,
+            voltageDropPercent: 1.34,
+            criterion: 'ampacity',
+            systemVoltageV: 48,
+            updatedAt: 100,
+          },
+        },
+        12.8,
+        'keep-schematic'
+      );
+      expect(recomputed.cable?.recomputed).toBe(true);
+      expect(recomputed.cable?.exceedsStandardRange).toBe(false);
+      expect(recomputed.cable?.crossSectionMm2).toBe(25);
+      expect(recomputed.cable?.fuseA).not.toBeNull();
+      expect(recomputed.cable?.maxFuseA).not.toBeNull();
+      expect(recomputed.cable?.fuseA ?? Infinity).toBeLessThanOrEqual(recomputed.cable?.maxFuseA ?? 0);
+
+      const exceeds = resolveSizingHandoffForSchematic(
+        {
+          cable: {
+            currentA: 150,
+            lengthM: 15,
+            crossSectionMm2: 95,
+            fuseA: 150,
+            maxFuseA: 150,
+            voltageDropPercent: 1.5,
+            criterion: 'ampacity',
+            systemVoltageV: 48,
+            updatedAt: 100,
+          },
+        },
+        12.8,
+        'keep-schematic'
+      );
+      expect(exceeds.cable?.recomputed).toBe(true);
+      expect(exceeds.cable?.exceedsStandardRange).toBe(true);
+    });
+
+    it('clamps oversized existing edge fuseSize to calculateMaxFuse when shrinking wire gauge', () => {
+      const clamped = resolveEdgeFuseUpdate(40, {
+        crossSectionMm2: 10,
+        fuseA: null,
+        maxFuseA: 32,
+      });
+      expect(clamped).toEqual({
+        previousFuseSize: 40,
+        nextFuseSize: 32,
+        maxSafeFuseA: 32,
+        changed: true,
+        clamped: true,
+      });
+
+      const kept = resolveEdgeFuseUpdate(20, {
+        crossSectionMm2: 10,
+        fuseA: null,
+        maxFuseA: 32,
+      });
+      expect(kept).toEqual({
+        previousFuseSize: 20,
+        nextFuseSize: 20,
+        maxSafeFuseA: 32,
+        changed: false,
+        clamped: false,
+      });
     });
   });
 

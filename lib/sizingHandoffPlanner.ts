@@ -7,9 +7,18 @@
  * in ihr Initial-JS-Budget laden.
  */
 
+import type { BatteryChemistry } from './batterySizing';
+import { CAPACITY_STEP_AH } from './batterySizing';
+import { sizeCable } from './cableSizing';
 import type { Edge, Node } from './domain/graph';
 import { edgeDomainOf } from './domain/handleDomains';
-import type { SizingHandoffState } from './sizingHandoff';
+import { calculateMaxFuse, maxFuseForDisplay } from './electrical';
+import {
+  checkHandoffVoltageCompatibility,
+  type HandoffVoltageCompatibility,
+  type SizingHandoffState,
+  type VoltageConflictPolicy,
+} from './sizingHandoff';
 
 export interface EffectiveCableCrossSectionHandoff {
   source: 'cable' | 'voltageDrop';
@@ -17,6 +26,7 @@ export interface EffectiveCableCrossSectionHandoff {
   currentA: number;
   lengthM: number;
   fuseA: number | null;
+  systemVoltageV?: number;
 }
 
 /**
@@ -35,6 +45,7 @@ export function effectiveCableCrossSectionHandoff(
         currentA: cable.currentA,
         lengthM: cable.lengthM,
         fuseA: cable.fuseA,
+        ...(cable.systemVoltageV !== undefined ? { systemVoltageV: cable.systemVoltageV } : {}),
       }
     : null;
   const dropEntry = drop
@@ -44,6 +55,7 @@ export function effectiveCableCrossSectionHandoff(
         currentA: drop.currentA,
         lengthM: drop.lengthM,
         fuseA: null,
+        ...(drop.systemVoltageV !== undefined ? { systemVoltageV: drop.systemVoltageV } : {}),
       }
     : null;
 
@@ -51,6 +63,228 @@ export function effectiveCableCrossSectionHandoff(
     return cable!.updatedAt >= drop!.updatedAt ? cableEntry : dropEntry;
   }
   return cableEntry ?? dropEntry;
+}
+
+export interface ResolvedBatteryHandoff {
+  sourceNominalAh: number;
+  sourceVoltageV: number;
+  effectiveNominalAh: number;
+  effectiveVoltageV: number;
+  nextNodeVoltageV: number | undefined;
+  newNodeVoltageV: number;
+  converted: boolean;
+  chemistry: BatteryChemistry;
+}
+
+export interface ResolvedCableHandoff {
+  source: 'cable' | 'voltageDrop';
+  sourceCrossSectionMm2: number;
+  sourceVoltageV?: number;
+  currentA: number;
+  lengthM: number;
+  crossSectionMm2: number;
+  fuseA: number | null;
+  maxFuseA: number | null;
+  effectiveVoltageV?: number;
+  recomputed: boolean;
+  exceedsStandardRange: boolean;
+  requiredCrossSectionMm2?: number;
+}
+
+export interface ResolvedEdgeFuseUpdate {
+  previousFuseSize: number | null;
+  nextFuseSize: number | null;
+  maxSafeFuseA: number | null;
+  changed: boolean;
+  clamped: boolean;
+}
+
+export interface ResolvedSizingHandoff {
+  voltageCompatibility: HandoffVoltageCompatibility;
+  appliedVoltagePolicy: VoltageConflictPolicy | null;
+  shouldConvertVoltage: boolean;
+  effectiveSchematicVoltageV: number;
+  keptSchematicVoltageV: number;
+  battery: ResolvedBatteryHandoff | null;
+  cable: ResolvedCableHandoff | null;
+}
+
+function safeMaxFuseForCrossSection(crossSectionMm2: number): number | null {
+  if (!Number.isFinite(crossSectionMm2) || crossSectionMm2 <= 0) return null;
+  try {
+    return calculateMaxFuse(crossSectionMm2);
+  } catch {
+    const fallback = maxFuseForDisplay(crossSectionMm2);
+    return fallback > 0 ? fallback : null;
+  }
+}
+
+/**
+ * Gemeinsamer reiner Resolver für `SizingHandoffBar` (Vorschau) und
+ * `applySizingHandoff` (Mutation): berechnet effektive Batterie-Ah sowie
+ * Kabelquerschnitt und Sicherung für die gewählte Konflikt-Strategie und
+ * Bordnetzspannung.
+ */
+export function resolveSizingHandoffForSchematic(
+  handoff: SizingHandoffState | undefined,
+  schematicVoltageV: number | null,
+  voltagePolicy?: VoltageConflictPolicy
+): ResolvedSizingHandoff {
+  const voltageCompatibility = checkHandoffVoltageCompatibility(handoff, schematicVoltageV);
+  const appliedVoltagePolicy: VoltageConflictPolicy | null = voltageCompatibility.compatible
+    ? null
+    : (voltagePolicy ?? 'keep-schematic');
+  const shouldConvertVoltage = !voltageCompatibility.compatible && appliedVoltagePolicy === 'apply-handoff';
+  const keptSchematicVoltageV = Math.round(voltageCompatibility.schematicVoltageV * 10) / 10;
+  const effectiveSchematicVoltageV =
+    shouldConvertVoltage && voltageCompatibility.targetVoltageV !== null
+      ? voltageCompatibility.targetVoltageV
+      : voltageCompatibility.schematicVoltageV;
+
+  let battery: ResolvedBatteryHandoff | null = null;
+  if (handoff?.battery) {
+    const { recommendedNominalAh, chemistry, systemVoltageV } = handoff.battery;
+    const batteryConflicts = voltageCompatibility.conflicts.some((c) => c.source === 'battery');
+    const shouldScaleBattery = appliedVoltagePolicy === 'keep-schematic' && batteryConflicts;
+    const nextNodeVoltageV =
+      voltageCompatibility.compatible || shouldConvertVoltage ? systemVoltageV : undefined;
+    if (shouldScaleBattery) {
+      const effectiveVoltageV = voltageCompatibility.schematicVoltageV;
+      const rawScaledAh = recommendedNominalAh * (systemVoltageV / effectiveVoltageV);
+      const effectiveNominalAh = Math.max(
+        CAPACITY_STEP_AH,
+        Math.ceil((rawScaledAh - 1e-9) / CAPACITY_STEP_AH) * CAPACITY_STEP_AH
+      );
+      battery = {
+        sourceNominalAh: recommendedNominalAh,
+        sourceVoltageV: systemVoltageV,
+        effectiveNominalAh,
+        effectiveVoltageV,
+        nextNodeVoltageV: undefined,
+        newNodeVoltageV: keptSchematicVoltageV,
+        converted: true,
+        chemistry,
+      };
+    } else {
+      battery = {
+        sourceNominalAh: recommendedNominalAh,
+        sourceVoltageV: systemVoltageV,
+        effectiveNominalAh: recommendedNominalAh,
+        effectiveVoltageV: systemVoltageV,
+        nextNodeVoltageV,
+        newNodeVoltageV: nextNodeVoltageV ?? keptSchematicVoltageV,
+        converted: false,
+        chemistry,
+      };
+    }
+  }
+
+  let cable: ResolvedCableHandoff | null = null;
+  const cableTarget = effectiveCableCrossSectionHandoff(handoff);
+  if (cableTarget) {
+    const cableConflicts =
+      cableTarget.systemVoltageV !== undefined &&
+      voltageCompatibility.conflicts.some((c) => c.source === cableTarget.source);
+    const shouldRecomputeCable = appliedVoltagePolicy === 'keep-schematic' && cableConflicts;
+    if (shouldRecomputeCable) {
+      const sizing = sizeCable(
+        cableTarget.currentA,
+        cableTarget.lengthM,
+        voltageCompatibility.schematicVoltageV
+      );
+      cable = {
+        source: cableTarget.source,
+        sourceCrossSectionMm2: cableTarget.crossSectionMm2,
+        ...(cableTarget.systemVoltageV !== undefined ? { sourceVoltageV: cableTarget.systemVoltageV } : {}),
+        currentA: cableTarget.currentA,
+        lengthM: cableTarget.lengthM,
+        crossSectionMm2: sizing.crossSectionMm2,
+        fuseA: sizing.fuseA,
+        maxFuseA: sizing.maxFuseA,
+        effectiveVoltageV: voltageCompatibility.schematicVoltageV,
+        recomputed: true,
+        exceedsStandardRange: sizing.exceedsStandardRange,
+        requiredCrossSectionMm2: sizing.requiredCrossSectionMm2,
+      };
+    } else {
+      const maxFuseA = safeMaxFuseForCrossSection(cableTarget.crossSectionMm2);
+      const boundedFuseA =
+        cableTarget.fuseA !== null && maxFuseA !== null
+          ? Math.min(cableTarget.fuseA, maxFuseA)
+          : cableTarget.fuseA;
+      cable = {
+        source: cableTarget.source,
+        sourceCrossSectionMm2: cableTarget.crossSectionMm2,
+        ...(cableTarget.systemVoltageV !== undefined ? { sourceVoltageV: cableTarget.systemVoltageV } : {}),
+        currentA: cableTarget.currentA,
+        lengthM: cableTarget.lengthM,
+        crossSectionMm2: cableTarget.crossSectionMm2,
+        fuseA: boundedFuseA,
+        maxFuseA,
+        ...(cableTarget.systemVoltageV !== undefined
+          ? { effectiveVoltageV: cableTarget.systemVoltageV }
+          : {}),
+        recomputed: false,
+        exceedsStandardRange: false,
+      };
+    }
+  }
+
+  return {
+    voltageCompatibility,
+    appliedVoltagePolicy,
+    shouldConvertVoltage,
+    effectiveSchematicVoltageV,
+    keptSchematicVoltageV,
+    battery,
+    cable,
+  };
+}
+
+/**
+ * Berechnet den sicheren Sicherungswert einer DC-Zielkante nach einer
+ * Kabel-Übergabe: schreibt `resolvedCable.fuseA` (begrenzt auf `calculateMaxFuse`),
+ * oder klemmt eine vorhandene zu große Sicherung auf `calculateMaxFuse`.
+ */
+export function resolveEdgeFuseUpdate(
+  existingFuseSize: unknown,
+  resolvedCable: Pick<ResolvedCableHandoff, 'crossSectionMm2' | 'fuseA' | 'maxFuseA'>
+): ResolvedEdgeFuseUpdate {
+  const previousFuseSize =
+    typeof existingFuseSize === 'number' && Number.isFinite(existingFuseSize) && existingFuseSize > 0
+      ? existingFuseSize
+      : null;
+  const maxSafeFuseA = resolvedCable.maxFuseA ?? safeMaxFuseForCrossSection(resolvedCable.crossSectionMm2);
+
+  if (resolvedCable.fuseA !== null) {
+    const boundedFuseA =
+      maxSafeFuseA !== null ? Math.min(resolvedCable.fuseA, maxSafeFuseA) : resolvedCable.fuseA;
+    return {
+      previousFuseSize,
+      nextFuseSize: boundedFuseA,
+      maxSafeFuseA,
+      changed: previousFuseSize !== boundedFuseA,
+      clamped: previousFuseSize !== null && boundedFuseA < previousFuseSize,
+    };
+  }
+
+  if (previousFuseSize !== null && maxSafeFuseA !== null && previousFuseSize > maxSafeFuseA) {
+    return {
+      previousFuseSize,
+      nextFuseSize: maxSafeFuseA,
+      maxSafeFuseA,
+      changed: true,
+      clamped: true,
+    };
+  }
+
+  return {
+    previousFuseSize,
+    nextFuseSize: previousFuseSize,
+    maxSafeFuseA,
+    changed: false,
+    clamped: false,
+  };
 }
 
 export interface EligibleDcCableEdgeOption {
