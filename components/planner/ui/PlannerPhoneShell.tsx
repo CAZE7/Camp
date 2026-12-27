@@ -12,10 +12,12 @@ import {
   LayoutTemplate,
   MoreHorizontal,
   ScanSearch,
+  SlidersHorizontal,
   Workflow,
   X,
   Zap,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
@@ -29,6 +31,7 @@ import {
   type PlannerMessage,
 } from './PlannerMessageSlot';
 import { getAutomationHints, usePlannerActions, type PlannerActions } from '../hooks/usePlannerActions';
+import { useAutoFixReview } from '../hooks/useAutoFixReview';
 import type { ValidationWarning } from '../hooks/useLiveValidation';
 import {
   WithPlannerValidation,
@@ -45,6 +48,7 @@ import { useRoutingStatusView } from './routingStatusView';
 import { RoutingStatusSummary } from './RoutingStatusSummary';
 import { labelOfType } from '../../registry';
 import { EnergyBalanceView, FloatingMetricsCard, useEnergyBalanceState } from './FloatingMetricsCard';
+import { AutoFixReviewDialog } from './AutoFixReviewDialog';
 
 /**
  * Handy-Hülle des Planers — vier Ansichten, ein Meldungsplatz, eine Fußleiste.
@@ -536,6 +540,16 @@ function PhoneCheckView({
   const warnings = validation.domainWarnings;
   const routingView = useRoutingStatusView();
   const routing = viewMode === 'electric' ? routingView : null;
+  const autoFixTriggerRef = useRef<HTMLButtonElement>(null);
+  const {
+    autoFixOpen,
+    openAutoFixReview,
+    closeAutoFixReview,
+    canOpenAutoFixReview,
+    canMutatePlan,
+    autoFixContext,
+    handleApplyAutoFix,
+  } = useAutoFixReview({ warnings, active: true });
 
   const showInCanvas = (warning: ValidationWarning) => {
     if (warning.focusId && warning.focusType) focusElement(warning.focusId, warning.focusType);
@@ -562,6 +576,21 @@ function PhoneCheckView({
         <div className="mt-1">
           <VerificationSeal summary={summary} nextStep={next} />
         </div>
+        {canOpenAutoFixReview && (
+          <div className="mt-2.5 border-t border-border pt-2.5">
+            <Button
+              ref={autoFixTriggerRef}
+              type="button"
+              variant="outline"
+              data-testid="open-auto-fix-review"
+              onClick={openAutoFixReview}
+              className="min-h-11 w-full justify-center gap-2 text-xs font-semibold"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              Korrektur-Vorschau öffnen
+            </Button>
+          </div>
+        )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         {viewMode === 'electric' && (
@@ -630,6 +659,16 @@ function PhoneCheckView({
           Wasserplan: Es gelten die Wasser-Hinweise; die elektrische Trassenprüfung läuft hier nicht.
         </p>
       )}
+      <AutoFixReviewDialog
+        open={autoFixOpen && canMutatePlan}
+        onClose={closeAutoFixReview}
+        plan={autoFixContext?.plan ?? null}
+        nodes={autoFixContext?.nodes ?? []}
+        edges={autoFixContext?.edges ?? []}
+        canMutatePlan={canMutatePlan}
+        onApply={handleApplyAutoFix}
+        returnFocusRef={autoFixTriggerRef}
+      />
     </div>
   );
 }
