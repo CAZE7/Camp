@@ -1085,14 +1085,19 @@ function renderFlagshipStaticPage(
 }
 
 /** Serialisiert eine kanonische Seite unabhängig davon, ob sie in `CONTENT_PAGES`, `staticContent` oder als Metadaten-Zusammenfassung vorliegt. */
+export type ResolveContentPage = (page: SeoPageContent) => SeoPageContent;
+
+const identityContentPage: ResolveContentPage = (page) => page;
+
 function renderCanonicalPage(
   page: PageEntry,
   contentByPath: ReadonlyMap<string, SeoPageContent>,
-  basePath: string
+  basePath: string,
+  resolveContentPage: ResolveContentPage = identityContentPage
 ): string[] {
   const contentPage = contentByPath.get(page.path);
   if (contentPage) {
-    return renderContentPage(contentPage, basePath);
+    return renderContentPage(resolveContentPage(contentPage), basePath);
   }
   const flagship = flagshipStaticContentFor(page.path);
   if (flagship) {
@@ -1109,7 +1114,10 @@ function renderCanonicalPage(
  * 4. `# Statische Seiten und Werkzeuge` (Flaggschiff-Werkzeuge inkl. 39 Prüfregeln & Guides),
  * 5. Alle 42 strukturierten `CONTENT_PAGES`.
  */
-export function generateLlmsFullTxt(basePath: string = SITE_BASE_PATH): string {
+export function generateLlmsFullTxt(
+  basePath: string = SITE_BASE_PATH,
+  resolveContentPage: ResolveContentPage = identityContentPage
+): string {
   const canonical = canonicalPages();
   const contentByPath = new Map(CONTENT_PAGES.map((page) => [page.path, page]));
 
@@ -1139,7 +1147,7 @@ export function generateLlmsFullTxt(basePath: string = SITE_BASE_PATH): string {
   }
 
   for (const page of contentRoutes) {
-    lines.push('', '---', '', ...renderContentPage(page, basePath));
+    lines.push('', '---', '', ...renderContentPage(resolveContentPage(page), basePath));
   }
 
   return `${lines.join('\n')}\n`;
@@ -1193,7 +1201,11 @@ function selectBundlePages(id: LlmsTopicBundleId, canonical: readonly PageEntry[
   }
 }
 
-function buildTopicBundle(id: LlmsTopicBundleId, basePath: string): LlmsTopicBundleFile {
+function buildTopicBundle(
+  id: LlmsTopicBundleId,
+  basePath: string,
+  resolveContentPage: ResolveContentPage = identityContentPage
+): LlmsTopicBundleFile {
   const spec = topicBundleSpec(id);
   const canonical = canonicalPages();
   const contentByPath = new Map(CONTENT_PAGES.map((page) => [page.path, page]));
@@ -1210,7 +1222,7 @@ function buildTopicBundle(id: LlmsTopicBundleId, basePath: string): LlmsTopicBun
   }
 
   for (const page of pages) {
-    lines.push('', '---', '', ...renderCanonicalPage(page, contentByPath, basePath));
+    lines.push('', '---', '', ...renderCanonicalPage(page, contentByPath, basePath, resolveContentPage));
   }
 
   return {
@@ -1226,8 +1238,11 @@ export function generateLlmsToolsTxt(basePath: string = SITE_BASE_PATH): string 
 }
 
 /** Erzeugt `/llms-elektrik.txt`: Camper-Elektrik-Grundlagen (Kabel, Sicherung, Batterie, Solar, 230 V, Schaltplan) und Beispiele. */
-export function generateLlmsElektrikTxt(basePath: string = SITE_BASE_PATH): string {
-  return buildTopicBundle('elektrik', basePath).content;
+export function generateLlmsElektrikTxt(
+  basePath: string = SITE_BASE_PATH,
+  resolveContentPage: ResolveContentPage = identityContentPage
+): string {
+  return buildTopicBundle('elektrik', basePath, resolveContentPage).content;
 }
 
 /** Erzeugt `/llms-elektrik-praxis.txt`: Laden, Ladebooster, EBL, Verbraucher, Fehler und Fahrzeug-Elektrik-Guides. */
@@ -1241,8 +1256,11 @@ export function generateLlmsAusbauTxt(basePath: string = SITE_BASE_PATH): string
 }
 
 /** Erzeugt alle themenspezifischen `llms-*.txt`-Pakete in deterministischer Reihenfolge. */
-export function generateLlmsTopicBundles(basePath: string = SITE_BASE_PATH): readonly LlmsTopicBundleFile[] {
-  return LLMS_TOPIC_BUNDLES.map((bundle) => buildTopicBundle(bundle.id, basePath));
+export function generateLlmsTopicBundles(
+  basePath: string = SITE_BASE_PATH,
+  resolveContentPage: ResolveContentPage = identityContentPage
+): readonly LlmsTopicBundleFile[] {
+  return LLMS_TOPIC_BUNDLES.map((bundle) => buildTopicBundle(bundle.id, basePath, resolveContentPage));
 }
 
 export interface PageMarkdownFile {
@@ -1263,7 +1281,10 @@ function promoteTopHeading(lines: readonly string[]): string[] {
  * deterministische Markdown-Datei (z. B. `/index.md`, `/camper-elektrik/kabelquerschnitt.md`).
  * Nutzt direkt `renderContentPage`, `renderFlagshipStaticPage` und `renderStaticPageSummary`.
  */
-export function generatePageMarkdownFiles(basePath: string = SITE_BASE_PATH): readonly PageMarkdownFile[] {
+export function generatePageMarkdownFiles(
+  basePath: string = SITE_BASE_PATH,
+  resolveContentPage: ResolveContentPage = identityContentPage
+): readonly PageMarkdownFile[] {
   const canonical = canonicalPages();
   const contentByPath = new Map(CONTENT_PAGES.map((page) => [page.path, page]));
 
@@ -1271,7 +1292,7 @@ export function generatePageMarkdownFiles(basePath: string = SITE_BASE_PATH): re
     const contentPage = contentByPath.get(page.path);
     let bodyLines: string[];
     if (contentPage) {
-      bodyLines = renderContentPage(contentPage, basePath);
+      bodyLines = renderContentPage(resolveContentPage(contentPage), basePath);
     } else {
       const flagship = flagshipStaticContentFor(page.path);
       bodyLines = flagship

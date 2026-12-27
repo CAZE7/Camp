@@ -1921,6 +1921,76 @@ export function checkMarkdownNonStub(
   ];
 }
 
+const UNEXPANDED_TEMPLATE_TOKEN_RE = /\{\{[^{}\r\n]+\}\}/g;
+const MARKDOWN_TABLE_ROW_RE = /^\s*\|.+\|\s*$/;
+const MARKDOWN_TABLE_SEPARATOR_RE = /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/;
+const MARKDOWN_FENCE_RE = /^\s*(?:```|~~~)/;
+
+/**
+ * Erkennt unersetzte Template-Platzhalter wie `{{tagesWh}}` in exportierten
+ * LLMs- oder Markdown-Dateien. Einfache URL-Parameter-Platzhalter (`{template}`)
+ * bleiben unberührt.
+ */
+export function checkUnexpandedTemplateTokens(file: string, content: string): Finding[] {
+  const matches = content.match(UNEXPANDED_TEMPLATE_TOKEN_RE);
+  if (!matches || matches.length === 0) return [];
+  const uniqueTokens = [...new Set(matches)];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'llms-platzhalter',
+      message: `${file} enthält unersetzte Template-Platzhalter: ${uniqueTokens.join(', ')}.`,
+    },
+  ];
+}
+
+/**
+ * Erkennt reine Kopfzeilen-Markdown-Tabellen ohne Datenzeilen (Header-Zeile +
+ * Trennzeile ohne unmittelbar folgende Datenzeile). Fenced-Codeblöcke werden
+ * ignoriert.
+ */
+export function checkEmptyMarkdownTables(file: string, content: string): Finding[] {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const findings: Finding[] = [];
+  let inFence = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (MARKDOWN_FENCE_RE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+
+    const nextLine = lines[i + 1];
+    if (
+      nextLine !== undefined &&
+      MARKDOWN_TABLE_ROW_RE.test(line) &&
+      !MARKDOWN_TABLE_SEPARATOR_RE.test(line) &&
+      MARKDOWN_TABLE_SEPARATOR_RE.test(nextLine)
+    ) {
+      const dataLine = lines[i + 2];
+      const hasDataRow =
+        dataLine !== undefined &&
+        MARKDOWN_TABLE_ROW_RE.test(dataLine) &&
+        !MARKDOWN_TABLE_SEPARATOR_RE.test(dataLine);
+      if (!hasDataRow) {
+        findings.push({
+          severity: 'fehler',
+          file,
+          rule: 'markdown-tabelle-leer',
+          message: `${file} (Zeile ${i + 1}) enthält eine Markdown-Tabelle ohne Datenzeilen: ${line.trim()}`,
+        });
+      }
+      // Trennzeile überspringen, damit sie nicht erneut als Kopfzeile geprüft wird.
+      i += 1;
+    }
+  }
+
+  return findings;
+}
+
 /** Alle `<link rel="preload" as="font" href="...">`-Adressen einer HTML-Seite. */
 export function fontPreloadHrefs(html: string): string[] {
   return [...html.matchAll(/<link\b[^>]*>/gi)]
