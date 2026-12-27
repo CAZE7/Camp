@@ -2758,7 +2758,7 @@ html.planner-root-active body {
     padding-inline-start: 0.15rem;
   }
 
-  [data-testid='verification-seal-toggle'] svg:last-of-type {
+  .cad-toolbar [data-testid='verification-seal-toggle'] svg:last-of-type {
     display: none;
   }
 }

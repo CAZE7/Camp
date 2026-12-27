@@ -89,11 +89,15 @@ const warning = vi.hoisted(() => ({
   type: 'critical',
   title: 'Sicherung zu klein',
   message: 'Der Nennstrom liegt über der Sicherung.',
+  remedy: 'Größere Sicherung einsetzen.',
   focusId: 'battery-1',
   focusType: 'node',
 }));
+const liveWarnings = vi.hoisted(() => ({
+  current: [warning] as Array<Record<string, unknown>>,
+}));
 vi.mock('../hooks/useLiveValidation', () => ({
-  useLiveValidation: () => [warning],
+  useLiveValidation: () => liveWarnings.current,
   useVerificationReport: () => ({ verdict: 'ok', coverage: [], findings: [] }),
 }));
 vi.mock('../utils/verificationWarnings', async (importOriginal) => {
@@ -102,7 +106,13 @@ vi.mock('../utils/verificationWarnings', async (importOriginal) => {
     ...actual,
     // `tone` ist 'ok' | 'warn' | 'bad' (`verificationWarnings.ts`). Der Mock stand
     // auf 'good' — das fiel nicht auf, solange die Hülle kein Siegel rendert.
-    verificationSummary: () => ({ label: 'Alles geprüft', tone: 'ok' }),
+    verificationSummary: () => ({
+      label: 'Alles geprüft',
+      tone: 'ok',
+      exercised: 28,
+      notApplicable: 11,
+      decisionRatio: 0.89,
+    }),
   };
 });
 vi.mock('../utils/verificationActions', () => ({
@@ -168,6 +178,7 @@ import { PHONE_CHROME_QUERY as QUERY_FROM_BREAKPOINTS } from './breakpoints';
 describe('PlannerPhoneShell — Handy-Hülle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    liveWarnings.current = [warning];
     planState.nodes = [];
     planState.edges = [];
     planState.waterNodes = [];
@@ -865,5 +876,69 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     );
     expect(screen.queryByRole('region', { name: 'Vorlagen' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('action-template-ebl-wizard')).not.toBeInTheDocument();
+  });
+
+  it('Prüfung: gruppiert gleichartige unvollständige Hinweise, zeigt Abhilfezeilen und beschriftetes Prüfsiegel', () => {
+    liveWarnings.current = [
+      {
+        id: 'mega-1',
+        category: 'safety',
+        type: 'info',
+        status: 'incomplete',
+        ruleId: 'PRO-003-tripping-current',
+        title: 'Großer Prüfstrom ≤ 1,45 × Belastbarkeit',
+        message: 'Hersteller-Auslösekennlinie fehlt an Sicherung 1.',
+        remedy: 'Auslöse-Prüfstrom aus dem Hersteller-Datenblatt im Sicherungs-Inspektor eintragen.',
+        focusId: 'edge-1',
+        focusType: 'edge',
+      },
+      {
+        id: 'mega-2',
+        category: 'safety',
+        type: 'info',
+        status: 'incomplete',
+        ruleId: 'PRO-003-tripping-current',
+        title: 'Großer Prüfstrom ≤ 1,45 × Belastbarkeit',
+        message: 'Hersteller-Auslösekennlinie fehlt an Sicherung 2.',
+        remedy: 'Auslöse-Prüfstrom aus dem Hersteller-Datenblatt im Sicherungs-Inspektor eintragen.',
+        focusId: 'edge-2',
+        focusType: 'edge',
+      },
+      warning,
+    ];
+
+    render(
+      <PlannerPhoneLayer
+        view="pruefung"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const seal = screen.getByTestId('verification-seal-toggle');
+    expect(seal).toHaveClass('w-full', 'min-h-11');
+    expect(seal).toHaveTextContent('Prüfbericht · Alles geprüft');
+    expect(seal).toHaveTextContent('28/39 Regeln · 89 %');
+
+    const group = screen.getByTestId('phone-check-group-PRO-003-tripping-current');
+    expect(group).toHaveTextContent('2× gleichartiger Hinweis');
+    expect(group).toHaveTextContent(
+      'So löst du es: Auslöse-Prüfstrom aus dem Hersteller-Datenblatt im Sicherungs-Inspektor eintragen.'
+    );
+    expect(screen.getByTestId('phone-check-list')).toHaveTextContent(
+      'So löst du es: Größere Sicherung einsetzen.'
+    );
+
+    const toggleBtn = within(group).getByRole('button', {
+      name: 'Alle 2 betroffenen Stellen einzeln anzeigen',
+    });
+    expect(toggleBtn).toHaveClass('min-h-11');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleBtn).toHaveTextContent('Einzelne Leitungen einklappen');
+    expect(within(group).getAllByRole('button', { name: 'Im Schaltplan zeigen' })).toHaveLength(2);
   });
 });

@@ -350,11 +350,11 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
         {/* Schritt-Fortschrittsanzeige: bleibt bei normaler Höhe oben angeheftet,
             scrollt bei flachen Bildschirmen (≤ 500 px Höhe) mit dem Inhalt mit. */}
         {view === 'wizard' && (
-          <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-5 py-2.5 sm:gap-4 [@media(max-height:500px)]:static [@media(max-height:500px)]:py-1.5">
+          <div className="sticky top-0 z-10 flex shrink-0 flex-col gap-2 border-b border-border bg-card px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 [@media(max-height:500px)]:static [@media(max-height:500px)]:py-1.5">
             <nav
               aria-label="Fortschritt"
               data-testid="onboarding-stepper"
-              className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-4"
+              className="flex w-full min-w-0 items-center justify-between gap-1.5 sm:w-auto sm:flex-1 sm:gap-4"
             >
               {WIZARD_STEPS.map((entry, index) => {
                 const isActive = step === entry.step;
@@ -362,13 +362,13 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                 return (
                   <div
                     key={entry.step}
-                    className="flex min-w-0 flex-1 items-center gap-2 last:flex-none sm:gap-3"
+                    className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 sm:last:flex-none"
                   >
                     <button
                       type="button"
                       onClick={() => setStep(entry.step)}
                       aria-current={isActive ? 'step' : undefined}
-                      className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-md px-1 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:gap-2"
                     >
                       <span
                         aria-hidden="true"
@@ -413,7 +413,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                   window.dispatchEvent(new CustomEvent('open-ebl-wizard'));
                 }
               }}
-              className="shrink-0 gap-1.5 text-xs"
+              className="min-h-11 w-full shrink-0 justify-center gap-1.5 text-xs sm:min-h-9 sm:w-auto"
             >
               <Cpu className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
               EBL-Umrüstung planen
