@@ -593,8 +593,8 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       await regionToggle.click();
       await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
 
-      // WCAG 2.2 SC 2.5.3 (Label in Name) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
-      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom Aus' });
+      // WCAG 2.2 SC 4.1.2 (stabiler Name, Zustand über aria-checked) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
+      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom' });
       await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
       await expect(shoreSwitch).toContainText('Aus');
 
@@ -607,14 +607,10 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       expect(switchBox!.y + switchBox!.height).toBeLessThanOrEqual(sliderBox!.y);
 
       await shoreSwitch.click();
-      const activeSwitch = region.getByRole('switch', { name: 'Landstrom Aktiv' });
-      await expect(activeSwitch).toHaveAttribute('aria-checked', 'true');
-      await expect(activeSwitch).toContainText('Aktiv');
-      await activeSwitch.click();
-      await expect(region.getByRole('switch', { name: 'Landstrom Aus' })).toHaveAttribute(
-        'aria-checked',
-        'false'
-      );
+      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+      await expect(shoreSwitch).toContainText('Aktiv');
+      await shoreSwitch.click();
+      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
 
       const expectNoAxeViolations = async (label: string) => {
         const results = await new AxeBuilder({ page })
