@@ -237,6 +237,32 @@ describe('GitHub-Actions-Workflows', () => {
     expect(workflow.on).not.toHaveProperty('push');
   });
 
+  it('routing-diagnostic.yml unterstützt merge_group inkl. Browser-Verifikation', () => {
+    const workflow = readWorkflow('routing-diagnostic.yml');
+    expect(workflow.on).toHaveProperty('pull_request');
+    expect(workflow.on).toHaveProperty('merge_group');
+
+    const steps = allSteps(workflow);
+    for (const expectedCommand of ['npm run build', 'npx playwright install', 'npm run ci:verify-routing']) {
+      const step = steps.find((candidate) => candidate.run?.includes(expectedCommand));
+      expect(step, `Schritt mit "${expectedCommand}" fehlt in routing-diagnostic.yml`).toBeDefined();
+      expect(
+        step?.if,
+        `Schritt "${step?.name ?? expectedCommand}" muss auf pull_request und merge_group laufen`
+      ).toContain("github.event_name == 'pull_request'");
+      expect(
+        step?.if,
+        `Schritt "${step?.name ?? expectedCommand}" muss auf pull_request und merge_group laufen`
+      ).toContain("github.event_name == 'merge_group'");
+    }
+  });
+
+  it('auto-merge-stitch.yml nutzt --squash passend zur Merge-Queue-Konfiguration', () => {
+    const workflow = readWorkflow('auto-merge-stitch.yml');
+    const runs = allSteps(workflow).map((step) => step.run ?? '');
+    expect(runs.some((run) => /gh pr merge\b[^\n]*--auto\b[^\n]*--squash\b/.test(run))).toBe(true);
+  });
+
   it('quality.yml/requirements-matrix-check schützt github.event.pull_request für merge_group-Läufe', () => {
     const quality = readWorkflow('quality.yml');
     const matrixJob = quality.jobs['requirements-matrix-check'];
