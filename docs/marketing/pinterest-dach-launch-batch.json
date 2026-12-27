@@ -151,6 +151,126 @@
       "destinationUrl": "https://12v-planer.de/rechner/wechselrichter/?utm_source=pinterest&utm_medium=organic&utm_campaign=batterie-solar-autarkie",
       "imageUrl": "https://12v-planer.de/pins/rechner-wechselrichter.png",
       "altText": "Wechselrichter-Rechner für Camper: berechnet Dauerleistung, Anlaufstrom, DC-Eingangsstrom und nötigen Kabelquerschnitt der Zuleitung"
+    },
+    {
+      "boardName": "12V Kabelquerschnitt, Spannungsfall & Sicherungen",
+      "title": "Camper-Elektrik berechnen",
+      "description": "Camper-Elektrik online berechnen: 12-V-Kabelquerschnitt nach Spannungsfall und DIN VDE 0298-4 bestimmen, Sicherung wählen und Schaltplan zeichnen — kostenlos auf 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/elektrik-planung/?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner",
+      "imageUrl": "https://12v-planer.de/pins/rechner-elektrik-planung.png",
+      "altText": "Online-Rechner Camper-Elektrik planen: 12-V-Kabelquerschnitt nach DIN VDE 0298-4 berechnen, maximale Sicherung ablesen und Schaltplan erstellen"
+    },
+    {
+      "boardName": "12V Kabelquerschnitt, Spannungsfall & Sicherungen",
+      "title": "Alle Rechner für den Camper-Ausbau",
+      "description": "Alle kostenlosen Online-Rechner für den Camper-Ausbau: 12-V-Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solaranlage, Wechselrichter, Dachplanung und Heizlast — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/rechner/?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner",
+      "imageUrl": "https://12v-planer.de/pins/rechner-uebersicht.png",
+      "altText": "Übersicht aller kostenlosen Online-Rechner für den Camper-Ausbau: Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solaranlage, Wechselrichter, Dach und Heizlast"
+    },
+    {
+      "boardName": "Camper Dachplanung & Standheizung berechnen",
+      "title": "Camper Dach-Planer für Solar & Luken",
+      "description": "Camper Dach-Planer kostenlos im Browser: Solarpanels, Dachluken und Kabeldurchlässe maßstabsgetreu auf Ducato, Sprinter, Transit oder VW T6 anordnen und Gesamtleistung ablesen — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/tools/dach/?utm_source=pinterest&utm_medium=organic&utm_campaign=dach-heizung-rechner",
+      "imageUrl": "https://12v-planer.de/pins/rechner-dach-planer.png",
+      "altText": "Camper Dach-Planer für Kastenwagen: Solarmodule, Dachluken und Kabeldurchlässe maßstabsgetreu auf Ducato, Sprinter oder VW T6 platzieren"
+    },
+    {
+      "boardName": "Camper Dachplanung & Standheizung berechnen",
+      "title": "Heizlastrechner: 2 kW oder 4 kW?",
+      "description": "Heizlastrechner für Camper und Kastenwagen: Fahrzeugmaße, Dämmstärke und Wintertemperatur eingeben und prüfen, ob eine 2-kW- oder 4-kW-Standheizung passt — kostenlos auf 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/tools/heizung/?utm_source=pinterest&utm_medium=organic&utm_campaign=dach-heizung-rechner",
+      "imageUrl": "https://12v-planer.de/pins/rechner-heizlast.png",
+      "altText": "Heizlastrechner für Camper: berechnet Wärmebedarf nach Fahrzeuggröße, Dämmung und Außentemperatur und vergleicht 2-kW- und 4-kW-Standheizungen"
+    },
+    {
+      "boardName": "12V Kabelquerschnitt, Spannungsfall & Sicherungen",
+      "title": "Typische Elektrik-Fehler im Camper",
+      "description": "Die 15 häufigsten Elektrik-Fehler im Camper-Selbstausbau vermeiden: Hauptsicherung am Pol, Hin- und Rückleitung, Spannungsfall und Abschaltvermögen richtig planen — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/fehler/?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner",
+      "imageUrl": "https://12v-planer.de/pins/elektrik-fehler-checkliste.png",
+      "altText": "Checkliste der häufigsten Elektrik-Fehler im Camper-Ausbau: Sicherungsabstand am Pol, Leitungslänge, Zweileitersystem und Abschaltvermögen"
+    },
+    {
+      "boardName": "Camper Selbstausbau: Fahrplan, Holzbau & Zulassung",
+      "title": "Camper-Ausbau: Richtige Reihenfolge",
+      "description": "Camper Ausbau-Fahrplan: Vom Entkernen über Rostschutz, Dachluken, Dämmung und 12-V-Elektrik bis zum Möbelbau in der richtigen Reihenfolge — kostenlos auf 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/guides/ausbau-fahrplan/?utm_source=pinterest&utm_medium=organic&utm_campaign=camper-selbstausbau-guides",
+      "imageUrl": "https://12v-planer.de/pins/ausbau-fahrplan-reihenfolge.png",
+      "altText": "Camper Ausbau-Fahrplan in 5 Phasen: Entkernen und Rostschutz, Fenster und Dachluken, Dämmung, 12-V-Kabeltrassen und Möbelbau"
+    },
+    {
+      "boardName": "12V Schaltplan Vorlagen für Camper & Kastenwagen",
+      "title": "Mercedes Sprinter Elektrik (L1–L4)",
+      "description": "Mercedes Sprinter (906/907/VS30) Elektrik planen: Sitzkasten, EK1-Klemmleiste, PSM/D+, Dachmaße und Ladebooster-Querschnitte für L1 bis L4 — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/mercedes-sprinter/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen",
+      "imageUrl": "https://12v-planer.de/pins/guide-mercedes-sprinter.png",
+      "altText": "Fahrzeug-Leitfaden Mercedes Sprinter 906 und 907 (L1 bis L4): Dachflächen, Leitungslängen zum Ladebooster und Querschnitte für 30 A und 50 A"
+    },
+    {
+      "boardName": "12V Schaltplan Vorlagen für Camper & Kastenwagen",
+      "title": "Ford Transit, VW Crafter & MAN TGE",
+      "description": "Ford Transit, VW Crafter & MAN TGE Elektrik planen: Euro-6d-Temp-Ladebooster, CBE DS300-TR, BMS-Massepunkt und Leitungslängen für L2H2 und L3H3 — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/ford-transit-crafter/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen",
+      "imageUrl": "https://12v-planer.de/pins/guide-ford-transit-crafter.png",
+      "altText": "Fahrzeug-Leitfaden Ford Transit (L2H2, L3H3), VW Crafter und MAN TGE: Euro-6d-Temp-Ladebooster, CBE DS300-TR, BMS-Massepunkt und Kabelquerschnitte"
+    },
+    {
+      "boardName": "12V Schaltplan Vorlagen für Camper & Kastenwagen",
+      "title": "Fiat Ducato Elektrik (L1H1–L4H2)",
+      "description": "Fiat Ducato, Boxer & Jumper Elektrik planen: Platz unter der Sitzkonsole, Dachmaße, Kabelwege von L1H1 bis L4H2, D+-Signal und Ladebooster-Querschnitte — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/fiat-ducato/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen",
+      "imageUrl": "https://12v-planer.de/pins/guide-fiat-ducato.png",
+      "altText": "Fahrzeug-Leitfaden Fiat Ducato, Peugeot Boxer und Citroën Jumper (L1H1 bis L4H2): Sitzkonsole, Dachflächen, Kabelwege und Booster-Querschnitte"
+    },
+    {
+      "boardName": "12V Schaltplan Vorlagen für Camper & Kastenwagen",
+      "title": "VW T6 & T6.1 Elektrik (KR & LR)",
+      "description": "VW T6 und T6.1 Elektrik planen: Zweitbatterie unter dem Fahrersitz, Landstrom-Kabeleinführung, SmartShunt, Euro-6-Ladebooster und Maße für KR und LR — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/vw-t6/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen",
+      "imageUrl": "https://12v-planer.de/pins/guide-vw-t6.png",
+      "altText": "Fahrzeug-Leitfaden VW T6 und T6.1 (kurzer und langer Radstand): Zweitbatterie unter dem Fahrersitz, Dachmaße, Kühlbox-Zuleitung und Ladebooster"
+    },
+    {
+      "boardName": "Camper Batterie (LiFePO4/AGM), Solar & Laden",
+      "title": "12-V-Kühlschrank: Kabel & Sicherung",
+      "description": "12-V-Kühlschrank im Camper richtig anschließen: Kabelquerschnitt und Sicherung für Kompressor und Absorber, Batteriewächter verstehen und Abschaltungen vermeiden — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/kuehlschrank-12v/?utm_source=pinterest&utm_medium=organic&utm_campaign=batterie-solar-autarkie",
+      "imageUrl": "https://12v-planer.de/pins/guide-kuehlschrank-12v.png",
+      "altText": "Spickzettel 12-V-Kühlschrank im Camper: Kabelquerschnitte von 1,5 bis 16 mm² und Sicherungen für Kompressor-Kühlboxen und Absorber-Kühlschränke"
+    },
+    {
+      "boardName": "Camper Batterie (LiFePO4/AGM), Solar & Laden",
+      "title": "Solartasche: Reihe (2s1p) vs. Parallel",
+      "description": "Solartasche und Solarmodule im Camper verschalten: Reihe (2s1p) vs. Parallel (1s2p), Kalt-Voc bei Frost, MPPT-Anlaufspannung und Kabelquerschnitt — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/solartasche-und-verschaltung/?utm_source=pinterest&utm_medium=organic&utm_campaign=batterie-solar-autarkie",
+      "imageUrl": "https://12v-planer.de/pins/guide-solartasche-verschaltung.png",
+      "altText": "Vergleichstabelle Solarmodule in Reihe (2s1p) gegen Parallel (1s2p) am MPPT-Regler: Vmp, Kalt-Voc bei −10 °C, Imp und Schattenverhalten"
+    },
+    {
+      "boardName": "Camper Batterie (LiFePO4/AGM), Solar & Laden",
+      "title": "AGM auf LiFePO4 umrüsten",
+      "description": "AGM auf LiFePO4 im Camper umrüsten: Checkliste für EBL, Ladebooster, Hauptsicherung, Kälteschutz, BMS-Abschaltungen (OVP/UVP) und SmartShunt — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/lifepo4-umruesten/?utm_source=pinterest&utm_medium=organic&utm_campaign=batterie-solar-autarkie",
+      "imageUrl": "https://12v-planer.de/pins/guide-lifepo4-umruesten.png",
+      "altText": "Checkliste AGM auf LiFePO4 umrüsten im Camper: Ladegerät-Kennlinie, DC-DC-Ladebooster, MRBF/Class-T-Sicherung, Kälteschutz und SmartShunt-Verkabelung"
+    },
+    {
+      "boardName": "Camper Batterie (LiFePO4/AGM), Solar & Laden",
+      "title": "Standby-Charger: Starterbatterie laden",
+      "description": "Standby-Charger im Camper richtig anschließen: Kabelquerschnitt für 2–5 A, beidseitige Absicherung an beiden Batteriepolen und LiFePO4-Ruhespannungsfalle — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/standby-charger/?utm_source=pinterest&utm_medium=organic&utm_campaign=batterie-solar-autarkie",
+      "imageUrl": "https://12v-planer.de/pins/guide-standby-charger.png",
+      "altText": "Spickzettel Standby-Charger im Camper: Kabelquerschnitte von 1,5 bis 4,0 mm² für 2 bis 5 A Erhaltungsladung und zweiseitige Absicherung an beiden Polen"
+    },
+    {
+      "boardName": "Camper Batterie (LiFePO4/AGM), Solar & Laden",
+      "title": "Powerstation oder 12-V-Festverbau?",
+      "description": "Powerstation oder 12-V-Festverbau im Camper? Ehrlicher Vergleich zu Ladeleistung, 12-V-Ausgang, 230-V-IT-Netz, Kosten und Erweiterbarkeit — 12v-planer.de.",
+      "destinationUrl": "https://12v-planer.de/camper-elektrik/powerstation-oder-festverbau/?utm_source=pinterest&utm_medium=organic&utm_campaign=batterie-solar-autarkie",
+      "imageUrl": "https://12v-planer.de/pins/guide-powerstation-festverbau.png",
+      "altText": "Vergleich Powerstation oder 12-V-Festverbau im Camper: Einbauaufwand, Ladeleistung während der Fahrt, 12-V-Ausgang, 230-V-IT-Netz und Erweiterbarkeit"
     }
   ]
 }
