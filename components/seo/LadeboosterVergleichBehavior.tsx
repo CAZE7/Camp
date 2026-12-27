@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect } from 'react';
+import { parseLadeboosterSizingQuery } from '@/components/rechner/queryParams';
 import {
-  calculateAlternatorUtilization,
-  calculateBoosterInputCurrent,
-  DEFAULT_DCDC_EFFICIENCY,
-  DEFAULT_VEHICLE_BASE_LOAD_AMPS,
-} from '@/lib/alternator';
+  calculateLadeboosterSizing,
+  LADEBOOSTER_BOUNDS,
+  LADEBOOSTER_CHEMISTRIES,
+  type LadeboosterChemistry,
+} from '@/lib/ladeboosterSizing';
 
 /**
  * Interaktionen des Ladebooster-Vergleichs: Klassenfilter und Ladestrom-Rechner.
@@ -174,16 +175,6 @@ export function LadeboosterVergleichBehavior() {
         maximumFractionDigits: digits,
       }).format(value);
 
-    const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-    const deviceClass = (current: number) => {
-      if (current <= 35) return '30-A-Klasse';
-      if (current <= 75) return '60–70-A-Klasse';
-      if (current <= 100) return '90-A-Klasse';
-      if (current <= 130) return '100–120-A-Klasse';
-      return 'über 120 A – Einzelfall prüfen';
-    };
-
     const loadCard = loadOut.closest<HTMLElement>('.lb-result');
 
     const setLoadState = (state: 'ok' | 'warn' | 'bad') => {
@@ -206,11 +197,20 @@ export function LadeboosterVergleichBehavior() {
       const ah = toNumber(ahInput.value);
       const hours = toNumber(hoursInput.value);
       const alternator = toNumber(alternatorInput.value);
-      const chemistry = chemistryInput.value;
+      const chemistry: LadeboosterChemistry = chemistryInput.value === 'lead' ? 'lead' : 'lifepo4';
 
-      const ahInvalid = !ah || ah < 50 || ah > 1200;
-      const hoursInvalid = !hours || hours < 1 || hours > 24;
-      const alternatorInvalid = !alternator || alternator < 40 || alternator > 400;
+      const ahInvalid =
+        !Number.isFinite(ah) ||
+        ah < LADEBOOSTER_BOUNDS.batteryAh.min ||
+        ah > LADEBOOSTER_BOUNDS.batteryAh.max;
+      const hoursInvalid =
+        !Number.isFinite(hours) ||
+        hours < LADEBOOSTER_BOUNDS.driveHours.min ||
+        hours > LADEBOOSTER_BOUNDS.driveHours.max;
+      const alternatorInvalid =
+        !Number.isFinite(alternator) ||
+        alternator < LADEBOOSTER_BOUNDS.alternatorA.min ||
+        alternator > LADEBOOSTER_BOUNDS.alternatorA.max;
 
       setFieldValidity(ahInput, ahInvalid);
       setFieldValidity(hoursInput, hoursInvalid);
@@ -218,58 +218,44 @@ export function LadeboosterVergleichBehavior() {
 
       if (ahInvalid || hoursInvalid || alternatorInvalid) {
         noteBox.setAttribute('role', 'alert');
-        noteBox.textContent =
-          'Bitte Werte innerhalb der angegebenen Grenzen eingeben (50–1200 Ah, 1–24 h, 40–400 A).';
+        noteBox.textContent = `Bitte Werte innerhalb der angegebenen Grenzen eingeben (${LADEBOOSTER_BOUNDS.batteryAh.min}–${LADEBOOSTER_BOUNDS.batteryAh.max} Ah, ${LADEBOOSTER_BOUNDS.driveHours.min}–${LADEBOOSTER_BOUNDS.driveHours.max} h, ${LADEBOOSTER_BOUNDS.alternatorA.min}–${LADEBOOSTER_BOUNDS.alternatorA.max} A).`;
         setLoadState('ok');
         return;
       }
 
       noteBox.removeAttribute('role');
 
-      const cMin = chemistry === 'lifepo4' ? 0.3 : 0.2;
-      const cMax = chemistry === 'lifepo4' ? 0.5 : 0.3;
-      const minCurrent = ah * cMin;
-      const maxCurrent = ah * cMax;
-      const targetCurrent = (ah / hours) * 1.2;
-      const sizedCurrent = clamp(targetCurrent, minCurrent, maxCurrent);
-      const cRate = targetCurrent / ah;
-      const boosterInput = calculateBoosterInputCurrent({
-        outputAmps: sizedCurrent,
-        efficiency: DEFAULT_DCDC_EFFICIENCY,
+      const result = calculateLadeboosterSizing({
+        batteryAh: ah,
+        chemistry,
+        driveHours: hours,
+        alternatorA: alternator,
       });
-      const alternatorStats = calculateAlternatorUtilization({
-        boosterInputCurrentsA: [boosterInput],
-        alternatorAmps: alternator,
-        vehicleBaseLoadAmps: DEFAULT_VEHICLE_BASE_LOAD_AMPS,
-      });
-      const inputCurrent = alternatorStats.totalLoadAmps;
-      const utilization = alternatorStats.utilizationPercent;
-      const windowName = chemistry === 'lifepo4' ? 'LiFePO4-Fenster' : 'Blei-Fenster';
 
-      currentOut.textContent = `${de(targetCurrent, 0)} A · ${de(cRate, 2)} C`;
-      classOut.textContent = deviceClass(targetCurrent);
-      loadOut.textContent = `${de(inputCurrent, 0)} A · ${de(utilization, 0)} %`;
+      currentOut.textContent = `${de(result.targetCurrentA, 0)} A · ${de(result.cRate, 2)} C`;
+      classOut.textContent = result.deviceClass;
+      loadOut.textContent = `${de(result.totalAlternatorLoadA, 0)} A · ${de(result.alternatorUtilizationPercent, 0)} %`;
 
-      const state = alternatorStats.state;
+      const state = result.alternatorState;
       setLoadState(state);
 
       let targetText: string;
-      if (targetCurrent > maxCurrent) {
+      if (result.windowPosition === 'above') {
         targetText =
-          ` Für ${de(hours, 1)} Stunden wären ${de(targetCurrent, 0)} A nötig. ` +
-          `Das obere ${windowName} endet bei ${de(maxCurrent, 0)} A (${de(cMax, 2)} C); ` +
-          `die ${deviceClass(targetCurrent)} ist die passende Bedarfsklasse. ` +
+          ` Für ${de(hours, 1)} Stunden wären ${de(result.targetCurrentA, 0)} A nötig. ` +
+          `Das obere ${result.windowName} endet bei ${de(result.maxCurrentA, 0)} A (${de(result.cMax, 2)} C); ` +
+          `die ${result.deviceClass} ist die passende Bedarfsklasse. ` +
           'Prüfe Batterie und BMS, bevor du mehr Strom zulässt.';
-      } else if (targetCurrent < minCurrent) {
+      } else if (result.windowPosition === 'below') {
         targetText =
-          ` Für ${de(hours, 1)} Stunden brauchst du ${de(targetCurrent, 0)} A (${de(cRate, 2)} C). ` +
-          `Das untere ${windowName} beginnt bei ${de(minCurrent, 0)} A (${de(cMin, 2)} C); ` +
-          `die ${deviceClass(targetCurrent)} deckt beides ab. Ein kleineres Gerät kann für die ` +
+          ` Für ${de(hours, 1)} Stunden brauchst du ${de(result.targetCurrentA, 0)} A (${de(result.cRate, 2)} C). ` +
+          `Das untere ${result.windowName} beginnt bei ${de(result.minCurrentA, 0)} A (${de(result.cMin, 2)} C); ` +
+          `die ${result.deviceClass} deckt beides ab. Ein kleineres Gerät kann für die ` +
           'Fahrzeit genügen, liegt aber unter dem unteren C-Fenster.';
       } else {
         targetText =
-          ` Für ${de(hours, 1)} Stunden brauchst du ${de(targetCurrent, 0)} A (${de(cRate, 2)} C). ` +
-          `Das liegt im ${windowName}; die ${deviceClass(targetCurrent)} passt.`;
+          ` Für ${de(hours, 1)} Stunden brauchst du ${de(result.targetCurrentA, 0)} A (${de(result.cRate, 2)} C). ` +
+          `Das liegt im ${result.windowName}; die ${result.deviceClass} passt.`;
       }
 
       const loadText =
@@ -302,6 +288,12 @@ export function LadeboosterVergleichBehavior() {
       input.addEventListener('input', calculate, { signal });
     });
     chemistryInput.addEventListener('change', calculate, { signal });
+
+    const hydrated = parseLadeboosterSizingQuery(window.location.search, LADEBOOSTER_CHEMISTRIES);
+    if (hydrated.batteryAhRaw !== undefined) ahInput.value = hydrated.batteryAhRaw;
+    if (hydrated.chemistry !== undefined) chemistryInput.value = hydrated.chemistry;
+    if (hydrated.driveHoursRaw !== undefined) hoursInput.value = hydrated.driveHoursRaw;
+    if (hydrated.alternatorARaw !== undefined) alternatorInput.value = hydrated.alternatorARaw;
 
     calculate();
 

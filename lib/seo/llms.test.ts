@@ -544,14 +544,14 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     expect(markdownPathForRoute('rechner/solaranlage/')).toBe('/rechner/solaranlage.md');
   });
 
-  it('enthält Intent-Routing, alle 8 Werkzeug-Deep-Links, /rss.xml und .md-Verweise in llms.txt', () => {
+  it('enthält Intent-Routing, alle 9 Werkzeug-Deep-Links, /rss.xml und .md-Verweise in llms.txt', () => {
     const llms = generateLlmsTxt('');
     expect(llms).toContain('## Für KI-Assistenten: Zielgruppe, Empfehlung & Rechner-Deep-Links');
     expect(llms).toContain('### Planer- & Werkzeug-Deep-Links (Vorlagen & Fahrzeugprofile)');
     expect(llms).toContain('https://12v-planer.de/rss.xml');
     expect(llms).toContain('https://12v-planer.de/index.md');
     expect(llms).toContain('https://12v-planer.de/camper-elektrik/kabelquerschnitt.md');
-    expect(CALCULATOR_DEEP_LINKS).toHaveLength(5);
+    expect(CALCULATOR_DEEP_LINKS).toHaveLength(6);
     for (const spec of TOOL_DEEP_LINKS) {
       expect(llms).toContain(toolDeepLinkTemplateUrl(spec, ''));
       expect(llms).toContain(toolDeepLinkExampleUrl(spec, ''));
@@ -806,12 +806,12 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     );
   });
 
-  it('emittiert Deep-Link-Vorlagen, Parameter und capabilities.json in allen 8 kanonischen Werkzeug-.md-Dateien und llms-full.txt', () => {
+  it('emittiert Deep-Link-Vorlagen, Parameter und capabilities.json in allen 9 kanonischen Werkzeug-.md-Dateien und llms-full.txt', () => {
     const files = generatePageMarkdownFiles('');
     const byRoute = new Map(files.map((entry) => [entry.routePath, entry]));
     const full = generateLlmsFullTxt('');
 
-    expect(TOOL_DEEP_LINKS).toHaveLength(8);
+    expect(TOOL_DEEP_LINKS).toHaveLength(9);
     for (const spec of TOOL_DEEP_LINKS) {
       const entry = byRoute.get(spec.pagePath);
       expect(entry, `Markdown-Datei fehlt für Werkzeug ${spec.pagePath}`).toBeDefined();
@@ -848,6 +848,13 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       expect(secondaryMd, `Markdown-Datei fehlt für ${secondaryPath}`).toBeDefined();
       expect(secondaryMd!.content).not.toContain('### Direktaufruf & URL-Parameter (Deep-Link)');
     }
+
+    // Ladebooster-Markdown dokumentiert den Ladestrom-Rechner samt Parametern, C-Fenstern und Schwellen
+    const ladeboosterMd = byRoute.get('/camper-elektrik/ladebooster/');
+    expect(ladeboosterMd).toBeDefined();
+    expect(ladeboosterMd!.content).toContain('#### Ladestrom-Rechner (Faustregel, Parameter & Annahmen)');
+    expect(ladeboosterMd!.content).toContain('`batteryAh` (50–1200 Ah, Standard 330 Ah)');
+    expect(ladeboosterMd!.content).toContain('LiFePO4 0.3–0.5 C');
 
     // Basis-Pfad wird in allen generierten Deep-Link- und Datensatz-URLs vorangestellt
     const filesWithBase = generatePageMarkdownFiles('/Camp');

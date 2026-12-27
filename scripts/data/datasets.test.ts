@@ -188,6 +188,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
         'battery-sizing',
         'solar-sizing',
         'inverter-sizing',
+        'ladebooster-sizing',
         'heat-load',
       ])
     );
@@ -197,6 +198,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       'battery-sizing',
       'solar-sizing',
       'inverter-sizing',
+      'ladebooster-sizing',
       'heat-load',
     ]) {
       const calc = cap.calculators.find((entry) => entry.id === id);
@@ -710,7 +712,7 @@ describe('validateExportedDatasets — Export-Audit & Drift-Erkennung', () => {
     expect(findings.filter((f) => f.rule === 'llms-full-data-link-fehlt').length).toBe(
       DATA_FILE_NAMES.length
     );
-    expect(findings.filter((f) => f.rule === 'llms-deep-link-fehlt').length).toBe(8);
+    expect(findings.filter((f) => f.rule === 'llms-deep-link-fehlt').length).toBe(9);
   });
 
   it('meldet einen Fehler, wenn capabilities.json ein Werkzeug-deepLink weglässt', () => {

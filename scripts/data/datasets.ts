@@ -12,6 +12,12 @@ import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import {
+  ALTERNATOR_CRITICAL_THRESHOLD_PERCENT,
+  ALTERNATOR_WARN_THRESHOLD_PERCENT,
+  DEFAULT_DCDC_EFFICIENCY,
+  DEFAULT_VEHICLE_BASE_LOAD_AMPS,
+} from '../../lib/alternator';
 import { formatMaxCrossSectionLabel, formatMaxDesignCurrentLabel } from '../../lib/ampacityFormat';
 import { BATTERY_CHEMISTRIES, DEFAULT_CHARGE_WINDOW_HOURS } from '../../lib/batterySizing';
 import {
@@ -55,6 +61,13 @@ import {
   LOAD_CATEGORY_LABELS,
   LOAD_CATEGORY_SURGE_MULTIPLIERS,
 } from '../../lib/inverterSizing';
+import {
+  LADEBOOSTER_BOUNDS,
+  LADEBOOSTER_CHEMISTRIES,
+  LADEBOOSTER_C_RATE_WINDOWS,
+  LADEBOOSTER_CV_PHASE_FACTOR,
+  LADEBOOSTER_DEFAULTS,
+} from '../../lib/ladeboosterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2, COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
 import { DATA_SCHEMA_VERSION } from '../../lib/seo/datasetMeta';
@@ -610,6 +623,77 @@ export function buildCapabilitiesDataset(buildId: string) {
           `Standard-Wirkungsgrad η = ${VDE_INVERTER_EFFICIENCY} (konservativ).`,
           'Kabelquerschnitte und Sicherungen richten sich nach dem Dauerstrom, nicht nach dem kurzzeitigen Anlaufstrom.',
           '230-V-Ausgangskreise (FI/LS, Schutzleiter) erfordern eine Prüfung durch eine Elektrofachkraft.',
+        ],
+        disclaimer: PLANNING_AID_DISCLAIMER,
+      },
+      {
+        id: 'ladebooster-sizing',
+        name: 'Ladestrom-Rechner (Ladebooster)',
+        pagePath: '/camper-elektrik/ladebooster/',
+        pageUrl: siteUrl('/camper-elektrik/ladebooster/'),
+        deepLink: deepLinkFor('ladebooster-sizing'),
+        datasetPath: '/data/ladebooster-catalog.json',
+        datasetUrl: siteUrl('/data/ladebooster-catalog.json'),
+        inputs: [
+          {
+            name: 'batteryAh',
+            type: 'number',
+            unit: 'Ah',
+            required: true,
+            default: LADEBOOSTER_DEFAULTS.batteryAh,
+            bounds: LADEBOOSTER_BOUNDS.batteryAh,
+            description: 'Nennkapazität der Aufbaubatterie in Amperestunden.',
+          },
+          {
+            name: 'chemistry',
+            type: 'string',
+            unit: 'enum',
+            required: false,
+            default: LADEBOOSTER_DEFAULTS.chemistry,
+            enum: [...LADEBOOSTER_CHEMISTRIES],
+            description: 'Batteriechemie (lifepo4: 0,3–0,5 C; lead: 0,2–0,3 C).',
+          },
+          {
+            name: 'driveHours',
+            type: 'number',
+            unit: 'h',
+            required: true,
+            default: LADEBOOSTER_DEFAULTS.driveHours,
+            bounds: LADEBOOSTER_BOUNDS.driveHours,
+            description: 'Gewünschte Fahrzeit bis zur Nachladung in Stunden.',
+          },
+          {
+            name: 'alternatorA',
+            type: 'number',
+            unit: 'A',
+            required: true,
+            default: LADEBOOSTER_DEFAULTS.alternatorA,
+            bounds: LADEBOOSTER_BOUNDS.alternatorA,
+            description: 'Nennstrom der Fahrzeug-Lichtmaschine in Ampere.',
+          },
+        ],
+        outputs: [
+          { name: 'targetCurrentA', unit: 'A' },
+          { name: 'cRate', unit: 'C' },
+          { name: 'deviceClass', unit: 'string' },
+          { name: 'totalAlternatorLoadA', unit: 'A' },
+          { name: 'alternatorUtilizationPercent', unit: '%' },
+          { name: 'alternatorState', unit: 'enum(ok|warn|bad)' },
+        ],
+        formulas: {
+          targetCurrentA: `I_ziel = (batteryAh / driveHours) * ${LADEBOOSTER_CV_PHASE_FACTOR}`,
+          cRate: 'C = I_ziel / batteryAh',
+          sizedCurrentA: `I_bemessung = clamp(I_ziel, batteryAh * c_min, batteryAh * c_max) (LiFePO4: ${LADEBOOSTER_C_RATE_WINDOWS.lifepo4.min}–${LADEBOOSTER_C_RATE_WINDOWS.lifepo4.max} C, Blei: ${LADEBOOSTER_C_RATE_WINDOWS.lead.min}–${LADEBOOSTER_C_RATE_WINDOWS.lead.max} C)`,
+          boosterInputA: `I_in = I_bemessung / ${DEFAULT_DCDC_EFFICIENCY}`,
+          totalAlternatorLoadA: `I_lima = I_in + ${DEFAULT_VEHICLE_BASE_LOAD_AMPS}`,
+          alternatorUtilizationPercent: 'Auslastung_% = (I_lima / alternatorA) * 100',
+          alternatorStateThresholds: `<= ${ALTERNATOR_WARN_THRESHOLD_PERCENT}% ok, > ${ALTERNATOR_WARN_THRESHOLD_PERCENT}% warn, > ${ALTERNATOR_CRITICAL_THRESHOLD_PERCENT}% bad`,
+        },
+        modelLimits: [
+          `Faustregel ohne Messung: ${Math.round(DEFAULT_DCDC_EFFICIENCY * 100)} % DC-DC-Wirkungsgrad, ${DEFAULT_VEHICLE_BASE_LOAD_AMPS} A Fahrzeug-Grundlast und ${Math.round((LADEBOOSTER_CV_PHASE_FACTOR - 1) * 100)} % Zuschlag für die Konstantspannungsphase.`,
+          `C-Raten-Fenster: ${LADEBOOSTER_C_RATE_WINDOWS.lifepo4.min}–${LADEBOOSTER_C_RATE_WINDOWS.lifepo4.max} C für LiFePO4, ${LADEBOOSTER_C_RATE_WINDOWS.lead.min}–${LADEBOOSTER_C_RATE_WINDOWS.lead.max} C für AGM/Gel/Blei.`,
+          `Lichtmaschinen-Schwellen: > ${ALTERNATOR_WARN_THRESHOLD_PERCENT} % Warnung (Reserve knapp), > ${ALTERNATOR_CRITICAL_THRESHOLD_PERCENT} % rechnerische Überlast.`,
+          'Ersetzt weder das Batteriedatenblatt / BMS noch die Prüfung von Lichtmaschine, Leerlaufdrehzahl und Verkabelung.',
         ],
         disclaimer: PLANNING_AID_DISCLAIMER,
       },

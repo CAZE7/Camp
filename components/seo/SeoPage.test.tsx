@@ -296,8 +296,14 @@ describe('SeoPage', () => {
     ]);
   });
 
-  it('gibt WebApplication.potentialAction auf allen 5 kanonischen Rechnerseiten aus und lässt es auf /camper-elektrik/batterie/ weg', () => {
-    for (const spec of ELECTRICAL_CALCULATOR_DEEP_LINKS) {
+  it('gibt WebApplication.potentialAction auf allen 5 SeoPage-Rechnerseiten aus und lässt es auf /camper-elektrik/batterie/ weg', () => {
+    // `/camper-elektrik/ladebooster/` hängt seinen WebApplication-Knoten als dedizierte
+    // Route über `extraJsonLdNodes` an (geprüft in `app/camper-elektrik/ladebooster/page.test.tsx`).
+    const seoPageCalculators = ELECTRICAL_CALCULATOR_DEEP_LINKS.filter(
+      (spec) => spec.pagePath !== '/camper-elektrik/ladebooster/'
+    );
+    expect(seoPageCalculators).toHaveLength(5);
+    for (const spec of seoPageCalculators) {
       const contentPage = CONTENT_PAGES.find((entry) => entry.path === spec.pagePath);
       expect(contentPage, `Content-Seite fehlt für ${spec.pagePath}`).toBeDefined();
       const graph = jsonLdFor(contentPage!);

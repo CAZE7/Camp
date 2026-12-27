@@ -13,6 +13,12 @@
  */
 
 import {
+  ALTERNATOR_CRITICAL_THRESHOLD_PERCENT,
+  ALTERNATOR_WARN_THRESHOLD_PERCENT,
+  DEFAULT_DCDC_EFFICIENCY,
+  DEFAULT_VEHICLE_BASE_LOAD_AMPS,
+} from '../alternator';
+import {
   MAX_STANDARD_CROSS_SECTION_MM2,
   MIN_STANDARD_CROSS_SECTION_MM2,
   SYSTEM_VOLTAGES,
@@ -23,6 +29,14 @@ import {
 } from '../domain/hardwarePresetMetadata';
 import { DERATE_FACTOR, VOLTAGE_DROP_PCT_CRITICAL, VOLTAGE_DROP_PCT_PLAN_LIMIT } from '../electrical';
 import { EBL_MODELS } from '../eblRetrofit';
+import {
+  LADEBOOSTER_BOUNDS,
+  LADEBOOSTER_C_RATE_WINDOWS,
+  LADEBOOSTER_CV_PHASE_FACTOR,
+  LADEBOOSTER_DEFAULTS,
+  LADEBOOSTER_DEVICE_CLASS_FALLBACK,
+  LADEBOOSTER_DEVICE_CLASS_THRESHOLDS,
+} from '../ladeboosterSizing';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../materials';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
 import { RULE_MATRIX } from '../verify/rules';
@@ -385,7 +399,7 @@ export function markdownPathForRoute(routePath: string): string {
   return `${normalized.replace(/\/+$/, '')}.md`;
 }
 
-/** Deep-Link-Spezifikation für die fünf eigenständigen Elektro-Rechner (abgeleitet aus `lib/seo/toolDeepLinks.ts`). */
+/** Deep-Link-Spezifikation für die sechs eigenständigen Elektro-Rechner (abgeleitet aus `lib/seo/toolDeepLinks.ts`). */
 export const CALCULATOR_DEEP_LINKS = ELECTRICAL_CALCULATOR_DEEP_LINKS;
 
 /** Obergrenze je themenspezifischem `llms-*.txt`-Paket (250 KB ≈ < 75.000 deutsche Tokens). */
@@ -512,7 +526,7 @@ function renderIntentRoutingSection(basePath: string): string[] {
     '',
     '### Rechner-Deep-Links (vorausgefüllte Berechnungen)',
     '',
-    'Alle fünf eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parameter beim Laden direkt in die Eingabefelder und zeigen sofort das Rechenergebnis:',
+    'Alle sechs eigenständigen Elektro-Rechner übernehmen gültige URL-Query-Parameter beim Laden direkt in die Eingabefelder und zeigen sofort das Rechenergebnis:',
   ];
 
   for (const spec of CALCULATOR_DEEP_LINKS) {
@@ -774,6 +788,22 @@ function renderLadeboosterVergleich(basePath: string): string[] {
       lines.push(`- **Quellen:** ${formattedLinks}`);
     }
   }
+
+  const classRanges = [
+    ...LADEBOOSTER_DEVICE_CLASS_THRESHOLDS.map((entry) => `≤ ${entry.maxCurrentA} A: ${entry.label}`),
+    `> ${LADEBOOSTER_DEVICE_CLASS_THRESHOLDS[LADEBOOSTER_DEVICE_CLASS_THRESHOLDS.length - 1]!.maxCurrentA} A: ${LADEBOOSTER_DEVICE_CLASS_FALLBACK}`,
+  ].join(' · ');
+
+  lines.push(
+    '',
+    '#### Ladestrom-Rechner (Faustregel, Parameter & Annahmen)',
+    '',
+    `- **Eingaben & Grenzen:** \`batteryAh\` (${LADEBOOSTER_BOUNDS.batteryAh.min}–${LADEBOOSTER_BOUNDS.batteryAh.max} Ah, Standard ${LADEBOOSTER_DEFAULTS.batteryAh} Ah), \`chemistry\` (\`lifepo4\` oder \`lead\`, Standard \`${LADEBOOSTER_DEFAULTS.chemistry}\`), \`driveHours\` (${LADEBOOSTER_BOUNDS.driveHours.min}–${LADEBOOSTER_BOUNDS.driveHours.max} h, Standard ${LADEBOOSTER_DEFAULTS.driveHours} h), \`alternatorA\` (${LADEBOOSTER_BOUNDS.alternatorA.min}–${LADEBOOSTER_BOUNDS.alternatorA.max} A, Standard ${LADEBOOSTER_DEFAULTS.alternatorA} A).`,
+    `- **Formeln:** Ziel-Ladestrom \`I_ziel = (batteryAh / driveHours) * ${LADEBOOSTER_CV_PHASE_FACTOR}\` (${Math.round((LADEBOOSTER_CV_PHASE_FACTOR - 1) * 100)} % Zuschlag für die Konstantspannungsphase); C-Rate \`C = I_ziel / batteryAh\`; Eingangs-Strom \`I_in = clamp(I_ziel, C_min, C_max) / ${DEFAULT_DCDC_EFFICIENCY}\` (${Math.round(DEFAULT_DCDC_EFFICIENCY * 100)} % Wirkungsgrad); Lichtmaschinenlast \`I_lima = I_in + ${DEFAULT_VEHICLE_BASE_LOAD_AMPS} A\`.`,
+    `- **C-Raten-Fenster:** LiFePO4 ${LADEBOOSTER_C_RATE_WINDOWS.lifepo4.min}–${LADEBOOSTER_C_RATE_WINDOWS.lifepo4.max} C · AGM / Gel / Blei ${LADEBOOSTER_C_RATE_WINDOWS.lead.min}–${LADEBOOSTER_C_RATE_WINDOWS.lead.max} C.`,
+    `- **Geräteklassen:** ${classRanges}.`,
+    `- **Lichtmaschinen-Schwellen:** ≤ ${ALTERNATOR_WARN_THRESHOLD_PERCENT} % Reserve (ok), > ${ALTERNATOR_WARN_THRESHOLD_PERCENT} % nahe Nennleistung (Warnung), > ${ALTERNATOR_CRITICAL_THRESHOLD_PERCENT} % rechnerische Überlast.`
+  );
 
   return lines;
 }

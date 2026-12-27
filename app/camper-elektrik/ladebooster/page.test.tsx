@@ -6,6 +6,7 @@ import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { pageByPath } from '@/lib/seo/inventory';
 import { GERAETE, geraetAnker } from '@/lib/seo/ladeboosterGeraete';
 import { pageNodeId } from '@/lib/seo/jsonLd';
+import { toolDeepLinkById, toolDeepLinkTemplateUrl } from '@/lib/seo/toolDeepLinks';
 import { siteNodeId, siteUrl } from '@/lib/site';
 
 import LadeboosterPage from './page';
@@ -78,5 +79,18 @@ describe('Themenseite /camper-elektrik/ladebooster/', () => {
     expect(webPage?.['mainEntity']).toEqual({
       '@id': pageNodeId('/camper-elektrik/ladebooster/', 'webapplication'),
     });
+
+    const spec = toolDeepLinkById('ladebooster-sizing');
+    const action = webApp?.['potentialAction'] as {
+      '@type': string;
+      name: string;
+      target: { '@type': string; urlTemplate: string; httpMethod: string; actionPlatform: string[] };
+    };
+    expect(action?.['@type']).toBe('UseAction');
+    expect(action?.name).toBe(spec.actionName);
+    expect(action?.target['@type']).toBe('EntryPoint');
+    expect(action?.target.urlTemplate).toBe(toolDeepLinkTemplateUrl(spec));
+    expect(action?.target.httpMethod).toBe('GET');
+    expect(action?.target.actionPlatform.length).toBeGreaterThan(0);
   });
 });
