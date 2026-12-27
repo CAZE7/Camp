@@ -196,6 +196,8 @@ export const BUILTIN_COMPONENT_SPECS: readonly ComponentSpec[] = [
     handles: [
       ...dcPassThrough,
       ...FUSED_BUSBAR_SLOTS.flatMap<HandleSpec>((slot) => [
+        { id: fusedBusbarSlotHandleId(slot, 'plus'), type: 'target', domain: 'DC_12V' },
+        { id: fusedBusbarSlotHandleId(slot, 'minus'), type: 'target', domain: 'DC_12V' },
         { id: fusedBusbarSlotHandleId(slot, 'plus'), type: 'source', domain: 'DC_12V' },
         { id: fusedBusbarSlotHandleId(slot, 'minus'), type: 'source', domain: 'DC_12V' },
       ]),

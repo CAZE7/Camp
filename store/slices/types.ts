@@ -22,7 +22,7 @@ export type ReconnectEdgeResult =
   | { status: 'reconnected'; unlockedRoute: boolean }
   | { status: 'unchanged' }
   | { status: 'rejected'; reason: ConnectionRejectionReason }
-  | { status: 'blocked'; reason: 'read-only' | 'not-found' };
+  | { status: 'blocked'; reason: 'read-only' | 'single-line' | 'not-found' };
 
 export type { PlannerFlowNode };
 

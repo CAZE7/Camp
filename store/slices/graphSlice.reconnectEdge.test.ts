@@ -79,6 +79,7 @@ describe('graphSlice.reconnectEdge', () => {
   beforeEach(() => {
     usePlannerStore.setState({
       viewMode: 'electric',
+      planView: 'detail',
       readOnlyShare: false,
       nodes: makeElectricNodes(),
       edges: [
@@ -278,7 +279,19 @@ describe('graphSlice.reconnectEdge', () => {
     expect(missingResult).toEqual({ status: 'blocked', reason: 'not-found' });
     expect(usePlannerStore.getState().edges).toBe(initialEdges);
 
-    // 5. readOnlyShare active
+    // 5. single-line view active
+    usePlannerStore.setState({ planView: 'single-line' });
+    const singleLineResult = usePlannerStore.getState().reconnectEdge('edge-main', {
+      source: 'bus-plus-b',
+      target: 'cons-1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    });
+    expect(singleLineResult).toEqual({ status: 'blocked', reason: 'single-line' });
+    expect(usePlannerStore.getState().edges).toBe(initialEdges);
+    usePlannerStore.setState({ planView: 'detail' });
+
+    // 6. readOnlyShare active
     usePlannerStore.setState({ readOnlyShare: true });
     const roResult = usePlannerStore.getState().reconnectEdge('edge-main', {
       source: 'bus-plus-b',

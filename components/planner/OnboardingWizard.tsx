@@ -8,6 +8,7 @@ import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { requestConfirm } from '@/components/ui/ConfirmDialog';
+import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
 import { isStarterPlan, PLANNER_TEMPLATES, STARTER_TEMPLATE_ID } from './templates';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '@/lib/verify/acScope';
 import { requestAutoFit } from '../../lib/planner/viewportIntent';
@@ -131,7 +132,6 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousFocusKeyRef = useRef(`${view}-${step}`);
-  const voltageButtonRefs = useRef<Partial<Record<SystemVoltage, HTMLButtonElement | null>>>({});
   const brandTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const focusKey = `${view}-${step}`;
@@ -294,34 +294,6 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
     else if (step === 2) setStep(1);
   };
 
-  const handleVoltageKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
-    let nextIndex: number;
-    switch (event.key) {
-      case 'ArrowRight':
-      case 'ArrowDown':
-        nextIndex = (currentIndex + 1) % SYSTEM_VOLTAGES.length;
-        break;
-      case 'ArrowLeft':
-      case 'ArrowUp':
-        nextIndex = (currentIndex - 1 + SYSTEM_VOLTAGES.length) % SYSTEM_VOLTAGES.length;
-        break;
-      case 'Home':
-        nextIndex = 0;
-        break;
-      case 'End':
-        nextIndex = SYSTEM_VOLTAGES.length - 1;
-        break;
-      default:
-        return;
-    }
-
-    const nextVoltage = SYSTEM_VOLTAGES[nextIndex];
-    if (nextVoltage === undefined) return;
-    event.preventDefault();
-    setSystemVoltage(nextVoltage);
-    voltageButtonRefs.current[nextVoltage]?.focus();
-  };
-
   const handleBrandTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
     let nextIndex: number;
     switch (event.key) {
@@ -466,52 +438,48 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                     >
                       Systemspannung wählen
                     </h4>
-                    <div
-                      role="radiogroup"
+                    <RadioCardGroup<SystemVoltage>
+                      value={systemVoltage}
+                      onChange={setSystemVoltage}
                       aria-labelledby="onboarding-voltage-title"
-                      className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
                       data-testid="onboarding-voltage-grid"
+                      className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
                     >
-                      {SYSTEM_VOLTAGES.map((voltage, index) => {
+                      {SYSTEM_VOLTAGES.map((voltage) => {
                         const option = getVoltageOption(voltage);
-                        const isSelected = systemVoltage === voltage;
                         return (
-                          <button
+                          <RadioCardOption
                             key={voltage}
-                            ref={(element) => {
-                              voltageButtonRefs.current[voltage] = element;
-                            }}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            tabIndex={isSelected ? 0 : -1}
+                            value={voltage}
                             data-testid={`voltage-card-${voltage}v`}
-                            onClick={() => setSystemVoltage(voltage)}
-                            onKeyDown={(event) => handleVoltageKeyDown(event, index)}
-                            className={`flex min-h-11 items-start justify-between gap-2.5 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                              isSelected
-                                ? 'border-2 border-primary bg-primary/8'
-                                : 'border-border bg-card hover:border-foreground/30 hover:bg-accent/50'
-                            }`}
+                            className="flex min-h-11 items-start justify-between gap-2.5 rounded-lg border p-3 text-left"
+                            selectedClassName="border-2 border-primary bg-primary/8"
+                            unselectedClassName="border-border bg-card hover:border-foreground/30 hover:bg-accent/50"
                           >
-                            <span className="flex flex-col gap-0.5">
-                              <span className="text-sm font-semibold text-foreground">{option.label}</span>
-                              <span className="text-xs leading-snug text-muted-foreground">
-                                {option.description}
-                              </span>
-                            </span>
-                            <span
-                              aria-hidden="true"
-                              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                                isSelected ? 'border-2 border-primary' : 'border-muted-foreground'
-                              }`}
-                            >
-                              {isSelected && <span className="h-2 w-2 rounded-full bg-primary" />}
-                            </span>
-                          </button>
+                            {({ selected }) => (
+                              <>
+                                <span className="flex flex-col gap-0.5">
+                                  <span className="text-sm font-semibold text-foreground">
+                                    {option.label}
+                                  </span>
+                                  <span className="text-xs leading-snug text-muted-foreground">
+                                    {option.description}
+                                  </span>
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                                    selected ? 'border-2 border-primary' : 'border-muted-foreground'
+                                  }`}
+                                >
+                                  {selected && <span className="h-2 w-2 rounded-full bg-primary" />}
+                                </span>
+                              </>
+                            )}
+                          </RadioCardOption>
                         );
                       })}
-                    </div>
+                    </RadioCardGroup>
                   </section>
 
                   {/* Fahrzeug-Profil wählen */}
