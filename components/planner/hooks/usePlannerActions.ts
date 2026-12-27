@@ -52,7 +52,7 @@ import type { LayoutV2Outcome, PlannerFlowNode, PlannerWaterEdge } from '../../.
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
-import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
+import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { confirmDeleteSelection, executePlannerEditCommand } from '../utils/editCommands';
 import { requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
@@ -209,6 +209,7 @@ export interface PlannerActions {
   openShortcuts: () => void;
   openCatalog: () => void;
   openSearch: () => void;
+  toggleSearch: () => void;
   requestReset: () => void;
 }
 
@@ -1467,6 +1468,10 @@ export function usePlannerActions({
     openShortcuts,
     openCatalog,
     openSearch: () => dispatchPlannerEvent(OPEN_CANVAS_SEARCH_EVENT),
+    toggleSearch: () =>
+      dispatchPlannerEvent(
+        usePlannerStore.getState().isCanvasSearchOpen ? CLOSE_CANVAS_SEARCH_EVENT : OPEN_CANVAS_SEARCH_EVENT
+      ),
     requestReset,
     runOptimizeRouting,
     exportDisabled,

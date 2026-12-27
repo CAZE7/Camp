@@ -459,6 +459,73 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
     }
   });
 
+  it('schaltet die Suche über phone-search zwischen OPEN_CANVAS_SEARCH_EVENT und CLOSE_CANVAS_SEARCH_EVENT um und schließt das Blatt', () => {
+    const openSpy = vi.fn();
+    const closeSpy = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, openSpy);
+    window.addEventListener(CLOSE_CANVAS_SEARCH_EVENT, closeSpy);
+    try {
+      // Querformat: phone-search liegt dauerhaft in der Primärzeile und schaltet CanvasSearchBar auf und zu.
+      const spy = mockLandscapeMediaQuery(true);
+      try {
+        const { unmount } = render(
+          <div>
+            <PhoneCanvasTools
+              zoomPercent={100}
+              onFitView={vi.fn()}
+              onOpenDetail={vi.fn()}
+              activeDomains={new Set<Domain>(['DC_12V'])}
+              onToggleDomain={vi.fn()}
+            />
+            <CanvasSearchBar variant="slot" />
+          </div>
+        );
+
+        const searchButton = screen.getByTestId('phone-search');
+        expect(searchButton).toHaveAttribute('aria-pressed', 'false');
+        expect(searchButton.className).not.toContain('cad-btn--active');
+
+        fireEvent.click(searchButton);
+        expect(openSpy).toHaveBeenCalledTimes(1);
+        expect(closeSpy).toHaveBeenCalledTimes(0);
+        expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
+        expect(searchButton).toHaveAttribute('aria-pressed', 'true');
+        expect(searchButton.className).toContain('cad-btn--active');
+
+        fireEvent.click(searchButton);
+        expect(openSpy).toHaveBeenCalledTimes(1);
+        expect(closeSpy).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+        expect(searchButton).toHaveAttribute('aria-pressed', 'false');
+        expect(searchButton.className).not.toContain('cad-btn--active');
+        unmount();
+      } finally {
+        spy.mockRestore();
+      }
+
+      // Hochformat: bei bereits geöffneter Suche sendet phone-search CLOSE_CANVAS_SEARCH_EVENT und schließt das Blatt.
+      usePlannerStore.setState({ isCanvasSearchOpen: true });
+      const { unmount: unmountPortrait } = renderPhoneCanvasTools();
+      fireEvent.click(screen.getByTestId('phone-controls-toggle'));
+      const portraitSearch = screen.getByTestId('phone-search');
+      expect(portraitSearch).toHaveAttribute('aria-pressed', 'true');
+      expect(portraitSearch.className).toContain('cad-btn--active');
+
+      // `toggleSheet` sendet bereits 1× CLOSE_CANVAS_SEARCH_EVENT; danach erneut Zustand offen simulieren.
+      closeSpy.mockClear();
+      usePlannerStore.setState({ isCanvasSearchOpen: true });
+      fireEvent.click(portraitSearch);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('phone-controls-sheet')).not.toBeInTheDocument();
+      unmountPortrait();
+    } finally {
+      usePlannerStore.setState({ isCanvasSearchOpen: false });
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, openSpy);
+      window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, closeSpy);
+    }
+  });
+
   it('sperrt Hauptstromkreis in der Einlinien-Ansicht und nennt Detailplan in der Moduszeile', () => {
     usePlannerStore.setState({
       viewMode: 'electric',

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { PLANNER_SHORTCUTS, usePlannerActions, type PlannerMenuGroup } from './usePlannerActions';
-import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
+import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
   configureProjectLibraryForTests,
@@ -987,6 +987,44 @@ describe('usePlannerActions — Stromkreise-Ansicht (Canvas-Aktionen & Bildexpor
       expect(searchSpy).toHaveBeenCalledTimes(2);
     } finally {
       window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, searchSpy);
+    }
+  });
+
+  it('schaltet toggleSearch je nach isCanvasSearchOpen um, während openSearch und action-search-menu immer öffnen', () => {
+    const openSpy = vi.fn();
+    const closeSpy = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, openSpy);
+    window.addEventListener(CLOSE_CANVAS_SEARCH_EVENT, closeSpy);
+    try {
+      usePlannerStore.setState({ isCanvasSearchOpen: false });
+      const { result } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+      );
+
+      act(() => {
+        result.current.toggleSearch();
+      });
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(closeSpy).toHaveBeenCalledTimes(0);
+
+      usePlannerStore.setState({ isCanvasSearchOpen: true });
+      act(() => {
+        result.current.toggleSearch();
+      });
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+
+      const overflowSearch = findItem(result.current.overflow, (i) => i.testId === 'action-search-menu');
+      act(() => {
+        result.current.openSearch();
+        overflowSearch?.run();
+      });
+      expect(openSpy).toHaveBeenCalledTimes(3);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      usePlannerStore.setState({ isCanvasSearchOpen: false });
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, openSpy);
+      window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, closeSpy);
     }
   });
 });
