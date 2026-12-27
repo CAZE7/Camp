@@ -1197,15 +1197,15 @@ Das Modell setzt als Standard 3,0 kWh je kWp und Tag an. Wer eine flache Dachmon
 
 ### Sommer und Winter sind zwei verschiedene Anlagen
 
-Die Tabelle ist die ehrlichste Antwort auf die Frage „wie viel Solar brauche ich?": Für denselben Tagesbedarf reichen im Sommer 400 Wp, im Winter braucht es 1100 Wp — mehr, als auf die meisten Camper-Dächer passt. Deshalb ist die Winterauslegung in der Praxis keine Flächenfrage, sondern eine Frage der Ladequellen: Lichtmaschine, Landstrom oder eine zweite Quelle.
+Die Tabelle ist die ehrlichste Antwort auf die Frage „wie viel Solar brauche ich?": Für denselben Tagesbedarf reichen im Sommer 300 Wp, im Winter braucht es 1900 Wp — mehr, als auf die meisten Camper-Dächer passt. Deshalb ist die Winterauslegung in der Praxis keine Flächenfrage, sondern eine Frage der Ladequellen: Lichtmaschine, Landstrom oder eine zweite Quelle.
 
 *Beispiel: 1000 Wh Tagesbedarf am 12-V-Bordnetz (Modellrechnung, 100-Wp-Panels)*
 
 | Jahreszeit | Ertragsfaktor | Angesetzter Ertrag | Nötige Modulleistung |
 | --- | --- | --- | --- |
-| Sommer (Juni–August) | 1,00 | 3,0 kWh/kWp/Tag | 400 Wp (4 × 100 Wp) |
-| Übergangszeit (April/Mai, September) | rund 0,6 | 1,8 kWh/kWp/Tag | rund 600 Wp |
-| Winter (Dezember/Januar) | 0,35 | 1,05 kWh/kWp/Tag | 1100 Wp (11 × 100 Wp) |
+| Sommer (Juni–August) | 1,00 | 4,2 kWh/kWp/Tag | 300 Wp (3 × 100 Wp) |
+| Übergangszeit (April/Mai, September) | rund 0,6 | 2,5 kWh/kWp/Tag | rund 600 Wp |
+| Winter (Dezember/Januar) | 0,35 | 0,63 kWh/kWp/Tag | 1900 Wp (19 × 100 Wp) |
 
 Hinweis zur Tabelle: Der Winterfaktor 35 % ist ein Modellwert aus der Auslieferung. Er gilt für eine gut geneigte Südlage in Süddeutschland; ein flaches Camperdach liegt im Winter oft nur bei 10–20 % des Sommerwerts. Für die Winterplanung ist der Modellwert daher optimistisch.
 

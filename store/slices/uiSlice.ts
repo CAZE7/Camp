@@ -87,6 +87,10 @@ export type UiSlice = Pick<
   | 'setSeason'
   | 'energyBalancePresetId'
   | 'setEnergyBalancePresetId'
+  | 'energyBalanceRegionId'
+  | 'setEnergyBalanceRegionId'
+  | 'energyBalanceMonth'
+  | 'setEnergyBalanceMonth'
   | 'energyBalanceManualYieldOpen'
   | 'setEnergyBalanceManualYieldOpen'
   | 'energyBalanceManualYieldInput'
@@ -211,6 +215,12 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   energyBalancePresetId: null,
   setEnergyBalancePresetId: (presetId) =>
     set((state) => (state.energyBalancePresetId === presetId ? state : { energyBalancePresetId: presetId })),
+  energyBalanceRegionId: 'central_europe',
+  setEnergyBalanceRegionId: (regionId) =>
+    set((state) => (state.energyBalanceRegionId === regionId ? state : { energyBalanceRegionId: regionId })),
+  energyBalanceMonth: null,
+  setEnergyBalanceMonth: (month) =>
+    set((state) => (state.energyBalanceMonth === month ? state : { energyBalanceMonth: month })),
   energyBalanceManualYieldOpen: false,
   setEnergyBalanceManualYieldOpen: (open) =>
     set((state) => {

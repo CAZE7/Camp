@@ -635,8 +635,8 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
         ).toEqual([]);
       };
 
-      // Zustand 1: Selbsttragend (über Sommer + Fahrzeit absichern)
-      await region.getByRole('button', { name: 'Sommer' }).click();
+      // Zustand 1: Selbsttragend (über Juni + Fahrzeit absichern)
+      await region.getByTestId('eb-month-6').click();
       const netRow = region.getByTestId('eb-net-row');
       if (!(await netRow.textContent())?.includes('Selbsttragend')) {
         await region.locator('#eb-driving-hours').fill('6');
@@ -644,9 +644,9 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       await expect(netRow).toContainText('Autarkie: Selbsttragend');
       await expectNoAxeViolations('self_sustaining');
 
-      // Zustand 2: Defizit (Winter Flachdach ohne Fahrt/Landstrom)
+      // Zustand 2: Defizit (Dezember Flachdach ohne Fahrt/Landstrom)
       await region.locator('#eb-driving-hours').fill('0');
-      await region.getByRole('button', { name: 'Winter Flachdach' }).click();
+      await region.getByTestId('eb-month-12').click();
       await expect(netRow).toContainText(/Autarkie: .* Tage/);
       await expectNoAxeViolations('deficit');
     });

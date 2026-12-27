@@ -690,6 +690,33 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
     expect(result.current.energyBalance.status).toBe('self_sustaining');
   });
 
+  it('synchronisiert Region und Monat zwischen Solar-Faktor und energyBalance (Mitteleuropa Dez = 0,63)', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', data: { capacity: 200, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
+      { id: 's1', type: 'solar', data: { watts: 400, voltage: 20, amps: 20 }, position: { x: 0, y: 0 } },
+      { id: 'c1', type: 'consumer', data: { watts: 60, hours: 10 }, position: { x: 0, y: 0 } },
+    ];
+
+    const { result, rerender } = renderHook(
+      ({ regionId, month }: { regionId: 'central_europe' | 'southern_europe'; month: 6 | 12 }) =>
+        useDashboardMetrics(nodes, emptyEdges, 'summer', 0, { regionId, month }),
+      {
+        initialProps: {
+          regionId: 'central_europe' as 'central_europe' | 'southern_europe',
+          month: 12 as 6 | 12,
+        },
+      }
+    );
+
+    expect(result.current.energyBalance.assumptions.yieldKwhPerKwpDay).toBe(0.63);
+    // 20 A * (0.63 / 4.20) = 3.0 A
+    expect(result.current.totalSolarAmps).toBeCloseTo(3.0, 4);
+
+    rerender({ regionId: 'southern_europe', month: 12 });
+    expect(result.current.energyBalance.assumptions.yieldKwhPerKwpDay).toBe(1.8);
+    expect(result.current.totalSolarAmps).toBeCloseTo(20 * (1.8 / 4.2), 4);
+  });
+
   it('berücksichtigt integrierten AC-Lader eines Kombi-Wechselrichters (MultiPlus 70 A) in der Ladezeit', () => {
     const nodes: Node[] = [
       {

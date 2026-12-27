@@ -480,10 +480,10 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     const sheet = screen.getByTestId('phone-energy-balance-sheet');
     expect(sheet).toBeInTheDocument();
     expect(within(sheet).getByTestId('eb-five-day-soc')).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: 'Winter Flachdach' })).toBeInTheDocument();
+    expect(within(sheet).getByTestId('eb-month-12')).toBeInTheDocument();
     expect(within(sheet).getByLabelText('Fahrzeit (Ladebooster)')).toBeInTheDocument();
 
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Winter Flachdach' }));
+    fireEvent.click(within(sheet).getByTestId('eb-month-12'));
     expect(within(sheet).getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
 
     // WCAG 2.5.3: Accessible Name des Landstrom-Schalters enthält den sichtbaren Zustandstext

@@ -936,7 +936,7 @@ Vier Angaben treiben die Rechnung: der Tagesbedarf in Wattstunden, der spezifisc
 ### Was die Eingaben bedeuten
 
 - **Tagesbedarf (Wh):** Dieselbe Zahl wie in der Batterieauslegung. Beide Rechnungen müssen vom selben Bedarf ausgehen.
-- **Spezifischer Ertrag (kWh/kWp/Tag):** Standard 3,0 — rund 1 100 kWh je kWp im Jahr, unterer Rand guter mitteleuropäischer Dachflächen. Flache Montage, Ost-West oder Teilverschattung: Wert senken.
+- **Spezifischer Ertrag (kWh/kWp/Tag):** Standard 4,2 — rund 1 100 kWh je kWp im Jahr, unterer Rand guter mitteleuropäischer Dachflächen. Flache Montage, Ost-West oder Teilverschattung: Wert senken.
 - **Panel (Wp):** Leistung eines Moduls. Bestimmt die Panelanzahl, nicht die benötigte Gesamtleistung.
 - **Winterfall:** Rechnet mit 35 % des Sommerertrags (Modellwert). Er zeigt, was im Dezember von der Anlage übrig bleibt.
 - **Abschlag (%):** Verschattung, Ausrichtung, Verschmutzung. 20 bis 30 % sind für einen flachen Dachaufbau mit Luken und Boxen realistisch.
@@ -957,10 +957,10 @@ Das ist keine Schwäche des Rechners, sondern die Physik: Im Winter steht die So
 
 | Jahreszeit | Nötige Leistung | Empfehlung | MPPT-Ladestrom (12,8 V) |
 | --- | --- | --- | --- |
-| Sommer | 383 Wp | 400 Wp (4 Panels) | 30 A |
-| Winter | 1095 Wp | 1100 Wp (11 Panels) | 82 A |
+| Sommer | 274 Wp | 300 Wp (3 Panels) | 22 A |
+| Winter | 1825 Wp | 1900 Wp (19 Panels) | 141 A |
 
-Hinweis zur Tabelle: Der Winterfall fordert das 2,9-Fache der Sommerleistung — auf den meisten Camper-Dächern ist das nicht unterzubringen.
+Hinweis zur Tabelle: Der Winterfall fordert das 6,7-Fache der Sommerleistung — auf den meisten Camper-Dächern ist das nicht unterzubringen.
 
 ### Was das Ergebnis nicht sagt
 

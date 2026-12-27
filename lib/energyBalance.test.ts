@@ -6,6 +6,8 @@ import {
   SOLAR_YIELD_PRESETS,
   solarFactorForPreset,
 } from './energyBalance';
+import { getMonthlyFlatRoofYield, SOLAR_MONTHS, SOLAR_REGIONS } from './solarIrradiance';
+import { sizeSolarArray } from './solarSizing';
 import type { Edge, Node } from './domain/graph';
 import { VDE_CHARGE_DERATING_FACTOR, VDE_INVERTER_EFFICIENCY } from './vde-standards';
 
@@ -643,5 +645,52 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     });
     expect(withoutShore.assumptions.hasShoreCharger).toBe(false);
     expect(withoutShore.recharge.shoreAcAh).toBe(0);
+  });
+
+  it('berechnet 12-Monats-Autarkiekurven für alle 5 Regionen und liefert Parität mit lib/solarSizing.ts', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 's1', type: 'solar', position: pos, data: { watts: 400, voltage: 20, amps: 20 } },
+      { id: 'mppt', type: 'mpptController', position: pos, data: { amps: 30, efficiency: 98 } },
+      { id: 'c1', type: 'consumer', position: pos, data: { label: 'Verbraucher', watts: 87, hours: 10 } },
+    ];
+
+    for (const region of SOLAR_REGIONS) {
+      for (const month of SOLAR_MONTHS) {
+        const eb = calculateEnergyBalance({
+          nodes,
+          edges: emptyEdges,
+          systemVoltage: 12.8,
+          scenario: { regionId: region.id, month },
+        });
+        const sizing = sizeSolarArray({
+          dailyEnergyWh: 870,
+          systemVoltageV: 12,
+          regionId: region.id,
+          month,
+        });
+
+        expect(eb.monthlyAutonomy).toHaveLength(12);
+        expect(eb.assumptions.yieldKwhPerKwpDay).toBe(getMonthlyFlatRoofYield(region.id, month));
+        expect(eb.assumptions.yieldKwhPerKwpDay).toBe(sizing.effectiveYieldKwhPerKwpDay);
+        expect(eb.monthlyAutonomy[month - 1]!.dailySolarWh).toBeCloseTo(eb.recharge.solarWh, 6);
+      }
+    }
+
+    // Mitteleuropa Dezember: exakt 0,63 kWh/kWp/Tag in beiden Werkzeugen
+    const decBalance = calculateEnergyBalance({
+      nodes,
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { regionId: 'central_europe', month: 12 },
+    });
+    const decSizing = sizeSolarArray({
+      dailyEnergyWh: 870,
+      systemVoltageV: 12,
+      regionId: 'central_europe',
+      month: 12,
+    });
+    expect(decBalance.assumptions.yieldKwhPerKwpDay).toBe(0.63);
+    expect(decSizing.effectiveYieldKwhPerKwpDay).toBe(0.63);
   });
 });

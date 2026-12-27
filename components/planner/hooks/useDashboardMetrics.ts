@@ -13,13 +13,15 @@ import {
   DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
   resolveConsumer230vEfficiency,
 } from '../../../lib/domain/converterEfficiency';
-import {
-  VDE_SOLAR_WINTER_REDUCTION,
-  VDE_SOLAR_VMP_VOLTAGE,
-  VDE_CHARGE_DERATING_FACTOR,
-} from '@/lib/vde-standards';
+import { VDE_SOLAR_VMP_VOLTAGE, VDE_CHARGE_DERATING_FACTOR } from '@/lib/vde-standards';
 import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
 import { solarArrayTopologyOf, solarVmpOf } from '../../../lib/solar';
+import {
+  DEFAULT_SOLAR_REGION_ID,
+  defaultMonthForSeason,
+  getMonthlySolarFactor,
+  REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY,
+} from '@/lib/solarIrradiance';
 
 import {
   calculateEnergyBalance,
@@ -124,7 +126,9 @@ export function useDashboardMetrics(
     }
   }, [nodes, edges, waterNodes, debouncedNodes, debouncedEdges, debouncedWaterNodes]);
 
-  const solarPresetId = balanceScenario?.solarPresetId ?? defaultPresetForSeason(season);
+  const solarPresetId = balanceScenario?.solarPresetId;
+  const regionId = balanceScenario?.regionId;
+  const month = balanceScenario?.month;
   const manualYieldKwhPerKwpDay = balanceScenario?.manualYieldKwhPerKwpDay;
   const drivingHoursOverride = balanceScenario?.drivingHoursOverride;
   const shoreChargingEnabled = balanceScenario?.shoreChargingEnabled;
@@ -163,13 +167,44 @@ export function useDashboardMetrics(
 
     const autarkyStr = calculateAutarky(usableCapacityAh, dailyConsumptionAh);
 
-    const rawSolarFactor = solarFactorForPreset(solarPresetId);
-    const solarFactor =
-      Number.isFinite(rawSolarFactor) && rawSolarFactor >= 0
-        ? rawSolarFactor
-        : season === 'winter'
-          ? VDE_SOLAR_WINTER_REDUCTION
-          : 1;
+    const effectiveRegionId = regionId ?? DEFAULT_SOLAR_REGION_ID;
+    const effectiveMonth = month ?? defaultMonthForSeason(season);
+    const usesPresetOnly = regionId === undefined && month === undefined && solarPresetId !== undefined;
+
+    const energyBalance: EnergyBalanceResult = calculateEnergyBalance({
+      nodes: debouncedNodes,
+      edges: debouncedEdges,
+      waterNodes: debouncedWaterNodes,
+      systemVoltage: sysVoltage,
+      calculatedSolarWatts,
+      scenario: usesPresetOnly
+        ? {
+            solarPresetId,
+            manualYieldKwhPerKwpDay,
+            drivingHoursOverride,
+            shoreChargingEnabled,
+            shoreHoursOverride,
+          }
+        : {
+            regionId: effectiveRegionId,
+            month: effectiveMonth,
+            solarPresetId: solarPresetId ?? defaultPresetForSeason(season),
+            manualYieldKwhPerKwpDay,
+            drivingHoursOverride,
+            shoreChargingEnabled,
+            shoreHoursOverride,
+          },
+    });
+
+    const rawSolarFactor =
+      manualYieldKwhPerKwpDay !== undefined &&
+      Number.isFinite(manualYieldKwhPerKwpDay) &&
+      manualYieldKwhPerKwpDay >= 0
+        ? Math.min(1, manualYieldKwhPerKwpDay / REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY)
+        : usesPresetOnly
+          ? solarFactorForPreset(solarPresetId)
+          : getMonthlySolarFactor(effectiveRegionId, effectiveMonth);
+    const solarFactor = Number.isFinite(rawSolarFactor) && rawSolarFactor >= 0 ? rawSolarFactor : 1;
 
     const { totalSolarAmps, totalSolarVoltage, seasonalSolarWatts } = calculateSolarMetrics(
       categories.solarNodes,
@@ -189,21 +224,6 @@ export function useDashboardMetrics(
     );
 
     const hasDirectBatteryToConsumer = checkDirectBatteryConnection(debouncedEdges, categories.nodeTypeMap);
-
-    const energyBalance: EnergyBalanceResult = calculateEnergyBalance({
-      nodes: debouncedNodes,
-      edges: debouncedEdges,
-      waterNodes: debouncedWaterNodes,
-      systemVoltage: sysVoltage,
-      calculatedSolarWatts,
-      scenario: {
-        solarPresetId,
-        manualYieldKwhPerKwpDay,
-        drivingHoursOverride,
-        shoreChargingEnabled,
-        shoreHoursOverride,
-      },
-    });
 
     return {
       dailyConsumptionAh,
@@ -225,6 +245,8 @@ export function useDashboardMetrics(
     season,
     calculatedSolarWatts,
     solarPresetId,
+    regionId,
+    month,
     manualYieldKwhPerKwpDay,
     drivingHoursOverride,
     shoreChargingEnabled,
