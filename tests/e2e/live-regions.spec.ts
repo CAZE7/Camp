@@ -186,22 +186,19 @@ test.describe('WCAG 4.1.3 Live-Regions auf /planer/', () => {
     await expect(sidebarStatus).toHaveAttribute('aria-atomic', 'true');
     await expect(sidebarStatus).toHaveText('');
 
-    const brandFilters = page.getByTestId('sidebar-brand-filters');
-    const victronBtn = brandFilters.getByRole('button', { name: 'Victron' });
-    await victronBtn.focus();
-    await victronBtn.click();
+    const brandSelect = page.getByTestId('sidebar-brand-select');
+    await brandSelect.focus();
+    await brandSelect.selectOption('Victron Energy');
 
-    await expect(victronBtn).toHaveAttribute('aria-pressed', 'true');
-    await expect(victronBtn).toBeFocused();
+    await expect(brandSelect).toHaveValue('Victron Energy');
+    await expect(brandSelect).toBeFocused();
     await expect(sidebarStatus).toHaveText(/^Filter Victron: \d+ Treffer\.$/);
     await expect(slot).toHaveAttribute('data-empty', 'true');
 
-    const allBtn = brandFilters.getByRole('button', { name: 'Alle' });
-    await allBtn.focus();
-    await allBtn.click();
+    await brandSelect.selectOption('');
 
-    await expect(allBtn).toHaveAttribute('aria-pressed', 'true');
-    await expect(allBtn).toBeFocused();
+    await expect(brandSelect).toHaveValue('');
+    await expect(brandSelect).toBeFocused();
     await expect(sidebarStatus).toHaveText(/^Alle Hersteller: \d+ im Katalog\.$/);
     await expect(slot).toHaveAttribute('data-empty', 'true');
 

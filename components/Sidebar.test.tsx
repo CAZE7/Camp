@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Sidebar } from './Sidebar';
 import { usePlannerStore } from '../store/usePlannerStore';
@@ -45,7 +45,9 @@ describe('Sidebar Component', () => {
 
       expect(shunt).toHaveAttribute('aria-selected', 'true');
       expect(battery).toHaveAttribute('aria-selected', 'false');
-      expect(screen.getAllByRole('option', { selected: true })).toEqual([shunt]);
+      expect(within(screen.getByTestId('sidebar-scroll')).getAllByRole('option', { selected: true })).toEqual(
+        [shunt]
+      );
     });
   });
 
@@ -164,17 +166,21 @@ describe('Sidebar Component', () => {
       expect(screen.getByText('Victron MultiPlus 12/1600/70')).toBeInTheDocument();
     });
 
-    it('filtert über die Hersteller-Buttons und klappt Treffer automatisch auf', () => {
+    it('filtert über das Hersteller-Dropdown, zeigt Inline-Reset-Button und klappt Treffer automatisch auf', () => {
       render(<Sidebar mode="water" />);
-      const seafloBtn = screen.getByRole('button', { name: 'Seaflo' });
-      expect(seafloBtn).toHaveAttribute('aria-pressed', 'false');
+      const brandSelect = screen.getByTestId('sidebar-brand-select') as HTMLSelectElement;
+      expect(brandSelect.value).toBe('');
+      expect(screen.queryByTestId('sidebar-brand-clear')).not.toBeInTheDocument();
 
-      fireEvent.click(seafloBtn);
-      expect(seafloBtn).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.change(brandSelect, { target: { value: 'Seaflo' } });
+      expect(brandSelect.value).toBe('Seaflo');
       expect(screen.getByText('Seaflo 33-Series 12V')).toBeInTheDocument();
       expect(screen.queryByText('Shurflo Trail King 7 12V')).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Alle' }));
+      const clearBtn = screen.getByTestId('sidebar-brand-clear');
+      fireEvent.click(clearBtn);
+      expect(brandSelect.value).toBe('');
+      expect(screen.queryByTestId('sidebar-brand-clear')).not.toBeInTheDocument();
       expect(screen.getByText('Frischwassertank')).toBeInTheDocument();
     });
 
@@ -227,21 +233,19 @@ describe('Sidebar Component', () => {
       expect(status).toHaveAttribute('aria-atomic', 'true');
       expect(status.textContent).toBe('');
 
-      const victronBtn = screen.getByRole('button', { name: 'Victron' });
-      victronBtn.focus();
-      fireEvent.click(victronBtn);
+      const brandSelect = screen.getByTestId('sidebar-brand-select') as HTMLSelectElement;
+      brandSelect.focus();
+      fireEvent.change(brandSelect, { target: { value: 'Victron Energy' } });
 
-      expect(victronBtn).toHaveAttribute('aria-pressed', 'true');
-      expect(document.activeElement).toBe(victronBtn);
+      expect(brandSelect.value).toBe('Victron Energy');
+      expect(document.activeElement).toBe(brandSelect);
       expect(status.textContent).toMatch(/^Filter Victron: \d+ Treffer\.$/);
       expect(usePlannerStore.getState().plannerMessage).toBeNull();
 
-      const allBtn = screen.getByRole('button', { name: 'Alle' });
-      allBtn.focus();
-      fireEvent.click(allBtn);
+      fireEvent.change(brandSelect, { target: { value: '' } });
 
-      expect(allBtn).toHaveAttribute('aria-pressed', 'true');
-      expect(document.activeElement).toBe(allBtn);
+      expect(brandSelect.value).toBe('');
+      expect(document.activeElement).toBe(brandSelect);
       expect(status.textContent).toMatch(/^Alle Hersteller: \d+ im Katalog\.$/);
       expect(usePlannerStore.getState().plannerMessage).toBeNull();
     });
@@ -409,39 +413,26 @@ describe('Sidebar Component', () => {
       expect(brandGroup).toHaveTextContent('Liontron');
     });
 
-    it('hält die Hersteller-Filterleiste über Roving-Tabindex bei genau einem Tab-Stopp und navigiert per Pfeiltasten', () => {
+    it('listet Blue Sea genau einmal im kompakten Hersteller-Dropdown und zeigt alle Blue-Sea-Modelle an', () => {
       render(<Sidebar />);
-      const group = screen.getByTestId('sidebar-brand-filters');
-      const buttons = Array.from(group.querySelectorAll('button'));
-      expect(buttons.length).toBeGreaterThan(2);
+      const brandSelect = screen.getByTestId('sidebar-brand-select') as HTMLSelectElement;
+      const options = Array.from(brandSelect.options);
+      expect(options[0]?.textContent).toMatch(/^Alle Hersteller \(\d+\)$/);
+      expect(options.filter((opt) => opt.textContent === 'Blue Sea')).toHaveLength(1);
 
-      // Standardmäßig ist nur „Alle“ im Tab-Fokusfluss
-      expect(buttons[0]).toHaveAttribute('tabindex', '0');
-      for (const btn of buttons.slice(1)) {
-        expect(btn).toHaveAttribute('tabindex', '-1');
-      }
+      fireEvent.change(brandSelect, { target: { value: 'Blue Sea Systems' } });
+      expect(screen.getByText('Blue Sea SafetyHub 150')).toBeInTheDocument();
+      expect(screen.getByText('Blue Sea MiniBus 100 A')).toBeInTheDocument();
+      expect(screen.getByTestId('sidebar-brand-clear')).toBeInTheDocument();
+    });
 
-      // Pfeiltasten + Home/End verschieben den Fokus zyklisch
-      buttons[0]!.focus();
-      fireEvent.keyDown(group, { key: 'ArrowRight' });
-      expect(document.activeElement).toBe(buttons[1]);
-
-      fireEvent.keyDown(group, { key: 'ArrowLeft' });
-      expect(document.activeElement).toBe(buttons[0]);
-
-      fireEvent.keyDown(group, { key: 'ArrowLeft' });
-      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
-
-      fireEvent.keyDown(group, { key: 'Home' });
-      expect(document.activeElement).toBe(buttons[0]);
-
-      fireEvent.keyDown(group, { key: 'End' });
-      expect(document.activeElement).toBe(buttons[buttons.length - 1]);
-
-      // Aktiver Hersteller übernimmt den einzelnen Tab-Stopp
-      fireEvent.click(buttons[1]!);
-      expect(buttons[0]).toHaveAttribute('tabindex', '-1');
-      expect(buttons[1]).toHaveAttribute('tabindex', '0');
+    it('stellt den Abschnittskopf „Eigene Modelle“ ohne Ellipsis-Abschnitt neben Verwalten dar', () => {
+      render(<Sidebar />);
+      const customSection = screen.getByTestId('sidebar-custom-presets-section');
+      const headingText = screen.getByText('Eigene Modelle');
+      expect(headingText.className).not.toContain('truncate');
+      expect(headingText.className).toContain('whitespace-nowrap');
+      expect(customSection).toHaveTextContent('Verwalten');
     });
   });
 });
