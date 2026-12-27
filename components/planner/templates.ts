@@ -1748,9 +1748,9 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
         neutralEarthBond: 'never',
         hasRcd: false,
         hasTransferSwitch: true,
-        transferSwitchAmps: 10,
-        acInputLimitAmps: 10,
-        chargerAmps: 60,
+        transferSwitchAmps: 16,
+        acInputLimitAmps: 16,
+        chargerAmps: 100,
       },
     },
     {

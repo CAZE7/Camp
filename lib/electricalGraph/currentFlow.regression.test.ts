@@ -533,3 +533,99 @@ describe('PV-Stringströme und Erklärungen nutzen NsMp-Topologie und Panel-Vmp'
     expect(model.byEdgeId.get('e2')?.operatingCurrent).toBeNull();
   });
 });
+
+describe('Elektroblock (EBL) — DC-Durchleitung bei anliegendem Landstrom', () => {
+  const buildEblPlan = (options: {
+    loadWatts: number;
+    withShorePower: boolean;
+    withBattery?: boolean;
+    connectBattery?: boolean;
+  }): { nodes: PlanNode[]; edges: PlanEdge[] } => {
+    const { loadWatts, withShorePower, withBattery = true, connectBattery = true } = options;
+    const nodes: PlanNode[] = [
+      node('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      node('load1', 'consumer', { label: '12V Verbraucher', watts: loadWatts }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-ebl-load-p', 'ebl', 'load1', 'plus', 'plus'),
+      edge('e-load-ebl-m', 'load1', 'ebl', 'minus', 'minus'),
+    ];
+    if (withBattery) {
+      nodes.unshift(node('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }));
+      if (connectBattery) {
+        edges.unshift(
+          edge('e-bat-ebl-p', 'bat', 'ebl', 'plus', 'plus'),
+          edge('e-bat-ebl-m', 'bat', 'ebl', 'minus', 'minus')
+        );
+      }
+    }
+    if (withShorePower) {
+      nodes.push(node('shore', 'shorePower', { label: 'Landstrom' }));
+      edges.push(edge('e-shore-ebl', 'shore', 'ebl', 'ac_out', 'ac_in', { edgeDomain: 'AC_230V' }));
+    }
+    return { nodes, edges };
+  };
+
+  it('ohne Landstrom: 480-W-Last (40 A) fließt durch den EBL zur Aufbaubatterie', () => {
+    const { nodes, edges } = buildEblPlan({ loadWatts: 480, withShorePower: false });
+    const model = modelOf(nodes, edges);
+
+    expect(model.byEdgeId.get('e-bat-ebl-p')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-bat-ebl-m')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.notes.some((n) => n.includes('keinen Versorgungspfad'))).toBe(false);
+  });
+
+  it('mit Landstrom und Last > Ladestrom (40 A > 18 A): Batterie-Kabel trägt 40 A, keine Doppelzählung, keine falsche Warnung', () => {
+    const { nodes, edges } = buildEblPlan({ loadWatts: 480, withShorePower: true });
+    const model = modelOf(nodes, edges);
+
+    // Worst-Case max(loadFlow = 40 A, chargeFlow = 18 A) = 40 A
+    expect(model.byEdgeId.get('e-bat-ebl-p')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-bat-ebl-m')?.operatingCurrent).toBeCloseTo(40, 2);
+    // Keine Doppelzählung auf der Lastleitung durch (a4b)
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(40, 2);
+    // Keine falsche Versorgungspfad-Warnung
+    expect(model.notes.some((n) => n.includes('keinen Versorgungspfad'))).toBe(false);
+  });
+
+  it('mit Landstrom und Ladestrom > Last (18 A > 10 A): Batterie-Kabel trägt 18 A Ladestrom, Lastkabel 10 A', () => {
+    const { nodes, edges } = buildEblPlan({ loadWatts: 120, withShorePower: true });
+    const model = modelOf(nodes, edges);
+
+    // Worst-Case max(loadFlow = 10 A, chargeFlow = 18 A) = 18 A
+    expect(model.byEdgeId.get('e-bat-ebl-p')?.operatingCurrent).toBeCloseTo(18, 2);
+    expect(model.byEdgeId.get('e-bat-ebl-m')?.operatingCurrent).toBeCloseTo(18, 2);
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(model.notes.some((n) => n.includes('keinen Versorgungspfad'))).toBe(false);
+  });
+
+  it('DC-Inselbetrieb ohne Batterie: Landstrom-EBL versorgt Last bis zur Ladegerät-Grenze (18 A)', () => {
+    const { nodes, edges } = buildEblPlan({
+      loadWatts: 480,
+      withShorePower: true,
+      withBattery: false,
+    });
+    const model = modelOf(nodes, edges);
+
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(18, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(18, 2);
+    expect(model.notes.some((n) => n.includes('keinen Versorgungspfad'))).toBe(false);
+  });
+
+  it('EBL am Landstrom, aber von der Batterie getrennt: (a2) versorgt nachgelagerte Last ohne Fehler', () => {
+    const { nodes, edges } = buildEblPlan({
+      loadWatts: 120,
+      withShorePower: true,
+      withBattery: true,
+      connectBattery: false,
+    });
+    const model = modelOf(nodes, edges);
+
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(10, 2);
+  });
+});
