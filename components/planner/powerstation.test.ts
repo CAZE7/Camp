@@ -39,6 +39,16 @@ describe('Powerstation composite node — presets, template, safety checks & ene
 
     const net003 = report.events.filter((e) => e.ruleId === 'NET-003-ac-model-scope');
     expect(net003.length).toBeGreaterThan(0);
+    expect(report.events.filter((e) => e.ruleId === 'VDR-002-voltage-drop-path')).toEqual([]);
+    expect(report.events.filter((e) => e.ruleId === 'PWR-001-energy-balance')).toEqual([]);
+    expect(
+      report.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' &&
+          e.kind === 'UNVERIFIABLE' &&
+          e.message.includes('inverter-limited')
+      )
+    ).toBe(true);
 
     const { result } = renderHook(() =>
       useLiveValidation(TEMPLATE_POWERSTATION_HYBRID.nodes, TEMPLATE_POWERSTATION_HYBRID.edges, report)
@@ -172,12 +182,17 @@ describe('Powerstation composite node — presets, template, safety checks & ene
     expect(dcOverload).toBeDefined();
     expect(dcOverload?.type).toBe('critical');
 
-    // Fehlende maxDcOutAmps ⇒ explizite UNKNOWN-Warnung
+    // Fehlende maxDcOutAmps ⇒ explizite UNVERIFIABLE-Warnung über lib/verify (AMP-012)
     const nodesMissingLimit = nodes.map((n) =>
       n.id === 'ps-1' ? { ...n, data: { ...n.data, maxDcOutAmps: undefined } } : n
     );
     const { result: missingResult } = renderHook(() => useLiveValidation(nodesMissingLimit, edges));
-    expect(missingResult.current.some((w) => w.ruleId === 'AMP-012-powerstation-dc-out-unknown')).toBe(true);
+    expect(
+      missingResult.current.some(
+        (w) =>
+          w.ruleId === 'AMP-012-powerstation-dc-out' && w.status === 'incomplete' && w.unverified === true
+      )
+    ).toBe(true);
   });
 
   it('meldet NET-002 bei ≥ 2 230-V-Verbrauchern im IT-Netz und UNVERIFIABLE bei fehlender Netzform', () => {

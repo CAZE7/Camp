@@ -212,6 +212,7 @@ export type RuleId =
   | 'AMP-009-ac-input-limit'
   | 'AMP-010-busbar-ampacity'
   | 'AMP-011-shunt-ampacity'
+  | 'AMP-012-powerstation-dc-out'
   // Pass 4 — Spannungsfall & Energiebilanz
   | 'VDR-001-voltage-drop-edge'
   | 'VDR-002-voltage-drop-path'
@@ -318,6 +319,16 @@ export type ComponentBehavior =
        * galvanisch getrennt bleibt.
        */
       dcPassThrough?: boolean;
+      /**
+       * Powerstation: besitzt einen eigenständigen geregelten 12-V-DC-Ausgang
+       * (`dc_out_plus` / `dc_out_minus`), der als DC-Segmentursprung für VDR-002 dient.
+       */
+      dcOutputSource?: boolean;
+      /**
+       * Powerstation: integrierte Speicherkapazität in Wh (`capacityWh`).
+       * `null` = nicht angegeben (kein stiller Fallback, Regel M).
+       */
+      capacityWh?: number | null;
     }
   | {
       kind: 'LOAD';

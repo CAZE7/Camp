@@ -564,6 +564,26 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     limitation:
       'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell an Batterie- und Lastseite des Shunts; kurzzeitige Überlastspitzen und thermisches Derating werden nicht gesondert modelliert.',
   },
+  {
+    id: 'AMP-012-powerstation-dc-out',
+    pass: 3,
+    title: 'Dauerstrom-Belastbarkeit des 12-V-DC-Ausgangs der Powerstation',
+    requirement:
+      'Der maximale Dauerbetriebsstrom am 12-V-DC-Ausgang einer Powerstation darf deren zulässigen Ausgangsstrom (maxDcOutAmps) nicht überschreiten.',
+    standard: 'Herstellerangabe Dauerstrom-Belastbarkeit (Powerstation 12-V-DC-Ausgang)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_DC,out ≤ maxDcOutAmps',
+    abortCriterion:
+      '∃ Powerstation mit I_DC,out > maxDcOutAmps → FAIL (CRITICAL_SAFETY); fehlendes maxDcOutAmps oder unbestimmbarer 12-V-Strom → UNPROVABLE',
+    severity: 'CRITICAL_SAFETY',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell an den positiven 12-V-Ausgangsleitungen (dc_out_plus / plus); kurzzeitige Anlaufspitzen werden nicht gesondert modelliert.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 4 — Spannungsfall & Energiebilanz

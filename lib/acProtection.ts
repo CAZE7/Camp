@@ -203,7 +203,7 @@ export type AcSourceKind = 'shore' | 'inverter' | 'unknown';
  * konservativeren Fall (`unknown` ⇔ 'shore' in der Bewertung) zugeordnet.
  */
 export function acSourceKindOf(sourceNodeType: string | undefined): AcSourceKind {
-  if (sourceNodeType === 'inverter') return 'inverter';
+  if (sourceNodeType === 'inverter' || sourceNodeType === 'powerstation') return 'inverter';
   if (
     sourceNodeType === 'shorePower' ||
     sourceNodeType === 'acdcCharger' ||

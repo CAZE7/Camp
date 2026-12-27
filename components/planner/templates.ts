@@ -1750,7 +1750,7 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
         hasTransferSwitch: true,
         transferSwitchAmps: 10,
         acInputLimitAmps: 10,
-        chargerAmps: 100,
+        chargerAmps: 60,
       },
     },
     {

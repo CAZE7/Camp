@@ -177,4 +177,49 @@ describe('currentFlow — bidirektionale Kombi-Wechselrichter-Physik & ATS', () 
     expect(unknownText).toContain('Ib = nicht bestimmbar');
     expect(unknownText).toContain('inv → load-unknown (e-unknown)');
   });
+
+  it('Powerstation behält acInputLimitAmps (10 A) bei 200-W-Last ohne chargerAmps und speist nicht über ac_in zurück', () => {
+    const nodes: Node[] = [
+      mkNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+      mkNode('ac-bus', 'busbar', { label: 'AC-Verteiler', rating: 16 }),
+      mkNode('shore-load', 'consumer230v', { label: 'Landstrom-Heizer', watts: 1000 }),
+      mkNode('ps', 'powerstation', {
+        label: 'EcoFlow DELTA 2',
+        continuousPower: 1800,
+        acInputLimitAmps: 10,
+        transferSwitchAmps: 10,
+        hasTransferSwitch: true,
+      }),
+      mkNode('ps-load', 'consumer230v', { label: 'Laptop', watts: 200 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      mkEdge('e-shore-bus', 'shore', 'ac-bus', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-bus-shore-load', 'ac-bus', 'shore-load', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-bus-ps-in', 'ac-bus', 'ps', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+      mkEdge('e-ps-out', 'ps', 'ps-load', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    // ac_in behält acInputLimitAmps (10 A) statt auf 200/230 ≈ 0.87 A zusammenzubrechen
+    expect(model.byEdgeId.get('e-bus-ps-in')?.operatingCurrent).toBeCloseTo(10, 2);
+    // ac_out führt ausschließlich die 200-W-Last
+    expect(model.byEdgeId.get('e-ps-out')?.operatingCurrent).toBeCloseTo(200 / 230, 2);
+    // Keine Rückspeisung der Powerstation über ac_in auf die Landstrom-Last
+    const shoreLoadEdge = model.byEdgeId.get('e-bus-shore-load');
+    expect(shoreLoadEdge?.operatingCurrent).toBeCloseTo(1000 / 230, 2);
+    expect(shoreLoadEdge?.contributingSources.some((c) => c.componentId === 'ps')).toBe(false);
+  });
+
+  it('Powerstation ohne acInputLimitAmps, chargerAmps und AC-Last lässt ac_in-Strom null (Regel M)', () => {
+    const nodes: Node[] = [
+      mkNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+      mkNode('ps', 'powerstation', { label: 'Unkonfigurierte Powerstation', continuousPower: 1800 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      mkEdge('e-shore-ps', 'shore', 'ps', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-shore-ps')?.operatingCurrent).toBeNull();
+  });
 });
