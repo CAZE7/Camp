@@ -1,5 +1,5 @@
 import { beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { addCustomPresetToLibrary, resetCustomPresetsCacheForTests } from './sidebar/useCustomPresets';
 import { loadCustomPresets } from '../lib/domain/customPresets';
@@ -832,15 +832,18 @@ describe('Inspector Component', () => {
         })
       );
 
-      // Dropdown zeigt Eigene Modelle über Standardmodelle
+      // Dropdown zeigt Eigene Modelle über Katalog-Modelle inkl. Badge auf eigener Zeile
       fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
       const customGroup = screen.getByTestId('hardware-preset-group-custom');
       const standardGroup = screen.getByTestId('hardware-preset-group-standard');
       expect(customGroup).toHaveTextContent('Eigene Modelle');
-      expect(standardGroup).toHaveTextContent('Standardmodelle');
+      expect(standardGroup).toHaveTextContent('Katalog-Modelle');
       expect(
         customGroup.compareDocumentPosition(standardGroup) & Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy();
+      expect(screen.getByTestId(`hardware-preset-option-custom-badge-${savedCustom.id}`)).toHaveTextContent(
+        'Eigenes Modell'
+      );
 
       // Custom-Modell aus Dropdown auswählbar
       fireEvent.click(screen.getByTestId(`hardware-preset-option-${savedCustom.id}`));
@@ -854,6 +857,177 @@ describe('Inspector Component', () => {
 
       window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
       resetCustomPresetsCacheForTests();
+    });
+
+    it('schließt den Picker bei Escape von Suchfeld, Leeren-Button, Optionszeile und Fußbutton mit Fokus-Rückkehr und defaultPrevented', () => {
+      const batteryNode: PlannerFlowNode = {
+        id: 'bat-esc',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, chemistry: 'AGM' },
+      };
+      const parentKeyDown = vi.fn();
+      const docEvents: KeyboardEvent[] = [];
+      const onDocKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') docEvents.push(event);
+      };
+      document.addEventListener('keydown', onDocKeyDown);
+
+      try {
+        render(
+          <div onKeyDown={parentKeyDown}>
+            <Inspector selectedNode={batteryNode} onUpdateNodeData={vi.fn()} />
+          </div>
+        );
+
+        const toggle = screen.getByTestId('hardware-preset-picker-toggle');
+
+        const dispatchEscape = (target: HTMLElement) => {
+          const event = new KeyboardEvent('keydown', {
+            key: 'Escape',
+            bubbles: true,
+            cancelable: true,
+          });
+          fireEvent(target, event);
+          return event;
+        };
+
+        // 1. Escape auf Suchfeld
+        fireEvent.click(toggle);
+        const searchInput = screen.getByTestId('hardware-preset-search');
+        searchInput.focus();
+        const searchEsc = dispatchEscape(searchInput);
+        expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(toggle);
+        expect(searchEsc.defaultPrevented).toBe(true);
+
+        // 2. Escape auf Suche-leeren-Button
+        fireEvent.click(toggle);
+        fireEvent.change(screen.getByTestId('hardware-preset-search'), { target: { value: 'Victron' } });
+        const clearBtn = screen.getByRole('button', { name: 'Suche leeren' });
+        clearBtn.focus();
+        const clearEsc = dispatchEscape(clearBtn);
+        expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(toggle);
+        expect(clearEsc.defaultPrevented).toBe(true);
+
+        // 3. Escape auf einer Optionszeile in der Listbox
+        fireEvent.click(toggle);
+        const firstOption = within(screen.getByTestId('hardware-preset-listbox')).getAllByRole('option')[0]!;
+        firstOption.focus();
+        const optionEsc = dispatchEscape(firstOption);
+        expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(toggle);
+        expect(optionEsc.defaultPrevented).toBe(true);
+
+        // 4. Escape auf dem Fußbutton
+        fireEvent.click(toggle);
+        const footerBtn = screen.getByTestId('hardware-preset-keep-current');
+        footerBtn.focus();
+        const footerEsc = dispatchEscape(footerBtn);
+        expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(toggle);
+        expect(footerEsc.defaultPrevented).toBe(true);
+
+        // stopPropagation verhindert Weitergabe an übergeordnete React-Handler und document
+        expect(parentKeyDown).not.toHaveBeenCalled();
+        expect(docEvents.every((event) => event.defaultPrevented)).toBe(true);
+      } finally {
+        document.removeEventListener('keydown', onDocKeyDown);
+      }
+    });
+
+    it('zeigt im Fußbutton "Aktuelles Modell beibehalten" bei aktivem Preset und "Manuelle Werte beibehalten" ohne Preset', () => {
+      const manualNode: PlannerFlowNode = {
+        id: 'bat-manual',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Manuelle Batterie', capacity: 90, chemistry: 'AGM' },
+      };
+      const presetNode: PlannerFlowNode = {
+        id: 'bat-preset',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron LiFePO4 12,8V 100Ah Smart',
+          presetId: 'victron-lifepo4-12-100-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        },
+      };
+
+      const { rerender } = render(<Inspector selectedNode={manualNode} onUpdateNodeData={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      expect(screen.getByTestId('hardware-preset-keep-current')).toHaveTextContent(
+        'Manuelle Werte beibehalten'
+      );
+
+      rerender(<Inspector selectedNode={presetNode} onUpdateNodeData={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      expect(screen.getByTestId('hardware-preset-keep-current')).toHaveTextContent(
+        'Aktuelles Modell beibehalten'
+      );
+    });
+
+    it('navigiert per ArrowDown/ArrowUp/Home/End/Enter durchgängig über Eigene Modelle und Katalog-Modelle', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      const savedCustom = addCustomPresetToLibrary({
+        type: 'battery',
+        label: 'Meine 150Ah LiFePO4',
+        manufacturer: 'Eigenes Modell',
+        model: '150Ah DIY',
+        supportedVoltages: [12],
+        data: { capacity: 150, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      });
+
+      const onUpdateNodeData = vi.fn();
+      const batteryNode: PlannerFlowNode = {
+        id: 'bat-nav',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', capacity: 90, chemistry: 'AGM' },
+      };
+
+      try {
+        render(<Inspector selectedNode={batteryNode} onUpdateNodeData={onUpdateNodeData} />);
+        fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+
+        const searchInput = screen.getByTestId('hardware-preset-search');
+        const options = within(screen.getByTestId('hardware-preset-listbox')).getAllByRole('option');
+        expect(options.length).toBeGreaterThan(2);
+        // Erste Option ist das eigene Modell
+        expect(options[0]).toHaveAttribute('data-testid', `hardware-preset-option-${savedCustom.id}`);
+        expect(searchInput).toHaveAttribute('aria-activedescendant', options[0]!.id);
+
+        // ArrowDown springt nahtlos zum ersten Katalog-Modell
+        fireEvent.keyDown(searchInput, { key: 'ArrowDown' });
+        expect(searchInput).toHaveAttribute('aria-activedescendant', options[1]!.id);
+
+        // End springt zur letzten Option, Home zurück zum eigenen Modell
+        fireEvent.keyDown(searchInput, { key: 'End' });
+        expect(searchInput).toHaveAttribute('aria-activedescendant', options.at(-1)!.id);
+        fireEvent.keyDown(searchInput, { key: 'Home' });
+        expect(searchInput).toHaveAttribute('aria-activedescendant', options[0]!.id);
+
+        // Enter wählt das eigene Modell aus
+        fireEvent.keyDown(searchInput, { key: 'Enter' });
+        expect(onUpdateNodeData).toHaveBeenCalledWith(
+          'bat-nav',
+          expect.objectContaining({
+            presetId: savedCustom.id,
+            capacity: 150,
+            chemistry: 'LiFePO4',
+          })
+        );
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
     });
 
     it('blendet in einem 12-V-Plan die 3 Nicht-12-V-Batterien standardmäßig aus und zeigt sie erst nach Einblenden', () => {
