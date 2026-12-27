@@ -147,4 +147,148 @@ describe('useDismissableLayer', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onDismiss).not.toHaveBeenCalled();
   });
+
+  it('restores focus to returnFocusTo on Escape when focus is inside the layer (default policy)', () => {
+    const onDismiss = vi.fn();
+    function FocusableLayer() {
+      const triggerRef = useRef<HTMLButtonElement>(null);
+      const panelRef = useRef<HTMLDivElement>(null);
+      useDismissableLayer({
+        open: true,
+        refs: [panelRef, triggerRef],
+        returnFocusTo: triggerRef,
+        onDismiss,
+      });
+      return (
+        <div>
+          <button ref={triggerRef} type="button" data-testid="trigger">
+            Trigger
+          </button>
+          <div ref={panelRef}>
+            <button type="button" data-testid="inside-action">
+              Inside
+            </button>
+          </div>
+          <button type="button" data-testid="outside-action">
+            Outside
+          </button>
+        </div>
+      );
+    }
+
+    render(<FocusableLayer />);
+    const trigger = screen.getByTestId('trigger');
+    const inside = screen.getByTestId('inside-action');
+    const focusSpy = vi.spyOn(trigger, 'focus');
+
+    inside.focus();
+    expect(document.activeElement).toBe(inside);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledWith('escape');
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('respects restoreFocusPolicy when focus is outside the layer and never restores on outside-pointer', () => {
+    const onDismiss = vi.fn();
+    function PolicyLayer({ policy }: { policy?: UseDismissableLayerOptions['restoreFocusPolicy'] }) {
+      const triggerRef = useRef<HTMLButtonElement>(null);
+      const panelRef = useRef<HTMLDivElement>(null);
+      useDismissableLayer({
+        open: true,
+        refs: [panelRef, triggerRef],
+        returnFocusTo: triggerRef,
+        restoreFocusPolicy: policy,
+        onDismiss,
+      });
+      return (
+        <div>
+          <button ref={triggerRef} type="button" data-testid="trigger">
+            Trigger
+          </button>
+          <div ref={panelRef}>
+            <button type="button" data-testid="inside-action">
+              Inside
+            </button>
+          </div>
+          <button type="button" data-testid="outside-action">
+            Outside
+          </button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<PolicyLayer />);
+    const trigger = screen.getByTestId('trigger');
+    const inside = screen.getByTestId('inside-action');
+    const outside = screen.getByTestId('outside-action');
+
+    // Default 'escape-if-inside': does not steal focus when activeElement is outside the layer.
+    outside.focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledWith('escape');
+    expect(document.activeElement).toBe(outside);
+
+    // Outside-pointer dismissal never pulls focus back to trigger.
+    onDismiss.mockClear();
+    outside.focus();
+    fireEvent.pointerDown(outside);
+    expect(onDismiss).toHaveBeenCalledWith('outside-pointer');
+    expect(document.activeElement).toBe(outside);
+
+    // 'escape-always': restores focus even when activeElement was outside.
+    onDismiss.mockClear();
+    rerender(<PolicyLayer policy="escape-always" />);
+    outside.focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledWith('escape');
+    expect(document.activeElement).toBe(trigger);
+
+    // 'never': does not restore focus even when activeElement was inside.
+    onDismiss.mockClear();
+    rerender(<PolicyLayer policy="never" />);
+    inside.focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledWith('escape');
+    expect(document.activeElement).toBe(inside);
+  });
+
+  it('safely skips focus restoration when returnFocusTo target is disconnected', () => {
+    const onDismiss = vi.fn();
+    const detachedButton = document.createElement('button');
+    const focusSpy = vi.spyOn(detachedButton, 'focus');
+
+    render(
+      <TestLayer
+        onDismiss={onDismiss}
+        options={{ returnFocusTo: () => detachedButton, restoreFocusPolicy: 'escape-always' }}
+      />
+    );
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledWith('escape');
+    expect(focusSpy).not.toHaveBeenCalled();
+  });
+
+  it('ignores Escape when ignoreWhenModalOpen is true and a modal dialog is mounted', () => {
+    const onDismiss = vi.fn();
+    render(<TestLayer onDismiss={onDismiss} options={{ ignoreWhenModalOpen: true }} />);
+
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+
+    try {
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onDismiss).not.toHaveBeenCalled();
+    } finally {
+      modal.remove();
+    }
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledWith('escape');
+  });
 });

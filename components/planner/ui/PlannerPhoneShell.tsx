@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -37,6 +37,7 @@ import {
 import { VerificationSeal } from './VerificationSeal';
 import { PLANNER_TEMPLATES } from '../templates';
 import { PHONE_CHROME_QUERY as PHONE_CHROME_QUERY_SOURCE } from './breakpoints';
+import { usePhoneSheetFocus } from './usePhoneSheetFocus';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import { toPlainGerman } from '../utils/plainGerman';
 import { useRoutingStatusView } from './routingStatusView';
@@ -640,26 +641,23 @@ function PhoneCheckView({
   );
 }
 
-function PhoneEnergyBalanceSheet({ onClose }: { onClose: () => void }) {
+function PhoneEnergyBalanceSheet({
+  onClose,
+  sheetRef,
+}: {
+  onClose: () => void;
+  sheetRef?: RefObject<HTMLDivElement | null>;
+}) {
   const state = useEnergyBalanceState();
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
 
   return (
     <div
+      ref={sheetRef}
+      tabIndex={-1}
       data-testid="phone-energy-balance-sheet"
       role="region"
       aria-label="Energiebilanz"
-      className="flex min-h-0 flex-1 flex-col bg-surface-panel"
+      className="flex min-h-0 flex-1 flex-col bg-surface-panel focus:outline-none"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <div className="min-w-0">
@@ -716,9 +714,20 @@ function PhoneMoreView({
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
+  const energyBalanceTriggerRef = useRef<HTMLButtonElement>(null);
+  const energyBalanceSheetRef = useRef<HTMLDivElement>(null);
+  const isEnergyBalanceSheetOpen = viewMode === 'electric' && energyBalanceOpen;
+  const closeEnergyBalance = useCallback(() => setEnergyBalanceOpen(false), []);
 
-  if (viewMode === 'electric' && energyBalanceOpen) {
-    return <PhoneEnergyBalanceSheet onClose={() => setEnergyBalanceOpen(false)} />;
+  usePhoneSheetFocus({
+    open: isEnergyBalanceSheetOpen,
+    sheetRef: energyBalanceSheetRef,
+    onClose: closeEnergyBalance,
+    returnFocusTo: energyBalanceTriggerRef,
+  });
+
+  if (isEnergyBalanceSheetOpen) {
+    return <PhoneEnergyBalanceSheet sheetRef={energyBalanceSheetRef} onClose={closeEnergyBalance} />;
   }
 
   const row = (
@@ -730,6 +739,7 @@ function PhoneMoreView({
   ) => (
     <button
       key={testId}
+      ref={testId === 'phone-energy-balance' ? energyBalanceTriggerRef : undefined}
       type="button"
       data-testid={testId}
       disabled={disabled}

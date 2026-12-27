@@ -4,6 +4,21 @@ export type DismissReason = 'outside-pointer' | 'escape';
 
 export type DismissableLayerTarget = RefObject<HTMLElement | null> | (() => HTMLElement | null);
 
+export type DismissableLayerFocusRestorePolicy = 'escape-if-inside' | 'escape-always' | 'never';
+
+const MODAL_DIALOG_SELECTOR = '[role="dialog"][aria-modal="true"]';
+
+export function resolveDismissableLayerTarget(
+  target: DismissableLayerTarget | undefined
+): HTMLElement | null {
+  if (!target) return null;
+  return typeof target === 'function' ? target() : target.current;
+}
+
+export function hasOpenModalDialog(): boolean {
+  return document.querySelector(MODAL_DIALOG_SELECTOR) !== null;
+}
+
 export interface UseDismissableLayerOptions {
   open: boolean;
   /** Refs or element getters considered inside the dismissable layer. */
@@ -21,12 +36,21 @@ export interface UseDismissableLayerOptions {
   stopEscapePropagation?: boolean;
   /** Ignore `Escape` events that already have `event.defaultPrevented` (default: false). */
   respectDefaultPrevented?: boolean;
+  /** Ignore `Escape` when a `[role="dialog"][aria-modal="true"]` element is mounted (default: false). */
+  ignoreWhenModalOpen?: boolean;
+  /** Element ref or getter to receive focus on keyboard (`Escape`) dismissal. */
+  returnFocusTo?: DismissableLayerTarget;
+  /**
+   * Controls when focus is restored to `returnFocusTo` on dismissal (default: `'escape-if-inside'`).
+   * Outside-pointer dismissals never restore focus so pointer clicks keep focus on the clicked target.
+   */
+  restoreFocusPolicy?: DismissableLayerFocusRestorePolicy;
 }
 
 /**
  * Shared dismissal hook for planner menus, popovers, and floating panels.
  * Unifies outside-pointer detection on `pointerdown` and preserves per-caller
- * `Escape` phase and propagation semantics.
+ * `Escape` phase, propagation, modal-stacking, and focus-restoration semantics.
  */
 export function useDismissableLayer({
   open,
@@ -38,23 +62,28 @@ export function useDismissableLayer({
   preventEscapeDefault = false,
   stopEscapePropagation = false,
   respectDefaultPrevented = false,
+  ignoreWhenModalOpen = false,
+  returnFocusTo,
+  restoreFocusPolicy = 'escape-if-inside',
 }: UseDismissableLayerOptions): void {
-  const latestRef = useRef({ refs, onDismiss });
+  const latestRef = useRef({ refs, onDismiss, returnFocusTo, restoreFocusPolicy });
 
   useLayoutEffect(() => {
-    latestRef.current = { refs, onDismiss };
+    latestRef.current = { refs, onDismiss, returnFocusTo, restoreFocusPolicy };
   });
 
   useEffect(() => {
     if (!open) return;
 
+    const resolveElements = () =>
+      (latestRef.current.refs ?? [])
+        .map((entry) => resolveDismissableLayerTarget(entry))
+        .filter((el): el is HTMLElement => el !== null);
+
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
-      const targets = latestRef.current.refs ?? [];
-      const elements = targets
-        .map((entry) => (typeof entry === 'function' ? entry() : entry.current))
-        .filter((el): el is HTMLElement => el !== null);
+      const elements = resolveElements();
       if (elements.length === 0) return;
       if (elements.some((el) => el.contains(target))) return;
       latestRef.current.onDismiss('outside-pointer');
@@ -62,10 +91,31 @@ export function useDismissableLayer({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      if (ignoreWhenModalOpen && hasOpenModalDialog()) return;
       if (respectDefaultPrevented && event.defaultPrevented) return;
       if (preventEscapeDefault) event.preventDefault();
       if (stopEscapePropagation) event.stopPropagation();
-      latestRef.current.onDismiss('escape');
+
+      const {
+        onDismiss: dismiss,
+        returnFocusTo: focusTarget,
+        restoreFocusPolicy: policy,
+      } = latestRef.current;
+      const activeElement = document.activeElement;
+      const wasFocusInside =
+        activeElement instanceof Node && resolveElements().some((el) => el.contains(activeElement));
+      const shouldRestoreFocus =
+        Boolean(focusTarget) &&
+        (policy === 'escape-always' || (policy === 'escape-if-inside' && wasFocusInside));
+
+      dismiss('escape');
+
+      if (shouldRestoreFocus) {
+        const target = resolveDismissableLayerTarget(focusTarget);
+        if (target?.isConnected) {
+          target.focus({ preventScroll: true });
+        }
+      }
     };
 
     if (enableOutsidePointer) {
@@ -91,5 +141,6 @@ export function useDismissableLayer({
     preventEscapeDefault,
     stopEscapePropagation,
     respectDefaultPrevented,
+    ignoreWhenModalOpen,
   ]);
 }
