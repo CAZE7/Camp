@@ -197,7 +197,7 @@ gh api -X POST repos/CAZE7/Camp/rulesets \
         "grouping_strategy": "ALLGREEN",
         "max_entries_to_build": 5,
         "max_entries_to_merge": 5,
-        "merge_method": "MERGE",
+        "merge_method": "SQUASH",
         "min_entries_to_merge": 1,
         "min_entries_to_merge_wait_minutes": 5
       }
@@ -207,13 +207,16 @@ gh api -X POST repos/CAZE7/Camp/rulesets \
 EOF
 ```
 
-Verifikation und Ablösung der alten Classic-Branch-Protection auf `main`:
+Empfohlenes Betreiber-Skript zum lokalen Drift-Check (`--dry-run`, beendet mit Exit-Code 1 bei Abweichungen) sowie zum Anlegen/Aktualisieren und Verifizieren (`--execute`, Repo-Admin erforderlich):
 
 ```bash
-# 1. Aktives Ruleset prüfen (enforcement: active, bypass_actors: [], merge_queue + beide Checks)
-gh api repos/CAZE7/Camp/rulesets
+# 1. Live-Ruleset auf Drift prüfen (schreibfrei, Exit-Code != 0 bei Abweichung)
+npm run maintenance:sync-main-ruleset -- --dry-run
 
-# 2. Erst nach erfolgreicher Verifikation die überlappende Classic-Regel entfernen
+# 2. Ruleset aktivieren/aktualisieren und unmittelbar verifizieren (Repo-Admin)
+npm run maintenance:sync-main-ruleset -- --execute
+
+# 3. Erst nachdem ein Test-PR sauber über die Merge Queue gemergt wurde, die überlappende Classic-Regel entfernen
 gh api -X DELETE repos/CAZE7/Camp/branches/main/protection
 ```
 

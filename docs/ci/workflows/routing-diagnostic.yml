@@ -11,6 +11,7 @@ on:
       - 'test/regression/**'
       - 'test/properties/routing-*.test.ts'
       - '.github/workflows/routing-diagnostic.yml'
+  merge_group:
   push:
     branches: [main]
     paths:
@@ -61,14 +62,14 @@ jobs:
       - name: Process-level determinism
         run: npm run test:determinism:process
 
-      - name: Build static export for PR browser verification
-        if: github.event_name == 'pull_request'
+      - name: Build static export for PR / merge queue browser verification
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: npm run build
 
-      - name: Install Chromium for PR browser verification
-        if: github.event_name == 'pull_request'
+      - name: Install Chromium for PR / merge queue browser verification
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: npx playwright install --with-deps chromium
 
-      - name: PR-only oracle, property and browser checks
-        if: github.event_name == 'pull_request'
+      - name: PR / merge queue oracle, property and browser checks
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: npm run ci:verify-routing
