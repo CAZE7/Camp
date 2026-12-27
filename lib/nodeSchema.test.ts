@@ -784,4 +784,31 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       }
     });
   });
+
+  describe('shoreHours-Validierung auf inverter und electroblock', () => {
+    it.each(['inverter', 'electroblock'] as const)(
+      'akzeptiert shoreHours im Bereich 0 bis 24 und verwirft Werte außerhalb auf %s',
+      (nodeType) => {
+        expect(getNumericFieldBounds(nodeType, 'shoreHours')).toEqual({
+          min: 0,
+          max: 24,
+          allowZero: true,
+        });
+
+        for (const validValue of [0, 0.5, 3.5, 24]) {
+          expect(isNodeDataFieldValid(nodeType, 'shoreHours', validValue)).toBe(true);
+          const sanitized = sanitizeNodeDataBySchema(nodeType, { shoreHours: validValue });
+          expect(sanitized.removedFields).toEqual([]);
+          expect(sanitized.data.shoreHours).toBe(validValue);
+        }
+
+        for (const invalidValue of [-0.5, -1, 24.5, 25, Number.NaN]) {
+          expect(isNodeDataFieldValid(nodeType, 'shoreHours', invalidValue)).toBe(false);
+          const sanitized = sanitizeNodeDataBySchema(nodeType, { shoreHours: invalidValue });
+          expect(sanitized.removedFields).toEqual(['shoreHours']);
+          expect(sanitized.data.shoreHours).toBeUndefined();
+        }
+      }
+    );
+  });
 });

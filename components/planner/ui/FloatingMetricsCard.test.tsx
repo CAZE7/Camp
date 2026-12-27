@@ -280,4 +280,59 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
   });
+
+  it('nutzt beim Aktivieren von Landstrom zuerst die Gerätewerte (shoreHours), erlaubt Slider-Override und Zurücksetzen', () => {
+    mockPlannerStore.mockReturnValue({
+      nodes: [
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 200, chemistry: 'LiFePO4' },
+        },
+        { id: 'sp1', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 16 } },
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { continuousPower: 2400, chargerAmps: 120, shoreHours: 3.5 },
+        },
+        {
+          id: 'c1',
+          type: 'consumer',
+          position: { x: 0, y: 0 },
+          data: { label: 'Kühlbox', watts: 60, hours: 10 },
+        },
+      ],
+      edges: [],
+      season: 'winter',
+      viewMode: 'electric',
+    });
+
+    render(<FloatingMetricsCard />);
+    fireEvent.click(screen.getByRole('button', { name: /Energiebilanz/ }));
+
+    // Landstrom aktivieren ohne Slider-Änderung → Gerätewert 3,5 h/Tag aktiv, kein Reset-Button
+    const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom Aus' });
+    fireEvent.click(shoreSwitch);
+
+    expect(screen.getByText(/3,5 h\/Tag/)).toBeInTheDocument();
+    expect(screen.getByText(/\(Gerätewert\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Zurücksetzen/i })).not.toBeInTheDocument();
+    const shoreSlider = screen.getByLabelText('Landstrom') as HTMLInputElement;
+    expect(shoreSlider.value).toBe('3.5');
+
+    // Slider bewegen → manueller Szenario-Override aktiv, Reset-Button erscheint
+    fireEvent.change(shoreSlider, { target: { value: '6' } });
+    expect(screen.getByText('6,0 h/Tag')).toBeInTheDocument();
+    expect(screen.queryByText(/\(Gerätewert\)/)).not.toBeInTheDocument();
+    const resetButton = screen.getByRole('button', { name: /Zurücksetzen/i });
+    expect(resetButton).toBeInTheDocument();
+
+    // Reset klicken → zurück zum Gerätewert (3,5 h/Tag)
+    fireEvent.click(resetButton);
+    expect(screen.getByText(/3,5 h\/Tag/)).toBeInTheDocument();
+    expect(screen.getByText(/\(Gerätewert\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Zurücksetzen/i })).not.toBeInTheDocument();
+  });
 });

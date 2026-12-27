@@ -312,6 +312,8 @@ export interface InverterNodeData extends CommonNodeData {
   acSourceId?: string;
   /** Integrierter AC-Ladestrom in A bei Wechselrichter-Ladegerät-Kombi (z. B. MultiPlus 70 A). */
   chargerAmps?: number;
+  /** Tägliche Landstrom-Ladezeit des integrierten Ladegeräts in h/Tag (für die Energiebilanz). */
+  shoreHours?: number;
   /** Wirkungsgrad des integrierten AC-Ladegeräts in Prozent (z. B. 90). */
   chargerEfficiency?: number;
   /** Integrierte Netzvorrangschaltung / automatischer Transferschalter (ATS). */
@@ -352,6 +354,8 @@ export interface ElectroblockNodeData extends CommonNodeData {
   acSourceId?: string;
   /** Tägliche Landstrom-Ladedauer in h/Tag. */
   hours?: number;
+  /** Dedizierte tägliche Landstrom-Ladezeit des EBL-Laders in h/Tag (für die Energiebilanz). */
+  shoreHours?: number;
 }
 
 export interface ShorePowerNodeData extends CommonNodeData {

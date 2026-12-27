@@ -758,6 +758,69 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     }
   });
 
+  it('setzt nominalVoltage auf allen Wechselrichter-Presets passend zu supportedVoltages und bewahrt shoreHours ohne Drift', () => {
+    const inverterPresets = listHardwarePresetsForType('inverter');
+    expect(inverterPresets.length).toBeGreaterThan(0);
+
+    for (const preset of inverterPresets) {
+      const expectedVoltage = preset.supportedVoltages?.[0];
+      expect(expectedVoltage, `${preset.id} muss supportedVoltages definieren`).toBeDefined();
+      expect(preset.data.nominalVoltage, `${preset.id} muss nominalVoltage setzen`).toBe(expectedVoltage);
+    }
+
+    const multiplus12 = getHardwarePresetById('victron-multiplus-12-3000-120-50')!;
+    const multiplus24 = getHardwarePresetById('victron-multiplus-24-3000-70-50')!;
+    const multiplus48 = getHardwarePresetById('victron-multiplus-ii-48-3000-35-32')!;
+
+    const currentInverterData: Record<string, unknown> = {
+      ...multiplus12.data,
+      label: multiplus12.label,
+      shoreHours: 3.5,
+    };
+
+    const patch24 = buildHardwarePresetPatch(multiplus24, currentInverterData);
+    expect(patch24.nominalVoltage).toBe(24);
+    expect('shoreHours' in patch24).toBe(false);
+
+    const swapped24 = {
+      type: 'inverter',
+      data: {
+        ...currentInverterData,
+        ...patch24,
+      },
+    };
+    expect(swapped24.data.shoreHours).toBe(3.5);
+    expect(compareNodeToPreset(swapped24).isModified).toBe(false);
+
+    const patch48 = buildHardwarePresetPatch(multiplus48, swapped24.data);
+    expect(patch48.nominalVoltage).toBe(48);
+    expect('shoreHours' in patch48).toBe(false);
+  });
+
+  it('bewahrt shoreHours beim Elektroblock-Preset-Wechsel und meldet keinen falschen Drift', () => {
+    const eblPresets = listHardwarePresetsForType('electroblock');
+    expect(eblPresets.length).toBeGreaterThanOrEqual(2);
+    const [firstEbl, secondEbl] = eblPresets;
+    const currentData: Record<string, unknown> = {
+      ...firstEbl!.data,
+      label: firstEbl!.label,
+      shoreHours: 4.5,
+    };
+
+    const patch = buildHardwarePresetPatch(secondEbl!, currentData);
+    expect('shoreHours' in patch).toBe(false);
+
+    const swappedNode = {
+      type: 'electroblock',
+      data: {
+        ...currentData,
+        ...patch,
+      },
+    };
+    expect(swappedNode.data.shoreHours).toBe(4.5);
+    expect(compareNodeToPreset(swappedNode).isModified).toBe(false);
+  });
+
   it('buildDetachHardwarePresetPatch löscht nur Preset-Metadaten', () => {
     expect(buildDetachHardwarePresetPatch()).toEqual({
       presetId: undefined,

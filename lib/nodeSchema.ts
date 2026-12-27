@@ -267,6 +267,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     neutralEarthBond: { type: 'string', enumValues: NEUTRAL_EARTH_BOND_VALUES },
     idleWatts: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
+    shoreHours: { type: 'number', allowZero: true, min: 0, max: 24 },
     /** Landstrom-Quelle am AC-Eingang (s. consumer230v.acSourceId). */
     acSourceId: { type: 'string', instanceScoped: true },
     chargerAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
@@ -301,6 +302,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     shuntRouting: { type: 'string', enumValues: ['external', 'internal'] },
     acSourceId: { type: 'string' },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
+    shoreHours: { type: 'number', allowZero: true, min: 0, max: 24 },
   },
   solar: {
     ...COMMON_FIELDS,
