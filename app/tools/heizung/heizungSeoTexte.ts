@@ -6,7 +6,4 @@
  * `/tools/heizung/` exakt mit dem ausgelieferten JSON-LD übereinstimmen.
  */
 
-import type { FaqEntry } from '@/lib/seo/types';
-
-export type { FaqEntry };
 export { HEIZUNG_FAQ } from '@/lib/seo/staticContent/heizung';
