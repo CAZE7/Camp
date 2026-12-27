@@ -173,15 +173,15 @@ describe('organizationNode', () => {
 });
 
 describe('homeCollectionItems', () => {
-  it('deduplicates HOME_TOOLS, RECHNER_LEISTE, and HOME_GUIDES into 11 unique visible internal paths', () => {
+  it('deduplicates HOME_TOOLS, RECHNER_LEISTE, and HOME_GUIDES into 12 unique visible internal paths', () => {
     const items = homeCollectionItems();
     const paths = items.map((item) => item.path);
 
     expect(HOME_TOOLS).toHaveLength(4);
-    expect(RECHNER_LEISTE).toHaveLength(6);
+    expect(RECHNER_LEISTE).toHaveLength(7);
     expect(HOME_GUIDES).toHaveLength(4);
-    expect(items).toHaveLength(11);
-    expect(new Set(paths).size).toBe(11);
+    expect(items).toHaveLength(12);
+    expect(new Set(paths).size).toBe(12);
     expect(paths).toEqual([
       '/planer/',
       '/tools/dach/',
@@ -191,6 +191,7 @@ describe('homeCollectionItems', () => {
       '/rechner/batteriekapazitaet/',
       '/rechner/solaranlage/',
       '/rechner/spannungsabfall-12v/',
+      '/rechner/wechselrichter/',
       '/guides/camper-ausbauguide/',
       '/guides/holzausbau/',
       '/camper-ausbau/',
@@ -201,8 +202,8 @@ describe('homeCollectionItems', () => {
       name: 'Camper planen — erst der Plan, dann das Blech.',
       items,
     });
-    expect(listNode['numberOfItems']).toBe(11);
-    expect(listNode['itemListElement']).toHaveLength(11);
+    expect(listNode['numberOfItems']).toBe(12);
+    expect(listNode['itemListElement']).toHaveLength(12);
   });
 });
 
