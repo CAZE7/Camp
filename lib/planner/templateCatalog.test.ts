@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { PLANNER_TEMPLATES } from './templateCatalog';
 
 describe('PLANNER_TEMPLATES (lib/planner/templateCatalog)', () => {
-  it('führt alle 7 kanonischen Vorlagen mit eindeutigen Kennungen und Planer-Deep-Links', () => {
-    expect(PLANNER_TEMPLATES).toHaveLength(7);
+  it('führt alle 8 kanonischen Vorlagen mit eindeutigen Kennungen und Planer-Deep-Links', () => {
+    expect(PLANNER_TEMPLATES).toHaveLength(8);
     const ids = PLANNER_TEMPLATES.map((template) => template.id);
     expect(new Set(ids).size).toBe(ids.length);
 

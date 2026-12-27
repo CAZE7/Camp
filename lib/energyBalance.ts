@@ -25,7 +25,7 @@ import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
 import { summarizeHouseBankCapacity } from './electricalGraph/houseBankCapacity';
 import { safeText } from './safeText';
 import { solarVmpOf } from './solar';
-import { VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
+import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
 import {
   isElectricBoilerHeatSource,
   isLikelyElectricBoilerConsumer,
@@ -297,7 +297,7 @@ function computeConsumption(
       const inverterEff = resolveConsumer230vEfficiency(node, nodes, edges).fraction;
       rawAcConsumersWh += watts * hours;
       acConsumersAh += ((watts / sysVoltage) * hours) / inverterEff;
-    } else if (node.type === 'inverter') {
+    } else if (node.type === 'inverter' || node.type === 'powerstation') {
       inverters.push(node);
     }
   }
@@ -386,7 +386,8 @@ function computeConsumption(
 
 function computeBatteryStats(
   nodes: readonly Node[],
-  dailyConsumptionAh: number
+  dailyConsumptionAh: number,
+  sysVoltage: number
 ): {
   nominalCapacityAh: number;
   usableCapacityAh: number;
@@ -394,10 +395,48 @@ function computeBatteryStats(
   batterySummary: string;
 } {
   const averageSystemCurrentA = dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0;
-  const { nominalCapacityAh, usableCapacityAh, effectiveDod, batterySummary } = summarizeHouseBankCapacity(
-    nodes,
-    { averageSystemCurrentA }
-  );
+  const base = summarizeHouseBankCapacity(nodes, { averageSystemCurrentA });
+
+  let psNominalAh = 0;
+  let psUsableAh = 0;
+  let psWeightedDod = 0;
+  let psTotalWh = 0;
+  const psChemistries = new Set<string>();
+
+  for (const node of nodes) {
+    if (node.type !== 'powerstation') continue;
+    const data = node.data as Record<string, unknown> | undefined;
+    const wh = readNonNegativeNumber(data?.capacityWh);
+    if (wh <= 0) continue;
+    const chem =
+      typeof data?.chemistry === 'string' && data.chemistry in VDE_BATTERY_DOD ? data.chemistry : 'LiFePO4';
+    const dod = VDE_BATTERY_DOD[chem as keyof typeof VDE_BATTERY_DOD] ?? 0.9;
+    const ah = wh / sysVoltage;
+    psTotalWh += wh;
+    psNominalAh += ah;
+    psUsableAh += ah * dod;
+    psWeightedDod += ah * dod;
+    psChemistries.add(chem);
+  }
+
+  if (psNominalAh <= 0) {
+    return {
+      nominalCapacityAh: base.nominalCapacityAh,
+      usableCapacityAh: base.usableCapacityAh,
+      effectiveDod: base.effectiveDod,
+      batterySummary: base.batterySummary,
+    };
+  }
+
+  const nominalCapacityAh = base.nominalCapacityAh + psNominalAh;
+  const usableCapacityAh = base.usableCapacityAh + psUsableAh;
+  const effectiveDod =
+    nominalCapacityAh > 0
+      ? (base.nominalCapacityAh * base.effectiveDod + psWeightedDod) / nominalCapacityAh
+      : base.effectiveDod;
+  const psChemLabel = psChemistries.size === 1 ? Array.from(psChemistries)[0]! : 'Mix';
+  const psLabel = `${Math.round(psTotalWh)} Wh ${psChemLabel} (Powerstation)`;
+  const batterySummary = base.nominalCapacityAh > 0 ? `${base.batterySummary} + ${psLabel}` : psLabel;
 
   return {
     nominalCapacityAh,
@@ -414,10 +453,13 @@ function computeMpptEfficiency(nodes: readonly Node[]): number {
   let mpptCount = 0;
 
   for (const node of nodes) {
-    if (node.type !== 'mpptController') continue;
+    if (node.type !== 'mpptController' && node.type !== 'powerstation') continue;
     const data = node.data as Record<string, unknown> | undefined;
-    const eff = converterEfficiencyFraction('mpptController', data?.efficiency);
-    const amps = readNonNegativeNumber(data?.amps);
+    const eff =
+      node.type === 'powerstation'
+        ? DEFAULT_MPPT_EFFICIENCY
+        : converterEfficiencyFraction('mpptController', data?.efficiency);
+    const amps = readNonNegativeNumber(data?.amps ?? data?.maxPvIsc);
     mpptCount += 1;
     fallbackEffSum += eff;
     if (amps > 0) {
@@ -475,7 +517,7 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
     duplicateWaterLoads,
   } = computeConsumption(input.nodes, input.edges, input.waterNodes ?? [], sysVoltage, preset.isWinter);
 
-  const battery = computeBatteryStats(input.nodes, consumption.totalAh);
+  const battery = computeBatteryStats(input.nodes, consumption.totalAh, sysVoltage);
   const dodLimitPercent = Math.round(battery.effectiveDod * 100);
   const dodFloorPercent = Math.max(0, Math.min(100, 100 - dodLimitPercent));
 
@@ -537,6 +579,26 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
         if (shoreEnabled) {
           const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeShoreHours;
           shoreAcAh += (amps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+        }
+      }
+    } else if (node.type === 'powerstation') {
+      if (hasShorePowerNode) {
+        const chargerAmps = readNonNegativeNumber(data?.chargerAmps);
+        const acInAmps = readNonNegativeNumber(data?.acInputLimitAmps);
+        const dcChargeAmps =
+          chargerAmps > 0
+            ? chargerAmps
+            : acInAmps > 0
+              ? (acInAmps * 230 * 0.9) / sysVoltage
+              : readNonNegativeNumber(data?.maxDcInAmps);
+        if (dcChargeAmps > 0) {
+          hasShoreCharger = true;
+          const nodeShoreHours = readOptionalHours(data?.shoreHours) ?? 0;
+          if (nodeShoreHours > maxNodeShoreHours) maxNodeShoreHours = nodeShoreHours;
+          if (shoreEnabled) {
+            const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeShoreHours;
+            shoreAcAh += (dcChargeAmps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+          }
         }
       }
     }

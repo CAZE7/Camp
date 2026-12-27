@@ -51,7 +51,7 @@ describe('Hardware-Preset-Katalog (components/registry/hardwarePresets.ts)', () 
   });
 
   it('hält Hersteller, Knotentypen und Labels exakt synchron mit lib/domain/hardwarePresetMetadata', () => {
-    expect(HARDWARE_PRESETS).toHaveLength(97);
+    expect(HARDWARE_PRESETS).toHaveLength(105);
 
     const liveManufacturers = new Set<string>(HARDWARE_PRESETS.map((preset) => preset.manufacturer));
     const canonicalManufacturers = new Set<string>(HARDWARE_PRESET_MANUFACTURERS);

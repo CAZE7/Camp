@@ -234,6 +234,7 @@ const isSolarType = (nodeType: string | undefined): boolean =>
 /** Elektrisch bekannte Knotentypen — alles andere (Wasser, Dach, …) scheidet aus. */
 const ELECTRICAL_NODE_TYPES = new Set([
   'battery',
+  'powerstation',
   'solar',
   'roofSolar',
   'shorePower',
@@ -281,6 +282,9 @@ export function edgeDomainOf(
 function handlePolarity(handle: string | null | undefined): 'plus' | 'minus' | null {
   if (
     handle === 'plus' ||
+    handle === 'pv_plus' ||
+    handle === 'dc_in_plus' ||
+    handle === 'dc_out_plus' ||
     handle === 'ac' ||
     handle === 'ac_out' ||
     handle === 'L' ||
@@ -290,6 +294,9 @@ function handlePolarity(handle: string | null | undefined): 'plus' | 'minus' | n
     return 'plus';
   if (
     handle === 'minus' ||
+    handle === 'pv_minus' ||
+    handle === 'dc_in_minus' ||
+    handle === 'dc_out_minus' ||
     handle === 'N' ||
     handle === 'n' ||
     handle === 'neutral' ||
@@ -927,6 +934,40 @@ function buildFlowNet(
           loadDemand: kind === 'ac' ? acLoadDemandOf(node) : null,
           supply: null,
         };
+      case 'powerstation': {
+        if (kind === 'ac') {
+          const acIn = hasAcInConnection(node.id);
+          const data = node.data as Record<string, unknown>;
+          const acInLimit = numberField(data, 'acInputLimitAmps');
+          const invDemand = inverterAcInputDemandOf(node);
+          const acLoad =
+            invDemand !== null && invDemand > 0
+              ? invDemand
+              : acInLimit !== null && acInLimit > 0
+                ? acInLimit
+                : null;
+          return {
+            ...base,
+            nodeId: node.id,
+            isFlexibleSource: false,
+            isFixedSource: true,
+            isSink: acIn,
+            loadDemand: acIn ? acLoad : null,
+            supply: inverterAcSupplyOf(node),
+          };
+        }
+        // DC-Netz: Powerstation dient als flexible Quelle für 12-V-Ausgangslasten
+        // (dc_out_plus/minus) und als Ladeziel für DC-DC-Ladebooster (dc_in_plus/minus).
+        return {
+          ...base,
+          nodeId: node.id,
+          isFlexibleSource: true,
+          isFixedSource: false,
+          isSink: false,
+          loadDemand: null,
+          supply: null,
+        };
+      }
       case 'inverter': {
         if (kind === 'ac') {
           const acIn = hasAcInConnection(node.id);

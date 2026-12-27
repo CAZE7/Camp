@@ -46,7 +46,13 @@ import {
   resolveDcdcSideVoltages,
   type DcdcControlSignal,
 } from '../../lib/alternator';
-import { SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET, solarTempCoefficientPerKelvin } from '../../lib/solar'; // AUDIT S1: %/K ↔ 1/K
+import {
+  solarArrayTopologyOf,
+  SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
+  SOLAR_DESIGN_MIN_TEMPERATURE_C,
+  solarTempCoefficientPerKelvin,
+} from '../../lib/solar'; // AUDIT S1: %/K ↔ 1/K
+import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
 import { UPSTREAM_IMPEDANCE_ASSUMPTION_OHM } from '../../lib/acProtection'; // AUDIT N1: I_k der Einspeisung
 import { QUALIFIED_PERSONNEL_NOTICE } from '../../lib/verify/acScope'; // NET-003: Modellgrenzen
 import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
@@ -2849,6 +2855,375 @@ export function ElectroblockInspector({
             Hinweis: Dieser Plan bildet die elektrische Systemtopologie ab. Physische Steckverbinder,
             Klemmenbelegungen und Brücken (z. B. Trennrelais-Deaktivierung) richten sich verbindlich nach dem
             jeweiligen Herstellerhandbuch des Elektroblocks.
+          </p>
+        </div>
+      </InspectorSection>
+    </>
+  );
+}
+
+const POWERSTATION_BOND_OPTIONS: ReadonlyArray<{
+  value: '' | 'never' | 'always' | 'dynamic';
+  label: string;
+}> = [
+  { value: '', label: 'Unbekannt / nicht angegeben' },
+  { value: 'never', label: 'IT-Netz (isoliert, kein N-PE-Bond)' },
+  { value: 'dynamic', label: 'Umschaltrelais (TN im Inselbetrieb)' },
+  { value: 'always', label: 'Feste N-PE-Brücke (TN-Netz)' },
+];
+
+export function PowerstationInspector({
+  node,
+  onUpdateNodeData,
+  nodes,
+  edges,
+}: {
+  node: InspectorNode<'powerstation'>;
+  onUpdateNodeData?: InspectorUpdate;
+  nodes?: PlannerFlowNode[];
+  edges?: Edge[];
+}) {
+  const data = node.data ?? {};
+  const capacityWh = data.capacityWh;
+  const chemistry = data.chemistry ?? 'LiFePO4';
+  const maxPvVoltage = data.maxPvVoltage;
+  const maxPvIsc = data.maxPvIsc;
+  const maxDcInAmps = data.maxDcInAmps;
+  const maxDcOutAmps = data.maxDcOutAmps;
+  const continuousPower = data.continuousPower ?? data.watts;
+  const surgePower = data.surgePower;
+  const idleWatts = data.idleWatts;
+  const efficiency = data.efficiency ?? DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter;
+  const neutralEarthBond = data.neutralEarthBond ?? '';
+  const hasRcd = data.hasRcd === true;
+  const hasTransferSwitch = data.hasTransferSwitch === true;
+
+  // Live-Status für Netzform, Kalt-Voc und 12-V-Ausgangslast
+  const solarTopology = nodes && edges ? solarArrayTopologyOf(nodes, edges as Edge<CableEdgeData>[]) : null;
+  const pvSummary = solarTopology?.byMpptId.get(node.id);
+  const coldVoc = pvSummary && pvSummary.strings.length > 0 ? pvSummary.maxColdVoc : null;
+  const coldVocOver =
+    coldVoc !== null && typeof maxPvVoltage === 'number' && maxPvVoltage > 0 && coldVoc > maxPvVoltage;
+
+  let dcOutLoadA: number | null = null;
+  if (nodes && edges) {
+    const dcOutEdges = edges.filter(
+      (edge) =>
+        edge.source === node.id && (edge.sourceHandle === 'dc_out_plus' || edge.sourceHandle === 'plus')
+    );
+    if (dcOutEdges.length > 0) {
+      const currentModel = getCableCurrents(nodes, edges as Edge<CableEdgeData>[]);
+      let sum = 0;
+      let complete = true;
+      for (const edge of dcOutEdges) {
+        const current = currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null;
+        if (current === null) {
+          complete = false;
+          break;
+        }
+        sum += current;
+      }
+      if (complete) dcOutLoadA = sum;
+    }
+  }
+  const dcOutOver =
+    dcOutLoadA !== null &&
+    typeof maxDcOutAmps === 'number' &&
+    maxDcOutAmps > 0 &&
+    dcOutLoadA > maxDcOutAmps + 1e-9;
+
+  const netzformLabel =
+    neutralEarthBond === 'never'
+      ? 'IT-Netz (kein PE)'
+      : neutralEarthBond === 'dynamic'
+        ? 'TN-Inselrelais'
+        : neutralEarthBond === 'always'
+          ? 'TN-Netz (feste Brücke)'
+          : 'Unbewertet (Angabe fehlt)';
+
+  return (
+    <>
+      <InspectorSection title="Live-Status" defaultOpen>
+        <div
+          className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 p-2.5 text-xs"
+          data-testid="powerstation-live-status"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">Netzform</span>
+            <span
+              className={`font-mono font-medium ${neutralEarthBond === '' ? 'text-warn-warning' : 'text-foreground'}`}
+            >
+              {netzformLabel}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">Kalt-Voc ({SOLAR_DESIGN_MIN_TEMPERATURE_C} °C)</span>
+            <span
+              className={`font-mono font-medium tabular-nums ${
+                coldVocOver
+                  ? 'text-destructive'
+                  : typeof maxPvVoltage !== 'number' || maxPvVoltage <= 0
+                    ? 'text-warn-warning'
+                    : 'text-foreground'
+              }`}
+            >
+              {typeof maxPvVoltage !== 'number' || maxPvVoltage <= 0
+                ? 'Limit fehlt'
+                : coldVoc !== null
+                  ? `${formatFixedComma(coldVoc, 1)} V / ${maxPvVoltage} V`
+                  : `Kein PV / max. ${maxPvVoltage} V`}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">12-V-Last</span>
+            <span
+              className={`font-mono font-medium tabular-nums ${
+                dcOutOver
+                  ? 'text-destructive'
+                  : typeof maxDcOutAmps !== 'number' || maxDcOutAmps <= 0
+                    ? 'text-warn-warning'
+                    : 'text-foreground'
+              }`}
+            >
+              {typeof maxDcOutAmps !== 'number' || maxDcOutAmps <= 0
+                ? 'Limit fehlt'
+                : dcOutLoadA !== null
+                  ? `${formatFixedComma(dcOutLoadA, 1)} A / ${maxDcOutAmps} A`
+                  : `0,0 A / ${maxDcOutAmps} A`}
+            </span>
+          </div>
+        </div>
+      </InspectorSection>
+
+      <InspectorSection title="Speicher & Chemie">
+        <div className="flex flex-col gap-3">
+          <InspectorNumberField
+            id={`${node.id}-capacityWh`}
+            label="Kapazität (Wh)"
+            help="Nenn-Energieinhalt laut Datenblatt (z. B. 1024 Wh oder 2048 Wh)."
+            min="50"
+            max="50000"
+            isFloat
+            value={capacityWh ?? ''}
+            placeholder="z. B. 2048"
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { capacityWh: val })}
+            rules={[COMMON_RULES.strictlyPositive]}
+          />
+
+          <InspectorField controlId={`${node.id}-chemistry`} label="Zellchemie">
+            {(fieldProps) => (
+              <select
+                {...fieldProps}
+                value={chemistry}
+                onChange={(e) => onUpdateNodeData?.(node.id, { chemistry: e.target.value })}
+                className="insp-field__input min-h-11"
+              >
+                {BATTERY_CHEMISTRIES.map((chem) => (
+                  <option key={chem} value={chem}>
+                    {chem}
+                  </option>
+                ))}
+              </select>
+            )}
+          </InspectorField>
+        </div>
+      </InspectorSection>
+
+      <InspectorSection title="PV- & DC-Grenzen" defaultOpen>
+        <div className="flex flex-col gap-3">
+          <InspectorNumberField
+            id={`${node.id}-maxPvVoltage`}
+            label="Max. PV-Spannung (V)"
+            help="Leerlaufspannungs-Limit des internen Solar-MPPT (bei −10 °C geprüft). Leer = unbewertet."
+            min="10"
+            max="300"
+            isFloat
+            allowEmpty
+            value={maxPvVoltage ?? ''}
+            placeholder="z. B. 60"
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvVoltage: undefined })}
+            rules={[COMMON_RULES.strictlyPositive]}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-maxPvIsc`}
+            label="Max. PV-Kurzschlussstrom Isc (A)"
+            help="Maximal zulässiger PV-Eingangsstrom laut Datenblatt."
+            min="1"
+            max="100"
+            isFloat
+            allowEmpty
+            value={maxPvIsc ?? ''}
+            placeholder="z. B. 15"
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvIsc: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvIsc: undefined })}
+            rules={[COMMON_RULES.strictlyPositive]}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-maxDcInAmps`}
+            label="Max. DC-Ladeeingang (A)"
+            help="Maximaler Ladestrom über DC-In / Alternator Charger."
+            min="1"
+            max="150"
+            isFloat
+            allowEmpty
+            value={maxDcInAmps ?? ''}
+            placeholder="z. B. 60"
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { maxDcInAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { maxDcInAmps: undefined })}
+            rules={[COMMON_RULES.strictlyPositive]}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-maxDcOutAmps`}
+            label="Max. 12-V-Ausgang (A)"
+            help="Dauerstrom-Limit des 12-V-DC-Ausgangs (z. B. 10 A KFZ-Buchse oder 30 A Anderson). Leer = unbewertet."
+            min="1"
+            max="100"
+            isFloat
+            allowEmpty
+            value={maxDcOutAmps ?? ''}
+            placeholder="z. B. 30"
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { maxDcOutAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { maxDcOutAmps: undefined })}
+            rules={[COMMON_RULES.strictlyPositive]}
+          />
+        </div>
+      </InspectorSection>
+
+      <InspectorSection title="230-V-Wechselrichter & Netzform">
+        <div className="flex flex-col gap-3">
+          <InspectorNumberField
+            id={`${node.id}-continuousPower`}
+            label="230-V-Dauerleistung (W)"
+            min="100"
+            max="10000"
+            isFloat
+            value={continuousPower ?? ''}
+            placeholder="z. B. 2400"
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { continuousPower: val })}
+            rules={[COMMON_RULES.strictlyPositive]}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-surgePower`}
+            label="Spitzenleistung (W)"
+            min="100"
+            max="20000"
+            isFloat
+            allowEmpty
+            value={surgePower ?? ''}
+            placeholder="z. B. 4800"
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { surgePower: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { surgePower: undefined })}
+            rules={[COMMON_RULES.strictlyPositive]}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-idleWatts`}
+            label="Eigenverbrauch AC aktiv (W)"
+            help="Leerlauf-Eigenverbrauch bei eingeschaltetem 230-V-Wechselrichter (fließt in die Energiebilanz ein)."
+            min="0"
+            max="200"
+            isFloat
+            allowEmpty
+            value={idleWatts ?? ''}
+            placeholder="z. B. 25"
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { idleWatts: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { idleWatts: undefined })}
+            rules={[COMMON_RULES.positive]}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-efficiency`}
+            label="Wechselrichter-Wirkungsgrad (%)"
+            min="50"
+            max="100"
+            isFloat
+            value={efficiency}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { efficiency: val })}
+            rules={[
+              { validate: (v) => v >= 50, message: 'Min. 50 %' },
+              { validate: (v) => v <= 100, message: 'Max. 100 %' },
+            ]}
+          />
+
+          <InspectorField
+            controlId={`${node.id}-neutralEarthBond`}
+            label="Netzform / N-PE-Verbindung"
+            help="Tragbare Powerstations arbeiten im Inselbetrieb typischerweise als isoliertes IT-Netz (kein N-PE-Bond). Bei mehreren 230-V-Verbrauchern greift VDE 0100-410 (NET-002)."
+          >
+            {(fieldProps) => (
+              <select
+                {...fieldProps}
+                value={neutralEarthBond}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  onUpdateNodeData?.(node.id, {
+                    neutralEarthBond: val === '' ? undefined : (val as 'never' | 'always' | 'dynamic'),
+                  });
+                }}
+                className="insp-field__input min-h-11"
+              >
+                {POWERSTATION_BOND_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </InspectorField>
+
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+            <input
+              type="checkbox"
+              checked={hasRcd}
+              onChange={(e) => onUpdateNodeData?.(node.id, { hasRcd: e.target.checked })}
+              className="rounded border-control-border text-primary focus:ring-ring"
+            />
+            <span>Integrierter FI-Schutzschalter (RCD)</span>
+          </label>
+
+          {hasRcd && (
+            <RcdTypeSelectField
+              controlId={`${node.id}-rcdType`}
+              label="FI-Typ des integrierten FI/LS"
+              help="Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC ist unzureichend."
+              value={data.rcdType}
+              onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
+            />
+          )}
+
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+            <input
+              type="checkbox"
+              checked={hasTransferSwitch}
+              onChange={(e) => onUpdateNodeData?.(node.id, { hasTransferSwitch: e.target.checked })}
+              className="rounded border-control-border text-primary focus:ring-ring"
+            />
+            <span>Integrierter AC-Bypass / USV-Durchleitung</span>
+          </label>
+
+          <InspectorNumberField
+            id={`${node.id}-shoreHours`}
+            label="Landstrom-Ladezeit (h/Tag)"
+            help="Tägliche Ladezeit am 230-V-Landstrom für die Energiebilanz."
+            min="0"
+            max="24"
+            step="0.5"
+            isFloat
+            allowEmpty
+            value={data.shoreHours ?? ''}
+            placeholder="0 (optional)"
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { shoreHours: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { shoreHours: undefined })}
+          />
+
+          <p className="rounded border border-border bg-muted/30 p-2.5 text-xs leading-relaxed text-muted-foreground">
+            {QUALIFIED_PERSONNEL_NOTICE}
           </p>
         </div>
       </InspectorSection>

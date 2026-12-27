@@ -15,11 +15,14 @@
  * `HARDWARE_PRESETS`.
  */
 
-/** Alle 14 kanonischen Hersteller im Hardware-Preset-Katalog in deterministischer Reihenfolge. */
+/** Alle 17 kanonischen Hersteller im Hardware-Preset-Katalog in deterministischer Reihenfolge. */
 export const HARDWARE_PRESET_MANUFACTURERS = [
   'Victron Energy',
   'Renogy',
   'Ective',
+  'EcoFlow',
+  'Bluetti',
+  'Jackery',
   'Votronic',
   'Büttner',
   'Liontron',
@@ -43,9 +46,10 @@ export const HARDWARE_PRESET_MANUFACTURER_ALIASES: Readonly<Record<string, Hardw
   'Blue Sea': 'Blue Sea Systems',
 };
 
-/** Alle 15 kanonischen Knotentypen, für die Hardware-Presets ausgeliefert werden. */
+/** Alle 16 kanonischen Knotentypen, für die Hardware-Presets ausgeliefert werden. */
 export const HARDWARE_PRESET_NODE_TYPES = [
   'battery',
+  'powerstation',
   'mpptController',
   'dcdcCharger',
   'acBatteryCharger',
@@ -64,9 +68,10 @@ export const HARDWARE_PRESET_NODE_TYPES = [
 
 export type HardwarePresetNodeType = (typeof HARDWARE_PRESET_NODE_TYPES)[number];
 
-/** Kanonische deutsche Plural-Kategorienamen für alle 15 Preset-Knotentypen. */
+/** Kanonische deutsche Plural-Kategorienamen für alle 16 Preset-Knotentypen. */
 export const HARDWARE_PRESET_NODE_TYPE_LABELS: Readonly<Record<HardwarePresetNodeType, string>> = {
   battery: 'Batterien',
+  powerstation: 'Powerstations',
   mpptController: 'MPPT-Laderegler',
   dcdcCharger: 'Ladebooster',
   acBatteryCharger: 'Ladegeräte',

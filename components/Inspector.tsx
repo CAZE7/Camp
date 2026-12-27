@@ -63,6 +63,7 @@ import {
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
+  PowerstationInspector,
   RoofSolarInspector,
   RoofWindowInspector,
   ShorePowerInspector,
@@ -612,6 +613,15 @@ function TypeSpecificInspector({
           node={typedAs(node, 'electroblock')}
           onUpdateNodeData={onUpdateNodeData}
           nodes={nodes}
+        />
+      );
+    case 'powerstation':
+      return (
+        <PowerstationInspector
+          node={typedAs(node, 'powerstation')}
+          onUpdateNodeData={onUpdateNodeData}
+          nodes={nodes}
+          edges={edges}
         />
       );
     case 'fusedBusbar':

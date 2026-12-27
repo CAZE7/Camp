@@ -24,6 +24,7 @@ export const CANONICAL_PLANNER_TEMPLATE_IDS = [
   'autark-48v',
   'nvs-230v',
   'ebl-retrofit',
+  'powerstation-hybrid',
 ] as const;
 
 export type CanonicalPlannerTemplateId = (typeof CANONICAL_PLANNER_TEMPLATE_IDS)[number];

@@ -123,9 +123,17 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     for (const spec of BUILTIN_COMPONENT_SPECS) {
       for (const handle of spec.handles) {
         const expected =
-          handle.id === 'plus' || /^slot-[1-4]-plus$/.test(handle.id)
+          handle.id === 'plus' ||
+          handle.id === 'pv_plus' ||
+          handle.id === 'dc_in_plus' ||
+          handle.id === 'dc_out_plus' ||
+          /^slot-[1-4]-plus$/.test(handle.id)
             ? 'plus'
-            : handle.id === 'minus' || /^slot-[1-4]-minus$/.test(handle.id)
+            : handle.id === 'minus' ||
+                handle.id === 'pv_minus' ||
+                handle.id === 'dc_in_minus' ||
+                handle.id === 'dc_out_minus' ||
+                /^slot-[1-4]-minus$/.test(handle.id)
               ? 'minus'
               : null;
         expect(handlePolarity(handle.id), `${spec.id}.${handle.id}`).toBe(expected);

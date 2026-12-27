@@ -32,6 +32,22 @@ const DEFAULT_SOLAR_WATTS = 200;
  */
 export const BUILTIN_COMPONENT_DEFAULTS = {
   battery: { capacity: 100, chemistry: 'LiFePO4' },
+  powerstation: {
+    capacityWh: 2048,
+    chemistry: 'LiFePO4',
+    nominalVoltage: 12.8,
+    maxPvVoltage: 60,
+    maxPvIsc: 15,
+    maxDcInAmps: 50,
+    maxDcOutAmps: 30,
+    continuousPower: 2400,
+    surgePower: 4800,
+    idleWatts: 25,
+    efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter,
+    neutralEarthBond: 'never',
+    hasRcd: false,
+    hasTransferSwitch: false,
+  },
   busbar: { role: 'positive', rating: 250 },
   fusedBusbar: {
     rating: 1000,

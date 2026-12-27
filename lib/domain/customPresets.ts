@@ -60,6 +60,7 @@ export interface CustomPresetExportEnvelope {
 
 export const CUSTOM_PRESET_TYPE_LABELS: Readonly<Record<CustomPresetNodeType, string>> = {
   battery: 'Batterie',
+  powerstation: 'Powerstation',
   mpptController: 'Solar-Laderegler (MPPT)',
   dcdcCharger: 'Ladebooster (DC-DC)',
   acBatteryCharger: '230-V-Ladegerät',

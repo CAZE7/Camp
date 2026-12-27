@@ -89,4 +89,12 @@ export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
     aliases: ['ebl', 'schaudt-ebl'],
     href: '/planer/?template=ebl-retrofit',
   },
+  {
+    id: 'powerstation-hybrid',
+    label: 'Powerstation Hybrid',
+    description:
+      'Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800 W Alternator Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang.',
+    aliases: ['powerstation', 'ecoflow'],
+    href: '/planer/?template=powerstation-hybrid',
+  },
 ];
