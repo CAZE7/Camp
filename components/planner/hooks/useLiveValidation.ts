@@ -1631,6 +1631,7 @@ export function useLiveValidation(
     }
 
     for (const ps of powerstations) {
+      if (hasRuleWarningForNode('AMP-012-powerstation-dc-out', ps.id)) continue;
       const psData = ps.data as Record<string, unknown> | undefined;
       const label = nodeLabel(ps, 'Powerstation');
       const maxDcOutAmps = Number(psData?.maxDcOutAmps ?? 0);

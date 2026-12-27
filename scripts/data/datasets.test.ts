@@ -75,6 +75,7 @@ import {
   VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
+import { checkPowerstationDcOutAmpacity } from '../../lib/verify/ampacity';
 import { buildConductionGraph } from '../../lib/verify/graph';
 import { RULE_MATRIX } from '../../lib/verify/rules';
 import { buildPortGraph } from '../../lib/verify/topology';
@@ -100,10 +101,15 @@ import {
   WATER_RULE_SEVERITIES,
   recommendedPressureDiameterMm,
 } from '../../lib/water';
+import PowerstationNode from '../../components/nodes/PowerstationNode';
 import WaterNode from '../../components/nodes/WaterNode';
 import { FlowCanvas } from '../../components/planner/FlowCanvas';
 import { useLiveValidation } from '../../components/planner/hooks/useLiveValidation';
-import { PLANNER_TEMPLATES, TEMPLATES_DICT } from '../../components/planner/templates';
+import {
+  PLANNER_TEMPLATES,
+  TEMPLATE_POWERSTATION_HYBRID,
+  TEMPLATES_DICT,
+} from '../../components/planner/templates';
 import { KabelplanDrawer } from '../../components/planner/ui/KabelplanDrawer';
 import {
   type BomCableLugEntry,
@@ -268,7 +274,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
     expect(plannerTool).toBeDefined();
     expect(plannerPage?.webApplication).toBeDefined();
-    expect(PLANNER_CAPABILITIES).toHaveLength(21);
+    expect(PLANNER_CAPABILITIES).toHaveLength(22);
     expect(new Set(PLANNER_CAPABILITIES.map((entry) => entry.id)).size).toBe(PLANNER_CAPABILITIES.length);
 
     expect(plannerTool!.features).toHaveLength(PLANNER_CAPABILITY_MANIFEST_FEATURES.length);
@@ -340,6 +346,11 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       'custom-hardware-presets': [CUSTOM_PRESET_NODE_TYPES, createCustomPreset],
       'conduit-bundling': [analyzeConduitAssignments, countDistinctConduitCircuits, estimateConduitLength],
       'single-line-mode': [SINGLE_LINE_PLANNER_CAPABILITIES],
+      'powerstation-modeling': [
+        PowerstationNode,
+        TEMPLATE_POWERSTATION_HYBRID,
+        checkPowerstationDcOutAmpacity,
+      ],
     };
 
     for (const capability of PLANNER_CAPABILITIES) {
@@ -472,11 +483,75 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(eblNode?.trennrelaisMode).toBe('disabled');
     expect(eblNode?.hasInternalShunt).toBe(true);
     expect(eblNode?.shuntRouting).toBe('external');
+
+    const psTemplate = dataset.templates.find((t) => t.id === 'powerstation-hybrid');
+    expect(psTemplate).toBeDefined();
+    const psNode = (psTemplate?.nodes as Array<Record<string, unknown>>).find((n) => n.id === 'ps-1');
+    expect(psNode).toBeDefined();
+    expect(psNode?.capacityWh).toBe(2048);
+    expect(psNode?.maxDcInAmps).toBe(60);
+    expect(psNode?.maxDcOutAmps).toBe(30);
+  });
+
+  it('Drift-Schutz: summarizeNodeData streicht keine numerischen Elektro-Kennwerte aus TEMPLATES_DICT', () => {
+    const dataset = buildTemplatesDataset('abc1234');
+    const stripped: string[] = [];
+
+    for (const template of dataset.templates) {
+      const liveGraph = TEMPLATES_DICT[template.id];
+      expect(liveGraph).toBeDefined();
+      const exportedById = new Map(
+        (template.nodes as Array<Record<string, unknown>>).map((node) => [String(node.id), node])
+      );
+
+      for (const liveNode of liveGraph!.nodes) {
+        const liveData = liveNode.data as Record<string, unknown> | undefined;
+        if (!liveData) continue;
+        const exportedNode = exportedById.get(liveNode.id);
+        expect(exportedNode, `Knoten ${template.id}/${liveNode.id} fehlt in templates.json`).toBeDefined();
+
+        for (const [key, value] of Object.entries(liveData)) {
+          if (typeof value !== 'number') continue;
+          if (exportedNode?.[key] !== value) {
+            stripped.push(`${template.id}.${liveNode.id}.${key}=${value}`);
+          }
+        }
+      }
+    }
+
+    expect(stripped, 'Numerische Elektro-Kennwerte wurden in summarizeNodeData gestrichen').toEqual([]);
+  });
+
+  it('Drift-Schutz: jede AMP-*-Regel-ID aus useLiveValidation.ts ist in RULE_MATRIX registriert', () => {
+    const liveValidationSource = readFileSync(
+      join(process.cwd(), 'components', 'planner', 'hooks', 'useLiveValidation.ts'),
+      'utf8'
+    );
+    const registeredRuleIds = new Set<string>(RULE_MATRIX.map((spec) => spec.id));
+    const emittedAmpRuleIds = new Set<string>();
+
+    for (const match of liveValidationSource.matchAll(/ruleId:\s*['"](AMP-\d{3}-[a-z0-9-]+)['"]/g)) {
+      if (match[1]) emittedAmpRuleIds.add(match[1]);
+    }
+
+    expect(emittedAmpRuleIds.size).toBeGreaterThan(0);
+
+    const unregistered: string[] = [];
+    for (const emittedId of [...emittedAmpRuleIds].sort()) {
+      // Dokumentierter Live-Fallback-Suffix `-unknown` für fehlende Eingabedaten (Regel M)
+      const canonicalId = emittedId.endsWith('-unknown') ? emittedId.slice(0, -'-unknown'.length) : emittedId;
+      if (!registeredRuleIds.has(canonicalId)) {
+        unregistered.push(emittedId);
+      }
+    }
+
+    expect(unregistered, 'AMP-*-Regel-IDs in useLiveValidation.ts fehlen in RULE_MATRIX').toEqual([]);
   });
 
   it('verification-rules.json stimmt exakt mit RULE_MATRIX überein und erhält clause: null', () => {
     const dataset = buildVerificationRulesDataset('abc1234');
     expect(dataset.dataset).toBe('verification-rules');
+    expect(dataset.summary.totalRules).toBe(40);
     expect(dataset.summary.totalRules).toBe(RULE_MATRIX.length);
     expect(dataset.rules).toHaveLength(RULE_MATRIX.length);
     expect(dataset.passes).toHaveLength(5);
@@ -529,6 +604,12 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     const backfeedRule = parsed.rules.find((item) => item.id === 'NET-004-ac-backfeed');
     expect(backfeedRule).toBeDefined();
     expect(backfeedRule?.clause).toBeNull();
+
+    const amp012Rule = dataset.rules.find((item) => item.id === 'AMP-012-powerstation-dc-out');
+    expect(amp012Rule).toBeDefined();
+    expect(amp012Rule?.pass).toBe(3);
+    expect(amp012Rule?.provenance).toBe('MODEL_ASSUMPTION');
+    expect(amp012Rule?.limitation).toBeTruthy();
   });
 
   it('hardware-presets.json stimmt exakt mit components/registry/hardwarePresets.ts überein', () => {
@@ -613,7 +694,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.plannerTemplateId).toBe('ebl-retrofit');
   });
 
-  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 21 PLANNER_CAPABILITIES', () => {
+  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 22 PLANNER_CAPABILITIES', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
     const planerMdFile = generatePageMarkdownFiles().find((entry) => entry.markdownPath === '/planer.md');

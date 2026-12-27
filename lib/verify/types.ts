@@ -212,6 +212,7 @@ export type RuleId =
   | 'AMP-009-ac-input-limit'
   | 'AMP-010-busbar-ampacity'
   | 'AMP-011-shunt-ampacity'
+  | 'AMP-012-powerstation-dc-out'
   // Pass 4 — Spannungsfall & Energiebilanz
   | 'VDR-001-voltage-drop-edge'
   | 'VDR-002-voltage-drop-path'

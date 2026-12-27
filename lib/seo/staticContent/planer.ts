@@ -25,8 +25,8 @@ const CROSS_SECTION_RANGE = formatCrossSectionRange();
 /** So funktioniert der Planer — die drei Schritte unter der Zeichenfläche. */
 export const PLANER_SCHRITTE: readonly { titel: string; text: string }[] = [
   {
-    titel: 'Bauteile, Batteriebänke oder Wassermodus anlegen',
-    text: 'LiFePO4-, AGM- oder Gel-Batterien (auch als Einzel-, Reihen-, Parallel- oder Reihen-Parallel-Bank), Ladebooster, MPPT-Solarregler, Wechselrichter, Sicherungskasten und Verbraucher aus dem Bauteilkatalog auf die Fläche ziehen — oder in den Wassermodus mit Frischwasser-, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter wechseln.',
+    titel: 'Bauteile, Batteriebänke, Powerstations oder Wassermodus anlegen',
+    text: 'LiFePO4-, AGM- oder Gel-Batterien (auch als Einzel-, Reihen-, Parallel- oder Reihen-Parallel-Bank), tragbare Powerstations (z. B. im Hybrid-Setup mit Solar, Alternator-Charger und 12-V-Verteilung), Ladebooster, MPPT-Solarregler, Wechselrichter, Sicherungskasten und Verbraucher aus dem Bauteilkatalog auf die Fläche ziehen — oder in den Wassermodus mit Frischwasser-, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter wechseln.',
   },
   {
     titel: 'Verkabeln, Kabelplan pflegen und live prüfen',
