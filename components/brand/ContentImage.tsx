@@ -55,6 +55,8 @@ export interface PinImageProps {
   caption: React.ReactNode;
   /** Beschreibung für Pinterest-Browser-Erweiterungen (`data-pin-description`). */
   pinDescription: string;
+  /** Optionale Aktionslinks unterhalb der Bildunterschrift (z. B. Pinterest-Merken, PNG-Download). */
+  actions?: React.ReactNode;
   className?: string;
   imageClassName?: string;
 }
@@ -70,6 +72,7 @@ export function PinImage({
   height,
   caption,
   pinDescription,
+  actions,
   className,
   imageClassName,
 }: PinImageProps) {
@@ -86,6 +89,7 @@ export function PinImage({
         className={cn('aspect-[2/3] h-auto w-full border border-rule bg-bone', imageClassName)}
       />
       <figcaption className="caption-xs leading-relaxed text-ink-soft">{caption}</figcaption>
+      {actions && <div className="mt-auto flex flex-wrap gap-2 pt-1">{actions}</div>}
     </figure>
   );
 }

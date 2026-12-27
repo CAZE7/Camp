@@ -392,11 +392,15 @@ export function performAutoWiring(
       ...[...dcdcChargers]
         .sort((left, right) => compareIds(left.id, right.id))
         .map((node) => ({ node, role: 'dcdcCharger' as const })),
-      ...[...(nodesByType['mpptController'] || []), ...(nodesByType['charger'] || [])]
+      ...[
+        ...(nodesByType['mpptController'] || []),
+        ...(nodesByType['charger'] || []),
+        ...(nodesByType['electroblock'] || []),
+      ]
         .sort((left, right) => compareIds(left.id, right.id))
         .map((node) => ({
           node,
-          role: (node.type === 'charger' ? 'charger' : 'mpptController') as FusedBusbarBranchRole,
+          role: (node.type === 'mpptController' ? 'mpptController' : 'charger') as FusedBusbarBranchRole,
         })),
       { node: fuseBoxNode, role: 'fuse' as const },
     ];
@@ -767,6 +771,7 @@ export function performAutoWiring(
     ...stableNodeOrder(nodesByType['mpptController'] || []),
     ...orderedDcdcChargers,
     ...stableNodeOrder(nodesByType['acBatteryCharger'] || []),
+    ...stableNodeOrder(nodesByType['electroblock'] || []),
   ];
   for (const charger of allChargers) {
     if (mpptNode && charger.id === mpptNode.id) continue;
@@ -776,26 +781,30 @@ export function performAutoWiring(
       wireFusedBusbarSlotEdge(charger.id, chargerSlot, 'plus', chargerLength);
       wireFusedBusbarSlotEdge(charger.id, chargerSlot, 'minus', chargerLength);
     } else {
-      addDcEdge(
-        newEdges,
-        dcEdges,
-        edgeIdRef,
-        existingConnections,
-        charger.id,
-        rails.plus.id,
-        'plus',
-        chargerLength
-      );
-      addDcEdge(
-        newEdges,
-        dcEdges,
-        edgeIdRef,
-        existingConnections,
-        charger.id,
-        rails.minus.id,
-        'minus',
-        chargerLength
-      );
+      if (!existingConnections.has(`${rails.plus.id}|${charger.id}|plus|plus`)) {
+        addDcEdge(
+          newEdges,
+          dcEdges,
+          edgeIdRef,
+          existingConnections,
+          charger.id,
+          rails.plus.id,
+          'plus',
+          chargerLength
+        );
+      }
+      if (!existingConnections.has(`${rails.minus.id}|${charger.id}|minus|minus`)) {
+        addDcEdge(
+          newEdges,
+          dcEdges,
+          edgeIdRef,
+          existingConnections,
+          charger.id,
+          rails.minus.id,
+          'minus',
+          chargerLength
+        );
+      }
     }
   }
 
@@ -833,7 +842,10 @@ export function performAutoWiring(
   const transferSwitches = stableNodeOrder(nodesByType['transferSwitch'] || []);
   const interlockedTransferSwitches = transferSwitches.filter(isInterlockedTransferSwitch);
   const consumers230v = stableNodeOrder(nodesByType['consumer230v'] || []);
-  const acChargers = stableNodeOrder(nodesByType['acBatteryCharger'] || []);
+  const acChargers = [
+    ...stableNodeOrder(nodesByType['acBatteryCharger'] || []),
+    ...stableNodeOrder(nodesByType['electroblock'] || []),
+  ];
 
   // ── 230 V: WELCHE Quelle speist WELCHEN Verbraucher? ─────────────────────
   //

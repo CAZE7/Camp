@@ -1,6 +1,11 @@
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useDashboardMetrics } from './useDashboardMetrics';
+import {
+  useDashboardMetrics,
+  resetBaseDashboardMetricsCache,
+  getBaseDashboardMetricsComputeCount,
+} from './useDashboardMetrics';
+import * as energyBalanceModule from '@/lib/energyBalance';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
 import { type Node, type Edge } from '@xyflow/react';
 
@@ -1038,6 +1043,238 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       });
       expect(result.current.energyBalance.nominalCapacityAh).toBe(200);
       expect(result.current.chargingTimeStr).toBe('11.5 Stunden');
+    });
+  });
+
+  describe('electricalRevision-Caching, Drag-Schutz & Energiebilanz-Split', () => {
+    beforeEach(() => {
+      resetBaseDashboardMetricsCache();
+    });
+
+    const makeDensePlan = (): { nodes: Node[]; edges: Edge[] } => {
+      const nodes: Node[] = [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12, role: 'house' },
+        },
+        {
+          id: 'sol-1',
+          type: 'solar',
+          position: { x: 200, y: 0 },
+          data: { watts: 200, voltage: 20, amps: 10 },
+        },
+        {
+          id: 'mppt-1',
+          type: 'mpptController',
+          position: { x: 400, y: 0 },
+          data: { amps: 30, efficiency: 98 },
+        },
+        {
+          id: 'b2b-1',
+          type: 'dcdcCharger',
+          position: { x: 400, y: 100 },
+          data: { amps: 30, hours: 1 },
+        },
+        {
+          id: 'ac-1',
+          type: 'acBatteryCharger',
+          position: { x: 400, y: 200 },
+          data: { amps: 20, hours: 2 },
+        },
+        {
+          id: 'heater-1',
+          type: 'consumer',
+          position: { x: 600, y: 0 },
+          data: { label: 'Autoterm Standheizung', watts: 32, hours: 10 },
+        },
+      ];
+      for (let i = nodes.length; i < 36; i++) {
+        nodes.push({
+          id: `cons-${i}`,
+          type: 'consumer',
+          position: { x: 200 + (i % 6) * 120, y: Math.floor(i / 6) * 100 },
+          data: { label: `Verbraucher ${i}`, watts: 15, hours: 2 },
+        });
+      }
+      const edges: Edge[] = [];
+      for (let i = 0; i < 134; i++) {
+        edges.push({
+          id: `edge-${i}`,
+          source: nodes[i % 6]!.id,
+          target: nodes[6 + (i % 30)]!.id,
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { crossSection: 4, length: 2.5, fuseSize: 20, edgeDomain: 'DC_12V' },
+        });
+      }
+      return { nodes, edges };
+    };
+
+    it('skips JSON.stringify and reuses cached base metrics during position-only drags with unchanged electricalRevision', () => {
+      const { nodes, edges } = makeDensePlan();
+      const stringifySpy = vi.spyOn(JSON, 'stringify');
+
+      const { result, rerender } = renderHook(
+        ({ n, e, rev }) =>
+          useDashboardMetrics(n, e, 'summer', 0, undefined, undefined, {
+            electricalRevision: rev,
+            includeEnergyBalance: false,
+          }),
+        { initialProps: { n: nodes, e: edges, rev: 1 } }
+      );
+
+      expect(getBaseDashboardMetricsComputeCount()).toBe(1);
+      const initialChargingTime = result.current.chargingTimeStr;
+      stringifySpy.mockClear();
+
+      // 30 position-only drag frames with unchanged electricalRevision
+      for (let frame = 1; frame <= 30; frame++) {
+        const dragged = nodes.map((node, idx) =>
+          idx === 0 ? { ...node, position: { x: node.position.x + frame * 5, y: frame * 3 } } : node
+        );
+        rerender({ n: dragged, e: edges, rev: 1 });
+      }
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(stringifySpy).not.toHaveBeenCalled();
+      expect(getBaseDashboardMetricsComputeCount()).toBe(1);
+      expect(result.current.chargingTimeStr).toBe(initialChargingTime);
+      stringifySpy.mockRestore();
+    });
+
+    it('skips JSON.stringify for direct callers without electricalRevision when edges reference is unchanged', () => {
+      const { nodes, edges } = makeDensePlan();
+      const stringifySpy = vi.spyOn(JSON, 'stringify');
+
+      const { rerender } = renderHook(({ n, e }) => useDashboardMetrics(n, e, 'summer', 0), {
+        initialProps: { n: nodes, e: edges },
+      });
+
+      stringifySpy.mockClear();
+      for (let frame = 1; frame <= 10; frame++) {
+        const dragged = nodes.map((node, idx) =>
+          idx === 0 ? { ...node, position: { x: frame * 10, y: frame * 5 } } : node
+        );
+        rerender({ n: dragged, e: edges });
+      }
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(stringifySpy).not.toHaveBeenCalled();
+      stringifySpy.mockRestore();
+    });
+
+    it('computes base metrics once per electricalRevision across PlannerInspector and FloatingMetricsCard and skips calculateEnergyBalance for PlannerInspector', () => {
+      const { nodes, edges } = makeDensePlan();
+      const balanceSpy = vi.spyOn(energyBalanceModule, 'calculateEnergyBalance');
+
+      const inspector = renderHook(
+        ({ n, e, rev }) =>
+          useDashboardMetrics(n, e, 'summer', 0, undefined, undefined, {
+            electricalRevision: rev,
+            includeEnergyBalance: false,
+          }),
+        { initialProps: { n: nodes, e: edges, rev: 1 } }
+      );
+      const floating = renderHook(
+        ({ n, e, rev }) =>
+          useDashboardMetrics(n, e, 'summer', 0, { solarPresetId: 'summer_central_eu' }, undefined, {
+            electricalRevision: rev,
+          }),
+        { initialProps: { n: nodes, e: edges, rev: 1 } }
+      );
+
+      // Shared base metrics computed once for rev 1; calculateEnergyBalance called only by FloatingMetricsCard
+      expect(getBaseDashboardMetricsComputeCount()).toBe(1);
+      expect(balanceSpy).toHaveBeenCalledTimes(1);
+      expect(inspector.result.current.chargingTimeStr).toBe(floating.result.current.chargingTimeStr);
+      expect('energyBalance' in inspector.result.current).toBe(false);
+
+      // Electrical edit increments revision -> recomputes base once and energyBalance once after debounce
+      const edited = nodes.map((node) =>
+        node.id === 'bat-1' ? { ...node, data: { ...node.data, capacity: 400 } } : node
+      );
+      inspector.rerender({ n: edited, e: edges, rev: 2 });
+      floating.rerender({ n: edited, e: edges, rev: 2 });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(getBaseDashboardMetricsComputeCount()).toBe(2);
+      expect(balanceSpy).toHaveBeenCalledTimes(2);
+      expect(inspector.result.current.chargingTimeStr).toBe(floating.result.current.chargingTimeStr);
+      balanceSpy.mockRestore();
+    });
+
+    it('preserves separate winter heater logic when solar preset mismatches season and updates scenario controls immediately', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 100, chemistry: 'LiFePO4' },
+        },
+        {
+          id: 'b2b-1',
+          type: 'dcdcCharger',
+          position: { x: 100, y: 0 },
+          data: { amps: 30, hours: 0 },
+        },
+        {
+          id: 'ac-1',
+          type: 'acBatteryCharger',
+          position: { x: 100, y: 100 },
+          data: { amps: 20, hours: 0 },
+        },
+        {
+          id: 'heater-1',
+          type: 'consumer',
+          position: { x: 200, y: 0 },
+          data: { label: 'Autoterm Heizung', watts: 12.8, hours: 10 }, // 10 Ah summer, 20 Ah winter
+        },
+      ];
+
+      const { result, rerender } = renderHook(
+        ({ scenario }: { scenario: Parameters<typeof useDashboardMetrics>[4] }) =>
+          useDashboardMetrics(nodes, emptyEdges, 'summer', 0, scenario, undefined, {
+            electricalRevision: 1,
+          }),
+        {
+          initialProps: {
+            scenario: {
+              solarPresetId: 'summer_central_eu',
+              drivingHoursOverride: 0,
+              shoreChargingEnabled: false,
+              shoreHoursOverride: 0,
+            } as Parameters<typeof useDashboardMetrics>[4],
+          },
+        }
+      );
+
+      // Summer season + summer preset -> 10 Ah heater consumption
+      expect(result.current.dailyConsumptionAh).toBeCloseTo(10, 3);
+      expect(result.current.energyBalance.consumption.totalAh).toBeCloseTo(10, 3);
+      expect(result.current.energyBalance.assumptions.winterHeaterFactorApplied).toBe(false);
+
+      // Mismatched preset: summer season + winter_flat_roof -> immediately doubles heater in energyBalance (no debounce!)
+      rerender({
+        scenario: {
+          solarPresetId: 'winter_flat_roof',
+          drivingHoursOverride: 2,
+          shoreChargingEnabled: true,
+          shoreHoursOverride: 3,
+        },
+      });
+      // Assert immediately WITHOUT advancing timers
+      expect(result.current.energyBalance.consumption.totalAh).toBeCloseTo(20, 3);
+      expect(result.current.energyBalance.assumptions.winterHeaterFactorApplied).toBe(true);
+      expect(result.current.energyBalance.recharge.b2bDrivingAh).toBeGreaterThan(0);
+      expect(result.current.energyBalance.recharge.shoreAcAh).toBeGreaterThan(0);
     });
   });
 });
