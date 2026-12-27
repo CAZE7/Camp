@@ -98,6 +98,10 @@ export default function Home() {
                 Schaltplan starten
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
+              <Link href="/beispiele" className={buttonVariants({ variant: 'outline' })}>
+                Schaltplan-Beispiele
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
               <Link href="/guides/ausbau-fahrplan" className={buttonVariants({ variant: 'outline' })}>
                 Erst den Fahrplan lesen
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />

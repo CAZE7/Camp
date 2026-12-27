@@ -52,7 +52,11 @@ describe('SiteHeader', () => {
     expect(toggle).toHaveAttribute('aria-label', 'Menü schließen');
     const mobileNav = screen.getByRole('navigation', { name: 'Mobilnavigation' });
     expect(mobileNav).toHaveAttribute('id', 'site-mobile-nav');
+    expect(within(mobileNav).getByRole('link', { name: 'Beispiele' })).toHaveAttribute('href', '/beispiele');
     expect(within(mobileNav).getByRole('link', { name: 'Planer öffnen' })).toBeInTheDocument();
+
+    const mainNav = screen.getByRole('navigation', { name: 'Hauptnavigation' });
+    expect(within(mainNav).getByRole('link', { name: 'Beispiele' })).toHaveAttribute('href', '/beispiele');
   });
 
   it('schließt #site-mobile-nav bei Escape und setzt Fokus auf den Menü-Toggle zurück', () => {
