@@ -945,7 +945,7 @@ describe('Designkonzept 2026-11 — Bild- und Bewegungs-Tokens (P1)', () => {
     expect(button).toContain('aria-selected:ring-2');
 
     const seo = readFileSync(resolve(process.cwd(), 'components/seo/SeoPage.tsx'), 'utf8');
-    expect(seo.match(/className=\{buttonVariants\(/g)).toHaveLength(3);
+    expect(seo.match(/className=\{buttonVariants\(/g)).toHaveLength(4);
     expect(seo).not.toMatch(/className="inline-flex min-h-11 items-center/);
   });
 

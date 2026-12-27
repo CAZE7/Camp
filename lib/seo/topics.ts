@@ -278,7 +278,7 @@ export const TOPICS: readonly Topic[] = [
     label: 'Schaltplan-Beispiele',
     path: '/beispiele/',
     role: 'pillar',
-    summary: 'Drei verkabelte Camper-Schaltpläne aus den Vorlagen des 12V-Planers, zum Öffnen und Anpassen.',
+    summary: 'Acht verkabelte Camper-Schaltpläne aus den Vorlagen des 12V-Planers, zum Öffnen und Anpassen.',
   },
   {
     id: 'wochenend-camper',
@@ -303,6 +303,49 @@ export const TOPICS: readonly Topic[] = [
     path: '/beispiele/grosses-autark-setup/',
     role: 'cluster',
     summary: '200 Ah LiFePO4, 400 W Solar, Ladebooster, Landstrom und 600-W-Wechselrichter.',
+  },
+  {
+    id: 'autark-24v',
+    label: 'Autark 24 V',
+    parent: 'beispiele',
+    path: '/beispiele/autark-24v/',
+    role: 'cluster',
+    summary: '24-V-Bordnetz mit 200 Ah LiFePO4 (25,6 V), 400 W Solar, Ladebooster und 1200-W-Wechselrichter.',
+  },
+  {
+    id: 'expedition-48v',
+    label: 'Expedition 48 V',
+    parent: 'beispiele',
+    path: '/beispiele/expedition-48v/',
+    role: 'cluster',
+    summary: '48-V-Bordnetz mit 100 Ah LiFePO4 (51,2 V), 800 W Solar, Ladebooster und 2000-W-Wechselrichter.',
+  },
+  {
+    id: 'netzvorrangschaltung-230v',
+    label: '230 V mit Netzvorrangschaltung',
+    parent: 'beispiele',
+    path: '/beispiele/netzvorrangschaltung-230v/',
+    role: 'cluster',
+    summary:
+      'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät, verriegelte 16-A-NVS und 600-W-Wechselrichter.',
+  },
+  {
+    id: 'ebl-nachruestung',
+    label: 'EBL-Nachrüstung',
+    parent: 'beispiele',
+    path: '/beispiele/ebl-nachruestung/',
+    role: 'cluster',
+    summary:
+      'Serien-Wohnmobil mit Elektroblock (Schaudt EBL / CBE), 200 Ah LiFePO4, 30-A-Booster und 200 W Solar.',
+  },
+  {
+    id: 'powerstation-hybrid',
+    label: 'Powerstation Hybrid',
+    parent: 'beispiele',
+    path: '/beispiele/powerstation-hybrid/',
+    role: 'cluster',
+    summary:
+      'Tragbare 2048-Wh-LiFePO4-Powerstation mit 200 W Solar, 800-W-Alternator-Charger, Landstrom, 12-V-Verteilung und 230-V-Abgang.',
   },
   {
     id: 'rechner',

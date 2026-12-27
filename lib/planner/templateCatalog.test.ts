@@ -19,12 +19,17 @@ describe('PLANNER_TEMPLATES (lib/planner/templateCatalog)', () => {
     }
   });
 
-  it('hinterlegt Detailseiten-Pfade genau für die drei Beispiel-Detailseiten', () => {
+  it('hinterlegt Detailseiten-Pfade für alle 8 Beispiel-Detailseiten', () => {
     const withDetail = PLANNER_TEMPLATES.filter((template) => template.detailPath !== undefined);
     expect(withDetail.map((template) => ({ id: template.id, detailPath: template.detailPath }))).toEqual([
       { id: 'minimalist', detailPath: '/beispiele/wochenend-camper/' },
       { id: 'kastenwagen', detailPath: '/beispiele/autarker-kastenwagen/' },
       { id: 'autark', detailPath: '/beispiele/grosses-autark-setup/' },
+      { id: 'autark-24v', detailPath: '/beispiele/autark-24v/' },
+      { id: 'autark-48v', detailPath: '/beispiele/expedition-48v/' },
+      { id: 'nvs-230v', detailPath: '/beispiele/netzvorrangschaltung-230v/' },
+      { id: 'ebl-retrofit', detailPath: '/beispiele/ebl-nachruestung/' },
+      { id: 'powerstation-hybrid', detailPath: '/beispiele/powerstation-hybrid/' },
     ]);
   });
 });

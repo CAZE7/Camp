@@ -59,25 +59,31 @@ export const BEISPIELE_HUB: SeoPageContent = {
         {
           heading: 'Autark 24 V',
           body: [
-            '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20-A-Ladebooster, Landstrom und 1200-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-24v).',
+            '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20-A-Ladebooster, Landstrom und 1200-W-Wechselrichter. [Zur Detailseite](/beispiele/autark-24v/). [Im Planer öffnen](/planer/?template=autark-24v).',
           ],
         },
         {
           heading: 'Expedition 48 V',
           body: [
-            '48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Im Planer öffnen](/planer/?template=autark-48v).',
+            '48-V-Bordnetz für hohe Leistungen bei geringeren Kabelquerschnitten: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15-A-Ladebooster, Landstrom und 2000-W-Wechselrichter. [Zur Detailseite](/beispiele/expedition-48v/). [Im Planer öffnen](/planer/?template=autark-48v).',
           ],
         },
         {
           heading: '230 V mit Netzvorrangschaltung (NVS)',
           body: [
-            'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät vor der Umschaltung, verriegelte 16-A-Netzvorrangschaltung, 200 Ah LiFePO4 und 600-W-Wechselrichter. [Zum NVS-Ratgeber](/camper-elektrik/netzvorrangschaltung/). [Im Planer öffnen](/planer/?template=nvs-230v).',
+            'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät vor der Umschaltung, verriegelte 16-A-Netzvorrangschaltung, 200 Ah LiFePO4 und 600-W-Wechselrichter. [Zur Detailseite](/beispiele/netzvorrangschaltung-230v/). [Zum NVS-Ratgeber](/camper-elektrik/netzvorrangschaltung/). [Im Planer öffnen](/planer/?template=nvs-230v).',
           ],
         },
         {
           heading: 'EBL-Nachrüstung (Serien-Wohnmobil)',
           body: [
-            'Nachrüstung am bestehenden Elektroblock (Schaudt EBL, CBE DS300, Nordelettronica): 200 Ah LiFePO4 mit zentralem Smart Shunt, 30-A-Ladebooster, 200 W Solar mit MPPT, 230-V-Landstrom-Ladegerät und vorhandene EBL-Verteilung an der Sammelschiene. [Zum EBL-Leitfaden](/camper-elektrik/ebl-integration/). [Im Planer öffnen](/planer/?template=ebl-retrofit).',
+            'Nachrüstung am bestehenden Elektroblock (Schaudt EBL, CBE DS300, Nordelettronica): 200 Ah LiFePO4 mit zentralem Smart Shunt, 30-A-Ladebooster, 200 W Solar mit MPPT, 230-V-Landstrom-Ladegerät und vorhandene EBL-Verteilung an der Sammelschiene. [Zur Detailseite](/beispiele/ebl-nachruestung/). [Zum EBL-Leitfaden](/camper-elektrik/ebl-integration/). [Im Planer öffnen](/planer/?template=ebl-retrofit).',
+          ],
+        },
+        {
+          heading: 'Powerstation Hybrid',
+          body: [
+            'Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800-W-Alternator-Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang. [Zur Detailseite](/beispiele/powerstation-hybrid/). [Zum Ratgeber Powerstation vs. Festverbau](/camper-elektrik/powerstation-oder-festverbau/). [Im Planer öffnen](/planer/?template=powerstation-hybrid).',
           ],
         },
       ],
