@@ -142,12 +142,15 @@ export function HardwarePresetPicker({
     closePicker(true);
   };
 
-  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+  const handlePickerKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       closePicker(true);
-      return;
     }
+  };
+
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (orderedPresets.length === 0) return;
 
     if (event.key === 'ArrowDown') {
@@ -197,6 +200,14 @@ export function HardwarePresetPicker({
           >
             {preset.label}
           </span>
+          {preset.isCustom && (
+            <span
+              data-testid={`hardware-preset-option-custom-badge-${preset.id}`}
+              className="inline-flex shrink-0 items-center rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+            >
+              Eigenes Modell
+            </span>
+          )}
           {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
         </span>
         <span className="mt-0.5 block w-full font-mono text-[11px] leading-snug break-words text-muted-foreground tabular-nums">
@@ -359,7 +370,7 @@ export function HardwarePresetPicker({
       )}
 
       {isOpen && canEdit && (
-        <div className="mt-2 min-w-0">
+        <div className="mt-2 min-w-0" onKeyDown={handlePickerKeyDown}>
           <div className="relative flex min-w-0 items-center">
             <Search
               className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground"
@@ -400,60 +411,63 @@ export function HardwarePresetPicker({
             )}
           </div>
 
-          <div
-            id={listboxId}
-            role="listbox"
-            aria-label="Verfügbare Hardware-Modelle"
-            data-testid="hardware-preset-listbox"
-            className="mt-1.5 max-h-60 overflow-y-auto rounded border border-border bg-surface-raised"
-          >
-            {orderedPresets.length === 0 ? (
-              <p className="px-3 py-3 text-xs text-muted-foreground">Kein passendes Modell gefunden.</p>
-            ) : (
-              <>
-                {customPresets.length > 0 && (
-                  <div
-                    role="group"
-                    aria-labelledby={`${listboxId}-group-custom`}
-                    data-testid="hardware-preset-group-custom"
-                  >
+          <div className="mt-1.5 overflow-hidden rounded border border-border bg-surface-raised">
+            <div
+              id={listboxId}
+              role="listbox"
+              aria-label="Verfügbare Hardware-Modelle"
+              data-testid="hardware-preset-listbox"
+              className="max-h-60 overflow-y-auto"
+            >
+              {orderedPresets.length === 0 ? (
+                <p className="px-3 py-3 text-xs text-muted-foreground">Kein passendes Modell gefunden.</p>
+              ) : (
+                <>
+                  {customPresets.length > 0 && (
                     <div
-                      id={`${listboxId}-group-custom`}
-                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                      role="group"
+                      aria-labelledby={`${listboxId}-group-custom`}
+                      data-testid="hardware-preset-group-custom"
                     >
-                      Eigene Modelle
+                      <div
+                        id={`${listboxId}-group-custom`}
+                        className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                      >
+                        Eigene Modelle
+                      </div>
+                      {customPresets.map((preset, index) => renderPresetOption(preset, index))}
                     </div>
-                    {customPresets.map((preset, index) => renderPresetOption(preset, index))}
-                  </div>
-                )}
-                {standardPresets.length > 0 && (
-                  <div
-                    role="group"
-                    aria-labelledby={`${listboxId}-group-standard`}
-                    data-testid="hardware-preset-group-standard"
-                    className={customPresets.length > 0 ? 'border-t border-border' : undefined}
-                  >
+                  )}
+                  {standardPresets.length > 0 && (
                     <div
-                      id={`${listboxId}-group-standard`}
-                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                      role="group"
+                      aria-labelledby={`${listboxId}-group-standard`}
+                      data-testid="hardware-preset-group-standard"
+                      className={customPresets.length > 0 ? 'border-t border-border' : undefined}
                     >
-                      Standardmodelle
+                      <div
+                        id={`${listboxId}-group-standard`}
+                        className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                      >
+                        Katalog-Modelle
+                      </div>
+                      {standardPresets.map((preset, index) =>
+                        renderPresetOption(preset, customPresets.length + index)
+                      )}
                     </div>
-                    {standardPresets.map((preset, index) =>
-                      renderPresetOption(preset, customPresets.length + index)
-                    )}
-                  </div>
-                )}
-              </>
-            )}
+                  )}
+                </>
+              )}
+            </div>
 
             <div className="border-t border-border bg-muted/30">
               <button
                 type="button"
+                data-testid="hardware-preset-keep-current"
                 onClick={() => closePicker(true)}
                 className="flex min-h-11 w-full items-center justify-center px-2.5 py-2 text-xs font-medium text-primary transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
               >
-                Manuelle Werte beibehalten
+                {hasPresetId ? 'Aktuelles Modell beibehalten' : 'Manuelle Werte beibehalten'}
               </button>
             </div>
           </div>

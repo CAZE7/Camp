@@ -980,6 +980,24 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     expect(setSelectedEdges).not.toHaveBeenCalled();
   });
 
+  it('ignoriert bereits per defaultPrevented behandeltes Escape (z. B. Inline-Picker), ohne Auswahl oder Inspector zu schließen', () => {
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.selectedEdges = [{ id: 'e-1' }];
+    plannerState.isInspectorOpen = true;
+    render(<PlannerInner />);
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+    setInspectorOpen.mockClear();
+
+    const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    escEvent.preventDefault();
+    document.dispatchEvent(escEvent);
+
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
+    expect(setInspectorOpen).not.toHaveBeenCalled();
+  });
+
   it('verlässt den Fokusmodus mit Escape sauber ohne sichtbaren Kabelplan-Drawer', () => {
     plannerState.focusMode = true;
     plannerState.isKabelplanOpen = true;
