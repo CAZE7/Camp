@@ -1235,4 +1235,61 @@ describe('WCAG 2.2 SC 2.4.11 — SiteHeader-Höhentoken & scroll-padding-top', (
     expect(stickyHeaderScrollPaddingTop).toBe('calc(var(--site-header-height) + 1rem)');
     expect(chatWindowTop).toBe('calc(var(--site-header-height) + max(0rem, env(safe-area-inset-top)))');
   });
+
+  it('definiert --mobile-bottom-nav-height (4.0625rem) in :root und .dark', () => {
+    expect(rootTokens.get('mobile-bottom-nav-height')).toBe('4.0625rem');
+    expect(darkTokens.get('mobile-bottom-nav-height')).toBe('4.0625rem');
+  });
+
+  it('setzt scroll-padding-bottom nur mobil (< 48rem) und nur bei nav[data-mobile-bottom-nav]', () => {
+    let unconditionalHtmlScrollPaddingBottom: string | null = null;
+    let unscopedBottomNavScrollPaddingBottom: string | null = null;
+    let mobileScopedBottomNavScrollPaddingBottom: string | null = null;
+
+    ast.walkRules((rule) => {
+      if (rule.selector === 'html') {
+        rule.walkDecls('scroll-padding-bottom', (decl) => {
+          unconditionalHtmlScrollPaddingBottom = decl.value.trim();
+        });
+      }
+      if (rule.selector === 'html:has(nav[data-mobile-bottom-nav])') {
+        const parent = rule.parent;
+        const isMobileMedia =
+          parent?.type === 'atrule' &&
+          parent.name === 'media' &&
+          parent.params.replace(/\s+/g, ' ').trim() === '(width < 48rem)';
+        rule.walkDecls('scroll-padding-bottom', (decl) => {
+          if (isMobileMedia) {
+            mobileScopedBottomNavScrollPaddingBottom = decl.value.trim();
+          } else {
+            unscopedBottomNavScrollPaddingBottom = decl.value.trim();
+          }
+        });
+      }
+    });
+
+    expect(unconditionalHtmlScrollPaddingBottom).toBeNull();
+    expect(unscopedBottomNavScrollPaddingBottom).toBeNull();
+    expect(mobileScopedBottomNavScrollPaddingBottom).toBe(
+      'calc(var(--mobile-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1rem)'
+    );
+  });
+
+  it('unterdrückt den Vollseiten-Fokusrahmen auf programmatisch fokussiertem main#main[tabindex="-1"]', () => {
+    let suppressesMainFocusOutline = false;
+    ast.walkRules((rule) => {
+      const selectors = rule.selectors.map((s) => s.trim());
+      if (
+        selectors.includes("main#main[tabindex='-1']:focus") ||
+        selectors.includes('main#main[tabindex="-1"]:focus')
+      ) {
+        rule.walkDecls('outline', (decl) => {
+          if (decl.value.trim() === 'none') {
+            suppressesMainFocusOutline = true;
+          }
+        });
+      }
+    });
+    expect(suppressesMainFocusOutline).toBe(true);
+  });
 });

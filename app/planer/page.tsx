@@ -63,7 +63,7 @@ export default function PlanerSeite() {
         ]}
       />
 
-      <main id="main" className="w-full bg-background">
+      <main id="main" tabIndex={-1} className="w-full bg-background">
         {/* Die Anwendung als erster Bildschirm: volle dynamische Fensterhöhe,
             eigenes Scrollen nur in ihren Panels. Erst darunter scrollt das
             Dokument in den Erklärteil. */}

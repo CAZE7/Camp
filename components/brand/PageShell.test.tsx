@@ -29,9 +29,15 @@ describe('PageShell', () => {
       </PageShell>
     );
 
-    expect(screen.getByRole('navigation', { name: 'Schnellnavigation' })).toBeInTheDocument();
+    const bottomNav = screen.getByRole('navigation', { name: 'Schnellnavigation' });
+    expect(bottomNav).toBeInTheDocument();
+    expect(bottomNav).toHaveAttribute('data-mobile-bottom-nav');
     expect(container.firstElementChild?.className).toContain('pb-16');
     expect(container.firstElementChild?.className).toContain('md:pb-0');
+
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main');
+    expect(main).toHaveAttribute('tabindex', '-1');
   });
 
   it('renders MobileBottomNav and mobile bottom padding by default for tool variant', () => {
@@ -41,8 +47,11 @@ describe('PageShell', () => {
       </PageShell>
     );
 
-    expect(screen.getByRole('navigation', { name: 'Schnellnavigation' })).toBeInTheDocument();
+    const bottomNav = screen.getByRole('navigation', { name: 'Schnellnavigation' });
+    expect(bottomNav).toBeInTheDocument();
+    expect(bottomNav).toHaveAttribute('data-mobile-bottom-nav');
     expect(container.firstElementChild?.className).toContain('pb-16');
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
   });
 
   it('omits MobileBottomNav and pb-16 for app variant', () => {
@@ -53,6 +62,7 @@ describe('PageShell', () => {
     );
 
     expect(screen.queryByRole('navigation', { name: 'Schnellnavigation' })).not.toBeInTheDocument();
+    expect(container.querySelector('nav[data-mobile-bottom-nav]')).toBeNull();
     expect(container.firstElementChild?.className).not.toContain('pb-16');
   });
 
@@ -64,6 +74,8 @@ describe('PageShell', () => {
     );
 
     expect(screen.queryByRole('navigation', { name: 'Schnellnavigation' })).not.toBeInTheDocument();
+    expect(container.querySelector('nav[data-mobile-bottom-nav]')).toBeNull();
     expect(container.firstElementChild?.className).not.toContain('pb-16');
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
   });
 });

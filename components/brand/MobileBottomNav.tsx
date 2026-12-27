@@ -46,6 +46,7 @@ export function MobileBottomNav() {
 
   return (
     <nav
+      data-mobile-bottom-nav=""
       className="fixed inset-x-0 bottom-0 z-chrome border-t border-rule bg-surface-panel md:hidden"
       aria-label="Schnellnavigation"
     >
