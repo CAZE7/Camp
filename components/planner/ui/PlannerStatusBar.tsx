@@ -36,20 +36,40 @@ function LiveZoomReadout() {
 export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
   const coordsRef = useRef<HTMLSpanElement>(null);
   const { screenToFlowPosition } = useReactFlow();
-  const { nodes, edges, waterNodes, waterEdges, viewMode, planView } = usePlannerStore(
-    useShallow((state) => ({
-      nodes: state.nodes,
-      edges: state.edges,
-      waterNodes: state.waterNodes,
-      waterEdges: state.waterEdges,
-      viewMode: state.viewMode,
-      planView: state.planView ?? 'detail',
-    }))
+  const {
+    viewMode,
+    planView,
+    nodeCount,
+    edgeCount,
+    electricalRevision,
+    contentRevision,
+    fallbackNodes,
+    fallbackWaterNodes,
+    fallbackWaterEdges,
+  } = usePlannerStore(
+    useShallow((state) => {
+      const isWater = state.viewMode === 'water';
+      const hasElectricalRev = typeof state.electricalRevision === 'number';
+      const hasContentRev = typeof state.contentRevision === 'number';
+      return {
+        viewMode: state.viewMode,
+        planView: state.planView ?? 'detail',
+        nodeCount: isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0),
+        edgeCount: isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0),
+        electricalRevision: state.electricalRevision,
+        contentRevision: state.contentRevision,
+        fallbackNodes: hasElectricalRev ? null : (state.nodes ?? []),
+        fallbackWaterNodes: hasContentRev ? null : (state.waterNodes ?? []),
+        fallbackWaterEdges: hasContentRev ? null : (state.waterEdges ?? []),
+      };
+    })
   );
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
-  const nodeCount = viewMode === 'water' ? waterNodes.length : nodes.length;
-  const edgeCount = viewMode === 'water' ? waterEdges.length : edges.length;
-  const sysVoltage = useMemo(() => getSystemVoltage(nodes), [nodes]);
+  const sysVoltage = useMemo(() => {
+    const nodes = fallbackNodes ?? usePlannerStore.getState().nodes ?? [];
+    return getSystemVoltage(nodes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Systemspannung wird gezielt bei Änderungen von electricalRevision (bzw. fallbackNodes in Teil-Mocks) neu abgeleitet.
+  }, [electricalRevision, fallbackNodes]);
   const dcLabel = useMemo(() => {
     const vClass = classifySystemVoltage(sysVoltage);
     const resolvedDcLabel = vClass === '24V' ? '24 V' : vClass === '48V' ? '48 V' : '12 V';
@@ -57,13 +77,24 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
   }, [sysVoltage]);
   const waterSummary = useMemo(() => {
     if (viewMode !== 'water') return null;
+    const state = usePlannerStore.getState();
     return verifyWaterPlan({
-      waterNodes: waterNodes ?? [],
-      waterEdges: waterEdges ?? [],
-      electricNodes: nodes ?? [],
+      waterNodes: fallbackWaterNodes ?? state.waterNodes ?? [],
+      waterEdges: fallbackWaterEdges ?? state.waterEdges ?? [],
+      electricNodes: fallbackNodes ?? state.nodes ?? [],
       systemVoltage: sysVoltage,
     }).summary;
-  }, [viewMode, waterNodes, waterEdges, nodes, sysVoltage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Hydraulik-Zusammenfassung wird gezielt bei Änderungen von contentRevision / viewMode / sysVoltage neu berechnet.
+  }, [
+    viewMode,
+    contentRevision,
+    nodeCount,
+    edgeCount,
+    fallbackWaterNodes,
+    fallbackWaterEdges,
+    fallbackNodes,
+    sysVoltage,
+  ]);
   const {
     critical: criticalCount,
     warning: warningCount,

@@ -97,6 +97,8 @@ export type GraphSlice = Pick<
   | 'nodes'
   | 'edges'
   | 'electricalRevision'
+  | 'contentRevision'
+  | 'saveRevision'
   | 'setNodes'
   | 'setEdges'
   | 'waterNodes'
@@ -292,6 +294,7 @@ function commitClonedNodes(state: PlannerState, sources: readonly PlannerFlowNod
       waterEdges: clearEdgeSelection(state.waterEdges),
       selectedNodes: createdNodes,
       selectedEdges: [],
+      contentRevision: (state.contentRevision ?? 0) + 1,
     });
   }
   return withHistory(state, {
@@ -300,23 +303,34 @@ function commitClonedNodes(state: PlannerState, sources: readonly PlannerFlowNod
     selectedNodes: createdNodes,
     selectedEdges: [],
     electricalRevision: state.electricalRevision + 1,
+    contentRevision: (state.contentRevision ?? 0) + 1,
   });
 }
 
 /**
- * Hängt `electricalRevision + 1` nur dann an ein Update an, wenn sich `nodes`
- * oder `edges` tatsächlich geändert haben (Element-Identität). Dadurch bleibt
- * `withHistoryIfChanged` (Rule Q) für No-ops und reine Wasser-Änderungen
- * unverändert ein echter No-op.
+ * Hängt `electricalRevision + 1` (bei Elektrik-Änderung) und `contentRevision + 1`
+ * (bei Elektrik- oder Wasser-Änderung) nur dann an ein Update an, wenn sich die
+ * jeweiligen Arrays tatsächlich geändert haben (Element-Identität). Dadurch bleibt
+ * `withHistoryIfChanged` (Rule Q) für No-ops unverändert ein echter No-op.
  */
 function withElectricalRevisionIfChanged<T extends Partial<PlannerState>>(
   state: PlannerState,
   update: T
-): T & { electricalRevision?: number } {
+): T & { electricalRevision?: number; contentRevision?: number } {
   const nodesChanged = update.nodes !== undefined && !sameElements(state.nodes, update.nodes);
   const edgesChanged = update.edges !== undefined && !sameElements(state.edges, update.edges);
-  if (!nodesChanged && !edgesChanged) return update;
-  return { ...update, electricalRevision: state.electricalRevision + 1 };
+  const waterNodesChanged =
+    update.waterNodes !== undefined && !sameElements(state.waterNodes, update.waterNodes);
+  const waterEdgesChanged =
+    update.waterEdges !== undefined && !sameElements(state.waterEdges, update.waterEdges);
+  const electricalChanged = nodesChanged || edgesChanged;
+  const contentChanged = electricalChanged || waterNodesChanged || waterEdgesChanged;
+  if (!contentChanged) return update;
+  return {
+    ...update,
+    ...(electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {}),
+    contentRevision: (state.contentRevision ?? 0) + 1,
+  };
 }
 
 type LockedMutation = 'move' | 'delete' | 'replace' | 'layout' | 'replace-plan';
@@ -533,6 +547,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   nodes: [],
   edges: [],
   electricalRevision: 0,
+  contentRevision: 0,
+  saveRevision: 0,
   setNodes: (update) => {
     const current = get();
     const nodes = typeof update === 'function' ? update(current.nodes) : update;
@@ -557,7 +573,13 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
       return;
     }
-    set((state) => withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 }));
+    set((state) =>
+      withHistory(state, {
+        nodes,
+        electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
+      })
+    );
   },
   setEdges: (update) => {
     const current = get();
@@ -585,6 +607,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         ...(nextNodes !== state.nodes ? { nodes: nextNodes } : {}),
         edges,
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
       });
     });
   },
@@ -592,11 +615,17 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   waterEdges: [],
   setWaterNodes: (update) =>
     set((state) =>
-      withHistory(state, { waterNodes: typeof update === 'function' ? update(state.waterNodes) : update })
+      withHistory(state, {
+        waterNodes: typeof update === 'function' ? update(state.waterNodes) : update,
+        contentRevision: (state.contentRevision ?? 0) + 1,
+      })
     ),
   setWaterEdges: (update) =>
     set((state) =>
-      withHistory(state, { waterEdges: typeof update === 'function' ? update(state.waterEdges) : update })
+      withHistory(state, {
+        waterEdges: typeof update === 'function' ? update(state.waterEdges) : update,
+        contentRevision: (state.contentRevision ?? 0) + 1,
+      })
     ),
   historyPast: [],
   historyFuture: [],
@@ -680,12 +709,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           nodes: prunedNodes,
           edges: remaining,
           electricalRevision: state.electricalRevision + 1,
+          contentRevision: (state.contentRevision ?? 0) + 1,
         });
       }
       const electricalChanged = safeChanges.some(
         (change) => change.type === 'add' || change.type === 'replace'
       );
-      const revisionPatch = electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {};
+      const revisionPatch = electricalChanged
+        ? {
+            electricalRevision: state.electricalRevision + 1,
+            contentRevision: (state.contentRevision ?? 0) + 1,
+            saveRevision: (state.saveRevision ?? 0) + 1,
+          }
+        : {};
       // Während des Ziehens nicht jeden Pixel als eigenen Undo-Schritt speichern.
       const shouldCheckpoint = safeChanges.some(
         (change) => change.type === 'remove' || (change.type === 'position' && !change.dragging)
@@ -759,7 +795,13 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         ? pruneConduitNodes(state.nodes, nextEdges)
         : state.nodes;
       const nodesPatch = nextNodes !== state.nodes ? { nodes: nextNodes } : {};
-      const revisionPatch = electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {};
+      const revisionPatch = electricalChanged
+        ? {
+            electricalRevision: state.electricalRevision + 1,
+            contentRevision: (state.contentRevision ?? 0) + 1,
+            saveRevision: (state.saveRevision ?? 0) + 1,
+          }
+        : {};
       return structural
         ? withHistory(state, { ...nodesPatch, edges: nextEdges, ...revisionPatch })
         : { ...nodesPatch, edges: nextEdges, ...revisionPatch };
@@ -788,14 +830,24 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           waterEdges: state.waterEdges.filter(
             (e) => !deletedNodeIds.has(e.source) && !deletedNodeIds.has(e.target)
           ),
+          contentRevision: (state.contentRevision ?? 0) + 1,
         });
       }
+      const waterContentChanged = changes.some(
+        (change) => change.type === 'add' || change.type === 'replace'
+      );
+      const revisionPatch = waterContentChanged
+        ? {
+            contentRevision: (state.contentRevision ?? 0) + 1,
+            saveRevision: (state.saveRevision ?? 0) + 1,
+          }
+        : {};
       const shouldCheckpoint = changes.some(
         (change) => change.type === 'remove' || (change.type === 'position' && !change.dragging)
       );
       return shouldCheckpoint
-        ? withHistory(state, { waterNodes: newWaterNodes })
-        : { waterNodes: newWaterNodes };
+        ? withHistory(state, { waterNodes: newWaterNodes, ...revisionPatch })
+        : { waterNodes: newWaterNodes, ...revisionPatch };
     }),
   onWaterEdgesChange: (changes) =>
     set((state) => {
@@ -808,9 +860,18 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
       const nextEdges = applyEdgeChanges(changes, state.waterEdges);
       if (!affectsStructure(changes) && sameElements(state.waterEdges, nextEdges)) return state;
+      const waterEdgeChanged = changes.some(
+        (change) => change.type === 'add' || change.type === 'remove' || change.type === 'replace'
+      );
+      const revisionPatch = waterEdgeChanged
+        ? {
+            contentRevision: (state.contentRevision ?? 0) + 1,
+            saveRevision: (state.saveRevision ?? 0) + 1,
+          }
+        : {};
       return changes.some((change) => change.type === 'remove')
-        ? withHistory(state, { waterEdges: nextEdges })
-        : { waterEdges: nextEdges };
+        ? withHistory(state, { waterEdges: nextEdges, ...revisionPatch })
+        : { waterEdges: nextEdges, ...revisionPatch };
     }),
   onSelectionChange: (params) =>
     set((state) => {
@@ -981,6 +1042,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           .map((node) => retainedById.get(node.id) ?? node),
         selectedEdges: state.selectedEdges.filter((edge) => protectedEdgeIds.has(edge.id)),
         ...(electricalChanged ? { electricalRevision: state.electricalRevision + 1 } : {}),
+        contentRevision: (state.contentRevision ?? 0) + 1,
       });
     });
   },
@@ -1548,7 +1610,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           },
         };
       });
-      return changed ? { edges, electricalRevision: state.electricalRevision + 1 } : state;
+      return changed
+        ? {
+            edges,
+            electricalRevision: state.electricalRevision + 1,
+            contentRevision: (state.contentRevision ?? 0) + 1,
+            saveRevision: (state.saveRevision ?? 0) + 1,
+          }
+        : state;
     }),
   setEdgeLockedWaypoints: (id, lockedWaypoints) =>
     set((state) => {
@@ -1652,7 +1721,12 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         type: 'waterPipe',
         data: {},
       };
-      set((state) => withHistory(state, { waterEdges: addEdge(newEdge, state.waterEdges) }));
+      set((state) =>
+        withHistory(state, {
+          waterEdges: addEdge(newEdge, state.waterEdges),
+          contentRevision: (state.contentRevision ?? 0) + 1,
+        })
+      );
 
       return;
     }
@@ -1691,6 +1765,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       withHistory(state, {
         edges: addEdge(newEdge, state.edges),
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
       })
     );
   },
@@ -1729,19 +1804,22 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
 
       set((state) =>
-        withHistoryIfChanged(state, {
-          waterEdges: state.waterEdges.map((edge) =>
-            edge.id === edgeId
-              ? {
-                  ...edge,
-                  source: newConnection.source,
-                  target: newConnection.target,
-                  sourceHandle: nextSourceHandle,
-                  targetHandle: nextTargetHandle,
-                }
-              : edge
-          ),
-        })
+        withHistoryIfChanged(
+          state,
+          withElectricalRevisionIfChanged(state, {
+            waterEdges: state.waterEdges.map((edge) =>
+              edge.id === edgeId
+                ? {
+                    ...edge,
+                    source: newConnection.source,
+                    target: newConnection.target,
+                    sourceHandle: nextSourceHandle,
+                    targetHandle: nextTargetHandle,
+                  }
+                : edge
+            ),
+          })
+        )
       );
       return { status: 'reconnected', unlockedRoute: false };
     }
@@ -1914,6 +1992,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         nodes: nextNodes,
         edges: nextEdges,
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
         autoStructurePending: true,
         autoWireReport: preview.report,
         autoWirePreview: null,
@@ -2030,6 +2109,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       nodes: carryCurrentSelection([...structuredNodes], latest.nodes),
       edges: carryCurrentSelection([...result.edges], latest.edges),
       electricalRevision: state.electricalRevision + 1,
+      contentRevision: (state.contentRevision ?? 0) + 1,
+      saveRevision: (state.saveRevision ?? 0) + 1,
       isLayoutPending: false,
       autoStructurePending: false,
       templateStructurePending: false,
@@ -2069,6 +2150,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         withHistory(state, {
           waterNodes: [...layoutedNodes],
           waterEdges: [...layoutedEdges],
+          contentRevision: (state.contentRevision ?? 0) + 1,
           isLayoutPending: true,
         })
       );
@@ -2082,6 +2164,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           nodes: [...anchoredNodes],
           edges: [...layoutedEdges],
           electricalRevision: state.electricalRevision + 1,
+          contentRevision: (state.contentRevision ?? 0) + 1,
           isLayoutPending: true,
         })
       );
@@ -2160,6 +2243,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         edges: wired ? wired.edges : templateEdges,
         vehicleTemplateId: nextVehicleTemplateId,
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
         ...(wired ? { autoWireReport: wired.report } : {}),
         // Wasserbewusst NICHT zurücksetzen: die Templates beschreiben nur
         // den Elektrikplan. Ein stiller Kollateralschaden auf waterNodes/
@@ -2209,6 +2293,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           edges: prebuiltEdges,
           vehicleTemplateId: nextVehicleTemplateId,
           electricalRevision: state.electricalRevision + 1,
+          contentRevision: (state.contentRevision ?? 0) + 1,
           selectedNodes: [],
           selectedEdges: [],
           autoStructurePending: false,
@@ -2229,6 +2314,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         edges: wired ? wired.edges : [],
         vehicleTemplateId: nextVehicleTemplateId,
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
         ...(wired ? { autoWireReport: wired.report } : {}),
         selectedNodes: [],
         selectedEdges: [],
@@ -2385,6 +2471,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         if (!shouldSelect) {
           return withHistory(state, {
             waterNodes: nodesWithUniqueDesignators(state.waterNodes.concat(newNode)),
+            contentRevision: (state.contentRevision ?? 0) + 1,
           });
         }
         const waterNodes = nodesWithUniqueDesignators(withoutSelection(state.waterNodes).concat(newNode));
@@ -2393,6 +2480,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         return withHistory(state, {
           waterNodes,
           waterEdges,
+          contentRevision: (state.contentRevision ?? 0) + 1,
           selectedNodes: [addedNode],
           selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
         });
@@ -2401,7 +2489,11 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       set((state) => {
         if (!shouldSelect) {
           const nodes = nodesWithUniqueDesignators(state.nodes.concat(newNode));
-          return withHistory(state, { nodes, electricalRevision: state.electricalRevision + 1 });
+          return withHistory(state, {
+            nodes,
+            electricalRevision: state.electricalRevision + 1,
+            contentRevision: (state.contentRevision ?? 0) + 1,
+          });
         }
         const nodes = nodesWithUniqueDesignators(withoutSelection(state.nodes).concat(newNode));
         const edges = withoutSelection(state.edges);
@@ -2410,6 +2502,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           nodes,
           edges,
           electricalRevision: state.electricalRevision + 1,
+          contentRevision: (state.contentRevision ?? 0) + 1,
           selectedNodes: [addedNode],
           selectedEdges: state.selectedEdges.length === 0 ? state.selectedEdges : [],
         });
@@ -2864,6 +2957,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           ? {
               waterNodes: carryCurrentSelection([...result.nodes], latest.waterNodes),
               waterEdges: carryCurrentSelection([...result.edges], latest.waterEdges),
+              contentRevision: (state.contentRevision ?? 0) + 1,
               isLayoutPending: false,
             }
           : {
@@ -2875,6 +2969,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
               ),
               edges: carryCurrentSelection([...result.edges], latest.edges),
               electricalRevision: state.electricalRevision + 1,
+              contentRevision: (state.contentRevision ?? 0) + 1,
               isLayoutPending: false,
             }
       )
@@ -2902,6 +2997,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return {
         ...previous,
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
+        saveRevision: (state.saveRevision ?? 0) + 1,
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
@@ -2935,6 +3032,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return {
         ...next,
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
+        saveRevision: (state.saveRevision ?? 0) + 1,
         selectedNodes: [],
         selectedEdges: [],
         firstTappedHandle: null,
@@ -2960,6 +3059,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         nodes: [],
         edges: [],
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
         waterNodes: [],
         waterEdges: [],
         selectedNodes: [],
@@ -2987,6 +3087,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         nodes: normalizedNodes,
         edges: normalizedEdges,
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
         waterNodes: nodesWithUniqueDesignators(plan.waterNodes),
         waterEdges: plan.waterEdges,
         selectedNodes: [],
