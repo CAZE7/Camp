@@ -235,6 +235,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         exportDisabled={actions.exportDisabled}
         onShare={() => void actions.sharePlan()}
         onLoadTemplate={actions.loadTemplate}
+        onOpenEblWizard={actions.openEblWizard}
         readOnly={!capabilities.canMutatePlan}
         viewMode={viewMode}
         onSelectViewMode={setViewMode}

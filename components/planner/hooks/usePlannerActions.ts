@@ -8,6 +8,7 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  Cpu,
   FileCode2,
   Frame,
   Grid3x3,
@@ -66,6 +67,7 @@ import { parsePlannerProject, projectFileName, serializePlannerProject } from '.
 import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { isStarterPlan, PLANNER_TEMPLATES } from '../templates';
+import { openEblRetrofitWizard } from '../EblRetrofitWizard';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import { ALIGN_ACTIONS, DISTRIBUTE_ACTIONS } from '../ui/SelectionArrangeBar';
 import type { ValidationWarning } from './useLiveValidation';
@@ -133,6 +135,8 @@ export interface PlannerActions {
   sharePlan: () => Promise<void>;
   /** Lädt eine der drei Vorlagen (mit Rückfrage bei eigenem Plan). */
   loadTemplate: (templateId: string) => void;
+  /** Öffnet den geführten EBL-Umrüstungs-Assistenten (nur im bearbeitbaren Elektrikplan). */
+  openEblWizard: () => void;
   saveProject: () => void;
   openProject: () => Promise<void>;
   openBom: () => void;
@@ -585,6 +589,13 @@ export function usePlannerActions({
     },
     [loadTemplateAsync]
   );
+
+  const openEblWizard = useCallback(() => {
+    const current = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(current).canMutatePlan) return;
+    if (!selectDomainCapabilities(current).canLoadTemplates) return;
+    openEblRetrofitWizard();
+  }, []);
 
   /**
    * Projekt speichern: lädt die Planungsdatei (JSON) herunter. Der Inhalt
@@ -1106,13 +1117,22 @@ export function usePlannerActions({
           ? [
               {
                 label: 'Vorlage laden',
-                items: PLANNER_TEMPLATES.map((template) => ({
-                  label: template.label,
-                  icon: LayoutTemplate,
-                  testId: `action-template-${template.id}`,
-                  disabled: !capabilities.canMutatePlan,
-                  run: () => loadTemplate(template.id),
-                })),
+                items: [
+                  ...PLANNER_TEMPLATES.map((template) => ({
+                    label: template.label,
+                    icon: LayoutTemplate,
+                    testId: `action-template-${template.id}`,
+                    disabled: !capabilities.canMutatePlan,
+                    run: () => loadTemplate(template.id),
+                  })),
+                  {
+                    label: 'EBL-Umrüstung planen',
+                    icon: Cpu,
+                    testId: 'action-template-ebl-wizard',
+                    disabled: !capabilities.canMutatePlan,
+                    run: openEblWizard,
+                  },
+                ],
               },
             ]
           : []),
@@ -1234,6 +1254,7 @@ export function usePlannerActions({
       onFeedback,
       openBom,
       openCatalog,
+      openEblWizard,
       openOnboarding,
       openShortcuts,
       openWarnings,
@@ -1382,6 +1403,7 @@ export function usePlannerActions({
     exportSvg,
     sharePlan,
     loadTemplate,
+    openEblWizard,
     saveProject,
     openProject,
     openBom,

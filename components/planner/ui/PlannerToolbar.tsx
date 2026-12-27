@@ -32,6 +32,7 @@ import { PlannerMenuGroupList } from './PlannerMenuGroupList';
 import { computeTriggerAnchoredPosition, useClampedPopoverPosition } from './useClampedPopoverPosition';
 import { useDismissableLayer } from './useDismissableLayer';
 import { PLANNER_TEMPLATES } from '../templates';
+import { openEblRetrofitWizard } from '../EblRetrofitWizard';
 import { OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
 /**
@@ -64,6 +65,8 @@ export interface PlannerToolbarProps {
   onShare?: () => void;
   /** Lädt eine Vorlage aus `PLANNER_TEMPLATES`. */
   onLoadTemplate?: (templateId: string) => void;
+  /** Öffnet den geführten EBL-Umrüstungs-Assistenten. */
+  onOpenEblWizard?: () => void;
   /** Schreibgeschützte Ansicht (`#plan=...&view=ro`): sperrt verändernde Werkzeuge. */
   readOnly?: boolean;
   viewMode: 'electric' | 'water';
@@ -177,10 +180,12 @@ function OverflowMenu({
  */
 function TemplateMenuButton({
   onLoadTemplate,
+  onOpenEblWizard,
   disabled = false,
   electricOnlyHint = false,
 }: {
   onLoadTemplate: (templateId: string) => void;
+  onOpenEblWizard?: () => void;
   disabled?: boolean;
   electricOnlyHint?: boolean;
 }) {
@@ -297,8 +302,10 @@ function TemplateMenuButton({
               data-testid="toolbar-template-ebl-wizard"
               onClick={() => {
                 close(false);
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('open-ebl-wizard'));
+                if (onOpenEblWizard) {
+                  onOpenEblWizard();
+                } else {
+                  openEblRetrofitWizard();
                 }
               }}
               className="cad-menu__item"
@@ -392,6 +399,7 @@ export function PlannerToolbar({
   exportDisabled = false,
   onShare,
   onLoadTemplate,
+  onOpenEblWizard,
   readOnly = false,
   viewMode,
   onSelectViewMode,
@@ -471,6 +479,7 @@ export function PlannerToolbar({
               {onLoadTemplate && (
                 <TemplateMenuButton
                   onLoadTemplate={onLoadTemplate}
+                  onOpenEblWizard={onOpenEblWizard}
                   disabled={readOnly || !domainCapabilities.canLoadTemplates}
                   electricOnlyHint={!domainCapabilities.canLoadTemplates}
                 />

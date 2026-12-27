@@ -547,6 +547,13 @@ export function EblRetrofitWizard({
       return;
     }
     dismissEntryNotice();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('planner-template-loaded', {
+          detail: { source: 'ebl-wizard', eblModelId: config.eblModelId },
+        })
+      );
+    }
     notifyActionFeedback(
       summary.hasBlockingWarning ? 'warning' : 'success',
       summary.hasBlockingWarning
