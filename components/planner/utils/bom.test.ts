@@ -17,6 +17,7 @@ import {
   FALLBACK_CABLE_METERS,
 } from './bom';
 import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
+import { createCustomPreset } from '../../../lib/domain/customPresets';
 import { PX_PER_METER } from '../../../lib/units';
 import { getSystemVoltage } from '../../../lib/vde-standards';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
@@ -1932,5 +1933,54 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
         expect.objectContaining({ fuseType: 'midi', ratingA: 30, count: 1 }),
       ])
     );
+  });
+
+  it('erkennt elektrische Abweichungen (Drift) gegen gespeicherte custom-* Presets in buildBom', () => {
+    const { list: customPresets, created: customMppt } = createCustomPreset([], {
+      type: 'mpptController',
+      label: 'Mein 24V MPPT 40A',
+      manufacturer: 'Eigenes Modell',
+      model: 'MPPT 150/40',
+      supportedVoltages: [12, 24, 48],
+      data: { amps: 40, maxPvVoltage: 150, efficiency: 98 },
+    });
+
+    const unchangedNode: Node = {
+      id: 'mppt-1',
+      type: 'mpptController',
+      position: { x: 0, y: 0 },
+      data: {
+        label: customMppt.label,
+        ...customMppt.data,
+      },
+    };
+    const driftedNode: Node = {
+      id: 'mppt-2',
+      type: 'mpptController',
+      position: { x: 200, y: 0 },
+      data: {
+        label: customMppt.label,
+        ...customMppt.data,
+        amps: 55,
+      },
+    };
+
+    const bom = buildBom(
+      {
+        nodes: [unchangedNode, driftedNode],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+        customPresets,
+      },
+      noRoute
+    );
+
+    const exactItem = bom.componentItems?.find((item) => item.presetId === customMppt.id);
+    const customizedItem = bom.componentItems?.find((item) => item.customized === true);
+    expect(exactItem).toBeDefined();
+    expect(exactItem?.count).toBe(1);
+    expect(customizedItem).toBeDefined();
+    expect(customizedItem?.count).toBe(1);
   });
 });

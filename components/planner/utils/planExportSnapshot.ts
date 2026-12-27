@@ -1,3 +1,4 @@
+import type { CustomHardwarePreset } from '../../../lib/domain/customPresets';
 import type { PlannerState } from '../../../store/slices/types';
 import type { PlannerValidationState } from '../hooks/usePlannerValidation';
 import {
@@ -49,10 +50,11 @@ export interface PlanExportSnapshot {
 /** Pure snapshot builder shared by `BOMModal` and `SharePlanModal`. */
 export function buildPlanExportSnapshot(
   state: PlanExportStateInput,
-  sharedValidation: SharedValidationInput = null
+  sharedValidation: SharedValidationInput = null,
+  customPresets?: readonly CustomHardwarePreset[]
 ): PlanExportSnapshot {
   const { nodes, edges, waterNodes, waterEdges, lockedMutationErrors, waterWarning, season } = state;
-  const bom = buildBom({ nodes, edges, waterNodes, waterEdges });
+  const bom = buildBom({ nodes, edges, waterNodes, waterEdges, customPresets });
   const report = verificationReportFor(nodes, edges);
   const rawSummary = verificationSummary(report);
   const componentCount = nodes.length + waterNodes.length;

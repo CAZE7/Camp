@@ -1,6 +1,7 @@
 import type { NodeDataPatch, PlannerNodeType } from '../nodes/types';
 import { getComponentSpec, type PlannerMode } from './componentRegistry';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
+import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
 import type {
   HardwarePresetManufacturer,
   HardwarePresetNodeType as DomainHardwarePresetNodeType,
@@ -56,6 +57,27 @@ export interface HardwarePreset {
   supportedVoltages?: readonly SupportedSystemVoltage[];
   /** Vorbelegte `node.data`-Felder inkl. Preset-Metadaten. */
   data: Readonly<NodeDataPatch>;
+}
+
+/**
+ * Einheitlicher Preset-Typ für eingebaute und benutzerdefinierte Modelle
+ * (`custom-*`), die im Picker, beim Modellwechsel und im Drift-Vergleich
+ * gemeinsam aufgelöst werden.
+ */
+export interface ResolvableHardwarePreset {
+  id: string;
+  type: HardwarePresetNodeType;
+  mode: PlannerMode;
+  label: string;
+  manufacturer: string;
+  model: string;
+  category: string;
+  description: string;
+  specsSummary: string;
+  supportedVoltages?: readonly SupportedSystemVoltage[];
+  data: Readonly<NodeDataPatch>;
+  /** `true` für nutzerdefinierte Modelle aus der lokalen Bibliothek. */
+  isCustom?: boolean;
 }
 
 type ElectricPresetInput = Omit<HardwarePreset, 'data' | 'mode' | 'supportedVoltages'> & {
@@ -2043,6 +2065,42 @@ export function getHardwarePresetById(presetId: string | undefined): HardwarePre
   return getHardwarePreset(presetId);
 }
 
+/** Konvertiert ein benutzerdefiniertes Modell in die einheitliche Preset-Form. */
+export function customPresetToHardwarePreset(custom: CustomHardwarePreset): ResolvableHardwarePreset {
+  return {
+    id: custom.id,
+    type: custom.type,
+    mode: custom.mode,
+    label: custom.label,
+    manufacturer: custom.manufacturer,
+    model: custom.model,
+    category: custom.category,
+    description: custom.description,
+    specsSummary: custom.specsSummary,
+    ...(custom.supportedVoltages ? { supportedVoltages: custom.supportedVoltages } : {}),
+    data: {
+      presetId: custom.id,
+      manufacturer: custom.manufacturer,
+      model: custom.model,
+      ...custom.data,
+    } as Readonly<NodeDataPatch>,
+    isCustom: true,
+  };
+}
+
+/** Löst ein eingebautes oder benutzerdefiniertes Hardware-Preset anhand seiner `presetId` auf. */
+export function resolveHardwarePreset(
+  presetId: string | undefined,
+  customPresets?: readonly CustomHardwarePreset[]
+): ResolvableHardwarePreset | undefined {
+  if (!presetId) return undefined;
+  const builtin = getHardwarePreset(presetId);
+  if (builtin) return builtin;
+  if (!customPresets || customPresets.length === 0) return undefined;
+  const custom = customPresets.find((preset) => preset.id === presetId);
+  return custom ? customPresetToHardwarePreset(custom) : undefined;
+}
+
 /** Alle Hardware-Presets für einen bestimmten Knotentyp (stabile Reihenfolge). */
 export function listHardwarePresetsForType(nodeType: string | null | undefined): HardwarePreset[] {
   if (!nodeType) return [];
@@ -2050,10 +2108,27 @@ export function listHardwarePresetsForType(nodeType: string | null | undefined):
 }
 
 /**
+ * Alle verfügbaren Hardware-Presets für einen Knotentyp: zuerst passende
+ * benutzerdefinierte Modelle (`isCustom: true`), danach die eingebauten
+ * Standardmodelle in stabiler Reihenfolge.
+ */
+export function listAllHardwarePresetsForType(
+  nodeType: string | null | undefined,
+  customPresets?: readonly CustomHardwarePreset[]
+): ResolvableHardwarePreset[] {
+  if (!nodeType) return [];
+  const customMatches = (customPresets ?? [])
+    .filter((preset) => preset.type === nodeType)
+    .map(customPresetToHardwarePreset);
+  const builtinMatches = listHardwarePresetsForType(nodeType);
+  return [...customMatches, ...builtinMatches];
+}
+
+/**
  * Nutzer- und planungsbezogene Felder, die beim Wechsel eines Hardware-Modells
  * niemals überschrieben oder gelöscht werden dürfen.
  */
-const USER_OWNED_PRESET_SWAP_KEYS: ReadonlySet<string> = new Set([
+export const USER_OWNED_PRESET_SWAP_KEYS: ReadonlySet<string> = new Set([
   'designator',
   'starterAutoLayoutX',
   'starterAutoLayoutY',
@@ -2065,6 +2140,13 @@ const USER_OWNED_PRESET_SWAP_KEYS: ReadonlySet<string> = new Set([
   'hours',
   'acSourceId',
   'concurrentDevices',
+  'shuntRouting',
+  'trennrelaisDisabled',
+  'trennrelaisMode',
+  'slot1Label',
+  'slot2Label',
+  'slot3Label',
+  'slot4Label',
 ]);
 
 /**
@@ -2105,35 +2187,22 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
     'neutralEarthBond',
   ],
   pump: ['watts', 'kind', 'flowRateLpm', 'cutoffPressureBar', 'dailyDutyMinutes'],
-  electroblock: [
-    'amps',
-    'eblModel',
-    'efficiency',
-    'hasInternalShunt',
-    'hasInternalTrennrelais',
-    'shuntRouting',
-    'trennrelaisDisabled',
-    'trennrelaisMode',
-  ],
+  electroblock: ['amps', 'eblModel', 'efficiency', 'hasInternalShunt', 'hasInternalTrennrelais'],
   fusedBusbar: [
     'rating',
     'slot1FuseType',
-    'slot1Label',
     'slot1Rating',
     'slot1MaxVoltageV',
     'slot1BreakingCapacityA',
     'slot2FuseType',
-    'slot2Label',
     'slot2Rating',
     'slot2MaxVoltageV',
     'slot2BreakingCapacityA',
     'slot3FuseType',
-    'slot3Label',
     'slot3Rating',
     'slot3MaxVoltageV',
     'slot3BreakingCapacityA',
     'slot4FuseType',
-    'slot4Label',
     'slot4Rating',
     'slot4MaxVoltageV',
     'slot4BreakingCapacityA',
@@ -2149,7 +2218,7 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
   ],
   shunt: ['rating'],
   mainSwitch: ['rating'],
-  fuse: ['rating', 'fuseType', 'fuseBreakingCapacity'],
+  fuse: ['rating', 'fuseType', 'fuseMaxVoltageV', 'fuseBreakingCapacity'],
   transferSwitch: ['interlocked', 'transferSwitchAmps'],
   shorePower: ['hasRcd', 'rating', 'systemForm'],
 };
@@ -2163,9 +2232,10 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
  *   Bauteil-Standardnamen entspricht oder dem Namen des vorherigen Presets gleicht.
  */
 export function buildHardwarePresetPatch(
-  preset: HardwarePreset,
+  preset: ResolvableHardwarePreset,
   currentData?: Record<string, unknown>,
-  defaultComponentLabel?: string
+  defaultComponentLabel?: string,
+  customPresets?: readonly CustomHardwarePreset[]
 ): NodeDataPatch {
   const patch: Record<string, unknown> = {};
 
@@ -2188,7 +2258,7 @@ export function buildHardwarePresetPatch(
   const resolvedDefaultLabel = (defaultComponentLabel ?? getComponentSpec(preset.type)?.label ?? '').trim();
   const previousPresetId = typeof currentData?.presetId === 'string' ? currentData.presetId.trim() : '';
   const previousPresetLabel = previousPresetId
-    ? (getHardwarePreset(previousPresetId)?.label.trim() ?? '')
+    ? (resolveHardwarePreset(previousPresetId, customPresets)?.label.trim() ?? '')
     : '';
 
   const shouldUpdateLabel =
@@ -2254,6 +2324,13 @@ const IGNORED_PRESET_COMPARISON_KEYS: ReadonlySet<string> = new Set([
   'bankTopology',
   'bankSeries',
   'bankParallel',
+  'shuntRouting',
+  'trennrelaisDisabled',
+  'trennrelaisMode',
+  'slot1Label',
+  'slot2Label',
+  'slot3Label',
+  'slot4Label',
 ]);
 
 export interface PresetComparableNode {
@@ -2269,7 +2346,7 @@ export interface PresetFieldDrift {
 
 export interface PresetComparisonResult {
   /** Aufgelöstes Referenz-Preset, falls `data.presetId` bekannt ist. */
-  preset: HardwarePreset | null;
+  preset: ResolvableHardwarePreset | null;
   /** `true`, sobald `data.presetId` am Knoten gesetzt ist (auch bei unbekannter ID). */
   hasPresetId: boolean;
   /** `true`, wenn der Knoten elektrisch von seinem Referenz-Preset abweicht. */
@@ -2299,14 +2376,17 @@ function presetValuesEqual(a: unknown, b: unknown): boolean {
  * `starterAutoLayoutX/Y`) und Plan-Kontext (`hours`, `acSourceId`,
  * `bankTopology`, …) werden ignoriert.
  */
-export function compareNodeToPreset(node: PresetComparableNode | undefined): PresetComparisonResult {
+export function compareNodeToPreset(
+  node: PresetComparableNode | undefined,
+  customPresets?: readonly CustomHardwarePreset[]
+): PresetComparisonResult {
   const data = node?.data;
   const rawPresetId = typeof data?.presetId === 'string' ? data.presetId.trim() : '';
   if (!rawPresetId) {
     return { preset: null, hasPresetId: false, isModified: false, changedFields: [] };
   }
 
-  const preset = getHardwarePreset(rawPresetId);
+  const preset = resolveHardwarePreset(rawPresetId, customPresets);
   if (!preset) {
     return { preset: null, hasPresetId: true, isModified: false, changedFields: [] };
   }

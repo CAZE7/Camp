@@ -884,6 +884,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
    Vollbild-Wrapper. Ein klarer, erreichbarer Griff bleibt zum Zurückkehren. */
 .planner-shell--focus [data-testid='planner-dashboard'],
 .planner-shell--focus [data-testid='planner-sidebar-slot'],
+.planner-shell--focus [data-testid='kabelplan-drawer'],
 .planner-shell--focus #inspector-panel,
 .planner-shell--focus [data-testid='inspector-backdrop'],
 .planner-shell--focus .planner-statusbar,

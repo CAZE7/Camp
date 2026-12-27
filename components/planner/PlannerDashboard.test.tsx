@@ -35,6 +35,9 @@ const mockUndo = vi.fn();
 const mockRedo = vi.fn();
 const mockClearPlan = vi.fn();
 const mockFocusElement = vi.fn();
+const mockSetPlanView = vi.fn();
+const mockSetKabelplanOpen = vi.fn();
+const mockToggleKabelplan = vi.fn();
 const mockEdges: Array<{ id: string; source: string; target: string; data: Record<string, unknown> }> = [];
 let mockWaterWarning: string | null = null;
 const mockLockedMutationErrors: Array<{
@@ -49,11 +52,17 @@ const mockLockedMutationErrors: Array<{
 
 const planState = () => ({
   viewMode: 'electric',
+  planView: 'detail' as 'detail' | 'single-line' | 'circuits',
+  lastCanvasView: 'detail' as 'detail' | 'single-line',
+  isKabelplanOpen: false,
   focusMode: false,
   nodes: [] as Array<{ id: string; type?: string; data: Record<string, unknown> }>,
   waterNodes: [] as Array<{ id: string; type?: string; data: Record<string, unknown> }>,
   edges: [] as Array<{ id: string; selected?: boolean }>,
   focusElement: mockFocusElement,
+  setPlanView: mockSetPlanView,
+  setKabelplanOpen: mockSetKabelplanOpen,
+  toggleKabelplan: mockToggleKabelplan,
   deleteSelected: vi.fn(),
 });
 const mockState = planState();
@@ -85,6 +94,9 @@ vi.mock('../../store/usePlannerStore', () => ({
       const state = {
         viewMode: mockState.viewMode,
         setViewMode: mockSetViewMode,
+        planView: mockState.planView,
+        lastCanvasView: mockState.lastCanvasView,
+        setPlanView: mockSetPlanView,
         season: 'summer',
         setSeason: mockSetSeason,
         autoWireSystem: mockAutoWireSystem,
@@ -113,9 +125,9 @@ vi.mock('../../store/usePlannerStore', () => ({
         //chrome-leiste: Werkzeug-/Ansichtszustände
         focusMode: mockState.focusMode,
         setFocusMode: vi.fn(),
-        isKabelplanOpen: false,
-        setKabelplanOpen: vi.fn(),
-        toggleKabelplan: vi.fn(),
+        isKabelplanOpen: mockState.isKabelplanOpen,
+        setKabelplanOpen: mockSetKabelplanOpen,
+        toggleKabelplan: mockToggleKabelplan,
         detailLevel: 'detail',
         setDetailLevel: vi.fn(),
         trunkMode: false,
@@ -947,5 +959,61 @@ describe('PlannerDashboard — ein Prüf-Einstieg in der Leiste', () => {
     const status = screen.getByTestId('planner-toolbar-status');
 
     expect(within(status).queryByRole('button', { name: /Planungsprüfung öffnen/ })).toBeNull();
+  });
+});
+
+describe('PlannerDashboard — Kabelplan-Menüregistrierung', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockState.viewMode = 'electric';
+    mockState.planView = 'detail';
+    mockState.lastCanvasView = 'detail';
+    mockState.isKabelplanOpen = false;
+    mockOverlay = null;
+    mockPlannerMessage = null;
+  });
+
+  it('registriert Kabelplan in Ansicht → Panels und im ⋯-Überlauf unter Ausgabe mit synchronem Häkchen', () => {
+    mockState.isKabelplanOpen = true;
+    renderDashboard();
+
+    openMenu('ansicht');
+    const ansichtItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(ansichtItem).toHaveAttribute('aria-checked', 'true');
+    expect(ansichtItem).not.toBeDisabled();
+
+    openMoreMenu();
+    const overflowItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(overflowItem).toHaveAttribute('aria-checked', 'true');
+    expect(overflowItem).not.toBeDisabled();
+    fireEvent.click(overflowItem);
+    expect(mockToggleKabelplan).toHaveBeenCalledTimes(1);
+  });
+
+  it('deaktiviert Kabelplan in beiden Menüs im Wasserplan', () => {
+    mockState.viewMode = 'water';
+    mockState.isKabelplanOpen = true;
+    renderDashboard();
+
+    openMenu('ansicht');
+    const ansichtItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(ansichtItem).toBeDisabled();
+    expect(ansichtItem).toHaveAttribute('aria-checked', 'false');
+
+    openMoreMenu();
+    const overflowItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(overflowItem).toBeDisabled();
+  });
+
+  it('wechselt beim Aktivieren aus der Stromkreis-Ansicht zurück zur letzten Schaltplan-Ansicht', () => {
+    mockState.planView = 'circuits';
+    mockState.lastCanvasView = 'single-line';
+    renderDashboard();
+
+    openMenu('ansicht');
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' }));
+
+    expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
+    expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
   });
 });

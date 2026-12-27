@@ -3,23 +3,23 @@
 import type React from 'react';
 import { useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, RotateCcw, Search, Unlink, X } from 'lucide-react';
-import type { HardwarePreset, PresetComparisonResult } from '../registry';
+import type { PresetComparisonResult, ResolvableHardwarePreset } from '../registry';
 import { cn } from '@/lib/utils';
 
 export interface HardwarePresetPickerProps {
   nodeId: string;
-  presets: readonly HardwarePreset[];
+  presets: readonly ResolvableHardwarePreset[];
   activePresetId?: string;
   manufacturer?: string;
   model?: string;
   presetComparison: PresetComparisonResult;
   readOnly?: boolean;
-  onSelectPreset?: (preset: HardwarePreset) => void;
+  onSelectPreset?: (preset: ResolvableHardwarePreset) => void;
   onResetPreset?: () => void;
   onDetachPreset?: () => void;
 }
 
-function matchesPresetQuery(preset: HardwarePreset, normalizedQuery: string): boolean {
+function matchesPresetQuery(preset: ResolvableHardwarePreset, normalizedQuery: string): boolean {
   if (!normalizedQuery) return true;
   return (
     preset.label.toLowerCase().includes(normalizedQuery) ||
@@ -73,24 +73,42 @@ export function HardwarePresetPicker({
   }, [activePresetId, presetComparison.preset, presets]);
 
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredPresets = useMemo(
-    () => presets.filter((preset) => matchesPresetQuery(preset, normalizedQuery)),
-    [normalizedQuery, presets]
-  );
+  const { customPresets, standardPresets, orderedPresets } = useMemo(() => {
+    const custom: ResolvableHardwarePreset[] = [];
+    const standard: ResolvableHardwarePreset[] = [];
+    for (const preset of presets) {
+      if (!matchesPresetQuery(preset, normalizedQuery)) continue;
+      if (preset.isCustom) {
+        custom.push(preset);
+      } else {
+        standard.push(preset);
+      }
+    }
+    return {
+      customPresets: custom,
+      standardPresets: standard,
+      orderedPresets: [...custom, ...standard],
+    };
+  }, [normalizedQuery, presets]);
 
   const effectiveActiveIndex =
-    filteredPresets.length === 0 ? -1 : Math.min(Math.max(activeIndex, 0), filteredPresets.length - 1);
-  const activeOption = effectiveActiveIndex >= 0 ? filteredPresets[effectiveActiveIndex] : undefined;
+    orderedPresets.length === 0 ? -1 : Math.min(Math.max(activeIndex, 0), orderedPresets.length - 1);
+  const activeOption = effectiveActiveIndex >= 0 ? orderedPresets[effectiveActiveIndex] : undefined;
   const activeOptionId = activeOption ? `${listboxId}-option-${activeOption.id}` : undefined;
 
   const presetMetaText = [manufacturer, model].filter(Boolean).join(' · ');
   const hasPresetId = Boolean(activePresetId?.trim());
+  const isCustomActive = Boolean(activePreset?.isCustom);
   const isModified = presetComparison.isModified && Boolean(presetComparison.preset);
   const canEdit = !readOnly && Boolean(onSelectPreset);
 
   const openPicker = () => {
     if (!canEdit) return;
-    const currentIdx = activePresetId ? presets.findIndex((preset) => preset.id === activePresetId) : -1;
+    const allOrdered = [
+      ...presets.filter((preset) => preset.isCustom),
+      ...presets.filter((preset) => !preset.isCustom),
+    ];
+    const currentIdx = activePresetId ? allOrdered.findIndex((preset) => preset.id === activePresetId) : -1;
     setActiveIndex(currentIdx >= 0 ? currentIdx : 0);
     setIsOpen(true);
     if (typeof window !== 'undefined') {
@@ -118,7 +136,7 @@ export function HardwarePresetPicker({
     }
   };
 
-  const handleSelect = (preset: HardwarePreset) => {
+  const handleSelect = (preset: ResolvableHardwarePreset) => {
     if (!canEdit) return;
     onSelectPreset?.(preset);
     closePicker(true);
@@ -130,26 +148,62 @@ export function HardwarePresetPicker({
       closePicker(true);
       return;
     }
-    if (filteredPresets.length === 0) return;
+    if (orderedPresets.length === 0) return;
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % filteredPresets.length);
+      setActiveIndex((prev) => (prev + 1) % orderedPresets.length);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((prev) => (prev - 1 + filteredPresets.length) % filteredPresets.length);
+      setActiveIndex((prev) => (prev - 1 + orderedPresets.length) % orderedPresets.length);
     } else if (event.key === 'Home') {
       event.preventDefault();
       setActiveIndex(0);
     } else if (event.key === 'End') {
       event.preventDefault();
-      setActiveIndex(filteredPresets.length - 1);
+      setActiveIndex(orderedPresets.length - 1);
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (activeOption) {
         handleSelect(activeOption);
       }
     }
+  };
+
+  const renderPresetOption = (preset: ResolvableHardwarePreset, index: number) => {
+    const isSelected = preset.id === activePresetId;
+    const isHighlighted = index === effectiveActiveIndex;
+    return (
+      <button
+        key={preset.id}
+        id={`${listboxId}-option-${preset.id}`}
+        type="button"
+        role="option"
+        aria-selected={isSelected}
+        data-testid={`hardware-preset-option-${preset.id}`}
+        onMouseEnter={() => setActiveIndex(index)}
+        onClick={() => handleSelect(preset)}
+        className={cn(
+          'flex min-h-11 w-full min-w-0 flex-col items-start justify-center border-b border-border/60 px-2.5 py-2 text-left transition-colors last:border-b-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
+          isHighlighted || isSelected ? 'bg-primary/10 text-foreground' : 'text-foreground hover:bg-muted/50'
+        )}
+      >
+        <span className="flex w-full min-w-0 items-center justify-between gap-1.5">
+          <span
+            className={cn(
+              'min-w-0 flex-1 text-xs leading-snug font-semibold break-words',
+              isSelected || isHighlighted ? 'text-primary' : 'text-foreground'
+            )}
+          >
+            {preset.label}
+          </span>
+          {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
+        </span>
+        <span className="mt-0.5 block w-full font-mono text-[11px] leading-snug break-words text-muted-foreground tabular-nums">
+          {preset.specsSummary}
+        </span>
+      </button>
+    );
   };
 
   return (
@@ -170,6 +224,14 @@ export function HardwarePresetPicker({
           >
             <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               <span className="text-xs font-medium text-foreground">Hardware-Modell</span>
+              {isCustomActive && (
+                <span
+                  data-testid="hardware-preset-custom-badge"
+                  className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                >
+                  Eigenes Modell
+                </span>
+              )}
               {isModified && (
                 <span
                   data-testid="hardware-preset-adapted-badge"
@@ -189,8 +251,18 @@ export function HardwarePresetPicker({
             </span>
           </button>
         ) : (
-          <div className="flex min-h-9 w-full min-w-0 items-center justify-between gap-2 px-1">
-            <span className="text-xs font-medium text-foreground">Hardware-Modell</span>
+          <div className="flex min-h-9 w-full min-w-0 flex-wrap items-center justify-between gap-2 px-1">
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium text-foreground">Hardware-Modell</span>
+              {isCustomActive && (
+                <span
+                  data-testid="hardware-preset-custom-badge"
+                  className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                >
+                  Eigenes Modell
+                </span>
+              )}
+            </span>
             {isModified && (
               <span
                 data-testid="hardware-preset-adapted-badge"
@@ -335,48 +407,44 @@ export function HardwarePresetPicker({
             data-testid="hardware-preset-listbox"
             className="mt-1.5 max-h-60 overflow-y-auto rounded border border-border bg-surface-raised"
           >
-            {filteredPresets.length === 0 ? (
+            {orderedPresets.length === 0 ? (
               <p className="px-3 py-3 text-xs text-muted-foreground">Kein passendes Modell gefunden.</p>
             ) : (
-              filteredPresets.map((preset, index) => {
-                const isSelected = preset.id === activePresetId;
-                const isHighlighted = index === effectiveActiveIndex;
-                return (
-                  <button
-                    key={preset.id}
-                    id={`${listboxId}-option-${preset.id}`}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    data-testid={`hardware-preset-option-${preset.id}`}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => handleSelect(preset)}
-                    className={cn(
-                      'flex min-h-11 w-full min-w-0 flex-col items-start justify-center border-b border-border/60 px-2.5 py-2 text-left transition-colors last:border-b-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
-                      isHighlighted || isSelected
-                        ? 'bg-primary/10 text-foreground'
-                        : 'text-foreground hover:bg-muted/50'
-                    )}
+              <>
+                {customPresets.length > 0 && (
+                  <div
+                    role="group"
+                    aria-labelledby={`${listboxId}-group-custom`}
+                    data-testid="hardware-preset-group-custom"
                   >
-                    <span className="flex w-full min-w-0 items-center justify-between gap-1.5">
-                      <span
-                        className={cn(
-                          'min-w-0 flex-1 text-xs leading-snug font-semibold break-words',
-                          isSelected || isHighlighted ? 'text-primary' : 'text-foreground'
-                        )}
-                      >
-                        {preset.label}
-                      </span>
-                      {isSelected && (
-                        <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-                      )}
-                    </span>
-                    <span className="mt-0.5 block w-full font-mono text-[11px] leading-snug break-words text-muted-foreground tabular-nums">
-                      {preset.specsSummary}
-                    </span>
-                  </button>
-                );
-              })
+                    <div
+                      id={`${listboxId}-group-custom`}
+                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
+                      Eigene Modelle
+                    </div>
+                    {customPresets.map((preset, index) => renderPresetOption(preset, index))}
+                  </div>
+                )}
+                {standardPresets.length > 0 && (
+                  <div
+                    role="group"
+                    aria-labelledby={`${listboxId}-group-standard`}
+                    data-testid="hardware-preset-group-standard"
+                    className={customPresets.length > 0 ? 'border-t border-border' : undefined}
+                  >
+                    <div
+                      id={`${listboxId}-group-standard`}
+                      className="border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
+                      Standardmodelle
+                    </div>
+                    {standardPresets.map((preset, index) =>
+                      renderPresetOption(preset, customPresets.length + index)
+                    )}
+                  </div>
+                )}
+              </>
             )}
 
             <div className="border-t border-border bg-muted/30">

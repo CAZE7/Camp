@@ -1,6 +1,9 @@
 import { beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
+import { addCustomPresetToLibrary, resetCustomPresetsCacheForTests } from './sidebar/useCustomPresets';
+import { loadCustomPresets } from '../lib/domain/customPresets';
+import { CUSTOM_PRESETS_STORAGE_KEY } from '../lib/storageKeys';
 import Inspector from './Inspector';
 import type { PlannerFlowNode } from './nodes/types';
 import { type Edge } from '@xyflow/react';
@@ -691,6 +694,115 @@ describe('Inspector Component', () => {
       expect(screen.getByTestId('inspector-preset-meta')).toHaveTextContent(
         'Victron Energy · AGM Deep Cycle 12V/110Ah'
       );
+    });
+
+    it('gruppiert Eigene Modelle über Standardmodelle, zeigt Eigenes-Modell-Badge und unterstützt Drift-Reset/Lösen', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      const savedCustom = addCustomPresetToLibrary({
+        type: 'mpptController',
+        label: 'Mein 24V MPPT 40A',
+        manufacturer: 'Eigenes Modell',
+        model: 'MPPT 150/40',
+        supportedVoltages: [12, 24, 48],
+        data: { amps: 40, maxPvVoltage: 150, efficiency: 98 },
+      });
+
+      const onUpdateNodeData = vi.fn();
+      const driftedCustomNode: PlannerFlowNode = {
+        id: 'mppt-custom',
+        type: 'mpptController',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'MPPT Dach',
+          presetId: savedCustom.id,
+          manufacturer: savedCustom.manufacturer,
+          model: savedCustom.model,
+          amps: 50,
+          maxPvVoltage: 150,
+          efficiency: 98,
+        },
+      };
+
+      render(<Inspector selectedNode={driftedCustomNode} onUpdateNodeData={onUpdateNodeData} />);
+
+      expect(screen.getByTestId('hardware-preset-custom-badge')).toHaveTextContent('Eigenes Modell');
+      expect(screen.getByTestId('hardware-preset-adapted-badge')).toHaveTextContent('Angepasst');
+      expect(screen.getByTestId('inspector-preset-modified')).toBeInTheDocument();
+
+      // Auf Modellwerte zurücksetzen stellt die Custom-Werte wieder her
+      fireEvent.click(screen.getByTestId('inspector-preset-reset'));
+      expect(onUpdateNodeData).toHaveBeenCalledWith(
+        'mppt-custom',
+        expect.objectContaining({
+          presetId: savedCustom.id,
+          amps: 40,
+          maxPvVoltage: 150,
+        })
+      );
+
+      // Dropdown zeigt Eigene Modelle über Standardmodelle
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+      const customGroup = screen.getByTestId('hardware-preset-group-custom');
+      const standardGroup = screen.getByTestId('hardware-preset-group-standard');
+      expect(customGroup).toHaveTextContent('Eigene Modelle');
+      expect(standardGroup).toHaveTextContent('Standardmodelle');
+      expect(
+        customGroup.compareDocumentPosition(standardGroup) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+
+      // Custom-Modell aus Dropdown auswählbar
+      fireEvent.click(screen.getByTestId(`hardware-preset-option-${savedCustom.id}`));
+      expect(onUpdateNodeData).toHaveBeenLastCalledWith(
+        'mppt-custom',
+        expect.objectContaining({
+          presetId: savedCustom.id,
+          amps: 40,
+        })
+      );
+
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+    });
+
+    it('bietet 12/24/48-V-Chips im Speichern-Formular und speichert EBL-/24V-Modelle mit gewählten Spannungen', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      const onUpdateNodeData = vi.fn();
+      const eblNode: PlannerFlowNode = {
+        id: 'ebl-custom',
+        type: 'electroblock',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Schaudt EBL 24V Umbau',
+          amps: 20,
+          acSourceId: 'shore-1',
+        },
+      };
+
+      render(<Inspector selectedNode={eblNode} onUpdateNodeData={onUpdateNodeData} />);
+
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
+      expect(screen.getByTestId('inspector-save-preset-voltage-12')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('inspector-save-preset-voltage-24')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('inspector-save-preset-voltage-48')).toHaveAttribute('aria-pressed', 'true');
+
+      // 48 V abwählen → [12, 24]
+      fireEvent.click(screen.getByTestId('inspector-save-preset-voltage-48'));
+      expect(screen.getByTestId('inspector-save-preset-voltage-48')).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(screen.getByTestId('inspector-save-custom-preset-submit'));
+
+      const stored = loadCustomPresets();
+      expect(stored).toHaveLength(1);
+      expect(stored[0]?.type).toBe('electroblock');
+      expect(stored[0]?.supportedVoltages).toEqual([12, 24]);
+      expect('acSourceId' in (stored[0]?.data ?? {})).toBe(false);
+
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
     });
   });
 
