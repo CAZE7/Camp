@@ -349,4 +349,64 @@ describe('SizingHandoffBar (inverter handoff)', () => {
 
     expect(screen.getByTestId('sizing-handoff-fuse-change')).toHaveTextContent('40 A → 32 A');
   });
+
+  it('rendert docked-desktop kompakt mit Spannungskonflikt-Steuerung und docked-mobile mit Minimieren-Button', () => {
+    const onApply = vi.fn();
+    const onMinimize = vi.fn();
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, nominalVoltage: 12, role: 'house' },
+      },
+    ];
+    const handoff = {
+      battery: {
+        recommendedNominalAh: 125,
+        chemistry: 'LiFePO4' as const,
+        systemVoltageV: 24,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 2400,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+    };
+
+    const { unmount } = render(
+      <SizingHandoffBar
+        variant="docked-desktop"
+        handoff={handoff}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        onApply={onApply}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-bar')).toHaveAttribute('data-variant', 'docked-desktop');
+    expect(screen.getByTestId('sizing-handoff-voltage-conflict')).toHaveTextContent(
+      'Spannungskonflikt: Rechner 24 V vs. Plan 12 V'
+    );
+    fireEvent.click(screen.getByTestId('voltage-policy-apply'));
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenCalledWith({ voltagePolicy: 'apply-handoff', targetEdgeId: null });
+    unmount();
+
+    render(
+      <SizingHandoffBar
+        variant="docked-mobile"
+        handoff={handoff}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+        onMinimize={onMinimize}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-bar')).toHaveAttribute('data-variant', 'docked-mobile');
+    fireEvent.click(screen.getByTestId('sizing-handoff-minimize'));
+    expect(onMinimize).toHaveBeenCalledTimes(1);
+  });
 });

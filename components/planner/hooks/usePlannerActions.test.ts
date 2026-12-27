@@ -21,12 +21,12 @@ const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.res
 const requestProjectImportChoice = vi.fn((): Promise<'new' | 'replace' | 'cancel'> => Promise.resolve('new'));
 const pickTextFile = vi.fn((): Promise<{ name: string; text: string } | null> => Promise.resolve(null));
 const exportPlanImageMock = vi.fn(
-  (_format?: 'png' | 'svg'): Promise<{ type: 'success' | 'error' | 'info'; message: string }> =>
+  (_format?: 'png' | 'svg' | 'pinterest'): Promise<{ type: 'success' | 'error' | 'info'; message: string }> =>
     Promise.resolve({ type: 'success', message: 'ok' })
 );
 
 vi.mock('../utils/exportPlanImage', () => ({
-  exportPlanImage: (format?: 'png' | 'svg') => exportPlanImageMock(format),
+  exportPlanImage: (format?: 'png' | 'svg' | 'pinterest') => exportPlanImageMock(format),
 }));
 
 vi.mock('../../ui/ConfirmDialog', () => ({
@@ -624,6 +624,65 @@ describe('usePlannerActions — Datei-Menü SVG-Export', () => {
       })
     );
   });
+
+  it('enthält action-export-pinterest nach action-export-svg, ruft exportPlanImage("pinterest") auf und sperrt bei leerem Plan / Stromkreise-Ansicht', async () => {
+    const onFeedback = vi.fn();
+    exportPlanImageMock.mockResolvedValueOnce({
+      type: 'success',
+      message: 'Pinterest-Pin exportiert.',
+    });
+
+    const { result, rerender } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    const dateiItems = result.current.menus.datei[0]?.items ?? [];
+    const pinItem = dateiItems[3];
+    expect(pinItem?.testId).toBe('action-export-pinterest');
+    expect(pinItem?.label).toBe('Pinterest-Pin exportieren (2:3, 1000 × 1500)');
+    expect(pinItem?.disabled).toBe(true);
+
+    act(() => {
+      usePlannerStore.getState().applyTemplate('kastenwagen');
+    });
+    rerender();
+
+    const enabledPinItem = result.current.menus.datei[0]?.items[3];
+    expect(enabledPinItem?.disabled).toBe(false);
+
+    act(() => {
+      enabledPinItem?.run();
+    });
+
+    await waitFor(() => expect(exportPlanImageMock).toHaveBeenCalledWith('pinterest'));
+    await waitFor(() =>
+      expect(onFeedback).toHaveBeenCalledWith({
+        type: 'success',
+        message: 'Pinterest-Pin exportiert.',
+      })
+    );
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits' });
+    });
+    rerender();
+
+    const circuitsPinItem = result.current.menus.datei[0]?.items[3];
+    expect(circuitsPinItem?.disabled).toBe(true);
+    expect(circuitsPinItem?.hint).toBe('Nur im Schaltplan');
+
+    exportPlanImageMock.mockClear();
+    onFeedback.mockClear();
+    await act(async () => {
+      await result.current.exportPinterest();
+    });
+    expect(exportPlanImageMock).not.toHaveBeenCalled();
+    expect(onFeedback).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
+
+    act(() => {
+      usePlannerStore.setState({ planView: 'detail' });
+    });
+  });
 });
 
 describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () => {
@@ -806,6 +865,7 @@ describe('usePlannerActions — Routing-Befunde, Export-Sperre und Tastaturkürz
     // Zweiter Aufruf während der erste läuft wird blockiert.
     await act(async () => {
       await result.current.exportSvg();
+      await result.current.exportPinterest();
     });
     expect(exportPlanImageMock).toHaveBeenCalledTimes(1);
 

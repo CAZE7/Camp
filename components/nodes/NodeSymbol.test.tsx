@@ -181,6 +181,26 @@ describe('IEC 60617 NodeSymbol & palette symbol coverage', () => {
     solar.unmount();
   });
 
+  it('separates shore icon left conductor and right plug lines around the socket arc vertex', () => {
+    const { container } = render(<NodeSymbol kind="shore" />);
+    const svg = container.querySelector('svg[data-iec-symbol="shore"]');
+    expect(svg).not.toBeNull();
+
+    const lines = Array.from(svg!.querySelectorAll('line'));
+    expect(lines).toHaveLength(2);
+
+    const [leftLine, rightLine] = lines.map((line) => ({
+      x1: Number(line.getAttribute('x1')),
+      y1: Number(line.getAttribute('y1')),
+      x2: Number(line.getAttribute('x2')),
+      y2: Number(line.getAttribute('y2')),
+    }));
+
+    expect(leftLine).toEqual({ x1: 2, y1: 14.5, x2: 11, y2: 14.5 });
+    expect(rightLine).toEqual({ x1: 14.5, y1: 14.5, x2: 22, y2: 14.5 });
+    expect(leftLine!.x2).toBeLessThan(rightLine!.x1);
+  });
+
   it('assigns 19 unique collision-free 1-based IEC 81346 designators across all 19 electric types', () => {
     const allTypes = Object.keys(NODE_TYPE_DESIGNATOR_BASE);
     expect(allTypes).toHaveLength(20);

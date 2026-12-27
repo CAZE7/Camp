@@ -184,6 +184,7 @@ export interface PlannerActions {
   runCheck: () => void;
   exportImage: () => Promise<void>;
   exportSvg: () => Promise<void>;
+  exportPinterest: () => Promise<void>;
   /** Kopiert den teilbaren Plan-Link (`#plan=…`) in die Zwischenablage. */
   sharePlan: () => Promise<void>;
   /** Lädt eine der drei Vorlagen (mit Rückfrage bei eigenem Plan). */
@@ -509,6 +510,7 @@ export function usePlannerActions({
   const openOnboarding = useCallback(() => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canOpenOnboarding) return;
     setHasOnboarded(false);
+    dispatchPlannerEvent('planner-open-onboarding');
   }, [setHasOnboarded]);
   const confirmLocalSave = useCallback(() => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;
@@ -550,6 +552,25 @@ export function usePlannerActions({
     try {
       const { exportPlanImage } = await import('../utils/exportPlanImage');
       const result = await exportPlanImage('svg');
+      onFeedback(result);
+    } finally {
+      exportInFlightRef.current = false;
+      setBusy(null);
+    }
+  }, [onFeedback]);
+
+  const exportPinterest = useCallback(async () => {
+    const current = usePlannerStore.getState();
+    if (current.viewMode === 'electric' && current.planView === 'circuits') {
+      onFeedback({ type: 'info', message: IMAGE_EXPORT_CIRCUITS_TITLE });
+      return;
+    }
+    if (exportInFlightRef.current) return;
+    exportInFlightRef.current = true;
+    setBusy('export');
+    try {
+      const { exportPlanImage } = await import('../utils/exportPlanImage');
+      const result = await exportPlanImage('pinterest');
       onFeedback(result);
     } finally {
       exportInFlightRef.current = false;
@@ -833,6 +854,15 @@ export function usePlannerActions({
               hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
               title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
               run: () => void exportSvg(),
+            },
+            {
+              label: 'Pinterest-Pin exportieren (2:3, 1000 × 1500)',
+              icon: Frame,
+              testId: 'action-export-pinterest',
+              disabled: exportDisabled,
+              hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
+              title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
+              run: () => void exportPinterest(),
             },
             {
               label: 'Teilen & Forum-Export…',
@@ -1296,6 +1326,7 @@ export function usePlannerActions({
       exportDisabled,
       exportImage,
       exportSvg,
+      exportPinterest,
       sharePlan,
       loadTemplate,
       saveProject,
@@ -1359,7 +1390,7 @@ export function usePlannerActions({
           menus.datei[0]!.items[0]!,
           menus.ansicht[menus.ansicht.length - 1]!.items[2]!,
           menus.datei[0]!.items[1]!,
-          menus.datei[0]!.items[3]!,
+          menus.datei[0]!.items[4]!,
           {
             label: 'Gesamtübersicht',
             icon: Maximize2,
@@ -1466,6 +1497,7 @@ export function usePlannerActions({
     runCheck,
     exportImage,
     exportSvg,
+    exportPinterest,
     sharePlan,
     loadTemplate,
     openEblWizard,

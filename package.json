@@ -26,6 +26,8 @@
     "seo:llms": "tsx scripts/seo/generateLlms.ts",
     "seo:llms:check": "tsx scripts/seo/generateLlms.ts --check",
     "seo:audit": "tsx scripts/seo/auditExport.ts",
+    "design:pins": "python3 scripts/design/buildPinImages.py",
+    "design:pins:check": "python3 scripts/design/buildPinImages.py --check",
     "pinterest:generate-batch": "tsx scripts/pinterest/generateBatch.ts",
     "pinterest:publish": "tsx scripts/pinterest/publish.ts",
     "perf:lighthouse": "tsx scripts/ci/lighthouseGate.ts",

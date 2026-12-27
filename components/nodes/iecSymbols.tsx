@@ -261,9 +261,9 @@ export function IecShoreIcon(props: IecSymbolProps) {
   return (
     <IecSvg {...props} symbolKind="shore">
       <path d="M8 6.5 Q10 4 12 6.5 T16 6.5" vectorEffect="non-scaling-stroke" />
-      <line x1="2" y1="14.5" x2="12" y2="14.5" vectorEffect="non-scaling-stroke" />
+      <line x1="2" y1="14.5" x2="11" y2="14.5" vectorEffect="non-scaling-stroke" />
       <path d="M14.5 11 A3.5 3.5 0 0 0 14.5 18" vectorEffect="non-scaling-stroke" />
-      <line x1="11" y1="14.5" x2="22" y2="14.5" vectorEffect="non-scaling-stroke" />
+      <line x1="14.5" y1="14.5" x2="22" y2="14.5" vectorEffect="non-scaling-stroke" />
     </IecSvg>
   );
 }

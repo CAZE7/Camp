@@ -1367,6 +1367,129 @@ describe('Inspector Component', () => {
         systemVoltageV: undefined,
       });
     });
+
+    it('vermeidet tote aria-controls-Referenzen, unmountet role="listbox" bei leerer Suche und meldet Status über role="status"', () => {
+      const battery12v: PlannerFlowNode = {
+        id: 'bat-aria',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12 },
+      };
+
+      render(<Inspector selectedNode={battery12v} nodes={[battery12v]} onUpdateNodeData={vi.fn()} />);
+
+      const toggle = screen.getByTestId('hardware-preset-picker-toggle');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).not.toHaveAttribute('aria-controls');
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const panelId = toggle.getAttribute('aria-controls');
+      expect(panelId).toBeTruthy();
+      expect(document.getElementById(panelId!)).toBeInTheDocument();
+
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      const listbox = screen.getByTestId('hardware-preset-listbox');
+      expect(searchInput).toHaveAttribute('aria-expanded', 'true');
+      expect(searchInput).toHaveAttribute('aria-controls', listbox.id);
+      expect(searchInput.getAttribute('aria-activedescendant')).toBeTruthy();
+
+      const status = screen.getByTestId('hardware-preset-status');
+      expect(status).toHaveAttribute('role', 'status');
+      expect(status).toHaveAttribute('aria-live', 'polite');
+      expect(status).toHaveAttribute('aria-atomic', 'true');
+      expect(listbox.contains(status)).toBe(false);
+
+      // Gefilterte Suche meldet Trefferzahl im Status-Region
+      fireEvent.change(searchInput, { target: { value: '400 A BMS' } });
+      expect(status).toHaveTextContent('1 passendes Modell gefunden.');
+      expect(screen.getByTestId('hardware-preset-listbox')).toBeInTheDocument();
+
+      // Leere Suche unmountet role="listbox", entfernt aria-controls/aria-activedescendant und meldet Leerzustand
+      fireEvent.change(searchInput, { target: { value: 'nicht-vorhandenes-modell-xyz' } });
+      expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(searchInput).toHaveAttribute('aria-expanded', 'false');
+      expect(searchInput).not.toHaveAttribute('aria-controls');
+      expect(searchInput).not.toHaveAttribute('aria-activedescendant');
+      expect(status).toHaveTextContent('Kein passendes Modell gefunden.');
+    });
+
+    it('setzt tabIndex=-1 auf alle Optionen und scrollt die aktive Option bei ArrowDown/End in den sichtbaren Bereich', () => {
+      const battery12v: PlannerFlowNode = {
+        id: 'bat-scroll',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, chemistry: 'AGM', nominalVoltage: 12 },
+      };
+
+      render(<Inspector selectedNode={battery12v} nodes={[battery12v]} onUpdateNodeData={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      const options = within(screen.getByTestId('hardware-preset-listbox')).getAllByRole('option');
+      expect(options.length).toBeGreaterThan(2);
+
+      const scrollSpies = options.map((option) => {
+        const spy = vi.fn();
+        option.scrollIntoView = spy;
+        return spy;
+      });
+
+      for (const option of options) {
+        expect(option).toHaveAttribute('tabindex', '-1');
+      }
+
+      fireEvent.keyDown(searchInput, { key: 'ArrowDown' });
+      expect(scrollSpies[1]).toHaveBeenCalledWith({ block: 'nearest' });
+
+      fireEvent.keyDown(searchInput, { key: 'End' });
+      expect(scrollSpies.at(-1)).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+
+    it('hält statisches Label mit aria-pressed am Spannungs-Toggle, bietet Screenreader-Mismatch-Text und aktualisiert aria-activedescendant beim Umschalten mit aktiver Suche', () => {
+      const battery12v: PlannerFlowNode = {
+        id: 'bat-mismatch-a11y',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, chemistry: 'AGM', nominalVoltage: 12 },
+      };
+
+      render(<Inspector selectedNode={battery12v} nodes={[battery12v]} onUpdateNodeData={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      const toggleBtn = screen.getByTestId('hardware-preset-toggle-incompatible');
+      expect(toggleBtn).toHaveTextContent('Anzeigen');
+      expect(toggleBtn).toHaveAttribute('aria-label', 'Modelle anderer Spannung anzeigen');
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Suche nach einem 48-V-Modell (zunächst ausgeblendet -> 0 Treffer)
+      fireEvent.change(searchInput, { target: { value: '48V' } });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(searchInput).not.toHaveAttribute('aria-activedescendant');
+
+      // Umschalten blendet 48-V-Modell ein, Label bleibt statisch, aria-pressed wechselt auf true
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveTextContent('Anzeigen');
+      expect(toggleBtn).toHaveAttribute('aria-label', 'Modelle anderer Spannung anzeigen');
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
+
+      const option48v = screen.getByTestId('hardware-preset-option-renogy-core-48-100-lifepo4');
+      expect(searchInput).toHaveAttribute('aria-activedescendant', option48v.id);
+      expect(option48v).toHaveTextContent(
+        /für 48 V ausgelegt und weicht von der aktuellen Systemspannung \(12 V\) ab/
+      );
+      const badge = within(option48v).getByTestId('hardware-preset-voltage-mismatch-badge');
+      expect(badge).not.toHaveAttribute('title');
+      expect(badge).toHaveAttribute('aria-hidden', 'true');
+
+      // Wieder ausblenden mit aktiver 48V-Suche -> 0 Treffer, aria-activedescendant wird gelöscht
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(searchInput).not.toHaveAttribute('aria-activedescendant');
+    });
   });
 
   describe('Multi-Selection Arrange & Bulk Actions', () => {

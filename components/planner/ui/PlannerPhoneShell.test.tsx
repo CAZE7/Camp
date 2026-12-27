@@ -141,6 +141,7 @@ const actionSpies = vi.hoisted(() => ({
   kabelplanDisabled: false,
   exportImage: vi.fn().mockResolvedValue(undefined),
   exportSvg: vi.fn().mockResolvedValue(undefined),
+  exportPinterest: vi.fn().mockResolvedValue(undefined),
   sharePlan: vi.fn().mockResolvedValue(undefined),
   saveProject: vi.fn(),
   openProject: vi.fn().mockResolvedValue(undefined),
@@ -296,6 +297,57 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     );
     fireEvent.click(within(switcher).getByTestId('phone-parts-viewmode-electric'));
     expect(spies.setViewMode).toHaveBeenCalledWith('electric');
+  });
+
+  it('Bauteile: Bereichs-Tablist verknüpft tabpanel in leerem und befülltem Zustand und unterstützt Pfeiltasten', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const electricTab = screen.getByTestId('phone-parts-viewmode-electric');
+    const waterTab = screen.getByTestId('phone-parts-viewmode-water');
+    const emptyPanel = screen.getByRole('tabpanel');
+
+    expect(electricTab).toHaveAttribute('tabindex', '0');
+    expect(waterTab).toHaveAttribute('tabindex', '-1');
+    expect(electricTab).toHaveAttribute('aria-controls', emptyPanel.id);
+    expect(waterTab).toHaveAttribute('aria-controls', emptyPanel.id);
+    expect(emptyPanel).toHaveAttribute('aria-labelledby', electricTab.id);
+
+    electricTab.focus();
+    fireEvent.keyDown(electricTab, { key: 'ArrowRight' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    fireEvent.keyDown(waterTab, { key: 'Home' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('electric');
+    expect(electricTab).toHaveFocus();
+
+    fireEvent.keyDown(electricTab, { key: 'End' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    planState.viewMode = 'water';
+    planState.waterNodes = [{ id: 'tank-1', type: 'freshWaterTank', data: { label: 'Frischwassertank' } }];
+    rerender(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const populatedPanel = screen.getByRole('tabpanel');
+    expect(waterTab).toHaveAttribute('tabindex', '0');
+    expect(electricTab).toHaveAttribute('tabindex', '-1');
+    expect(populatedPanel).toHaveAttribute('aria-labelledby', waterTab.id);
+    expect(waterTab).toHaveAttribute('aria-controls', populatedPanel.id);
   });
 
   it('Bauteile: Zeilen sind die gesetzten Bauteile mit deutschen Typnamen; Antippen setzt die Auswahl und öffnet das Detail', () => {
@@ -503,13 +555,13 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Winter Flachdach' }));
     expect(within(sheet).getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
 
-    // WCAG 2.5.3: Accessible Name des Landstrom-Schalters enthält den sichtbaren Zustandstext
-    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom Aus' });
+    // Stabiler Accessible Name „Landstrom“, Zustand über aria-checked
+    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom' });
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
     expect(shoreSwitch).toHaveTextContent('Aus');
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
-    expect(within(sheet).getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
+    expect(within(sheet).getByRole('switch', { name: 'Landstrom' })).toBe(shoreSwitch);
     expect(shoreSwitch).toHaveTextContent('Aktiv');
 
     fireEvent.click(screen.getByTestId('phone-energy-balance-close'));
@@ -940,5 +992,26 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
     expect(toggleBtn).toHaveTextContent('Einzelne Leitungen einklappen');
     expect(within(group).getAllByRole('button', { name: 'Im Schaltplan zeigen' })).toHaveLength(2);
+  });
+
+  it('zeigt auf dem Schaltplan-Tab ein Übergabe-Badge mit barrierefreiem Namen, wenn pendingHandoffCount > 0 ist', () => {
+    const { rerender } = render(
+      <PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} pendingHandoffCount={0} />
+    );
+    expect(screen.queryByTestId('nav-tab-schaltplan-handoff-badge')).not.toBeInTheDocument();
+
+    rerender(<PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} pendingHandoffCount={1} />);
+    expect(screen.getByTestId('nav-tab-schaltplan-handoff-badge')).toHaveTextContent('1');
+    expect(screen.getByTestId('nav-tab-schaltplan')).toHaveAttribute(
+      'aria-label',
+      'Schaltplan, 1 vorgemerkte Übergabe'
+    );
+
+    rerender(<PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} pendingHandoffCount={12} />);
+    expect(screen.getByTestId('nav-tab-schaltplan-handoff-badge')).toHaveTextContent('9+');
+    expect(screen.getByTestId('nav-tab-schaltplan')).toHaveAttribute(
+      'aria-label',
+      'Schaltplan, 9+ vorgemerkte Übergaben, genau 12'
+    );
   });
 });

@@ -113,7 +113,19 @@ describe('autoWireEdgeDiff — Vorher/Nachher je Leitung', () => {
       [edge('e-1', { installationCondition: 'datasheet', manufacturerIzA: 95 })]
     );
     expect(rows[0]?.after?.valid).toBe(true);
-    expect(rows[0]?.after?.assessment).toBe('Datenblatt (Hersteller-I_z)');
+    expect(rows[0]?.after?.assessment).toBe('Hersteller-I_z aus Datenblatt');
+    expect(rows[0]?.after?.domainLabel).toBe('Stromkreis nicht angegeben');
+  });
+
+  it('formatiert Referenzmodell und fehlenden Stromkreis ohne doppelte Klammern oder Domäne-Jargon', () => {
+    const rows = autoWireEdgeDiff([], [edge('e-ref', { crossSection: 2.5, fuseSize: 15 })], nodes);
+    const after = rows[0]?.after;
+    expect(after?.conditionLabel).toBe('Referenzmodell (wie bisher)');
+    expect(after?.assessment).toBe('0,7-Pauschale');
+    expect(after?.assessment).not.toContain('Referenzmodell');
+    expect(after?.assessment).not.toMatch(/[()]/);
+    expect(after?.domainLabel).toBe('Stromkreis nicht angegeben');
+    expect(after?.domainLabel).not.toContain('Domäne');
   });
 
   it('leerer Plan und leerer Vorschlag ergeben keine Zeilen', () => {
