@@ -77,6 +77,27 @@ describe('E2E static server URL path handling', () => {
     expect(child.exitCode).toBeNull();
   });
 
+  it('answers invalid URL request targets with 400 and stays available', async () => {
+    const port = await unusedPort();
+    tempRoot = await mkdtemp(join(tmpdir(), 'camp-static-server-'));
+    await writeFile(join(tempRoot, 'index.html'), '<h1>ok</h1>');
+    child = spawn(process.execPath, [resolve('scripts/e2e/static-server.mjs'), String(port), tempRoot], {
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+
+    let stderr = '';
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+    });
+
+    await waitForServer(port);
+    expect((await getResponse(port, '//:80')).statusCode).toBe(400);
+    expect((await getResponse(port, '//[::1')).statusCode).toBe(400);
+    expect((await getResponse(port, '/')).statusCode).toBe(200);
+    expect(child.exitCode).toBeNull();
+    expect(stderr).not.toContain('ERR_INVALID_URL');
+  });
+
   it('canonicalizes directory redirects and blocks protocol-relative open redirects', async () => {
     const port = await unusedPort();
     tempRoot = await mkdtemp(join(tmpdir(), 'camp-static-server-'));
