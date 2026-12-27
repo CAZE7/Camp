@@ -510,6 +510,7 @@ export function usePlannerActions({
   const openOnboarding = useCallback(() => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canOpenOnboarding) return;
     setHasOnboarded(false);
+    dispatchPlannerEvent('planner-open-onboarding');
   }, [setHasOnboarded]);
   const confirmLocalSave = useCallback(() => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;

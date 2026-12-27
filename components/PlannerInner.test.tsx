@@ -77,6 +77,9 @@ vi.mock('./planner/ExpertPanel', () => ({
 }));
 const onboardingMock = vi.hoisted(() => ({
   hasOnboarded: true,
+  calculatedSolarWatts: 0,
+  sizingHandoff: {} as Record<string, unknown>,
+  clearSizingHandoff: vi.fn(),
 }));
 vi.mock('./planner/OnboardingWizard', () => ({
   OnboardingWizard: ({
@@ -121,11 +124,18 @@ vi.mock('./planner/ui/PlannerPhoneShell', () => ({
   PlannerPhoneNav: ({
     activeView,
     onSelectView,
+    pendingHandoffCount = 0,
   }: {
     activeView: string;
     onSelectView: (v: string) => void;
+    pendingHandoffCount?: number;
   }) => (
-    <nav data-testid="planner-phone-nav" aria-label="Planerbereiche" data-active={activeView}>
+    <nav
+      data-testid="planner-phone-nav"
+      aria-label="Planerbereiche"
+      data-active={activeView}
+      data-handoff-count={String(pendingHandoffCount)}
+    >
       {['bauteile', 'schaltplan', 'pruefung', 'mehr'].map((view) => (
         <button key={view} type="button" onClick={() => onSelectView(view)}>
           {view}
@@ -229,8 +239,31 @@ vi.mock('../store/usePlannerStore', () => ({
 }));
 
 vi.mock('../lib/store', () => ({
-  useAppStore: vi.fn((selector: (state: { hasOnboarded: boolean }) => unknown) =>
-    selector({ hasOnboarded: onboardingMock.hasOnboarded })
+  useAppStore: Object.assign(
+    vi.fn(
+      (
+        selector: (state: {
+          hasOnboarded: boolean;
+          calculatedSolarWatts: number;
+          sizingHandoff: Record<string, unknown>;
+          clearSizingHandoff: () => void;
+        }) => unknown
+      ) =>
+        selector({
+          hasOnboarded: onboardingMock.hasOnboarded,
+          calculatedSolarWatts: onboardingMock.calculatedSolarWatts,
+          sizingHandoff: onboardingMock.sizingHandoff,
+          clearSizingHandoff: onboardingMock.clearSizingHandoff,
+        })
+    ),
+    {
+      getState: () => ({
+        hasOnboarded: onboardingMock.hasOnboarded,
+        calculatedSolarWatts: onboardingMock.calculatedSolarWatts,
+        sizingHandoff: onboardingMock.sizingHandoff,
+        clearSizingHandoff: onboardingMock.clearSizingHandoff,
+      }),
+    }
   ),
 }));
 
@@ -1259,5 +1292,124 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       plannerState.setFocusMode = previousSetFocusMode;
       plannerState.selectedNodes = [];
     }
+  });
+});
+
+describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    plannerState.isInspectorOpen = false;
+    plannerState.selectedNodes = [];
+    plannerState.selectedEdges = [];
+    plannerState.nodes = [];
+    plannerState.edges = [];
+    plannerState.waterNodes = [];
+    plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.readOnlyShare = false;
+    viewportMock.phone = false;
+    onboardingMock.hasOnboarded = false;
+    onboardingMock.calculatedSolarWatts = 0;
+    onboardingMock.sizingHandoff = {};
+    onboardingMock.clearSizingHandoff.mockClear();
+  });
+
+  it('unterdrückt automatisches Onboarding bei vorgemerkter Rechner-Übergabe und dockt SizingHandoffBar am Desktop vor der Statuszeile an', () => {
+    onboardingMock.hasOnboarded = false;
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 125,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 24,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 2400,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+    };
+
+    render(<PlannerInner />);
+
+    // Kein blockierendes Onboarding-Modal bei pending handoff, hasOnboarded bleibt unverändert false.
+    expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument();
+    expect(onboardingMock.hasOnboarded).toBe(false);
+
+    // Angedockte Leiste im Dokumentfluss innerhalb der Canvas-Spalte.
+    const handoffBar = screen.getByTestId('sizing-handoff-bar');
+    expect(handoffBar).toHaveAttribute('data-variant', 'docked-desktop');
+    const canvasColumn = screen.getByTestId('planner-canvas-column');
+    expect(canvasColumn).toContainElement(handoffBar);
+    expect(screen.getByTestId('planner-canvas-surface')).not.toContainElement(handoffBar);
+
+    // Manuelles Öffnen über Event funktioniert trotz vorgemerkter Übergabe.
+    act(() => {
+      window.dispatchEvent(new CustomEvent('planner-open-onboarding'));
+    });
+    expect(screen.getByTestId('onboarding')).toBeInTheDocument();
+  });
+
+  it('unterdrückt automatisches Onboarding bei calculatedSolarWatts > 0 und öffnet nach Verwerfen nicht plötzlich Onboarding', () => {
+    onboardingMock.hasOnboarded = false;
+    onboardingMock.calculatedSolarWatts = 500;
+
+    render(<PlannerInner />);
+
+    expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
+    expect(screen.getByText(/500 W/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-dismiss'));
+    expect(onboardingMock.clearSizingHandoff).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument();
+  });
+
+  it('dockt SizingHandoffBar auf dem Handy außerhalb der inerten Fläche an, minimiert auf Schaltplan-Badge und öffnet bei Tippen wieder', () => {
+    viewportMock.phone = true;
+    onboardingMock.hasOnboarded = false;
+    onboardingMock.sizingHandoff = {
+      heater: {
+        heaterId: 'planar-2d',
+        heaterName: 'Autoterm Air 2D',
+        heaterClassKw: 2,
+        fuelType: 'Diesel',
+        heatLoadW: 1600,
+        electricWatts: 29,
+        supportedVoltages: [12, 24],
+        updatedAt: 1000,
+      },
+    };
+
+    render(<PlannerInner />);
+
+    expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument();
+    const surface = screen.getByTestId('planner-canvas-surface');
+    expect(surface).toHaveAttribute('inert');
+
+    const handoffBar = screen.getByTestId('sizing-handoff-bar');
+    expect(handoffBar).toHaveAttribute('data-variant', 'docked-mobile');
+    expect(surface).not.toContainElement(handoffBar);
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
+
+    // Minimieren blendet Leiste aus und zeigt Badge am Schaltplan-Tab.
+    fireEvent.click(screen.getByTestId('sizing-handoff-minimize'));
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '1');
+
+    // Tippen auf Schaltplan öffnet die Leiste wieder und entfernt das Badge.
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
+  });
+
+  it('blendet SizingHandoffBar im Schreibschutz (readOnlyShare) aus ohne sizingHandoff zu löschen', () => {
+    plannerState.readOnlyShare = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 400;
+
+    render(<PlannerInner />);
+
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    expect(onboardingMock.clearSizingHandoff).not.toHaveBeenCalled();
   });
 });

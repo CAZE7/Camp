@@ -657,4 +657,97 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
     const eblBtn = screen.getByTestId('onboarding-open-ebl-wizard');
     expect(eblBtn).toHaveClass('min-h-11', 'w-full', 'sm:w-auto');
   });
+
+  it('initialisiert Systemspannung (24 V) und Geräte-Flags aus einer vorgemerkten Rechner-Übergabe', () => {
+    useAppStore.setState({
+      hasOnboarded: false,
+      calculatedSolarWatts: 0,
+      sizingHandoff: {
+        battery: {
+          recommendedNominalAh: 125,
+          chemistry: 'LiFePO4',
+          systemVoltageV: 24,
+          chargeCurrentA: 40,
+          dailyEnergyWh: 2400,
+          autonomyDays: 2,
+          updatedAt: 1000,
+        },
+        heater: {
+          heaterName: 'Diesel-Standheizung 2 kW',
+          heaterClassKw: 2,
+          fuelType: 'Diesel',
+          heatLoadW: 1600,
+          electricWatts: 29,
+          supportedVoltages: [12, 24],
+          updatedAt: 1000,
+        },
+        inverter: {
+          continuousWatts: 1200,
+          peakSurgeWatts: 2400,
+          dcInputAmps: 56,
+          systemVoltageV: 24,
+          updatedAt: 1000,
+        },
+        solar: {
+          recommendedPeakWatts: 400,
+          panelWatts: 200,
+          panelCount: 2,
+          expectedChargeCurrentA: 15,
+          winterDesign: false,
+          updatedAt: 1000,
+        },
+        ladebooster: {
+          sizedCurrentA: 30,
+          targetCurrentA: 30,
+          deviceClass: '30 A',
+          totalAlternatorLoadA: 60,
+          alternatorUtilizationPercent: 40,
+          alternatorA: 150,
+          batteryAh: 125,
+          chemistry: 'lifepo4',
+          driveHours: 2,
+          updatedAt: 1000,
+        },
+      },
+    });
+
+    try {
+      render(<OnboardingWizard />);
+
+      // Schritt 1: 24 V ist vorgewählt statt 12 V.
+      expect(screen.getByTestId('voltage-card-24v')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('voltage-card-12v')).toHaveAttribute('aria-checked', 'false');
+
+      // Schritt 2: Solar, Ladebooster, Standheizung und Wechselrichter sind vorgewählt.
+      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+      expect(screen.getByRole('checkbox', { name: 'Solar' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Lichtmaschine mit Ladebooster' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Standheizung' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: /230-V-Wechselrichter/ })).toBeChecked();
+    } finally {
+      useAppStore.setState({ calculatedSolarWatts: 0, sizingHandoff: {} });
+    }
+  });
+
+  it('initialisiert Systemspannung auf 48 V bei 48-V-Übergabe', () => {
+    useAppStore.setState({
+      hasOnboarded: false,
+      sizingHandoff: {
+        inverter: {
+          continuousWatts: 3000,
+          peakSurgeWatts: 6000,
+          dcInputAmps: 68,
+          systemVoltageV: 48,
+          updatedAt: 1000,
+        },
+      },
+    });
+
+    try {
+      render(<OnboardingWizard />);
+      expect(screen.getByTestId('voltage-card-48v')).toHaveAttribute('aria-checked', 'true');
+    } finally {
+      useAppStore.setState({ sizingHandoff: {} });
+    }
+  });
 });
