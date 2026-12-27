@@ -21,7 +21,53 @@ import {
   VERBRAUCHER,
   type SystemVoltage,
 } from './onboardingPlanBuilder';
+import { EMPTY_SIZING_HANDOFF, type SizingHandoffState } from '../../lib/sizingHandoffCore';
 import { verificationReportFor } from './utils/verificationWarnings';
+
+function resolveHandoffSystemVoltage(handoff: SizingHandoffState): SystemVoltage {
+  const candidates = [
+    handoff.battery?.systemVoltageV,
+    handoff.inverter?.systemVoltageV,
+    handoff.cable?.systemVoltageV,
+    handoff.voltageDrop?.systemVoltageV,
+  ];
+  for (const voltage of candidates) {
+    if (typeof voltage !== 'number' || !Number.isFinite(voltage) || voltage <= 0) continue;
+    if (voltage >= 36 && voltage < 72) return 48;
+    if (voltage >= 18 && voltage < 36) return 24;
+    return 12;
+  }
+  return 12;
+}
+
+export function seedOnboardingFromHandoff(
+  handoff: SizingHandoffState | undefined,
+  calculatedSolarWatts = 0
+): {
+  systemVoltage: SystemVoltage;
+  sources: Record<string, boolean>;
+  consumers: Record<string, boolean>;
+  inverterEnabled: boolean;
+} {
+  const safeHandoff = handoff ?? EMPTY_SIZING_HANDOFF;
+  const sources: Record<string, boolean> = {};
+  if (safeHandoff.solar || safeHandoff.roofSolar || calculatedSolarWatts > 0) {
+    sources.solar = true;
+  }
+  if (safeHandoff.ladebooster) {
+    sources.booster = true;
+  }
+  const consumers: Record<string, boolean> = {};
+  if (safeHandoff.heater) {
+    consumers.heizung = true;
+  }
+  return {
+    systemVoltage: resolveHandoffSystemVoltage(safeHandoff),
+    sources,
+    consumers,
+    inverterEnabled: Boolean(safeHandoff.inverter),
+  };
+}
 
 // Die Ausbaustufen kommen aus derselben Liste wie Toolbar-Auswahl und
 // Deep-Links (`PLANNER_TEMPLATES`) — ein Name hier, der dort fehlt, wäre ein
@@ -116,6 +162,10 @@ function dismissEntryNotice(): void {
 
 export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
   const storeVehicleTemplateId = usePlannerStore((state) => state.vehicleTemplateId);
+  const initialHandoffSeed = useMemo(() => {
+    const appState = useAppStore.getState();
+    return seedOnboardingFromHandoff(appState.sizingHandoff, appState.calculatedSolarWatts);
+  }, []);
   const [view, setView] = useState<'wizard' | 'templates'>('wizard');
   const [step, setStep] = useState<WizardStep>(1);
   const [vehicleTemplateId, setVehicleTemplateId] = useState<string | null>(() => storeVehicleTemplateId);
@@ -125,10 +175,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
       : undefined;
     return savedVehicle?.brand ?? VEHICLE_BRANDS[0] ?? 'Fiat/PSA';
   });
-  const [systemVoltage, setSystemVoltage] = useState<SystemVoltage>(12);
-  const [sources, setSources] = useState<Record<string, boolean>>({});
-  const [consumers, setConsumers] = useState<Record<string, boolean>>({});
-  const [inverterEnabled, setInverterEnabled] = useState<boolean>(false);
+  const [systemVoltage, setSystemVoltage] = useState<SystemVoltage>(() => initialHandoffSeed.systemVoltage);
+  const [sources, setSources] = useState<Record<string, boolean>>(() => initialHandoffSeed.sources);
+  const [consumers, setConsumers] = useState<Record<string, boolean>>(() => initialHandoffSeed.consumers);
+  const [inverterEnabled, setInverterEnabled] = useState<boolean>(() => initialHandoffSeed.inverterEnabled);
 
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousFocusKeyRef = useRef(`${view}-${step}`);

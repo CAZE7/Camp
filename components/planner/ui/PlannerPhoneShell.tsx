@@ -135,9 +135,11 @@ export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
 export function PlannerPhoneNav({
   activeView,
   onSelectView,
+  pendingHandoffCount = 0,
 }: {
   activeView: PhoneView;
   onSelectView: (view: PhoneView) => void;
+  pendingHandoffCount?: number;
 }) {
   const sharedValidation = useSharedPlannerValidation();
   const storeCriticalCount = usePlannerStore(
@@ -162,9 +164,15 @@ export function PlannerPhoneNav({
     >
       {order.map((view) => {
         const active = activeView === view;
-        const badge = view === 'pruefung' ? criticalCount : 0;
+        const badge = view === 'pruefung' ? criticalCount : view === 'schaltplan' ? pendingHandoffCount : 0;
         const badgeText = badge > 9 ? '9+' : String(badge);
         const label = PHONE_VIEW_LABELS[view];
+        const ariaLabel =
+          badge > 0
+            ? view === 'pruefung'
+              ? `${label}, ${badgeText} kritisch${badge > 9 ? `, genau ${badge}` : ''}`
+              : `${label}, ${badgeText} vorgemerkte ${badge === 1 ? 'Übergabe' : 'Übergaben'}${badge > 9 ? `, genau ${badge}` : ''}`
+            : undefined;
         return (
           <button
             key={view}
@@ -175,9 +183,7 @@ export function PlannerPhoneNav({
             aria-current={active ? 'page' : undefined}
             // WCAG 2.5.3: Der Name enthält den sichtbaren Text „Prüfung 9+“; die
             // genaue Zahl steht ab zehn Befunden dahinter.
-            aria-label={
-              badge > 0 ? `${label}, ${badgeText} kritisch${badge > 9 ? `, genau ${badge}` : ''}` : undefined
-            }
+            aria-label={ariaLabel}
             onClick={() => onSelectView(view)}
             className={`relative flex min-h-14 min-w-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
               active ? 'bg-accent text-foreground' : 'text-muted-foreground'
@@ -187,7 +193,12 @@ export function PlannerPhoneNav({
             <span>{label}</span>{' '}
             {badge > 0 ? (
               <span
-                className="absolute top-1 right-1 flex min-h-4 min-w-4 items-center justify-center border border-border bg-surface-panel px-0.5 text-xs leading-none text-foreground"
+                data-testid={view === 'schaltplan' ? 'nav-tab-schaltplan-handoff-badge' : undefined}
+                className={
+                  view === 'schaltplan'
+                    ? 'absolute top-1 right-1 flex min-h-4 min-w-4 items-center justify-center border border-copper bg-copper px-0.5 text-xs leading-none font-semibold text-paper'
+                    : 'absolute top-1 right-1 flex min-h-4 min-w-4 items-center justify-center border border-border bg-surface-panel px-0.5 text-xs leading-none text-foreground'
+                }
                 aria-hidden="true"
               >
                 {badgeText}
@@ -1102,6 +1113,7 @@ function PhoneMoreView({
             () => {
               if (!selectPlannerCapabilities(usePlannerStore.getState()).canOpenOnboarding) return;
               setHasOnboarded(false);
+              window.dispatchEvent(new CustomEvent('planner-open-onboarding'));
             },
             'phone-onboarding',
             !capabilities.canOpenOnboarding

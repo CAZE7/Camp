@@ -899,7 +899,7 @@ describe('FlowCanvas', () => {
       // removed direct battery warning text check as it requires click
     });
 
-    it('displays actionable sizing handoff bar when calculatedSolarWatts > 0', () => {
+    it('does not mount sizing handoff bar inside FlowCanvas (now docked in PlannerInner)', () => {
       vi.mocked(useAppStore).mockImplementation((selector) => {
         return selector({
           ...defaultAppStoreState,
@@ -909,10 +909,7 @@ describe('FlowCanvas', () => {
 
       render(<FlowCanvas />);
 
-      expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
-      expect(screen.getByText(/500 W/)).toBeInTheDocument();
-      expect(screen.getByTestId('sizing-handoff-apply')).toBeInTheDocument();
-      expect(screen.getByTestId('sizing-handoff-dismiss')).toBeInTheDocument();
+      expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
     });
   });
 });

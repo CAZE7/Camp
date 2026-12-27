@@ -941,4 +941,25 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(toggleBtn).toHaveTextContent('Einzelne Leitungen einklappen');
     expect(within(group).getAllByRole('button', { name: 'Im Schaltplan zeigen' })).toHaveLength(2);
   });
+
+  it('zeigt auf dem Schaltplan-Tab ein Übergabe-Badge mit barrierefreiem Namen, wenn pendingHandoffCount > 0 ist', () => {
+    const { rerender } = render(
+      <PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} pendingHandoffCount={0} />
+    );
+    expect(screen.queryByTestId('nav-tab-schaltplan-handoff-badge')).not.toBeInTheDocument();
+
+    rerender(<PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} pendingHandoffCount={1} />);
+    expect(screen.getByTestId('nav-tab-schaltplan-handoff-badge')).toHaveTextContent('1');
+    expect(screen.getByTestId('nav-tab-schaltplan')).toHaveAttribute(
+      'aria-label',
+      'Schaltplan, 1 vorgemerkte Übergabe'
+    );
+
+    rerender(<PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} pendingHandoffCount={12} />);
+    expect(screen.getByTestId('nav-tab-schaltplan-handoff-badge')).toHaveTextContent('9+');
+    expect(screen.getByTestId('nav-tab-schaltplan')).toHaveAttribute(
+      'aria-label',
+      'Schaltplan, 9+ vorgemerkte Übergaben, genau 12'
+    );
+  });
 });
