@@ -36,6 +36,7 @@ describe('MobileBottomNav', () => {
     render(<MobileBottomNav />);
 
     const nav = screen.getByRole('navigation', { name: 'Schnellnavigation' });
+    expect(nav).toHaveAttribute('data-mobile-bottom-nav');
     const links = within(nav).getAllByRole('link');
 
     expect(links).toHaveLength(4);

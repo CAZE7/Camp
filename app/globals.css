@@ -333,6 +333,8 @@
     --z-toast: 50;
     /* Höhe des sticky SiteHeader: h-12 (48 px) + 1 px border-b. */
     --site-header-height: 3.0625rem;
+    /* Höhe der festen MobileBottomNav: h-16 (64 px) + 1 px border-t. */
+    --mobile-bottom-nav-height: 4.0625rem;
     --sidebar: var(--surface-panel);
     --sidebar-foreground: var(--text-high);
     --sidebar-primary: var(--text-high);
@@ -525,6 +527,7 @@
     --z-sheet: 40;
     --z-toast: 50;
     --site-header-height: 3.0625rem;
+    --mobile-bottom-nav-height: 4.0625rem;
 
     /* shadcn-Rollen, die in dunkel andere Fascen/Werte brauchen.
        Der Primärknopf bleibt der Akzent — in dunkel das hellere Oxid. */
@@ -613,6 +616,13 @@
     outline-offset: 2px;
   }
 
+  /* Programmatischer Skip-Link-Fokus auf <main id="main" tabindex="-1"> darf
+     keinen 2-px-Rahmen um die gesamte Seite ziehen; der nächste Tab setzt den
+     sichtbaren Fokus-Ring direkt auf das erste interaktive Element in <main>. */
+  main#main[tabindex='-1']:focus {
+    outline: none;
+  }
+
   button:not(:disabled),
   a,
   [role='button']:not(:disabled),
@@ -656,6 +666,16 @@
      SiteHeader ab y = 0) beim Fokussieren nicht unerwartet nach unten scrollt. */
   html:has(header.sticky) {
     scroll-padding-top: calc(var(--site-header-height) + 1rem);
+  }
+
+  /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente samt
+     2-px-Umriss + 2-px-Offset auf Mobilgeräten (< md / 48rem) über der festen
+     MobileBottomNav — nur auf Seiten mit MobileBottomNav, nicht auf Desktop,
+     /planer/ oder PageShell mit bottomNav={null}. */
+  @media (width < 48rem) {
+    html:has(nav[data-mobile-bottom-nav]) {
+      scroll-padding-bottom: calc(var(--mobile-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1rem);
+    }
   }
 
   body {

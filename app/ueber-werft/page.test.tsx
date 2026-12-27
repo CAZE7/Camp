@@ -34,6 +34,10 @@ describe('Alte Vertrauensadresse /ueber-werft/', () => {
   it('zeigt genau eine Überschrift und den Weg zur neuen Adresse', () => {
     render(<UeberWerftUmleitung />);
 
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main');
+    expect(main).toHaveAttribute('tabindex', '-1');
+
     const headings = screen.getAllByRole('heading', { level: 1 });
     expect(headings).toHaveLength(1);
     expect(headings[0]).toHaveTextContent(INVENTAR!.h1);

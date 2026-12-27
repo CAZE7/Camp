@@ -76,6 +76,7 @@ export function PageShell({
       )}
       <main
         id="main"
+        tabIndex={-1}
         className={cn(
           'flex-1',
           variant === 'tool' ? 'flex flex-col' : undefined,
