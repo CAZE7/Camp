@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Analytics, CookieSettingsLink, track } from './Analytics';
+import { ANALYTICS_CONSENT_FOCUS_KEY, Analytics, CookieSettingsLink, track } from './Analytics';
 import * as consent from './consent';
 import {
   ANALYTICS_CONSENT_KEY,
@@ -51,7 +51,7 @@ describe('GA4 consent boundary', () => {
       </>
     );
 
-    expect(screen.queryByRole('dialog', { name: /reichweitenmessung/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: /reichweitenmessung/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /cookie-einstellungen/i })).not.toBeInTheDocument();
     expect(document.head.querySelector('#ga4-src')).toBeNull();
     expect(window.localStorage.getItem(ANALYTICS_CONSENT_KEY)).toBeNull();
@@ -293,5 +293,229 @@ describe('Calculator tracking mappings (wechselrichter and dach)', () => {
     const calcCalls = gtagMock.mock.calls.filter((call) => call[0] === 'event' && call[1] === 'calc_used');
     expect(calcCalls).toHaveLength(1);
     expect(calcCalls[0]).toEqual(['event', 'calc_used', { calc_name: 'dach', page_path: '/tools/dach/' }]);
+  });
+});
+
+describe('Analytics consent accessibility (WCAG 2.2)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.history.replaceState(null, '', '/');
+    document.head.querySelector('#ga4-src')?.remove();
+    delete window.gtag;
+    delete window.dataLayer;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders as a complementary landmark without dialog or aria-live conflicts and keeps status role on errors', async () => {
+    vi.spyOn(consent, 'isAnalyticsLiveHost').mockReturnValue(true);
+    vi.spyOn(consent, 'saveAnalyticsConsent').mockReturnValue(false);
+
+    render(<Analytics />);
+
+    const landmark = await screen.findByRole('complementary', {
+      name: 'Einwilligung in die Reichweitenmessung',
+    });
+    expect(landmark.tagName).toBe('ASIDE');
+    expect(landmark).not.toHaveAttribute('role');
+    expect(landmark).not.toHaveAttribute('aria-live');
+    expect(landmark).toHaveAttribute('aria-describedby', 'analytics-consent-copy');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Akzeptieren' }));
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveClass('analytics-consent-error');
+  });
+
+  it('dismisses on Escape inside the banner, stops propagation, denies consent, and restores focus to #main', async () => {
+    vi.spyOn(consent, 'isAnalyticsLiveHost').mockReturnValue(true);
+    captureUtmParams('?utm_source=pinterest&utm_campaign=esc-test');
+    const parentEscape = vi.fn();
+
+    render(
+      <div
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') parentEscape();
+        }}
+      >
+        <Analytics />
+        <main id="main">
+          <h1>Inhalt</h1>
+        </main>
+      </div>
+    );
+
+    const landmark = await screen.findByRole('complementary', { name: /reichweitenmessung/i });
+    const denyButton = screen.getByRole('button', { name: 'Ablehnen' });
+    denyButton.focus();
+
+    fireEvent.keyDown(denyButton, { key: 'Escape' });
+
+    expect(parentEscape).not.toHaveBeenCalled();
+    expect(landmark).not.toBeInTheDocument();
+    expect(readAnalyticsConsent()).toBe('denied');
+    expect(window.sessionStorage.getItem(ANALYTICS_UTM_STORAGE_KEY)).toBeNull();
+
+    const main = document.getElementById('main');
+    expect(main).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(main);
+  });
+
+  it('does not intercept Escape pressed outside the consent banner', async () => {
+    vi.spyOn(consent, 'isAnalyticsLiveHost').mockReturnValue(true);
+    const outsideEscape = vi.fn();
+
+    render(
+      <>
+        <Analytics />
+        <main
+          id="main"
+          tabIndex={-1}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') outsideEscape();
+          }}
+        >
+          <button type="button">Planer-Aktion</button>
+        </main>
+      </>
+    );
+
+    await screen.findByRole('complementary', { name: /reichweitenmessung/i });
+    const actionButton = screen.getByRole('button', { name: 'Planer-Aktion' });
+    actionButton.focus();
+
+    fireEvent.keyDown(actionButton, { key: 'Escape' });
+
+    expect(outsideEscape).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('complementary', { name: /reichweitenmessung/i })).toBeInTheDocument();
+  });
+
+  it('restores focus to #main when clicking Ablehnen or Akzeptieren', async () => {
+    vi.spyOn(consent, 'isAnalyticsLiveHost').mockReturnValue(true);
+
+    const { unmount } = render(
+      <>
+        <Analytics />
+        <main id="main">
+          <h1>Start</h1>
+        </main>
+      </>
+    );
+
+    const denyButton = await screen.findByRole('button', { name: 'Ablehnen' });
+    denyButton.focus();
+    fireEvent.click(denyButton);
+
+    const mainAfterDeny = document.getElementById('main');
+    expect(mainAfterDeny).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(mainAfterDeny);
+
+    unmount();
+    clearAnalyticsConsent();
+
+    render(
+      <>
+        <Analytics />
+        <main id="main" tabIndex={-1}>
+          <h1>Start</h1>
+        </main>
+      </>
+    );
+
+    const acceptButton = await screen.findByRole('button', { name: 'Akzeptieren' });
+    acceptButton.focus();
+    fireEvent.click(acceptButton);
+
+    expect(document.activeElement).toBe(document.getElementById('main'));
+  });
+
+  it('falls back to the first focusable element in document.body when #main is absent', async () => {
+    vi.spyOn(consent, 'isAnalyticsLiveHost').mockReturnValue(true);
+
+    render(
+      <>
+        <Analytics />
+        <a href="/planer/">Zum Planer</a>
+      </>
+    );
+
+    const denyButton = await screen.findByRole('button', { name: 'Ablehnen' });
+    denyButton.focus();
+    fireEvent.click(denyButton);
+
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Zum Planer' }));
+  });
+
+  it('sets a one-shot sessionStorage flag in CookieSettingsLink and focuses the reopened banner on mount', async () => {
+    vi.spyOn(consent, 'isAnalyticsLiveHost').mockReturnValue(true);
+    saveAnalyticsConsent('granted');
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { unmount } = render(
+      <ul>
+        <CookieSettingsLink />
+      </ul>
+    );
+
+    const link = await screen.findByRole('link', { name: /cookie-einstellungen/i });
+    fireEvent.click(link);
+
+    expect(window.sessionStorage.getItem(ANALYTICS_CONSENT_FOCUS_KEY)).toBe('1');
+    unmount();
+    consoleErrorSpy.mockRestore();
+
+    // Simulate reload: Analytics mounts with cleared consent and pending focus flag.
+    render(<Analytics />);
+
+    const landmark = await screen.findByRole('complementary', { name: /reichweitenmessung/i });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(landmark);
+    });
+    expect(window.sessionStorage.getItem(ANALYTICS_CONSENT_FOCUS_KEY)).toBeNull();
+  });
+
+  it('handles restricted sessionStorage without blocking CookieSettingsLink or banner dismissal', async () => {
+    vi.spyOn(consent, 'isAnalyticsLiveHost').mockReturnValue(true);
+    saveAnalyticsConsent('granted');
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+
+    const { unmount } = render(
+      <ul>
+        <CookieSettingsLink />
+      </ul>
+    );
+
+    const link = await screen.findByRole('link', { name: /cookie-einstellungen/i });
+    expect(() => fireEvent.click(link)).not.toThrow();
+    unmount();
+    consoleErrorSpy.mockRestore();
+
+    // Restore localStorage reads for consent while keeping sessionStorage throwing.
+    setItemSpy.mockRestore();
+    getItemSpy.mockRestore();
+    vi.spyOn(window.sessionStorage, 'getItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+
+    render(
+      <>
+        <Analytics />
+        <main id="main" tabIndex={-1} />
+      </>
+    );
+
+    const denyButton = await screen.findByRole('button', { name: 'Ablehnen' });
+    fireEvent.click(denyButton);
+    expect(document.activeElement).toBe(document.getElementById('main'));
   });
 });

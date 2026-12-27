@@ -123,7 +123,7 @@ Ob Kühlbox, Standheizung oder Wechselrichter: Jede 12-V-Leitung wird über Span
 
 ### Kabelquerschnitt und Absicherung berechnen
 
-Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 70 mm².
+Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5 bis 185 mm².
 
 Gerechnet wird mit 3 % zulässigem Spannungsfall, κ = 58 m/(Ω·mm²) für Kupfer und einem Derating von 0,7 auf die Tabellenwerte der DIN VDE 0298-4.
 
@@ -220,7 +220,7 @@ Der Rechner dimensioniert mit 3 % der Nennspannung, bei 12 V also mit 0,36 V. F�
 
 #### Wie berechnet man den Kabelquerschnitt für Kupferleitungen?
 
-Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 mm².
+Mit A = (2 · L · I) / (κ · ΔU): A ist der Querschnitt in mm², L die einfache Leitungslänge in Metern, der Faktor 2 steht für Hin- und Rückleitung, I der Betriebsstrom in Ampere, ΔU der zulässige Spannungsfall in Volt und κ die Leitfähigkeit des Leiters. Für Kupfer rechnet der Planer mit κ = 58 m/(Ω·mm²) bei 20 °C; ältere Tabellenwerke verwenden 56 m/(Ω·mm²), was den rechnerischen Querschnitt um knapp 4 % erhöht. Das Ergebnis wird immer auf die nächste Normgröße aufgerundet: 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm².
 
 #### Wie tief dürfen LiFePO4- und AGM-Batterien entladen werden?
 
@@ -330,7 +330,7 @@ Nein. Der Planer ist eine Web-Anwendung: Er öffnet sich im Browser, es gibt nic
 
 #### Wie berechnet der Planer den Kabelquerschnitt?
 
-Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 70 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
+Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V, 1,44 V bei 48 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 185 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.
 
 #### Trennrelais oder Ladebooster — was gehört in den Schaltplan?
 
@@ -1400,10 +1400,10 @@ Die Tabelle listet den gewählten Querschnitt nach Ampere und einfacher Länge, 
 | 50 A | 25* | 25* | 25* | 25 | 50 | 50 |
 | 63 A | 25* | 25* | 25 | 35 | 50 | 70 |
 | 80 A | 50* | 50* | 50* | 50 | 70 | 95 |
-| 100 A | 70* | 70* | 70* | 70* | 95 | —† |
-| 150 A | 120* | 120* | 120* | 120* | —† | —† |
+| 100 A | 70* | 70* | 70* | 70* | 95 | 120 |
+| 150 A | 120* | 120* | 120* | 120* | 120 | 150 |
 
-Hinweis zur Tabelle: Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm² im Planer (205,8 A, Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt. ‡ 95 mm² liegt außerhalb der modellierten Belastbarkeitsreihe (1,5 bis 70 mm²). † Bei 100 A über 10 m reicht auch 95 mm² nicht (0,363 V, 3,02 %).
+Hinweis zur Tabelle: Ströme über 205,8 A überschreiten die Design-Grenze von 185 mm² im Planer (Tabellenwert × 0,7). * Größer als der reine Spannungsfall, weil im Fahrzeug mindestens 1,5 mm² gelten (DIN VDE 0100-721) oder die Strombelastbarkeit des Modells mehr verlangt.
 
 ### Wie dick muss das Kabel sein?
 
@@ -1431,7 +1431,7 @@ A = Querschnitt in mm², L = einfache Leitungslänge in Metern, I = Betriebsstro
 
 Die Tabelle unten zeigt die Bemessung über 5 m einfache Leitungslänge bei 12 V, berechnet mit dem eigenen 12V-Planer. Alle Werte folgen der Formel und werden auf verfügbare Normgrößen aufgerundet.
 
-Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, nicht die Wärme. Die hier modellierte Normreihe endet bei 70 mm² — reicht sie nicht, helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.
+Was die Tabelle zeigt: Bei 10 A über 5 m bestimmt der Spannungsfall die Wahl, nicht die Wärme. Die hier modellierte Normreihe endet bei 185 mm² — reicht sie nicht, helfen eine kürzere Strecke, eine aufgeteilte Leitung oder ein 24-V-Bordnetz.
 
 *Bemessung über 5 m einfache Leitungslänge bei 12 V (Modellwerte, 3 % Spannungsfall)*
 
@@ -1455,7 +1455,7 @@ Zwei Zahlen stehen in jeder Zeile, weil sie oft verwechselt werden: Der Tabellen
 
 Normverweis: DIN VDE 0100-721 verlangt für die Leitungen im Fahrzeug mindestens 1,5 mm² — auch wenn die Formel für eine 20-W-LED weniger ergeben würde. Für die Landstrom-Verlängerung gilt Tabelle 721.1 (bei 16 A mindestens 2,5 mm²). Massive Leiter der Klasse 1 (typische NYM-J) sind im Fahrzeug unzulässig; zulässig sind Leiter der Klasse 5 oder Klasse 2 mit mindestens 7 Drähten beziehungsweise umhüllte flexible Leitungen. Die 12-V-Anlage wird zusätzlich nach DIN EN 1648-1/-2 ausgelegt.
 
-*Normreihe 1,5 bis 70 mm² — Modellwerte (Tabellenwerte nach DIN VDE 0298-4, B2; Derating 0,7 als Modellannahme)*
+*Normreihe 1,5 bis 185 mm² — Modellwerte (Tabellenwerte nach DIN VDE 0298-4, B2; Derating 0,7 als Modellannahme)*
 
 | Querschnitt | Tabelle | Design (×0,7) | Größte Sicherung |
 | --- | --- | --- | --- |
@@ -1539,7 +1539,7 @@ Parallel verlegte Leitungen sind elektrisch möglich, aber im Fahrzeug nur mit g
 
 #### Warum rundet der Rechner immer auf?
 
-Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 mm² empfiehlt. Zwischengrößen sind am Markt zwar erhältlich, aber nicht Teil dieser modellierten Reihe. Aufrunden ist die konservative Richtung: mehr Querschnitt bedeutet weniger Spannungsfall und mehr Sicherungsreserve.
+Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 · 35 · 50 · 70 · 95 · 120 · 150 · 185 mm² empfiehlt. Zwischengrößen sind am Markt zwar erhältlich, aber nicht Teil dieser modellierten Reihe. Aufrunden ist die konservative Richtung: mehr Querschnitt bedeutet weniger Spannungsfall und mehr Sicherungsreserve.
 
 ### Modellannahmen
 - Der Spannungsfall wird bei 20 °C Leitertemperatur gerechnet. Betriebswarm liegt der Widerstand höher; das ist die übliche Planungsgrundlage, kein Messwert.
@@ -2686,7 +2686,7 @@ Der Strom steigt überproportional mit der Leistung, weil die Verluste im Wechse
 
 ### Zuleitung: kurz halten und dick wählen
 
-Die Tabelle macht sichtbar, warum die Zuleitung so kurz wie möglich sein sollte: Bei 1 000 W entscheidet der Meter über die nächste Normgröße. Bei 2 000 W reicht die modellierte Normreihe selbst auf 1,5 m nicht mehr; dann hilft nur ein größerer Querschnitt außerhalb des Modells oder ein 24-V-Bordnetz. Ein Wechselrichter, der 1 m neben der Batterie sitzt, braucht deutlich weniger Kupfer als einer am Heck.
+Die Tabelle macht sichtbar, warum die Zuleitung so kurz wie möglich sein sollte: Bei 1 000 W entscheidet der Meter über die nächste Normgröße, und schon 2 000 W fordern auf 1,5 m die größte Normstufe (185 mm²). Bei 3 000 W (294 A) reicht die modellierte Normreihe bis 185 mm² (205,8 A) nicht mehr; dann hilft nur ein größerer Querschnitt außerhalb des Modells oder ein 24-V-Bordnetz. Ein Wechselrichter, der 1 m neben der Batterie sitzt, braucht deutlich weniger Kupfer als einer am Heck.
 
 Auch die 230-V-Seite sollte nicht ignoriert werden: Ein langes, dünnes Ausgangskabel verschiebt die Verluste nur — aber die bleiben Verluste.
 
@@ -2699,7 +2699,7 @@ Auch die 230-V-Seite sollte nicht ignoriert werden: Ein langes, dünnes Ausgangs
 | 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
 | 3.000 W | 294 A | außerhalb der Normreihe | — | — |
 
-Hinweis zur Tabelle: Der Querschnitt folgt dem Spannungsfall, die Sicherung der Leitungsgrenze. Die Tabelle nennt die größte zulässige Sicherung des Modells, nicht eine 125-%-Reserve für Dauerlast: Bei 1.000 W (98 A) liegt die 100-A-Sicherung bereits sehr nah am Dauerstrom; für Dauerlast ist mehr Reserve oder ein 24-V-System sinnvoll. Bei 2.000 W und 3.000 W reicht die modellierte Normreihe bis 70 mm² nicht; die Tabelle weist das aus. Dann sind 24 V oder eine größere, fachlich ausgelegte Leitung nötig — zum Beispiel zwei parallele Leitungen mit gleicher Länge und getrennter Absicherung. Die konkrete Ausführung plant eine Fachkraft.
+Hinweis zur Tabelle: Der Querschnitt folgt dem Spannungsfall, die Sicherung der Leitungsgrenze. Die Tabelle nennt die größte zulässige Sicherung des Modells, nicht eine 125-%-Reserve für Dauerlast: Bei 1.000 W (98 A) liegt die 100-A-Sicherung bereits sehr nah am Dauerstrom, und 2.000 W (196 A) erfordern bei 1,5 m bereits 185 mm² mit 200-A-Sicherung am oberen Rand der Normreihe (205,8 A); für Dauerlast ist mehr Reserve oder ein 24-V-System sinnvoll. Bei 3.000 W (294 A) reicht die modellierte Normreihe bis 185 mm² (205,8 A) nicht mehr; die Tabelle weist das aus. Dann sind 24 V oder eine größere, fachlich ausgelegte Leitung nötig — zum Beispiel zwei parallele Leitungen mit gleicher Länge und getrennter Absicherung. Die konkrete Ausführung plant eine Fachkraft.
 
 ### Absicherung und Anschluss
 
@@ -2741,7 +2741,7 @@ Wechselrichter-Ausgänge sind elektronisch strombegrenzt — sie verhalten sich 
 
 #### Wie viel Strom zieht ein 2000-W-Wechselrichter aus der 12-V-Batterie?
 
-Rechnerisch rund 196 A: 2 000 W Ausgangsleistung bei einem Wirkungsgrad von 0,85 und der Entladeschlussspannung von 12,0 V. Die Zuleitung über 1,5 m liegt damit außerhalb der modellierten Normreihe bis 70 mm²; nötig sind ein größerer Querschnitt außerhalb des Modells oder ein 24-V-Bordnetz. Die Sicherung schützt den Leiter, nicht das Gerät.
+Rechnerisch rund 196 A: 2 000 W Ausgangsleistung bei einem Wirkungsgrad von 0,85 und der Entladeschlussspannung von 12,0 V. Über 1,5 m liegt die Zuleitung damit bei 185 mm² (200-A-Sicherung) am oberen Rand der modellierten Normreihe (205,8 A); für höhere Dauerlasten (etwa 3 000 W mit rund 294 A) oder mehr Reserve sind ein 24-V-Bordnetz oder eine fachlich geplante Parallelführung nötig. Die Sicherung schützt den Leiter, nicht das Gerät.
 
 #### Reicht ein 1000-W-Wechselrichter für eine Kaffeemaschine?
 
@@ -2948,7 +2948,7 @@ Die vollständige Topologie mit Landstrom, vorgelagertem 230-V-Ladegerät, verri
 | 1.500 W | 6,5 A | 147 A | 120,0 mm² | 160 A |
 | 2.000 W | 8,7 A | 196 A | 185,0 mm² | 200 A |
 
-Hinweis zur Tabelle: Berechnet mit denselben Funktionen wie im Planer (`sizeCable`, `dischargeFloorVoltage`, `VDE_INVERTER_EFFICIENCY`). Ab 2.000 W überschreitet der 12-V-Eingangsstrom die modellierte Normreihe bis 70 mm² — dann sind ein 24-V-Bordnetz oder eine fachlich ausgelegte Sonderleitung nötig.
+Hinweis zur Tabelle: Berechnet mit denselben Funktionen wie im Planer (`sizeCable`, `dischargeFloorVoltage`, `VDE_INVERTER_EFFICIENCY`). Bei 2.000 W (196 A) erreicht die 12-V-Zuleitung über 1,5 m bereits die größte Normstufe (185 mm² / 200 A); oberhalb von 205,8 A (etwa bei 3.000 W) überschreitet der Strom die modellierte Normreihe bis 185 mm² — dann sind ein 24-V-Bordnetz oder eine fachlich ausgelegte Sonderleitung nötig.
 
 - [NVS-Vorlage (Landstrom + Ladegerät + Wechselrichter) im Planer öffnen](https://12v-planer.de/planer/?template=nvs-230v): Vorkonfigurierte 230-V-Topologie mit verriegelter 16-A-NVS und getrenntem Ladegerät.
 - [AES- & 12-V-Kühlschrank richtig vom Wechselrichter trennen](https://12v-planer.de/camper-elektrik/kuehlschrank-12v/): Warum der 230-V-Kühlschrankzweig vor der NVS liegt und wie 12 V / D+ arbeiten.
@@ -3095,7 +3095,7 @@ Die folgende Tabelle aus dem Leitungsmodell zeigt, warum ein großer 230-V-Verbr
 
 ### Rechenvergleich: DC-Zuleitung eines 12-V-Wechselrichters (1,5 m)
 
-Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter ersetzen möchte, sollte den DC-Eingangsstrom nicht unterschätzen. Schon ab 1 800 W verlässt die Zuleitung im 12-V-Modell die genormte Tabellenreihe bis 70 mm².
+Wer eine Powerstation der 1 800-W- oder 2 000-W-Klasse durch einen festen 12-V-Wechselrichter ersetzen möchte, sollte den DC-Eingangsstrom nicht unterschätzen. Schon 1 800 W (~176 A, 150,0 mm²) und 2 000 W (~196 A, 185 mm²) liegen am oberen Rand der modellierten Normreihe (1,5 bis 185 mm², max. 205,8 A); noch höhere Lasten (etwa 3 000 W) überschreiten die Reihe vollständig.
 
 *Modellrechnung: DC-Zuleitung am 12-V-Festverbau über 1,5 m einfache Länge (Wirkungsgrad 0,85; U_min 12,0 V)*
 
@@ -3106,7 +3106,7 @@ Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter 
 | 1.800 W | 176 A | 150,0 mm² | 160 A | 0,51 % |
 | 2.000 W | 196 A | 185,0 mm² | 200 A | 0,46 % |
 
-Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 70 mm² ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
+Hinweis zur Tabelle: Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 185 mm² (205,8 A) ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.
 
 ### Powerstation im Fahrzeug sicher laden: vier Wege im Vergleich
 
@@ -4904,7 +4904,7 @@ Die Zuleitung zum Booster ist der anspruchsvollste Teil der Anlage: Sie führt d
 | 50 A | 4 m | 25,0 mm² | 2,3 % | 50 A | Strombelastbarkeit |
 | 50 A | 6 m | 35,0 mm² | 2,5 % | 50 A | Spannungsfall |
 
-Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 25,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 70 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
+Hinweis zur Tabelle: Fortsetzung: Bei 30 A über 8 m fordert die Rechnung 25,0 mm², bei 50 A über 8 m 50,0 mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 185 mm²; ist mehr nötig, meldet der Planer das statt zu runden.
 
 #### Welche Grenze den Querschnitt bestimmt
 

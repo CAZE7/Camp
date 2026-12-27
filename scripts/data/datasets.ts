@@ -18,6 +18,7 @@ import {
   DEFAULT_DCDC_EFFICIENCY,
   DEFAULT_VEHICLE_BASE_LOAD_AMPS,
 } from '../../lib/alternator';
+import { formatMaxCrossSectionLabel, formatMaxDesignCurrentLabel } from '../../lib/ampacityFormat';
 import { BATTERY_CHEMISTRIES, DEFAULT_CHARGE_WINDOW_HOURS } from '../../lib/batterySizing';
 import {
   MAX_STANDARD_CROSS_SECTION_MM2,
@@ -328,7 +329,7 @@ export function buildCapabilitiesDataset(buildId: string) {
         modelLimits: [
           `Normreihe von ${MIN_STANDARD_CROSS_SECTION_MM2} bis ${MAX_STANDARD_CROSS_SECTION_MM2} mm² (Kupfer, PVC, Verlegeart B2, 30 °C, 2 belastete Adern).`,
           `Pauschales Derating von ${DERATE_FACTOR} (max. modellierter Dauerstrom ${maxDesignCurrentA} A bei ${MAX_STANDARD_CROSS_SECTION_MM2} mm²).`,
-          'Oberhalb von 70 mm² oder 120,4 A wird exceedsStandardRange / beyondModeledRange gemeldet und keine Sicherung ausgegeben.',
+          `Oberhalb von ${formatMaxCrossSectionLabel()} oder ${formatMaxDesignCurrentLabel()} wird exceedsStandardRange / beyondModeledRange gemeldet und keine Sicherung ausgegeben.`,
         ],
         disclaimer: PLANNING_AID_DISCLAIMER,
       },

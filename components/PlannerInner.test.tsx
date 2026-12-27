@@ -1,6 +1,14 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PlannerInner from './PlannerInner';
+import {
+  flushPlannerStorage,
+  getSaveFailure,
+  plannerDebouncedStorage,
+  resetSaveFailure,
+} from '../store/storage';
+import { useProjectLibraryStore } from '../store/useProjectLibraryStore';
+import { saveFailureNotice } from './planner/utils/saveFailureText';
 
 vi.mock('next/dynamic', async () => {
   const { OnboardingWizard } = await import('./planner/OnboardingWizard');
@@ -405,14 +413,19 @@ describe('PlannerInner — responsives Layout', () => {
     });
   });
 
-  it('Desktop: derselbe Kanal funktioniert unverändert', () => {
+  it('Desktop: derselbe Kanal funktioniert unverändert', async () => {
     render(<PlannerInner />);
     (plannerState.setPlannerMessage as ReturnType<typeof vi.fn>).mockClear();
 
     act(() => {
       window.dispatchEvent(new CustomEvent('planner-save', { detail: {} }));
     });
-    expect(plannerState.setPlannerMessage).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(plannerState.setPlannerMessage).toHaveBeenCalledWith({
+        type: 'success',
+        message: 'Plan gespeichert (lokal in diesem Browser).',
+      });
+    });
   });
 
   it('A2/Desktop: Chrome-Leiste statt Handy-Hülle', () => {
@@ -914,6 +927,80 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       expect(plannerState.setPlannerMessage).not.toHaveBeenCalled();
     } finally {
       plannerState.readOnlyShare = false;
+    }
+  });
+
+  it('wartet bei Ctrl+S auf flushActiveProject und meldet einen aktiven Speicherfehler als error', async () => {
+    let resolveFlush!: (value: boolean) => void;
+    const flushPromise = new Promise<boolean>((resolve) => {
+      resolveFlush = resolve;
+    });
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    const flushSpy = vi
+      .spyOn(useProjectLibraryStore.getState(), 'flushActiveProject')
+      .mockImplementation(() => {
+        plannerDebouncedStorage.setItem('elektroplaner-planner-v1', '{}');
+        flushPlannerStorage();
+        return flushPromise;
+      });
+
+    try {
+      render(<PlannerInner />);
+      (plannerState.setPlannerMessage as ReturnType<typeof vi.fn>).mockClear();
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }));
+      });
+
+      expect(flushSpy).toHaveBeenCalledTimes(1);
+      // Solange flushActiveProject noch läuft, darf keine Meldung erscheinen.
+      expect(plannerState.setPlannerMessage).not.toHaveBeenCalled();
+
+      const activeFailure = getSaveFailure();
+      expect(activeFailure).not.toBeNull();
+
+      await act(async () => {
+        resolveFlush(false);
+        await flushPromise;
+      });
+
+      expect(plannerState.setPlannerMessage).toHaveBeenCalledWith({
+        type: 'error',
+        message: saveFailureNotice(activeFailure!),
+      });
+    } finally {
+      flushSpy.mockRestore();
+      setItemSpy.mockRestore();
+      resetSaveFailure();
+    }
+  });
+
+  it('meldet bei planner-save nach erfolgreichem flushActiveProject ohne Speicherfehler den lokalen Erfolg', async () => {
+    resetSaveFailure();
+    const flushSpy = vi
+      .spyOn(useProjectLibraryStore.getState(), 'flushActiveProject')
+      .mockResolvedValue(true);
+
+    try {
+      render(<PlannerInner />);
+      (plannerState.setPlannerMessage as ReturnType<typeof vi.fn>).mockClear();
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent('planner-save'));
+      });
+
+      await waitFor(() => {
+        expect(plannerState.setPlannerMessage).toHaveBeenCalledWith({
+          type: 'success',
+          message: 'Plan gespeichert (lokal in diesem Browser).',
+        });
+      });
+      expect(flushSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      flushSpy.mockRestore();
+      resetSaveFailure();
     }
   });
 

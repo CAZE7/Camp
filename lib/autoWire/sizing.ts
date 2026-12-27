@@ -499,7 +499,7 @@ export function applyFuseSizes(
       // Kein Norm-Fuse-Map-Eintrag für >70 mm². Größte bekannte Normstufe ist
       // konservativ (kleiner als die tatsächliche Belastbarkeit des Leiters).
       edge.data.fuseSize = sizing.selectFuse(fuseCurrent, MAX_CROSS_SECTION);
-      edge.data.fuseWarning = fuseCurrent > sizing.maxFuse(MAX_CROSS_SECTION);
+      edge.data.fuseWarning = !sizing.isFuseFeasible(fuseCurrent, MAX_CROSS_SECTION);
       continue;
     }
 
@@ -710,7 +710,7 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
       const maxFuse = acSizing.maxFuse(MAX_CROSS_SECTION);
       edge.data.fuseSize =
         rating !== undefined && rating <= maxFuse ? rating : acSizing.selectFuse(I, MAX_CROSS_SECTION);
-      edge.data.fuseWarning = !acSizing.valid || I > maxFuse;
+      edge.data.fuseWarning = !acSizing.valid || maxFuse === 0 || I > maxFuse;
       continue;
     }
     // ELEC-003 (B3): Eine deklarierte Anschluss-Absicherung ist das REALE
@@ -725,7 +725,9 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
       crossSection = acThermal.crossSectionMm2;
     }
     if (rating !== undefined) {
-      const protectionCs = crossSectionForFuse(rating);
+      const protectionCs = acSizing.isReference
+        ? crossSectionForFuse(rating)
+        : VDE_SIZES.find((s) => acSizing.maxFuse(s) >= rating);
       if (protectionCs !== undefined && protectionCs > crossSection) {
         crossSection = protectionCs;
       }
@@ -743,7 +745,10 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
     // Modellgrenze wird nie „70 mm² reicht" behauptet.
     if (!acSizing.isReference || !acSizing.valid) {
       edge.data.fuseWarning =
-        !acSizing.valid || acThermal?.status === 'outside-model' || I > acSizing.iz(crossSection);
+        !acSizing.valid ||
+        acSizing.maxFuse(crossSection) === 0 ||
+        acThermal?.status === 'outside-model' ||
+        I > acSizing.iz(crossSection);
     }
   }
 }
@@ -784,32 +789,37 @@ export function markInfeasibleSizing(
   sysVoltage: Volts,
   allEdges: CableEdge[] = []
 ): void {
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const nodeMap = new Map(nodes.map((node) => [node.id, node]));
   for (const edge of dcEdges) {
     if (!edge.data) edge.data = {};
     const I = modelCurrentOf(nodes, allEdges, edge.id);
     const cs = edgeCrossSection(edge, MIN_CROSS_SECTION);
+    const lookupCs = cs > MAX_CROSS_SECTION ? MAX_CROSS_SECTION : cs;
     // Plus-Leiter: schutzbezogen — keine Normsicherung trägt den Strom bei
     // diesem Querschnitt (I_B ≤ I_n ≤ I_z, isFuseFeasible kapselt das).
+    // Solar-Plus-Leiter tragen den 1,56×Isc-Sicherungsboden (ELE-007).
     // Minus-Leiter: rein thermisch — eine Rückleitung wird nicht abgesichert,
     // maßgeblich ist Iz = Tabellenwert × 0,7. Beide Fälle sind für den Nutzer
     // derselbe Befund: „diese Leitung ist bei diesem Strom nicht ausführbar“.
     const isPlusConductor = edge.sourceHandle?.includes('plus') ?? false;
-    const sizing = cableSizingFor(edge.data ?? {});
-    const infeasible = isPlusConductor ? !sizing.isFuseFeasible(I, cs) : I > sizing.iz(cs);
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
+    const solarPanel = isPlusConductor ? solarPanelEndOf(sourceNode, targetNode) : undefined;
+    const checkCurrent = solarPanel ? Math.max(I, solarFuseFloorOf(solarPanel)) : I;
+    const sizing = cableSizingFor(edge.data ?? {});
+    const noStandardFuse = isPlusConductor && sizing.maxFuse(lookupCs) === 0;
+    const infeasible = isPlusConductor
+      ? !sizing.isFuseFeasible(checkCurrent, lookupCs)
+      : checkCurrent > sizing.iz(lookupCs);
     const fusedBusbarSlot = isPlusConductor ? fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode) : null;
-    const solarPanel = solarPanelEndOf(sourceNode, targetNode);
-    const fuseCurrent = solarPanel ? Math.max(I, solarFuseFloorOf(solarPanel)) : I;
     const slotUnsafe =
       fusedBusbarSlot !== null && fusedBusbarSlot.rating !== null
-        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, fuseCurrent, cs, sizing)
+        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, checkCurrent, cs, sizing)
         : false;
     // Ungültige Verlegebedingungen sind eine DATENLÜCKE, kein Rechenfehler:
     // die Leitung wird als nicht ausführbar markiert, statt still mit der
     // 30-°C-Referenz weiterzurechnen (Regel M).
-    edge.data.fuseWarning = !sizing.valid || (I > 0 && infeasible) || slotUnsafe;
+    edge.data.fuseWarning = !sizing.valid || noStandardFuse || (checkCurrent > 0 && infeasible) || slotUnsafe;
   }
 }
 
