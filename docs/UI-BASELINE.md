@@ -260,6 +260,16 @@ Aktualisiert wurden ausschließlich die sechs betroffenen Linux-Aufnahmen
 `tests/e2e/visual.spec.ts-snapshots/`; alle übrigen Routen-Bilder und die
 DE-Pixel-Baselines blieben unverändert.
 
+**Durchgeführter Refresh (2026-12-27, nach PR #946)** — PR #946 (`9a277573`)
+hat die mobile Bottom-Nav auf fünf Tabs umgestellt und das doppelte untere
+Padding auf `/` (`pb-24` → `pb-8`, exakt −64 px) entfernt, was die vier
+mobilen Startseiten-Aufnahmen auf 375×5536 px bzw. 393×5496 px verkürzte
+(visuell ohne Clipping/Überlappung geprüft). Aktualisiert wurden ausschließlich
+die vier betroffenen Linux-Aufnahmen
+`route-start-{light,dark}-{mobile-375,touch-pixel5}-linux.png` in
+`tests/e2e/visual.spec.ts-snapshots/`; alle übrigen Routen-Bilder und die
+DE-Pixel-Baselines blieben unverändert.
+
 ## 5. Lokale Nicht-Pixel-Gates
 
 Auch ohne Playwright-Browser schützen diese schnellen Checks die Baseline:
