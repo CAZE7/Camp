@@ -1159,7 +1159,8 @@ export function FlowCanvas() {
   // Über den Strukturschlüssel aus IDs und Typen bleibt die Map-Referenz
   // bei reinen Positions-Drags und Daten-Edits identisch, sodass
   // React.memo auf allen 12 Elektro-Knoten greift.
-  const designatorStructureKey = JSON.stringify(rawNodes.map((node) => [node.id, node.type ?? null]));
+  const canonicalNodes = viewMode === 'water' ? waterNodes : nodes;
+  const designatorStructureKey = JSON.stringify(canonicalNodes.map((node) => [node.id, node.type ?? null]));
   const designators = React.useMemo(() => {
     const pairs = JSON.parse(designatorStructureKey) as Array<[string, string | null]>;
     return designatorMapFor(pairs.map(([id, type]) => ({ id, type })));

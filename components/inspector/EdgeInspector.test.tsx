@@ -793,3 +793,52 @@ describe('EdgeInspector — Schreibschutz-Modus (readOnly)', () => {
     expect(onChangeAcProtection).not.toHaveBeenCalled();
   });
 });
+
+describe('Single-line bundled cable indicator and delete label', () => {
+  const dcEdge: Edge<CableEdgeData> = {
+    id: 'e-inv-plus',
+    source: 'bus-plus',
+    target: 'inv-1',
+    data: { edgeDomain: 'DC_12V', length: 2.5, crossSection: 35, fuseSize: 150 },
+  };
+
+  it('shows bundled conductor notice in EdgeInspector when bundledConductorCount > 1 and hides it for unbundled edges', () => {
+    const { rerender } = render(<EdgeInspector edge={dcEdge} onChangeLength={vi.fn()} />);
+    expect(screen.queryByTestId('edge-single-line-bundle-notice')).not.toBeInTheDocument();
+
+    rerender(<EdgeInspector edge={dcEdge} bundledConductorCount={2} onChangeLength={vi.fn()} />);
+    const notice = screen.getByTestId('edge-single-line-bundle-notice');
+    expect(notice).toBeVisible();
+    expect(notice).toHaveTextContent('Gebündelte Leitung · 2 Leiter (Plus + Minus)');
+    expect(notice).toHaveTextContent(
+      'Länge, Querschnitt und Verlegebedingungen gelten für alle Leiter im Bündel. Sicherungsdaten gelten für den Plusleiter.'
+    );
+  });
+
+  it('shows AC sync scope notice when an AC bundled cable is edited in single-line view', () => {
+    const acEdge: Edge<CableEdgeData> = {
+      id: 'e-ac-l',
+      source: 'inv-1',
+      target: 'sock-1',
+      data: { edgeDomain: 'AC_230V', length: 3, crossSection: 2.5, fuseSize: 16 },
+    };
+    render(<EdgeInspector edge={acEdge} bundledConductorCount={3} onChangeLength={vi.fn()} />);
+    const notice = screen.getByTestId('edge-single-line-bundle-notice');
+    expect(notice).toHaveTextContent('Gebündelte Leitung · 3 Leiter (L/N/PE)');
+    expect(notice).toHaveTextContent(
+      'Länge, Querschnitt, Verlegebedingungen und AC-Schutzorgan gelten für alle Leiter im Bündel.'
+    );
+  });
+
+  it('renders bundle delete button label in Inspector when bundledConductorCount > 1', () => {
+    render(
+      <Inspector
+        selectedEdge={dcEdge}
+        bundledConductorCount={2}
+        onChangeLength={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Bündel löschen \(2 Leiter\)/i })).toBeInTheDocument();
+  });
+});
