@@ -185,7 +185,8 @@ export function evaluateDesignBudget(
         invalidConditionEdges.push(edge.id);
         return undefined;
       }
-      return sizing.iz(crossSection);
+      const modeledCrossSection = crossSection > MAX_CROSS_SECTION ? MAX_CROSS_SECTION : crossSection;
+      return sizing.iz(modeledCrossSection);
     })
     .filter((value): value is number => value !== undefined && value > 0);
   const cableLimit = minOf(cableLimits);
