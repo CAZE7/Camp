@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 
 import { isGa4ReleaseConfigured } from '@/lib/sitePrivacy';
 import {
@@ -12,6 +12,48 @@ import {
 import { buildGa4ConfigParams, captureUtmParams, clearStoredUtmParams, readStoredUtmParams } from './utm';
 
 const GA_ID = 'G-Q7E3XL4T34';
+
+/** Einmaliges Sitzungs-Flag, damit das erneut geöffnete Banner nach Reload den Fokus erhält. */
+export const ANALYTICS_CONSENT_FOCUS_KEY = '12v-consent-focus';
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+function consumeConsentFocusFlag(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const pending = window.sessionStorage.getItem(ANALYTICS_CONSENT_FOCUS_KEY) === '1';
+    if (pending) {
+      window.sessionStorage.removeItem(ANALYTICS_CONSENT_FOCUS_KEY);
+    }
+    return pending;
+  } catch {
+    return false;
+  }
+}
+
+function restoreFocusAfterDismiss(): void {
+  if (typeof document === 'undefined') return;
+  const main = document.getElementById('main');
+  if (main instanceof HTMLElement) {
+    if (!main.hasAttribute('tabindex')) {
+      main.setAttribute('tabindex', '-1');
+    }
+    main.focus();
+    return;
+  }
+  const candidates = document.body.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+  for (const candidate of candidates) {
+    if (
+      !candidate.closest('.analytics-consent') &&
+      !candidate.hasAttribute('hidden') &&
+      candidate.getAttribute('aria-hidden') !== 'true'
+    ) {
+      candidate.focus();
+      return;
+    }
+  }
+}
 
 declare global {
   interface Window {
@@ -105,6 +147,7 @@ function calcNameFor(element: Element | null): string | null {
 export function Analytics() {
   const [ask, setAsk] = useState(false);
   const [storageError, setStorageError] = useState(false);
+  const asideRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isLive()) return;
@@ -138,6 +181,13 @@ export function Analytics() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!ask) return;
+    if (consumeConsentFocusFlag()) {
+      asideRef.current?.focus();
+    }
+  }, [ask]);
+
   if (!ask) return null;
 
   const decide = (granted: boolean) => {
@@ -150,15 +200,24 @@ export function Analytics() {
     setStorageError(false);
     if (granted) loadGtag();
     else clearStoredUtmParams();
+    restoreFocusAfterDismiss();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      decide(false);
+    }
   };
 
   return (
     <aside
+      ref={asideRef}
+      tabIndex={-1}
       className="analytics-consent"
-      role="dialog"
-      aria-live="polite"
       aria-label="Einwilligung in die Reichweitenmessung"
       aria-describedby="analytics-consent-copy"
+      onKeyDown={onKeyDown}
     >
       <p id="analytics-consent-copy">
         Darf 12V-Planer mit Google Analytics statistisch zählen, welche Seiten und Rechner genutzt werden?
@@ -202,6 +261,11 @@ export function CookieSettingsLink() {
     // bleibt das Google-Tag wegen fehlender Einwilligung ungeladen.
     clearAnalyticsConsent();
     clearStoredUtmParams();
+    try {
+      window.sessionStorage.setItem(ANALYTICS_CONSENT_FOCUS_KEY, '1');
+    } catch {
+      // Blockierter Speicher darf Widerruf und Neuladen nicht verhindern.
+    }
     window.location.reload();
   };
 
