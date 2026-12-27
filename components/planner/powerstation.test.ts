@@ -167,17 +167,38 @@ describe('Powerstation composite node — presets, template, safety checks & ene
       },
     ];
 
-    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const reportOverload = verificationReportFor(nodes, edges);
+    const engineOverload = reportOverload.events.find((e) => e.ruleId === 'AMP-012-powerstation-dc-out');
+    expect(engineOverload).toBeDefined();
+    expect(engineOverload?.kind).toBe('VIOLATION');
+    expect(engineOverload?.severity).toBe('CRITICAL_SAFETY');
+    expect(engineOverload?.allowedLimit).toBe(10);
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges, reportOverload));
     const dcOverload = result.current.find((w) => w.ruleId === 'AMP-012-powerstation-dc-out');
     expect(dcOverload).toBeDefined();
     expect(dcOverload?.type).toBe('critical');
+    expect(dcOverload?.remedy).toBe(engineOverload?.autoFixRemedy);
 
-    // Fehlende maxDcOutAmps ⇒ explizite UNKNOWN-Warnung
+    // Fehlende maxDcOutAmps ⇒ explizite UNVERIFIABLE-Warnung aus verifyPlan (Regel M)
     const nodesMissingLimit = nodes.map((n) =>
       n.id === 'ps-1' ? { ...n, data: { ...n.data, maxDcOutAmps: undefined } } : n
     );
-    const { result: missingResult } = renderHook(() => useLiveValidation(nodesMissingLimit, edges));
-    expect(missingResult.current.some((w) => w.ruleId === 'AMP-012-powerstation-dc-out-unknown')).toBe(true);
+    const reportMissing = verificationReportFor(nodesMissingLimit, edges);
+    expect(
+      reportMissing.events.some(
+        (e) => e.ruleId === 'AMP-012-powerstation-dc-out' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    const { result: missingResult } = renderHook(() =>
+      useLiveValidation(nodesMissingLimit, edges, reportMissing)
+    );
+    expect(
+      missingResult.current.some(
+        (w) =>
+          w.ruleId === 'AMP-012-powerstation-dc-out' && w.unverified === true && w.status === 'incomplete'
+      )
+    ).toBe(true);
   });
 
   it('meldet NET-002 bei ≥ 2 230-V-Verbrauchern im IT-Netz und UNVERIFIABLE bei fehlender Netzform', () => {

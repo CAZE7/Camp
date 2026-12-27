@@ -654,7 +654,8 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       planerMd!.content.slice(rulesSectionStart, waterRulesSectionStart),
       'utf8'
     );
-    expect(rulesSectionBytes).toBeLessThan(8192);
+    // 40 Prüfregeln (~8,4 KiB kompakt tabellarisch); Obergrenze verhindert versehentliches Aufblähen um formalTest/limitation
+    expect(rulesSectionBytes).toBeLessThan(9216);
 
     expect(planerMd?.content).toContain('[water-rules.json](https://12v-planer.de/data/water-rules.json)');
     expect(planerMd?.content).toContain(

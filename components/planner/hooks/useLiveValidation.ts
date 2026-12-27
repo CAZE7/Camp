@@ -1630,82 +1630,9 @@ export function useLiveValidation(
       }
     }
 
-    for (const ps of powerstations) {
-      const psData = ps.data as Record<string, unknown> | undefined;
-      const label = nodeLabel(ps, 'Powerstation');
-      const maxDcOutAmps = Number(psData?.maxDcOutAmps ?? 0);
-      const dcOutEdges = (edgesBySource.get(ps.id) ?? []).filter((edge) => {
-        const sh = edge.sourceHandle ?? '';
-        return sh === 'dc_out_plus' || sh === 'plus';
-      });
-
-      if (!Number.isFinite(maxDcOutAmps) || maxDcOutAmps <= 0) {
-        warnings.push({
-          id: `powerstation-dc-out-unknown-${ps.id}`,
-          category: 'estimation',
-          type: 'warning',
-          status: 'incomplete',
-          unverified: true,
-          title: 'Max. 12-V-Ausgangsstrom der Powerstation fehlt',
-          focusId: ps.id,
-          focusType: 'node',
-          ruleId: 'AMP-012-powerstation-dc-out-unknown',
-          measuredValue: 'maxDcOutAmps fehlt',
-          expectedValue: 'max. 12-V-DC-Ausgangsstrom laut Datenblatt (z. B. 10 A oder 30 A)',
-          unit: '',
-          source: 'Regel M: fehlende Eingabe ⇒ UNKNOWN; Modell prüft 12-V-Last gegen maxDcOutAmps',
-          remedy: 'Maximalen 12-V-DC-Ausgangsstrom (A) im Powerstation-Inspektor eintragen.',
-          message: `Hinweis: An der Powerstation „${label}“ ist der maximal zulässige 12-V-Ausgangsstrom nicht eingetragen. Die 12-V-Überlastprüfung ist damit unbewertet.`,
-        });
-        continue;
-      }
-
-      if (dcOutEdges.length === 0) continue;
-
-      const dcOutCurrents = dcOutEdges.map((edge) => ({
-        edge,
-        current: currentModel.byEdgeId.get(edge.id)?.operatingCurrent ?? null,
-      }));
-      if (dcOutCurrents.some((entry) => entry.current === null)) {
-        warnings.push({
-          id: `powerstation-dc-out-current-unknown-${ps.id}`,
-          category: 'estimation',
-          type: 'info',
-          status: 'incomplete',
-          unverified: true,
-          title: '12-V-Ausgangsstrom der Powerstation nicht bestimmbar',
-          focusId: ps.id,
-          focusType: 'node',
-          ruleId: 'AMP-012-powerstation-dc-out',
-          measuredValue: 'unbestimmt',
-          expectedValue: `max. ${maxDcOutAmps} A`,
-          unit: 'A',
-          source: 'Topologie-Strommodell (getCableCurrents)',
-          remedy: 'Leistung (W) oder Strom (A) aller angeschlossenen 12-V-Verbraucher eintragen.',
-          message: `Hinweis: Der 12-V-Ausgangsstrom der Powerstation „${label}“ ist nicht bestimmbar — Prüfung gegen ${maxDcOutAmps} A nicht möglich.`,
-        });
-        continue;
-      }
-
-      const dcOutLoadA = dcOutCurrents.reduce((sum, entry) => sum + (entry.current ?? 0), 0);
-      if (dcOutLoadA > maxDcOutAmps + 1e-9) {
-        warnings.push({
-          id: `powerstation-dc-out-overload-${ps.id}`,
-          category: 'safety',
-          type: 'critical',
-          title: '12-V-DC-Ausgang der Powerstation überlastet',
-          focusId: ps.id,
-          focusType: 'node',
-          ruleId: 'AMP-012-powerstation-dc-out',
-          measuredValue: `${dcOutLoadA.toFixed(1)} A`,
-          expectedValue: `max. ${maxDcOutAmps} A`,
-          unit: 'A',
-          source: 'Topologie-Strommodell (getCableCurrents) vs. maxDcOutAmps',
-          remedy: `12-V-Gesamtlast auf ≤ ${maxDcOutAmps} A reduzieren oder eine Powerstation mit höherem 12-V-DC-Ausgang (z. B. 30 A Anderson) wählen.`,
-          message: `Kritisch: Die angeschlossenen 12-V-Verbraucher ziehen ${dcOutLoadA.toFixed(1)} A — der 12-V-Ausgang der Powerstation „${label}“ ist aber auf max. ${maxDcOutAmps} A begrenzt.`,
-        });
-      }
-    }
+    // --- Rule AMP-012: Powerstation 12-V-DC-Ausgang ---
+    // Wird zentral in `lib/verify/ampacity.ts` (`checkPowerstationDcOutAmpacity`)
+    // geprüft und oben über `verificationWarnings(report)` in `warnings` eingespeist.
 
     // --- Rule E: DC-DC Charger Connection ---
     dcdcChargers.forEach((charger) => {

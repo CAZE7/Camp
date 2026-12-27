@@ -1,5 +1,13 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-12-27 — Powerstation-Regel AMP-012 in Engine (`lib/verify/`) & Erweiterte Safety-Gates
+
+**Anlass:** `AMP-012-powerstation-dc-out` lief zuvor ausschließlich im UI-Hook `components/planner/hooks/useLiveValidation.ts`, sodass die kopflose Verifikations-Engine (`verifyPlan`) überlastete Powerstation-12-V-Ausgänge nicht meldete. Zudem fehlten Referenz-, Mutations- und Invarianten-Gates für Powerstations, `lib/ladeboosterSizing.ts`, `lib/verify/autoFixPlan.ts` und `TOPO-004-ground-loop`.
+
+**Verhalten:** `AMP-012-powerstation-dc-out` (`CRITICAL_SAFETY`, Pass 3, `CAMP_MODEL`) ist nun zentral in `lib/verify/types.ts`, `lib/verify/rules.ts` und `lib/verify/ampacity.ts` (`checkPowerstationDcOutAmpacity`) registriert und wird in `runPass3` ausgeführt. `useLiveValidation.ts` konsumiert den Befund über `verificationWarnings(report)` ohne doppelte Rechenlogik. Fehlende/nicht positive `maxDcOutAmps` oder unbekannte 12-V-Lastströme liefern regelkonform `UNVERIFIABLE` (Regel M).
+
+**Baseline-Diff (`test/invariants/verdict-snapshot.test.ts`, `components/planner/utils/verificationWarnings.test.ts`):** Bewusste Ergänzung der 40. Regel in `RULE_MATRIX` (`rulesApplied` 39 → 40). Da keiner der sechs Golden-Master-Referenzpläne eine Powerstation enthält, steigt `notApplicable` je Plan um +1 und die `certificateHash`-Werte aktualisieren sich entsprechend; sämtliche Verdikte, `passed`-, `failed`-, `unprovable`-Zahlen, `decisionRatio` und `eventCounts` bleiben unverändert. AutoWire-Kanten und Routing-Ergebnisse sind unberührt.
+
 ## LEDGER 2026-12-25 — Zweipolige Sammelschienen, Shunt-Nennströme (AMP-010/AMP-011) & Eigene Modelle
 
 **Anlass:** Neue Verifikationsregeln `AMP-010-busbar-ampacity` (inkl. `role: 'dual'` und integrierter Zweigsicherungen) und `AMP-011-shunt-ampacity`. `TEMPLATE_AUTARK` (Basis für `knownPlans/complex.json`) trägt nun explizit `rating: 250` an `busbar-plus` und `busbar-minus`, damit der Standardplan keine behebbaren Datenlücken ausweist.

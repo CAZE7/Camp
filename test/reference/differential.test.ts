@@ -61,7 +61,16 @@ import type { Edge as ReactFlowEdge, Node as ReactFlowNode } from '@xyflow/react
 import { evaluateDesignBudget } from '../../lib/autoWire/designBudget';
 import { sizeSolarArray } from '../../lib/solarSizing';
 import { effectiveSurgeMultiplier, sizeInverter, type InverterLoadCategory } from '../../lib/inverterSizing';
-import { calculateEnergyBalance, type SolarYieldPresetId } from '../../lib/energyBalance';
+import {
+  calculateEnergyBalance,
+  computeBatteryStats,
+  type SolarYieldPresetId,
+} from '../../lib/energyBalance';
+import {
+  calculateLadeboosterSizing,
+  classifyLadeboosterDeviceClass,
+  type LadeboosterChemistry,
+} from '../../lib/ladeboosterSizing';
 import {
   countPendingHandoffs,
   effectiveSolarHandoff,
@@ -133,14 +142,18 @@ import {
   refDailyRechargeAh,
   refEffectiveSurgeMultiplier,
   refFiveDaySoc,
+  refClassifyLadeboosterDeviceClass,
+  refLadeboosterSizing,
   refMpptBatteryChargeCurrent,
   refPeukertFactor,
+  refPowerstationBatteryStats,
   refRequiredMpptAmps,
   refScaledMppVoltage,
   refSizeBattery,
   refSizeInverter,
   refSizeSolarArray,
   refSolarStringMetrics,
+  refWeightedMpptEfficiency,
 } from './rm5-energy';
 
 /** Toleranz: Gleitkomma-Rauschen, keine fachliche Toleranz. */
@@ -1786,5 +1799,155 @@ describe('Höhere Module — BOM, CircuitTable, DashboardMetrics & SizingHandoff
       ])
     ).toBe(400);
     expect(countPendingHandoffs({ roofSolar: { totalWatts: 400, panelCount: 2, updatedAt: 1 } })).toBe(1);
+  });
+});
+
+// ============================================================================
+// 11. RM-5 Erweiterung — Ladebooster-Sizing & Powerstation-Energiebilanz
+// ============================================================================
+
+describe('RM-5 — Ladebooster-Sizing & Powerstation-Energiebilanz: Produktiv ↔ Referenz', () => {
+  it('calculateLadeboosterSizing und classifyLadeboosterDeviceClass stimmen über Chemie-, C-Raten- und Lichtmaschinen-Gitter exakt mit RM-5 überein', () => {
+    const chemistries: readonly LadeboosterChemistry[] = ['lifepo4', 'lead'];
+    const batterySizes = [80, 150, 330, 600];
+    const driveHoursList = [1, 3, 5, 12];
+    const alternators = [90, 150, 180, 250];
+
+    for (const chemistry of chemistries) {
+      for (const batteryAh of batterySizes) {
+        for (const driveHours of driveHoursList) {
+          for (const alternatorA of alternators) {
+            const prod = calculateLadeboosterSizing({ batteryAh, chemistry, driveHours, alternatorA });
+            const ref = refLadeboosterSizing({ batteryAh, chemistry, driveHours, alternatorA });
+            const label = `${chemistry} ${batteryAh}Ah ${driveHours}h ${alternatorA}A`;
+
+            expect(prod.minCurrentA, label).toBeCloseTo(ref.minCurrentA, 9);
+            expect(prod.maxCurrentA, label).toBeCloseTo(ref.maxCurrentA, 9);
+            expect(prod.targetCurrentA, label).toBeCloseTo(ref.targetCurrentA, 9);
+            expect(prod.sizedCurrentA, label).toBeCloseTo(ref.sizedCurrentA, 9);
+            expect(prod.cRate, label).toBeCloseTo(ref.cRate, 9);
+            expect(prod.windowPosition, label).toBe(ref.windowPosition);
+            expect(prod.deviceClass, label).toBe(ref.deviceClass);
+            expect(prod.boosterInputA, label).toBeCloseTo(ref.boosterInputA, 9);
+            expect(prod.totalAlternatorLoadA, label).toBeCloseTo(ref.totalAlternatorLoadA, 9);
+            expect(prod.alternatorUtilizationPercent, label).toBeCloseTo(ref.alternatorUtilizationPercent, 9);
+            expect(prod.alternatorState, label).toBe(ref.alternatorState);
+          }
+        }
+      }
+    }
+
+    for (const currentA of [0, 35, 35.01, 75, 75.01, 100, 100.01, 130, 130.01, 200]) {
+      expect(classifyLadeboosterDeviceClass(currentA), `${currentA} A`).toBe(
+        refClassifyLadeboosterDeviceClass(currentA)
+      );
+    }
+  });
+
+  it('Powerstation-Kapazitätsaggregation und MPPT-Wirkungsgrad-Gewichtung stimmen exakt mit RM-5 überein', () => {
+    const sysVoltage = 12.8;
+
+    // Fall 1: Reine Powerstation (2048 Wh LiFePO4) + Solar
+    const psOnlyNodes: Node[] = [
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'DELTA 2 Max', capacityWh: 2048, chemistry: 'LiFePO4', maxPvIsc: 15 },
+      },
+      {
+        id: 'sol-1',
+        type: 'solar',
+        position: { x: 0, y: 100 },
+        data: { label: 'Solar', watts: 400 },
+      },
+      {
+        id: 'c-1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Kühlbox', watts: 64, hours: 8 },
+      },
+    ];
+    const prodPsOnly = computeBatteryStats(psOnlyNodes, 40, sysVoltage);
+    const refPsOnly = refPowerstationBatteryStats({
+      powerstations: [{ capacityWh: 2048, chemistry: 'LiFePO4' }],
+      systemVoltageV: sysVoltage,
+    });
+    expect(prodPsOnly.nominalCapacityAh).toBeCloseTo(refPsOnly.nominalCapacityAh, 9);
+    expect(prodPsOnly.usableCapacityAh).toBeCloseTo(refPsOnly.usableCapacityAh, 9);
+    expect(prodPsOnly.effectiveDod).toBeCloseTo(refPsOnly.effectiveDod, 9);
+
+    // Fall 2: Hybrid (AGM-Hausbank 100 Ah + LiFePO4-Powerstation 1024 Wh) + MPPT-Regler (98 %, 30 A) + Powerstation (15 A)
+    const hybridNodes: Node[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'AGM', capacity: 100, chemistry: 'AGM', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 0, y: 120 },
+        data: { label: 'DELTA 2', capacityWh: 1024, chemistry: 'LiFePO4', maxPvIsc: 15 },
+      },
+      {
+        id: 'mppt-1',
+        type: 'mpptController',
+        position: { x: 150, y: 0 },
+        data: { label: 'SmartSolar', amps: 30, efficiency: 98 },
+      },
+      {
+        id: 'sol-1',
+        type: 'solar',
+        position: { x: 150, y: 120 },
+        data: { label: 'Solar', watts: 300 },
+      },
+      {
+        id: 'c-1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Kühlbox', watts: 48, hours: 10 },
+      },
+    ];
+    const prodHybridBalance = calculateEnergyBalance({
+      nodes: hybridNodes,
+      edges: [],
+      systemVoltage: sysVoltage,
+      calculatedSolarWatts: 0,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+    const baseOnly = computeBatteryStats(
+      [hybridNodes[0]!],
+      prodHybridBalance.consumption.totalAh,
+      sysVoltage
+    );
+    const refHybridBat = refPowerstationBatteryStats({
+      baseNominalAh: baseOnly.nominalCapacityAh,
+      baseUsableAh: baseOnly.usableCapacityAh,
+      baseEffectiveDod: baseOnly.effectiveDod,
+      powerstations: [{ capacityWh: 1024, chemistry: 'LiFePO4' }],
+      systemVoltageV: sysVoltage,
+    });
+    const refMpptEff = refWeightedMpptEfficiency([
+      { kind: 'powerstation', amps: 15 },
+      { kind: 'mppt', efficiency: 98, amps: 30 },
+    ]);
+    const refRech = refDailyRechargeAh({
+      installedSolarWp: 300,
+      yieldKwhPerKwpDay: REF_SOLAR_YIELD_PRESETS.summer_central_eu!.yieldKwhPerKwpDay,
+      mpptEfficiency: refMpptEff,
+      systemVoltageV: sysVoltage,
+    });
+
+    const prodHybridStats = computeBatteryStats(
+      hybridNodes,
+      prodHybridBalance.consumption.totalAh,
+      sysVoltage
+    );
+    expect(prodHybridBalance.nominalCapacityAh).toBeCloseTo(refHybridBat.nominalCapacityAh, 9);
+    expect(prodHybridBalance.usableCapacityAh).toBeCloseTo(refHybridBat.usableCapacityAh, 9);
+    expect(prodHybridStats.effectiveDod).toBeCloseTo(refHybridBat.effectiveDod, 9);
+    expect(prodHybridBalance.recharge.solarAh).toBeCloseTo(refRech.solarAh, 9);
   });
 });
