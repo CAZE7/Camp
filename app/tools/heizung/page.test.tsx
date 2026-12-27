@@ -143,6 +143,37 @@ describe('HeatingCalculatorPage', () => {
 
     expect(screen.getAllByText(/Heizung zu schwach/i).length).toBeGreaterThan(0);
   });
+
+  it('updates metrics, validation alerts, and heater description when selecting vehicle and heater via native select', () => {
+    render(<HeatingCalculatorPage />);
+
+    const vehicleSelect = screen.getByRole('combobox', { name: 'Fahrzeug' }) as HTMLSelectElement;
+    const heaterSelect = screen.getByRole('combobox', { name: 'Heizgerät' }) as HTMLSelectElement;
+
+    expect(vehicleSelect.tagName).toBe('SELECT');
+    expect(heaterSelect.tagName).toBe('SELECT');
+
+    // Heater option labels include power range, fuel type, and recommended marker
+    const optionTexts = Array.from(heaterSelect.options).map((o) => o.textContent ?? '');
+    expect(optionTexts.some((t) => t.includes('800–2000 W') && t.includes('Diesel'))).toBe(true);
+    expect(optionTexts.some((t) => t.includes('Empfohlen'))).toBe(true);
+
+    // Selecting a larger vehicle increases volume and surface metrics
+    const resultsCard = document.getElementById('section-ergebnis')!;
+    const initialVolume = within(resultsCard).getByText('m³').closest('p')?.textContent;
+    fireEvent.change(vehicleSelect, { target: { value: 'sprinter-l3' } });
+    expect(vehicleSelect.value).toBe('sprinter-l3');
+    const updatedVolume = within(resultsCard).getByText('m³').closest('p')?.textContent;
+    expect(updatedVolume).not.toBe(initialVolume);
+
+    // Selecting a different heater updates the description card below the selector
+    const heaterCard = document.getElementById('section-heizgeraet')!;
+    fireEvent.change(heaterSelect, { target: { value: 'truma-combi-4' } });
+    expect(heaterSelect.value).toBe('truma-combi-4');
+    expect(
+      within(heaterCard).getByText(/Kombinierte Gasheizung mit integriertem Warmwasserboiler/i)
+    ).toBeInTheDocument();
+  });
 });
 
 /**

@@ -4,7 +4,7 @@ import type React from 'react';
 import { useState, useMemo } from 'react';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { NativeSelect } from '@/components/ui/NativeSelect';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -131,29 +131,21 @@ function VehicleConfiguration({
         <Label htmlFor="vehicle" className="sr-only">
           Fahrzeug
         </Label>
-        <Select
+        <NativeSelect
+          id="vehicle"
           value={selectedVehicleId}
-          items={Object.fromEntries(
-            vehicleTemplates.map((v) => [v.id, `${v.brand} ${v.model} ${v.version}`])
-          )}
-          onValueChange={(val) => val && setSelectedVehicleId(val)}
+          onChange={(event) => {
+            const val = event.target.value;
+            if (val) setSelectedVehicleId(val);
+          }}
+          className="h-12 border-control-border bg-bone text-base font-medium"
         >
-          <SelectTrigger id="vehicle" className="h-12 border-control-border bg-bone text-base font-medium">
-            <SelectValue placeholder="Wähle dein Fahrzeug" />
-          </SelectTrigger>
-          <SelectContent className="border-rule">
-            {vehicleTemplates.map((v) => (
-              <SelectItem key={v.id} value={v.id} className="cursor-pointer px-4 py-3 focus:bg-paper">
-                <div className="flex flex-col">
-                  <span className="font-medium text-ink">
-                    {v.brand} {v.model}
-                  </span>
-                  <span className="text-xs text-ink-soft">{v.version}</span>
-                </div>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          {vehicleTemplates.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.brand} {v.model} – {v.version}
+            </option>
+          ))}
+        </NativeSelect>
       </CardContent>
     </Card>
   );
@@ -197,34 +189,24 @@ function HeaterSelection({
         <Label htmlFor="heater" className="sr-only">
           Heizgerät
         </Label>
-        <Select
+        <NativeSelect
+          id="heater"
           value={selectedHeaterId}
-          items={Object.fromEntries(HEATER_CATALOG.map((h) => [h.id, h.name]))}
-          onValueChange={(val) => val && setSelectedHeaterId(val)}
+          onChange={(event) => {
+            const val = event.target.value;
+            if (val) setSelectedHeaterId(val);
+          }}
+          className="h-12 border-control-border bg-bone text-base font-medium"
         >
-          <SelectTrigger id="heater" className="h-12 border-control-border bg-bone text-base font-medium">
-            <SelectValue placeholder="Wähle dein Heizgerät" />
-          </SelectTrigger>
-          <SelectContent className="border-rule">
-            {HEATER_CATALOG.map((h) => (
-              <SelectItem key={h.id} value={h.id} className="cursor-pointer px-4 py-3 focus:bg-paper">
-                <div className="flex flex-col">
-                  <span className="font-medium text-ink">
-                    {h.name}
-                    {h.id === recommendedHeaterId && (
-                      <span className="caption-xs ml-2 inline-flex items-center gap-1 font-semibold tracking-wider text-oxide uppercase">
-                        <Check className="h-3 w-3" aria-hidden="true" /> Empfohlen
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-xs text-ink-soft">
-                    Leistung: {h.minPower} W – {h.maxPower} W · {h.type}
-                  </span>
-                </div>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          {HEATER_CATALOG.map((h) => {
+            const recommendedSuffix = h.id === recommendedHeaterId ? ' — Empfohlen' : '';
+            return (
+              <option key={h.id} value={h.id}>
+                {`${h.name} (${h.minPower}–${h.maxPower} W · ${h.type})${recommendedSuffix}`}
+              </option>
+            );
+          })}
+        </NativeSelect>
 
         {selected && (
           <div className="border border-rule bg-paper p-3 text-sm text-ink-soft">{selected.description}</div>
