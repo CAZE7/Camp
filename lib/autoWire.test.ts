@@ -2968,19 +2968,19 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
 
       const slotPlus = out.edges.find(
         (ed) =>
-          ed.source === 'lynx' &&
-          ed.target === 'ebl' &&
-          ed.sourceHandle?.startsWith('slot-') &&
-          ed.sourceHandle.endsWith('-plus') &&
-          ed.targetHandle === 'plus'
+          ed.source === 'ebl' &&
+          ed.target === 'lynx' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle?.startsWith('slot-') &&
+          ed.targetHandle.endsWith('-plus')
       );
       const slotMinus = out.edges.find(
         (ed) =>
-          ed.source === 'lynx' &&
-          ed.target === 'ebl' &&
-          ed.sourceHandle?.startsWith('slot-') &&
-          ed.sourceHandle.endsWith('-minus') &&
-          ed.targetHandle === 'minus'
+          ed.source === 'ebl' &&
+          ed.target === 'lynx' &&
+          ed.sourceHandle === 'minus' &&
+          ed.targetHandle?.startsWith('slot-') &&
+          ed.targetHandle.endsWith('-minus')
       );
 
       expect(slotPlus).toBeDefined();
