@@ -73,6 +73,33 @@ describe('sizeSolarArray', () => {
     });
     expect(manual.isManualYield).toBe(true);
     expect(manual.effectiveYieldKwhPerKwpDay).toBe(2.5);
+
+    const decEntry = manual.monthlyCoverage[11]!;
+    expect(decEntry.isManualOverride).toBe(true);
+    expect(decEntry.baseYieldKwhPerKwpDay).toBe(2.5);
+    expect(decEntry.effectiveYieldKwhPerKwpDay).toBe(2.5);
+    expect(decEntry.coverageFactor).toBeCloseTo(manual.coverageFactor, 6);
+    expect(decEntry.isSelfSustaining).toBe(true);
+    for (const entry of manual.monthlyCoverage) {
+      if (entry.month !== 12) {
+        expect(entry.isManualOverride).toBe(false);
+        expect(entry.baseYieldKwhPerKwpDay).toBe(getMonthlyFlatRoofYield('central_europe', entry.month));
+      }
+    }
+
+    const manualWithDerate = sizeSolarArray({
+      dailyEnergyWh: 1000,
+      systemVoltageV: 12,
+      panelWatts: 100,
+      regionId: 'central_europe',
+      month: 12,
+      yieldKwhPerKwpDay: 2.0,
+      deratePercent: 20,
+    });
+    const decDerated = manualWithDerate.monthlyCoverage[11]!;
+    expect(decDerated.isManualOverride).toBe(true);
+    expect(decDerated.effectiveYieldKwhPerKwpDay).toBeCloseTo(manualWithDerate.effectiveYieldKwhPerKwpDay, 6);
+    expect(decDerated.coverageFactor).toBeCloseTo(manualWithDerate.coverageFactor, 6);
   });
 
   it('verrechnet einen Abschlag für Ausrichtung und Verschattung', () => {
