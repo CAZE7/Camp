@@ -5,14 +5,17 @@ name: Auto-Merge Stitch-Bot-PRs
 # nicht im Entwurf (Draft) stehen.
 #
 # Repo-Invarianten (AGENTS.md K6 / scripts/ci/workflows.test.ts):
-#   - Top-Level `permissions: { contents: read }` (Least Privilege).
-#   - Schreibrechte liegen strikt auf dem Job: `pull-requests: write` für
-#     `gh pr merge --auto`, `contents: write` für `--delete-branch`.
-#   - Kein `actions/checkout` nötig (nur `gh` auf dem Runner), daher auch
-#     keine SHA-Pins / kein persist-credentials erforderlich — der
-#     workflow-übergreifende Write-Permission-Allowlist (nur Pages-Jobs in
-#     deploy.yml) bleibt unberührt, weil dieser Workflow kein
-#     `security-events`/kein `id-token` verlangt.
+#   - Top-Level und Job-Level `permissions: { contents: read }` (Least Privilege).
+#   - Kein `secrets.GITHUB_TOKEN` für `gh pr merge --auto`: Merges über das
+#     Standard-Workflow-Token unterdrücken nachgelagerte `on: push`-Workflows
+#     (deploy.yml, codeql.yml, routing-diagnostic.yml). Stattdessen erzeugt
+#     `actions/create-github-app-token` (40-Zeichen-SHA-Pin) ein kurzlebiges
+#     GitHub-App-Installationstoken mit `contents: write` und
+#     `pull-requests: write`.
+#   - Fehlen `vars.AUTO_MERGE_APP_ID` oder `secrets.AUTO_MERGE_APP_PRIVATE_KEY`,
+#     meldet der Workflow einen klaren Fehler und überspringt Auto-Merge ohne
+#     Fallback.
+#   - Kein `actions/checkout` nötig (nur Token-Erzeugung + `gh` auf dem Runner).
 #   - `timeout-minutes` ist gesetzt, damit ein hängender Lauf das Gate nicht
 #     blockiert.
 #   - Diese Datei ist 1:1 mit docs/ci/workflows/auto-merge-stitch.yml
@@ -32,13 +35,48 @@ jobs:
     timeout-minutes: 5
     if: github.event.pull_request.user.login == 'google-labs-stitch[bot]' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       PR_URL: ${{ github.event.pull_request.html_url }}
     steps:
+      - name: GitHub-App-Konfiguration prüfen
+        id: check-app-config
+        env:
+          AUTO_MERGE_APP_ID: ${{ vars.AUTO_MERGE_APP_ID }}
+          AUTO_MERGE_APP_PRIVATE_KEY_SET: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+
+          MISSING=()
+          if [ -z "${AUTO_MERGE_APP_ID}" ]; then
+            MISSING+=("vars.AUTO_MERGE_APP_ID")
+          fi
+          if [ "${AUTO_MERGE_APP_PRIVATE_KEY_SET}" != "true" ]; then
+            MISSING+=("secrets.AUTO_MERGE_APP_PRIVATE_KEY")
+          fi
+
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "::error::Auto-Merge übersprungen: Fehlende GitHub-App-Konfiguration (${MISSING[*]}). Kein Fallback auf das Standard-Workflow-Token — Einrichtung siehe docs/CI.md."
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          echo "configured=true" >> "${GITHUB_OUTPUT}"
+
+      - name: GitHub-App-Token erzeugen
+        id: app-token
+        if: steps.check-app-config.outputs.configured == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Auto-Merge (squash) aktivieren
+        if: steps.check-app-config.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
 

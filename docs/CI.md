@@ -21,7 +21,7 @@ Sechs Kern-Workflows, eine einzige Quelle für die Qualitätsprüfung:
 | `.github/workflows/baselines.yml`         | `workflow_dispatch` (manuell)                                          | Nimmt Linux-Pixel-Baselines fail-fast neu auf, prüft generierte PNGs und lädt `pixel-baselines` strikt hoch    |
 | `.github/workflows/auto-merge-stitch.yml` | Pull Request (`opened`, `reopened`, `ready_for_review`, `synchronize`) | Aktiviert GitHub Auto-Merge (squash) für PRs des `google-labs-stitch[bot]` aus demselben Repo (nicht im Draft) |
 
-Der Auto-Merge-Workflow ist ein reines Steuerungs-Workflow (nur `gh`-Aufrufe, kein `actions/checkout`): Er setzt ausschließlich Job-Ebene `pull-requests: write` (für `gh pr merge --auto`) und `contents: write` (für `--delete-branch`), während das Top-Level strikt `contents: read` bleibt. Damit greift er nicht in die Write-Permission-Allowlist der Pages-Jobs (deploy.yml) ein. Er ist 1:1 mit `docs/ci/workflows/auto-merge-stitch.yml` identisch (vom Workflow-Test geprüft).
+Der Auto-Merge-Workflow ist ein reiner Steuerungs-Workflow (kein `actions/checkout`, Top-Level- und Job-Permissions strikt `contents: read`): Er erzeugt per 40-Zeichen-SHA-gepinnter Action `actions/create-github-app-token` ein kurzlebiges GitHub-App-Installationstoken (`vars.AUTO_MERGE_APP_ID` + `secrets.AUTO_MERGE_APP_PRIVATE_KEY`) statt `secrets.GITHUB_TOKEN` und übergibt es an `gh pr view` sowie `gh pr merge --auto --squash --delete-branch`. Dadurch löst GitHub nach abgeschlossenem Auto-Merge reguläre `push`-Events auf `main` aus (`deploy.yml`, `codeql.yml`, `routing-diagnostic.yml`). Fehlen Variable oder Secret, meldet der Workflow einen klaren Fehler (`::error::`) und überspringt Auto-Merge ohne Fallback auf `secrets.GITHUB_TOKEN`. Er ist 1:1 mit `docs/ci/workflows/auto-merge-stitch.yml` identisch (vom Workflow-Test geprüft).
 
 ```
 pull_request / merge_group ─► ci.yml ─────► quality.yml
@@ -74,6 +74,30 @@ shellcheck \
   scripts/git-hooks/pre-push \
   scripts/maintenance/cleanup-merged-branches.sh
 ```
+
+### 1.3 Auto-Merge über GitHub-App-Token & Catch-up-Deploy
+
+GitHub unterdrückt nachgelagerte `on: push`-Workflows (`deploy.yml`, `codeql.yml`, `routing-diagnostic.yml`), wenn Auto-Merge mit dem Standard-`secrets.GITHUB_TOKEN` aktiviert wurde. Deshalb authentifiziert sich `.github/workflows/auto-merge-stitch.yml` ausschließlich über eine dedizierte, minimal berechtigte GitHub App:
+
+1. **GitHub App registrieren** (_Settings → Developer settings → GitHub Apps → New GitHub App_):
+   - Name z. B. `camp-auto-merge`, Webhook deaktivieren (`Active` aus).
+   - **Repository permissions** (ausschließlich diese beiden Scopes vergeben):
+     - `Contents`: `Read and write`
+     - `Pull requests`: `Read and write`
+   - **Ausdrücklich nicht vergeben**: `Workflows`, `Pages`, `Actions`, `Security events`.
+2. **Private Key erzeugen & App installieren**:
+   - In den App-Einstellungen unter _Private keys_ einen neuen PEM-Schlüssel generieren (niemals ins Repository oder in Workflow-Logs schreiben).
+   - App unter _Install App_ ausschließlich für das Repository `CAZE7/Camp` installieren.
+3. **Repository-Variable & Secret hinterlegen** (_Settings → Secrets and variables → Actions_):
+   - **Variable** `AUTO_MERGE_APP_ID` (`vars.AUTO_MERGE_APP_ID`): App-ID aus den App-Einstellungen.
+   - **Secret** `AUTO_MERGE_APP_PRIVATE_KEY` (`secrets.AUTO_MERGE_APP_PRIVATE_KEY`): vollständiger PEM-Inhalt des Private Keys.
+   - Fehlen `AUTO_MERGE_APP_ID` oder `AUTO_MERGE_APP_PRIVATE_KEY`, bricht der Prüfschritt vor der Token-Erzeugung mit `::error::` ab und überspringt Auto-Merge ohne Fallback auf `secrets.GITHUB_TOKEN`.
+4. **Einmaliger Catch-up-Deploy nach Aktivierung (`workflow_dispatch`)**:
+   - Um GitHub Pages nach zuvor übersprungenen Auto-Merge-Commits einmalig auf den aktuellen Stand von `main` inklusive SLSA-Provenance zu bringen, `deploy.yml` manuell auf `main` auslösen:
+     ```bash
+     gh workflow run deploy.yml --ref main
+     ```
+     (Alternativ in GitHub: _Actions → Deploy to GitHub Pages → Run workflow → Branch `main`_.)
 
 ## 2. Härtungen gegenüber dem Vorgängerstand
 
@@ -131,6 +155,7 @@ und Workflow-Liste gemeinsam angepasst werden.
 - `quality.yml` enthält den blockierenden `workflow-lint`-Job (`actionlint` mit `shellcheck` + `shellcheck` für alle Repository-Shell-Skripte)
 - `codeql.yml` scannt `javascript-typescript` und `actions`, setzt `timeout-minutes > 0` und beschränkt `security-events: write` strikt auf den `analyze`-Job
 - `baselines.yml` verbietet `continue-on-error: true`, prüft generierte PNG-Snapshots vor dem Upload und erzwingt auf `actions/upload-artifact` `if-no-files-found: error` ohne `if: always()` (nur `Befund zusammenfassen` behält `if: always()`)
+- `auto-merge-stitch.yml` verbietet `secrets.GITHUB_TOKEN`, prüft `vars.AUTO_MERGE_APP_ID` und `secrets.AUTO_MERGE_APP_PRIVATE_KEY` vor dem Token-Minting, nutzt ein SHA-gepinntes `actions/create-github-app-token` mit `contents: read`-Job-Permissions und setzt `timeout-minutes > 0`
 - Minimale Berechtigungen und SHA-Pins auf allen Actions
 
 ### 3.2 Kaputtes Lockfile scheitert reproduzierbar

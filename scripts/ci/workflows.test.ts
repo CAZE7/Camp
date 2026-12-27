@@ -653,8 +653,62 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
+  it('auto-merge-stitch.yml nutzt ein SHA-gepinntes GitHub-App-Token statt secrets.GITHUB_TOKEN', () => {
+    expect(WORKFLOW_FILES).toContain('auto-merge-stitch.yml');
+    const raw = rawWorkflowCode('auto-merge-stitch.yml');
+    expect(raw, 'auto-merge-stitch.yml darf secrets.GITHUB_TOKEN nicht verwenden').not.toContain(
+      'secrets.GITHUB_TOKEN'
+    );
+
+    const workflow = readWorkflow('auto-merge-stitch.yml');
+    expect(workflow.permissions).toEqual({ contents: 'read' });
+
+    const job = workflow.jobs['enable-auto-merge'];
+    expect(job, 'enable-auto-merge-Job fehlt in auto-merge-stitch.yml').toBeDefined();
+    expect(job?.['timeout-minutes']).toBeGreaterThan(0);
+    expect(job?.permissions).toEqual({ contents: 'read' });
+
+    const steps = job?.steps ?? [];
+    expect(
+      steps.some((step) => step.uses?.startsWith('actions/checkout')),
+      'auto-merge-stitch.yml darf kein actions/checkout einführen'
+    ).toBe(false);
+
+    const configIndex = steps.findIndex(
+      (step) =>
+        step.env?.['AUTO_MERGE_APP_ID']?.includes('vars.AUTO_MERGE_APP_ID') &&
+        step.env?.['AUTO_MERGE_APP_PRIVATE_KEY_SET']?.includes('secrets.AUTO_MERGE_APP_PRIVATE_KEY')
+    );
+    expect(configIndex, 'Konfigurations-Prüfschritt für App-ID und Private Key fehlt').toBeGreaterThanOrEqual(
+      0
+    );
+    const configStep = steps[configIndex]!;
+    expect(configStep.id).toBeTruthy();
+
+    const tokenIndex = steps.findIndex((step) => step.uses?.startsWith('actions/create-github-app-token@'));
+    expect(tokenIndex, 'actions/create-github-app-token-Schritt fehlt').toBeGreaterThan(configIndex);
+    const tokenStep = steps[tokenIndex]!;
+    const [, tokenRef] = tokenStep.uses!.split('@');
+    expect(tokenRef).toMatch(/^[0-9a-f]{40}$/);
+    expect(tokenStep.id).toBeTruthy();
+    expect(tokenStep.if).toContain(`steps.${configStep.id}.outputs.`);
+    expect(tokenStep.with?.['app-id']).toBe('${{ vars.AUTO_MERGE_APP_ID }}');
+    expect(tokenStep.with?.['private-key']).toBe('${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}');
+    expect(tokenStep.with?.['permission-contents']).toBe('write');
+    expect(tokenStep.with?.['permission-pull-requests']).toBe('write');
+
+    const mergeIndex = steps.findIndex(
+      (step) => step.run?.includes('gh pr merge') && step.run?.includes('--auto --squash --delete-branch')
+    );
+    expect(mergeIndex, 'gh pr merge-Schritt fehlt in auto-merge-stitch.yml').toBeGreaterThan(tokenIndex);
+    const mergeStep = steps[mergeIndex]!;
+    expect(mergeStep.if).toContain(`steps.${configStep.id}.outputs.`);
+    const tokenEnvValue = mergeStep.env?.['GH_TOKEN'] ?? mergeStep.env?.['GITHUB_TOKEN'] ?? '';
+    expect(tokenEnvValue).toBe(`\${{ steps.${tokenStep.id}.outputs.token }}`);
+  });
+
   it('Jobs haben ein Zeitlimit, damit hängende Läufe nicht das Gate blockieren', () => {
-    for (const file of ['quality.yml', 'deploy.yml', 'codeql.yml']) {
+    for (const file of ['quality.yml', 'deploy.yml', 'codeql.yml', 'auto-merge-stitch.yml']) {
       const workflow = readWorkflow(file);
       for (const [jobId, job] of Object.entries(workflow.jobs)) {
         if (job.uses) continue; // Reusable-Workflow-Aufruf erbt sein Limit.
