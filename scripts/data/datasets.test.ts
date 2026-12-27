@@ -121,6 +121,7 @@ import {
 } from '../../components/planner/utils/bom';
 import { exportPlanImage } from '../../components/planner/utils/exportPlanImage';
 import { buildPrintReportHtml } from '../../components/planner/utils/printReport';
+import { CABLE_SIZING_BOUNDS } from '../../components/rechner/inputBounds';
 import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
   DATA_FILE_NAMES,
@@ -230,6 +231,33 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
     const cableSizingCalc = cap.calculators.find((entry) => entry.id === 'cable-sizing');
     expect(cableSizingCalc).toBeDefined();
+    const cableCurrentInput = cableSizingCalc?.inputs.find((input) => input.name === 'currentA');
+    const cableLengthInput = cableSizingCalc?.inputs.find((input) => input.name === 'lengthM');
+    expect(cableCurrentInput && 'bounds' in cableCurrentInput ? cableCurrentInput.bounds : undefined).toEqual(
+      CABLE_SIZING_BOUNDS.currentA
+    );
+    expect(cableLengthInput && 'bounds' in cableLengthInput ? cableLengthInput.bounds : undefined).toEqual(
+      CABLE_SIZING_BOUNDS.lengthM
+    );
+
+    const inverterCalc = cap.calculators.find((entry) => entry.id === 'inverter-sizing');
+    expect(inverterCalc).toBeDefined();
+    expect(inverterCalc?.deepLink.queryParams).toContain('loads[0].name');
+    const inverterLoadNameInput = inverterCalc?.inputs.find((input) => input.name === 'loads[].name');
+    expect(inverterLoadNameInput).toMatchObject({
+      name: 'loads[].name',
+      type: 'string',
+      required: false,
+      urlParam: true,
+      maxLength: 60,
+    });
+    const inverterEfficiencyInput = inverterCalc?.inputs.find((input) => input.name === 'efficiency');
+    expect(inverterEfficiencyInput).toMatchObject({ name: 'efficiency', urlParam: false });
+
+    const batteryCalc = cap.calculators.find((entry) => entry.id === 'battery-sizing');
+    const chargeWindowInput = batteryCalc?.inputs.find((input) => input.name === 'chargeWindowHours');
+    expect(chargeWindowInput).toMatchObject({ name: 'chargeWindowHours', urlParam: false });
+
     const allCeilingLimits = [...cap.modelLimits, ...(cableSizingCalc?.modelLimits ?? [])].join('\n');
     expect(allCeilingLimits).toContain(`${MAX_STANDARD_CROSS_SECTION_MM2} mm²`);
     expect(allCeilingLimits).toContain(String(MAX_MODELED_DESIGN_CURRENT_A));

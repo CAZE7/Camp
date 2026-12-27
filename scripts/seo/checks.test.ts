@@ -7,6 +7,7 @@ import {
   checkContentRevisionTime,
   checkDataAlternateLink,
   checkEditorialMarkers,
+  checkEmptyMarkdownTables,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
@@ -19,6 +20,7 @@ import {
   checkPage,
   checkSitemap,
   checkStructuredData,
+  checkUnexpandedTemplateTokens,
   checkUnlinkedSourceNorms,
   exportFileCandidates,
   heavyLibrariesLoaded,
@@ -1728,6 +1730,36 @@ describe('checkCapabilityParity', () => {
       })
     ).toEqual([]);
   });
+
+  it('meldet veraltete 5-Rechner-Angaben und ignoriert legitime 5-Passes- oder 6-Rechner-Texte', () => {
+    const staleCalculators = [
+      'Einstieg, alle fünf Elektro-Rechner und JSON-Datensätze.',
+      'Alle 5 eigenständigen Elektro-Rechner im Überblick.',
+      'In allen fünf Rechnern verfügbar.',
+    ].join('\n');
+    const findings = checkCapabilityParity('public/llms-tools.txt', staleCalculators, {
+      checkStaleVoltages: false,
+      checkStaleTemplates: false,
+      checkStaleAmpacityCeiling: false,
+      checkStaleCalculators: true,
+    });
+    expect(findings.length).toBeGreaterThanOrEqual(3);
+    expect(findings.every((f) => f.rule === 'capability-calculator-parity')).toBe(true);
+
+    const clean = [
+      'Alle sechs eigenständigen Elektro-Rechner und alle 6 Elektro-Rechner im Überblick.',
+      'Alle 39 deterministischen Prüfregeln über 5 Passes (Syntax bis Erdung).',
+      'Alle fünf XML-Sonderzeichen werden maskiert.',
+    ].join('\n');
+    expect(
+      checkCapabilityParity('public/llms-tools.txt', clean, {
+        checkStaleVoltages: false,
+        checkStaleTemplates: false,
+        checkStaleAmpacityCeiling: false,
+        checkStaleCalculators: true,
+      })
+    ).toEqual([]);
+  });
 });
 
 describe('checkStructuredData expectedItemListCount', () => {
@@ -1816,5 +1848,63 @@ describe('checkUnlinkedSourceNorms', () => {
       },
     ]);
     expect(findings).toEqual([]);
+  });
+});
+
+describe('checkUnexpandedTemplateTokens & checkEmptyMarkdownTables', () => {
+  it('akzeptiert sauberes Markdown inkl. einfacher URL-Platzhalter ({template}) und gefüllter Tabellen', () => {
+    const clean = [
+      '# Beispiel',
+      '',
+      'Deep-Link: `https://12v-planer.de/planer/?template={template}`',
+      '',
+      '| Bauteil | Kennwert |',
+      '| --- | --- |',
+      '| Bordbatterie | 100 Ah LiFePO4 |',
+      '',
+      '```markdown',
+      '| Ignoriert | Im Codeblock |',
+      '| --- | --- |',
+      '```',
+    ].join('\n');
+
+    expect(checkUnexpandedTemplateTokens('out/llms-elektrik.txt', clean)).toEqual([]);
+    expect(checkEmptyMarkdownTables('out/llms-elektrik.txt', clean)).toEqual([]);
+  });
+
+  it('meldet unersetzte {{...}}-Template-Platzhalter deterministisch', () => {
+    const withTokens = 'Tagesenergie: {{tagesWh}} Wh und {{tagesWh}} Wh sowie {{otherToken}}.';
+    const findings = checkUnexpandedTemplateTokens('out/llms-elektrik.txt', withTokens);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'fehler',
+      file: 'out/llms-elektrik.txt',
+      rule: 'llms-platzhalter',
+    });
+    expect(findings[0]?.message).toContain('{{tagesWh}}');
+    expect(findings[0]?.message).toContain('{{otherToken}}');
+  });
+
+  it('meldet Kopfzeilen-Tabellen ohne Datenzeilen (vor Leerzeile, Hinweis oder Dateiende)', () => {
+    const emptyTables = [
+      '## Bauteile',
+      '',
+      '| Bauteil | Kennwert |',
+      '| --- | --- |',
+      '',
+      '## Verkabelung',
+      '',
+      '| Leitung | Länge | Querschnitt | Sicherung |',
+      '| :--- | ---: | :---: | --- |',
+    ].join('\n');
+
+    const findings = checkEmptyMarkdownTables('out/beispiele/test.md', emptyTables);
+    expect(findings).toHaveLength(2);
+    expect(findings.map((finding) => finding.rule)).toEqual([
+      'markdown-tabelle-leer',
+      'markdown-tabelle-leer',
+    ]);
+    expect(findings[0]?.message).toContain('Zeile 3');
+    expect(findings[1]?.message).toContain('Zeile 8');
   });
 });

@@ -36,6 +36,12 @@ import {
   selectFuseSize,
 } from '../electrical';
 import { bankShortCircuitCurrentA, shortCircuitAtFuseA } from '../shortCircuit';
+import {
+  hasAcConverterTransferSwitchScope,
+  hasExplicitAcConverterField,
+  isAcConverterNodeType,
+  isCombiAcConverterData,
+} from '../domain/acConverter';
 import { busbarRoleOf } from '../domain/connectionPolicy';
 import type { Node } from '../domain/graph';
 import { mm2 } from '../units';
@@ -1573,14 +1579,6 @@ function isAcInCable(
   return cable.to.nodeId === nodeId && cable.to.handleId === 'ac_in';
 }
 
-function hasExplicitValue(raw: unknown): boolean {
-  return raw !== undefined && raw !== null && raw !== '';
-}
-
-function isCombiInverterData(data: Record<string, unknown> | undefined): boolean {
-  return data?.hasTransferSwitch === true || Number.isFinite(parsePositiveRating(data?.chargerAmps));
-}
-
 export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
   const ruleId = 'AMP-008-transfer-switch-ampacity' as const;
   const events: AuditEvent[] = [];
@@ -1589,9 +1587,9 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
   const candidates = context.nodes
     .filter((node) => {
       if (node.type === 'transferSwitch') return true;
-      if (node.type !== 'inverter') return false;
+      if (!isAcConverterNodeType(node.type)) return false;
       const data = node.data as Record<string, unknown> | undefined;
-      return data?.hasTransferSwitch === true || hasExplicitValue(data?.transferSwitchAmps);
+      return hasAcConverterTransferSwitchScope(data);
     })
     .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -1599,8 +1597,13 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
     evaluated += 1;
     const entity = { kind: 'node' as const, id: node.id };
     const label = labelOfNode(context.graph, node.id);
-    const isInverter = node.type === 'inverter';
-    const deviceKind = isInverter ? 'Kombi-Wechselrichter (ATS)' : 'Netzvorrangschaltung';
+    const isAcConverter = isAcConverterNodeType(node.type);
+    const isPowerstation = node.type === 'powerstation';
+    const deviceKind = isPowerstation
+      ? 'Powerstation'
+      : isAcConverter
+        ? 'Kombi-Wechselrichter (ATS)'
+        : 'Netzvorrangschaltung';
     const data = node.data as Record<string, unknown> | undefined;
     const ratingA = parsePositiveRating(data?.transferSwitchAmps);
 
@@ -1621,7 +1624,7 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
     const acCables = cablesAt(context.graph, node.id).filter((cable) => cable.carrier === 'ac');
     if (acCables.length === 0) continue;
 
-    if (isInverter) {
+    if (isAcConverter) {
       const acInCables = acCables.filter((cable) => isAcInCable(cable, node.id));
       const acOutCables = acCables.filter((cable) => !isAcInCable(cable, node.id));
       if (acCables.some((cable) => cable.currentA === null)) {
@@ -1649,7 +1652,9 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
             unit: 'A',
             equation: 'I_AC,ATS ≤ I_n,ATS',
             message: `${deviceKind} „${label}“: AC-Strom I_AC = ${formatA(effectiveA)} A überschreitet den Transferschalter-Nennstrom ${formatA(ratingA)} A.`,
-            autoFixRemedy: `Kombi-Wechselrichter mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
+            autoFixRemedy: `${
+              isPowerstation ? 'Powerstation' : 'Kombi-Wechselrichter'
+            } mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
           })
         );
       }
@@ -1708,22 +1713,25 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
   const events: AuditEvent[] = [];
   let evaluated = 0;
 
-  const inverters = context.nodes
+  const converters = context.nodes
     .filter((node) => {
-      if (node.type !== 'inverter') return false;
+      if (!isAcConverterNodeType(node.type)) return false;
       const data = node.data as Record<string, unknown> | undefined;
-      if (hasExplicitValue(data?.acInputLimitAmps)) return true;
-      if (!isCombiInverterData(data)) return false;
+      if (hasExplicitAcConverterField(data?.acInputLimitAmps)) return true;
+      if (!isCombiAcConverterData(data)) return false;
       return cablesAt(context.graph, node.id).some(
         (cable) => cable.carrier === 'ac' && isAcInCable(cable, node.id)
       );
     })
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  for (const inv of inverters) {
+  for (const inv of converters) {
     evaluated += 1;
     const entity = { kind: 'node' as const, id: inv.id };
     const label = labelOfNode(context.graph, inv.id);
+    const isPowerstation = inv.type === 'powerstation';
+    const deviceKind = isPowerstation ? 'Powerstation' : 'Kombi-Wechselrichter';
+    const inspectorName = isPowerstation ? 'Powerstation-Inspektor' : 'Wechselrichter-Inspektor';
     const data = inv.data as Record<string, unknown> | undefined;
     const limitA = parsePositiveRating(data?.acInputLimitAmps);
 
@@ -1733,9 +1741,8 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Kombi-Wechselrichter „${label}“: AC-Eingangslimit (acInputLimitAmps) fehlt oder ist ungültig — der Landstrom-Eingang ist nicht prüfbar.`,
-          autoFixRemedy:
-            'AC-Eingangslimit in Ampere im Wechselrichter-Inspektor eintragen (z. B. 16 A für Campingplatz-Landstrom).',
+          message: `${deviceKind} „${label}“: AC-Eingangslimit (acInputLimitAmps) fehlt oder ist ungültig — der Landstrom-Eingang ist nicht prüfbar.`,
+          autoFixRemedy: `AC-Eingangslimit in Ampere im ${inspectorName} eintragen (z. B. 16 A für Campingplatz-Landstrom).`,
         })
       );
       continue;
@@ -1752,7 +1759,7 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Kombi-Wechselrichter „${label}“: AC-Eingangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(limitA)} A nicht möglich.`,
+          message: `${deviceKind} „${label}“: AC-Eingangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(limitA)} A nicht möglich.`,
           autoFixRemedy: 'Leistung (W) aller nachgelagerten 230-V-Verbraucher eintragen.',
         })
       );
@@ -1769,7 +1776,7 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           allowedLimit: limitA,
           unit: 'A',
           equation: 'I_AC,in ≤ I_limit,AC',
-          message: `Kombi-Wechselrichter „${label}“: AC-Eingangsstrom I_AC,in = ${formatA(acInCurrentA)} A (Durchleitung + Ladegerät) überschreitet das AC-Eingangslimit ${formatA(limitA)} A.`,
+          message: `${deviceKind} „${label}“: AC-Eingangsstrom I_AC,in = ${formatA(acInCurrentA)} A (Durchleitung + Ladegerät) überschreitet das AC-Eingangslimit ${formatA(limitA)} A.`,
           autoFixRemedy: `AC-Eingangslimit prüfen, 230-V-Last reduzieren oder integrierten Ladestrom (chargerAmps) senken, sodass I_AC,in ≤ ${formatA(limitA)} A bleibt.`,
         })
       );

@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { hydrateBeispielPage } from '../../components/seo/beispielAusVorlage';
 import {
   generateLlmsFullTxt,
   generateLlmsTopicBundles,
@@ -57,10 +58,10 @@ function isEnoentError(error: unknown): boolean {
  * eingecheckten LLMs-Dateien von CI geprüft werden.
  */
 export function checkLlmsArtifacts(publicDir: string = PUBLIC_DIR): LlmsCheckResult {
-  const topicBundles = generateLlmsTopicBundles();
+  const topicBundles = generateLlmsTopicBundles(undefined, hydrateBeispielPage);
   const expectedFiles: readonly { path: string; content: string }[] = [
     { path: join(publicDir, 'llms.txt'), content: generateLlmsTxt() },
-    { path: join(publicDir, 'llms-full.txt'), content: generateLlmsFullTxt() },
+    { path: join(publicDir, 'llms-full.txt'), content: generateLlmsFullTxt(undefined, hydrateBeispielPage) },
     ...topicBundles.map((bundle) => ({
       path: join(publicDir, bundle.fileName),
       content: bundle.content,
@@ -101,10 +102,10 @@ export function writeLlmsArtifacts(
   mkdirSync(publicDir, { recursive: true });
 
   const llmsTxt = generateLlmsTxt();
-  const llmsFullTxt = generateLlmsFullTxt();
-  const topicBundles = generateLlmsTopicBundles();
+  const llmsFullTxt = generateLlmsFullTxt(undefined, hydrateBeispielPage);
+  const topicBundles = generateLlmsTopicBundles(undefined, hydrateBeispielPage);
   const rssXml = generateRssXml();
-  const markdownFiles = generatePageMarkdownFiles();
+  const markdownFiles = generatePageMarkdownFiles(undefined, hydrateBeispielPage);
 
   const indexPath = join(publicDir, 'llms.txt');
   const fullPath = join(publicDir, 'llms-full.txt');

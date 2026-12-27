@@ -140,13 +140,17 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={panelId}
-        // Der zugängliche Name sagt auf jeder Breite dasselbe. Auf schmalen
-        // Geräten ist in der Werkzeugleiste nur das Symbol sichtbar; in der
-        // Panel-Variante (mobile Prüfungsansicht) steht der Text sichtbar da.
+        // In der Werkzeugleiste ist auf schmalen Breiten nur das Symbol
+        // sichtbar, daher braucht sie einen vollständigen `aria-label`. In der
+        // Panel-Variante (mobile Prüfungsansicht) steht der Text immer sichtbar
+        // da — dort leitet sich der zugängliche Name direkt aus dem sichtbaren
+        // Inhalt ab (WCAG 2.2 SC 2.5.3 Label in Name).
         aria-label={
-          hasCoverage
-            ? `Prüfbericht: ${summary.label}. ${summary.exercised} von ${katalogRegeln} Regeln des Katalogs angewandt, ${percent} % entschieden.`
-            : `Prüfbericht: ${summary.label}.`
+          isPanel
+            ? undefined
+            : hasCoverage
+              ? `Prüfbericht: ${summary.label}. ${summary.exercised} von ${katalogRegeln} Regeln des Katalogs angewandt, ${percent} % entschieden.`
+              : `Prüfbericht: ${summary.label}.`
         }
         onClick={() => setOpen((value) => !value)}
         className={
@@ -165,9 +169,12 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
                   {tone.label} · {summary.label}
                 </span>
                 {hasCoverage && (
-                  <span className="mt-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
-                    {summary.exercised}/{katalogRegeln} Regeln · {percent} %
-                  </span>
+                  <>
+                    {' '}
+                    <span className="mt-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
+                      {summary.exercised}/{katalogRegeln} Regeln · {percent} %
+                    </span>
+                  </>
                 )}
               </span>
             </span>

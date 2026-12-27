@@ -2981,6 +2981,36 @@ export function PowerstationInspector({
   const hasRcd = data.hasRcd === true;
   const hasTransferSwitch = data.hasTransferSwitch === true;
 
+  const consumerNodes = React.useMemo(() => {
+    return nodes?.filter((n) => n.type === 'consumer230v') || [];
+  }, [nodes]);
+  const sysVoltage = React.useMemo(() => getSystemVoltage(nodes ?? []), [nodes]);
+  const resolvedEfficiency = resolveConverterEfficiency('inverter', data.efficiency);
+  const concurrentSizing = React.useMemo(() => {
+    const selected = new Set(data.concurrentDevices ?? []);
+    const selectedLoads = consumerNodes
+      .filter((consumer) => selected.has(consumer.id))
+      .map((consumer) => ({
+        watts: Math.max(0, Number(consumer.data?.watts) || 0),
+        loadCategory: isInverterLoadCategory(consumer.data?.loadCategory)
+          ? consumer.data.loadCategory
+          : undefined,
+        surgeMultiplier:
+          typeof consumer.data?.surgeMultiplier === 'number' ? consumer.data.surgeMultiplier : undefined,
+      }));
+    return sizeInverter({
+      loads: selectedLoads,
+      systemVoltageV: sysVoltage > 0 ? sysVoltage : 12,
+      efficiency: resolvedEfficiency.fraction,
+    });
+  }, [consumerNodes, data.concurrentDevices, sysVoltage, resolvedEfficiency.fraction]);
+
+  const selectedWatts = concurrentSizing.continuousWatts;
+  const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
+  const validSurgePower =
+    typeof surgePower === 'number' && Number.isFinite(surgePower) && surgePower > 0 ? surgePower : undefined;
+  const surgeExceeded = validSurgePower !== undefined && peakSurgeWatts > validSurgePower + 1e-9;
+
   // Live-Status für Netzform, Kalt-Voc und 12-V-Ausgangslast
   const solarTopology = nodes && edges ? solarArrayTopologyOf(nodes, edges as Edge<CableEdgeData>[]) : null;
   const pvSummary = solarTopology?.byMpptId.get(node.id);
@@ -3308,6 +3338,97 @@ export function PowerstationInspector({
           <p className="rounded border border-border bg-muted/30 p-2.5 text-xs leading-relaxed text-muted-foreground">
             {QUALIFIED_PERSONNEL_NOTICE}
           </p>
+        </div>
+      </InspectorSection>
+
+      <InspectorSection title="Berechnung">
+        <div className="flex flex-col gap-3">
+          <div className="mt-2 flex flex-col">
+            <span className="insp-field__label">Gleichzeitige Nutzung (Überlast-Prüfung)</span>
+            <p className="insp-field__help" data-standalone-note="true">
+              Diese Auswahl prüft, ob die Powerstation die gleichzeitig laufenden 230-V-Geräte dauerhaft und
+              beim Einschalten (Spitzenleistung) liefern kann. Kabelquerschnitt und Schutzorgane werden
+              unabhängig davon für{' '}
+              <strong className="font-medium text-foreground">alle angeschlossenen 230-V-Verbraucher</strong>{' '}
+              ausgelegt.
+            </p>
+            {selectedWatts > 0 && (
+              <>
+                <p
+                  className="insp-field__help"
+                  data-testid="powerstation-concurrent-watts"
+                  data-standalone-note="true"
+                >
+                  Ausgewählt: <strong className="font-medium text-foreground">{selectedWatts} W</strong>
+                  {typeof continuousPower === 'number' && continuousPower > 0 && (
+                    <> von dauerhaft {continuousPower} W</>
+                  )}
+                </p>
+                <p
+                  className="insp-field__help"
+                  data-testid="powerstation-concurrent-surge"
+                  data-standalone-note="true"
+                >
+                  Anlaufspitze:{' '}
+                  <strong
+                    className={surgeExceeded ? 'font-medium text-signal' : 'font-medium text-foreground'}
+                  >
+                    {Math.round(peakSurgeWatts)} W
+                  </strong>
+                  {validSurgePower !== undefined ? (
+                    <> von {Math.round(validSurgePower)} W Spitzenleistung</>
+                  ) : (
+                    <> (Spitzenleistung nicht angegeben — ungeprüft)</>
+                  )}
+                </p>
+                {surgeExceeded && validSurgePower !== undefined && (
+                  <div className="warn-card warn-card-warning mt-1 p-2 text-xs leading-relaxed">
+                    <p>
+                      Die Anlaufspitze ({Math.round(peakSurgeWatts)} W) überschreitet die Spitzenleistung der
+                      Powerstation ({Math.round(validSurgePower)} W).
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+            <div className="flex max-h-32 flex-col gap-1 overflow-y-auto rounded border border-rule p-1">
+              {consumerNodes.map((consumer) => {
+                const isChecked = (data.concurrentDevices || []).includes(consumer.id);
+                const multiplier = effectiveSurgeMultiplier({
+                  loadCategory: isInverterLoadCategory(consumer.data?.loadCategory)
+                    ? consumer.data.loadCategory
+                    : undefined,
+                  surgeMultiplier:
+                    typeof consumer.data?.surgeMultiplier === 'number'
+                      ? consumer.data.surgeMultiplier
+                      : undefined,
+                });
+                return (
+                  <label
+                    key={consumer.id}
+                    className="flex cursor-pointer items-center gap-2 rounded p-1 text-sm text-foreground hover:bg-paper"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={(e) => {
+                        const curr = data.concurrentDevices || [];
+                        const next = e.target.checked
+                          ? [...curr, consumer.id]
+                          : curr.filter((id: string) => id !== consumer.id);
+                        onUpdateNodeData?.(node.id, { concurrentDevices: next });
+                      }}
+                      className="rounded border-control-border text-primary focus:ring-ring"
+                    />
+                    <span className="flex-1 truncate">
+                      {consumer.data?.label || '230V Verbraucher'} ({consumer.data?.watts || 0}W
+                      {multiplier > 1 ? ` · ${multiplier.toString().replace('.', ',')}×` : ''})
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </InspectorSection>
     </>

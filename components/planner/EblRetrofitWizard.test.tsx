@@ -317,4 +317,25 @@ describe('EblRetrofitWizard', () => {
     expect(internalShunt).toHaveAttribute('aria-checked', 'true');
     expect(statusRegion).toHaveTextContent(/Interner EBL-Shunt/i);
   });
+
+  it('rendert Schritt-2-Sublabels für Kapazität und Ladebooster ohne opacity-80 für vollen Token-Kontrast', () => {
+    render(<EblRetrofitWizard open onClose={vi.fn()} initialStep={2} />);
+
+    const dialog = screen.getByRole('dialog');
+    const capacityOptions = Array.from(
+      dialog.querySelectorAll<HTMLElement>('[data-testid^="ebl-capacity-"]')
+    );
+    const boosterOptions = Array.from(dialog.querySelectorAll<HTMLElement>('[data-testid^="ebl-booster-"]'));
+
+    expect(capacityOptions.length).toBeGreaterThan(0);
+    expect(boosterOptions.length).toBeGreaterThan(0);
+
+    for (const option of [...capacityOptions, ...boosterOptions]) {
+      const spans = Array.from(option.querySelectorAll('span'));
+      expect(spans).toHaveLength(2);
+      const sublabel = spans[1]!;
+      expect(sublabel).toHaveClass('text-[10px]');
+      expect(sublabel).not.toHaveClass('opacity-80');
+    }
+  });
 });

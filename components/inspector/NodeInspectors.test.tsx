@@ -13,6 +13,7 @@ import {
   FuseInspector,
   InverterInspector,
   MainSwitchInspector,
+  PowerstationInspector,
   RoofSolarInspector,
   RoofWindowInspector,
   ShorePowerInspector,
@@ -570,6 +571,72 @@ describe('InverterInspector — AUD-005 Gleichzeitigkeit ist eine Überlast-Prü
     );
     expect(screen.getByTestId('inverter-concurrent-surge').textContent).toContain('1750 W');
     expect(screen.getByTestId('inverter-concurrent-surge').textContent).toContain('ungeprüft');
+  });
+});
+
+describe('PowerstationInspector — Gleichzeitige 230-V-Verbraucher & Anlaufspitze', () => {
+  const powerstation = (data: Record<string, unknown>): InspectorNode<'powerstation'> => ({
+    id: 'ps-1',
+    type: 'powerstation',
+    position: { x: 0, y: 0 },
+    data: {
+      label: 'EcoFlow DELTA 2',
+      capacityWh: 1024,
+      chemistry: 'LiFePO4',
+      continuousPower: 1800,
+      surgePower: 2700,
+      ...data,
+    },
+  });
+
+  const acConsumer = (
+    id: string,
+    label: string,
+    watts: number,
+    loadCategory?: 'resistive' | 'compressor'
+  ) => ({
+    id,
+    type: 'consumer230v' as const,
+    position: { x: 0, y: 0 },
+    data: { label, watts, ...(loadCategory ? { loadCategory } : {}) },
+  });
+
+  it('erlaubt Auswahl von concurrentDevices, persistiert sie via onUpdateNodeData und zeigt Anlaufspitze an', () => {
+    const onUpdateNodeData = vi.fn();
+    const consumerNodes = [
+      acConsumer('ac-comp', 'Klimagerät', 500, 'compressor'),
+      acConsumer('ac-coffee', 'Kaffeemaschine', 500, 'resistive'),
+    ];
+
+    const { rerender } = render(
+      <PowerstationInspector
+        node={powerstation({ concurrentDevices: [] })}
+        nodes={consumerNodes}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const compCheckbox = screen.getByLabelText(/Klimagerät/i);
+    fireEvent.click(compCheckbox);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { concurrentDevices: ['ac-comp'] });
+
+    // Mit beiden Geräten ausgewählt: Dauerlast 1000 W, Anlaufspitze 500 * 5 + 500 = 3000 W > 2700 W
+    rerender(
+      <PowerstationInspector
+        node={powerstation({ concurrentDevices: ['ac-comp', 'ac-coffee'] })}
+        nodes={consumerNodes}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    expect(screen.getByTestId('powerstation-concurrent-watts').textContent).toContain('1000 W');
+    expect(screen.getByTestId('powerstation-concurrent-surge').textContent).toContain('3000 W');
+    expect(screen.getByTestId('powerstation-concurrent-surge').textContent).toContain('2700 W');
+    expect(screen.getByText(/überschreitet die Spitzenleistung der Powerstation/i)).toBeInTheDocument();
+
+    // Abwählen entfernt den Verbraucher aus concurrentDevices
+    fireEvent.click(screen.getByLabelText(/Kaffeemaschine/i));
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('ps-1', { concurrentDevices: ['ac-comp'] });
   });
 });
 
