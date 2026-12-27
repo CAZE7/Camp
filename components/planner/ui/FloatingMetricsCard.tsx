@@ -271,7 +271,7 @@ export function EnergyBalanceView({
             type="button"
             aria-expanded={manualYieldOpen}
             onClick={() => setManualYieldOpen((open) => !open)}
-            className="shrink-0 rounded px-2 py-0.5 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="min-h-6 shrink-0 rounded px-2 py-1 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             {manualYieldOpen ? 'Preset' : 'Manuell'}
           </button>
@@ -437,22 +437,18 @@ export function EnergyBalanceView({
           )}
         </div>
 
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              {shoreEnabled ? (
-                <label htmlFor="eb-shore-hours" className="text-xs font-medium text-ink">
-                  Landstrom
-                </label>
-              ) : (
-                <span className="text-xs font-medium text-ink">Landstrom</span>
-              )}
+              <label htmlFor="eb-shore-hours" className="text-xs font-medium text-ink">
+                Landstrom
+              </label>
               <button
                 type="button"
                 role="switch"
                 aria-checked={shoreEnabled}
                 onClick={() => setShoreEnabled((value) => !value)}
-                className={`rounded border px-2 py-0.5 text-xs leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                className={`min-h-6 rounded border px-2.5 py-1 text-xs leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                   shoreEnabled
                     ? 'border-oxide bg-oxide text-on-signal'
                     : 'border-control-border bg-accent/60 text-ink-soft hover:text-ink'
@@ -479,18 +475,17 @@ export function EnergyBalanceView({
               )}
             </div>
           </div>
-          {shoreEnabled && (
-            <input
-              id="eb-shore-hours"
-              type="range"
-              min="0"
-              max="24"
-              step="0.5"
-              value={displayShoreHours}
-              onChange={(event) => setShoreHoursOverride(Number(event.target.value))}
-              className="h-1.5 w-full cursor-pointer accent-[var(--oxide)]"
-            />
-          )}
+          <input
+            id="eb-shore-hours"
+            type="range"
+            min="0"
+            max="24"
+            step="0.5"
+            disabled={!shoreEnabled}
+            value={displayShoreHours}
+            onChange={(event) => setShoreHoursOverride(Number(event.target.value))}
+            className="h-1.5 w-full cursor-pointer accent-[var(--oxide)] disabled:cursor-not-allowed disabled:opacity-40"
+          />
           {shoreEnabled && !balance.assumptions.hasShoreCharger && displayShoreHours > 0 && (
             <span className="text-muted-ink text-[11px]">Kein AC-Ladegerät im Plan</span>
           )}

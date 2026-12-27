@@ -370,10 +370,12 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     const shoreSwitch = screen.getByRole('switch', { name: 'Landstrom Aus' });
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
     expect(shoreSwitch).toHaveTextContent('Aus');
+    expect(screen.getByLabelText('Landstrom')).toBeDisabled();
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
     expect(shoreSwitch).toHaveTextContent('Aktiv');
+    expect(screen.getByLabelText('Landstrom')).not.toBeDisabled();
     fireEvent.change(screen.getByLabelText('Landstrom'), { target: { value: '4' } });
     expect(screen.getByText('Autarkie: Selbsttragend')).toBeInTheDocument();
   });
