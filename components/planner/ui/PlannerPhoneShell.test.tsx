@@ -141,6 +141,7 @@ const actionSpies = vi.hoisted(() => ({
   kabelplanDisabled: false,
   exportImage: vi.fn().mockResolvedValue(undefined),
   exportSvg: vi.fn().mockResolvedValue(undefined),
+  exportPinterest: vi.fn().mockResolvedValue(undefined),
   sharePlan: vi.fn().mockResolvedValue(undefined),
   saveProject: vi.fn(),
   openProject: vi.fn().mockResolvedValue(undefined),

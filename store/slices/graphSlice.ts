@@ -154,6 +154,7 @@ export type GraphSlice = Pick<
   | 'structureAutoWiring'
   | 'autoStructurePending'
   | 'templateStructurePending'
+  | 'activeTemplateId'
   | 'onLayout'
   | 'applyTemplate'
   | 'applyCustomPlan'
@@ -645,6 +646,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   autoWirePreview: null,
   autoStructurePending: false,
   templateStructurePending: false,
+  activeTemplateId: null,
   onNodesChange: (changes) => {
     const current = get();
     if (current.readOnlyShare) {
@@ -2308,6 +2310,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // die neue ELK-Struktur der Vorlage wird hier angefordert.
         autoStructurePending: false,
         templateStructurePending: wired !== null,
+        activeTemplateId: templateId,
       })
     );
 
@@ -2355,6 +2358,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           selectedEdges: [],
           autoStructurePending: false,
           templateStructurePending: prebuiltEdges.length > 0,
+          activeTemplateId: null,
         })
       );
       return true;
@@ -2377,6 +2381,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         selectedEdges: [],
         autoStructurePending: false,
         templateStructurePending: wired !== null,
+        activeTemplateId: null,
       })
     );
     return true;
@@ -3161,6 +3166,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Eine offene ELK-Strukturierung gehört zum gelöschten Plan.
         autoStructurePending: false,
         templateStructurePending: false,
+        activeTemplateId: null,
       })
     );
   },
@@ -3188,6 +3194,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Eine offene ELK-Strukturierung gehört zum ersetzten Plan.
         autoStructurePending: false,
         templateStructurePending: false,
+        activeTemplateId: null,
       });
     });
     // Jahreszeit und Ansichtsmodus gehören zur Projektdatei, aber nicht zur
