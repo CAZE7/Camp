@@ -20,25 +20,33 @@ export default function RoadTripAnimation() {
 
   useGSAP(
     () => {
-      // Reduced Motion respektieren: GSAP-Timelines mit scrub werden von der
-      // CSS-Media-Query nicht abgeschaltet, daher hier explizit prüfen.
-      const prefersReducedMotion =
-        typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // Nur auf Desktop-Viewports (>= 1024 px) und ohne Bewegungsminderung aktivieren:
+      // Unterhalb von `lg` ist der Container ohnehin unsichtbar, und GSAP-Timelines mit
+      // `scrub` werden von CSS-Media-Queries nicht automatisch abgeschaltet.
+      const isDesktop =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(min-width: 1024px)').matches;
+      const allowsMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
 
-      if (prefersReducedMotion) {
+      if (!isDesktop || !allowsMotion) {
         if (camperRef.current) {
           camperRef.current.style.opacity = '0';
         }
         return;
       }
 
-      const path = document.querySelector('#road-path') as SVGPathElement;
+      const container = containerRef.current;
+      const path = container?.querySelector<SVGPathElement>('#road-path');
       const pageWrapper = document.querySelector('#ausbau-page');
 
-      if (!path || !camperRef.current || !pageWrapper) return;
+      if (!container || !path || !camperRef.current || !pageWrapper) return;
 
       // Dynamic will-change for performance (Lighthouse optimization)
-      let scrollTimeout: ReturnType<typeof setTimeout>;
+      let scrollTimeout: ReturnType<typeof setTimeout> | undefined;
       const handleScroll = () => {
         if (containerRef.current) {
           containerRef.current.style.willChange = 'transform';
@@ -62,9 +70,17 @@ export default function RoadTripAnimation() {
       const pathLength = path.getTotalLength();
       gsap.set(path, { strokeDasharray: pathLength, strokeDashoffset: pathLength });
 
-      // Snapping points based on H2/H3 elements
+      // Chapter headings for passive scale pulse
       const chapters = Array.from(pageWrapper.querySelectorAll('h2, h3'));
-      const snapPoints = chapters.map((_, i) => i / (chapters.length - 1 || 1));
+
+      // Cache animated SVG nodes and transition flags outside onUpdate
+      const headlights = Array.from(container.querySelectorAll('.camper-headlight'));
+      const landmarks = Array.from(container.querySelectorAll('.landmark')).map((element) => ({
+        element,
+        pos: parseFloat(element.getAttribute('data-pos') ?? '0'),
+        visible: false,
+      }));
+      let headlightsVisible = false;
 
       // Animate the camper along the SVG path
       const tl = gsap.timeline({
@@ -73,12 +89,6 @@ export default function RoadTripAnimation() {
           start: 'top top',
           end: 'bottom bottom',
           scrub: 2,
-          snap: {
-            snapTo: snapPoints,
-            duration: { min: 0.2, max: 0.5 },
-            delay: 0.1,
-            ease: 'power2.inOut',
-          },
           onUpdate: (self) => {
             const progress = self.progress;
 
@@ -86,15 +96,22 @@ export default function RoadTripAnimation() {
             gsap.set(path, { strokeDashoffset: pathLength * (1 - progress) });
 
             // Evening Mode (Headlights)
-            const headlights = document.querySelectorAll('.camper-headlight');
-            gsap.to(headlights, { opacity: progress > 0.7 ? 1 : 0, duration: 0.3, force3D: true });
+            const nextHeadlightsVisible = progress > 0.7;
+            if (nextHeadlightsVisible !== headlightsVisible) {
+              headlightsVisible = nextHeadlightsVisible;
+              if (headlights.length > 0) {
+                gsap.to(headlights, { opacity: nextHeadlightsVisible ? 1 : 0, duration: 0.3, force3D: true });
+              }
+            }
 
             // Landmarks fade in
-            const landmarks = document.querySelectorAll('.landmark');
-            landmarks.forEach((landmark) => {
-              const pos = parseFloat(landmark.getAttribute('data-pos') || '0');
-              gsap.to(landmark, { opacity: progress > pos ? 1 : 0, duration: 0.5, force3D: true });
-            });
+            for (const landmark of landmarks) {
+              const nextVisible = progress > landmark.pos;
+              if (nextVisible !== landmark.visible) {
+                landmark.visible = nextVisible;
+                gsap.to(landmark.element, { opacity: nextVisible ? 1 : 0, duration: 0.5, force3D: true });
+              }
+            }
           },
         },
       });
@@ -135,6 +152,7 @@ export default function RoadTripAnimation() {
       }
 
       return () => {
+        clearTimeout(scrollTimeout);
         window.removeEventListener('scroll', handleScroll);
       };
     },

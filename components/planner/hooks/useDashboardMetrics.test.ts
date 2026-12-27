@@ -1303,5 +1303,45 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       expect(result.current.energyBalance.recharge.b2bDrivingAh).toBeGreaterThan(0);
       expect(result.current.energyBalance.recharge.shoreAcAh).toBeGreaterThan(0);
     });
+
+    it('includes powerstation chargerAmps in totalChargerAmps and chargingTimeStr', () => {
+      const nodes: Node[] = [
+        {
+          id: 'ps-1',
+          type: 'powerstation',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'EcoFlow DELTA 2 Max',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12,
+            chargerAmps: 100,
+          },
+        },
+      ];
+      // nominalCapacityAh = 2048 / 12.8 = 160 Ah (LiFePO4 12,8 V); totalChargerAmps = 100 A
+      // chargingTime = (160 / 100) * 1.15 = 1.84 -> "1.8 Stunden"
+      const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
+      expect(result.current.chargingTimeStr).toBe('1.8 Stunden');
+
+      // Ohne chargerAmps wird kein Ladegerät gemeldet
+      const nodesWithoutCharger: Node[] = [
+        {
+          id: 'ps-1',
+          type: 'powerstation',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Powerstation ohne AC-Lader',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12,
+          },
+        },
+      ];
+      const { result: noChargerResult } = renderHook(() =>
+        useDashboardMetrics(nodesWithoutCharger, emptyEdges, 'summer', 0)
+      );
+      expect(noChargerResult.current.chargingTimeStr).toBe('Kein Ladegerät');
+    });
   });
 });

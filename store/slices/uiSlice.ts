@@ -328,7 +328,9 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   // den der Nutzer nicht ausgelöst hat.
   overlay: null,
   openOverlay: (overlay: PlannerOverlay) =>
-    set((state) => (state.overlay?.id === overlay.id ? state : { overlay })),
+    set((state) =>
+      state.overlay?.id === overlay.id && state.overlay.key === overlay.key ? state : { overlay }
+    ),
   closeOverlay: (id?: PlannerOverlayId) =>
     set((state) => {
       if (!state.overlay) return state;

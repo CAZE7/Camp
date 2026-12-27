@@ -155,6 +155,9 @@ export const MCB_INSTANT_TRIP_MAX_MULTIPLE: Record<McbCharacteristic, number> = 
 /** Übliche Bemessungs-Abschaltvermögen (Icn) nach IEC 60898-1. */
 export const MCB_BREAKING_CAPACITY_KA_OPTIONS: readonly number[] = [6, 10];
 
+/** Übliche Bemessungsströme (A) von Leitungsschutzschaltern nach IEC 60898-1. */
+export const STANDARD_MCB_RATINGS_A: readonly number[] = [6, 10, 13, 16, 20, 25, 32, 40, 50, 63];
+
 /**
  * Garantierter Auslösestrom Ia [A] für die Abschaltzeit-Bedingung
  * (IEC 60364-4-41 §411.3.2.5): obere Grenze der Charakteristik × In.

@@ -184,7 +184,7 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
     expect(domainCriticalCount).toBe(4);
     expect(plan.initialSummary.criticalCount).toBe(domainCriticalCount);
     expect(plan.simulatedSummary.criticalCount).toBe(0);
-    expect(plan.remainingManualItems).toHaveLength(4);
+    expect(plan.remainingManualItems).toHaveLength(2);
 
     // Auch nach Simulation stimmt die deduplizierte Hinweisanzahl mit buildDomainWarnings überein
     const simulatedDomainWarnings = buildDomainWarnings({
@@ -214,8 +214,10 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
     );
 
     expect(screen.getByTestId('auto-fix-before-summary')).toHaveTextContent('4 kritische Fehler');
-    expect(screen.getByTestId('auto-fix-simulated-verdict')).not.toHaveTextContent(/kritisch|nicht sicher/i);
-    expect(screen.getByTestId('auto-fix-manual-items')).toHaveTextContent('Verbleibende manuelle Punkte (4)');
+    expect(screen.getByTestId('auto-fix-simulated-verdict')).toHaveTextContent(
+      /Nach Übernahme: Keine kritischen Fehler · 0 Verstöße/
+    );
+    expect(screen.getByTestId('auto-fix-manual-items')).toHaveTextContent('Verbleibende manuelle Punkte (2)');
 
     const battPlusCard = screen.getByTestId('auto-fix-edge-card-e-batt-plus');
     expect(battPlusCard.querySelectorAll('li')).toHaveLength(2);
@@ -223,7 +225,7 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
       /Behebt Überlastung: Betriebsstrom .* bleibt sicher unter der neuen Belastbarkeit/
     );
     expect(battPlusCard).toHaveTextContent(
-      /Koordiniert Sicherungsschutz: .* bleibt unter der zulässigen Belastbarkeit/
+      /Sichert Leitungsschutz: .* bleibt unter der zulässigen Belastbarkeit/
     );
     expect(battPlusCard.textContent).not.toMatch(/höchstens|mindestens|I_[bnz]|[≤≥]/);
   });
@@ -257,12 +259,18 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
     expect(simulatedVerdict).toHaveAttribute('aria-atomic', 'true');
 
     const manualItemsContainer = screen.getByTestId('auto-fix-manual-items');
+    const initialManualLabel = `Verbleibende manuelle Punkte (${plan.remainingManualItems.length})`;
     const manualCountStatus = within(manualItemsContainer).getByRole('status');
+    const manualCountHeading = within(manualItemsContainer).getByRole('heading', {
+      level: 4,
+      name: initialManualLabel,
+    });
+    expect(manualCountHeading).not.toHaveAttribute('role');
+    expect(manualCountStatus).not.toBe(manualCountHeading);
+    expect(manualCountStatus).toContainElement(manualCountHeading);
     expect(manualCountStatus).toHaveAttribute('aria-live', 'polite');
     expect(manualCountStatus).toHaveAttribute('aria-atomic', 'true');
-    expect(manualCountStatus).toHaveTextContent(
-      `Verbleibende manuelle Punkte (${plan.remainingManualItems.length})`
-    );
+    expect(manualCountStatus).toHaveTextContent(initialManualLabel);
 
     // 3. Jede Checkbox verknüpft Titel via aria-labelledby sowie Diff-Werte und Begründung via aria-describedby
     for (const diff of plan.edgeDiffs) {
@@ -290,6 +298,22 @@ describe('AutoFixReviewDialog & WarningCenter Integration', () => {
       }
       expect(checkbox).toHaveAccessibleDescription(`${valuesEl!.textContent} ${plainReasons.join(' ')}`);
     }
+
+    // 4. Abwählen einer Diff-Checkbox aktualisiert sowohl Heading als auch Status-Wrapper
+    const firstCheckbox = screen.getAllByRole('checkbox')[0]!;
+    fireEvent.click(firstCheckbox);
+    const updatedHeading = within(manualItemsContainer).getByRole('heading', { level: 4 });
+    expect(updatedHeading).not.toHaveTextContent(initialManualLabel);
+    expect(updatedHeading).toHaveTextContent(/^Verbleibende manuelle Punkte \(\d+\)$/);
+    expect(manualCountStatus).toHaveTextContent(updatedHeading.textContent ?? '');
+    expect(manualCountStatus).toContainElement(updatedHeading);
+
+    // Wieder anwählen stellt den ursprünglichen Zähler in beiden Elementen wieder her
+    fireEvent.click(firstCheckbox);
+    expect(
+      within(manualItemsContainer).getByRole('heading', { level: 4, name: initialManualLabel })
+    ).toBeInTheDocument();
+    expect(manualCountStatus).toHaveTextContent(initialManualLabel);
   });
 });
 

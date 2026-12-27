@@ -142,6 +142,8 @@ export interface PowerstationNodeData extends CommonNodeData {
   acInputLimitAmps?: number;
   /** Interner AC-Ladestrom auf Batteriespannung in A. */
   chargerAmps?: number;
+  /** Wirkungsgrad des internen AC-Ladegeräts in Prozent (Standard: 90 %). */
+  chargerEfficiency?: number;
   /** Tägliche AC-Leerlauf-/Betriebsstunden. */
   hours?: number;
   /** Tägliche Landstrom-Ladedauer in h/Tag. */

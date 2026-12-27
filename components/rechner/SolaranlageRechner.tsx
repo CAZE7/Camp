@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { formatFixedDe } from '@/components/nodes/formatNumber';
 import {
+  CALCULATOR_SELECT_CLASS,
   CalculatorField,
   CalculatorMetricList,
   CalculatorPresetStrip,
@@ -266,7 +267,7 @@ export function SolaranlageRechner() {
                 id="solar-region"
                 value={regionId}
                 onChange={(event) => handleRegionChange(event.target.value as SolarRegionId)}
-                className="min-h-11 w-full rounded border border-control-border bg-surface-panel px-3 py-2 text-base text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className={CALCULATOR_SELECT_CLASS}
               >
                 {SOLAR_REGIONS.map((region) => (
                   <option key={region.id} value={region.id}>
@@ -284,7 +285,7 @@ export function SolaranlageRechner() {
                 id="solar-monat"
                 value={String(month)}
                 onChange={(event) => handleMonthChange(Number(event.target.value) as SolarMonth)}
-                className="min-h-11 w-full rounded border border-control-border bg-surface-panel px-3 py-2 text-base text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className={CALCULATOR_SELECT_CLASS}
               >
                 {SOLAR_MONTHS.map((m) => (
                   <option key={m} value={String(m)}>
@@ -404,6 +405,13 @@ export function SolaranlageRechner() {
                   </span>
                 </div>
 
+                {state.result.isManualYield && (
+                  <p data-testid="solar-manual-chart-note" className="mb-2 text-xs text-ink-soft">
+                    Zielmonat manuell ({formatFixedDe(state.result.effectiveYieldKwhPerKwpDay, 2)}{' '}
+                    kWh/kWp/Tag) · übrige Monate: Flachdach
+                  </p>
+                )}
+
                 <div
                   data-testid="solar-monthly-coverage"
                   role="group"
@@ -412,9 +420,12 @@ export function SolaranlageRechner() {
                 >
                   <div
                     style={{ bottom: '49px' }}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute right-0 left-0 border-t border-dashed border-ink-soft/60"
-                  />
+                    className="pointer-events-none absolute right-0 left-0 z-20 flex justify-end border-t border-dashed border-ink-soft/60"
+                  >
+                    <span className="-mt-2 bg-surface-raised px-1 font-mono text-[10px] leading-none text-ink-soft tabular-nums">
+                      100 %
+                    </span>
+                  </div>
                   {state.result.monthlyCoverage.map((entry) => {
                     const isSelected = entry.month === state.result.month;
                     const clampedCoverage = Math.min(1.6, entry.coverageFactor);
@@ -426,10 +437,11 @@ export function SolaranlageRechner() {
                         type="button"
                         data-month={entry.month}
                         data-status={entry.isSelfSustaining ? 'self_sustaining' : 'deficit'}
+                        data-manual={entry.isManualOverride ? 'true' : undefined}
                         aria-pressed={isSelected}
                         aria-label={`${entry.monthLabel}: ${coveragePct} % Deckung, ${formatFixedDe(entry.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag, ${entry.isSelfSustaining ? 'gedeckt' : 'Defizit'}`}
                         title={`${entry.monthLabel}: ${coveragePct} % Deckung (${formatFixedDe(entry.expectedDailyYieldWh, 0)} Wh/Tag)`}
-                        onClick={() => handleMonthChange(entry.month)}
+                        onClick={() => setMonth(entry.month)}
                         style={{ minWidth: 0 }}
                         className="group z-10 flex h-full w-full min-w-0 flex-col items-center justify-end gap-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                       >
@@ -454,6 +466,22 @@ export function SolaranlageRechner() {
                     );
                   })}
                 </div>
+
+                {(() => {
+                  const selectedEntry = state.result.monthlyCoverage[state.result.month - 1];
+                  if (!selectedEntry) return null;
+                  return (
+                    <p
+                      data-testid="solar-selected-month-readout"
+                      className="mt-2 border-t border-rule/60 pt-2 font-mono text-xs text-ink tabular-nums"
+                    >
+                      {selectedEntry.monthLabel}
+                      {selectedEntry.isManualOverride ? ' (Manuell)' : ''}:{' '}
+                      {formatFixedDe(selectedEntry.coverageFactor * 100, 0)} % Deckung ·{' '}
+                      {formatFixedDe(selectedEntry.expectedDailyYieldWh, 0)} Wh/Tag
+                    </p>
+                  );
+                })()}
               </div>
 
               <CalculatorMetricList

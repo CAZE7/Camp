@@ -537,7 +537,7 @@ export function buildCableSchedule(
       resolvedLengthMeters: lengthInfo.meters,
     });
     const domain = evaluation.edgeDomain;
-    const cumulativeDropVolts = resolveCumulativeDropVolts(edge.source);
+    const cumulativeDropVolts = domain === 'DC_12V' ? resolveCumulativeDropVolts(edge.source) : 0;
     const { totalDropPercentage, hasDropError } = hasVoltageDropError({
       isAC: evaluation.isAC,
       I: evaluation.I,

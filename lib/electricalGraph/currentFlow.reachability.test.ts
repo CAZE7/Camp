@@ -258,4 +258,75 @@ describe('BFS reachability, bypass logic, mandatorySum, and undeterminedEdge', (
     expect(model.byEdgeId.get('e-bat-known')?.operatingCurrent).toBeCloseTo(10, 2);
     expect(model.byEdgeId.get('e-bat-known')?.calculationMethod).toBe('flow-model');
   });
+
+  it('keeps valid 0 A cables as no-flow when an unrelated disconnected unconfigured consumer exists', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('bus', 'busbar', { label: 'Verteiler' }),
+      node('idle-bus', 'busbar', { label: 'Leerer Abzweig' }),
+      node('orphan-unknown', 'consumer', { label: 'Unverbundener Verbraucher' }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-bus', 'bat', 'bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-idle', 'bus', 'idle-bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+
+    expect(model.byEdgeId.get('e-bat-bus')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-bat-bus')?.calculationMethod).toBe('no-flow');
+    expect(model.byEdgeId.get('e-bus-idle')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-bus-idle')?.calculationMethod).toBe('no-flow');
+  });
+
+  it('marks only bridges of a reachable unconfigured consumer as undetermined when an orphan unconfigured consumer is also present', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('bus-a', 'busbar', { label: 'Zweig A' }),
+      node('bus-b', 'busbar', { label: 'Zweig B' }),
+      node('idle-bus', 'busbar', { label: 'Leerer Abzweig' }),
+      node('connected-unknown', 'consumer', { label: 'Verbundener Verbraucher' }),
+      node('orphan-unknown', 'consumer', { label: 'Unverbundener Verbraucher' }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-bus-a', 'bat', 'bus-a', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-a-unknown', 'bus-a', 'connected-unknown', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bat-bus-b', 'bat', 'bus-b', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-b-idle', 'bus-b', 'idle-bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+
+    // Bridge edges feeding the reachable unconfigured consumer remain undetermined.
+    expect(model.byEdgeId.get('e-bat-bus-a')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-bat-bus-a')?.calculationMethod).toBe('undetermined');
+    expect(model.byEdgeId.get('e-bus-a-unknown')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-bus-a-unknown')?.calculationMethod).toBe('undetermined');
+
+    // Unrelated 0 A edges are not poisoned by either consumer.
+    expect(model.byEdgeId.get('e-bat-bus-b')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-bat-bus-b')?.calculationMethod).toBe('no-flow');
+    expect(model.byEdgeId.get('e-bus-b-idle')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-bus-b-idle')?.calculationMethod).toBe('no-flow');
+  });
+
+  it('reports 0 A (no-flow) for a cable inside a disconnected island containing an unconfigured consumer', () => {
+    const nodes: PlanNode[] = [
+      node('bat', 'battery', { label: 'Batterie', capacity: 200, chemistry: 'LiFePO4' }),
+      node('bus', 'busbar', { label: 'Hauptverteiler' }),
+      node('island-bus', 'busbar', { label: 'Insel-Verteiler' }),
+      node('island-unknown', 'consumer', { label: 'Insel-Verbraucher' }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-bat-bus', 'bat', 'bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-island-unknown', 'island-bus', 'island-unknown', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+
+    expect(model.byEdgeId.get('e-bat-bus')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-bat-bus')?.calculationMethod).toBe('no-flow');
+    expect(model.byEdgeId.get('e-island-unknown')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-island-unknown')?.calculationMethod).toBe('no-flow');
+  });
 });
