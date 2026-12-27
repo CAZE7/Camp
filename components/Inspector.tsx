@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import {
   BookmarkPlus,
   Car,
-  Check,
+  CheckCircle2,
   CopyPlus,
   Layers,
   Lock,
@@ -673,15 +673,23 @@ const NodeInspector = ({
   const [presetVoltages, setPresetVoltages] = useState<CustomPresetVoltage[]>([...CUSTOM_PRESET_VOLTAGES]);
   const [presetSavedMessage, setPresetSavedMessage] = useState<string | null>(null);
 
-  // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> neues Label,
-  // zur Render-Zeit statt in einem zweiten Commit.
-  const [syncedNode, setSyncedNode] = useState(node);
-  if (syncedNode !== node) {
-    setSyncedNode(node);
-    setLabel(node.data?.label || '');
+  // AUDIT T1 (react-hooks/set-state-in-effect): Neuer Knoten -> Preset-UI-State
+  // nur bei Knotenwechsel (`node.id`) zurücksetzen; externes Label separat
+  // synchronisieren, damit Knoten-Updates (z. B. nach Speichern/Editieren)
+  // Bestätigungsbanner und Inkompatibilitäts-Toggle erhalten.
+  const nodeLabel = node.data?.label || '';
+  const [syncedNodeId, setSyncedNodeId] = useState(node.id);
+  const [syncedNodeLabel, setSyncedNodeLabel] = useState(nodeLabel);
+  if (syncedNodeId !== node.id) {
+    setSyncedNodeId(node.id);
+    setSyncedNodeLabel(nodeLabel);
+    setLabel(nodeLabel);
     setSavingPresetOpen(false);
     setShowIncompatiblePresets(false);
     setPresetSavedMessage(null);
+  } else if (syncedNodeLabel !== nodeLabel) {
+    setSyncedNodeLabel(nodeLabel);
+    setLabel(nodeLabel);
   }
 
   const presetMode: PlannerViewMode = getComponentSpec(node.type)?.mode ?? viewMode;
@@ -715,6 +723,7 @@ const NodeInspector = ({
 
   const handleSelectPreset = (preset: ResolvableHardwarePreset) => {
     if (!onUpdate) return;
+    setPresetSavedMessage(null);
     onUpdate(
       node.id,
       buildHardwarePresetPatch(preset, node.data as Record<string, unknown>, undefined, customPresets)
@@ -723,6 +732,7 @@ const NodeInspector = ({
 
   const handleResetToPreset = () => {
     if (!onUpdate || !presetComparison.preset) return;
+    const presetLabelToRestore = presetComparison.preset.label;
     onUpdate(
       node.id,
       buildHardwarePresetPatch(
@@ -732,10 +742,12 @@ const NodeInspector = ({
         customPresets
       )
     );
+    setPresetSavedMessage(`Auf Modellwerte von „${presetLabelToRestore}“ zurückgesetzt.`);
   };
 
   const handleDetachPreset = () => {
     if (!onUpdate) return;
+    setPresetSavedMessage(null);
     onUpdate(node.id, buildDetachHardwarePresetPatch());
   };
 
@@ -1003,14 +1015,23 @@ const NodeInspector = ({
               </form>
             ))}
           {presetSavedMessage && (
-            <p
+            <div
               role="status"
               data-testid="inspector-save-custom-preset-status"
-              className="flex items-center gap-1.5 text-xs font-medium text-foreground"
+              className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-2 text-xs text-foreground"
             >
-              <Check size={14} aria-hidden="true" className="shrink-0 text-primary" />
-              <span>{presetSavedMessage}</span>
-            </p>
+              <CheckCircle2 size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
+              <p className="min-w-0 flex-1 leading-snug font-medium break-words">{presetSavedMessage}</p>
+              <button
+                type="button"
+                data-testid="inspector-save-custom-preset-status-dismiss"
+                aria-label="Hinweis schließen"
+                onClick={() => setPresetSavedMessage(null)}
+                className="-mt-0.5 -mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
           )}
           <Button
             variant="outline"
