@@ -330,6 +330,7 @@
      the router's measured handle box at its existing 60 plan-px footprint. */
   .planner-shell .react-flow {
     --planner-hit-target-screen-size: 44px;
+    --planner-handle-min-screen-size: 24px;
   }
   .react-flow__handle {
     --planner-handle-hit-size: 60px;
@@ -356,6 +357,8 @@
      canvas scale, while the target starts at the node edge and extends out.
      This avoids placing a 176-plan-px box over neighboring components at z=.25. */
   .planner-shell .react-flow__handle.connectable {
+    min-width: calc(var(--planner-handle-min-screen-size) / var(--planner-viewport-zoom, 1)) !important;
+    min-height: calc(var(--planner-handle-min-screen-size) / var(--planner-viewport-zoom, 1)) !important;
     pointer-events: none !important;
   }
   .planner-shell .react-flow__handle:not(.connectable) {
@@ -366,7 +369,10 @@
     z-index: 2;
     display: block;
     width: calc(var(--planner-hit-target-screen-size) / var(--planner-viewport-zoom, 1));
-    height: calc(var(--planner-hit-target-screen-size) / var(--planner-viewport-zoom, 1));
+    height: calc(
+      var(--planner-hit-target-screen-height, var(--planner-hit-target-screen-size)) /
+        var(--planner-viewport-zoom, 1)
+    );
     background: transparent;
     content: '';
     pointer-events: auto;
@@ -395,22 +401,22 @@
   /* Place the visible port marker on the real routing anchor. */
   .react-flow__handle-left > div {
     position: relative;
-    left: calc(var(--planner-handle-hit-size) / 2);
+    left: 50%;
     pointer-events: none;
   }
   .react-flow__handle-right > div {
     position: relative;
-    left: calc(var(--planner-handle-hit-size) / -2);
+    left: -50%;
     pointer-events: none;
   }
   .react-flow__handle-top > div {
     position: relative;
-    top: calc(var(--planner-handle-hit-size) / 2);
+    top: 50%;
     pointer-events: none;
   }
   .react-flow__handle-bottom > div {
     position: relative;
-    top: calc(var(--planner-handle-hit-size) / -2);
+    top: -50%;
     pointer-events: none;
   }
 
@@ -432,7 +438,17 @@
     top: 80% !important;
   }
   /* Mehrfach-Port-Karten (z. B. Powerstation, Sicherungsverteiler) positionieren
-     ihre Anschlüsse individuell über --multiport-handle-top statt auf 20/80 %. */
+     ihre Anschlüsse individuell über --multiport-handle-top statt auf 20/80 %
+     und begrenzen die Handle-Box-Höhe auf das 48-Plan-px-Zeilenraster. */
+  [data-multiport-handles='true'] .react-flow__handle {
+    height: 48px !important;
+  }
+  .planner-shell [data-multiport-handles='true'] .react-flow__handle.connectable::before {
+    height: calc(
+      var(--planner-hit-target-screen-height, var(--planner-handle-min-screen-size)) /
+        var(--planner-viewport-zoom, 1)
+    );
+  }
   [data-multiport-handles='true'] .react-flow__handle[data-handleid*='plus'],
   [data-multiport-handles='true'] .react-flow__handle[data-handleid*='minus'] {
     top: var(--multiport-handle-top) !important;
@@ -466,6 +482,12 @@
     top: auto !important;
     right: 0 !important;
     bottom: 0 !important;
+    left: auto !important;
+  }
+  .planner-shell[data-phone-shell='true']:has([data-testid='phone-controls-sheet']) .react-flow__attribution {
+    top: 0 !important;
+    right: 0 !important;
+    bottom: auto !important;
     left: auto !important;
   }
 

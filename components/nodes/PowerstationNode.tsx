@@ -82,7 +82,7 @@ const PowerstationNode = function ({
       >
         <div
           data-port-row="pv_plus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="pv_plus">
             PV +{maxPvVoltage !== null ? ` (≤${formatNumberDe(maxPvVoltage)} V)` : ''}
@@ -115,7 +115,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="pv_minus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="pv_minus">
             PV −
@@ -147,7 +147,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="dc_in_plus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="dc_in_plus">
             DC-In +
@@ -166,7 +166,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="dc_in_minus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="dc_in_minus">
             DC-In −
@@ -185,7 +185,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="ac_in"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="ac_in">
             AC-In 230 V
