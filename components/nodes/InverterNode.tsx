@@ -12,6 +12,10 @@ import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
 
+function positiveFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
 const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<InverterNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id);
@@ -21,7 +25,12 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
   const nodes = useNodes<Node<CommonNodeData>>();
   const edges = useEdges();
   const updateNodeInternals = useUpdateNodeInternals();
-  const dcInputVoltage = useMemo(() => getDisplaySystemVoltage(nodes), [nodes]);
+  const configuredDcVoltage =
+    positiveFiniteNumber(data.nominalVoltage) ?? positiveFiniteNumber(data.systemVoltageV);
+  const dcInputVoltage = useMemo(
+    () => configuredDcVoltage ?? getDisplaySystemVoltage(nodes),
+    [configuredDcVoltage, nodes]
+  );
 
   const overloadStats = useMemo(() => {
     const concurrentDevices = data.concurrentDevices || [];
@@ -113,7 +122,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
-        <div>{dcInputVoltage} V Eingang / 230 V Ausgang</div>
+        <div>{formatNumberDe(dcInputVoltage)} V Eingang / 230 V Ausgang</div>
         {showAcIn && <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>}
         <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
         {overloadStats.continuousPower > 0 && (

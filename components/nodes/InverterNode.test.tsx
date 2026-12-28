@@ -184,6 +184,49 @@ describe('InverterNode Component', () => {
     expect(screen.getByText('48 V Eingang / 230 V Ausgang')).toBeInTheDocument();
   });
 
+  it('zeigt die eigene Nennspannung des Wechselrichters vor einer abweichenden Batteriespannung an', () => {
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'b1',
+        type: 'battery',
+        data: { label: '12V LiFePO4', nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+        position: { x: 0, y: 0 },
+      },
+    ]);
+
+    const { rerender } = render(<InverterNode id="1" data={{ nominalVoltage: 24, systemVoltageV: 48 }} />);
+    expect(screen.getByText('24 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+
+    rerender(<InverterNode id="1" data={{ nominalVoltage: 25.6 }} />);
+    expect(screen.getByText('25,6 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+  });
+
+  it('fällt bei fehlender oder ungültiger nominalVoltage auf systemVoltageV und sonst auf die Systemspannung zurück', () => {
+    vi.mocked(useNodes).mockReturnValue([
+      {
+        id: 'b1',
+        type: 'battery',
+        data: { label: '12V LiFePO4', nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+        position: { x: 0, y: 0 },
+      },
+    ]);
+
+    const { rerender } = render(<InverterNode id="1" data={{ systemVoltageV: 48 }} />);
+    expect(screen.getByText('48 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+
+    rerender(<InverterNode id="1" data={{ nominalVoltage: 0, systemVoltageV: 24 }} />);
+    expect(screen.getByText('24 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+
+    rerender(<InverterNode id="1" data={{ nominalVoltage: Number.NaN, systemVoltageV: 24 }} />);
+    expect(screen.getByText('24 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+
+    rerender(<InverterNode id="1" data={{ nominalVoltage: 0, systemVoltageV: -12 }} />);
+    expect(screen.getByText('12 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+
+    rerender(<InverterNode id="1" data={{ nominalVoltage: Number.NaN, systemVoltageV: Number.NaN }} />);
+    expect(screen.getByText('12 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+  });
+
   it('renders canonical 85% default, normalizes legacy fractional efficiency, and renders custom efficiency', () => {
     const { rerender } = render(<InverterNode id="1" data={{}} />);
     expect(screen.getByText('Effizienz: 85%')).toBeInTheDocument();
