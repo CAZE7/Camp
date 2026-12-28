@@ -172,6 +172,8 @@ describe('CustomPresetManagerModal', () => {
 
     fireEvent.change(screen.getByLabelText('Kapazität (Wh)'), { target: { value: '3600' } });
     fireEvent.change(screen.getByLabelText('Nennspannung (V)'), { target: { value: '12.8' } });
+    fireEvent.change(screen.getByLabelText('Max. DC-Ausgang (A)'), { target: { value: '30' } });
+    expect(screen.queryByLabelText('Max. 12-V-Ausgang (A)')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('230-V-Dauerleistung (W)'), { target: { value: '3600' } });
     fireEvent.change(screen.getByLabelText('Lade-Wirkungsgrad (%)'), { target: { value: '90' } });
     fireEvent.click(screen.getByLabelText('Integrierter FI-Schutzschalter (RCD)'));
@@ -183,5 +185,16 @@ describe('CustomPresetManagerModal', () => {
     const list = screen.getByTestId('custom-preset-list');
     expect(list).toHaveTextContent('Meine DELTA Pro');
     expect(list).toHaveTextContent('3600 Wh · LiFePO4 · 3600 W AC');
+  });
+
+  it('derives max="10000" from NODE_DATA_SCHEMA for fusedBusbar slot rating inputs', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'fusedBusbar' } });
+
+    for (const slotNum of [1, 2, 3, 4]) {
+      const slotInput = screen.getByLabelText(`Abgang F${slotNum} Strom in A`);
+      expect(slotInput).toHaveAttribute('max', '10000');
+    }
   });
 });

@@ -467,4 +467,54 @@ describe('SizingHandoffBar (inverter handoff)', () => {
     fireEvent.click(screen.getByTestId('sizing-handoff-minimize'));
     expect(onMinimize).toHaveBeenCalledTimes(1);
   });
+
+  it('rendert Zielkabel-Auswahl über NativeSelect ohne outline-none mit Label-Verknüpfung in Desktop- und Mobilvariante', () => {
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { designator: 'BAT-1', nominalVoltage: 12 },
+      },
+      { id: 'bus-1', type: 'busbar' as const, position: { x: 100, y: 0 }, data: { designator: 'BUS-1' } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      { id: 'e-1', source: 'bat-1', target: 'bus-1', data: { edgeDomain: 'DC_12V', crossSection: 10 } },
+    ];
+    const cableHandoff = {
+      cable: {
+        currentA: 40,
+        lengthM: 2,
+        crossSectionMm2: 16,
+        fuseA: 50,
+        maxFuseA: 50,
+        voltageDropPercent: 1.2,
+        criterion: 'voltageDrop' as const,
+        updatedAt: 1000,
+      },
+    };
+
+    for (const variant of ['docked-desktop', 'docked-mobile'] as const) {
+      const { unmount } = render(
+        <SizingHandoffBar
+          variant={variant}
+          handoff={cableHandoff}
+          calculatedSolarWatts={0}
+          nodes={nodes}
+          edges={edges}
+          onApply={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      );
+
+      const select = screen.getByRole('combobox', { name: 'Zielkabel:' }) as HTMLSelectElement;
+      expect(select).toBe(screen.getByTestId('sizing-handoff-target-cable'));
+      expect(select).toHaveAttribute('data-slot', 'native-select');
+      expect(select.className).toContain('min-h-11');
+      expect(select.className).toContain('focus-visible:ring-2');
+      expect(select.className).not.toContain('outline-none');
+      expect(select.className).not.toContain('focus:outline-none');
+      unmount();
+    }
+  });
 });

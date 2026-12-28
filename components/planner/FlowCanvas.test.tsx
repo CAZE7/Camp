@@ -1627,6 +1627,144 @@ describe('FlowCanvas — Verzögerter Fokus (Jump-to-Canvas aus Stromkreise-Ansi
       mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
     }
   });
+
+  it('zentriert gebündelte Rückleiter im Einlinienplan auf den Mittelpunkt der sichtbaren Primärkante', async () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const dualNodes = [
+      { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie', capacity: 200 } },
+      { id: 'bus-plus', type: 'busbar', position: { x: 200, y: 0 }, data: { label: 'Plus-Schiene' } },
+      { id: 'bus-minus', type: 'busbar', position: { x: 200, y: 200 }, data: { label: 'Minus-Schiene' } },
+      { id: 'c-1', type: 'consumer', position: { x: 500, y: 100 }, data: { label: 'Kühlbox', watts: 45 } },
+    ] as unknown as PlannerState['nodes'];
+    const dualEdges = [
+      {
+        id: 'e-bat-plus',
+        source: 'bat-1',
+        sourceHandle: 'plus',
+        target: 'bus-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+      {
+        id: 'e-bat-minus',
+        source: 'bat-1',
+        sourceHandle: 'minus',
+        target: 'bus-minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+      {
+        id: 'e-c1-plus',
+        source: 'bus-plus',
+        sourceHandle: 'plus',
+        target: 'c-1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+      {
+        id: 'e-c1-minus',
+        source: 'bus-minus',
+        sourceHandle: 'minus',
+        target: 'c-1',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+    ] as unknown as PlannerState['edges'];
+
+    const singleLineState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      planView: 'single-line',
+      nodes: dualNodes,
+      edges: dualEdges,
+      electricalRevision: 42,
+      plannerErrors: [],
+    } as unknown as PlannerState;
+
+    const origGetState = usePlannerStore.getState;
+    mockStore.mockImplementation((selector) => selector(singleLineState));
+    usePlannerStore.getState = () => singleLineState;
+    // In single-line view bus-minus is hidden; only visible nodes exist in React Flow.
+    mockGetNode.mockImplementation((id: string) => {
+      if (id === 'bus-plus') {
+        return { id: 'bus-plus', position: { x: 200, y: 0 }, measured: { width: 180, height: 100 } };
+      }
+      if (id === 'c-1') {
+        return { id: 'c-1', position: { x: 500, y: 100 }, measured: { width: 180, height: 100 } };
+      }
+      return undefined;
+    });
+
+    try {
+      render(<FlowCanvas />);
+
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-focus-element', {
+            detail: { id: 'e-c1-minus', elementType: 'edge' },
+          })
+        );
+      });
+
+      // Midpoint of e-c1-plus (bus-plus at 200,0 -> c-1 at 500,100): (350+100, 50+60) = (450, 110)
+      await waitFor(() => {
+        expect(mockSetCenter).toHaveBeenCalledWith(450, 110, { zoom: 1.05, duration: 450 });
+      });
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
+
+  it('löst wartenden Fokus auf eine ausgeblendete Minus-Sammelschiene nach Wechsel in den Detailplan im ersten gemessenen Frame auf', async () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const singleLineState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      planView: 'single-line',
+      electricalRevision: 43,
+      plannerErrors: [],
+    } as unknown as PlannerState;
+    const detailState = {
+      ...singleLineState,
+      planView: 'detail',
+    } as unknown as PlannerState;
+
+    const origGetState = usePlannerStore.getState;
+    mockStore.mockImplementation((selector) => selector(singleLineState));
+    usePlannerStore.getState = () => singleLineState;
+    mockGetNode.mockReturnValue(undefined);
+
+    try {
+      const { rerender } = render(<FlowCanvas />);
+
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-focus-element', {
+            detail: { id: 'bus-minus', elementType: 'node' },
+          })
+        );
+      });
+      expect(mockSetCenter).not.toHaveBeenCalled();
+
+      // View switches to detail and bus-minus is now mounted and measured.
+      mockGetNode.mockImplementation((id: string) =>
+        id === 'bus-minus'
+          ? { id: 'bus-minus', position: { x: 200, y: 200 }, measured: { width: 160, height: 80 } }
+          : undefined
+      );
+      mockStore.mockImplementation((selector) => selector(detailState));
+      usePlannerStore.getState = () => detailState;
+      rerender(<FlowCanvas />);
+
+      await waitFor(() => {
+        expect(mockSetCenter).toHaveBeenCalledWith(280, 240, { zoom: 1.15, duration: 450 });
+      });
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
 });
 
 describe('FlowCanvas — Schreibgeschützte Ansicht (readOnlyShare)', () => {

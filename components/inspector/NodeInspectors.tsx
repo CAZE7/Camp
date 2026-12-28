@@ -32,6 +32,7 @@ import {
 } from '../../lib/electrical';
 import type { DcVoltageIslandModel } from '../../lib/electricalGraph/dcVoltageIslands';
 import { formatFixedComma } from '../nodes/formatNumber';
+import { normalizeDisplayVoltage } from '../planner/utils/systemVoltageLabel';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { buildSchemaRules, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from './InspectorField';
@@ -56,7 +57,7 @@ import {
 import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
 import { UPSTREAM_IMPEDANCE_ASSUMPTION_OHM } from '../../lib/acProtection'; // AUDIT N1: I_k der Einspeisung
 import { QUALIFIED_PERSONNEL_NOTICE } from '../../lib/verify/acScope'; // NET-003: Modellgrenzen
-import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
+import { BATTERY_CHEMISTRIES, getNumericFieldBounds } from '../../lib/nodeSchema';
 import { normalizeBatteryChemistry, PEUKERT_EXPONENT } from '../../lib/peukert';
 import {
   FUSE_TYPE_LABELS,
@@ -567,7 +568,7 @@ export function FusedBusbarInspector({
             help="Maximaler Gesamtstrom der internen Kupferschienen (z. B. 1000 A beim Lynx Distributor, 200 A beim SafetyHub 150). Wird durch AMP-010 geprüft."
             isFloat
             min="1"
-            max="5000"
+            max={getNumericFieldBounds('fusedBusbar', 'rating')?.max}
             value={node.data?.rating ?? 1000}
             rules={buildSchemaRules('fusedBusbar', 'rating', 'A', { strictlyPositive: true })}
             onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
@@ -619,12 +620,15 @@ export function FusedBusbarInspector({
                     label="Sicherung (A)"
                     isFloat
                     min="1"
-                    max="1000"
+                    max={getNumericFieldBounds('fusedBusbar', `slot${slotNum}Rating`)?.max}
+                    allowEmpty
                     value={slot.rating ?? ''}
+                    placeholder="offen"
                     rules={buildSchemaRules('fusedBusbar', `slot${slotNum}Rating`, 'A', {
                       strictlyPositive: true,
                     })}
                     onValidChange={(value) => handleSlotPatch(slotNum, 'Rating', value)}
+                    onEmptyChange={() => handleSlotPatch(slotNum, 'Rating', undefined)}
                     inputClassName="min-h-10"
                   />
                   <div className="flex flex-col">
@@ -2992,10 +2996,23 @@ export function PowerstationInspector({
   const hasRcd = data.hasRcd === true;
   const hasTransferSwitch = data.hasTransferSwitch === true;
 
+  const nominalVoltage =
+    typeof data.nominalVoltage === 'number' && Number.isFinite(data.nominalVoltage) && data.nominalVoltage > 0
+      ? data.nominalVoltage
+      : null;
+  const dcOutVoltageClass = nominalVoltage !== null ? normalizeDisplayVoltage(nominalVoltage) : null;
+  const dcOutLoadLabel = dcOutVoltageClass !== null ? `${dcOutVoltageClass}-V-Last` : 'DC-Last';
+  const maxDcOutFieldLabel =
+    dcOutVoltageClass !== null ? `Max. ${dcOutVoltageClass}-V-Ausgang (A)` : 'Max. DC-Ausgang (A)';
+  const maxDcOutFieldHelp = `Dauerstrom-Limit des ${
+    dcOutVoltageClass !== null ? `${dcOutVoltageClass}-V-DC-Ausgangs` : 'DC-Ausgangs'
+  } (z. B. 10 A KFZ-Buchse oder 30 A Anderson). Leer = unbewertet.`;
+
   const consumerNodes = React.useMemo(() => {
     return nodes?.filter((n) => n.type === 'consumer230v') || [];
   }, [nodes]);
   const sysVoltage = React.useMemo(() => getSystemVoltage(nodes ?? []), [nodes]);
+  const inverterVoltageV = nominalVoltage ?? (sysVoltage > 0 ? sysVoltage : 12);
   const resolvedEfficiency = resolveConverterEfficiency('inverter', data.efficiency);
   const concurrentSizing = React.useMemo(() => {
     const selected = new Set(data.concurrentDevices ?? []);
@@ -3011,10 +3028,10 @@ export function PowerstationInspector({
       }));
     return sizeInverter({
       loads: selectedLoads,
-      systemVoltageV: sysVoltage > 0 ? sysVoltage : 12,
+      systemVoltageV: inverterVoltageV,
       efficiency: resolvedEfficiency.fraction,
     });
-  }, [consumerNodes, data.concurrentDevices, sysVoltage, resolvedEfficiency.fraction]);
+  }, [consumerNodes, data.concurrentDevices, inverterVoltageV, resolvedEfficiency.fraction]);
 
   const selectedWatts = concurrentSizing.continuousWatts;
   const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
@@ -3030,6 +3047,7 @@ export function PowerstationInspector({
     coldVoc !== null && typeof maxPvVoltage === 'number' && maxPvVoltage > 0 && coldVoc > maxPvVoltage;
 
   let dcOutLoadA: number | null = null;
+  let dcOutUndetermined = false;
   if (nodes && edges) {
     const dcOutEdges = edges.filter(
       (edge) =>
@@ -3047,7 +3065,11 @@ export function PowerstationInspector({
         }
         sum += current;
       }
-      if (complete) dcOutLoadA = sum;
+      if (complete) {
+        dcOutLoadA = sum;
+      } else {
+        dcOutUndetermined = true;
+      }
     }
   }
   const dcOutOver =
@@ -3099,21 +3121,23 @@ export function PowerstationInspector({
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">12-V-Last</span>
+            <span className="text-muted-foreground">{dcOutLoadLabel}</span>
             <span
               className={`font-mono font-medium tabular-nums ${
                 dcOutOver
                   ? 'text-destructive'
-                  : typeof maxDcOutAmps !== 'number' || maxDcOutAmps <= 0
+                  : typeof maxDcOutAmps !== 'number' || maxDcOutAmps <= 0 || dcOutUndetermined
                     ? 'text-warn-warning'
                     : 'text-foreground'
               }`}
             >
               {typeof maxDcOutAmps !== 'number' || maxDcOutAmps <= 0
                 ? 'Limit fehlt'
-                : dcOutLoadA !== null
-                  ? `${formatFixedComma(dcOutLoadA, 1)} A / ${maxDcOutAmps} A`
-                  : `0,0 A / ${maxDcOutAmps} A`}
+                : dcOutUndetermined
+                  ? `Unbestimmt / ${maxDcOutAmps} A`
+                  : dcOutLoadA !== null
+                    ? `${formatFixedComma(dcOutLoadA, 1)} A / ${maxDcOutAmps} A`
+                    : `0,0 A / ${maxDcOutAmps} A`}
             </span>
           </div>
         </div>
@@ -3173,16 +3197,15 @@ export function PowerstationInspector({
           <InspectorNumberField
             id={`${node.id}-maxPvVoltage`}
             label="Max. PV-Spannung (V)"
-            help="Leerlaufspannungs-Limit des internen Solar-MPPT (bei −10 °C geprüft). Leer = unbewertet."
+            help={`Leerlaufspannungs-Limit des internen Solar-MPPT (bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C geprüft). Leer = unbewertet.`}
             min="10"
-            max="300"
             isFloat
             allowEmpty
             value={maxPvVoltage ?? ''}
             placeholder="z. B. 60"
             onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvVoltage: undefined })}
-            rules={[COMMON_RULES.strictlyPositive]}
+            rules={buildSchemaRules('powerstation', 'maxPvVoltage', 'V', { strictlyPositive: true })}
           />
 
           <InspectorNumberField
@@ -3217,8 +3240,8 @@ export function PowerstationInspector({
 
           <InspectorNumberField
             id={`${node.id}-maxDcOutAmps`}
-            label="Max. 12-V-Ausgang (A)"
-            help="Dauerstrom-Limit des 12-V-DC-Ausgangs (z. B. 10 A KFZ-Buchse oder 30 A Anderson). Leer = unbewertet."
+            label={maxDcOutFieldLabel}
+            help={maxDcOutFieldHelp}
             min="1"
             max="100"
             isFloat

@@ -1535,8 +1535,15 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
       noRoute
     );
 
-    expect(bom.counts['conduit:EN 20']).toBe(2);
-    expect(bom.counts['conduit:EN 32']).toBe(1);
+    expect(bom.counts['conduit:EN 20']).toBeUndefined();
+    expect(bom.counts['conduit:EN 32']).toBeUndefined();
+    expect(bom.counts.conduit).toBeUndefined();
+    expect(Object.keys(bom.counts).filter((key) => key === 'conduit' || key.startsWith('conduit:'))).toEqual(
+      []
+    );
+    expect(
+      (bom.componentItems ?? []).filter((item) => item.type === 'conduit' || item.type.startsWith('conduit:'))
+    ).toEqual([]);
     expect(bom.conduits).toEqual([
       {
         key: 'conduit:EN 20',
@@ -1571,16 +1578,34 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     );
 
     const csv = bomToCsv(bom, { planFingerprint: 'fp-conduit', documentStatus: 'Entwurf' });
+    const csvRows = csv
+      .replace(/^\uFEFF/, '')
+      .trim()
+      .split('\r\n');
     expect(csv).toContain('Leerrohr;Leerrohr (EN 20);2;m;;6.5;aus Kabelstrecken geschätzt');
     expect(csv).toContain('Leerrohr;Leerrohr (EN 32);1;Stk;;;keine Kabellängen vorhanden');
+    expect(csvRows.filter((row) => row.startsWith('Bauteil;Leerrohr'))).toEqual([]);
+    expect(csvRows.filter((row) => row.startsWith('Leerrohr;'))).toHaveLength(2);
 
     const md = bomToForumMarkdown(bom);
     expect(md).toContain('Leerrohr (EN 20): ca. 6,5 m (aus Kabelstrecken geschätzt)');
     expect(md).toContain('Leerrohr (EN 32): 1× (Länge offen)');
+    const bauteileSection = md.split('**Bauteile:**')[1]?.split('**Kabel & Leitungen:**')[0] ?? '';
+    expect(bauteileSection).not.toContain('Leerrohr');
 
     const json = JSON.parse(bomToJson(bom)) as {
+      components: Array<{ type: string; count: number }>;
+      componentItems?: Array<{ type: string; label: string; count: number }>;
       conduits?: Array<{ conduitType: string | null; estimatedLengthM: number | null }>;
     };
+    expect(
+      json.components.filter((entry) => entry.type === 'conduit' || entry.type.startsWith('conduit:'))
+    ).toEqual([]);
+    expect(
+      (json.componentItems ?? []).filter(
+        (entry) => entry.type === 'conduit' || entry.type.startsWith('conduit:')
+      )
+    ).toEqual([]);
     expect(json.conduits).toEqual([
       expect.objectContaining({ conduitType: 'EN 20', estimatedLengthM: 6.5 }),
       expect.objectContaining({ conduitType: 'EN 32', estimatedLengthM: null }),
@@ -1615,7 +1640,12 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
       },
       noRoute
     );
-    expect(bomUntyped.counts.conduit).toBe(3);
+    expect(bomUntyped.counts.conduit).toBeUndefined();
+    expect(
+      (bomUntyped.componentItems ?? []).filter(
+        (item) => item.type === 'conduit' || item.type.startsWith('conduit:')
+      )
+    ).toEqual([]);
     expect(bomUntyped.conduits).toEqual([
       expect.objectContaining({
         key: 'conduit',
@@ -1854,6 +1884,155 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
 
     // Both branches have explicit slot-N-minus returns -> zero synthetic dcReturnLengths added
     expect(bom.dcReturnLengths).toBeUndefined();
+  });
+
+  it('does not synthesize a self-loop return cable or phantom stud lugs for a plus-only trunk into fusedBusbar, while keeping synthetic returns for outgoing single-pole loads', () => {
+    const lynx: Node = {
+      id: 'lynx',
+      type: 'fusedBusbar',
+      position: { x: 200, y: 0 },
+      data: {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 15,
+        slot1FuseType: 'mega',
+        slot1Label: 'Kühlbox',
+      },
+    };
+    const fridge: Node = {
+      id: 'fridge',
+      type: 'consumer',
+      position: { x: 420, y: 0 },
+      data: { label: 'Kühlbox', watts: 60 },
+    };
+
+    // 1. Plus-only trunk into fusedBusbar alone: zero dcReturnLengths, only 2 stud lugs for the trunk itself
+    const trunkOnlyEdges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat-lynx-plus',
+        source: 'b1',
+        target: 'lynx',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1.5, crossSection: 35, edgeDomain: 'DC_12V' },
+      },
+    ];
+    const trunkOnlyBom = buildBom(
+      { nodes: [battery, lynx], edges: trunkOnlyEdges, waterNodes: [], waterEdges: [] },
+      noRoute
+    );
+    expect(trunkOnlyBom.dcReturnLengths).toBeUndefined();
+    expect(trunkOnlyBom.cableLugs?.find((l) => l.key === 'stud:35:M10')?.count).toBe(2);
+    expect(trunkOnlyBom.cableLugs).toHaveLength(1);
+
+    // 2. Adding an outgoing single-pole load branch from fusedBusbar synthesizes a return only for the load
+    const withLoadEdges: Edge<CableEdgeData>[] = [
+      ...trunkOnlyEdges,
+      {
+        id: 'e-lynx-fridge-plus',
+        source: 'lynx',
+        target: 'fridge',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 3, crossSection: 2.5, fuseSize: 15, edgeDomain: 'DC_12V' },
+      },
+    ];
+    const withLoadBom = buildBom(
+      { nodes: [battery, lynx, fridge], edges: withLoadEdges, waterNodes: [], waterEdges: [] },
+      noRoute
+    );
+    expect(withLoadBom.dcReturnLengths).toEqual({ '2.5': 3 });
+    expect(withLoadBom.cableLugs?.find((l) => l.key === 'stud:35:M10')?.count).toBe(2);
+    expect(withLoadBom.cableLugs?.find((l) => l.key === 'stud:2.5:M6')?.count).toBe(2);
+    expect(withLoadBom.cableLugs?.find((l) => l.key === 'ferrule:2.5')?.count).toBe(2);
+  });
+
+  it('skips synthetic return cables on chained single-pole fusedBusbar trunks while keeping synthetic returns on downstream loads', () => {
+    const lynx1: Node = {
+      id: 'lynx-1',
+      type: 'fusedBusbar',
+      position: { x: 200, y: 0 },
+      data: { label: 'Lynx 1', rating: 1000, slot1Rating: 100, slot1FuseType: 'mega' },
+    };
+    const lynx2: Node = {
+      id: 'lynx-2',
+      type: 'fusedBusbar',
+      position: { x: 400, y: 0 },
+      data: { label: 'Lynx 2', rating: 1000, slot1Rating: 15, slot1FuseType: 'mega' },
+    };
+    const lamp: Node = {
+      id: 'lamp',
+      type: 'consumer',
+      position: { x: 600, y: 0 },
+      data: { label: 'LED-Licht', watts: 24 },
+    };
+
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat-lynx1',
+        source: 'b1',
+        target: 'lynx-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1, crossSection: 35, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-lynx1-lynx2',
+        source: 'lynx-1',
+        target: 'lynx-2',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 2, crossSection: 25, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-lynx2-lamp',
+        source: 'lynx-2',
+        target: 'lamp',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 3, crossSection: 2.5, fuseSize: 15, edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    const bom = buildBom(
+      { nodes: [battery, lynx1, lynx2, lamp], edges, waterNodes: [], waterEdges: [] },
+      noRoute
+    );
+
+    expect(bom.dcReturnLengths).toEqual({ '2.5': 3 });
+    expect(bom.cableLugs?.find((l) => l.key === 'stud:35:M10')?.count).toBe(2);
+    expect(bom.cableLugs?.find((l) => l.key === 'stud:25:M8')?.count).toBe(2);
+    expect(bom.cableLugs?.find((l) => l.key === 'stud:2.5:M6')?.count).toBe(2);
+    expect(bom.cableLugs?.find((l) => l.key === 'ferrule:2.5')?.count).toBe(2);
+  });
+
+  it('guards against self-loop return synthesis when returnSourceNode equals targetNode', () => {
+    const solar: Node = {
+      id: 'pv1',
+      type: 'solar',
+      position: { x: 0, y: 0 },
+      data: { label: 'Solarpanel', watts: 200 },
+    };
+    const selfLoopEdges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-pv-self',
+        source: 'pv1',
+        target: 'pv1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 4, crossSection: 6, edgeDomain: 'Solar' },
+      },
+    ];
+
+    const bom = buildBom({ nodes: [solar], edges: selfLoopEdges, waterNodes: [], waterEdges: [] }, noRoute);
+    expect(bom.dcReturnLengths).toBeUndefined();
+    expect(bom.cableLugs?.find((l) => l.key === 'mc4:6')?.count).toBe(2);
   });
 
   it('counts 4 occupied fusedBusbar slot fuses plus 1 pass-through overflow inline fuse exactly once', () => {

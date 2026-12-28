@@ -757,6 +757,88 @@ async function renderToDataUrl(
   }
 }
 
+function isNamedError(error: unknown, name: string): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error as { name?: unknown }).name === name
+  );
+}
+
+function dataUrlToPngFile(dataUrl: string, filename: string): File | null {
+  if (typeof File === 'undefined') return null;
+  const commaIndex = dataUrl.indexOf(',');
+  if (commaIndex === -1) return null;
+  const header = dataUrl.slice(0, commaIndex);
+  const payload = dataUrl.slice(commaIndex + 1);
+  try {
+    let bytes: Uint8Array<ArrayBuffer>;
+    if (header.includes(';base64')) {
+      const binary = atob(payload);
+      bytes = new Uint8Array(new ArrayBuffer(binary.length));
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+    } else {
+      const decoded = decodeURIComponent(payload);
+      bytes = new Uint8Array(new ArrayBuffer(decoded.length));
+      for (let i = 0; i < decoded.length; i += 1) {
+        bytes[i] = decoded.charCodeAt(i);
+      }
+    }
+    return new File([bytes], filename, { type: 'image/png' });
+  } catch {
+    return null;
+  }
+}
+
+async function trySharePinterestPin(
+  dataUrl: string,
+  context: PinterestCardContext
+): Promise<ExportResult | null> {
+  if (
+    typeof navigator === 'undefined' ||
+    typeof navigator.share !== 'function' ||
+    typeof navigator.canShare !== 'function'
+  ) {
+    return null;
+  }
+  const file = dataUrlToPngFile(dataUrl, PINTEREST_PIN_FILENAME);
+  if (!file) return null;
+  let canShareFile: boolean;
+  try {
+    canShareFile = navigator.canShare({ files: [file] });
+  } catch {
+    canShareFile = false;
+  }
+  if (!canShareFile) return null;
+
+  const shareTitle = `${context.title} – Pinterest-Pin (${SITE_HOST})`;
+  try {
+    await navigator.share({
+      files: [file],
+      title: shareTitle,
+      text: `${context.title} (${context.badgeText}) – erstellt mit ${SITE_HOST}`,
+    });
+    return {
+      type: 'success',
+      message: `Pinterest-Pin (${PINTEREST_PIN_WIDTH} × ${PINTEREST_PIN_HEIGHT} px, 2:3) über das Teilen-Menü übergeben.`,
+    };
+  } catch (error) {
+    if (isNamedError(error, 'AbortError')) {
+      return {
+        type: 'info',
+        message: 'Teilen des Pinterest-Pins abgebrochen.',
+      };
+    }
+    if (isNamedError(error, 'NotAllowedError')) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function renderPinterestAndDownload(
   toPng: typeof import('html-to-image').toPng,
   nodes: Node[],
@@ -790,6 +872,8 @@ async function renderPinterestAndDownload(
         margin: '0',
       },
     });
+    const sharedResult = await trySharePinterestPin(dataUrl, context);
+    if (sharedResult) return sharedResult;
     const link = document.createElement('a');
     link.download = PINTEREST_PIN_FILENAME;
     link.href = dataUrl;

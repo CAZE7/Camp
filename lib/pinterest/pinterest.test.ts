@@ -318,7 +318,15 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(serializePublishBatch(batchA)).toBe(serializePublishBatch(batchB));
     expect(batchA.boards).toHaveLength(6);
     expect(batchA.pins).toHaveLength(PIN_CARDS.length);
-    expect(batchA.pins).toHaveLength(30);
+    expect(batchA.pins).toHaveLength(43);
+
+    for (const board of DACH_BOARDS) {
+      const boardPins = batchA.pins.filter((pin) => pin.boardName === board.name);
+      expect(
+        boardPins.length,
+        `DACH board "${board.slug}" (${board.name}) must contain at least 4 pins`
+      ).toBeGreaterThanOrEqual(4);
+    }
 
     // Blueprint templates without dedicated /beispiele/ pages use /planer/?template=<id>
     const pin24v = batchA.pins.find((pin) => pin.imageUrl.endsWith('/pins/blueprint-autark-24v.png'));
@@ -332,7 +340,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(plan.issues).toEqual([]);
     expect(plan.boards).toHaveLength(6);
     expect(plan.pinsToPublish).toHaveLength(25);
-    expect(plan.deferredPins).toHaveLength(5);
+    expect(plan.deferredPins).toHaveLength(PIN_CARDS.length - 25);
   });
 
   it('throws on unknown templateId or unmapped route in buildDachPublishBatch', () => {

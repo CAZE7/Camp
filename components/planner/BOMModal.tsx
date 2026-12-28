@@ -188,7 +188,8 @@ export function BOMModal() {
     componentEntries.length === 0 &&
     cableEntries.length === 0 &&
     acCableEntries.length === 0 &&
-    pipeEntries.length === 0;
+    pipeEntries.length === 0 &&
+    conduitEntries.length === 0;
   const assessment = snapshot?.assessment ?? null;
   const shareUrlPending = snapshot?.shareUrlPending ?? false;
   const planFingerprint = snapshot?.planFingerprint ?? 'kein-planstand';

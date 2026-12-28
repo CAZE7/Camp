@@ -162,42 +162,48 @@ let signatureNodesRef: Node[] | undefined;
 let signatureEdgesRef: Edge[] | undefined;
 let lastPlannerGraphSignature = '';
 
+/**
+ * Reine Darstellungsfelder auf `node.data`, die weder Stromfluss noch
+ * Spannungsfall oder Sicherungs-/Validierungsregeln beeinflussen.
+ */
+const PLANNER_NODE_DATA_IGNORED_FIELDS: ReadonlySet<string> = new Set(['label', 'notes']);
+
+/**
+ * Referenz-Cache für die kanonische Serialisierung von `node.data`.
+ * Bei Drag-Frames oder Auswahländerungen bleibt `node.data` referenzgleich,
+ * sodass unveränderte Knoten in O(1) aufgelöst werden.
+ */
+const nodeDataSignatureCache = new WeakMap<object, string>();
+
+function canonicalNodeDataSignature(data: unknown): string {
+  if (data === null || typeof data !== 'object') {
+    return data === undefined ? '' : JSON.stringify(canonicalLayoutValue(data));
+  }
+  const cached = nodeDataSignatureCache.get(data);
+  if (cached !== undefined) return cached;
+  let serialized: string;
+  if (Array.isArray(data)) {
+    serialized = JSON.stringify(canonicalLayoutValue(data));
+  } else {
+    const out: Record<string, unknown> = {};
+    const record = data as Record<string, unknown>;
+    for (const key of Object.keys(record).sort()) {
+      if (PLANNER_NODE_DATA_IGNORED_FIELDS.has(key)) continue;
+      const entry = record[key];
+      if (entry === undefined || typeof entry === 'function') continue;
+      out[key] = canonicalLayoutValue(entry);
+    }
+    serialized = JSON.stringify(out);
+  }
+  nodeDataSignatureCache.set(data, serialized);
+  return serialized;
+}
+
 /** @internal für Tests exportiert. */
 export function plannerGraphSignature(nodes: Node[], edges: Edge[]): string {
   if (nodes === signatureNodesRef && edges === signatureEdgesRef) return lastPlannerGraphSignature;
   const nodeSig = nodes
-    .map((n) =>
-      [
-        n.id,
-        n.type,
-        n.data?.watts,
-        n.data?.amps,
-        n.data?.totalAmps,
-        n.data?.nominalVoltage,
-        n.data?.chemistry,
-        // AUDIT CACHE-001: Diese Felder ändern Ströme/Warnungen, fehlten aber
-        // in der Signatur — calculatePathVoltageDrop lieferte nach einer
-        // continuousPower-/rating-Änderung STALE Werte aus dem Cache, bis ein
-        // anderes getracktes Feld sich änderte (falsch-grüne Spannungsfall-
-        // Anzeige). capacity/hours treiben die Kapazitäts-, rating/hasRcd die
-        // Warn-Berechnung.
-        n.data?.continuousPower,
-        n.data?.capacity,
-        n.data?.hours,
-        n.data?.rating,
-        n.data?.hasRcd,
-        // AUDIT ELE-005: BMS-Grenzwerte ändern BMS-Warnungen und damit die
-        // Cache-Eingabe — fehlen sie in der Signatur, liefert
-        // calculatePathVoltageDrop nach einer BMS-Änderung stale Werte.
-        n.data?.bmsContinuousDischarge,
-        n.data?.bmsPeakDischarge,
-        n.data?.bmsContinuousCharge,
-        n.data?.hasInternalBms,
-        n.data?.hasExternalBms,
-      ]
-        .map((value) => safeText(value))
-        .join('|')
-    )
+    .map((n) => `${safeText(n.id)}|${safeText(n.type)}|${canonicalNodeDataSignature(n.data)}`)
     .join('~');
   const edgeSig = edges
     .map((e) =>

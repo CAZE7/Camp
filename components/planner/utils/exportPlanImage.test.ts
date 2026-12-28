@@ -467,4 +467,135 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
     expect(result.message).toContain('Pinterest-Pin-Export fehlgeschlagen');
     expect(document.querySelector('[data-pinterest-pin-card]')).toBeNull();
   });
+
+  describe('Web Share API Handoff', () => {
+    const validPngDataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+    const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+    const originalCanShare = Object.getOwnPropertyDescriptor(navigator, 'canShare');
+
+    const mockWebShare = (
+      canShareImpl: (data?: ShareData) => boolean,
+      shareImpl: (data?: ShareData) => Promise<void>
+    ) => {
+      Object.defineProperty(navigator, 'canShare', {
+        value: vi.fn(canShareImpl),
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(navigator, 'share', {
+        value: vi.fn(shareImpl),
+        configurable: true,
+        writable: true,
+      });
+    };
+
+    const restoreWebShare = () => {
+      if (originalShare) {
+        Object.defineProperty(navigator, 'share', originalShare);
+      } else {
+        Reflect.deleteProperty(navigator, 'share');
+      }
+      if (originalCanShare) {
+        Object.defineProperty(navigator, 'canShare', originalCanShare);
+      } else {
+        Reflect.deleteProperty(navigator, 'canShare');
+      }
+    };
+
+    it('übergibt den 1000×1500-PNG-Pin per navigator.share mit File und deutschem Titel ohne Download', async () => {
+      mountCanvasDom();
+      storeState.activeTemplateId = 'autark-24v';
+      toPngMock.mockResolvedValueOnce(validPngDataUrl).mockResolvedValueOnce(validPngDataUrl);
+
+      let receivedShareData: ShareData | undefined;
+      mockWebShare(
+        (data) => Boolean(data?.files && data.files.length === 1),
+        (data) => {
+          receivedShareData = data;
+          return Promise.resolve();
+        }
+      );
+      const clicks = spyAnchorDownloads();
+
+      try {
+        const result = await exportPlanImage('pinterest');
+
+        expect(result.type).toBe('success');
+        expect(result.message).toContain('Teilen-Menü');
+        expect(clicks).toEqual([]);
+        expect(receivedShareData?.title).toContain('Autark 24 V');
+        expect(receivedShareData?.title).toContain('Pinterest-Pin');
+        expect(receivedShareData?.files).toHaveLength(1);
+        const sharedFile = receivedShareData?.files?.[0];
+        expect(sharedFile?.name).toBe(PINTEREST_PIN_FILENAME);
+        expect(sharedFile?.type).toBe('image/png');
+        expect(sharedFile?.size).toBeGreaterThan(0);
+      } finally {
+        restoreWebShare();
+      }
+    });
+
+    it('meldet einen neutralen Info-Status ohne Download, wenn der Nutzer das Teilen-Menü abbricht (AbortError)', async () => {
+      mountCanvasDom();
+      toPngMock.mockResolvedValueOnce(validPngDataUrl).mockResolvedValueOnce(validPngDataUrl);
+
+      const abortError = new DOMException('Share canceled', 'AbortError');
+      mockWebShare(
+        () => true,
+        () => Promise.reject(abortError)
+      );
+      const clicks = spyAnchorDownloads();
+
+      try {
+        const result = await exportPlanImage('pinterest');
+
+        expect(result.type).toBe('info');
+        expect(result.message).toContain('abgebrochen');
+        expect(clicks).toEqual([]);
+      } finally {
+        restoreWebShare();
+      }
+    });
+
+    it('fällt bei NotAllowedError nach asynchronem Rendern automatisch auf den lokalen PNG-Download zurück', async () => {
+      mountCanvasDom();
+      toPngMock.mockResolvedValueOnce(validPngDataUrl).mockResolvedValueOnce(validPngDataUrl);
+
+      const notAllowedError = new DOMException('User gesture expired', 'NotAllowedError');
+      mockWebShare(
+        () => true,
+        () => Promise.reject(notAllowedError)
+      );
+      const clicks = spyAnchorDownloads();
+
+      try {
+        const result = await exportPlanImage('pinterest');
+
+        expect(result.type).toBe('success');
+        expect(result.message).toContain('bereit zum Hochladen');
+        expect(clicks).toEqual([PINTEREST_PIN_FILENAME]);
+      } finally {
+        restoreWebShare();
+      }
+    });
+
+    it('fällt auf den lokalen PNG-Download zurück, wenn navigator.canShare false liefert', async () => {
+      mountCanvasDom();
+      toPngMock.mockResolvedValueOnce(validPngDataUrl).mockResolvedValueOnce(validPngDataUrl);
+
+      const shareSpy = vi.fn(() => Promise.resolve());
+      mockWebShare(() => false, shareSpy);
+      const clicks = spyAnchorDownloads();
+
+      try {
+        const result = await exportPlanImage('pinterest');
+
+        expect(result.type).toBe('success');
+        expect(shareSpy).not.toHaveBeenCalled();
+        expect(clicks).toEqual([PINTEREST_PIN_FILENAME]);
+      } finally {
+        restoreWebShare();
+      }
+    });
+  });
 });
