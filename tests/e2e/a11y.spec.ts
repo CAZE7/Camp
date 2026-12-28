@@ -1194,6 +1194,83 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
   });
 });
 
+test.describe('WCAG 2.2 SC 1.4.1: Inline-Links mit dauerhafter Unterstreichung', () => {
+  const INLINE_LINK_CASES: ReadonlyArray<{
+    path: string;
+    label: string;
+    linkName: string | RegExp;
+  }> = [
+    { path: '/', label: 'Startseite (Zur Guides-Übersicht)', linkName: 'Zur Guides-Übersicht' },
+    { path: '/guides/', label: 'Guides-Übersicht (Zu den Rechnern)', linkName: 'Zu den Rechnern' },
+    {
+      path: '/beispiele/',
+      label: 'Beispiele-Galerie (Passend dazu)',
+      linkName: /Ladebooster|Kabelquerschnitt|Sicherungen/,
+    },
+    {
+      path: '/camper-elektrik/',
+      label: 'SEO-Seite TrustBlock (Über 12V-Planer)',
+      linkName: 'Über 12V-Planer',
+    },
+    {
+      path: '/rechner/spannungsabfall-12v/',
+      label: 'Rechner-Seite TrustBlock (Über 12V-Planer)',
+      linkName: 'Über 12V-Planer',
+    },
+  ];
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Inline-Links tragen im Ruhezustand eine Unterstreichung und sichtbaren Fokusring (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+
+      for (const testCase of INLINE_LINK_CASES) {
+        await page.goto(testCase.path, { waitUntil: 'load' });
+        const main = page.getByRole('main');
+        await expect(main).toBeVisible();
+
+        const link =
+          testCase.path === '/beispiele/'
+            ? main.locator('p', { hasText: 'Passend dazu:' }).getByRole('link').first()
+            : main.getByRole('link', { name: testCase.linkName }).first();
+
+        await expect(link, `${testCase.label} (${colorScheme}) nicht gefunden`).toBeVisible();
+
+        const restDecoration = await link.evaluate((el) => window.getComputedStyle(el).textDecorationLine);
+        expect(
+          restDecoration,
+          `${testCase.label} (${colorScheme}): fehlende Unterstreichung im Ruhezustand`
+        ).toContain('underline');
+
+        // Tastaturmodalität aktivieren, damit Chromium :focus-visible anwendet
+        await page.keyboard.press('Tab');
+        await link.focus();
+        await expect(link).toBeFocused();
+
+        const focusStyle = await link.evaluate((el) => {
+          const style = window.getComputedStyle(el);
+          return {
+            matchesFocusVisible: el.matches(':focus-visible'),
+            outlineStyle: style.outlineStyle,
+            outlineWidth: style.outlineWidth,
+          };
+        });
+        expect(
+          focusStyle.matchesFocusVisible,
+          `${testCase.label} (${colorScheme}): :focus-visible inaktiv`
+        ).toBe(true);
+        expect(focusStyle.outlineStyle, `${testCase.label} (${colorScheme}): fehlender Fokusring`).not.toBe(
+          'none'
+        );
+        expect(focusStyle.outlineWidth, `${testCase.label} (${colorScheme}): Fokusringbreite 0px`).not.toBe(
+          '0px'
+        );
+      }
+    });
+  }
+});
+
 const CALCULATOR_SHELL_REFLOW_ROUTES = [
   '/rechner/spannungsabfall-12v/',
   '/camper-elektrik/kabelquerschnitt/',

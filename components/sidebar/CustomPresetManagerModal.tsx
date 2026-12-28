@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Download, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
@@ -129,7 +129,9 @@ function CustomPresetManagerModalContent({
   const [form, setForm] = useState<FormState>(() => createEmptyForm('battery'));
   const [feedback, setFeedback] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingDeleteFocusRef = useRef<{ type: 'option'; id: string } | { type: 'new' } | null>(null);
 
   const selectedRecord = useMemo(
     () => (selectedId ? (presets.find((p) => p.id === selectedId) ?? null) : null),
@@ -291,12 +293,47 @@ function CustomPresetManagerModalContent({
       `Eigenes Modell „${removedLabel}“ wirklich unwiderruflich löschen?`
     );
     if (!confirmed) return;
+
+    const deletedIndex = filteredPresets.findIndex((preset) => preset.id === targetId);
+    const remaining = filteredPresets.filter((preset) => preset.id !== targetId);
+    const nextPreset =
+      remaining.length > 0
+        ? remaining[deletedIndex >= 0 ? Math.min(deletedIndex, remaining.length - 1) : 0]
+        : undefined;
+
+    if (nextPreset) {
+      pendingDeleteFocusRef.current = { type: 'option', id: nextPreset.id };
+    } else {
+      pendingDeleteFocusRef.current = { type: 'new' };
+    }
+
     removePreset(targetId);
     setSelectedId(null);
-    setFocusedPresetId(null);
+    setFocusedPresetId(nextPreset?.id ?? null);
     setForm(createEmptyForm('battery'));
     setFeedback({ tone: 'info', text: `„${removedLabel}“ gelöscht.` });
   };
+
+  useEffect(() => {
+    const pending = pendingDeleteFocusRef.current;
+    if (!pending) return;
+    pendingDeleteFocusRef.current = null;
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (pending.type === 'option') {
+        const optionNode = optionRefs.current.get(pending.id);
+        if (optionNode) {
+          optionNode.focus();
+          return;
+        }
+      }
+      newButtonRef.current?.focus();
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [filteredPresets]);
 
   const handleExport = () => {
     if (presets.length === 0) return;
@@ -457,6 +494,7 @@ function CustomPresetManagerModalContent({
               />
             </div>
             <Button
+              ref={newButtonRef}
               type="button"
               size="sm"
               data-testid="custom-preset-new"

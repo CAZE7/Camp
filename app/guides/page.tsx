@@ -14,6 +14,7 @@ import {
 
 import { metadataForPage } from '@/app/seoMetadata';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
+import { InlineLink } from '@/components/seo/InlineLink';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { GuideCard } from '@/components/brand/GuideCard';
 import { PageShell } from '@/components/brand/PageShell';
@@ -139,12 +140,9 @@ export default function GuidesOverview() {
           </ul>
           <p className="mt-5 text-sm text-ink-soft">
             Zahlen statt Prosa:{' '}
-            <Link
-              href={GUIDES_OVERVIEW_RECHNER_LINK.href}
-              className="font-semibold text-copper underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-            >
+            <InlineLink href={GUIDES_OVERVIEW_RECHNER_LINK.href} variant="accent" className="font-semibold">
               {GUIDES_OVERVIEW_RECHNER_LINK.label}
-            </Link>
+            </InlineLink>
             .
           </p>
         </SiteSection>

@@ -133,4 +133,31 @@ describe('BeispieleGalleryClient', () => {
     expect(liveRegion.textContent).toBe('Filter 12 V: 3 Vorlagen angezeigt.\u00A0');
     expect(btn12v).toHaveFocus();
   });
+
+  it('rendert Passend-dazu-Links mit dauerhafter Unterstreichung, text-copper und Fokusring', () => {
+    const itemsWithGuides: readonly BeispieleCardItem[] = [
+      {
+        ...sampleItems[0]!,
+        guideLinks: [
+          { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt' },
+          { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen' },
+        ],
+      },
+    ];
+
+    render(<BeispieleGalleryClient items={itemsWithGuides} />);
+
+    for (const label of ['Kabelquerschnitt', 'Sicherungen']) {
+      const link = screen.getByRole('link', { name: label });
+      expect(link).toHaveClass(
+        'text-copper',
+        'underline',
+        'underline-offset-4',
+        'font-medium',
+        'focus-visible:outline-2',
+        'focus-visible:outline-offset-2',
+        'focus-visible:outline-oxide'
+      );
+    }
+  });
 });
