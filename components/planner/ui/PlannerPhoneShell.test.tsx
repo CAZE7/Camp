@@ -489,6 +489,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       'action-bom',
       'action-export-image',
       'action-export-svg',
+      'action-export-pinterest',
       'action-share-plan',
       'action-project-save',
       'action-project-open',
@@ -510,6 +511,11 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(svgRow).toHaveTextContent('Plan als Vektorgrafik exportieren (SVG)');
     fireEvent.click(svgRow);
     expect(actionSpies.exportSvg).toHaveBeenCalledTimes(1);
+
+    const pinterestRow = screen.getByTestId('action-export-pinterest');
+    expect(pinterestRow).toHaveTextContent('Pinterest-Pin exportieren (2:3, 1000 × 1500)');
+    fireEvent.click(pinterestRow);
+    expect(actionSpies.exportPinterest).toHaveBeenCalledTimes(1);
 
     const shareRow = screen.getByTestId('action-share-plan');
     expect(shareRow).toHaveTextContent('Teilen & Forum-Export…');
@@ -750,6 +756,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       'action-layout',
       'action-export-image',
       'action-export-svg',
+      'action-export-pinterest',
     ]) {
       expect(screen.getByTestId(testId)).toBeDisabled();
     }

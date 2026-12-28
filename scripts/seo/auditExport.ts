@@ -32,7 +32,7 @@ import {
   LLMS_TOPIC_BUNDLE_PATHS,
   markdownPathForRoute,
 } from '../../lib/seo/llms';
-import { escapeXml, generateRssXml } from '../../lib/seo/rss';
+import { escapeXml, generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { homeCollectionItems } from '../../lib/seo/staticContent/home';
 import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
@@ -723,6 +723,27 @@ function main(): void {
       }
     }
     process.stdout.write(`rss: ${rssItemLinks.size} Einträge geprüft.\n`);
+  }
+
+  const pinsRssFile = join(OUT, 'pins', 'rss.xml');
+  const expectedPinsRssXml = generatePinsRssXml(SITE_BASE_PATH);
+  if (!existsSync(pinsRssFile)) {
+    findings.push({
+      severity: 'fehler',
+      file: pinsRssFile,
+      rule: 'pins-rss-fehlt',
+      message: `${pinsRssFile} fehlt im Export.`,
+    });
+  } else {
+    const actualPinsRss = readFileSync(pinsRssFile, 'utf8');
+    if (Buffer.compare(Buffer.from(actualPinsRss, 'utf8'), Buffer.from(expectedPinsRssXml, 'utf8')) !== 0) {
+      findings.push({
+        severity: 'fehler',
+        file: pinsRssFile,
+        rule: 'pins-rss-drift',
+        message: `${pinsRssFile} weicht vom deterministischen Pinterest-RSS-Generator ab. Mit "npm run seo:llms" neu erzeugen.`,
+      });
+    }
   }
 
   const dataFindings = validateExportedDatasets(OUT);

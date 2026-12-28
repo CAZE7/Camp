@@ -22,7 +22,7 @@ import {
   generatePageMarkdownFiles,
   LLMS_TOPIC_BUNDLES,
 } from '../../lib/seo/llms';
-import { generateRssXml } from '../../lib/seo/rss';
+import { generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
 
 const PUBLIC_DIR = 'public';
 
@@ -105,12 +105,14 @@ export function writeLlmsArtifacts(
   const llmsFullTxt = generateLlmsFullTxt(undefined, hydrateBeispielPage);
   const topicBundles = generateLlmsTopicBundles(undefined, hydrateBeispielPage);
   const rssXml = generateRssXml();
+  const pinsRssXml = generatePinsRssXml();
   const markdownFiles = generatePageMarkdownFiles(undefined, hydrateBeispielPage);
 
   const indexPath = join(publicDir, 'llms.txt');
   const fullPath = join(publicDir, 'llms-full.txt');
   const wellKnownPath = join(publicDir, '.well-known', 'llms.txt');
   const rssPath = join(publicDir, 'rss.xml');
+  const pinsRssPath = join(publicDir, 'pins', 'rss.xml');
 
   writeFileSync(indexPath, llmsTxt, 'utf8');
   writeFileSync(fullPath, llmsFullTxt, 'utf8');
@@ -125,6 +127,8 @@ export function writeLlmsArtifacts(
   mkdirSync(dirname(wellKnownPath), { recursive: true });
   writeFileSync(wellKnownPath, llmsTxt, 'utf8');
   writeFileSync(rssPath, rssXml, 'utf8');
+  mkdirSync(dirname(pinsRssPath), { recursive: true });
+  writeFileSync(pinsRssPath, pinsRssXml, 'utf8');
 
   for (const entry of markdownFiles) {
     const targetPath = join(publicDir, entry.markdownPath.replace(/^\/+/, ''));
@@ -133,7 +137,7 @@ export function writeLlmsArtifacts(
   }
 
   stdout(
-    `llms: ${indexPath} (${Buffer.byteLength(llmsTxt, 'utf8')} B), ${wellKnownPath} (byte-identisch), ${fullPath} (${Buffer.byteLength(llmsFullTxt, 'utf8')} B), ${bundleLogs.join(', ')}, ${rssPath} (${Buffer.byteLength(rssXml, 'utf8')} B), ${markdownFiles.length} Markdown-Seiten\n`
+    `llms: ${indexPath} (${Buffer.byteLength(llmsTxt, 'utf8')} B), ${wellKnownPath} (byte-identisch), ${fullPath} (${Buffer.byteLength(llmsFullTxt, 'utf8')} B), ${bundleLogs.join(', ')}, ${rssPath} (${Buffer.byteLength(rssXml, 'utf8')} B), ${pinsRssPath} (${Buffer.byteLength(pinsRssXml, 'utf8')} B), ${markdownFiles.length} Markdown-Seiten\n`
   );
 }
 

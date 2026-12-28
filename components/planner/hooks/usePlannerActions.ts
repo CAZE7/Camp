@@ -41,10 +41,13 @@ import { useShallow } from 'zustand/react/shallow';
 import { track } from '@/components/analytics/Analytics';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
+  PLANNER_DISABLED_COPY,
+  resolvePlannerDisabledReasons,
   selectDomainCapabilities,
   selectPlannerCapabilities,
   selectPlannerContentCapabilities,
   type PlannerCapabilities,
+  type PlannerDisabledReasons,
   type PlannerDomainCapabilities,
 } from '../../../store/plannerCapabilities';
 import { useAppStore } from '../../../lib/store';
@@ -127,40 +130,43 @@ export interface PlannerAutomationHints {
   gridLayout: string;
 }
 
-const DETAIL_PLAN_ONLY_HINT = 'Nur im Detailplan';
-const DETAIL_PLAN_ONLY_TOOLTIP = 'Nur im Detailplan verfügbar';
-const SCHEMATIC_VIEW_ONLY_TOOLTIP = 'Nur im Schaltplan (Detailplan oder Einlinien) verfügbar';
-
 /**
  * Modusabhängige Hinweistexte für Automatik-Einträge.
  *
  * Geteilt zwischen Desktop (`menus.werkzeuge` / Überlauf) und Mobil
- * (`PhoneMoreView`), damit gesperrte Einträge im Wasserplan sowie in
- * Einlinien- und Stromkreise-Ansicht identische Hinweise zeigen.
+ * (`PhoneMoreView`), damit gesperrte Einträge im Schreibschutz, Wasserplan,
+ * Einlinien- und Stromkreise-Ansicht sowie im Leerplan identische Hinweise zeigen.
  */
 export function getAutomationHints({
+  readOnlyShare = false,
   domainCapabilities,
   isSingleLineView,
   isCircuitsView,
+  hasActiveNodes = true,
+  hasRoutableEdges = true,
+  busy = null,
 }: {
+  readOnlyShare?: boolean;
   domainCapabilities: PlannerDomainCapabilities;
   isSingleLineView: boolean;
   isCircuitsView: boolean;
+  hasActiveNodes?: boolean;
+  hasRoutableEdges?: boolean;
+  busy?: PlannerBusy;
 }): PlannerAutomationHints {
-  const isNonDetailElectricView = isSingleLineView || isCircuitsView;
+  const reasons = resolvePlannerDisabledReasons({
+    readOnlyShare,
+    viewMode: domainCapabilities.viewMode,
+    planView: isCircuitsView ? 'circuits' : isSingleLineView ? 'single-line' : 'detail',
+    hasActiveNodes,
+    hasRoutableEdges,
+    busy,
+  });
   return {
-    autoWire: !domainCapabilities.canAutoWire
-      ? 'nur im Elektrikplan'
-      : isNonDetailElectricView
-        ? DETAIL_PLAN_ONLY_HINT
-        : 'Übernahme erst nach Bestätigung',
-    layoutV2: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Leitungen bleiben, wie sie sind',
-    optimizeRouting: !domainCapabilities.canOptimizeRouting
-      ? 'nur im Elektrikplan'
-      : isNonDetailElectricView
-        ? DETAIL_PLAN_ONLY_HINT
-        : 'Geräte bleiben stehen',
-    gridLayout: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'einfache Raster-Ordnung',
+    autoWire: reasons.autoWireHint ?? 'Übernahme erst nach Bestätigung',
+    layoutV2: reasons.layoutHint ?? 'Leitungen bleiben, wie sie sind',
+    optimizeRouting: reasons.optimizeRoutingHint ?? 'Geräte bleiben stehen',
+    gridLayout: reasons.layoutHint ?? 'einfache Raster-Ordnung',
   };
 }
 
@@ -169,6 +175,8 @@ export interface PlannerActions {
   capabilities: PlannerCapabilities;
   /** Domänen-Fähigkeitsvertrag (Elektrik vs. Wasser) für Desktop- und Mobil-Oberflächen. */
   domainCapabilities: PlannerDomainCapabilities;
+  /** Aufgelöste deutsche Sperrbegründungen für alle deaktivierten Bedienelemente. */
+  disabledReasons: PlannerDisabledReasons;
   /** Aktive Einlinien-Ansicht im Elektrikplan. */
   isSingleLineView: boolean;
   /** Aktive Stromkreise-Ansicht im Elektrikplan. */
@@ -367,10 +375,57 @@ export function usePlannerActions({
   const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
   const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
-  const isNonDetailElectricView = isSingleLineView || isCircuitsView;
+  const disabledReasons = useMemo(
+    () =>
+      resolvePlannerDisabledReasons({
+        readOnlyShare: capabilities.isReadOnly,
+        viewMode,
+        planView,
+        hasActiveNodes: contentCapabilities.hasActiveNodes,
+        hasRoutableEdges: contentCapabilities.hasRoutableEdges,
+        busy,
+        canUndo,
+        canRedo,
+        hasSelectedNodes,
+        hasSelection,
+        canPaste,
+        selectedArrangeableCount,
+      }),
+    [
+      busy,
+      canPaste,
+      canRedo,
+      canUndo,
+      capabilities.isReadOnly,
+      contentCapabilities.hasActiveNodes,
+      contentCapabilities.hasRoutableEdges,
+      hasSelectedNodes,
+      hasSelection,
+      planView,
+      selectedArrangeableCount,
+      viewMode,
+    ]
+  );
   const automationHints = useMemo(
-    () => getAutomationHints({ domainCapabilities, isSingleLineView, isCircuitsView }),
-    [domainCapabilities, isSingleLineView, isCircuitsView]
+    () =>
+      getAutomationHints({
+        readOnlyShare: capabilities.isReadOnly,
+        domainCapabilities,
+        isSingleLineView,
+        isCircuitsView,
+        hasActiveNodes: contentCapabilities.hasActiveNodes,
+        hasRoutableEdges: contentCapabilities.hasRoutableEdges,
+        busy,
+      }),
+    [
+      busy,
+      capabilities.isReadOnly,
+      contentCapabilities.hasActiveNodes,
+      contentCapabilities.hasRoutableEdges,
+      domainCapabilities,
+      isCircuitsView,
+      isSingleLineView,
+    ]
   );
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const busyTimer = useRef<number | null>(null);
@@ -517,14 +572,10 @@ export function usePlannerActions({
     dispatchPlannerEvent('planner-save');
   }, []);
 
-  const IMAGE_EXPORT_CIRCUITS_HINT = 'Nur im Schaltplan';
-  const IMAGE_EXPORT_CIRCUITS_TITLE =
-    'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).';
-
   const exportImage = useCallback(async () => {
     const current = usePlannerStore.getState();
     if (current.viewMode === 'electric' && current.planView === 'circuits') {
-      onFeedback({ type: 'info', message: IMAGE_EXPORT_CIRCUITS_TITLE });
+      onFeedback({ type: 'info', message: PLANNER_DISABLED_COPY.exportCircuitsReason });
       return;
     }
     if (exportInFlightRef.current) return;
@@ -543,7 +594,7 @@ export function usePlannerActions({
   const exportSvg = useCallback(async () => {
     const current = usePlannerStore.getState();
     if (current.viewMode === 'electric' && current.planView === 'circuits') {
-      onFeedback({ type: 'info', message: IMAGE_EXPORT_CIRCUITS_TITLE });
+      onFeedback({ type: 'info', message: PLANNER_DISABLED_COPY.exportCircuitsReason });
       return;
     }
     if (exportInFlightRef.current) return;
@@ -562,7 +613,7 @@ export function usePlannerActions({
   const exportPinterest = useCallback(async () => {
     const current = usePlannerStore.getState();
     if (current.viewMode === 'electric' && current.planView === 'circuits') {
-      onFeedback({ type: 'info', message: IMAGE_EXPORT_CIRCUITS_TITLE });
+      onFeedback({ type: 'info', message: PLANNER_DISABLED_COPY.exportCircuitsReason });
       return;
     }
     if (exportInFlightRef.current) return;
@@ -846,8 +897,8 @@ export function usePlannerActions({
               icon: Camera,
               testId: 'action-export-image',
               disabled: exportDisabled,
-              hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
-              title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
+              hint: disabledReasons.exportPlanHint,
+              title: disabledReasons.exportPlan,
               run: () => void exportImage(),
             },
             {
@@ -855,8 +906,8 @@ export function usePlannerActions({
               icon: FileCode2,
               testId: 'action-export-svg',
               disabled: exportDisabled,
-              hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
-              title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
+              hint: disabledReasons.exportPlanHint,
+              title: disabledReasons.exportPlan,
               run: () => void exportSvg(),
             },
             {
@@ -864,8 +915,8 @@ export function usePlannerActions({
               icon: Frame,
               testId: 'action-export-pinterest',
               disabled: exportDisabled,
-              hint: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_HINT : undefined,
-              title: isCircuitsView ? IMAGE_EXPORT_CIRCUITS_TITLE : undefined,
+              hint: disabledReasons.exportPlanHint,
+              title: disabledReasons.exportPlan,
               run: () => void exportPinterest(),
             },
             {
@@ -885,6 +936,7 @@ export function usePlannerActions({
               icon: FolderOpen,
               testId: 'action-project-open',
               disabled: !capabilities.canMutatePlan,
+              title: disabledReasons.mutatePlan,
               run: () => void openProject(),
             },
             {
@@ -892,6 +944,7 @@ export function usePlannerActions({
               icon: ListTree,
               testId: 'action-project-library',
               disabled: !capabilities.canSwitchProject,
+              title: disabledReasons.projects,
               run: () => {
                 if (!selectPlannerCapabilities(usePlannerStore.getState()).canSwitchProject) return;
                 useProjectLibraryStore.getState().openModal();
@@ -907,6 +960,7 @@ export function usePlannerActions({
               icon: Trash2,
               danger: true,
               disabled: !capabilities.canResetPlan,
+              title: disabledReasons.mutatePlan,
               run: requestReset,
             },
           ],
@@ -918,6 +972,7 @@ export function usePlannerActions({
             {
               label: 'Rückgängig',
               hint: 'Strg + Z',
+              title: disabledReasons.undo,
               icon: Undo2,
               run: () => {
                 executePlannerEditCommand('undo', { onFeedback });
@@ -927,6 +982,7 @@ export function usePlannerActions({
             {
               label: 'Wiederholen',
               hint: 'Strg + Y',
+              title: disabledReasons.redo,
               icon: Redo2,
               run: () => {
                 executePlannerEditCommand('redo', { onFeedback });
@@ -939,8 +995,8 @@ export function usePlannerActions({
           items: [
             {
               label: 'Duplizieren',
-              hint: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Strg + D',
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              hint: disabledReasons.graphEditHint ?? 'Strg + D',
+              title: disabledReasons.copyOrDuplicate,
               icon: CopyPlus,
               run: () => {
                 executePlannerEditCommand('duplicate', { onFeedback });
@@ -949,8 +1005,8 @@ export function usePlannerActions({
             },
             {
               label: 'Kopieren',
-              hint: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Strg + C',
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              hint: disabledReasons.graphEditHint ?? 'Strg + C',
+              title: disabledReasons.copyOrDuplicate,
               icon: Copy,
               run: () => {
                 executePlannerEditCommand('copy', { onFeedback });
@@ -959,8 +1015,8 @@ export function usePlannerActions({
             },
             {
               label: 'Einfügen',
-              hint: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Strg + V',
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              hint: disabledReasons.graphEditHint ?? 'Strg + V',
+              title: disabledReasons.paste,
               icon: ClipboardPaste,
               run: () => {
                 executePlannerEditCommand('paste', { onFeedback });
@@ -973,8 +1029,8 @@ export function usePlannerActions({
           items: [
             {
               label: 'Auswahl löschen',
-              hint: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Entf',
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              hint: disabledReasons.graphEditHint ?? 'Entf',
+              title: disabledReasons.deleteSelection,
               icon: Trash2,
               danger: true,
               disabled: !capabilities.canEditGraphElements || !hasSelection,
@@ -994,6 +1050,7 @@ export function usePlannerActions({
               // lokal im Browser. Strg+S und dieser Eintrag bestätigen das nur.
               label: 'Speichern bestätigen',
               hint: 'Strg + S',
+              title: disabledReasons.mutatePlan,
               icon: Check,
               disabled: !capabilities.canSaveLocally,
               run: confirmLocalSave,
@@ -1007,6 +1064,7 @@ export function usePlannerActions({
             icon,
             testId: menuTestId,
             disabled: !capabilities.canMutatePlan || isCircuitsView || selectedArrangeableCount < 2,
+            title: disabledReasons.align,
             run: () => alignSelectedNodes(mode),
           })),
         },
@@ -1017,6 +1075,7 @@ export function usePlannerActions({
             icon,
             testId: menuTestId,
             disabled: !capabilities.canMutatePlan || isCircuitsView || selectedArrangeableCount < 3,
+            title: disabledReasons.distribute,
             run: () => distributeSelectedNodes(mode),
           })),
         },
@@ -1030,7 +1089,7 @@ export function usePlannerActions({
               hint: 'Fit',
               icon: Maximize2,
               disabled: isCircuitsView,
-              title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
+              title: disabledReasons.schematicViewOnly,
               run: () => requestFullFit(),
             },
             {
@@ -1068,7 +1127,7 @@ export function usePlannerActions({
                     icon: Ruler,
                     checked: detailLevel === 'detail',
                     disabled: isCircuitsView,
-                    title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
+                    title: disabledReasons.schematicViewOnly,
                     run: () => setDetailLevel('detail'),
                   },
                   {
@@ -1076,7 +1135,7 @@ export function usePlannerActions({
                     icon: Grid3x3,
                     checked: detailLevel === 'overview',
                     disabled: isCircuitsView,
-                    title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
+                    title: disabledReasons.schematicViewOnly,
                     run: () => setDetailLevel('overview'),
                   },
                 ],
@@ -1091,7 +1150,7 @@ export function usePlannerActions({
               icon: PanelRight,
               checked: capabilities.canUseComponentPalette && isSidebarOpen,
               disabled: !capabilities.canUseComponentPalette,
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              title: disabledReasons.componentPalette,
               run: () => {
                 if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
                 setSidebarOpen(!isSidebarOpen);
@@ -1109,7 +1168,7 @@ export function usePlannerActions({
               testId: 'action-kabelplan-menu',
               checked: domainCapabilities.hasKabelplan && isKabelplanOpen && !isCircuitsView,
               disabled: kabelplanDisabled,
-              title: kabelplanDisabled ? 'Kabelplan — nur im Elektrikplan verfügbar' : undefined,
+              title: disabledReasons.kabelplan,
               run: toggleKabelplan,
             },
           ],
@@ -1131,7 +1190,7 @@ export function usePlannerActions({
               label: 'Automatisch verbinden',
               icon: Wand2,
               hint: automationHints.autoWire,
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              title: disabledReasons.autoWire,
               testId: 'action-autowire-menu',
               disabled: autoWireDisabled,
               run: runAutoWire,
@@ -1140,7 +1199,7 @@ export function usePlannerActions({
               label: 'Anordnung anpassen',
               icon: Network,
               hint: automationHints.layoutV2,
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              title: disabledReasons.layout,
               testId: 'action-layout-v2-menu',
               disabled: layoutDisabled,
               run: () => void runLayoutV2(),
@@ -1149,7 +1208,7 @@ export function usePlannerActions({
               label: 'Kabelwege optimieren',
               icon: Route,
               hint: automationHints.optimizeRouting,
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              title: disabledReasons.optimizeRouting,
               testId: 'action-optimize-routing',
               disabled: optimizeRoutingDisabled,
               run: runOptimizeRouting,
@@ -1163,7 +1222,7 @@ export function usePlannerActions({
               label: 'Am Raster ausrichten',
               icon: LayoutGrid,
               hint: automationHints.gridLayout,
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              title: disabledReasons.layout,
               testId: 'action-layout',
               disabled: layoutDisabled,
               run: runGridLayout,
@@ -1180,7 +1239,7 @@ export function usePlannerActions({
                     icon: ListTree,
                     checked: trunkMode,
                     disabled: isCircuitsView,
-                    title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
+                    title: disabledReasons.schematicViewOnly,
                     run: () => setTrunkMode(!trunkMode),
                   },
                   {
@@ -1188,7 +1247,7 @@ export function usePlannerActions({
                     icon: ListTree,
                     checked: backboneGrouping,
                     disabled: !capabilities.canToggleBackboneGrouping,
-                    title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+                    title: disabledReasons.backboneGrouping,
                     run: toggleBackboneGrouping,
                   },
                 ],
@@ -1204,7 +1263,7 @@ export function usePlannerActions({
               label: 'Bauteil hinzufügen …',
               icon: Plus,
               disabled: !capabilities.canUseComponentPalette,
-              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
+              title: disabledReasons.componentPalette,
               run: openCatalog,
             },
           ],
@@ -1219,6 +1278,7 @@ export function usePlannerActions({
                     icon: LayoutTemplate,
                     testId: `action-template-${template.id}`,
                     disabled: !capabilities.canMutatePlan,
+                    title: disabledReasons.templates,
                     run: () => loadTemplate(template.id),
                   })),
                   {
@@ -1226,6 +1286,7 @@ export function usePlannerActions({
                     icon: Cpu,
                     testId: 'action-template-ebl-wizard',
                     disabled: !capabilities.canMutatePlan,
+                    title: disabledReasons.mutatePlan,
                     run: openEblWizard,
                   },
                 ],
@@ -1281,6 +1342,7 @@ export function usePlannerActions({
               label: 'Einführung erneut öffnen',
               icon: Info,
               disabled: !capabilities.canOpenOnboarding,
+              title: disabledReasons.mutatePlan,
               run: openOnboarding,
             },
             {
@@ -1330,6 +1392,7 @@ export function usePlannerActions({
       canUndo,
       confirmLocalSave,
       detailLevel,
+      disabledReasons,
       distributeSelectedNodes,
       exportDisabled,
       exportImage,
@@ -1343,7 +1406,6 @@ export function usePlannerActions({
       hasSelectedNodes,
       hasSelection,
       isCircuitsView,
-      isNonDetailElectricView,
       isInspectorOpen,
       isKabelplanOpen,
       isSidebarOpen,
@@ -1398,13 +1460,14 @@ export function usePlannerActions({
           menus.datei[0]!.items[0]!,
           menus.ansicht[menus.ansicht.length - 1]!.items[2]!,
           menus.datei[0]!.items[1]!,
+          menus.datei[0]!.items[3]!,
           menus.datei[0]!.items[4]!,
           {
             label: 'Gesamtübersicht',
             icon: Maximize2,
             testId: 'action-fit-view',
             disabled: isCircuitsView,
-            title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
+            title: disabledReasons.schematicViewOnly,
             run: () => requestFullFit(),
           },
         ],
@@ -1453,7 +1516,7 @@ export function usePlannerActions({
                   icon: Ruler,
                   checked: detailLevel === 'detail',
                   disabled: isCircuitsView,
-                  title: isCircuitsView ? SCHEMATIC_VIEW_ONLY_TOOLTIP : undefined,
+                  title: disabledReasons.schematicViewOnly,
                   run: () => setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail'),
                 },
               ]
@@ -1462,6 +1525,7 @@ export function usePlannerActions({
             label: 'Einführung erneut öffnen',
             icon: Info,
             disabled: !capabilities.canOpenOnboarding,
+            title: disabledReasons.mutatePlan,
             run: openOnboarding,
           },
           {
@@ -1470,6 +1534,7 @@ export function usePlannerActions({
             danger: true,
             testId: 'action-reset',
             disabled: !capabilities.canResetPlan,
+            title: disabledReasons.mutatePlan,
             run: requestReset,
           },
         ],
@@ -1478,6 +1543,7 @@ export function usePlannerActions({
     [
       capabilities,
       detailLevel,
+      disabledReasons,
       domainCapabilities,
       isCircuitsView,
       menus,
@@ -1492,6 +1558,7 @@ export function usePlannerActions({
   return {
     capabilities,
     domainCapabilities,
+    disabledReasons,
     isSingleLineView,
     isCircuitsView,
     automationHints,

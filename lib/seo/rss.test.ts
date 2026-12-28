@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { buildDachPublishBatch } from '../pinterest/batchGenerator';
 import { siteUrl } from '../site';
 import { normalizeContentRevision } from './contentRevision';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, SITEMAP_ROUTES, indexablePages } from './inventory';
-import { canonicalFeedPages, escapeXml, generateRssXml, isoDateToRfc822 } from './rss';
+import { PIN_HEIGHT, PIN_WIDTH } from './pinCards';
+import { canonicalFeedPages, escapeXml, generatePinsRssXml, generateRssXml, isoDateToRfc822 } from './rss';
 
 function extractItemLinks(xml: string): string[] {
   return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((match) => {
@@ -127,5 +129,69 @@ describe('generateRssXml', () => {
     expect(withBase).toContain('href="https://12v-planer.de/Camp/rss.xml"');
     expect(withBase).toContain('<link>https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/</link>');
     expect(withBase).toContain('<link>https://12v-planer.de/Camp/planer/</link>');
+  });
+});
+
+describe('generatePinsRssXml', () => {
+  const xml = generatePinsRssXml('');
+  const batch = buildDachPublishBatch();
+
+  it('erzeugt deterministisches RSS 2.0 XML mit Atom- und Media-Namespaces', () => {
+    expect(generatePinsRssXml('')).toBe(xml);
+    expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
+    expect(xml).toContain(
+      '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">'
+    );
+    expect(xml).toContain('<language>de-DE</language>');
+    expect(xml).toContain(
+      `<atom:link href="${siteUrl('/pins/rss.xml', '')}" rel="self" type="application/rss+xml" />`
+    );
+  });
+
+  it('enthält alle 30 Pins mit XML-maskierten UTM-Links, guid, Board-Kategorie, pubDate, enclosure und media:content', () => {
+    const itemCount = (xml.match(/<item>/g) ?? []).length;
+    expect(itemCount).toBe(30);
+    expect(itemCount).toBe(batch.pins.length);
+
+    const revisionByPath = new Map(
+      SITEMAP_ROUTES.filter(
+        (route): route is (typeof SITEMAP_ROUTES)[number] & { contentRevision: string } =>
+          route.contentRevision !== undefined
+      ).map((route) => [route.path, normalizeContentRevision(route.contentRevision)])
+    );
+
+    const seenGuids = new Set<string>();
+    for (const pin of batch.pins) {
+      const parsedLink = new URL(pin.destinationUrl);
+      const isoDate = revisionByPath.get(parsedLink.pathname)!;
+      const slug = new URL(pin.imageUrl).pathname.slice('/pins/'.length).replace(/\.png$/i, '');
+      const guid = `12v-planer:pin:${slug}`;
+      seenGuids.add(guid);
+
+      expect(xml).toContain(`<title>${escapeXml(pin.title)}</title>`);
+      expect(xml).toContain(`<link>${escapeXml(pin.destinationUrl)}</link>`);
+      expect(xml).toContain('utm_source=pinterest&amp;utm_medium=organic&amp;utm_campaign=');
+      expect(xml).toContain(`<guid isPermaLink="false">${escapeXml(guid)}</guid>`);
+      expect(xml).toContain(`<description>${escapeXml(pin.description)}</description>`);
+      expect(xml).toContain(`<category>${escapeXml(pin.boardName)}</category>`);
+      expect(xml).toContain(`<pubDate>${isoDateToRfc822(isoDate)}</pubDate>`);
+      expect(xml).toContain(`<enclosure url="${escapeXml(pin.imageUrl)}" length="0" type="image/png" />`);
+      expect(xml).toContain(
+        `<media:content url="${escapeXml(pin.imageUrl)}" medium="image" type="image/png" width="${PIN_WIDTH}" height="${PIN_HEIGHT}" />`
+      );
+    }
+
+    expect(seenGuids.size).toBe(30);
+    expect(xml).not.toMatch(/utm_source=pinterest&utm_medium=/);
+  });
+
+  it('berücksichtigt einen Basis-Pfad für Channel-Link, Self-Link, Item-Links und Bild-URLs', () => {
+    const withBase = generatePinsRssXml('/Camp');
+    expect(withBase).toContain('<link>https://12v-planer.de/Camp/</link>');
+    expect(withBase).toContain('href="https://12v-planer.de/Camp/pins/rss.xml"');
+    expect(withBase).toContain('url="https://12v-planer.de/Camp/pins/kabelquerschnitt-12v.png"');
+    expect(withBase).toContain(
+      '<link>https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/?utm_source=pinterest&amp;utm_medium=organic&amp;utm_campaign=kabel-sicherungen-rechner</link>'
+    );
   });
 });
