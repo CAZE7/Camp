@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, FileText, Lock, Pencil } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, Copy, FileText, Frame, Lock, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
@@ -21,6 +21,8 @@ interface ShareSnapshot extends PlanExportSnapshot {
 }
 
 const SHARE_COPY_ERROR_MESSAGE = 'Zwischenablage nicht verfügbar — bitte den Text unten manuell kopieren.';
+const PINTEREST_EXPORT_CIRCUITS_HINT =
+  'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).';
 
 /**
  * „Teilen & Forum-Export“-Dialog:
@@ -29,11 +31,22 @@ const SHARE_COPY_ERROR_MESSAGE = 'Zwischenablage nicht verfügbar — bitte den 
  *  - Direkt kopierbare deutsche Forum-Zusammenfassung (Markdown) mit Bauteilen,
  *    Kabelquerschnitten, Sicherungen, Eckdaten, offenen Warnungen und dem
  *    schreibgeschützten Link.
+ *  - Hochformat-Export als 1000×1500-Pinterest-Pin (Teilen-Menü oder Download).
  */
 export function SharePlanModal() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ShareLinkMode>('readonly');
   const [snapshot, setSnapshot] = useState<ShareSnapshot | null>(null);
+  const [exportingPinterest, setExportingPinterest] = useState(false);
+  const [pinterestFeedback, setPinterestFeedback] = useState<{
+    type: 'success' | 'error' | 'info';
+    message: string;
+  } | null>(null);
+  const [pinterestStatusMessage, setPinterestStatusMessage] = useState('');
+  const exportInFlightRef = useRef(false);
+  const viewMode = usePlannerStore((state) => state.viewMode);
+  const planView = usePlannerStore((state) => state.planView ?? 'detail');
+  const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
   const {
     copiedTarget,
     statusMessage: copyStatusMessage,
@@ -116,6 +129,8 @@ export function SharePlanModal() {
       });
       setMode('readonly');
       resetCopyState();
+      setPinterestFeedback(null);
+      setPinterestStatusMessage('');
       setOpen(true);
     };
 
@@ -140,6 +155,7 @@ export function SharePlanModal() {
 
   const copyText = (text: string, target: 'url' | 'markdown') => {
     if (!text) return;
+    setPinterestStatusMessage('');
     void copyToClipboard({
       target,
       text,
@@ -151,12 +167,59 @@ export function SharePlanModal() {
     });
   };
 
+  const handleExportPinterest = useCallback(async () => {
+    const current = usePlannerStore.getState();
+    const activeNodes = current.viewMode === 'water' ? current.waterNodes : current.nodes;
+    if (activeNodes.length === 0) {
+      const emptyFeedback = {
+        type: 'info' as const,
+        message: 'Nichts zu exportieren — platziere zuerst Komponenten.',
+      };
+      setPinterestFeedback(emptyFeedback);
+      setPinterestStatusMessage(emptyFeedback.message);
+      return;
+    }
+    if (current.viewMode === 'electric' && current.planView === 'circuits') {
+      const circuitsFeedback = {
+        type: 'info' as const,
+        message: PINTEREST_EXPORT_CIRCUITS_HINT,
+      };
+      setPinterestFeedback(circuitsFeedback);
+      setPinterestStatusMessage(circuitsFeedback.message);
+      return;
+    }
+    if (exportInFlightRef.current) return;
+    exportInFlightRef.current = true;
+    setExportingPinterest(true);
+    setPinterestFeedback(null);
+    setPinterestStatusMessage('Pinterest-Pin wird erstellt…');
+    try {
+      const { exportPlanImage } = await import('../utils/exportPlanImage');
+      const result = await exportPlanImage('pinterest');
+      setPinterestFeedback(result);
+      setPinterestStatusMessage(result.message);
+    } catch {
+      const fallbackError = {
+        type: 'error' as const,
+        message: 'Pinterest-Pin-Export fehlgeschlagen. Bitte versuche es erneut.',
+      };
+      setPinterestFeedback(fallbackError);
+      setPinterestStatusMessage(fallbackError.message);
+    } finally {
+      exportInFlightRef.current = false;
+      setExportingPinterest(false);
+    }
+  }, []);
+
+  const pinterestDisabled = Boolean(snapshot?.empty) || isCircuitsView || exportingPinterest;
+  const liveStatusMessage = pinterestStatusMessage || copyStatusMessage;
+
   return (
     <AccessibleDialog
       open={open}
       onClose={() => setOpen(false)}
       title="Teilen & Forum-Export"
-      description="Erstelle einen Link zum Plan oder kopiere eine kompakte Markdown-Zusammenfassung für Camper-Foren."
+      description="Erstelle einen Link zum Plan, kopiere eine kompakte Markdown-Zusammenfassung für Camper-Foren oder exportiere einen Pinterest-Pin."
       className="min-h-0 max-w-2xl min-w-0"
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-5">
@@ -167,7 +230,7 @@ export function SharePlanModal() {
           data-testid="share-copy-status"
           className="sr-only"
         >
-          {copyStatusMessage}
+          {liveStatusMessage}
         </div>
         {snapshot?.empty ? (
           <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
@@ -288,6 +351,59 @@ export function SharePlanModal() {
               >
                 {forumMarkdown}
               </pre>
+            </section>
+
+            {/* Pinterest-Pin-Export */}
+            <section
+              className="flex flex-col gap-2 border-t border-border pt-4"
+              aria-labelledby="share-pinterest-label"
+            >
+              <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span
+                    id="share-pinterest-label"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-foreground uppercase"
+                  >
+                    <Frame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Pinterest-Pin (2:3, 1000 × 1500)
+                  </span>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Exportiert deinen Plan als Hochformat-Karte mit Kennzahlen — auf Mobilgeräten direkt fürs
+                    Teilen-Menü oder als PNG-Datei zum Hochladen bei Pinterest.
+                  </p>
+                  {isCircuitsView && (
+                    <p data-testid="share-pinterest-circuits-hint" className="text-xs text-muted-foreground">
+                      {PINTEREST_EXPORT_CIRCUITS_HINT}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="share-export-pinterest"
+                  onClick={() => void handleExportPinterest()}
+                  disabled={pinterestDisabled}
+                  title={isCircuitsView ? PINTEREST_EXPORT_CIRCUITS_HINT : undefined}
+                  className="min-h-11 shrink-0 gap-1.5"
+                >
+                  <Frame className="h-4 w-4" aria-hidden="true" />
+                  {exportingPinterest ? 'Pinterest-Pin wird erstellt…' : 'Pinterest-Pin exportieren'}
+                </Button>
+              </div>
+              {pinterestFeedback &&
+                (pinterestFeedback.type === 'error' ? (
+                  <div role="alert" className="warn-card warn-card-warning p-3 text-xs">
+                    {pinterestFeedback.message}
+                  </div>
+                ) : (
+                  <p
+                    data-testid="share-pinterest-feedback"
+                    className="text-xs leading-relaxed text-muted-foreground"
+                  >
+                    {pinterestFeedback.message}
+                  </p>
+                ))}
             </section>
 
             {copyError && (

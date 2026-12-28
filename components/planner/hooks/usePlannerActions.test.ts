@@ -895,17 +895,48 @@ describe('usePlannerActions — Routing-Befunde, Export-Sperre und Tastaturkürz
     expect(result.current.busy).toBeNull();
   });
 
-  it('enthält Teilen & Forum-Export (action-share-plan) in der Ausgabe-Gruppe des Überlaufmenüs', () => {
+  it('enthält Teilen & Forum-Export (action-share-plan) und Pinterest-Pin (action-export-pinterest) in der Ausgabe-Gruppe des Überlaufmenüs', () => {
     const onFeedback = vi.fn();
-    const { result } = renderHook(() =>
+    const { result, rerender } = renderHook(() =>
       usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
     );
 
     const ausgabeGroup = result.current.overflow.find((group) => group.label === 'Ausgabe');
     expect(ausgabeGroup).toBeDefined();
-    const shareItem = ausgabeGroup?.items.find((item) => item.testId === 'action-share-plan');
-    expect(shareItem).toBeDefined();
+    const itemTestIds = ausgabeGroup?.items.map((item) => item.testId) ?? [];
+    const pngIndex = itemTestIds.indexOf('action-export-image');
+    const pinIndex = itemTestIds.indexOf('action-export-pinterest');
+    const shareIndex = itemTestIds.indexOf('action-share-plan');
+    expect(pngIndex).toBeGreaterThanOrEqual(0);
+    expect(pinIndex).toBe(pngIndex + 1);
+    expect(shareIndex).toBe(pinIndex + 1);
+
+    const desktopPin = result.current.menus.datei[0]?.items[3];
+    const overflowPin = ausgabeGroup?.items[pinIndex];
+    expect(overflowPin?.label).toBe('Pinterest-Pin exportieren (2:3, 1000 × 1500)');
+    expect(overflowPin?.disabled).toBe(desktopPin?.disabled);
+    expect(overflowPin?.title).toBe(desktopPin?.title);
+
+    const shareItem = ausgabeGroup?.items[shareIndex];
     expect(shareItem?.label).toBe('Teilen & Forum-Export…');
+
+    act(() => {
+      usePlannerStore.getState().applyTemplate('kastenwagen');
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits' });
+    });
+    rerender();
+
+    const circuitsDesktopPin = result.current.menus.datei[0]?.items[3];
+    const circuitsOverflowPin = result.current.overflow
+      .find((group) => group.label === 'Ausgabe')
+      ?.items.find((item) => item.testId === 'action-export-pinterest');
+    expect(circuitsOverflowPin?.disabled).toBe(true);
+    expect(circuitsOverflowPin?.hint).toBe(circuitsDesktopPin?.hint);
+    expect(circuitsOverflowPin?.title).toBe(circuitsDesktopPin?.title);
+
+    act(() => {
+      usePlannerStore.setState({ planView: 'detail' });
+    });
   });
 });
 
