@@ -207,7 +207,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     });
     expect(genCode).toBe(0);
     expect(genErrors).toEqual([]);
-    expect(genLogs[0]).toContain('6 boards, 30 pins');
+    expect(genLogs[0]).toContain('6 boards, 43 pins');
 
     // --check passes on freshly generated file
     const checkLogs: string[] = [];
@@ -253,7 +253,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(dryOutput.plan.valid).toBe(true);
     expect(dryOutput.plan.issues).toEqual([]);
     expect(dryOutput.plan.boards).toHaveLength(6);
-    expect(dryOutput.plan.pinsToPublish.length + dryOutput.plan.deferredPins.length).toBe(30);
+    expect(dryOutput.plan.pinsToPublish.length + dryOutput.plan.deferredPins.length).toBe(43);
     expect(dryOutput.plan.planDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 });

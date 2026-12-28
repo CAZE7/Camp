@@ -190,6 +190,14 @@ describe('GitHub-Actions-Workflows', () => {
       'Pinterest-Pin-Sync-Schritt (`npm run design:pins:check`) fehlt in quality.yml'
     ).toBeGreaterThanOrEqual(0);
     expect(qualitySteps[pinsCheckIndex]?.['continue-on-error']).not.toBe(true);
+    const batchCheckIndex = qualitySteps.findIndex(
+      (step) => step.run?.trim() === 'npm run pinterest:generate-batch -- --check'
+    );
+    expect(
+      batchCheckIndex,
+      'Pinterest-Batch-Sync-Schritt (`npm run pinterest:generate-batch -- --check`) fehlt in quality.yml'
+    ).toBe(pinsCheckIndex + 1);
+    expect(qualitySteps[batchCheckIndex]?.['continue-on-error']).not.toBe(true);
   });
 
   it('quality.yml ist als wiederverwendbarer Workflow aufrufbar', () => {
