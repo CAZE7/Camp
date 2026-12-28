@@ -7,6 +7,7 @@ out/
 public/data/
 public/.well-known/
 public/rss.xml
+public/pins/rss.xml
 public/**/*.md
 *.tsbuildinfo
 next.pid

@@ -5,6 +5,14 @@ import { PLANNER_TEMPLATES } from '@/lib/planner/templateCatalog';
 import { SITE_HOST } from '@/lib/site';
 import { formatSlashVoltageList } from '@/lib/voltageFormat';
 import { DEFAULT_INITIAL_PROJECT_TITLE, DEFAULT_NEW_PROJECT_TITLE } from '@/store/projectLibraryDb';
+import {
+  collectProtectionSummary,
+  countWaterBoilers,
+  countWaterPumps,
+  isPlannerNodeType,
+  summarizeDcdcChargers,
+  summarizeSolarNodes,
+} from './planSummary';
 import { getDisplaySystemVoltage } from './systemVoltageLabel';
 
 /**
@@ -87,7 +95,7 @@ export function buildPinterestSummaryItems(
   const items: PinterestSummaryItem[] = [];
 
   if (viewMode === 'water') {
-    const freshTanks = realNodes.filter((n) => n.type === 'freshWaterTank');
+    const freshTanks = realNodes.filter((n) => isPlannerNodeType(n, 'freshWaterTank'));
     if (freshTanks.length > 0) {
       const totalL = freshTanks.reduce((sum, n) => sum + numericField(n.data, 'capacity'), 0);
       items.push({
@@ -95,11 +103,11 @@ export function buildPinterestSummaryItems(
         value: totalL > 0 ? `${Math.round(totalL)} L` : `${freshTanks.length}× Tank`,
       });
     }
-    const pumps = realNodes.filter((n) => n.type === 'waterPump');
-    if (pumps.length > 0) {
-      items.push({ label: 'Pumpe', value: `${pumps.length}× Pumpe` });
+    const pumpCount = countWaterPumps(realNodes);
+    if (pumpCount > 0) {
+      items.push({ label: 'Pumpe', value: `${pumpCount}× Pumpe` });
     }
-    const grayTanks = realNodes.filter((n) => n.type === 'grayWaterTank');
+    const grayTanks = realNodes.filter((n) => isPlannerNodeType(n, 'grayWaterTank'));
     if (grayTanks.length > 0) {
       const totalL = grayTanks.reduce((sum, n) => sum + numericField(n.data, 'capacity'), 0);
       items.push({
@@ -107,9 +115,9 @@ export function buildPinterestSummaryItems(
         value: totalL > 0 ? `${Math.round(totalL)} L` : `${grayTanks.length}× Tank`,
       });
     }
-    const boilers = realNodes.filter((n) => n.type === 'waterBoiler' || n.type === 'boiler');
-    if (boilers.length > 0 && items.length < 4) {
-      items.push({ label: 'Boiler', value: `${boilers.length}× Boiler` });
+    const boilerCount = countWaterBoilers(realNodes);
+    if (boilerCount > 0 && items.length < 4) {
+      items.push({ label: 'Boiler', value: `${boilerCount}× Boiler` });
     }
     if (items.length < 4) {
       items.push({
@@ -121,9 +129,9 @@ export function buildPinterestSummaryItems(
   }
 
   const houseBatteries = realNodes.filter(
-    (n) => n.type === 'battery' && stringField(n.data, 'role') !== 'starter'
+    (n) => isPlannerNodeType(n, 'battery') && stringField(n.data, 'role') !== 'starter'
   );
-  const powerstations = realNodes.filter((n) => n.type === 'powerstation');
+  const powerstations = realNodes.filter((n) => isPlannerNodeType(n, 'powerstation'));
   if (houseBatteries.length > 0) {
     const totalAh = houseBatteries.reduce((sum, n) => sum + numericField(n.data, 'capacity'), 0);
     const chemistry = houseBatteries.map((n) => stringField(n.data, 'chemistry')).find(Boolean) ?? '';
@@ -144,22 +152,18 @@ export function buildPinterestSummaryItems(
     });
   }
 
-  const solarNodes = realNodes.filter((n) => n.type === 'solar');
-  if (solarNodes.length > 0) {
-    const totalSolarW = solarNodes.reduce((sum, n) => {
-      const watts = numericField(n.data, 'watts');
-      if (watts > 0) return sum + watts;
-      const vmp = numericField(n.data, 'vmp') || numericField(n.data, 'voltage');
-      const amps = numericField(n.data, 'amps');
-      return sum + vmp * amps;
-    }, 0);
+  const solarSummary = summarizeSolarNodes(realNodes);
+  if (solarSummary.count > 0) {
     items.push({
       label: 'Solar',
-      value: totalSolarW > 0 ? `${Math.round(totalSolarW)} Wp` : `${solarNodes.length}× Modul`,
+      value:
+        solarSummary.totalWatts > 0
+          ? `${Math.round(solarSummary.totalWatts)} Wp`
+          : `${solarSummary.count}× Modul`,
     });
   }
 
-  const inverterNodes = realNodes.filter((n) => n.type === 'inverter');
+  const inverterNodes = realNodes.filter((n) => isPlannerNodeType(n, 'inverter'));
   if (inverterNodes.length > 0) {
     const totalInverterW = inverterNodes.reduce(
       (sum, n) => sum + (numericField(n.data, 'continuousPower') || numericField(n.data, 'watts')),
@@ -171,9 +175,7 @@ export function buildPinterestSummaryItems(
     });
   }
 
-  const fuseNodes = realNodes.filter((n) => n.type === 'fuse' || n.type === 'rcbo');
-  const fusedEdgeCount = edges.filter((edge) => numericField(edge.data, 'fuseSize') > 0).length;
-  const protectionCount = fusedEdgeCount > 0 ? fusedEdgeCount : fuseNodes.length;
+  const protectionCount = collectProtectionSummary(realNodes, edges).totalCount;
   if (protectionCount > 0 && items.length < 4) {
     items.push({
       label: 'Sicherungen',
@@ -182,12 +184,14 @@ export function buildPinterestSummaryItems(
   }
 
   if (items.length < 4) {
-    const dcdcNodes = realNodes.filter((n) => n.type === 'dcdc');
-    if (dcdcNodes.length > 0) {
-      const totalAmps = dcdcNodes.reduce((sum, n) => sum + numericField(n.data, 'amps'), 0);
+    const dcdcSummary = summarizeDcdcChargers(realNodes);
+    if (dcdcSummary.count > 0) {
       items.push({
         label: 'Ladebooster',
-        value: totalAmps > 0 ? `${Math.round(totalAmps)} A` : `${dcdcNodes.length}× Booster`,
+        value:
+          dcdcSummary.totalAmps > 0
+            ? `${Math.round(dcdcSummary.totalAmps)} A`
+            : `${dcdcSummary.count}× Booster`,
       });
     }
   }
