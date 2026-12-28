@@ -686,7 +686,15 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
       target: 'load1',
       sourceHandle: 'slot-1-plus',
       targetHandle: 'plus',
-      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      data: {
+        edgeDomain: 'DC_12V',
+        length: 1,
+        crossSection: 6,
+        fuseSize: 99,
+        fuseType: 'ato',
+        fuseMaxVoltageV: 32,
+        fuseBreakingCapacity: 1000,
+      },
     };
     const eSlot2: CableEdge = {
       id: 'e-slot2',
@@ -694,7 +702,7 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
       target: 'load2',
       sourceHandle: 'slot-2-plus',
       targetHandle: 'plus',
-      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 3 },
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 3, fuseSize: 10 },
     };
     const edges = [eBatSw, eSwFb, eSlot1, eSlot2];
 
@@ -704,17 +712,20 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
     expect(eSwFb.data?.fuseSize).toBeUndefined();
     expect(eSwFb.data?.fuseType).toBeUndefined();
     expect(eSwFb.data?.crossSection).toBeGreaterThanOrEqual(35);
+    // Selektivitäts-Koordination liest Slot 1 (40 A * 1,6 = 64 A) und hebt Hauptsicherung an
+    expect(eBatSw.data?.fuseSize).toBeGreaterThanOrEqual(64);
 
-    // fusedBusbar Slot 1 (40 A >= 20 A, 16 mm² trägt 40 A) -> ok, Overrides übernommen
-    expect(eSlot1.data?.fuseSize).toBe(40);
-    expect(eSlot1.data?.fuseType).toBe('midi');
-    expect(eSlot1.data?.fuseMaxVoltageV).toBe(32);
-    expect(eSlot1.data?.fuseBreakingCapacity).toBe(2000);
+    // fusedBusbar Slot 1 (40 A >= 20 A): 6 mm² auf 16 mm² hochdimensioniert, keine Kantenspiegelung
+    expect(eSlot1.data?.crossSection).toBe(16);
+    expect(eSlot1.data?.fuseSize).toBeUndefined();
+    expect(eSlot1.data?.fuseType).toBeUndefined();
+    expect(eSlot1.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(eSlot1.data?.fuseBreakingCapacity).toBeUndefined();
     expect(eSlot1.data?.fuseWarning).toBe(false);
 
-    // fusedBusbar Slot 2 (10 A < 20 A) -> fuseWarning = true, 3 mm² auf 4 mm² angehoben
+    // fusedBusbar Slot 2 (10 A < 20 A) -> fuseWarning = true, 3 mm² auf 4 mm² angehoben, keine Kantenspiegelung
     expect(eSlot2.data?.crossSection).toBe(4);
-    expect(eSlot2.data?.fuseSize).toBe(10);
+    expect(eSlot2.data?.fuseSize).toBeUndefined();
     expect(eSlot2.data?.fuseWarning).toBe(true);
   });
 

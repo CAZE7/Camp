@@ -337,6 +337,101 @@ describe('lib/verify/autoFixPlan', () => {
     expect(allReasons.some((r) => r.includes('Koordiniert Sicherungsschutz:'))).toBe(true);
   });
 
+  it('upsizes cable cross-section for a 60 A fusedBusbar slot instead of lowering legacy edge.data.fuseSize', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat', 'battery', {
+        label: 'LiFePO4 200Ah',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 2,
+      }),
+      fixtureNode('dist', 'fusedBusbar', {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 60,
+        slot1FuseType: 'mega',
+        slot1Label: 'Last',
+      }),
+      fixtureNode('load', 'consumer', { label: 'Kühlbox', watts: 120, hours: 8 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-bat-dist-p', 'bat', 'plus', 'dist', 'plus', {
+        length: 0.2,
+        crossSection: 50,
+        fuseSize: 100,
+        fuseType: 'classT',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-dist-m', 'bat', 'minus', 'dist', 'minus', { length: 0.2, crossSection: 50 }),
+      fixtureEdge('e-slot-p', 'dist', 'slot-1-plus', 'load', 'plus', {
+        // Legacy mirrored fuseSize = 60 on an undersized 6 mm² cable
+        length: 1,
+        crossSection: 6,
+        fuseSize: 60,
+        fuseType: 'mega',
+      }),
+      fixtureEdge('e-slot-m', 'dist', 'slot-1-minus', 'load', 'minus', { length: 1, crossSection: 25 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges);
+    const slotDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-slot-p');
+    expect(slotDiff).toBeDefined();
+    expect(slotDiff?.proposed.crossSection).toBe(25);
+    expect(slotDiff?.patch.crossSection).toBe(25);
+    expect(slotDiff?.proposed.fuseSize).toBeUndefined();
+    expect(slotDiff?.patch.fuseSize).toBeUndefined();
+    expect(plan.converged).toBe(true);
+  });
+
+  it('never marks a fusedBusbar slot plan converged when slot rating exceeds max VDE cross-section ampacity', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat', 'battery', {
+        label: 'LiFePO4 200Ah',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 2,
+      }),
+      fixtureNode('dist', 'fusedBusbar', {
+        label: 'Victron Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 250,
+        slot1FuseType: 'mega',
+        slot1Label: 'Wechselrichter',
+      }),
+      fixtureNode('load', 'consumer', { label: 'Kühlbox', watts: 120, hours: 8 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-bat-dist-p', 'bat', 'plus', 'dist', 'plus', {
+        length: 0.2,
+        crossSection: 50,
+        fuseSize: 100,
+        fuseType: 'classT',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-dist-m', 'bat', 'minus', 'dist', 'minus', { length: 0.2, crossSection: 50 }),
+      fixtureEdge('e-slot-p', 'dist', 'slot-1-plus', 'load', 'plus', {
+        // Legacy mirrored fuseSize = 250 on a 6 mm² cable behind 250 A slot (> max Iz 205.8 A)
+        length: 1,
+        crossSection: 6,
+        fuseSize: 250,
+        fuseType: 'mega',
+      }),
+      fixtureEdge('e-slot-m', 'dist', 'slot-1-minus', 'load', 'minus', { length: 1, crossSection: 16 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges);
+    expect(plan.converged).toBe(false);
+    const slotDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-slot-p');
+    expect(slotDiff?.patch.fuseSize).toBeUndefined();
+    expect(
+      plan.remainingManualItems.some(
+        (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-slot-p'
+      )
+    ).toBe(true);
+  });
+
   it('Fall 1 (12 V, 960 W, ATO): erzeugt keine 80-A-ATO-Sicherung und erklärt das Bauform-Limit manuell', () => {
     const nodes: Node[] = [
       houseBattery('bat1', 200, 15),

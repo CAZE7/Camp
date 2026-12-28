@@ -1,5 +1,5 @@
 import type { Node } from '../domain/graph'; // ARCH-001
-import { readFusedBusbarSlotForHandle, type FusedBusbarSlotConfig } from '../domain/fusedBusbar';
+import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
 import { VDE_SIZES, calculateCrossSection, isFuseFeasible, crossSectionForFuse } from '../electrical';
 import { getCableCurrents } from '../electricalGraph/currentFlow';
 import {
@@ -471,34 +471,6 @@ export function sizeDcEdges(
   syncPairedDcBranchConductors(dcEdges, nodes);
 }
 
-function fusedBusbarPlusSlotForEdge(
-  edge: CableEdge,
-  sourceNode: Node | undefined,
-  targetNode: Node | undefined
-): (FusedBusbarSlotConfig & { polarity: 'plus' | 'minus' }) | null {
-  const fromSource =
-    sourceNode?.type === 'fusedBusbar'
-      ? readFusedBusbarSlotForHandle(
-          sourceNode.data as Record<string, unknown> | undefined,
-          edge.sourceHandle
-        )
-      : null;
-  if (fromSource && fromSource.polarity === 'plus' && fromSource.rating !== null && fromSource.rating > 0) {
-    return fromSource;
-  }
-  const fromTarget =
-    targetNode?.type === 'fusedBusbar'
-      ? readFusedBusbarSlotForHandle(
-          targetNode.data as Record<string, unknown> | undefined,
-          edge.targetHandle
-        )
-      : null;
-  if (fromTarget && fromTarget.polarity === 'plus' && fromTarget.rating !== null && fromTarget.rating > 0) {
-    return fromTarget;
-  }
-  return null;
-}
-
 function isFusedBusbarSlotUnsafe(
   slotRating: number,
   fuseCurrent: number,
@@ -563,15 +535,27 @@ export function applyFuseSizes(
       edge.data.crossSection = cs;
     }
 
-    const fusedBusbarSlot = fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
-    if (fusedBusbarSlot && fusedBusbarSlot.rating !== null) {
-      edge.data.fuseSize = fusedBusbarSlot.rating;
-      if (fusedBusbarSlot.fuseType) edge.data.fuseType = fusedBusbarSlot.fuseType;
-      if (fusedBusbarSlot.maxVoltageV !== null) edge.data.fuseMaxVoltageV = fusedBusbarSlot.maxVoltageV;
-      if (fusedBusbarSlot.breakingCapacityA !== null) {
-        edge.data.fuseBreakingCapacity = fusedBusbarSlot.breakingCapacityA;
+    const resolvedBusbarSlot = resolveFusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
+    if (resolvedBusbarSlot) {
+      // Die Sicherung sitzt physisch im `fusedBusbar`-Slot (Single Source of Truth):
+      // keine Spiegelung auf Kantenfelder, und veraltete Spiegelwerte entfernen.
+      delete edge.data.fuseSize;
+      delete edge.data.fuseType;
+      delete edge.data.fuseMaxVoltageV;
+      delete edge.data.fuseBreakingCapacity;
+      delete edge.data.fuseOffset;
+      delete edge.data.i2A;
+      const slotRating = resolvedBusbarSlot.slot.rating;
+      if (sizing.valid && cs <= MAX_CROSS_SECTION && slotRating > sizing.maxFuse(cs)) {
+        const larger = VDE_SIZES.find(
+          (s) => s > cs && s <= MAX_CROSS_SECTION && slotRating <= sizing.maxFuse(s)
+        );
+        if (larger !== undefined) {
+          cs = mm2(larger);
+          edge.data.crossSection = cs;
+        }
       }
-      edge.data.fuseWarning = isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, fuseCurrent, cs, sizing);
+      edge.data.fuseWarning = isFusedBusbarSlotUnsafe(slotRating, fuseCurrent, cs, sizing);
       continue;
     }
 
@@ -631,7 +615,12 @@ export function applyFuseSizes(
       if (!downstreamEdges) continue;
       let maxDownstreamFuse = 0;
       for (const edge of downstreamEdges) {
-        const fuse = Number(edge.data?.fuseSize ?? 0);
+        const slot = resolveFusedBusbarPlusSlotForEdge(
+          edge,
+          nodeMap.get(edge.source),
+          nodeMap.get(edge.target)
+        );
+        const fuse = slot ? slot.slot.rating : Number(edge.data?.fuseSize ?? 0);
         if (Number.isFinite(fuse) && fuse > maxDownstreamFuse) maxDownstreamFuse = fuse;
       }
       if (maxDownstreamFuse <= 0) continue;
@@ -660,6 +649,11 @@ export function applyFuseSizes(
           srcNode?.type !== 'fusedBusbar' &&
           srcNode?.type !== 'fuse'
         ) {
+          continue;
+        }
+        // Slot-geschützte `fusedBusbar`-Abgänge tragen ihre Sicherung im Knoten-Slot,
+        // nicht auf `edge.data.fuseSize`.
+        if (resolveFusedBusbarPlusSlotForEdge(upstream, srcNode, nodeMap.get(upstream.target))) {
           continue;
         }
         if (!upstream.data) upstream.data = {};
@@ -913,10 +907,12 @@ export function markInfeasibleSizing(
     const infeasible = isPlusConductor
       ? !sizing.isFuseFeasible(checkCurrent, lookupCs)
       : checkCurrent > sizing.iz(lookupCs);
-    const fusedBusbarSlot = isPlusConductor ? fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode) : null;
+    const fusedBusbarSlot = isPlusConductor
+      ? resolveFusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode)
+      : null;
     const slotUnsafe =
-      fusedBusbarSlot !== null && fusedBusbarSlot.rating !== null
-        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, checkCurrent, cs, sizing)
+      fusedBusbarSlot !== null
+        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.slot.rating, checkCurrent, cs, sizing)
         : false;
     // Ungültige Verlegebedingungen sind eine DATENLÜCKE, kein Rechenfehler:
     // die Leitung wird als nicht ausführbar markiert, statt still mit der

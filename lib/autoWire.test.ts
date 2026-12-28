@@ -2609,8 +2609,10 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
       );
       expect(invPlus).toMatchObject({ sourceHandle: 'slot-1-plus', targetHandle: 'plus' });
       expect(invMinus).toMatchObject({ sourceHandle: 'slot-1-minus', targetHandle: 'minus' });
-      expect(invPlus?.data?.fuseSize).toBe(250);
-      expect(invPlus?.data?.fuseType).toBe('mega');
+      expect(invPlus?.data?.fuseSize).toBeUndefined();
+      expect(invPlus?.data?.fuseType).toBeUndefined();
+      // 250 A exceeds max modeled 185 mm² ampacity -> fuseWarning stays true
+      expect(invPlus?.data?.fuseWarning).toBe(true);
 
       const dcdcPlus = out.edges.find(
         (ed) => ed.source === 'dcdc' && ed.target === 'lynx' && ed.sourceHandle === 'plus'
@@ -2620,8 +2622,10 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
       );
       expect(dcdcPlus).toMatchObject({ sourceHandle: 'plus', targetHandle: 'slot-2-plus' });
       expect(dcdcMinus).toMatchObject({ sourceHandle: 'minus', targetHandle: 'slot-2-minus' });
-      expect(dcdcPlus?.data?.fuseSize).toBe(60);
-      expect(dcdcPlus?.data?.fuseType).toBe('mega');
+      expect(dcdcPlus?.data?.fuseSize).toBeUndefined();
+      expect(dcdcPlus?.data?.fuseType).toBeUndefined();
+      expect(dcdcPlus?.data?.crossSection).toBeGreaterThanOrEqual(25);
+      expect(dcdcPlus?.data?.fuseWarning).toBe(false);
 
       const mpptPlus = out.edges.find(
         (ed) => ed.source === 'mppt' && ed.target === 'lynx' && ed.sourceHandle === 'plus'
@@ -2631,18 +2635,34 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
       );
       expect(mpptPlus).toMatchObject({ sourceHandle: 'plus', targetHandle: 'slot-3-plus' });
       expect(mpptMinus).toMatchObject({ sourceHandle: 'minus', targetHandle: 'slot-3-minus' });
-      expect(mpptPlus?.data?.fuseSize).toBe(50);
-      expect(mpptPlus?.data?.fuseType).toBe('mega');
+      expect(mpptPlus?.data?.fuseSize).toBeUndefined();
+      expect(mpptPlus?.data?.fuseType).toBeUndefined();
+      expect(mpptPlus?.data?.crossSection).toBeGreaterThanOrEqual(25);
+      expect(mpptPlus?.data?.fuseWarning).toBe(false);
 
       const fbPlus = out.edges.find(
         (ed) => ed.source === 'lynx' && ed.target === 'fb' && ed.targetHandle === 'plus'
       );
       expect(fbPlus).toMatchObject({ sourceHandle: 'slot-4-plus', targetHandle: 'plus' });
-      expect(fbPlus?.data?.fuseSize).toBe(40);
-      expect(fbPlus?.data?.fuseType).toBe('mega');
-      // fuseBoxFeed lookup via handlePolarity updates fuseBoxNode rating
+      expect(fbPlus?.data?.fuseSize).toBeUndefined();
+      expect(fbPlus?.data?.fuseType).toBeUndefined();
+      expect(fbPlus?.data?.crossSection).toBeGreaterThanOrEqual(16);
+      expect(fbPlus?.data?.fuseWarning).toBe(false);
+      // fuseBoxFeed lookup via handlePolarity updates fuseBoxNode rating from slot-4
       expect(out.nodes.find((nd) => nd.id === 'fb')?.data?.rating).toBe(40);
       expect(out.report.conflicts.some((c) => c.kind === 'fused-busbar-slot-overflow')).toBe(false);
+
+      // Feasible slot branches (60 A, 50 A, 40 A) produce zero AMP-001-ib-in-iz violations
+      const verification = verifyPlan({ nodes: out.nodes, edges: out.edges });
+      const feasibleSlotEdgeIds = new Set([dcdcPlus?.id, mpptPlus?.id, fbPlus?.id].filter(Boolean));
+      const feasibleAmp001Violations = verification.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-001-ib-in-iz' &&
+          ev.kind === 'VIOLATION' &&
+          ev.entity.kind === 'edge' &&
+          feasibleSlotEdgeIds.has(ev.entity.id)
+      );
+      expect(feasibleAmp001Violations).toEqual([]);
     });
 
     it('is idempotent when Auto-Wire runs twice on the same fusedBusbar plan', () => {
@@ -2774,10 +2794,10 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
 
       applyFuseSizes(edges, [bat, lynx, inv, booster], volts(12), undefined, edges);
 
-      expect(edges[1]?.data?.fuseSize).toBe(250);
+      expect(edges[1]?.data?.fuseSize).toBeUndefined();
       expect(edges[1]?.data?.fuseWarning).toBe(true);
-      expect(edges[2]?.data?.fuseSize).toBe(10);
-      expect(edges[2]?.data?.fuseType).toBe('mega');
+      expect(edges[2]?.data?.fuseSize).toBeUndefined();
+      expect(edges[2]?.data?.fuseType).toBeUndefined();
       expect(edges[2]?.data?.fuseWarning).toBe(true);
     });
 
@@ -2890,8 +2910,10 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
       );
       expect(acPlus).toMatchObject({ sourceHandle: 'plus', targetHandle: 'slot-3-plus' });
       expect(acMinus).toMatchObject({ sourceHandle: 'minus', targetHandle: 'slot-3-minus' });
-      expect(acPlus?.data?.fuseSize).toBe(50);
-      expect(acPlus?.data?.fuseType).toBe('mega');
+      expect(acPlus?.data?.fuseSize).toBeUndefined();
+      expect(acPlus?.data?.fuseType).toBeUndefined();
+      expect(acPlus?.data?.crossSection).toBeGreaterThanOrEqual(25);
+      expect(acPlus?.data?.fuseWarning).toBe(false);
       expect(out.report.conflicts.some((c) => c.kind === 'fused-busbar-slot-overflow')).toBe(false);
     });
   });
