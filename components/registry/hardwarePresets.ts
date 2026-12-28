@@ -2506,6 +2506,7 @@ export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType
     'transferSwitchAmps',
     'acInputLimitAmps',
     'chargerAmps',
+    'chargerEfficiency',
   ],
 };
 

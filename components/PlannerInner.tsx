@@ -654,11 +654,11 @@ function PlannerShell() {
       const target = event.target as HTMLElement | null;
       if (target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand(event.shiftKey ? 'redo' : 'undo');
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand('redo');
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -668,18 +668,18 @@ function PlannerShell() {
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;
         window.dispatchEvent(new CustomEvent('planner-save'));
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
         if (document.querySelector('[role="dialog"]')) return;
         event.preventDefault();
         executePlannerEditCommand('duplicate');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
         if (document.querySelector('[role="dialog"]')) return;
         if (window.getSelection()?.toString()) return;
         event.preventDefault();
         executePlannerEditCommand('copy');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
         if (document.querySelector('[role="dialog"]')) return;
         event.preventDefault();
         executePlannerEditCommand('paste');
@@ -729,7 +729,7 @@ function PlannerShell() {
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
         if (document.querySelector('[role="dialog"]')) return;
         const state = usePlannerStore.getState();
-        if (state.readOnlyShare) return;
+        if (!selectPlannerCapabilities(state).canEditGraphElements) return;
         if (state.selectedNodes.length > 0 || state.selectedEdges.length > 0) {
           event.preventDefault();
           void confirmDeleteSelection();
@@ -839,9 +839,12 @@ function PlannerShell() {
    *
    *  < 768 px  : Blatt über dem Arbeitsbereich (`max-md:absolute inset-0`),
    *              Sichtbarkeit über den Fußleisten-Schalter (`activeTab`).
-   *  768–1279  : Slide-over von rechts, 320 px, mit Backdrop (`md:fixed`).
-   *              Es beginnt unter Menü- und Werkzeugleiste, damit Prüfbericht
-   *              und andere Kopfleisten-Knöpfe nicht unter dem Blatt liegen.
+   *  768–1279  : Slide-over von rechts, 320 px, mit Backdrop (`md:absolute
+   *              md:inset-y-0 md:right-0`), verankert im relativen
+   *              `planner-workspace`. Dadurch schließt es bündig mit dem
+   *              Backdrop unterhalb von Menüleiste, Werkzeugleiste sowie
+   *              dynamischen Bannern (`PlannerMessageSlot`, `ReadOnlyShareBanner`)
+   *              ab, ohne deren Bedienelemente zu überdecken.
    *  ≥ 1280 px : dritte Spalte; eingeklappt bleibt sie als 0-px-Spalte im
    *              Layout (kein Overlay, kein Schatten), `invisible` nimmt sie
    *              aus der Tastatur-Reihenfolge.
@@ -853,7 +856,7 @@ function PlannerShell() {
     'min-h-0 flex-col bg-surface-panel',
     activeTab === 'inspector' ? 'max-md:absolute max-md:inset-0 max-md:z-sheet max-md:flex' : 'max-md:hidden',
     isInspectorOpen
-      ? 'md:fixed md:bottom-0 md:right-0 md:top-[calc(var(--cad-menubar-h)+var(--cad-toolbar-h))] md:z-sheet md:flex md:w-80 md:flex-none md:border-l md:border-border'
+      ? 'md:absolute md:inset-y-0 md:right-0 md:z-sheet md:flex md:w-80 md:flex-none md:border-l md:border-border'
       : 'md:hidden',
     isInspectorOpen
       ? 'xl:static xl:z-auto xl:flex xl:w-[288px] xl:flex-none 2xl:w-[320px]'
