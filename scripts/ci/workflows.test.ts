@@ -396,10 +396,64 @@ describe('GitHub-Actions-Workflows', () => {
       'branches-ignore triggert auf jedem Agent-Branch (Skipped-Rauschen)'
     ).toBeUndefined();
     // Der Default-Branch-Schutz an den Jobs bleibt: er fängt u. a.
-    // workflow_dispatch-Läufe von anderen Branches ab.
+    // workflow_dispatch-Läufe von anderen Branches ab. `quality`, `build` und
+    // `deploy` verlangen zusätzlich `needs.check-freshness.outputs.should_deploy == 'true'`.
+    const defaultBranchGuard =
+      "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
+    expect(workflow.jobs['check-freshness']?.if, 'check-freshness ohne Default-Branch-Schutz').toBe(
+      defaultBranchGuard
+    );
     for (const jobId of ['quality', 'build', 'deploy']) {
-      expect(workflow.jobs[jobId]?.if, `${jobId} ohne Default-Branch-Schutz`).toBe(
-        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+      expect(workflow.jobs[jobId]?.if, `${jobId} ohne Default-Branch- und Freshness-Schutz`).toBe(
+        `${defaultBranchGuard} && needs.check-freshness.outputs.should_deploy == 'true'`
+      );
+    }
+  });
+
+  it('Deploy fängt Auto-Merges per workflow_run + schedule ab und prüft Aktualität read-only', () => {
+    const workflow = readWorkflow('deploy.yml');
+    const triggers = workflow.on as {
+      workflow_run?: { workflows?: string[]; types?: string[]; branches?: string[] };
+      schedule?: Array<{ cron?: string }>;
+      workflow_dispatch?: unknown;
+    };
+
+    expect(triggers.workflow_run?.workflows).toEqual(['CI']);
+    expect(triggers.workflow_run?.types).toEqual(['completed']);
+    expect(triggers.workflow_run?.branches).toEqual(['main']);
+    expect(triggers.schedule).toEqual([{ cron: '*/15 * * * *' }]);
+    expect(workflow.on).toHaveProperty('workflow_dispatch');
+
+    const freshnessJob = workflow.jobs['check-freshness'];
+    expect(freshnessJob, 'check-freshness-Job fehlt in deploy.yml').toBeDefined();
+    expect(freshnessJob?.['timeout-minutes']).toBe(5);
+    expect(freshnessJob?.permissions).toEqual({
+      contents: 'read',
+      actions: 'read',
+    });
+    expect(freshnessJob?.outputs?.['should_deploy']).toBe('${{ steps.freshness.outputs.should_deploy }}');
+
+    const freshnessStep = (freshnessJob?.steps ?? []).find((step) => step.id === 'freshness');
+    expect(freshnessStep, 'freshness-Schritt fehlt in check-freshness').toBeDefined();
+    expect(freshnessStep?.env).toEqual({
+      EVENT_NAME: '${{ github.event_name }}',
+      GITHUB_TOKEN: '${{ github.token }}',
+      GITHUB_REPOSITORY: '${{ github.repository }}',
+      DEFAULT_BRANCH: '${{ github.event.repository.default_branch }}',
+    });
+    const runScript = freshnessStep?.run ?? '';
+    expect(runScript).toContain('set -euo pipefail');
+    expect(runScript).toContain('workflow_dispatch');
+    expect(runScript).toContain('commits/${DEFAULT_BRANCH}');
+    expect(runScript).toContain('actions/workflows/deploy.yml/runs');
+    expect(runScript).toContain('status=success');
+    expect(runScript).toContain('should_deploy=true');
+    expect(runScript).toContain('should_deploy=false');
+    expect(runScript).not.toContain('${{');
+
+    for (const jobId of ['quality', 'build', 'deploy']) {
+      expect(needsOf(workflow.jobs[jobId]!), `${jobId} muss direkt von check-freshness abhängen`).toContain(
+        'check-freshness'
       );
     }
   });
