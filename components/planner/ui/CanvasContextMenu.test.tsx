@@ -856,4 +856,92 @@ describe('CanvasContextMenu', () => {
     expect(pasteBtn).toHaveAttribute('aria-disabled', 'true');
     expect(pasteBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
   });
+
+  it('sets tabIndex=-1 on all menuitems, supports 2D horizontal nudge arrows, and dismisses on Tab/Shift+Tab without restoring focus', () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Knoten';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const onClose = vi.fn();
+    try {
+      render(
+        <CanvasContextMenu
+          state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+          onClose={onClose}
+        />
+      );
+
+      const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
+      const items = screen.getAllByRole('menuitem');
+      expect(items.length).toBeGreaterThan(0);
+      for (const item of items) {
+        expect(item).toHaveAttribute('tabindex', '-1');
+      }
+
+      const up = screen.getByRole('menuitem', { name: 'Batterie nach oben verschieben' });
+      const left = screen.getByRole('menuitem', { name: 'Batterie nach links verschieben' });
+      const right = screen.getByRole('menuitem', { name: 'Batterie nach rechts verschieben' });
+      expect(up).toHaveFocus();
+
+      fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+      expect(left).toHaveFocus();
+
+      fireEvent.keyDown(menu, { key: 'ArrowRight' });
+      expect(right).toHaveFocus();
+
+      fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+      expect(left).toHaveFocus();
+
+      const tabNotCanceled = fireEvent.keyDown(menu, { key: 'Tab' });
+      expect(tabNotCanceled).toBe(true);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(trigger).not.toHaveFocus();
+
+      const shiftTabNotCanceled = fireEvent.keyDown(menu, { key: 'Tab', shiftKey: true });
+      expect(shiftTabNotCanceled).toBe(true);
+      expect(onClose).toHaveBeenCalledTimes(2);
+      expect(trigger).not.toHaveFocus();
+    } finally {
+      trigger.remove();
+    }
+  });
+
+  it('closes on blur outside the menu while tolerating Safari null-relatedTarget blur during inside pointer-down clicks', () => {
+    const outsideButton = document.createElement('button');
+    outsideButton.textContent = 'Außerhalb';
+    document.body.appendChild(outsideButton);
+
+    const onClose = vi.fn();
+    try {
+      render(
+        <CanvasContextMenu
+          state={{ x: 100, y: 100, targetType: 'node', targetId: 'battery-1', label: 'Batterie' }}
+          onClose={onClose}
+        />
+      );
+
+      const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
+      const nudgeRight = screen.getByRole('menuitem', { name: 'Batterie nach rechts verschieben' });
+
+      // Moving focus inside the menu does not close it.
+      fireEvent.blur(menu, { relatedTarget: nudgeRight });
+      expect(onClose).not.toHaveBeenCalled();
+
+      // Safari/WebKit button click: pointerDown inside -> blur with relatedTarget=null -> pointerUp -> click.
+      fireEvent.pointerDown(nudgeRight);
+      fireEvent.blur(menu, { relatedTarget: null });
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.pointerUp(nudgeRight);
+      fireEvent.click(nudgeRight);
+      expect(store.onNodesChange).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+
+      // Moving focus outside the menu closes it immediately.
+      fireEvent.blur(menu, { relatedTarget: outsideButton });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      outsideButton.remove();
+    }
+  });
 });

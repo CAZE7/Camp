@@ -136,6 +136,98 @@ describe('menuKeyboard', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('dismisses the menu on Tab and Shift+Tab without calling preventDefault', () => {
+    const onClose = vi.fn();
+    render(
+      <div role="menu" aria-label="Testmenü" onKeyDown={(event) => handleMenuKeyDown(event, onClose)}>
+        <button type="button" role="menuitem" tabIndex={-1}>
+          Eins
+        </button>
+        <button type="button" role="menuitem" tabIndex={-1}>
+          Zwei
+        </button>
+      </div>
+    );
+
+    const menu = screen.getByRole('menu', { name: 'Testmenü' });
+    const tabNotCanceled = fireEvent.keyDown(menu, { key: 'Tab' });
+    expect(tabNotCanceled).toBe(true);
+    expect(onClose).toHaveBeenNthCalledWith(1, false);
+
+    const shiftTabNotCanceled = fireEvent.keyDown(menu, { key: 'Tab', shiftKey: true });
+    expect(shiftTabNotCanceled).toBe(true);
+    expect(onClose).toHaveBeenNthCalledWith(2, false);
+  });
+
+  it('supports optional 2D horizontal group navigation via ArrowLeft and ArrowRight without disturbing vertical traversal', () => {
+    const onClose = vi.fn();
+    render(
+      <div
+        role="menu"
+        aria-label="Nudge-Menü"
+        onKeyDown={(event) =>
+          handleMenuKeyDown(event, onClose, {
+            horizontalGroupSelector: '[data-menu-horizontal-group="true"]',
+          })
+        }
+      >
+        <div role="group" aria-label="Verschieben" data-menu-horizontal-group="true">
+          <button type="button" role="menuitem" tabIndex={-1}>
+            Oben
+          </button>
+          <button type="button" role="menuitem" tabIndex={-1} data-menu-axis="horizontal">
+            Links
+          </button>
+          <button type="button" role="menuitem" tabIndex={-1} data-menu-axis="horizontal">
+            Rechts
+          </button>
+          <button type="button" role="menuitem" tabIndex={-1}>
+            Unten
+          </button>
+        </div>
+        <button type="button" role="menuitem" tabIndex={-1}>
+          Duplizieren
+        </button>
+      </div>
+    );
+
+    const menu = screen.getByRole('menu', { name: 'Nudge-Menü' });
+    const oben = screen.getByRole('menuitem', { name: 'Oben' });
+    const links = screen.getByRole('menuitem', { name: 'Links' });
+    const rechts = screen.getByRole('menuitem', { name: 'Rechts' });
+    const unten = screen.getByRole('menuitem', { name: 'Unten' });
+    const duplizieren = screen.getByRole('menuitem', { name: 'Duplizieren' });
+
+    focusFirstMenuItem(menu);
+    expect(oben).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    expect(links).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowRight' });
+    expect(rechts).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    expect(links).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    expect(rechts).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(unten).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'ArrowRight' });
+    expect(rechts).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'End' });
+    expect(duplizieren).toHaveFocus();
+
+    // Outside the horizontal group, ArrowLeft/ArrowRight leave focus unchanged.
+    fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    expect(duplizieren).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('computes wrapped indices and handles horizontal menubar navigation keys', () => {
     expect(getNextMenubarIndex(0, 0, 'ArrowRight')).toBe(-1);
     expect(getNextMenubarIndex(-1, 3, 'ArrowRight')).toBe(0);

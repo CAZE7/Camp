@@ -307,4 +307,30 @@ describe('PlannerMenubar', () => {
     expect(within(dropdown).queryByText('Jahreszeit')).not.toBeInTheDocument();
     expect(within(dropdown).queryByRole('separator')).not.toBeInTheDocument();
   });
+
+  it('sets tabIndex=-1 on popup menu items and dismisses open menus on Tab and Shift+Tab', () => {
+    render(<StatefulMenubar initialOpenMenu="ansicht" onOpenProjects={vi.fn()} />);
+
+    const dropdown = screen.getByRole('menu', { name: 'Menü' });
+    const items = Array.from(
+      dropdown.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
+      )
+    );
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item).toHaveAttribute('tabindex', '-1');
+    }
+
+    const tabNotCanceled = fireEvent.keyDown(dropdown, { key: 'Tab' });
+    expect(tabNotCanceled).toBe(true);
+    expect(screen.queryByRole('menu', { name: 'Menü' })).not.toBeInTheDocument();
+
+    const datei = screen.getByTestId('menubar-datei');
+    fireEvent.click(datei);
+    const dateiDropdown = screen.getByRole('menu', { name: 'Menü' });
+    const shiftTabNotCanceled = fireEvent.keyDown(dateiDropdown, { key: 'Tab', shiftKey: true });
+    expect(shiftTabNotCanceled).toBe(true);
+    expect(screen.queryByRole('menu', { name: 'Menü' })).not.toBeInTheDocument();
+  });
 });

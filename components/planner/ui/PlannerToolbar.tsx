@@ -287,6 +287,7 @@ function TemplateMenuButton({
                 key={template.id}
                 type="button"
                 role="menuitem"
+                tabIndex={-1}
                 data-testid={`toolbar-template-${template.id}`}
                 onClick={() => {
                   onLoadTemplate(template.id);
@@ -302,6 +303,7 @@ function TemplateMenuButton({
             <button
               type="button"
               role="menuitem"
+              tabIndex={-1}
               data-testid="toolbar-template-ebl-wizard"
               onClick={() => {
                 close(false);
@@ -319,6 +321,7 @@ function TemplateMenuButton({
             <Link
               href="/beispiele/"
               role="menuitem"
+              tabIndex={-1}
               className="cad-menu__item"
               data-testid="toolbar-template-examples"
             >

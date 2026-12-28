@@ -32,6 +32,7 @@ export function PlannerMenuGroupList({ groups, onClose }: PlannerMenuGroupListPr
                 key={item.label}
                 type="button"
                 role={checkable ? 'menuitemcheckbox' : 'menuitem'}
+                tabIndex={-1}
                 aria-checked={checkable ? item.checked : undefined}
                 {...(item.testId ? { 'data-testid': item.testId } : {})}
                 disabled={item.disabled}
