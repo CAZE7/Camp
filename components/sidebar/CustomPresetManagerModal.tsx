@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Copy, Download, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
+import { requestConfirm } from '../ui/ConfirmDialog';
 import { Button } from '../ui/button';
 import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
 import {
@@ -111,6 +112,14 @@ export interface CustomPresetManagerModalProps {
 }
 
 export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: CustomPresetManagerModalProps) {
+  if (!open) return null;
+  return <CustomPresetManagerModalContent onClose={onClose} returnFocusRef={returnFocusRef} />;
+}
+
+function CustomPresetManagerModalContent({
+  onClose,
+  returnFocusRef,
+}: Omit<CustomPresetManagerModalProps, 'open'>) {
   const { presets, createPreset, updatePreset, duplicatePreset, removePreset, exportJson, importJson } =
     useCustomPresets();
 
@@ -274,10 +283,15 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
     }
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!selectedRecord) return;
+    const targetId = selectedRecord.id;
     const removedLabel = selectedRecord.label;
-    removePreset(selectedRecord.id);
+    const confirmed = await requestConfirm(
+      `Eigenes Modell „${removedLabel}“ wirklich unwiderruflich löschen?`
+    );
+    if (!confirmed) return;
+    removePreset(targetId);
     setSelectedId(null);
     setFocusedPresetId(null);
     setForm(createEmptyForm('battery'));
@@ -285,6 +299,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
   };
 
   const handleExport = () => {
+    if (presets.length === 0) return;
     const json = exportJson();
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -325,7 +340,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
 
   return (
     <AccessibleDialog
-      open={open}
+      open
       onClose={onClose}
       hideHeader
       title="Eigene Modelle verwalten"
@@ -371,6 +386,10 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
             variant="outline"
             size="sm"
             data-testid="custom-preset-export-btn"
+            disabled={presets.length === 0}
+            title={
+              presets.length === 0 ? 'Noch keine eigenen Modelle zum Exportieren gespeichert' : undefined
+            }
             onClick={handleExport}
             className="gap-1.5"
           >
@@ -1256,7 +1275,9 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                 size="sm"
                 data-testid="custom-preset-delete"
                 disabled={!selectedRecord}
-                onClick={handleDelete}
+                onClick={() => {
+                  void handleDelete();
+                }}
                 className="flex-1 gap-1.5 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive sm:flex-none"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
