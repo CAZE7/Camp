@@ -405,6 +405,58 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await expect(dialog).toBeHidden();
   });
 
+  test('SharePlanModal-Vorschau ist per Tastatur scrollbar und Zwischenablage-Fallback ist beschriftet ohne axe-Verstöße', async ({
+    page,
+  }) => {
+    await openExamplePlanner(page);
+
+    await openMenubar(page, 'datei');
+    await page.getByTestId('action-share-plan').click();
+
+    const dialog = page.getByRole('dialog', { name: 'Teilen & Forum-Export' });
+    await expect(dialog).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    const preview = dialog.getByTestId('share-markdown-preview');
+    await expect(preview).toHaveAttribute('tabindex', '0');
+    await expect(preview).toHaveAttribute('role', 'region');
+    await expect(preview).toHaveAttribute('aria-labelledby', 'share-markdown-preview-label');
+
+    await preview.focus();
+    await expect(preview).toBeFocused();
+
+    const metrics = await preview.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    }));
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.scrollTop).toBe(0);
+
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => preview.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: () => Promise.reject(new Error('Clipboard blocked in test')),
+        },
+        configurable: true,
+      });
+    });
+
+    await dialog.getByTestId('share-copy-markdown').click();
+
+    const fallbackTextarea = dialog.getByLabel('Alternativ zum manuellen Kopieren (bereits vorausgewählt):');
+    await expect(fallbackTextarea).toBeVisible();
+    await expect(fallbackTextarea).toHaveAttribute('data-testid', 'share-copy-fallback');
+    await expect(fallbackTextarea).toHaveAttribute('readonly', '');
+    await expectNoBlockingAxe(page);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+
   test('ShortcutOverlay-Scrollbereich ist bei 1280x600 per Tastatur fokussierbar, scrollbar und ohne axe-Verstöße', async ({
     page,
   }) => {

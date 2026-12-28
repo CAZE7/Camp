@@ -329,7 +329,10 @@ export function SharePlanModal() {
             {/* Forum-Zusammenfassung (Markdown) */}
             <section className="flex flex-col gap-2 border-t border-border pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                <span
+                  id="share-markdown-preview-label"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                >
                   <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                   Forum-Zusammenfassung (Markdown)
                 </span>
@@ -347,7 +350,10 @@ export function SharePlanModal() {
               </div>
               <pre
                 data-testid="share-markdown-preview"
-                className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
+                tabIndex={0}
+                role="region"
+                aria-labelledby="share-markdown-preview-label"
+                className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
               >
                 {forumMarkdown}
               </pre>
@@ -407,16 +413,23 @@ export function SharePlanModal() {
             </section>
 
             {copyError && (
-              <div role="alert" className="warn-card warn-card-warning p-3 text-xs">
+              <div role="alert" className="warn-card warn-card-warning flex-col p-3 text-xs">
                 <p className="font-semibold">{copyError}</p>
                 {fallbackText && (
-                  <textarea
-                    readOnly
-                    value={fallbackText}
-                    rows={4}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="mt-2 w-full rounded border border-border bg-card p-2 font-mono text-xs"
-                  />
+                  <>
+                    <label htmlFor="share-copy-fallback" className="mt-2 block text-xs text-muted-foreground">
+                      Alternativ zum manuellen Kopieren (bereits vorausgewählt):
+                    </label>
+                    <textarea
+                      id="share-copy-fallback"
+                      data-testid="share-copy-fallback"
+                      readOnly
+                      value={fallbackText}
+                      rows={4}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="mt-1 w-full rounded border border-border bg-card p-2 font-mono text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    />
+                  </>
                 )}
               </div>
             )}
