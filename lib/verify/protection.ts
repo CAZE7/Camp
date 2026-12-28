@@ -337,7 +337,8 @@ function acSupplyPaths(
   startNodeId: string,
   sourceIds: ReadonlySet<string>,
   supplyHasIntegratedRcd: ReadonlySet<string>,
-  excludedCableId?: string
+  excludedCableId?: string,
+  startEntryPort: PortRef | null = null
 ): AcProtectionPath[] {
   const paths: AcProtectionPath[] = [];
   const MAX_AC_PATHS = 64;
@@ -345,6 +346,7 @@ function acSupplyPaths(
 
   const walk = (
     currentNode: string,
+    entryPort: PortRef | null,
     visitedNodes: ReadonlySet<string>,
     nodeIds: string[],
     cableIds: string[],
@@ -366,17 +368,24 @@ function acSupplyPaths(
     // Nur der eigene Startknoten darf „blind" für den Anschluss sein; jede
     // weitere Last beendet den Weg (ein Verbraucher leitet nicht weiter).
     if (currentNode !== startNodeId && isLoad(currentNode)) return;
+    const isInterlockedAts = isInterlockedTransferSwitchComponent(context, currentNode);
+    const entryInput = isInterlockedAts && entryPort ? transferSwitchInputHandleOf(entryPort) : null;
     const ports = portsByNode.get(currentNode) ?? [];
     for (const portKeyValue of ports) {
       const port = portGraph.ports.get(portKeyValue);
       if (!port) continue;
+      if (entryInput !== null) {
+        const exitInput = transferSwitchInputHandleOf(port);
+        if (exitInput !== null && exitInput !== entryInput) continue;
+      }
       for (const edge of portGraph.adjacency.get(portKeyValue) ?? []) {
         if (paths.length >= MAX_AC_PATHS) return;
         if (edge.kind !== 'cable' || !edge.cableId) continue;
         if (excludedCableId !== undefined && edge.cableId === excludedCableId) continue;
         const cable = context.graph.cableById.get(edge.cableId);
         if (!cable || cable.domain !== 'AC_LV') continue;
-        const nextNodeId = cable.from.nodeId === currentNode ? cable.to.nodeId : cable.from.nodeId;
+        const nextPort = cable.from.nodeId === currentNode ? cable.to : cable.from;
+        const nextNodeId = nextPort.nodeId;
         if (visitedNodes.has(nextNodeId)) continue;
         const nextVisited = new Set(visitedNodes);
         nextVisited.add(nextNodeId);
@@ -386,6 +395,7 @@ function acSupplyPaths(
           .map((device) => device.ratedResidualCurrentA);
         walk(
           nextNodeId,
+          nextPort,
           nextVisited,
           [...nodeIds, nextNodeId],
           [...cableIds, cable.edgeId],
@@ -395,7 +405,7 @@ function acSupplyPaths(
     }
   };
 
-  walk(startNodeId, new Set([startNodeId]), [startNodeId], [], []);
+  walk(startNodeId, startEntryPort, new Set([startNodeId]), [startNodeId], [], []);
   return paths.sort((a, b) => pathSortKey(a).localeCompare(pathSortKey(b)));
 }
 
@@ -1007,7 +1017,8 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
             cable.from.nodeId,
             sourceIds,
             integratedRcdSupplies,
-            cable.edgeId
+            cable.edgeId,
+            cable.from
           );
     const pathInputs: AcSupplyPathInput[] =
       supplyPaths.length > 0

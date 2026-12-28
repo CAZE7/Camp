@@ -73,8 +73,10 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   solar: {
+    // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen (MPPT-Eingang);
+    // Verdikt, Abdeckung und Befunde bleiben unverändert, nur evaluatedEntities steigt.
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'c8f6f42fa5c6b632',
+    certificateHash: '3240749074b79d75',
     decisionRatio: 0.8181818181818182,
     coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 17 },
     eventCounts: {
@@ -90,8 +92,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   inverter: {
     // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) kann AutoWire
     // die Hauptsicherung selektiv über 100 A anheben (AMP-005|VIOLATION 1 → 0).
+    // VDR-001/VDR-002 prüfen jetzt auch den DC-Eingang des Wechselrichters.
     verdict: 'NON_COMPLIANT',
-    certificateHash: '644392792b3362b0',
+    certificateHash: '6aa0a5ee3db1abef',
     decisionRatio: 0.7692307692307693,
     coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 13 },
     eventCounts: {
@@ -109,8 +112,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   acdc: {
     // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) trägt der
     // 152-A-Hauptstrang 120 mm² mit passender Sicherung (AMP-001|VIOLATION 9 → 0).
+    // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen.
     verdict: 'NON_COMPLIANT',
-    certificateHash: '09b9adca324f9473',
+    certificateHash: '563424d2c51e468b',
     decisionRatio: 0.75,
     coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 11 },
     eventCounts: {
@@ -130,8 +134,10 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   complex: {
+    // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen;
+    // Verdikt, Abdeckung und Befunde bleiben unverändert.
     verdict: 'INCOMPLETE',
-    certificateHash: '5ffa532d183ea9ce',
+    certificateHash: 'c3f71a562d04e843',
     decisionRatio: 0.9,
     coverage: { passed: 27, failed: 0, unprovable: 3, notApplicable: 9 },
     eventCounts: {

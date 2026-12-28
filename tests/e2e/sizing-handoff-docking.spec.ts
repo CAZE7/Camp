@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 function overlapArea(
   a: { x: number; y: number; width: number; height: number },
@@ -7,6 +7,20 @@ function overlapArea(
   const xOverlap = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
   const yOverlap = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
   return xOverlap * yOverlap;
+}
+
+/**
+ * Wählt im statisch exportierten Batterierechner die Zielspannung und wartet
+ * per `toPass()`, bis React hydratisiert ist und den Wert übernommen hat
+ * (erkennbar an `systemVoltageV=<V>` in der synchronisierten URL).
+ */
+async function selectBatteryVoltage(page: Page, voltage: '12' | '24' | '48'): Promise<void> {
+  const select = page.locator('#batterie-spannung');
+  const expectedQuery = new RegExp(`[?&]systemVoltageV=${voltage}(?:&|$)`);
+  await expect(async () => {
+    await select.selectOption(voltage);
+    await expect(page).toHaveURL(expectedQuery, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
 }
 
 test.describe('Schaltplan-Übergabe: Onboarding-Bypass & angedockte Leiste', () => {
@@ -18,7 +32,7 @@ test.describe('Schaltplan-Übergabe: Onboarding-Bypass & angedockte Leiste', () 
 
     // 1. Mit leerem Speicher im Batterierechner 24 V wählen und in den Schaltplan übernehmen.
     await page.goto('/rechner/batteriekapazitaet/');
-    await page.locator('#batterie-spannung').selectOption('24');
+    await selectBatteryVoltage(page, '24');
     await page.getByRole('link', { name: /In den Schaltplan übernehmen/i }).click();
 
     await expect(page).toHaveURL(/\/planer\/?$/);
@@ -81,7 +95,7 @@ test.describe('Schaltplan-Übergabe: Onboarding-Bypass & angedockte Leiste', () 
     await page.setViewportSize({ width: 1280, height: 800 });
 
     await page.goto('/rechner/batteriekapazitaet/');
-    await page.locator('#batterie-spannung').selectOption('24');
+    await selectBatteryVoltage(page, '24');
     await page.getByRole('link', { name: /In den Schaltplan übernehmen/i }).click();
 
     await expect(page.getByTestId('sizing-handoff-bar')).toBeVisible({ timeout: 30_000 });

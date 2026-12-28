@@ -9,6 +9,7 @@ import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { type Node, type Edge } from '@xyflow/react';
 import { plannerDebouncedStorage } from '../storage';
 import type { PlannerState } from './types';
+import { isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 
 /**
  * Persistenz des Planner-Stores (M6-5 Slice; Historie: K1/Härtung aus #316).
@@ -197,6 +198,10 @@ export function migratePlannerPersisted(persisted: unknown, version: number): Pa
 
   if (p.viewMode === 'electric' || p.viewMode === 'water') safe.viewMode = p.viewMode;
   if (p.season === 'summer' || p.season === 'winter') safe.season = p.season;
+  if (isSolarRegionId(p.energyBalanceRegionId)) safe.energyBalanceRegionId = p.energyBalanceRegionId;
+  if (p.energyBalanceMonth === null || isSolarMonth(p.energyBalanceMonth)) {
+    safe.energyBalanceMonth = p.energyBalanceMonth;
+  }
   if (p.vehicleTemplateId === null) {
     safe.vehicleTemplateId = null;
   } else if (typeof p.vehicleTemplateId === 'string' && VALID_VEHICLE_TEMPLATE_IDS.has(p.vehicleTemplateId)) {
@@ -244,6 +249,8 @@ export const persistOptions: PersistOptions<PlannerState, Partial<PlannerState>>
   partialize: (state) => ({
     viewMode: state.viewMode,
     season: state.season,
+    energyBalanceRegionId: state.energyBalanceRegionId,
+    energyBalanceMonth: state.energyBalanceMonth,
     vehicleTemplateId: state.vehicleTemplateId,
     nodes: state.nodes.map(stripNodeMeasurement),
     edges: state.edges,

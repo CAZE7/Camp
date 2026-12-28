@@ -121,10 +121,32 @@ export function BOMModal() {
 
       if (shouldBuildShareUrl) {
         const base = `${window.location.origin}${window.location.pathname}`;
-        const { viewMode, season, nodes, edges, waterNodes, waterEdges } = state;
-        void buildShareUrl({ viewMode, season, nodes, edges, waterNodes, waterEdges }, base, {
-          readOnly: true,
-        })
+        const {
+          viewMode,
+          season,
+          energyBalanceRegionId,
+          energyBalanceMonth,
+          nodes,
+          edges,
+          waterNodes,
+          waterEdges,
+        } = state;
+        void buildShareUrl(
+          {
+            viewMode,
+            season,
+            energyBalanceRegionId,
+            energyBalanceMonth,
+            nodes,
+            edges,
+            waterNodes,
+            waterEdges,
+          },
+          base,
+          {
+            readOnly: true,
+          }
+        )
           .then((url) => {
             setSnapshot((prev) =>
               prev && prev.captureIdentity === captureIdentity

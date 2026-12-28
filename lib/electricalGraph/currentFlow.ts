@@ -73,6 +73,7 @@ import {
   type SolarStringTopology,
 } from '../solar';
 import { compareIds } from '../sortOrder';
+import { isInterlockedTransferSwitch } from './acSystem';
 import { deriveBatteryBanks } from './batteryBank';
 
 // ============================================================================
@@ -323,6 +324,8 @@ interface NetMember {
   node: string;
   /** Bauteiltyp des Originalknotens (`dcdcCharger`, `inverter`, …). */
   nodeType: string;
+  /** Verriegelte Netzvorrangschaltung (ATS mit `interlocked === true`). */
+  isInterlockedTransferSwitch: boolean;
   isFlexibleSource: boolean;
   isFixedSource: boolean;
   isSink: boolean;
@@ -345,7 +348,10 @@ interface FlowNet {
   kind: NetKind;
   members: Map<string, NetMember>;
   cables: NetCable[];
-  adjacency: Map<string, Array<{ edgeId: string; other: string }>>;
+  adjacency: Map<
+    string,
+    Array<{ edgeId: string; other: string; fromHandle: string | null; toHandle: string | null }>
+  >;
   /** Kanten-ID → Endpunkte (Netzknoten). */
   endpoints: Map<string, { from: string; to: string }>;
   /**
@@ -537,43 +543,126 @@ interface AcOutputLoad {
   hasUnknownLoad: boolean;
 }
 
+type TransferSwitchInputHandle = 'ac_inv_in' | 'ac_shore_in';
+
+function transferSwitchInputHandleOf(handleId: string | null | undefined): TransferSwitchInputHandle | null {
+  if (handleId === 'ac_inv_in' || handleId === 'ac_shore_in') return handleId;
+  return null;
+}
+
+/**
+ * Verriegelte Netzvorrangschaltung (ATS): `ac_inv_in` und `ac_shore_in` sind
+ * gegeneinander isoliert. Fehlende oder unbekannte Handles schließen konservativ
+ * nicht aus (fail-closed), und nicht verriegelte ATS koppeln alle Ports.
+ */
+function isBlockedTransferSwitchTransition(
+  node: Node | undefined,
+  entryInput: TransferSwitchInputHandle | null | undefined,
+  exitHandle: string | null | undefined
+): boolean {
+  if (!isInterlockedTransferSwitch(node)) return false;
+  const exitInput = transferSwitchInputHandleOf(exitHandle);
+  return entryInput !== null && entryInput !== undefined && exitInput !== null && entryInput !== exitInput;
+}
+
+function isBlockedNetTransferSwitchTransition(
+  net: FlowNet,
+  nodeId: string,
+  entryInput: TransferSwitchInputHandle | null | undefined,
+  exitHandle: string | null
+): boolean {
+  if (net.kind !== 'ac') return false;
+  const member = net.members.get(nodeId);
+  if (!member?.isInterlockedTransferSwitch) return false;
+  const exitInput = transferSwitchInputHandleOf(exitHandle);
+  return entryInput !== null && entryInput !== undefined && exitInput !== null && entryInput !== exitInput;
+}
+
+function withAtsInput(
+  atsInputs: ReadonlyMap<string, TransferSwitchInputHandle>,
+  atsId: string,
+  inputHandle: TransferSwitchInputHandle | null
+): ReadonlyMap<string, TransferSwitchInputHandle> {
+  if (inputHandle === null || atsInputs.get(atsId) === inputHandle) return atsInputs;
+  const next = new Map(atsInputs);
+  next.set(atsId, inputHandle);
+  return next;
+}
+
 /**
  * AC-Ausgangslast (W) eines Wechselrichters (BFS über AC-Kanten ab der
  * Ausgangsseite — `ac_in` und `shorePower` werden nicht überschritten, damit
  * direkte Landstrom-Verbraucher nicht dem Wechselrichter zugeschlagen werden).
  */
 function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => AcOutputLoad {
-  const acAdjacency = new Map<string, Array<{ other: string; isTargetAcIn: boolean }>>();
+  const acAdjacency = new Map<
+    string,
+    Array<{ other: string; fromHandle: string | null; toHandle: string | null; isTargetAcIn: boolean }>
+  >();
   for (const edge of index.validEdges) {
     if (index.edgeDomain.get(edge.id) !== 'AC_230V') continue;
     const a = acAdjacency.get(edge.source) ?? [];
-    a.push({ other: edge.target, isTargetAcIn: false });
+    a.push({
+      other: edge.target,
+      fromHandle: edge.sourceHandle ?? null,
+      toHandle: edge.targetHandle ?? null,
+      isTargetAcIn: false,
+    });
     acAdjacency.set(edge.source, a);
     const b = acAdjacency.get(edge.target) ?? [];
-    b.push({ other: edge.source, isTargetAcIn: edge.targetHandle === 'ac_in' });
+    b.push({
+      other: edge.source,
+      fromHandle: edge.targetHandle ?? null,
+      toHandle: edge.sourceHandle ?? null,
+      isTargetAcIn: edge.targetHandle === 'ac_in',
+    });
     acAdjacency.set(edge.target, b);
   }
+  const visitKeyOf = (nodeId: string, atsInputs: ReadonlyMap<string, TransferSwitchInputHandle>): string =>
+    isInterlockedTransferSwitch(index.nodeById.get(nodeId))
+      ? `${nodeId}\0${atsInputs.get(nodeId) ?? ''}`
+      : nodeId;
+
   return (inverterId: string): AcOutputLoad => {
-    const visited = new Set<string>([inverterId]);
-    const queue = [inverterId];
+    const emptyAtsInputs = new Map<string, TransferSwitchInputHandle>();
+    const visited = new Set<string>([visitKeyOf(inverterId, emptyAtsInputs)]);
+    const queue: Array<{ nodeId: string; atsInputs: ReadonlyMap<string, TransferSwitchInputHandle> }> = [
+      { nodeId: inverterId, atsInputs: emptyAtsInputs },
+    ];
     let total = 0;
     let hasUnknownLoad = false;
     while (queue.length > 0) {
       const current = queue.shift();
       if (current === undefined) break;
-      for (const step of acAdjacency.get(current) ?? []) {
-        if (current === inverterId && step.isTargetAcIn) continue;
+      const currentNode = index.nodeById.get(current.nodeId);
+      const currentIsInterlockedAts = isInterlockedTransferSwitch(currentNode);
+      const enteredInput = current.atsInputs.get(current.nodeId) ?? null;
+      for (const step of acAdjacency.get(current.nodeId) ?? []) {
+        if (current.nodeId === inverterId && step.isTargetAcIn) continue;
+        if (isBlockedTransferSwitchTransition(currentNode, enteredInput, step.fromHandle)) continue;
+        let nextAtsInputs = current.atsInputs;
+        if (currentIsInterlockedAts) {
+          nextAtsInputs = withAtsInput(
+            nextAtsInputs,
+            current.nodeId,
+            transferSwitchInputHandleOf(step.fromHandle)
+          );
+        }
         const next = step.other;
-        if (visited.has(next)) continue;
-        visited.add(next);
         const node = index.nodeById.get(next);
+        if (isInterlockedTransferSwitch(node)) {
+          nextAtsInputs = withAtsInput(nextAtsInputs, next, transferSwitchInputHandleOf(step.toHandle));
+        }
+        const key = visitKeyOf(next, nextAtsInputs);
+        if (visited.has(key)) continue;
+        visited.add(key);
         if (node?.type === 'shorePower') continue;
         if (node?.type === 'consumer230v') {
           const w = numberField(node.data as Record<string, unknown>, 'watts');
           if (w === null) hasUnknownLoad = true;
           else total += w;
         }
-        queue.push(next);
+        queue.push({ nodeId: next, atsInputs: nextAtsInputs });
       }
     }
     return { watts: total, hasUnknownLoad };
@@ -896,14 +985,24 @@ function buildFlowNet(
 
   const members = new Map<string, NetMember>();
   const cables: NetCable[] = [];
-  const adjacency = new Map<string, Array<{ edgeId: string; other: string }>>();
+  const adjacency = new Map<
+    string,
+    Array<{ edgeId: string; other: string; fromHandle: string | null; toHandle: string | null }>
+  >();
   const endpoints = new Map<string, { from: string; to: string }>();
   const planEnds = new Map<string, { source: string; target: string }>();
 
   const memberFor = (node: Node, kind: NetKind): NetMember => {
     const type = node.type ?? '';
     const label = nodeLabelOf(node);
-    const base = { nodeId: '', node: node.id, nodeType: type, label, allowsPassThrough: false };
+    const base = {
+      nodeId: '',
+      node: node.id,
+      nodeType: type,
+      isInterlockedTransferSwitch: isInterlockedTransferSwitch(node),
+      allowsPassThrough: false,
+      label,
+    };
     if (node.type === 'battery') {
       return {
         ...base,
@@ -1188,10 +1287,20 @@ function buildFlowNet(
     endpoints.set(edge.id, { from: sourceMember.nodeId, to: targetMember.nodeId });
     planEnds.set(edge.id, { source: sourceNode.id, target: targetNode.id });
     const adjA = adjacency.get(sourceMember.nodeId) ?? [];
-    adjA.push({ edgeId: edge.id, other: targetMember.nodeId });
+    adjA.push({
+      edgeId: edge.id,
+      other: targetMember.nodeId,
+      fromHandle: edge.sourceHandle ?? null,
+      toHandle: edge.targetHandle ?? null,
+    });
     adjacency.set(sourceMember.nodeId, adjA);
     const adjB = adjacency.get(targetMember.nodeId) ?? [];
-    adjB.push({ edgeId: edge.id, other: sourceMember.nodeId });
+    adjB.push({
+      edgeId: edge.id,
+      other: sourceMember.nodeId,
+      fromHandle: edge.targetHandle ?? null,
+      toHandle: edge.sourceHandle ?? null,
+    });
     adjacency.set(targetMember.nodeId, adjB);
     if (!members.has(sourceMember.nodeId)) members.set(sourceMember.nodeId, sourceMember);
     if (!members.has(targetMember.nodeId)) members.set(targetMember.nodeId, targetMember);
@@ -1236,10 +1345,12 @@ function enumeratePaths(
   const nodeStack: string[] = [start];
   const edgeStack: string[] = [];
 
-  const dfs = (current: string): void => {
+  const dfs = (current: string, entryHandle: string | null): void => {
     if (paths.length >= PATH_CAP) return;
+    const entryInput = transferSwitchInputHandleOf(entryHandle);
     for (const edge of net.adjacency.get(current) ?? []) {
       if (paths.length >= PATH_CAP) return;
+      if (isBlockedNetTransferSwitchTransition(net, current, entryInput, edge.fromHandle)) continue;
       const next = edge.other;
       if (visited.has(next)) continue;
       const member = net.members.get(next);
@@ -1250,7 +1361,7 @@ function enumeratePaths(
         paths.push({ nodes: [...nodeStack], edges: [...edgeStack] });
       } else if (canPass(next)) {
         visited.add(next);
-        dfs(next);
+        dfs(next, edge.toHandle);
         visited.delete(next);
       }
       nodeStack.pop();
@@ -1258,7 +1369,7 @@ function enumeratePaths(
     }
   };
 
-  if (!isTerminus(start)) dfs(start);
+  if (!isTerminus(start)) dfs(start, null);
   return paths;
 }
 
@@ -1275,19 +1386,43 @@ function canReach(
   excludedEdgeId?: string
 ): boolean {
   if (isTerminus(start)) return false;
-  const visited = new Set<string>([start]);
-  const queue: string[] = [start];
+  const isInterlockedAts = (nodeId: string): boolean =>
+    net.kind === 'ac' && net.members.get(nodeId)?.isInterlockedTransferSwitch === true;
+  const visitKeyOf = (nodeId: string, atsInputs: ReadonlyMap<string, TransferSwitchInputHandle>): string =>
+    isInterlockedAts(nodeId) ? `${nodeId}\0${atsInputs.get(nodeId) ?? ''}` : nodeId;
+  const emptyAtsInputs = new Map<string, TransferSwitchInputHandle>();
+  const visited = new Set<string>([visitKeyOf(start, emptyAtsInputs)]);
+  const queue: Array<{ nodeId: string; atsInputs: ReadonlyMap<string, TransferSwitchInputHandle> }> = [
+    { nodeId: start, atsInputs: emptyAtsInputs },
+  ];
   for (let head = 0; head < queue.length; head++) {
     const current = queue[head];
     if (current === undefined) continue;
-    for (const edge of net.adjacency.get(current) ?? []) {
+    const currentIsInterlockedAts = isInterlockedAts(current.nodeId);
+    const enteredInput = current.atsInputs.get(current.nodeId) ?? null;
+    for (const edge of net.adjacency.get(current.nodeId) ?? []) {
       if (excludedEdgeId !== undefined && edge.edgeId === excludedEdgeId) continue;
+      if (isBlockedNetTransferSwitchTransition(net, current.nodeId, enteredInput, edge.fromHandle)) {
+        continue;
+      }
+      let nextAtsInputs = current.atsInputs;
+      if (currentIsInterlockedAts) {
+        nextAtsInputs = withAtsInput(
+          nextAtsInputs,
+          current.nodeId,
+          transferSwitchInputHandleOf(edge.fromHandle)
+        );
+      }
       const next = edge.other;
-      if (visited.has(next)) continue;
-      visited.add(next);
+      if (isInterlockedAts(next)) {
+        nextAtsInputs = withAtsInput(nextAtsInputs, next, transferSwitchInputHandleOf(edge.toHandle));
+      }
+      const key = visitKeyOf(next, nextAtsInputs);
+      if (visited.has(key)) continue;
+      visited.add(key);
       if (!net.members.has(next)) continue;
       if (isTerminus(next)) return true;
-      if (canPass(next)) queue.push(next);
+      if (canPass(next)) queue.push({ nodeId: next, atsInputs: nextAtsInputs });
     }
   }
   return false;

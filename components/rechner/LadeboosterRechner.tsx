@@ -25,6 +25,7 @@ import {
   LADEBOOSTER_BOUNDS,
   LADEBOOSTER_CHEMISTRIES,
   LADEBOOSTER_DEFAULTS,
+  LADEBOOSTER_DEVICE_CLASS_FALLBACK,
   type LadeboosterChemistry,
   type LadeboosterSizingResult,
 } from '@/lib/ladeboosterSizing';
@@ -59,21 +60,30 @@ type State =
 const ERROR_ID = 'ladebooster-fehler';
 
 function buildGuidanceText(result: LadeboosterSizingResult, driveHours: number): string {
+  const classPhrase =
+    result.deviceClass === LADEBOOSTER_DEVICE_CLASS_FALLBACK
+      ? `Empfehlung: ${result.deviceClass}`
+      : `daraus ergibt sich die ${result.deviceClass}`;
+
   let targetText: string;
   if (result.windowPosition === 'above') {
     targetText =
       `Für ${formatFixedDe(driveHours, 1)} Stunden wären ${formatFixedDe(result.targetCurrentA, 0)} A nötig. ` +
-      `Das obere ${result.windowName} endet bei ${formatFixedDe(result.maxCurrentA, 0)} A (${formatFixedDe(result.cMax, 2)} C); ` +
-      `die ${result.deviceClass} ist die passende Bedarfsklasse. Prüfe Batterie und BMS, bevor du mehr Strom zulässt.`;
+      `Das obere ${result.windowName} begrenzt den Auslegungsstrom auf ${formatFixedDe(result.sizedCurrentA, 0)} A (${formatFixedDe(result.cMax, 2)} C) — ` +
+      `${classPhrase}. Prüfe Batterie und BMS, bevor du mehr Strom zulässt.`;
   } else if (result.windowPosition === 'below') {
     targetText =
       `Für ${formatFixedDe(driveHours, 1)} Stunden brauchst du ${formatFixedDe(result.targetCurrentA, 0)} A (${formatFixedDe(result.cRate, 2)} C). ` +
-      `Das untere ${result.windowName} beginnt bei ${formatFixedDe(result.minCurrentA, 0)} A (${formatFixedDe(result.cMin, 2)} C); ` +
-      `die ${result.deviceClass} deckt beides ab.`;
+      `Das untere ${result.windowName} hebt den Auslegungsstrom auf ${formatFixedDe(result.sizedCurrentA, 0)} A (${formatFixedDe(result.cMin, 2)} C) an — ` +
+      `${classPhrase}.`;
   } else {
     targetText =
       `Für ${formatFixedDe(driveHours, 1)} Stunden brauchst du ${formatFixedDe(result.targetCurrentA, 0)} A (${formatFixedDe(result.cRate, 2)} C). ` +
-      `Das liegt im ${result.windowName}; die ${result.deviceClass} passt.`;
+      `Das liegt im ${result.windowName}; ${
+        result.deviceClass === LADEBOOSTER_DEVICE_CLASS_FALLBACK
+          ? `Empfehlung: ${result.deviceClass}.`
+          : `die ${result.deviceClass} passt.`
+      }`;
   }
 
   const loadText =
@@ -257,6 +267,18 @@ export function LadeboosterRechner() {
 
               <CalculatorMetricList
                 items={[
+                  ...(state.result.windowPosition !== 'within'
+                    ? ([
+                        [
+                          'Auslegungsstrom (im C-Fenster)',
+                          `${formatFixedDe(state.result.sizedCurrentA, 0)} A (${
+                            state.result.windowPosition === 'above'
+                              ? `begrenzt auf ${formatFixedDe(state.result.cMax, 1)} C`
+                              : `angehoben auf ${formatFixedDe(state.result.cMin, 1)} C`
+                          })`,
+                        ],
+                      ] as const)
+                    : []),
                   [
                     'Lichtmaschinenlast',
                     <span

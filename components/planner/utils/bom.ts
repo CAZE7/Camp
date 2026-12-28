@@ -35,7 +35,15 @@ import {
 } from '../../../lib/domain/terminals';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
-import { calculateEnergyBalance, defaultPresetForSeason } from '../../../lib/energyBalance';
+import { calculateEnergyBalance } from '../../../lib/energyBalance';
+import {
+  DEFAULT_SOLAR_REGION_ID,
+  defaultMonthForSeason,
+  isSolarMonth,
+  isSolarRegionId,
+  type SolarMonth,
+  type SolarRegionId,
+} from '../../../lib/solarIrradiance';
 import type { PlannerError } from '../../../lib/planner/plannerError';
 import { PX_PER_METER } from '../../../lib/units';
 import { getSystemVoltage, isStarterBatteryNode } from '../../../lib/vde-standards';
@@ -1489,6 +1497,10 @@ export interface ForumMarkdownMetrics {
   inverterWatts?: number;
   dailyConsumptionWh?: number;
   season?: 'summer' | 'winter';
+  regionId?: SolarRegionId;
+  month?: SolarMonth;
+  regionLabel?: string;
+  monthLabel?: string;
 }
 
 export interface ForumMarkdownWarning {
@@ -1511,13 +1523,19 @@ export interface ForumMarkdownOptions {
   planFingerprint?: string;
 }
 
+export interface ForumMetricsScenarioOptions {
+  regionId?: SolarRegionId;
+  month?: SolarMonth | null;
+}
+
 /**
  * Berechnet kompakte elektrische Eckdaten direkt aus dem Plan-Snapshot für die
  * Forum-Zusammenfassung (rein funktional, ohne React-Hook-Abhängigkeit).
  */
 export function computeForumMetrics(
   nodes: readonly Node[],
-  season: 'summer' | 'winter' = 'summer'
+  season: 'summer' | 'winter' = 'summer',
+  scenarioOptions?: ForumMetricsScenarioOptions
 ): ForumMarkdownMetrics {
   const nominalVoltage = Number(getSystemVoltage(nodes as Node[]));
   const systemVoltage = normalizeDisplayVoltage(nominalVoltage);
@@ -1536,11 +1554,18 @@ export function computeForumMetrics(
     }
   }
 
+  const regionId: SolarRegionId = isSolarRegionId(scenarioOptions?.regionId)
+    ? scenarioOptions.regionId
+    : DEFAULT_SOLAR_REGION_ID;
+  const month: SolarMonth = isSolarMonth(scenarioOptions?.month)
+    ? scenarioOptions.month
+    : defaultMonthForSeason(season);
+
   const balance = calculateEnergyBalance({
     nodes,
     edges: [],
     systemVoltage: nominalVoltage,
-    scenario: { solarPresetId: defaultPresetForSeason(season) },
+    scenario: { regionId, month },
   });
   const dailyConsumptionWh = balance.consumption.totalWh;
 
@@ -1552,6 +1577,10 @@ export function computeForumMetrics(
     inverterWatts: inverterWatts > 0 ? Math.round(inverterWatts) : undefined,
     dailyConsumptionWh: dailyConsumptionWh > 0 ? Math.round(dailyConsumptionWh) : undefined,
     season,
+    regionId,
+    month,
+    regionLabel: balance.assumptions.regionLabel,
+    monthLabel: balance.assumptions.monthLabel,
   };
 }
 
@@ -1595,6 +1624,9 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
     const ah =
       ahVoltage && ahVoltage > 0 ? ` (~${Math.round(metrics.dailyConsumptionWh / ahVoltage)} Ah/Tag)` : '';
     metricParts.push(`Tagesverbrauch: **${metrics.dailyConsumptionWh} Wh/Tag**${ah}`);
+  }
+  if (metrics?.monthLabel && metrics?.regionLabel) {
+    metricParts.push(`Szenario: **${metrics.monthLabel} · ${metrics.regionLabel}**`);
   }
   if (metricParts.length > 0) {
     lines.push('');

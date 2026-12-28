@@ -159,4 +159,18 @@ describe('Plan-Link teilen (#plan=)', () => {
     if (!decodedRo.ok) return;
     expect(decodedRo.plan.nodes.map((n) => n.id)).toEqual(PLAN.nodes.map((n) => n.id));
   });
+
+  it('erhält energyBalanceRegionId und energyBalanceMonth im Teilen-Link-Roundtrip', async () => {
+    const regionalPlan: PlannerProjectContent = {
+      ...PLAN,
+      energyBalanceRegionId: 'southern_europe',
+      energyBalanceMonth: 3,
+    };
+    const hash = `#${await encodeSharePlan(regionalPlan, { readOnly: true })}`;
+    const decoded = await decodeSharePlan(hash);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.plan.energyBalanceRegionId).toBe('southern_europe');
+    expect(decoded.plan.energyBalanceMonth).toBe(3);
+  });
 });

@@ -100,7 +100,14 @@ export function SizingHandoffBar({
   );
 
   const selectedEdgeFuseUpdate = useMemo(() => {
-    if (!cableTarget || cableTarget.exceedsStandardRange || !selectedTargetEdge) return null;
+    if (
+      !cableTarget ||
+      cableTarget.exceedsStandardRange ||
+      cableTarget.crossSectionMm2 === null ||
+      !selectedTargetEdge
+    ) {
+      return null;
+    }
     return resolveEdgeFuseUpdate(selectedTargetEdge.data?.fuseSize, cableTarget);
   }, [cableTarget, selectedTargetEdge]);
 
@@ -213,7 +220,12 @@ export function SizingHandoffBar({
     const items: Array<{ key: string; label: string; detail: string }> = [];
     if (handoff.cable) {
       const isResolvedCable = cableTarget?.source === 'cable';
-      if (isResolvedCable && cableTarget.recomputed && !cableTarget.exceedsStandardRange) {
+      if (
+        isResolvedCable &&
+        cableTarget.recomputed &&
+        !cableTarget.exceedsStandardRange &&
+        cableTarget.crossSectionMm2 !== null
+      ) {
         items.push({
           key: 'cable',
           label: 'Kabelquerschnitt',
@@ -230,7 +242,12 @@ export function SizingHandoffBar({
     }
     if (handoff.voltageDrop) {
       const isResolvedDrop = cableTarget?.source === 'voltageDrop';
-      if (isResolvedDrop && cableTarget.recomputed && !cableTarget.exceedsStandardRange) {
+      if (
+        isResolvedDrop &&
+        cableTarget.recomputed &&
+        !cableTarget.exceedsStandardRange &&
+        cableTarget.crossSectionMm2 !== null
+      ) {
         items.push({
           key: 'voltageDrop',
           label: 'Spannungsfall',
@@ -241,7 +258,7 @@ export function SizingHandoffBar({
         items.push({
           key: 'voltageDrop',
           label: 'Spannungsfall',
-          detail: `${formatFixedDe(handoff.voltageDrop.crossSectionMm2, 1)} mm² (${formatFixedDe(handoff.voltageDrop.dropPercent, 1)} %)${rec !== null ? ` · empf. ${formatFixedDe(rec, 1)} mm²` : ''}${handoff.voltageDrop.systemVoltageV !== undefined ? ` (${formatFixedDe(handoff.voltageDrop.systemVoltageV, 0)} V)` : ''}`,
+          detail: `${formatFixedDe(handoff.voltageDrop.crossSectionMm2, 1)} mm² (${formatFixedDe(handoff.voltageDrop.dropPercent, 1)} %)${rec !== null ? ` · empf. ${formatFixedDe(rec, 1)} mm²` : ' · außerhalb der Normreihe'}${handoff.voltageDrop.systemVoltageV !== undefined ? ` (${formatFixedDe(handoff.voltageDrop.systemVoltageV, 0)} V)` : ''}`,
         });
       }
     }
@@ -364,43 +381,51 @@ export function SizingHandoffBar({
         >
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>
-            Bei {schematicVoltageDisplay} V überschreitet diese Leitung (
-            {formatFixedDe(cableTarget.currentA, 0)} A, {formatFixedDe(cableTarget.lengthM, 1)} m) die{' '}
-            {MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe
+            Bei{' '}
+            {cableTarget.recomputed
+              ? schematicVoltageDisplay
+              : formatFixedDe(cableTarget.effectiveVoltageV ?? schematicNominalV, 0)}{' '}
+            V überschreitet diese Leitung ({formatFixedDe(cableTarget.currentA, 0)} A,{' '}
+            {formatFixedDe(cableTarget.lengthM, 1)} m) die {MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe
             {cableTarget.requiredCrossSectionMm2 !== undefined
               ? ` (erf. ${formatFixedDe(cableTarget.requiredCrossSectionMm2, 1)} mm²)`
               : ''}
-            . Das Zielkabel wird nicht verändert — bitte auf {targetVoltageDisplay} V umstellen oder Leitung
-            aufteilen.
+            . Das Zielkabel wird nicht verändert —{' '}
+            {targetVoltageDisplay
+              ? `bitte auf ${targetVoltageDisplay} V umstellen oder Leitung aufteilen.`
+              : 'bitte Leitung aufteilen, Strecke verkürzen oder eine höhere Spannungsebene prüfen.'}
           </span>
         </p>
       )}
 
       {/* Fuse Change Preview / Warning */}
-      {selectedEdgeFuseUpdate?.changed && selectedEdgeFuseUpdate.nextFuseSize !== null && (
-        <p
-          data-testid="sizing-handoff-fuse-change"
-          className={
-            selectedEdgeFuseUpdate.clamped
-              ? isDockedDesktop
-                ? 'text-warn mt-1.5 flex items-start gap-1.5'
-                : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
-              : isDockedDesktop
-                ? 'mt-1.5 flex items-start gap-1.5 text-ink-soft'
-                : 'mx-3.5 mb-2 flex items-start gap-1.5 text-ink-soft'
-          }
-          role={selectedEdgeFuseUpdate.clamped ? 'alert' : undefined}
-        >
-          {selectedEdgeFuseUpdate.clamped && (
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          )}
-          <span>
-            {selectedEdgeFuseUpdate.previousFuseSize !== null
-              ? `Sicherung wird angepasst: ${formatFixedDe(selectedEdgeFuseUpdate.previousFuseSize, 0)} A → ${formatFixedDe(selectedEdgeFuseUpdate.nextFuseSize, 0)} A${selectedEdgeFuseUpdate.maxSafeFuseA !== null ? ` (max. ${formatFixedDe(selectedEdgeFuseUpdate.maxSafeFuseA, 0)} A für ${formatFixedDe(cableTarget!.crossSectionMm2, 1)} mm²)` : ''}`
-              : `Sicherung wird auf ${formatFixedDe(selectedEdgeFuseUpdate.nextFuseSize, 0)} A gesetzt`}
-          </span>
-        </p>
-      )}
+      {selectedEdgeFuseUpdate?.changed &&
+        selectedEdgeFuseUpdate.nextFuseSize !== null &&
+        cableTarget !== null &&
+        cableTarget.crossSectionMm2 !== null && (
+          <p
+            data-testid="sizing-handoff-fuse-change"
+            className={
+              selectedEdgeFuseUpdate.clamped
+                ? isDockedDesktop
+                  ? 'text-warn mt-1.5 flex items-start gap-1.5'
+                  : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+                : isDockedDesktop
+                  ? 'mt-1.5 flex items-start gap-1.5 text-ink-soft'
+                  : 'mx-3.5 mb-2 flex items-start gap-1.5 text-ink-soft'
+            }
+            role={selectedEdgeFuseUpdate.clamped ? 'alert' : undefined}
+          >
+            {selectedEdgeFuseUpdate.clamped && (
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>
+              {selectedEdgeFuseUpdate.previousFuseSize !== null
+                ? `Sicherung wird angepasst: ${formatFixedDe(selectedEdgeFuseUpdate.previousFuseSize, 0)} A → ${formatFixedDe(selectedEdgeFuseUpdate.nextFuseSize, 0)} A${selectedEdgeFuseUpdate.maxSafeFuseA !== null ? ` (max. ${formatFixedDe(selectedEdgeFuseUpdate.maxSafeFuseA, 0)} A für ${formatFixedDe(cableTarget.crossSectionMm2, 1)} mm²)` : ''}`
+                : `Sicherung wird auf ${formatFixedDe(selectedEdgeFuseUpdate.nextFuseSize, 0)} A gesetzt`}
+            </span>
+          </p>
+        )}
 
       {/* Undersized MPPT Warning */}
       {undersizedMppt.length > 0 && (

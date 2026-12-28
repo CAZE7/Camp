@@ -95,7 +95,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** Ordnet einen Ziel-Ladestrom in Ampere einer Ladebooster-Geräteklasse zu. */
+/** Ordnet einen Auslegungs-Ladestrom in Ampere einer Ladebooster-Geräteklasse zu. */
 export function classifyLadeboosterDeviceClass(currentA: number): string {
   for (const threshold of LADEBOOSTER_DEVICE_CLASS_THRESHOLDS) {
     if (currentA <= threshold.maxCurrentA) {
@@ -140,7 +140,7 @@ export function calculateLadeboosterSizing(input: LadeboosterSizingInput): Ladeb
     targetCurrentA,
     sizedCurrentA,
     cRate,
-    deviceClass: classifyLadeboosterDeviceClass(targetCurrentA),
+    deviceClass: classifyLadeboosterDeviceClass(sizedCurrentA),
     windowPosition,
     boosterInputA,
     totalAlternatorLoadA: alternatorStats.totalLoadAmps,
