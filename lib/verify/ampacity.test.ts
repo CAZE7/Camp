@@ -3016,3 +3016,105 @@ describe('lib/verify/ampacity — Powerstation AMP-008, AMP-009 & AMP-012', () =
     expect(okCheck.events).toEqual([]);
   });
 });
+
+describe('lib/verify/ampacity — AMP-012 (12-V-DC-Ausgang Powerstation)', () => {
+  const powerstationPlan = (
+    psData: Record<string, unknown>,
+    loadData: Record<string, unknown>
+  ): FixturePlan => ({
+    nodes: [
+      fixtureNode('ps-1', 'powerstation', {
+        label: 'EcoFlow DELTA 2',
+        capacityWh: 1024,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        ...psData,
+      }),
+      fixtureNode('load-1', 'consumer', {
+        label: '12-V-Verbraucher',
+        ...loadData,
+      }),
+    ],
+    edges: [
+      fixtureEdge('e-dc-plus', 'ps-1', 'dc_out_plus', 'load-1', 'plus', {
+        crossSection: 6,
+        length: 2,
+        fuseSize: 20,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-dc-minus', 'ps-1', 'dc_out_minus', 'load-1', 'minus', {
+        crossSection: 6,
+        length: 2,
+      }),
+    ],
+  });
+
+  it('besteht bei 12-V-DC-Last innerhalb von maxDcOutAmps ohne Doppelzählung von Minus', () => {
+    // 120 W / (12 V × 0,9375) ≈ 10,67 A ≤ 30 A (dc_out_minus darf nicht doppelt gezählt werden)
+    const result = checkPowerstationDcOutAmpacity(
+      contextOf(powerstationPlan({ maxDcOutAmps: 30 }, { watts: 120, hours: 4 }))
+    );
+    expect(result.status).toBe('PASS');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toEqual([]);
+  });
+
+  it('meldet FAIL (VIOLATION), wenn die 12-V-DC-Last maxDcOutAmps überschreitet', () => {
+    // 180 W / (12 V × 0,9375) = 16 A > 10 A (explizite nominalVoltage: 12 V der Powerstation)
+    const result = checkPowerstationDcOutAmpacity(
+      contextOf(powerstationPlan({ maxDcOutAmps: 10 }, { watts: 180, hours: 2 }))
+    );
+    expect(result.status).toBe('FAIL');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toHaveLength(1);
+    const event = result.events[0]!;
+    expect(event.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(event.kind).toBe('VIOLATION');
+    expect(event.entity).toEqual({ kind: 'node', id: 'ps-1' });
+    expect(event.calculatedValue).toBeCloseTo(16, 3);
+    expect(event.allowedLimit).toBe(10);
+    expect(event.unit).toBe('A');
+    expect(event.equation).toBe('I_b,DC-Out ≤ I_max,DC-Out');
+  });
+
+  it('meldet UNPROVABLE (UNVERIFIABLE), wenn maxDcOutAmps fehlt oder ungültig ist (Regel M)', () => {
+    const result = checkPowerstationDcOutAmpacity(
+      contextOf(powerstationPlan({ maxDcOutAmps: undefined }, { watts: 60, hours: 2 }))
+    );
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]!.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(result.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(result.events[0]!.entity).toEqual({ kind: 'node', id: 'ps-1' });
+  });
+
+  it('meldet UNPROVABLE (UNVERIFIABLE), wenn der 12-V-DC-Ausgangsstrom nicht bestimmbar ist', () => {
+    const result = checkPowerstationDcOutAmpacity(
+      contextOf(powerstationPlan({ maxDcOutAmps: 30 }, { watts: undefined, amps: undefined }))
+    );
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]!.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(result.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(result.events[0]!.entity).toEqual({ kind: 'node', id: 'ps-1' });
+  });
+
+  it('besteht für eine unverbundene Powerstation mit gültigem maxDcOutAmps', () => {
+    const idlePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('ps-idle', 'powerstation', {
+          label: 'Reserve-Powerstation',
+          capacityWh: 2048,
+          maxDcOutAmps: 30,
+        }),
+      ],
+      edges: [],
+    };
+    const result = checkPowerstationDcOutAmpacity(contextOf(idlePlan));
+    expect(result.status).toBe('PASS');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toEqual([]);
+  });
+});

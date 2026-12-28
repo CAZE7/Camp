@@ -43,7 +43,8 @@ export type PlannerCapabilityId =
   | 'fused-busbar-distribution'
   | 'custom-hardware-presets'
   | 'conduit-bundling'
-  | 'single-line-mode';
+  | 'single-line-mode'
+  | 'powerstation-modeling';
 
 export interface PlannerCapability {
   /** Stabile Kennung für Paritäts- und Belegprüfungen. */
@@ -210,6 +211,14 @@ export const PLANNER_CAPABILITIES: readonly PlannerCapability[] = [
     staticDescription:
       'Umschaltbare Einstrich-Ansicht (Single-Line-Modus) für eine kompakte, übersichtliche Darstellung größerer Camper-Schaltpläne ohne Verlust der hinterlegten Detail-Topologie',
     intentKeyword: 'Einstrich-Ansicht (Single-Line-Modus)',
+  },
+  {
+    id: 'powerstation-modeling',
+    manifestLabel:
+      'Tragbare Powerstations (EcoFlow, Bluetti, Jackery) als Hybrid-Bauteil mit 12-V-DC-Ausgangsprüfung (AMP-012), Solar-, Alternator-Charger- und 230-V-Integration',
+    staticDescription:
+      'Tragbare Powerstations (z. B. EcoFlow, Bluetti, Jackery) im Hybrid-Schaltplan mit Solar-, Alternator-Charger-, Landstrom-, 12-V-Sicherungskasten- und 230-V-Verteilung sowie automatischer AMP-012-12-V-DC-Ausgangsprüfung und IT-Netz-/NET-002-Bewertung modellieren',
+    intentKeyword: 'tragbare Powerstations im Hybrid-Setup (EcoFlow, Bluetti, Jackery, AMP-012)',
   },
 ] as const;
 
