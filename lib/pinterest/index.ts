@@ -1,11 +1,18 @@
 export {
+  addDaysToIsoDate,
   buildDachPublishBatch,
+  CSV_PUBLISH_CADENCES,
+  DEFAULT_CSV_PUBLISH_TIME_UTC,
   DEFAULT_DACH_BATCH_PATH,
   DEFAULT_DACH_CSV_PATH,
+  derivePinKeywords,
   escapeCsvField,
+  parseIsoCalendarDate,
   PINTEREST_BULK_CSV_HEADERS,
   serializePublishBatch,
   serializePublishBatchCsv,
+  type CsvPublishCadence,
+  type SerializePublishBatchCsvOptions,
 } from './batchGenerator';
 export { PINTEREST_API_V5_BASE_URL, PinterestV5Client } from './client';
 export {
@@ -38,12 +45,14 @@ export {
   MANIFEST_PIN_FILENAMES,
   MAX_BOARD_DESCRIPTION_LENGTH,
   MAX_BOARD_NAME_LENGTH,
+  MAX_BULK_CSV_DESCRIPTION_LENGTH,
   MAX_PIN_ALT_TEXT_LENGTH,
   MAX_PIN_DESCRIPTION_LENGTH,
   MAX_PIN_TITLE_LENGTH,
   normalizeBoardName,
   VALID_PLANNER_TEMPLATE_KEYS,
   validateBoardDraft,
+  validateBulkCsvPinDraft,
   validateImageUrl,
   validatePinDestinationUrl,
   validatePinDraft,

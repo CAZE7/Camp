@@ -326,6 +326,85 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     });
     expect(repoCsvCode).toBe(0);
     expect(repoCsvErrors).toEqual([]);
-    expect(readFileSync(DEFAULT_DACH_CSV_PATH, 'utf8').trimEnd().split('\n')).toHaveLength(44);
+    const checkedInCsvRows = readFileSync(DEFAULT_DACH_CSV_PATH, 'utf8').trimEnd().split('\n');
+    expect(checkedInCsvRows).toHaveLength(44);
+    for (const row of checkedInCsvRows.slice(1)) {
+      expect(row.endsWith(',,')).toBe(false);
+    }
+  });
+
+  it('supports --csv --start-date and --cadence for paced round-robin schedules and rejects invalid flag combinations', () => {
+    const scheduledLogs: string[] = [];
+    const scheduledErrors: string[] = [];
+    const code = runGenerateBatchCli(
+      [
+        'node',
+        'generateBatch.ts',
+        '--csv',
+        '--start-date',
+        '2026-05-01',
+        '--cadence',
+        'playbook',
+        '--stdout',
+      ],
+      {
+        log: (l) => scheduledLogs.push(l),
+        error: (e) => scheduledErrors.push(e),
+      }
+    );
+    expect(code).toBe(0);
+    expect(scheduledErrors).toEqual([]);
+
+    const lines = (scheduledLogs[0] ?? '').split('\n');
+    expect(lines).toHaveLength(44);
+    expect(lines[1]).toContain(',2026-05-01T09:00:00,');
+    expect(lines[14]).toContain(',2026-05-14T09:00:00,');
+    expect(lines[15]).toContain(',2026-05-16T09:00:00,');
+    for (const row of lines.slice(1)) {
+      expect(row).toMatch(/,\d{4}-\d{2}-\d{2}T09:00:00,"[^"]+"/);
+    }
+
+    // Rejects --start-date without --csv
+    const noCsvErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(['node', 'generateBatch.ts', '--start-date', '2026-05-01'], {
+        log: () => undefined,
+        error: (e) => noCsvErrors.push(e),
+      })
+    ).toBe(1);
+    expect(noCsvErrors[0]).toContain('only supported together with --csv');
+
+    // Rejects --cadence without --start-date
+    const noStartErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--cadence', 'daily'], {
+        log: () => undefined,
+        error: (e) => noStartErrors.push(e),
+      })
+    ).toBe(1);
+    expect(noStartErrors[0]).toContain('--cadence requires --start-date');
+
+    // Rejects invalid --cadence value
+    const badCadenceErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(
+        ['node', 'generateBatch.ts', '--csv', '--start-date', '2026-05-01', '--cadence', 'hourly'],
+        {
+          log: () => undefined,
+          error: (e) => badCadenceErrors.push(e),
+        }
+      )
+    ).toBe(1);
+    expect(badCadenceErrors[0]).toContain('Invalid --cadence');
+
+    // Rejects invalid calendar date
+    const badDateErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--start-date', '2026-02-30', '--stdout'], {
+        log: () => undefined,
+        error: (e) => badDateErrors.push(e),
+      })
+    ).toBe(1);
+    expect(badDateErrors[0]).toContain('Invalid day');
   });
 });

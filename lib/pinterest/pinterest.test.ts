@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  addDaysToIsoDate,
   assertInteractiveApprovalAllowed,
   buildDachPublishBatch,
   buildPublishPlan,
@@ -9,18 +10,21 @@ import {
   DACH_BOARDS,
   DACH_BOARD_SLUGS,
   DEFAULT_DACH_CSV_PATH,
+  derivePinKeywords,
   escapeCsvField,
   executeApprovedPublish,
   getDachBoardBySlug,
   MANIFEST_PIN_FILENAMES,
   MAX_BOARD_DESCRIPTION_LENGTH,
   MAX_BOARD_NAME_LENGTH,
+  MAX_BULK_CSV_DESCRIPTION_LENGTH,
   MAX_PIN_ALT_TEXT_LENGTH,
   MAX_PIN_DESCRIPTION_LENGTH,
   MAX_PIN_TITLE_LENGTH,
   MAX_PINS_PER_RUN_HARD_CAP,
   normalizeBoardName,
   normalizePinDestinationForDedup,
+  parseIsoCalendarDate,
   PINTEREST_API_V5_BASE_URL,
   PINTEREST_BULK_CSV_HEADERS,
   PinterestV5Client,
@@ -32,9 +36,11 @@ import {
   serializePublishBatchCsv,
   VALID_PLANNER_TEMPLATE_KEYS,
   validateBoardDraft,
+  validateBulkCsvPinDraft,
   validateImageUrl,
   validateOAuthScopes,
   validatePinDestinationUrl,
+  validatePinDraft,
   verifyComposioCatalog,
   type PinterestBoard,
   type PinterestPin,
@@ -386,7 +392,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(csvA).toContain('utm_source=pinterest&utm_medium=organic&utm_campaign=');
     expect(csvA).toContain('https://12v-planer.de/pins/kabelquerschnitt-12v.png');
 
-    // RFC 4180 quoting on custom pin with commas, double quotes, and newlines
+    // RFC 4180 quoting on custom pin with commas, double quotes, and newlines + German Keywords
     const specialCsv = serializePublishBatchCsv({
       boards: [{ name: 'Board, "Spezial"', privacy: 'PUBLIC' }],
       pins: [
@@ -401,7 +407,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
       ],
     });
     expect(specialCsv).toContain(
-      '"12V ""Planer"", kompakt",https://12v-planer.de/pins/schaltplan-checkliste.png,"Board, ""Spezial""",,"Zeile 1, mit ""Zitat""\nZeile 2",https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen,,'
+      '"12V ""Planer"", kompakt",https://12v-planer.de/pins/schaltplan-checkliste.png,"Board, ""Spezial""",,"Zeile 1, mit ""Zitat""\nZeile 2",https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen,,"12V Schaltplan, Camper Elektrik, Schaltplan Vorlage, Kastenwagen Ausbau, Wohnmobil Elektrik, 12V Camper"'
     );
 
     // Rejects invalid pins before writing CSV
@@ -419,6 +425,106 @@ describe('DACH board catalog and deterministic batch generator', () => {
         ],
       })
     ).toThrow(/Invalid pin at index 0/);
+  });
+
+  it('enforces the 500-char Bulk Create CSV description cap while keeping 800 chars for API v5', () => {
+    expect(MAX_PIN_DESCRIPTION_LENGTH).toBe(800);
+    expect(MAX_BULK_CSV_DESCRIPTION_LENGTH).toBe(500);
+
+    const longDescription = 'a'.repeat(501);
+    const pinDraft = {
+      boardName: DACH_BOARDS[0]!.name,
+      title: '12V Schaltplan Checkliste',
+      description: longDescription,
+      destinationUrl:
+        'https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+      imageUrl: 'https://12v-planer.de/pins/schaltplan-checkliste.png',
+    };
+
+    // API v5 validator accepts 501..800 chars
+    expect(validatePinDraft(pinDraft, 0).issues).toEqual([]);
+    // Bulk Create CSV validator rejects > 500 chars
+    const csvValidation = validateBulkCsvPinDraft(pinDraft, 0);
+    expect(csvValidation.issues).toHaveLength(1);
+    expect(csvValidation.issues[0]?.field).toBe('description');
+    expect(csvValidation.issues[0]?.message).toContain('500');
+
+    expect(() =>
+      serializePublishBatchCsv({
+        boards: [],
+        pins: [pinDraft],
+      })
+    ).toThrow(/Bulk Create CSV limit of 500 characters/);
+
+    // Exactly 500 chars succeeds
+    expect(() =>
+      serializePublishBatchCsv({
+        boards: [],
+        pins: [{ ...pinDraft, description: 'a'.repeat(500) }],
+      })
+    ).not.toThrow();
+  });
+
+  it('populates deterministic German keywords and paced round-robin Publish dates without new Date()', () => {
+    expect(parseIsoCalendarDate('2024-02-29')).toEqual({ year: 2024, month: 2, day: 29 });
+    expect(addDaysToIsoDate('2024-02-28', 2)).toBe('2024-03-01');
+    expect(addDaysToIsoDate('2026-12-30', 5)).toBe('2027-01-04');
+    expect(() => parseIsoCalendarDate('2026-02-29')).toThrow(/Invalid day/);
+    expect(() => parseIsoCalendarDate('not-a-date')).toThrow(/Invalid ISO calendar date/);
+
+    const batch = buildDachPublishBatch();
+    for (const pin of batch.pins) {
+      const keywords = derivePinKeywords(pin);
+      expect(keywords.length).toBeGreaterThan(10);
+      expect(keywords.split(', ').length).toBeGreaterThanOrEqual(5);
+    }
+
+    const scheduledCsv = serializePublishBatchCsv(batch, {
+      startDate: '2026-05-01',
+      cadence: 'playbook',
+    });
+    const rows = scheduledCsv.trimEnd().split('\n').slice(1);
+    expect(rows).toHaveLength(43);
+
+    // First 6 scheduled rows rotate across all 6 distinct DACH boards (round-robin)
+    const firstSixBoards = rows.slice(0, 6).map((row) => {
+      const boardMatch = DACH_BOARDS.find((board) => row.includes(board.name));
+      return boardMatch?.slug;
+    });
+    expect(new Set(firstSixBoards).size).toBe(6);
+
+    // Weeks 1-2 (slots 0..13): 1 pin/day -> 2026-05-01..2026-05-14
+    expect(rows[0]).toContain(',2026-05-01T09:00:00,');
+    expect(rows[13]).toContain(',2026-05-14T09:00:00,');
+    // Post-launch pacing (slot 14): +2 days -> 2026-05-16
+    expect(rows[14]).toContain(',2026-05-16T09:00:00,');
+
+    // Daily cadence increments by 1 day per pin
+    const dailyRows = serializePublishBatchCsv(batch, {
+      startDate: '2026-05-01',
+      cadence: 'daily',
+    })
+      .trimEnd()
+      .split('\n')
+      .slice(1);
+    expect(dailyRows[0]).toContain(',2026-05-01T09:00:00,');
+    expect(dailyRows[42]).toContain(',2026-06-12T09:00:00,');
+
+    // Every-2-days cadence increments by 2 days per pin
+    const twoDayRows = serializePublishBatchCsv(batch, {
+      startDate: '2026-05-01',
+      cadence: 'every-2-days',
+    })
+      .trimEnd()
+      .split('\n')
+      .slice(1);
+    expect(twoDayRows[0]).toContain(',2026-05-01T09:00:00,');
+    expect(twoDayRows[1]).toContain(',2026-05-03T09:00:00,');
+
+    // cadence without startDate throws
+    expect(() => serializePublishBatchCsv(batch, { cadence: 'daily' })).toThrow(
+      /requires an explicit "startDate"/
+    );
   });
 });
 
