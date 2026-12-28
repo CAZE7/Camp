@@ -566,6 +566,7 @@ function TypeSpecificInspector({
           onUpdateNodeData={onUpdateNodeData}
           nodes={nodes}
           edges={edges}
+          dcIslandModel={dcIslandModel}
         />
       );
     case 'fuse':

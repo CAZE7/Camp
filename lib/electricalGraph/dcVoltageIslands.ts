@@ -597,3 +597,145 @@ export function resolveDcVoltageIslands(
     batteryBanks,
   };
 }
+
+const isStarterBattery = (node: Node): boolean => {
+  const data = node.data as Record<string, unknown> | undefined;
+  if (data?.role === 'starter') return true;
+  if (data?.role === 'house') return false;
+  return typeof data?.label === 'string' && /start/i.test(data.label);
+};
+
+const explicitNominalVoltageOf = (node: Node): number | null => {
+  const raw = (node.data as Record<string, unknown> | undefined)?.nominalVoltage;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
+  return raw;
+};
+
+const chemistryDefaultVoltageOf = (node: Node): number => {
+  const chemistry = normalizeBatteryChemistry((node.data as Record<string, unknown> | undefined)?.chemistry);
+  return chemistry === 'AGM' || chemistry === 'Gel' || chemistry === 'Blei' ? 12.0 : 12.8;
+};
+
+/**
+ * Ermittelt die Eingangs- (Starterseite) und Ausgangsspannung (Aufbauseite)
+ * eines DC-DC-Ladeboosters anhand der DC-Spannungsinseln (`resolveDcVoltageIslands`).
+ *
+ * - Nutzt bei vorhandenen Kanten (oder übergebenem `dcIslands`-Modell) die
+ *   Ein-/Ausgangsinseln aus `resolveDcVoltageIslands` (inkl. vollständiger
+ *   Minus-Pol-Klassifikation für `fusedBusbar`, `dc_in_minus`, `dc_out_minus`,
+ *   `minus` und `output_n` sowie Wandler-Entkopplung).
+ * - Ohne Kanten oder ohne erreichbare Batterie auf einer Seite greift der
+ *   Fallback auf Starter- bzw. Aufbaubatterien im Plan.
+ * - Trägt KEINE der verbundenen Batterien eine explizite `nominalVoltage`
+ *   und gehört keine zu einer deklarierten Serien- oder Serien-Parallel-Bank,
+ *   liefert die Funktion `{ vIn: fallbackSystemVoltageV, vOut: fallbackSystemVoltageV }`
+ *   (Verhältnis 1,0 — abwärtskompatibel für bestehende 12-V-Pläne ohne
+ *   explizite Spannungsangabe).
+ */
+export function resolveDcdcSideVoltages(
+  chargerId: string,
+  nodes: readonly Node[],
+  edges?: readonly Edge[],
+  fallbackSystemVoltageV = 12.8,
+  dcIslands?: DcVoltageIslandModel
+): { vIn: number; vOut: number } {
+  const safeFallback =
+    Number.isFinite(fallbackSystemVoltageV) && fallbackSystemVoltageV > 0 ? fallbackSystemVoltageV : 12.8;
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+
+  const islandModel: DcVoltageIslandModel | null =
+    dcIslands ??
+    (edges && edges.length > 0
+      ? resolveDcVoltageIslands(nodes, edges as readonly Edge<CableEdgeData>[], {
+          fallbackVoltageV: safeFallback,
+        })
+      : null);
+
+  let allBatteries: Node[] | null = null;
+  const getAllBatteries = (): Node[] => {
+    allBatteries ??= nodes.filter((n) => n.type === 'battery');
+    return allBatteries;
+  };
+
+  let fallbackBankModel: { model: BatteryBankModel; bankById: Map<string, BatteryBank> } | null = null;
+  const getFallbackBankModel = (): { model: BatteryBankModel; bankById: Map<string, BatteryBank> } => {
+    if (!fallbackBankModel) {
+      const model = islandModel?.batteryBanks ?? deriveBatteryBanks(nodes, volts(12.8));
+      const bankById = new Map(model.banks.map((bank) => [bank.id, bank]));
+      fallbackBankModel = { model, bankById };
+    }
+    return fallbackBankModel;
+  };
+
+  const bankVoltageOf = (battery: Node): number | null => {
+    const { model, bankById } = getFallbackBankModel();
+    const bankId = model.bankOfBattery.get(battery.id);
+    if (!bankId) return null;
+    const bank = bankById.get(bankId);
+    if (!bank || !bank.declared) return null;
+    if (bank.topology !== 'series' && bank.topology !== 'series-parallel') return null;
+    const cellVoltage = explicitNominalVoltageOf(battery) ?? chemistryDefaultVoltageOf(battery);
+    return cellVoltage * bank.seriesCount;
+  };
+
+  const resolveFromBatteries = (
+    batteries: readonly Node[],
+    defaultIfEmpty: number
+  ): { voltage: number; hasExplicit: boolean } => {
+    for (const battery of batteries) {
+      const bankV = bankVoltageOf(battery);
+      if (bankV !== null) {
+        return { voltage: bankV, hasExplicit: true };
+      }
+    }
+    const explicit = batteries.map(explicitNominalVoltageOf).find((v): v is number => v !== null);
+    if (explicit !== undefined) {
+      return { voltage: explicit, hasExplicit: true };
+    }
+    const defaultVoltage = batteries[0] ? chemistryDefaultVoltageOf(batteries[0]) : defaultIfEmpty;
+    return { voltage: defaultVoltage, hasExplicit: false };
+  };
+
+  const resolveSide = (side: 'input' | 'output'): { voltage: number; hasExplicit: boolean } => {
+    const defaultIfEmpty = side === 'input' ? 12.0 : safeFallback;
+    if (islandModel) {
+      const islandId =
+        side === 'input'
+          ? islandModel.converterInputIslandId.get(chargerId)
+          : islandModel.converterOutputIslandId.get(chargerId);
+      const island: DcVoltageIsland | undefined =
+        islandId !== undefined ? islandModel.islandById.get(islandId) : undefined;
+      if (island && island.batteryIds.length > 0) {
+        const sideBatteries = island.batteryIds
+          .map((id) => nodeById.get(id))
+          .filter((n): n is Node => n !== undefined);
+        const hasSeriesBank = island.banks.some(
+          (bank) => bank.declared && (bank.topology === 'series' || bank.topology === 'series-parallel')
+        );
+        const hasExplicitNominal = sideBatteries.some(
+          (battery) => explicitNominalVoltageOf(battery) !== null
+        );
+        const hasExplicit = hasSeriesBank || hasExplicitNominal;
+        const islandVoltage = island.nominalVoltageV ?? island.cellVoltageV;
+        if (islandVoltage !== null) {
+          return { voltage: islandVoltage, hasExplicit };
+        }
+        return resolveFromBatteries(sideBatteries, defaultIfEmpty);
+      }
+    }
+
+    const batteries = getAllBatteries();
+    const fallbackBatteries =
+      side === 'input' ? batteries.filter(isStarterBattery) : batteries.filter((b) => !isStarterBattery(b));
+    return resolveFromBatteries(fallbackBatteries, defaultIfEmpty);
+  };
+
+  const inputSide = resolveSide('input');
+  const outputSide = resolveSide('output');
+
+  if (!inputSide.hasExplicit && !outputSide.hasExplicit) {
+    return { vIn: safeFallback, vOut: safeFallback };
+  }
+
+  return { vIn: inputSide.voltage, vOut: outputSide.voltage };
+}

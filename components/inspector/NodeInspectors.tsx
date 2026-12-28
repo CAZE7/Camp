@@ -30,7 +30,10 @@ import {
   getSingleConductorModelLimit,
   groupFactor,
 } from '../../lib/electrical';
-import type { DcVoltageIslandModel } from '../../lib/electricalGraph/dcVoltageIslands';
+import {
+  resolveDcdcSideVoltages,
+  type DcVoltageIslandModel,
+} from '../../lib/electricalGraph/dcVoltageIslands';
 import { formatFixedComma } from '../nodes/formatNumber';
 import { normalizeDisplayVoltage } from '../planner/utils/systemVoltageLabel';
 import { type CableEdgeData } from '../edges/CableEdge';
@@ -45,7 +48,6 @@ import {
   DEFAULT_VEHICLE_BASE_LOAD_AMPS,
   isDcdcControlSignal,
   recommendMinimumFuseAmps,
-  resolveDcdcSideVoltages,
   type DcdcControlSignal,
 } from '../../lib/alternator';
 import {
@@ -1037,11 +1039,13 @@ export function ChargerInspector({
   onUpdateNodeData,
   nodes,
   edges,
+  dcIslandModel,
 }: {
   node: InspectorNode<'charger' | 'mpptController' | 'dcdcCharger' | 'acBatteryCharger'>;
   onUpdateNodeData?: InspectorUpdate;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
+  dcIslandModel?: DcVoltageIslandModel;
 }) {
   const dcdcReadout = React.useMemo(() => {
     if (node.type !== 'dcdcCharger') return null;
@@ -1051,7 +1055,7 @@ export function ChargerInspector({
         : 0;
     if (outputAmps <= 0) return null;
     const systemVoltageV = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : 12.8;
-    const { vIn, vOut } = resolveDcdcSideVoltages(node.id, nodes ?? [], edges, systemVoltageV);
+    const { vIn, vOut } = resolveDcdcSideVoltages(node.id, nodes ?? [], edges, systemVoltageV, dcIslandModel);
     const inputAmps = calculateBoosterInputCurrent({
       outputAmps,
       efficiency: node.data?.efficiency,
@@ -1066,7 +1070,7 @@ export function ChargerInspector({
       inputFuseA: recommendMinimumFuseAmps(inputAmps),
       outputFuseA: recommendMinimumFuseAmps(outputAmps),
     };
-  }, [node, nodes, edges]);
+  }, [node, nodes, edges, dcIslandModel]);
 
   const resolvedEfficiency = resolveConverterEfficiency(node.type, node.data?.efficiency);
   const defaultEfficiencyPercent = DEFAULT_CONVERTER_EFFICIENCY_PERCENT[node.type];

@@ -57,7 +57,7 @@
  * Schicht (ADR 0008): reine Domäne, keine UI-/Geometrie-Importe.
  */
 
-import { calculateBoosterInputCurrent, resolveDcdcSideVoltages } from '../alternator';
+import { calculateBoosterInputCurrent } from '../alternator';
 import { FUSED_BUSBAR_MINUS_HANDLES, FUSED_BUSBAR_PLUS_HANDLES } from '../domain/fusedBusbar';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { converterEfficiencyFraction } from '../domain/converterEfficiency';
@@ -75,7 +75,11 @@ import {
 import { compareIds } from '../sortOrder';
 import { isInterlockedTransferSwitch } from './acSystem';
 import { deriveBatteryBanks, type BatteryBankModel } from './batteryBank';
-import { resolveDcVoltageIslands, type DcVoltageIslandModel } from './dcVoltageIslands';
+import {
+  resolveDcdcSideVoltages,
+  resolveDcVoltageIslands,
+  type DcVoltageIslandModel,
+} from './dcVoltageIslands';
 
 // ============================================================================
 // 1. TYPEN
@@ -1174,7 +1178,8 @@ function buildFlowNet(
                   node.id,
                   index.sortedNodes,
                   index.validEdges,
-                  systemVoltageV
+                  systemVoltageV,
+                  hasExplicitVoltageOverride ? undefined : dcIslands
                 );
                 dcdcSideVoltagesCache.set(node.id, sideVoltages);
               }
