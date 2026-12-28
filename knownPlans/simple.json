@@ -8,7 +8,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 7.5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 0.2,
           "lengthIsAssumption": true
@@ -74,7 +73,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 7.5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 1,
           "lengthIsAssumption": true
@@ -92,7 +90,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -126,7 +123,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true

@@ -55,7 +55,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 17 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 2,
+      // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/7,5-A-Zweige erhalten
+      // keine nicht existierende ANL-Bauform mehr (ehrlich UNVERIFIABLE: 2 → 7).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 7,
       'AMP-005-selectivity|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
@@ -79,7 +81,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 17 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
+      // Katalog-Nennstromgrenzen & PV-Kalt-Voc in applyFuseTypes: 5/15/25-A-Kanten
+      // erhalten keine nicht existierende ANL-Bauform mehr (UNVERIFIABLE: 1 → 6).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 6,
       'AMP-005-selectivity|UNVERIFIABLE': 2,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
@@ -95,7 +99,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 13 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
+      // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-Zweige erhalten keine
+      // nicht existierende MRBF-Bauform mehr (UNVERIFIABLE: 1 → 3).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 3,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
@@ -113,7 +119,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 11 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
+      // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/25-A-Zweige erhalten
+      // keine nicht existierende MRBF-Bauform mehr (UNVERIFIABLE: 1 → 4).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 4,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|VIOLATION': 1,
       'NET-001-pen-forbidden|UNVERIFIABLE': 1,
