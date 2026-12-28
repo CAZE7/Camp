@@ -21,7 +21,7 @@ const MainSwitchNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<MainSwitchNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
 
@@ -42,8 +42,11 @@ const MainSwitchNode = function ({
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Batterie-Hauptschalter')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Batterie-Hauptschalter',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Batterie-Hauptschalter'}
         >
           {data.label || 'Batterie-Hauptschalter'}
@@ -61,7 +64,7 @@ const MainSwitchNode = function ({
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}>
+          <div {...getEditableFieldProps('rating', data.rating ?? '')}>
             {shownSwitchRating(data.rating) !== null
               ? `Dauerstrom: ${shownSwitchRating(data.rating)} A`
               : 'Dauerstrom: nicht angegeben'}

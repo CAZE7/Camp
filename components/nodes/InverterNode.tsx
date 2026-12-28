@@ -17,7 +17,7 @@ function positiveFiniteNumber(value: unknown): number | null {
 }
 
 const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<InverterNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
 
@@ -100,8 +100,11 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Wechselrichter')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Wechselrichter',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Wechselrichter'}
         >
           {data.label || 'Wechselrichter'}
