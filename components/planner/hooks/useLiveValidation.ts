@@ -34,6 +34,7 @@ import { classifySystemVoltage } from '../../../lib/electricalGraph/powerSystem'
 // Topologieabhängige Stromberechnung (eine Rechnung pro Render, gecacht —
 // dieselbe Quelle wie Verifikations-Engine und Kanten-Labels).
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
+import { resolveDcVoltageIslands } from '../../../lib/electricalGraph/dcVoltageIslands';
 import { amps, volts } from '../../../lib/units';
 import { verificationReportFor, verificationWarnings } from '../utils/verificationWarnings';
 import type { AutoWireConflict, AutoWireReport } from '../../../lib/autoWire/conflicts';
@@ -1785,6 +1786,11 @@ export function useLiveValidation(
         }
       }
 
+      const dcIslandsForAlternator =
+        boostersByStarter.size > 0
+          ? resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: sysVoltage })
+          : undefined;
+
       for (const [starterId, connectedBoosters] of boostersByStarter) {
         const starter = nodeMap.get(starterId);
         if (!starter || connectedBoosters.length === 0) continue;
@@ -1808,7 +1814,13 @@ export function useLiveValidation(
             typeof rawAmps === 'number' && Number.isFinite(rawAmps) && rawAmps > 0 ? rawAmps : 0;
           if (outputAmps <= 0) continue;
           const efficiency = typeof cData?.efficiency === 'number' ? cData.efficiency : null;
-          const { vIn, vOut } = resolveDcdcSideVoltages(charger.id, nodes, edges, sysVoltage);
+          const { vIn, vOut } = resolveDcdcSideVoltages(
+            charger.id,
+            nodes,
+            edges,
+            sysVoltage,
+            dcIslandsForAlternator
+          );
           boosterInputCurrentsA.push(calculateBoosterInputCurrent({ outputAmps, efficiency, vIn, vOut }));
         }
 

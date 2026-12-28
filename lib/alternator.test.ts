@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { CableEdgeData } from './domain/cableEdgeData';
 import type { Edge, Node } from './domain/graph';
+import { computeCableCurrents } from './electricalGraph/currentFlow';
+import { resolveDcVoltageIslands } from './electricalGraph/dcVoltageIslands';
 import {
   ALTERNATOR_CRITICAL_THRESHOLD_PERCENT,
   ALTERNATOR_WARN_THRESHOLD_PERCENT,
@@ -677,5 +680,390 @@ describe('lib/alternator — resolveDcdcSideVoltages mit Serien-Batteriebänken 
         vOut: 25.6,
       });
     }
+  });
+
+  it('trennt 12 V Starter und 25,6 V Serien-Aufbaubank über gemeinsame fusedBusbar-Minusslots (slot-1-minus..slot-4-minus) korrekt (71,11 A)', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Starterbatterie', role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: pos,
+        data: { label: 'Ladebooster 30A', amps: 30, efficiency: 0.9 },
+      },
+      {
+        id: 'fused-bus-1',
+        type: 'fusedBusbar',
+        position: pos,
+        data: { label: 'Lynx Distributor 1' },
+      },
+      {
+        id: 'fused-bus-2',
+        type: 'fusedBusbar',
+        position: pos,
+        data: { label: 'Lynx Distributor 2' },
+      },
+      {
+        id: 'h1',
+        type: 'battery',
+        position: pos,
+        data: {
+          label: 'Aufbau 1',
+          role: 'house',
+          chemistry: 'LiFePO4',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: 'house-24v',
+          bankTopology: 'series',
+        },
+      },
+      {
+        id: 'h2',
+        type: 'battery',
+        position: pos,
+        data: {
+          label: 'Aufbau 2',
+          role: 'house',
+          chemistry: 'LiFePO4',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: 'house-24v',
+          bankTopology: 'series',
+        },
+      },
+    ];
+
+    const edges: Edge<CableEdgeData>[] = [
+      // Pluspfad: Starter(+) → Booster(+) → Aufbau-2(+)
+      {
+        id: 'e-in-plus',
+        source: 'starter',
+        sourceHandle: 'plus',
+        target: 'dcdc',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-out-plus',
+        source: 'dcdc',
+        sourceHandle: 'plus',
+        target: 'h2',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      // Serienbrücke: Aufbau-1(+) → Aufbau-2(-)
+      {
+        id: 'e-series',
+        source: 'h1',
+        sourceHandle: 'plus',
+        target: 'h2',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      // Gemeinsame Minus-Verteilung über fusedBusbar slot-1-minus..slot-4-minus inkl. Slot-Jumper
+      {
+        id: 'e-starter-neg',
+        source: 'starter',
+        sourceHandle: 'minus',
+        target: 'fused-bus-1',
+        targetHandle: 'slot-1-minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-dcdc-neg',
+        source: 'dcdc',
+        sourceHandle: 'minus',
+        target: 'fused-bus-1',
+        targetHandle: 'slot-2-minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-bus-jumper-neg',
+        source: 'fused-bus-1',
+        sourceHandle: 'slot-3-minus',
+        target: 'fused-bus-2',
+        targetHandle: 'slot-4-minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-house-neg',
+        source: 'h1',
+        sourceHandle: 'minus',
+        target: 'fused-bus-2',
+        targetHandle: 'slot-1-minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+    ];
+
+    const islandModel = resolveDcVoltageIslands(nodes, edges, { fallbackVoltageV: 25.6 });
+    const inIsland = islandModel.islandById.get(islandModel.converterInputIslandId.get('dcdc') ?? '');
+    const outIsland = islandModel.islandById.get(islandModel.converterOutputIslandId.get('dcdc') ?? '');
+    expect(inIsland?.nominalVoltageV).toBeCloseTo(12, 4);
+    expect(outIsland?.nominalVoltageV).toBeCloseTo(25.6, 4);
+
+    const sideVoltages = resolveDcdcSideVoltages('dcdc', nodes, edges, 25.6);
+    expect(sideVoltages).toEqual({ vIn: 12, vOut: 25.6 });
+    expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 25.6, islandModel)).toEqual(sideVoltages);
+
+    const inputCurrent = calculateBoosterInputCurrent({
+      outputAmps: 30,
+      efficiency: 0.9,
+      vIn: sideVoltages.vIn,
+      vOut: sideVoltages.vOut,
+    });
+    expect(inputCurrent).toBeCloseTo(71.1111, 2);
+
+    const currents = computeCableCurrents({ nodes, edges });
+    expect(currents.byEdgeId.get('e-in-plus')?.operatingCurrent).toBeCloseTo(71.11, 2);
+  });
+
+  it('ignoriert dc_in_minus und dc_out_minus bei der positiven Seitenpartitionierung', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Starter', role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: pos,
+        data: { label: 'Booster 30A', amps: 30, efficiency: 0.9 },
+      },
+      {
+        id: 'neg-bus',
+        type: 'busbar',
+        position: pos,
+        data: { label: 'Minus', role: 'negative' },
+      },
+      {
+        id: 'h1',
+        type: 'battery',
+        position: pos,
+        data: {
+          role: 'house',
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'house-24v',
+          bankTopology: 'series',
+        },
+      },
+      {
+        id: 'h2',
+        type: 'battery',
+        position: pos,
+        data: {
+          role: 'house',
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'house-24v',
+          bankTopology: 'series',
+        },
+      },
+    ];
+
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-in-plus',
+        source: 'starter',
+        sourceHandle: 'plus',
+        target: 'dcdc',
+        targetHandle: 'dc_in_plus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-out-plus',
+        source: 'dcdc',
+        sourceHandle: 'dc_out_plus',
+        target: 'h2',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-series',
+        source: 'h1',
+        sourceHandle: 'plus',
+        target: 'h2',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-starter-neg',
+        source: 'starter',
+        sourceHandle: 'minus',
+        target: 'neg-bus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-dcdc-in-neg',
+        source: 'neg-bus',
+        sourceHandle: 'minus',
+        target: 'dcdc',
+        targetHandle: 'dc_in_minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-dcdc-out-neg',
+        source: 'dcdc',
+        sourceHandle: 'dc_out_minus',
+        target: 'neg-bus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-house-neg',
+        source: 'h1',
+        sourceHandle: 'minus',
+        target: 'neg-bus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+    ];
+
+    expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 25.6)).toEqual({ vIn: 12, vOut: 25.6 });
+  });
+
+  it('trennt 12 V Starter und 48 V Aufbaubank über fusedBusbar-Minusslots und dc_in_minus/dc_out_minus', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Starter', role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: pos,
+        data: { label: 'Orion 12/48', amps: 15, efficiency: 0.9 },
+      },
+      {
+        id: 'fused-bus',
+        type: 'fusedBusbar',
+        position: pos,
+        data: { label: 'Lynx Distributor' },
+      },
+      {
+        id: 'house-48v',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Aufbau 48V', role: 'house', chemistry: 'LiFePO4', nominalVoltage: 51.2 },
+      },
+    ];
+
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-in-plus',
+        source: 'starter',
+        sourceHandle: 'plus',
+        target: 'dcdc',
+        targetHandle: 'dc_in_plus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-out-plus',
+        source: 'dcdc',
+        sourceHandle: 'dc_out_plus',
+        target: 'house-48v',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-starter-neg',
+        source: 'starter',
+        sourceHandle: 'minus',
+        target: 'fused-bus',
+        targetHandle: 'slot-1-minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-dcdc-in-neg',
+        source: 'fused-bus',
+        sourceHandle: 'slot-2-minus',
+        target: 'dcdc',
+        targetHandle: 'dc_in_minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-dcdc-out-neg',
+        source: 'dcdc',
+        sourceHandle: 'dc_out_minus',
+        target: 'fused-bus',
+        targetHandle: 'slot-3-minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+      {
+        id: 'e-house-neg',
+        source: 'house-48v',
+        sourceHandle: 'minus',
+        target: 'fused-bus',
+        targetHandle: 'slot-4-minus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+    ];
+
+    const sideVoltages = resolveDcdcSideVoltages('dcdc', nodes, edges, 51.2);
+    expect(sideVoltages).toEqual({ vIn: 12, vOut: 51.2 });
+    expect(
+      calculateBoosterInputCurrent({
+        outputAmps: 15,
+        efficiency: 0.9,
+        vIn: sideVoltages.vIn,
+        vOut: sideVoltages.vOut,
+      })
+    ).toBeCloseTo(71.1111, 2);
+  });
+
+  it('fällt bei unvollständig verdrahtetem DC-DC-Booster sauber auf Batterie-Rollen zurück', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Starter', role: 'starter', chemistry: 'AGM', nominalVoltage: 12 },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: pos,
+        data: { label: 'Booster', amps: 30, efficiency: 0.9 },
+      },
+      {
+        id: 'orphan-bus',
+        type: 'busbar',
+        position: pos,
+        data: { label: 'Unverbundene Plus-Schiene', role: 'positive' },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: pos,
+        data: { label: 'Aufbau 24V', role: 'house', chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+      },
+    ];
+
+    // Nur Eingangsseite an leere Sammelschiene angeschlossen, Ausgang unverdrahtet
+    const partialEdges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-orphan-in',
+        source: 'orphan-bus',
+        sourceHandle: 'plus',
+        target: 'dcdc',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' } as CableEdgeData,
+      },
+    ];
+
+    expect(resolveDcdcSideVoltages('dcdc', nodes, partialEdges, 12.8)).toEqual({
+      vIn: 12,
+      vOut: 25.6,
+    });
   });
 });

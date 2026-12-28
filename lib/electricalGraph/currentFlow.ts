@@ -1174,7 +1174,8 @@ function buildFlowNet(
                   node.id,
                   index.sortedNodes,
                   index.validEdges,
-                  systemVoltageV
+                  systemVoltageV,
+                  hasExplicitVoltageOverride ? undefined : dcIslands
                 );
                 dcdcSideVoltagesCache.set(node.id, sideVoltages);
               }
