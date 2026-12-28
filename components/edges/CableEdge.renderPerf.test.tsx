@@ -428,4 +428,127 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
     expect(container.textContent).toContain(shown(after!));
     expect(container.textContent).not.toContain(shown(before!));
   });
+
+  it('aktualisiert kumulierte Spannungsfall-Fehler in CableEdge sofort nach einer Wirkungsgrad-Änderung', () => {
+    // e1 (bat -> sh: 2 m, 16 mm²) + e2 (sh -> inv: 0,5 m, 16 mm²) mit 800 W Wechselrichter.
+    // Bei efficiency 0,95 liegt der Gesamt-Drop unter 3 %; bei 0,40 überschreitet der
+    // kumulierte Drop an sh + e2 das 3 %-Limit, obwohl state.edges referenzgleich bleibt.
+    const nodes: PlannerFlowNode[] = [
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { nominalVoltage: 12.8, capacity: 200 } },
+      { id: 'sh', type: 'shunt', position: { x: 240, y: 0 }, data: { label: 'Shunt' } },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 480, y: 0 },
+        data: { watts: 800, continuousPower: 800, efficiency: 0.95 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'sh',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 16, fuseSize: 100, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e2',
+        source: 'sh',
+        target: 'inv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 16, fuseSize: 100, edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    act(() => {
+      usePlannerStore.setState({ nodes, edges });
+      publishCableRoutes(
+        new Map([
+          ['e1', makePublishedRoute(0)],
+          ['e2', makePublishedRoute(1)],
+        ])
+      );
+    });
+
+    const { container } = render(
+      <svg>
+        <CableEdge
+          id="e2"
+          source="sh"
+          target="inv"
+          sourceX={240}
+          sourceY={0}
+          targetX={480}
+          targetY={0}
+          sourcePosition={Position.Right}
+          targetPosition={Position.Left}
+          data={edges[1]!.data}
+          selected={true}
+          sourceHandle="plus"
+          targetHandle="plus"
+        />
+      </svg>
+    );
+
+    const edgesRefBefore = usePlannerStore.getState().edges;
+    expect(container.querySelector('.edge-label--error')).toBeNull();
+
+    act(() => {
+      usePlannerStore.getState().updateNodeData('inv', { efficiency: 0.4 });
+    });
+
+    expect(usePlannerStore.getState().edges).toBe(edgesRefBefore);
+    expect(container.querySelector('.edge-label--error')).not.toBeNull();
+    expect(container.textContent).toContain('Gesamt-Drop');
+
+    act(() => {
+      usePlannerStore.getState().updateNodeData('inv', { efficiency: 0.95 });
+    });
+
+    expect(container.querySelector('.edge-label--error')).toBeNull();
+  });
+
+  it('does not re-render unrelated CableEdge instances when presentation-only label or notes change', () => {
+    const { nodes, edges, routes } = buildMultiNodePlan();
+    const profilerCounts = new Map<string, number>();
+    const handleRender = onProfilerRender(profilerCounts);
+
+    act(() => {
+      usePlannerStore.setState({ nodes, edges });
+      publishCableRoutes(routes);
+    });
+
+    render(
+      <svg>
+        {edges.map((edge, index) => (
+          <MemoizedEdgeSlot
+            key={edge.id}
+            edge={edge}
+            sourceX={index * 200}
+            sourceY={0}
+            targetX={(index + 1) * 200}
+            targetY={0}
+            onRender={handleRender}
+          />
+        ))}
+      </svg>
+    );
+
+    profilerCounts.clear();
+    baseEdgeRenderCounts.clear();
+
+    // Editing label/notes on n5 (connected only to e4) must not re-render unrelated edges (e1, e2, e3, e5).
+    act(() => {
+      usePlannerStore
+        .getState()
+        .updateNodeData('n5', { label: 'Kompressorkühlbox', notes: 'Unter dem Bett' });
+    });
+
+    for (const unrelatedId of ['e1', 'e2', 'e3', 'e5']) {
+      expect(profilerCounts.get(unrelatedId) ?? 0).toBe(0);
+      expect(baseEdgeRenderCounts.get(unrelatedId) ?? 0).toBe(0);
+    }
+  });
 });

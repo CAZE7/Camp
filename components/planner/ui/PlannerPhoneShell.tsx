@@ -823,7 +823,16 @@ function PhoneMoreView({
   const isCircuitsView =
     actions.isCircuitsView ?? (domainCapabilities.viewMode === 'electric' && storePlanView === 'circuits');
   const automationHints =
-    actions.automationHints ?? getAutomationHints({ domainCapabilities, isSingleLineView, isCircuitsView });
+    actions.automationHints ??
+    getAutomationHints({
+      readOnlyShare: capabilities.isReadOnly,
+      domainCapabilities,
+      isSingleLineView,
+      isCircuitsView,
+      hasActiveNodes: !actions.layoutDisabled,
+      hasRoutableEdges: !actions.optimizeRoutingDisabled,
+      busy: actions.busy,
+    });
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
@@ -1039,6 +1048,13 @@ function PhoneMoreView({
             'Skalierbarer Schaltplan für Druck & Doku',
             () => void actions.exportSvg(),
             'action-export-svg',
+            actions.exportDisabled
+          )}
+          {row(
+            'Pinterest-Pin exportieren (2:3, 1000 × 1500)',
+            isCircuitsView ? 'Nur im Schaltplan' : 'Hochformat-Karte zum Teilen oder Hochladen',
+            () => void actions.exportPinterest(),
+            'action-export-pinterest',
             actions.exportDisabled
           )}
           {row(

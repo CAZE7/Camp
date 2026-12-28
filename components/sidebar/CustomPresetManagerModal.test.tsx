@@ -184,6 +184,8 @@ describe('CustomPresetManagerModal', () => {
 
     fireEvent.change(screen.getByLabelText('Kapazität (Wh)'), { target: { value: '3600' } });
     fireEvent.change(screen.getByLabelText('Nennspannung (V)'), { target: { value: '12.8' } });
+    fireEvent.change(screen.getByLabelText('Max. DC-Ausgang (A)'), { target: { value: '30' } });
+    expect(screen.queryByLabelText('Max. 12-V-Ausgang (A)')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('230-V-Dauerleistung (W)'), { target: { value: '3600' } });
     fireEvent.change(screen.getByLabelText('Lade-Wirkungsgrad (%)'), { target: { value: '90' } });
     fireEvent.click(screen.getByLabelText('Integrierter FI-Schutzschalter (RCD)'));

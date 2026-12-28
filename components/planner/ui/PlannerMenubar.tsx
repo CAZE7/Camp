@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { Menu, X } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { resolvePlannerDisabledReasons } from '../../../store/plannerCapabilities';
 import type { PlannerMenuGroup, PlannerMenuId, PlannerMenus } from '../hooks/usePlannerActions';
 import {
   focusFirstMenuItem,
@@ -36,6 +37,8 @@ export interface PlannerMenubarProps {
   onOpenProjects?: () => void;
   /** Deaktiviert den „Projekte“-Einstieg (z. B. im schreibgeschützten Teilen-Modus). */
   projectsDisabled?: boolean;
+  /** Deutsche Sperrbegründung für den deaktivierten „Projekte“-Einstieg. */
+  projectsDisabledReason?: string;
   /** Rechts: Speicherzustand als Text (kein Farb-Badge). */
   status: React.ReactNode;
   /**
@@ -134,11 +137,16 @@ export function PlannerPhoneMenu({
   menus,
   onOpenProjects,
   projectsDisabled = false,
+  projectsDisabledReason,
 }: {
   menus: PlannerMenus;
   onOpenProjects?: () => void;
   projectsDisabled?: boolean;
+  projectsDisabledReason?: string;
 }) {
+  const projectsTitle = projectsDisabled
+    ? (projectsDisabledReason ?? resolvePlannerDisabledReasons({ readOnlyShare: true }).projects)
+    : undefined;
   const baseId = useId();
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<PlannerMenuId | null>(null);
@@ -228,6 +236,7 @@ export function PlannerPhoneMenu({
                 aria-haspopup="dialog"
                 disabled={projectsDisabled}
                 aria-disabled={projectsDisabled || undefined}
+                title={projectsTitle}
                 className="planner-phone-menu-sheet__section"
                 onClick={() => {
                   if (projectsDisabled) return;
@@ -286,9 +295,13 @@ export function PlannerMenubar({
   onOpenMenu,
   onOpenProjects,
   projectsDisabled = false,
+  projectsDisabledReason,
   status,
   showMenus = true,
 }: PlannerMenubarProps) {
+  const projectsTitle = projectsDisabled
+    ? (projectsDisabledReason ?? resolvePlannerDisabledReasons({ readOnlyShare: true }).projects)
+    : undefined;
   const baseId = useId();
   const barRef = useRef<HTMLDivElement>(null);
   const triggerRefs = useRef(new Map<MenubarTriggerId, HTMLButtonElement>());
@@ -434,6 +447,7 @@ export function PlannerMenubar({
               aria-haspopup="dialog"
               disabled={projectsDisabled}
               aria-disabled={projectsDisabled || undefined}
+              title={projectsTitle}
               data-testid="menubar-projekte"
               onFocus={() => {
                 if (!projectsDisabled) setActiveTrigger('projekte');

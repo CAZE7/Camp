@@ -213,6 +213,13 @@ jobs:
           "$RUNNER_TEMP/pin-venv/bin/pip" install --quiet pillow fonttools brotli
           PATH="$RUNNER_TEMP/pin-venv/bin:$PATH" npm run design:pins:check
 
+      - name: Pinterest-Launch-Batch synchron?
+        # Prüft schreibfrei und offline (ohne Netzwerk-/API-Aufrufe), ob
+        # `docs/marketing/pinterest-dach-launch-batch.json` dem Stand von
+        # `lib/seo/pins.manifest.json` und `lib/pinterest/dachCatalog.ts` entspricht —
+        # bei Drift lokal `npm run pinterest:generate-batch` ausführen.
+        run: npm run pinterest:generate-batch -- --check
+
       - name: Build (Static Export)
         run: npm run build
 
