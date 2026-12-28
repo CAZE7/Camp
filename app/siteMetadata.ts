@@ -41,7 +41,7 @@ export const INDEXABLE_ROBOTS = {
 /** Anweisung für Ansichten ohne eigenen Inhalt: nicht aufnehmen, aber folgen. */
 export const NOINDEX_ROBOTS = { index: false, follow: true } as const;
 
-type PreviewImage = {
+export type PreviewImage = {
   path: string;
   width: number;
   height: number;
@@ -57,8 +57,10 @@ type PageMetadataInput = {
   path: string;
   /** Optionales Canonical-Ziel einer Alias-/Weiterleitungsroute. */
   canonicalPath?: string;
-  /** Eigenes Vorschaubild; ohne Angabe gilt `DEFAULT_PREVIEW_IMAGE`. */
+  /** Eigenes Vorschaubild für Twitter/X sowie Fallback für Open Graph; ohne Angabe gilt `DEFAULT_PREVIEW_IMAGE`. */
   image?: PreviewImage;
+  /** Optionale geordnete Open-Graph-Bildliste (z. B. primäre Pin-Karte + horizontales Fallback). */
+  openGraphImages?: readonly PreviewImage[];
   /** true = der Titel ist vollständig und wird nicht ergänzt. */
   absoluteTitle?: boolean;
   /**
@@ -84,6 +86,7 @@ export function pageMetadata({
   path,
   canonicalPath,
   image = DEFAULT_PREVIEW_IMAGE,
+  openGraphImages,
   absoluteTitle = false,
   index = true,
   ogType = 'website',
@@ -92,14 +95,20 @@ export function pageMetadata({
   authors,
 }: PageMetadataInput): Metadata {
   const url = siteUrl(canonicalPath ?? path);
-  const imageUrl = siteUrl(image.path);
+  const twitterImageUrl = siteUrl(image.path);
+  const resolvedOpenGraphImages = openGraphImages && openGraphImages.length > 0 ? openGraphImages : [image];
   const openGraphBase = {
     locale: 'de_DE',
     siteName: SITE_NAME,
     url,
     title,
     description,
-    images: [{ url: imageUrl, width: image.width, height: image.height, alt: image.alt }],
+    images: resolvedOpenGraphImages.map((ogImage) => ({
+      url: siteUrl(ogImage.path),
+      width: ogImage.width,
+      height: ogImage.height,
+      alt: ogImage.alt,
+    })),
   };
   const openGraph: NonNullable<Metadata['openGraph']> =
     ogType === 'article'
@@ -141,7 +150,7 @@ export function pageMetadata({
       card: 'summary_large_image',
       title,
       description,
-      images: [{ url: imageUrl, alt: image.alt }],
+      images: [{ url: twitterImageUrl, alt: image.alt }],
     },
   };
 }

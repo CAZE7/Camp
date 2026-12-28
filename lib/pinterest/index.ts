@@ -17,6 +17,12 @@ export {
   type DachBoardSlug,
 } from './dachCatalog';
 export {
+  buildUtmDestinationUrl,
+  resolvePinTarget,
+  type PinTargetInput,
+  type ResolvedPinTarget,
+} from './pinTarget';
+export {
   REQUIRED_COMPOSIO_READ_TOOLS,
   REQUIRED_COMPOSIO_TOOLS,
   REQUIRED_OAUTH_SCOPES,

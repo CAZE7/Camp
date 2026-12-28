@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { PLANNER_TEMPLATES } from '@/components/planner/templates';
+import { buildDachPublishBatch } from '../pinterest/batchGenerator';
+import { DACH_BOARD_SLUGS } from '../pinterest/dachCatalog';
 import { siteUrl } from '../site';
 import { SITEMAP_ROUTES } from './inventory';
 import {
@@ -129,29 +131,54 @@ describe('pinCards manifest & generated PNG assets', () => {
     }
   });
 
-  it('erzeugt cookiefreie Pinterest-Save-Intent-URLs mit kanonischen Pfaden', () => {
-    const card = PIN_CARDS[0];
-    expect(card).toBeDefined();
-    if (!card) return;
+  it('erzeugt cookiefreie Pinterest-Save-Intent-URLs mit kanonischen UTM-Parametern für alle Manifest-Pins', () => {
+    const batch = buildDachPublishBatch(PIN_CARDS);
+    expect(batch.pins).toHaveLength(PIN_CARDS.length);
 
-    const saveUrl = buildPinterestSaveUrl(card);
-    expect(saveUrl.startsWith(`${PINTEREST_CREATE_PIN_BASE_URL}?`)).toBe(true);
+    PIN_CARDS.forEach((card, index) => {
+      const saveUrl = buildPinterestSaveUrl(card, '');
+      expect(saveUrl.startsWith(`${PINTEREST_CREATE_PIN_BASE_URL}?`), card.id).toBe(true);
 
-    const parsed = new URL(saveUrl);
-    expect(`${parsed.origin}${parsed.pathname}`).toBe(PINTEREST_CREATE_PIN_BASE_URL);
-    expect(parsed.searchParams.get('url')).toBe(siteUrl(card.route));
-    expect(parsed.searchParams.get('media')).toBe(siteUrl(`/pins/${card.filename}`));
-    expect(parsed.searchParams.get('description')).toBe(card.pinDescription);
+      const parsed = new URL(saveUrl);
+      expect(`${parsed.origin}${parsed.pathname}`, card.id).toBe(PINTEREST_CREATE_PIN_BASE_URL);
+
+      const destinationRaw = parsed.searchParams.get('url');
+      expect(destinationRaw, card.id).not.toBeNull();
+      const destination = new URL(destinationRaw!);
+      expect(destination.searchParams.get('utm_source'), card.id).toBe('pinterest');
+      expect(destination.searchParams.get('utm_medium'), card.id).toBe('organic');
+      const campaign = destination.searchParams.get('utm_campaign');
+      expect(campaign && DACH_BOARD_SLUGS.has(campaign), `${card.id}: ${campaign}`).toBe(true);
+      // Einheitliche Ziel-URL zu Batch-Publishing (inkl. templateId-Routing und Powerstation-Route)
+      expect(destinationRaw, card.id).toBe(batch.pins[index]?.destinationUrl);
+
+      expect(parsed.searchParams.get('media'), card.id).toBe(siteUrl(`/pins/${card.filename}`, ''));
+      expect(parsed.searchParams.get('description'), card.id).toBe(card.pinDescription);
+    });
   });
 
-  it('berücksichtigt einen gesetzten Basis-Pfad in Pinterest-Ziel- und Medien-URLs', () => {
+  it('berücksichtigt einen gesetzten Basis-Pfad in Pinterest-Ziel- und Medien-URLs inklusive UTMs', () => {
     const card = PIN_CARDS[0];
     expect(card).toBeDefined();
     if (!card) return;
 
     const parsed = new URL(buildPinterestSaveUrl(card, '/Camp'));
-    expect(parsed.searchParams.get('url')).toBe(`https://12v-planer.de/Camp${card.route}`);
+    const destination = new URL(parsed.searchParams.get('url')!);
+    expect(`${destination.origin}${destination.pathname}`).toBe(`https://12v-planer.de/Camp${card.route}`);
+    expect(destination.searchParams.get('utm_source')).toBe('pinterest');
+    expect(destination.searchParams.get('utm_medium')).toBe('organic');
+    expect(destination.searchParams.get('utm_campaign')).toBe('kabel-sicherungen-rechner');
     expect(parsed.searchParams.get('media')).toBe(`https://12v-planer.de/Camp/pins/${card.filename}`);
     expect(parsed.searchParams.get('description')).toBe(card.pinDescription);
+  });
+
+  it('wirft einen klaren Fehler ohne stilles Fallback bei unbekannter Route oder unbekannter templateId', () => {
+    const base = PIN_CARDS[0]!;
+    expect(() =>
+      buildPinterestSaveUrl({ ...base, id: 'unmapped-route', route: '/nicht-im-katalog/' }, '')
+    ).toThrow(/no DACH board mapping/);
+    expect(() =>
+      buildPinterestSaveUrl({ ...base, id: 'unknown-template', templateId: 'gibts-nicht' }, '')
+    ).toThrow(/unknown planner templateId/);
   });
 });

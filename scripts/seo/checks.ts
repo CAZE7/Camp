@@ -317,6 +317,13 @@ export function checkInitialScriptBudget(file: string, bytes: number, budgetByte
   ];
 }
 
+export type ExpectedSocialImage = {
+  url: string;
+  alt: string;
+  width: number;
+  height: number;
+};
+
 /**
  * Prüft eine Seite gegen die Regeln, die für sie allein entscheidbar sind.
  * Erwartete Kopfdaten und H1 stammen aus dem Inventar; technische Fehlerseiten
@@ -340,6 +347,9 @@ export function checkPage(
     expectedSocialImageAlt?: string;
     expectedSocialImageWidth?: number;
     expectedSocialImageHeight?: number;
+    expectedOgImages?: readonly ExpectedSocialImage[];
+    expectedTwitterImage?: string;
+    expectedTwitterImageAlt?: string;
     expectedSocialSiteName?: string;
     expectedOgType?: 'website' | 'article';
     expectedH1?: string;
@@ -449,24 +459,22 @@ export function checkPage(
     );
 
   if (options.checkSocialMetadata !== false && !options.forbidSocialMetadata) {
-    const socialExpected: ReadonlyArray<readonly ['property' | 'name', string, string?]> = [
+    const expectedTwitterImage = options.expectedTwitterImage ?? options.expectedSocialImage;
+    const expectedTwitterImageAlt = options.expectedTwitterImageAlt ?? options.expectedSocialImageAlt;
+    const socialSingleExpected: ReadonlyArray<readonly ['property' | 'name', string, string?]> = [
       ['property', 'og:title', options.expectedSocialTitle],
       ['property', 'og:description', options.expectedSocialDescription],
       ['property', 'og:url', options.canonical],
       ['property', 'og:site_name', options.expectedSocialSiteName],
       ['property', 'og:locale', 'de_DE'],
-      ['property', 'og:image', options.expectedSocialImage],
-      ['property', 'og:image:alt', options.expectedSocialImageAlt],
-      ['property', 'og:image:width', options.expectedSocialImageWidth?.toString()],
-      ['property', 'og:image:height', options.expectedSocialImageHeight?.toString()],
       ['property', 'og:type', options.expectedOgType ?? 'website'],
       ['name', 'twitter:card', 'summary_large_image'],
       ['name', 'twitter:title', options.expectedSocialTitle],
       ['name', 'twitter:description', options.expectedSocialDescription],
-      ['name', 'twitter:image', options.expectedSocialImage],
-      ['name', 'twitter:image:alt', options.expectedSocialImageAlt],
+      ['name', 'twitter:image', expectedTwitterImage],
+      ['name', 'twitter:image:alt', expectedTwitterImageAlt],
     ];
-    for (const [attribute, key, expected] of socialExpected) {
+    for (const [attribute, key, expected] of socialSingleExpected) {
       const values = metaContents(head, attribute, key);
       if (values.length !== 1)
         add('fehler', 'vorschaukarte', `${key}: ${values.length}× (erwartet: genau 1).`);
@@ -474,12 +482,46 @@ export function checkPage(
         add('fehler', key === 'og:url' ? 'og-url' : 'vorschaukarte', `${key} weicht vom erwarteten Wert ab.`);
     }
 
+    const expectedOgImages = options.expectedOgImages;
+    const ogImageChecks: ReadonlyArray<readonly [string, readonly (string | undefined)[]]> =
+      expectedOgImages && expectedOgImages.length > 0
+        ? [
+            ['og:image', expectedOgImages.map((image) => image.url)],
+            ['og:image:alt', expectedOgImages.map((image) => image.alt)],
+            ['og:image:width', expectedOgImages.map((image) => image.width.toString())],
+            ['og:image:height', expectedOgImages.map((image) => image.height.toString())],
+          ]
+        : [
+            ['og:image', [options.expectedSocialImage]],
+            ['og:image:alt', [options.expectedSocialImageAlt]],
+            ['og:image:width', [options.expectedSocialImageWidth?.toString()]],
+            ['og:image:height', [options.expectedSocialImageHeight?.toString()]],
+          ];
+
+    for (const [key, expectedValues] of ogImageChecks) {
+      const values = metaContents(head, 'property', key);
+      if (values.length !== expectedValues.length) {
+        add(
+          'fehler',
+          'vorschaukarte',
+          `${key}: ${values.length}× (erwartet: genau ${expectedValues.length}).`
+        );
+      } else {
+        for (let index = 0; index < expectedValues.length; index += 1) {
+          const expected = expectedValues[index];
+          if (expected !== undefined && values[index] !== expected) {
+            const label = expectedValues.length > 1 ? `${key}[${index}]` : key;
+            add('fehler', 'vorschaukarte', `${label} weicht vom erwarteten Wert ab.`);
+          }
+        }
+      }
+    }
+
     const ogUrl = metaContent(head, 'property', 'og:url');
     if (ogUrl && canonicals[0] && ogUrl !== canonicals[0])
       add('fehler', 'og-url', `og:url (${ogUrl}) weicht vom Canonical ab.`);
 
-    const ogImage = metaContent(head, 'property', 'og:image');
-    if (ogImage) {
+    for (const ogImage of metaContents(head, 'property', 'og:image')) {
       try {
         const parsedImage = new URL(ogImage);
         if (parsedImage.protocol !== 'https:')
