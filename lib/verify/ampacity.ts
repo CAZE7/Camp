@@ -2043,6 +2043,81 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
   return checkOrNotApplicable(ruleId, events, evaluated);
 }
 
+// ============================================================================
+// AMP-012 — 12-V-DC-Ausgangsbelastbarkeit der Powerstation
+// ============================================================================
+
+export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResult {
+  const ruleId = 'AMP-012-powerstation-dc-out' as const;
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  const powerstations = context.nodes
+    .filter((node) => node.type === 'powerstation')
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const ps of powerstations) {
+    evaluated += 1;
+    const entity = { kind: 'node' as const, id: ps.id };
+    const label = labelOfNode(context.graph, ps.id);
+    const data = ps.data as Record<string, unknown> | undefined;
+    const maxDcOutAmps = parsePositiveRating(data?.maxDcOutAmps);
+
+    if (!Number.isFinite(maxDcOutAmps)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Powerstation „${label}“: maximal zulässiger 12-V-Ausgangsstrom (maxDcOutAmps) fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
+          autoFixRemedy:
+            'Maximalen 12-V-DC-Ausgangsstrom (A) laut Datenblatt im Powerstation-Inspektor eintragen.',
+        })
+      );
+      continue;
+    }
+
+    const dcOutCables = cablesAt(context.graph, ps.id).filter(
+      (cable) =>
+        isDcLike(cable) &&
+        cable.from.nodeId === ps.id &&
+        (cable.from.handleId === 'dc_out_plus' || cable.from.handleId === 'plus')
+    );
+    if (dcOutCables.length === 0) continue;
+
+    if (dcOutCables.some((cable) => cable.currentA === null)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Powerstation „${label}“: 12-V-Ausgangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(maxDcOutAmps)} A nicht möglich.`,
+          autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen 12-V-Verbraucher eintragen.',
+        })
+      );
+      continue;
+    }
+
+    const dcOutLoadA = dcOutCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+    if (dcOutLoadA > maxDcOutAmps + EPSILON_A) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          calculatedValue: dcOutLoadA,
+          allowedLimit: maxDcOutAmps,
+          unit: 'A',
+          equation: 'I_b,DC-Out ≤ I_max,DC-Out',
+          message: `Powerstation „${label}“: angeschlossene 12-V-Verbraucher ziehen ${formatA(dcOutLoadA)} A — der 12-V-DC-Ausgang ist auf max. ${formatA(maxDcOutAmps)} A begrenzt.`,
+          autoFixRemedy: `12-V-Gesamtlast auf ≤ ${formatA(maxDcOutAmps)} A reduzieren oder eine Powerstation mit höherem 12-V-DC-Ausgang (z. B. 30 A Anderson) wählen.`,
+        })
+      );
+    }
+  }
+
+  return checkOrNotApplicable(ruleId, events, evaluated);
+}
+
 /** Alle Prüfungen des Passes 3 in Prüfreihenfolge. */
 export function runPass3(context: PassContext): CheckResult[] {
   return [
@@ -2057,5 +2132,6 @@ export function runPass3(context: PassContext): CheckResult[] {
     checkAcInputLimitAmpacity(context),
     checkBusbarAmpacity(context),
     checkShuntAmpacity(context),
+    checkPowerstationDcOutAmpacity(context),
   ];
 }

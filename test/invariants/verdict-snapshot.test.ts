@@ -50,9 +50,9 @@ interface PlanSnapshot {
 const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   simple: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'd65fbc37d47f7de2',
+    certificateHash: '5d114c89e0ca933a',
     decisionRatio: 0.8181818181818182,
-    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 17 },
+    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/7,5-A-Zweige erhalten
@@ -65,9 +65,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   camper: {
     verdict: 'INCOMPLETE',
-    certificateHash: '7a3ee7fe62ae7705',
+    certificateHash: 'c91cb090dbb9d5bd',
     decisionRatio: 0.9583333333333334,
-    coverage: { passed: 23, failed: 0, unprovable: 1, notApplicable: 15 },
+    coverage: { passed: 23, failed: 0, unprovable: 1, notApplicable: 16 },
     eventCounts: {
       'AMP-005-selectivity|UNVERIFIABLE': 1,
     },
@@ -76,9 +76,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen (MPPT-Eingang);
     // Verdikt, Abdeckung und Befunde bleiben unverändert, nur evaluatedEntities steigt.
     verdict: 'NON_COMPLIANT',
-    certificateHash: '3240749074b79d75',
+    certificateHash: '737393d8a5e53dc7',
     decisionRatio: 0.8181818181818182,
-    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 17 },
+    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       // Katalog-Nennstromgrenzen & PV-Kalt-Voc in applyFuseTypes: 5/15/25-A-Kanten
@@ -94,9 +94,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // die Hauptsicherung selektiv über 100 A anheben (AMP-005|VIOLATION 1 → 0).
     // VDR-001/VDR-002 prüfen jetzt auch den DC-Eingang des Wechselrichters.
     verdict: 'NON_COMPLIANT',
-    certificateHash: '6aa0a5ee3db1abef',
+    certificateHash: '31fda3b8a6c73167',
     decisionRatio: 0.7692307692307693,
-    coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 13 },
+    coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 14 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-Zweige erhalten keine
@@ -114,9 +114,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // 152-A-Hauptstrang 120 mm² mit passender Sicherung (AMP-001|VIOLATION 9 → 0).
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen.
     verdict: 'NON_COMPLIANT',
-    certificateHash: '563424d2c51e468b',
+    certificateHash: 'e5e40eaae29846ad',
     decisionRatio: 0.75,
-    coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 11 },
+    coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 12 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/25-A-Zweige erhalten
@@ -137,9 +137,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen;
     // Verdikt, Abdeckung und Befunde bleiben unverändert.
     verdict: 'INCOMPLETE',
-    certificateHash: 'c3f71a562d04e843',
+    certificateHash: '22fba73e86da67bd',
     decisionRatio: 0.9,
-    coverage: { passed: 27, failed: 0, unprovable: 3, notApplicable: 9 },
+    coverage: { passed: 27, failed: 0, unprovable: 3, notApplicable: 10 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 2,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,

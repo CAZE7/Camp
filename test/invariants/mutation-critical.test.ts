@@ -65,7 +65,13 @@ import {
   maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
 } from '../../lib/shortCircuit';
-import { checkBreakingCapacity, checkBusbarAmpacity, checkShuntAmpacity } from '../../lib/verify/ampacity';
+import {
+  checkBreakingCapacity,
+  checkBusbarAmpacity,
+  checkPowerstationDcOutAmpacity,
+  checkShuntAmpacity,
+} from '../../lib/verify/ampacity';
+import { calculateLadeboosterSizing, classifyLadeboosterDeviceClass } from '../../lib/ladeboosterSizing';
 import { verificationOptions, type PassContext } from '../../lib/verify/context';
 import { buildConductionGraph } from '../../lib/verify/graph';
 import { fixtureEdge, fixtureNode } from '../../lib/verify/planFixtures';
@@ -941,6 +947,226 @@ describe('G4 — Neue Sicherheitsregeln (AMP-010, AMP-011, DC-Spannungsgrenzen, 
     expect(bankEquivalentRiMilliOhm(nonUniformRi)).toBeNull();
     expect(bankShortCircuitCurrentA(nonUniformRi, 25.6)).toBeNull();
   });
+
+  /**
+   * AMP-012-powerstation-dc-out (lib/verify/ampacity.ts):
+   * Mutant: `dcOutLoadA > maxDcOutAmps + EPSILON_A` zu `>=` oder EPSILON entfernt;
+   * fehlendes/nicht positives `maxDcOutAmps` oder unbekannter Laststrom -> PASS statt UNPROVABLE;
+   * mehrere DC-Abgänge nicht summiert.
+   */
+  it('AMP-012-powerstation-dc-out: EPSILON_A-Kante, Mehrfachabgang-Summe und Fail-Safe (Regel M)', () => {
+    const buildPsContext = (
+      psData: Record<string, unknown>,
+      loads: ReadonlyArray<{ id: string; watts?: number }>
+    ) => {
+      const nodes: Node[] = [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'EcoFlow DELTA 2',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          ...psData,
+        }),
+        ...loads.map((load) =>
+          fixtureNode(load.id, 'consumer', {
+            label: load.id,
+            ...(load.watts !== undefined ? { watts: load.watts, hours: 1 } : {}),
+          })
+        ),
+      ];
+      const edges: Edge[] = loads.flatMap((load) => [
+        fixtureEdge(`e-p-${load.id}`, 'ps1', 'dc_out_plus', load.id, 'plus', {
+          crossSection: 6,
+          length: 1,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        fixtureEdge(`e-m-${load.id}`, 'ps1', 'dc_out_minus', load.id, 'minus', {
+          crossSection: 6,
+          length: 1,
+        }),
+      ]);
+      return verifyContextOf(nodes, edges);
+    };
+
+    // Exakte Kante: 120 W / 12 V = 10 A === maxDcOutAmps 10 A -> PASS
+    expect(
+      checkPowerstationDcOutAmpacity(buildPsContext({ maxDcOutAmps: 10 }, [{ id: 'l1', watts: 120 }])).status
+    ).toBe('PASS');
+
+    // Knapp oberhalb EPSILON_A: 120.12 W / 12 V = 10.01 A > 10 A -> FAIL (CRITICAL_SAFETY VIOLATION)
+    const over = checkPowerstationDcOutAmpacity(
+      buildPsContext({ maxDcOutAmps: 10 }, [{ id: 'l1', watts: 120.12 }])
+    );
+    expect(over.status).toBe('FAIL');
+    expect(over.events[0]?.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(over.events[0]?.kind).toBe('VIOLATION');
+    expect(over.events[0]?.severity).toBe('CRITICAL_SAFETY');
+
+    // Summe zweier Abgänge (6 A + 5 A = 11 A > 10 A) -> FAIL (Mutant: Math.max statt Summe)
+    const sumOver = checkPowerstationDcOutAmpacity(
+      buildPsContext({ maxDcOutAmps: 10 }, [
+        { id: 'l1', watts: 72 },
+        { id: 'l2', watts: 60 },
+      ])
+    );
+    expect(sumOver.status).toBe('FAIL');
+
+    // Fehlende / nicht positive maxDcOutAmps -> UNPROVABLE (Regel M)
+    expect(checkPowerstationDcOutAmpacity(buildPsContext({}, [{ id: 'l1', watts: 60 }])).status).toBe(
+      'UNPROVABLE'
+    );
+    expect(
+      checkPowerstationDcOutAmpacity(buildPsContext({ maxDcOutAmps: 0 }, [{ id: 'l1', watts: 60 }])).status
+    ).toBe('UNPROVABLE');
+
+    // Unbekannter Laststrom -> UNPROVABLE (Regel M)
+    expect(checkPowerstationDcOutAmpacity(buildPsContext({ maxDcOutAmps: 10 }, [{ id: 'l1' }])).status).toBe(
+      'UNPROVABLE'
+    );
+  });
+
+  /**
+   * lib/ladeboosterSizing.ts:
+   * Mutant: C-Raten-Klemme (`clamp`) entfernt; CV-Faktor 1.2 verändert;
+   * Geräteklassen-Schwellen `<=` zu `<` verschoben (35/75/100/130 A);
+   * Lichtmaschinen-Schwellen 80 % / 100 % verschoben.
+   */
+  it('ladeboosterSizing.ts: C-Raten-Klemme, CV-Faktor, Geräteklassen-Kanten und Lichtmaschinen-Schwellen', () => {
+    // LiFePO4 below (< 0.3C): 200 Ah / 10 h * 1.2 = 24 A < 60 A -> clamped to 60 A
+    const below = calculateLadeboosterSizing({
+      batteryAh: 200,
+      chemistry: 'lifepo4',
+      driveHours: 10,
+      alternatorA: 200,
+    });
+    expect(below.targetCurrentA).toBeCloseTo(24, 9);
+    expect(below.sizedCurrentA).toBeCloseTo(60, 9);
+    expect(below.windowPosition).toBe('below');
+
+    // LiFePO4 above (> 0.5C): 200 Ah / 1 h * 1.2 = 240 A > 100 A -> clamped to 100 A
+    const above = calculateLadeboosterSizing({
+      batteryAh: 200,
+      chemistry: 'lifepo4',
+      driveHours: 1,
+      alternatorA: 200,
+    });
+    expect(above.targetCurrentA).toBeCloseTo(240, 9);
+    expect(above.sizedCurrentA).toBeCloseTo(100, 9);
+    expect(above.windowPosition).toBe('above');
+
+    // Lead within (0.2C..0.3C): 200 Ah / 5 h * 1.2 = 48 A in [40, 60] -> within
+    const leadWithin = calculateLadeboosterSizing({
+      batteryAh: 200,
+      chemistry: 'lead',
+      driveHours: 5,
+      alternatorA: 200,
+    });
+    expect(leadWithin.targetCurrentA).toBeCloseTo(48, 9);
+    expect(leadWithin.sizedCurrentA).toBeCloseTo(48, 9);
+    expect(leadWithin.windowPosition).toBe('within');
+
+    // Geräteklassen-Grenzen (strikt `<=` vs `>`)
+    expect(classifyLadeboosterDeviceClass(35)).toBe('30-A-Klasse');
+    expect(classifyLadeboosterDeviceClass(35.01)).toBe('60–70-A-Klasse');
+    expect(classifyLadeboosterDeviceClass(75)).toBe('60–70-A-Klasse');
+    expect(classifyLadeboosterDeviceClass(75.01)).toBe('90-A-Klasse');
+    expect(classifyLadeboosterDeviceClass(100)).toBe('90-A-Klasse');
+    expect(classifyLadeboosterDeviceClass(100.01)).toBe('100–120-A-Klasse');
+    expect(classifyLadeboosterDeviceClass(130)).toBe('100–120-A-Klasse');
+    expect(classifyLadeboosterDeviceClass(130.01)).toBe('über 120 A – Einzelfall prüfen');
+
+    // Lichtmaschinen-Auslastung: 90 A sized -> 100 A input + 20 A base = 120 A total
+    // Bei 150 A LiMa: 120/150 = 80.0 % -> 'ok'; bei 149.9 A -> > 80 % -> 'warn'
+    // Bei 120 A LiMa: 120/120 = 100.0 % -> 'warn'; bei 119.9 A -> > 100 % -> 'bad'
+    const exact80 = calculateLadeboosterSizing({
+      batteryAh: 300,
+      chemistry: 'lifepo4',
+      driveHours: 4,
+      alternatorA: 150,
+    });
+    expect(exact80.alternatorUtilizationPercent).toBeCloseTo(80, 9);
+    expect(exact80.alternatorState).toBe('ok');
+
+    const over80 = calculateLadeboosterSizing({
+      batteryAh: 300,
+      chemistry: 'lifepo4',
+      driveHours: 4,
+      alternatorA: 149.9,
+    });
+    expect(over80.alternatorState).toBe('warn');
+
+    const exact100 = calculateLadeboosterSizing({
+      batteryAh: 300,
+      chemistry: 'lifepo4',
+      driveHours: 4,
+      alternatorA: 120,
+    });
+    expect(exact100.alternatorUtilizationPercent).toBeCloseTo(100, 9);
+    expect(exact100.alternatorState).toBe('warn');
+
+    const over100 = calculateLadeboosterSizing({
+      batteryAh: 300,
+      chemistry: 'lifepo4',
+      driveHours: 4,
+      alternatorA: 119.9,
+    });
+    expect(over100.alternatorState).toBe('bad');
+  });
+
+  /**
+   * TOPO-004-ground-loop (lib/verify/topology.ts:890-944):
+   * Mutant: virtueller Karosserie-Hub im VEHICLE-Kontext deaktiviert oder im STATIONARY-Kontext
+   * aktiviert; Schleife über ≥ 2 Referenzknoten übersehen; Sternpunkt falsch als Schleife gemeldet.
+   */
+  it('TOPO-004-ground-loop: Sternpunkt => PASS, Fahrzeug-Doppelmasse => FAIL, Stationär => PASS, physische Schleife => FAIL', () => {
+    const runTopo004 = (
+      nodes: readonly Node[],
+      edges: readonly Edge[],
+      context: 'VEHICLE' | 'STATIONARY' | 'MARINE' = 'VEHICLE'
+    ) => {
+      const checks = runPass2(buildConductionGraph(nodes, edges, { context }));
+      return checks.find((c) => c.ruleId === 'TOPO-004-ground-loop')!;
+    };
+
+    // 1) Sternpunkt (ein Massepunkt, keine Schleife) -> PASS
+    const starNodes: Node[] = [
+      fixtureNode('bat1', 'battery', { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4' }),
+      fixtureNode('bb1', 'busbar', { label: 'Minus-Schiene', role: 'minus', rating: 250 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt 1' }),
+    ];
+    const starEdges: Edge[] = [
+      fixtureEdge('e1', 'bat1', 'minus', 'bb1', 'minus', { crossSection: 16, length: 0.5 }),
+      fixtureEdge('e2', 'bb1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+    ];
+    expect(runTopo004(starNodes, starEdges, 'VEHICLE').status).toBe('PASS');
+
+    // 2) Zwei Massepunkte über Minusleitung verbunden -> im VEHICLE-Kontext schließt die Karosserie die Schleife (FAIL)
+    const dualGroundNodes: Node[] = [
+      fixtureNode('bat1', 'battery', { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4' }),
+      fixtureNode('bb1', 'busbar', { label: 'Minus-Schiene', role: 'minus', rating: 250 }),
+      fixtureNode('gnd1', 'ground', { label: 'Masse vorn' }),
+      fixtureNode('gnd2', 'ground', { label: 'Masse hinten' }),
+    ];
+    const dualGroundEdges: Edge[] = [
+      fixtureEdge('e1', 'bat1', 'minus', 'bb1', 'minus', { crossSection: 16, length: 0.5 }),
+      fixtureEdge('e2', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+      fixtureEdge('e3', 'bb1', 'minus', 'gnd2', 'minus', { crossSection: 16, length: 0.5 }),
+    ];
+    const vehicleLoop = runTopo004(dualGroundNodes, dualGroundEdges, 'VEHICLE');
+    expect(vehicleLoop.status).toBe('FAIL');
+    expect(vehicleLoop.events[0]?.ruleId).toBe('TOPO-004-ground-loop');
+
+    // Im STATIONARY-Kontext existiert keine verbindende Fahrzeugkarosserie -> PASS
+    expect(runTopo004(dualGroundNodes, dualGroundEdges, 'STATIONARY').status).toBe('PASS');
+
+    // 3) Physische Dreiecksschleife über Minus/Masse -> FAIL in jedem Kontext (auch STATIONARY)
+    const physicalLoopEdges: Edge[] = [
+      ...starEdges,
+      fixtureEdge('e3', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+    ];
+    expect(runTopo004(starNodes, physicalLoopEdges, 'STATIONARY').status).toBe('FAIL');
+  });
 });
 
 describe('G4 — Bilanz des Gates', () => {
@@ -968,8 +1194,11 @@ describe('G4 — Bilanz des Gates', () => {
       'topo008-ebl-internal-shunt-conflict',
       'conduit-bundling-stromkreise-und-laenge',
       'series-parallel-battery-bank-grenzen',
+      'amp012-powerstation-dc-out-grenze-und-failsafe',
+      'ladebooster-sizing-c-rate-klassen-und-lichtmaschine',
+      'topo004-ground-loop-karosserie-und-sternpunkt',
     ];
-    expect(klassen).toHaveLength(20);
-    expect(new Set(klassen).size).toBe(20);
+    expect(klassen).toHaveLength(23);
+    expect(new Set(klassen).size).toBe(23);
   });
 });
