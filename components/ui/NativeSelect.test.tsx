@@ -22,6 +22,7 @@ describe('NativeSelect', () => {
     expect(select.className).toContain('min-h-11');
     expect(select.className).toContain('h-12');
     expect(select.className).toContain('focus-visible:ring-2');
+    expect(select.className).not.toContain('outline-none');
 
     fireEvent.change(select, { target: { value: 'sprinter-l2h2' } });
     expect(onChange).toHaveBeenCalledTimes(1);
