@@ -1604,6 +1604,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
 .cad-item {
   padding-block: 0.125rem;
 }
+.cad-item[data-selected='true'],
 .cad-item[aria-selected='true'] {
   /* B5 (Vertrag, `lib/designTokens.test.ts`): Auswahl ist Form, nicht nur
      Farbe — dunkle 1-px-Kante, eigener 2-px-Umriss und der leise Akzent-Tint.

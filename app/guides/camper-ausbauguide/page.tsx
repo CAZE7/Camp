@@ -5,11 +5,13 @@ import RoadTripAnimationLazy from './RoadTripAnimationLazy';
 import { PageShell } from '@/components/brand/PageShell';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { pageByPath } from '@/lib/seo/inventory';
 import { resolveNormCitations } from '@/lib/seo/normCatalog';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import {
   CAMPER_AUSBAUGUIDE_CHAPTERS,
   CAMPER_AUSBAUGUIDE_CTA,
@@ -100,6 +102,7 @@ function CalloutBlock({ callout }: { callout: GuideCallout }) {
 export default function CamperAusbauguide() {
   if (!PAGE) throw new Error('SEO-Inventar: /guides/camper-ausbauguide/ fehlt.');
   const crumbs = breadcrumbsFor(PAGE);
+  const pinCards = pinCardsForPath('/guides/camper-ausbauguide/');
 
   return (
     // Dieselbe Basis wie die anderen Leitfäden: Kopf, Brotkrumen und Fuß aus
@@ -285,6 +288,7 @@ export default function CamperAusbauguide() {
                   {CAMPER_AUSBAUGUIDE_CTA.label} →
                 </Link>
               </div>
+              <PinPreviewSection pins={pinCards} className="mt-12" />
               <ContentRevisionStamp
                 path="/guides/camper-ausbauguide/"
                 className="mt-8 border-t border-rule pt-4"

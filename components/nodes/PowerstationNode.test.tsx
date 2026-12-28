@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import PowerstationNode from './PowerstationNode';
+import { usePlannerStore } from '../../store/usePlannerStore';
 
 describe('PowerstationNode', () => {
   it('marks card with data-multiport-handles, aligns all 8 handles to port rows, and omits role/aria-label inside card', () => {
@@ -55,5 +56,37 @@ describe('PowerstationNode', () => {
       expect(label, `missing port label ${handleId}`).not.toBeNull();
       expect(handle?.parentElement).toBe(label?.parentElement);
     }
+  });
+
+  describe('inline label editing', () => {
+    const originalUpdateNodeData = usePlannerStore.getState().updateNodeData;
+
+    afterEach(() => {
+      cleanup();
+      usePlannerStore.setState({ updateNodeData: originalUpdateNodeData, readOnlyShare: false });
+    });
+
+    it('renders a natively labeled input for Powerstation Bezeichnung on double-click and commits on blur', () => {
+      const mockUpdateNodeData = vi.fn();
+      usePlannerStore.setState({ updateNodeData: mockUpdateNodeData, readOnlyShare: false });
+
+      render(
+        <ReactFlowProvider>
+          <PowerstationNode id="ps-1" data={{ label: 'EcoFlow DELTA 2 Max' }} />
+        </ReactFlowProvider>
+      );
+
+      fireEvent.doubleClick(screen.getByText('EcoFlow DELTA 2 Max'));
+
+      const input = screen.getByLabelText('Powerstation Bezeichnung') as HTMLInputElement;
+      expect(input).toBeInTheDocument();
+      expect(input.value).toBe('EcoFlow DELTA 2 Max');
+      expect(document.querySelector(`label[for="${input.id}"]`)?.className).toContain('sr-only');
+
+      fireEvent.change(input, { target: { value: 'Bluetti AC200L' } });
+      fireEvent.blur(input);
+
+      expect(mockUpdateNodeData).toHaveBeenCalledWith('ps-1', { label: 'Bluetti AC200L' });
+    });
   });
 });

@@ -110,74 +110,72 @@ export function ComponentTile({
     );
   }
 
-  const tileButton = (
-    <button
-      ref={rowRef}
-      type="button"
-      // Stabile Selektoren für die E2E-Tests (docs/E2E-TESTS.md).
-      // Der Typ steht als eigenes Attribut, weil dieselbe Komponente auch
-      // als Geräte-Vorlage mehrfach vorkommt (z. B. mehrere consumer230v).
-      data-testid="sidebar-item"
-      data-component-type={comp.type}
-      data-component-label={comp.label}
-      data-preset-id={comp.presetId}
-      data-accent={accent}
-      role="option"
-      aria-selected={selected}
-      className={cn(
-        'cad-item touch-manipulation',
-        hasCustomActions && 'min-w-0 flex-1',
-        accent === 'device' ? 'text-foreground' : 'text-foreground',
-        comp.voltageMismatch && 'opacity-75',
-        'lg:cursor-grab'
-      )}
-      onFocus={onSelect}
-      onPointerDown={(event) => {
-        // Ein Desktop-Drag verhindert den nativen Fokus. Die Zeile wird
-        // deshalb schon am Druckpunkt zur ausgewählten Option; Klick, Touch
-        // und Tastatur landen über Fokus bzw. onClick im selben Zustand.
-        onSelect?.();
-        pressPoint.current = { x: event.clientX, y: event.clientY };
-        desktopDragStarted.current = handlePointerDown(event, comp);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          keyboardAddHandled.current = true;
-          addAtVisibleCenter(comp, onMobileAdd);
-        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault();
-          onNavigate?.(event.key === 'ArrowDown' ? 1 : -1);
-        }
-      }}
-      onClick={(event) => {
-        // Assistierende Technik kann click auslösen, ohne zuvor einen
-        // Pointer- oder Focus-Event zu senden.
-        onSelect?.();
-        // A started mouse ghost drag owns this click, even if it was released
-        // outside the canvas — UNLESS the pointer practically did not move
-        // (B-05): then it was a click, and a click adds like a tap.
-        // Every other activation (touch, pen, assistive technology) adds
-        // directly at the current canvas centre.
-        if (desktopDragStarted.current) {
-          desktopDragStarted.current = false;
-          const press = pressPoint.current;
-          const isPlainClick =
-            press !== null &&
-            Math.hypot(event.clientX - press.x, event.clientY - press.y) < CLICK_DRAG_THRESHOLD_PX;
-          if (!isPlainClick) return;
-        }
-        if (keyboardAddHandled.current) {
-          keyboardAddHandled.current = false;
-          return;
-        }
+  const tileButtonProps = {
+    // Stabile Selektoren für die E2E-Tests (docs/E2E-TESTS.md).
+    // Der Typ steht als eigenes Attribut, weil dieselbe Komponente auch
+    // als Geräte-Vorlage mehrfach vorkommt (z. B. mehrere consumer230v).
+    'data-testid': 'sidebar-item',
+    'data-component-type': comp.type,
+    'data-component-label': comp.label,
+    'data-preset-id': comp.presetId,
+    'data-accent': accent,
+    className: cn(
+      'cad-item touch-manipulation',
+      hasCustomActions && 'min-w-0 flex-1',
+      accent === 'device' ? 'text-foreground' : 'text-foreground',
+      comp.voltageMismatch && 'opacity-75',
+      'lg:cursor-grab'
+    ),
+    onFocus: onSelect,
+    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+      // Ein Desktop-Drag verhindert den nativen Fokus. Die Zeile wird
+      // deshalb schon am Druckpunkt zur ausgewählten Option; Klick, Touch
+      // und Tastatur landen über Fokus bzw. onClick im selben Zustand.
+      onSelect?.();
+      pressPoint.current = { x: event.clientX, y: event.clientY };
+      desktopDragStarted.current = handlePointerDown(event, comp);
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        keyboardAddHandled.current = true;
         addAtVisibleCenter(comp, onMobileAdd);
-      }}
-      // WCAG 2.5.3: Der Name enthält den sichtbaren Text zusammenhängend und in
-      // Lesereihenfolge — „Batterie hinzufügen. …“ riss ihn auseinander.
-      aria-label={`Hinzufügen: ${comp.label}. ${meta}`}
-      title={`${comp.label}: ${comp.description}`}
-    >
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        onNavigate?.(event.key === 'ArrowDown' ? 1 : -1);
+      }
+    },
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+      // Assistierende Technik kann click auslösen, ohne zuvor einen
+      // Pointer- oder Focus-Event zu senden.
+      onSelect?.();
+      // A started mouse ghost drag owns this click, even if it was released
+      // outside the canvas — UNLESS the pointer practically did not move
+      // (B-05): then it was a click, and a click adds like a tap.
+      // Every other activation (touch, pen, assistive technology) adds
+      // directly at the current canvas centre.
+      if (desktopDragStarted.current) {
+        desktopDragStarted.current = false;
+        const press = pressPoint.current;
+        const isPlainClick =
+          press !== null &&
+          Math.hypot(event.clientX - press.x, event.clientY - press.y) < CLICK_DRAG_THRESHOLD_PX;
+        if (!isPlainClick) return;
+      }
+      if (keyboardAddHandled.current) {
+        keyboardAddHandled.current = false;
+        return;
+      }
+      addAtVisibleCenter(comp, onMobileAdd);
+    },
+    // WCAG 2.5.3: Der Name enthält den sichtbaren Text zusammenhängend und in
+    // Lesereihenfolge — „Batterie hinzufügen. …“ riss ihn auseinander.
+    'aria-label': `Hinzufügen: ${comp.label}. ${meta}`,
+    title: `${comp.label}: ${comp.description}`,
+  };
+
+  const tileButtonContent = (
+    <>
       <span className="cad-item__icon">
         <Icon className="h-4 w-4" aria-hidden="true" />
       </span>
@@ -197,6 +195,16 @@ export function ComponentTile({
             </span>
           );
         })()}
+    </>
+  );
+
+  const tileButton = hasCustomActions ? (
+    <button ref={rowRef} type="button" {...tileButtonProps} data-selected={selected ? 'true' : undefined}>
+      {tileButtonContent}
+    </button>
+  ) : (
+    <button ref={rowRef} type="button" {...tileButtonProps} role="option" aria-selected={selected}>
+      {tileButtonContent}
     </button>
   );
 

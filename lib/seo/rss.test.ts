@@ -235,7 +235,7 @@ describe('generateBoardPinsRssFeeds', () => {
     expect(feeds).toHaveLength(6);
     expect(PINS_BOARD_RSS_PATHS).toHaveLength(6);
     expect(feeds.map((feed) => feed.feedPath)).toEqual(PINS_BOARD_RSS_PATHS);
-    expect(feeds.map((feed) => feed.itemCount)).toEqual([10, 6, 14, 4, 4, 5]);
+    expect(feeds.map((feed) => feed.itemCount)).toEqual([5, 6, 14, 9, 4, 5]);
     expect(feeds.reduce((sum, feed) => sum + feed.itemCount, 0)).toBe(43);
 
     const seenGuids = new Set<string>();

@@ -78,4 +78,33 @@ describe('ComponentTile — Klick fügt hinzu (Nachtest, Desktop)', () => {
     // … und steht genau so im Namen.
     expect(words(tile.getAttribute('aria-label') ?? '')).toContain(words(tile.textContent ?? ''));
   });
+
+  it('rendert eigene Modelle mit Aktionen als native Buttons ohne role="option" oder aria-selected', () => {
+    const customComp = {
+      ...comp,
+      label: 'Mein Custom Akku',
+      isCustomPreset: true,
+      presetId: 'custom:akku-1',
+    } as unknown as Comp;
+    const onRename = vi.fn();
+    const onDelete = vi.fn();
+
+    const { container } = render(
+      <ComponentTile
+        comp={customComp}
+        accent="preset"
+        selected
+        onRenameCustomPreset={onRename}
+        onDeleteCustomPreset={onDelete}
+      />
+    );
+
+    expect(within(container).queryByRole('option')).not.toBeInTheDocument();
+    const tile = within(container).getByRole('button', { name: /Hinzufügen: Mein Custom Akku\./ });
+    expect(tile).not.toHaveAttribute('role');
+    expect(tile).not.toHaveAttribute('aria-selected');
+    expect(tile).toHaveAttribute('data-selected', 'true');
+    expect(within(container).getByRole('button', { name: /Eigenes Modell umbenennen/ })).toBeInTheDocument();
+    expect(within(container).getByRole('button', { name: /Eigenes Modell löschen/ })).toBeInTheDocument();
+  });
 });

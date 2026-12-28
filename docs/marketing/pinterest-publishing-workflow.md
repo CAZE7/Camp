@@ -131,10 +131,10 @@ When Pinterest API v5 Standard Access write approval is pending (or when only re
 2. **Configure 6 per-board RSS Auto-Publish feeds in Pinterest**:
    - Confirm `12v-planer.de` is claimed under **Settings -> Claimed external accounts** in Pinterest Business Hub.
    - Pinterest RSS Auto-Publish maps **one RSS feed URL to one target board** and ignores `<category>` for board routing. Open **Settings -> Bulk create Pins / Auto-publish from RSS** and register each of the 6 board-scoped feed URLs to its matching German board:
-     - `https://12v-planer.de/pins/rss/schaltplan-vorlagen.xml` -> **12V Schaltplan Vorlagen für Camper & Kastenwagen** (10 pins)
+     - `https://12v-planer.de/pins/rss/schaltplan-vorlagen.xml` -> **12V Schaltplan Vorlagen für Camper & Kastenwagen** (5 pins)
      - `https://12v-planer.de/pins/rss/kabel-sicherungen-rechner.xml` -> **12V Kabelquerschnitt, Spannungsfall & Sicherungen** (6 pins)
      - `https://12v-planer.de/pins/rss/batterie-solar-autarkie.xml` -> **Camper Batterie (LiFePO4/AGM), Solar & Laden** (14 pins)
-     - `https://12v-planer.de/pins/rss/beispiel-schaltplaene.xml` -> **Fertige Camper-Schaltpläne & Beispiel-Setups** (4 pins)
+     - `https://12v-planer.de/pins/rss/beispiel-schaltplaene.xml` -> **Fertige Camper-Schaltpläne & Beispiel-Setups** (9 pins)
      - `https://12v-planer.de/pins/rss/dach-heizung-rechner.xml` -> **Camper Dachplanung & Standheizung berechnen** (4 pins)
      - `https://12v-planer.de/pins/rss/camper-selbstausbau-guides.xml` -> **Camper Selbstausbau: Fahrplan, Holzbau & Zulassung** (5 pins)
    - Do **not** connect the optional aggregate feed (`https://12v-planer.de/pins/rss.xml`) for multi-board auto-publishing, as Pinterest would route all 43 pins into a single board.

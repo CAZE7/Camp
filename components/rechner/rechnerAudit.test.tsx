@@ -675,6 +675,48 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(group3.firstElementChild?.tagName).toBe('LEGEND');
   });
 
+  it('WechselrichterRechner setzt Fokus beim Entfernen von Zeile 1 von 2 auf das verbleibende Bezeichnungsfeld', () => {
+    const { container } = render(<WechselrichterRechner />);
+    const removeFirstOfTwo = screen.getByRole('button', { name: 'Verbraucher 1 entfernen' });
+    removeFirstOfTwo.focus();
+    fireEvent.click(removeFirstOfTwo);
+
+    const remainingNameInput = container.querySelector<HTMLInputElement>('#wechselrichter-name-2');
+    expect(remainingNameInput).toBeInTheDocument();
+    expect(document.activeElement).toBe(remainingNameInput);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('WechselrichterRechner setzt Fokus beim Entfernen einer mittleren Zeile von 3 auf den Entfernen-Button der nächsten Zeile', () => {
+    const { container } = render(<WechselrichterRechner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
+
+    const removeMiddle = screen.getByRole('button', { name: 'Verbraucher 2 entfernen' });
+    removeMiddle.focus();
+    fireEvent.click(removeMiddle);
+
+    const nextRowRemoveButton = screen.getByRole('button', { name: 'Verbraucher 2 entfernen' });
+    expect(container.querySelector('#wechselrichter-name-3')).toBeInTheDocument();
+    expect(document.activeElement).toBe(nextRowRemoveButton);
+    expect(nextRowRemoveButton.closest('fieldset')?.querySelector('#wechselrichter-name-3')).not.toBeNull();
+  });
+
+  it('WechselrichterRechner setzt Fokus beim Entfernen der letzten Zeile von 3 auf den Entfernen-Button der vorherigen Zeile', () => {
+    const { container } = render(<WechselrichterRechner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
+
+    const removeLast = screen.getByRole('button', { name: 'Verbraucher 3 entfernen' });
+    removeLast.focus();
+    fireEvent.click(removeLast);
+
+    const previousRowRemoveButton = screen.getByRole('button', { name: 'Verbraucher 2 entfernen' });
+    expect(container.querySelector('#wechselrichter-name-2')).toBeInTheDocument();
+    expect(document.activeElement).toBe(previousRowRemoveButton);
+    expect(
+      previousRowRemoveButton.closest('fieldset')?.querySelector('#wechselrichter-name-2')
+    ).not.toBeNull();
+  });
+
   it('WechselrichterRechner übergibt Dauerleistung, Spitze und Systemspannung an den Schaltplan-Store', () => {
     useAppStore.getState().clearSizingHandoff();
     render(<WechselrichterRechner />);
