@@ -19,6 +19,7 @@
 
 import { formatCrossSectionRange } from '../ampacityFormat';
 import { SYSTEM_VOLTAGES } from '../cableSizing';
+import { LADEBOOSTER_DEVICE_CLASS_THRESHOLDS } from '../ladeboosterSizing';
 import { formatHyphenatedVoltageList, formatVoltageList } from '../voltageFormat';
 import { CONTENT_PAGES } from './content';
 import { queriesForPage } from './opportunities';
@@ -35,6 +36,12 @@ const DC_HYPHEN_UND = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'und');
 const DC_HYPHEN_ODER = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'oder');
 const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
 const CROSS_SECTION_RANGE = formatCrossSectionRange();
+const LADEBOOSTER_DEVICE_CLASSES = (() => {
+  const classes = LADEBOOSTER_DEVICE_CLASS_THRESHOLDS.map((entry) => entry.label.replace(/-A-Klasse$/, ' A'));
+  return classes.length > 1
+    ? `${classes.slice(0, -1).join(', ')} oder ${classes[classes.length - 1]}`
+    : (classes[0] ?? '');
+})();
 
 /**
  * Fähigkeitsangaben je eingebettetem Rechner — maschinenlesbare Grundlage für
@@ -91,7 +98,7 @@ const CALCULATOR_WEB_APPLICATIONS: Record<CalculatorId, WebApplicationCapabiliti
     browserRequirements: DEFAULT_BROWSER_REQUIREMENTS,
     features: [
       'Benötigten Ladestrom aus Batteriekapazität, Batteriechemie (LiFePO4 oder AGM/Gel/Blei) und gewünschter Fahrzeit berechnen',
-      'Passende Ladebooster-Geräteklasse (30 A, 60 A oder 90 A) im passenden C-Fenster einordnen',
+      `Passende Ladebooster-Geräteklasse (${LADEBOOSTER_DEVICE_CLASSES}) im passenden C-Fenster einordnen`,
       'Lichtmaschinenlast inklusive 90-%-Wirkungsgrad, 20-A-Fahrzeuglast und Konstantspannungszuschlag abschätzen',
       'Warnhinweis bei Lichtmaschinenlast über 80 % ausgeben',
     ],

@@ -6,9 +6,21 @@
  * genutzt von `app/page.tsx` und `lib/seo/llms.ts` (über `staticContent/index.ts`).
  */
 
+import { SYSTEM_VOLTAGES } from '../../cableSizing';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../../verify/acScope';
+import { formatHyphenatedVoltageList } from '../../voltageFormat';
 import { RECHNER_LEISTE, RECHNER_LEISTE_HEADING, RECHNER_LEISTE_SUBTITLE } from '../rechnerLeiste';
 import type { ContentLink, ContentSection, RichText } from '../types';
+
+const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
+
+function formatGermanList(items: readonly string[]): string {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0] ?? '';
+  return `${items.slice(0, -1).join(', ')} und ${items[items.length - 1]}`;
+}
+
+const RECHNER_OVERVIEW_DESCRIPTION = `${formatGermanList(RECHNER_LEISTE.map((rechner) => rechner.label))}.`;
 
 export type HomeToolIconId = 'zap' | 'sun' | 'flame' | 'calendarCheck';
 
@@ -47,7 +59,7 @@ export const HOME_GUIDES_LEAD =
 export const HOME_TOOLS: readonly HomeToolCard[] = [
   {
     title: 'Schaltplan',
-    body: '12 V- und 230 V-Anlage zeichnen, verkabeln, Stückliste erzeugen.',
+    body: `${ALL_SYSTEM_HYPHEN_UND}Anlagen zeichnen, verkabeln, Stückliste erzeugen.`,
     href: '/planer/',
     iconId: 'zap',
     cta: 'Planer öffnen',
@@ -193,8 +205,7 @@ export function homeLlmsContent(): {
     {
       href: '/rechner/',
       label: 'Alle Rechner im Überblick',
-      description:
-        'Kabelquerschnitt, Batteriekapazität, Solaranlage, Spannungsabfall, Heizlast und Dachbelegung.',
+      description: RECHNER_OVERVIEW_DESCRIPTION,
     },
     {
       href: '/guides/',
