@@ -1,6 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
 
-import { BUDGETS, MESSLAEUFE, medianeWerte, pruefeBudgets, type LighthouseBericht } from './lighthouseGate';
+import {
+  BUDGETS,
+  MESSLAEUFE,
+  loeseLighthouseKommando,
+  medianeWerte,
+  pruefeBudgets,
+  type LighthouseBericht,
+} from './lighthouseGate';
 
 /**
  * M11-5 ohne Browser prüfen: Die Budgetlogik muss einen Verstoß melden, statt
@@ -193,5 +201,61 @@ describe('medianeWerte', () => {
   it('eine leere Läufliste wertet fail-closed zu Verstößen aus', () => {
     const meldungen = pruefeBudgets(medianeWerte([]), VERGLEICH);
     expect(meldungen).toHaveLength(6); //4 Kategorien + LCP + CLS
+  });
+});
+
+describe('loeseLighthouseKommando', () => {
+  it('respektiert LIGHTHOUSE_BIN, wenn gesetzt, ohne Modulauflösung oder npx', () => {
+    const resolveCli = vi.fn(() => '/nicht/verwendet.js');
+    const kommando = loeseLighthouseKommando(
+      'http://127.0.0.1:4173/',
+      '/tmp/report.json',
+      { LIGHTHOUSE_BIN: '/custom/lighthouse-cli.js' },
+      resolveCli
+    );
+
+    expect(resolveCli).not.toHaveBeenCalled();
+    expect(kommando.befehl).toBe(process.execPath);
+    expect(kommando.parameter[0]).toBe('/custom/lighthouse-cli.js');
+    expect(kommando.parameter).toContain('http://127.0.0.1:4173/');
+    expect(kommando.parameter).toContain('--output-path=/tmp/report.json');
+    expect(kommando.befehl).not.toContain('npx');
+    expect(kommando.parameter).not.toContain('npx');
+    expect(kommando.parameter).not.toContain('-y');
+  });
+
+  it('löst standardmäßig die lokal installierte lighthouse-CLI ohne npx auf', () => {
+    const kommando = loeseLighthouseKommando('http://127.0.0.1:4173/', '/tmp/report.json', {});
+
+    expect(kommando.befehl).toBe(process.execPath);
+    expect(kommando.parameter[0]).toMatch(/lighthouse[\\/]cli[\\/]index\.js$/);
+    expect(existsSync(kommando.parameter[0]!)).toBe(true);
+    expect(kommando.befehl).not.toContain('npx');
+    expect(kommando.parameter).not.toContain('npx');
+    expect(kommando.parameter).not.toContain('-y');
+  });
+
+  it('ignoriert leeres LIGHTHOUSE_BIN und nutzt die lokale CLI', () => {
+    const resolveCli = vi.fn(() => '/app/node_modules/lighthouse/cli/index.js');
+    const kommando = loeseLighthouseKommando(
+      'http://127.0.0.1:4173/',
+      '/tmp/report.json',
+      { LIGHTHOUSE_BIN: '   ' },
+      resolveCli
+    );
+
+    expect(resolveCli).toHaveBeenCalledWith('lighthouse/cli/index.js');
+    expect(kommando.befehl).toBe(process.execPath);
+    expect(kommando.parameter[0]).toBe('/app/node_modules/lighthouse/cli/index.js');
+  });
+
+  it('scheitert fail-fast, wenn die lokale lighthouse-CLI fehlt', () => {
+    const fehlenderResolver = () => {
+      throw new Error("Cannot find module 'lighthouse/cli/index.js'");
+    };
+
+    expect(() =>
+      loeseLighthouseKommando('http://127.0.0.1:4173/', '/tmp/report.json', {}, fehlenderResolver)
+    ).toThrow(/Cannot find module/);
   });
 });

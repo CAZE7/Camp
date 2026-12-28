@@ -1077,15 +1077,21 @@ function buildFlowNet(
           const acIn = hasAcInConnection(node.id);
           const data = node.data as Record<string, unknown>;
           const acInLimit = numberField(data, 'acInputLimitAmps');
+          const hasValidAcInLimit = acInLimit !== null && acInLimit > 0;
+          const chargerA = inverterChargerAmpsOf(node);
           const invDemand = inverterAcInputDemandOf(node);
-          const acLoad =
-            invDemand === null
-              ? null
-              : invDemand > 0
-                ? invDemand
-                : acInLimit !== null && acInLimit > 0
-                  ? acInLimit
-                  : null;
+          let acLoad: number | null;
+          if (invDemand === null) {
+            acLoad = null;
+          } else if (chargerA === null && hasValidAcInLimit) {
+            acLoad = Math.max(invDemand, acInLimit);
+          } else if (invDemand > 0) {
+            acLoad = invDemand;
+          } else if (hasValidAcInLimit) {
+            acLoad = acInLimit;
+          } else {
+            acLoad = null;
+          }
           return {
             ...base,
             nodeId: node.id,
@@ -1822,6 +1828,7 @@ function applyFlow(
 /** Bauteiltypen, die einen gerichteten Ein- und Ausgang haben. */
 const DIRECTED_CONVERTER_TYPES = new Set([
   'inverter',
+  'powerstation',
   'acBatteryCharger',
   'charger',
   'mpptController',
@@ -1855,8 +1862,11 @@ function restrictToConverterSide(
   if (paths.length === 0) return { paths: [], note: null };
   if (!DIRECTED_CONVERTER_TYPES.has(member.nodeType)) return { paths: [...paths], note: null };
   // DC-Klemmen eines Kombi-Wechselrichters sind bidirektional auf denselben
-  // Anschlüssen (`plus`/`minus`), keine getrennten Ein-/Ausgangsklemmen.
-  if (member.nodeType === 'inverter' && net.kind !== 'ac') return { paths: [...paths], note: null };
+  // Anschlüssen (`plus`/`minus`), keine getrennten Ein-/Ausgangsklemmen;
+  // Powerstation ist im DC-Netz eine flexible Quelle.
+  if ((member.nodeType === 'inverter' || member.nodeType === 'powerstation') && net.kind !== 'ac') {
+    return { paths: [...paths], note: null };
+  }
   const nodeId = member.node;
   const matchesSide = (path: PathResult): boolean => {
     const first = path.edges[0];
@@ -1867,6 +1877,11 @@ function restrictToConverterSide(
   };
   const preferred = paths.filter(matchesSide);
   if (preferred.length === 0) {
+    // Powerstation hat getrennte AC-Buchsen (`ac_in` als Eingang, `ac_out` als Ausgang):
+    // Keine Rückspeisung über `ac_in` und kein Landstrombezug über `ac_out`.
+    if (member.nodeType === 'powerstation' && net.kind === 'ac') {
+      return { paths: [], note: null };
+    }
     return {
       paths: [...paths],
       note: `Ein-/Ausgangsseite des Bauteils „${member.label}“ (${nodeId}) ist aus der Verdrahtung nicht bestimmbar — gerechnet wird über alle erreichbaren Anschlüsse; Anschlussrichtung prüfen.`,
@@ -2090,7 +2105,7 @@ function runNetFlows(
           if (demand === null || !(demand > 0)) continue;
           const rawPaths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
           const restricted =
-            net.kind === 'ac' && member.isSink
+            net.kind === 'ac' && (member.isSink || member.nodeType === 'powerstation')
               ? restrictToConverterSide(net, member, rawPaths, 'source')
               : { paths: rawPaths, note: null };
           if (restricted.paths.length === 0) continue;
