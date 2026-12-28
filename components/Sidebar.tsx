@@ -63,9 +63,11 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
   const [presetManagerOpen, setPresetManagerOpen] = useState(false);
   const managePresetsBtnRef = useRef<HTMLButtonElement>(null);
+  const resetFiltersBtnRef = useRef<HTMLButtonElement>(null);
   const brandSelectRef = useRef<HTMLSelectElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchAnnounceTimerRef = useRef<number | null>(null);
+  const pendingDeleteFocusRef = useRef<number | null>(null);
   const { snapshot: electricNodes } = useRevisionGatedSnapshot('electricalRevision', readElectricNodes);
   const derivedSystemVoltage = useMemo(
     () => (mode !== 'electric' ? 12 : getDisplaySystemVoltage(electricNodes)),
@@ -284,6 +286,41 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     listRef.current?.querySelector<HTMLButtonElement>('[data-testid="sidebar-item"]')?.focus();
   }, []);
 
+  const handleDeleteCustomPreset = useCallback(
+    (presetId: string) => {
+      const deletedIndex = filteredCustomPresets.findIndex((item) => item.presetId === presetId);
+      pendingDeleteFocusRef.current = deletedIndex >= 0 ? deletedIndex : 0;
+      removePreset(presetId);
+    },
+    [filteredCustomPresets, removePreset]
+  );
+
+  useEffect(() => {
+    const deletedIndex = pendingDeleteFocusRef.current;
+    if (deletedIndex === null) return;
+    pendingDeleteFocusRef.current = null;
+
+    if (filteredCustomPresets.length > 0) {
+      const customSection = listRef.current?.querySelector<HTMLElement>(
+        '[data-testid="sidebar-custom-presets-section"]'
+      );
+      const rows = Array.from(
+        customSection?.querySelectorAll<HTMLButtonElement>('[data-testid="sidebar-item"]') ?? []
+      );
+      const targetRow = rows[Math.min(deletedIndex, rows.length - 1)];
+      if (targetRow) {
+        targetRow.focus();
+        return;
+      }
+    }
+
+    if (hasAnyResult && managePresetsBtnRef.current) {
+      managePresetsBtnRef.current.focus();
+    } else {
+      resetFiltersBtnRef.current?.focus();
+    }
+  }, [filteredCustomPresets, hasAnyResult]);
+
   return (
     <aside
       data-testid="sidebar"
@@ -491,7 +528,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                         onSelect={() => setSelectedComponent(key)}
                         onNavigate={navigateRows}
                         onRenameCustomPreset={renamePreset}
-                        onDeleteCustomPreset={removePreset}
+                        onDeleteCustomPreset={handleDeleteCustomPreset}
                       />
                     );
                   })}
@@ -526,6 +563,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             <p className="cad-empty__title">Keine Treffer für „{searchTerm}“</p>
             <p>Prüfe die Schreibweise oder setze den Filter zurück.</p>
             <button
+              ref={resetFiltersBtnRef}
               type="button"
               onClick={handleResetFilters}
               className="cad-btn cad-btn--line mt-1 min-h-11 self-start"
