@@ -22,6 +22,7 @@ export interface DachBoardDefinition {
   readonly description: string;
   readonly privacy: BoardPrivacy;
   readonly routes: readonly string[];
+  readonly keywords: readonly string[];
 }
 
 export const DACH_BOARDS: readonly DachBoardDefinition[] = [
@@ -42,6 +43,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/camper-elektrik/fiat-ducato/',
       '/camper-elektrik/vw-t6/',
     ],
+    keywords: [
+      '12V Schaltplan',
+      'Camper Elektrik',
+      'Schaltplan Vorlage',
+      'Kastenwagen Ausbau',
+      'Wohnmobil Elektrik',
+    ],
   },
   {
     slug: 'kabel-sicherungen-rechner',
@@ -57,6 +65,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/camper-elektrik/spannungsabfall/',
       '/camper-elektrik/sicherungen/',
       '/camper-elektrik/fehler/',
+    ],
+    keywords: [
+      '12V Kabelquerschnitt',
+      'Spannungsfall berechnen',
+      'Camper Sicherungen',
+      'Camper Elektrik',
+      'DIN VDE 0298-4',
     ],
   },
   {
@@ -87,6 +102,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/camper-elektrik/kuehlschrank-12v/',
       '/camper-elektrik/powerstation-oder-festverbau/',
     ],
+    keywords: [
+      'Camper Batterie',
+      'LiFePO4 Wohnmobil',
+      'Camper Solaranlage',
+      'MPPT Laderegler',
+      'Ladebooster Camper',
+    ],
   },
   {
     slug: 'beispiel-schaltplaene',
@@ -106,6 +128,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/beispiele/powerstation-hybrid/',
       '/camper-ausbau/',
     ],
+    keywords: [
+      'Camper Schaltplan Beispiel',
+      'Kastenwagen Elektrik',
+      'Autark Camper',
+      'Wohnmobil Schaltplan',
+      'Camper Selbstausbau',
+    ],
   },
   {
     slug: 'dach-heizung-rechner',
@@ -118,6 +147,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/tools/heizung/',
       '/heizung-daemmung/',
       '/heizung-daemmung/diesel-standheizung/',
+    ],
+    keywords: [
+      'Camper Dachplanung',
+      'Solarpanel Wohnmobil Dach',
+      'Diesel Standheizung Camper',
+      'Heizleistung berechnen',
+      'Kastenwagen Ausbau',
     ],
   },
   {
@@ -134,6 +170,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/guides/holzausbau/',
       '/wohnmobilzulassung/',
       '/ueber-12v-planer/',
+    ],
+    keywords: [
+      'Camper Selbstausbau',
+      'Ausbau Fahrplan',
+      'Wohnmobilzulassung',
+      'Camper Holzbau',
+      'Kastenwagen Ausbau',
     ],
   },
 ];
