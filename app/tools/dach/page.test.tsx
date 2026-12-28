@@ -426,17 +426,70 @@ describe('DachPlanerPage', () => {
       // Vehicle strip sits above the canvas and floating ReactFlow Panel is omitted
       expect(screen.getByTestId('dach-mobile-vehicle-bar')).toBeInTheDocument();
       expect(screen.queryByTestId('rf-panel')).not.toBeInTheDocument();
-      expect(screen.getByTestId('dach-mobile-dock')).toBeInTheDocument();
+      const dock = screen.getByTestId('dach-mobile-dock');
+      expect(dock).toBeInTheDocument();
+      expect(dock.className).toContain('flex-col-reverse');
       expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
 
-      // Open component picker sheet and add a window
-      fireEvent.click(screen.getByRole('button', { name: /Bauteile/i }));
+      const componentsBtn = screen.getByRole('button', { name: /Bauteile/i });
+      const editorBtn = screen.getByRole('button', { name: /Anpassen/i });
+      const handoffBtn = screen.getByRole('button', { name: /200 W/i });
+
+      // Collapsed buttons expose aria-expanded="false" without dangling aria-controls
+      for (const btn of [componentsBtn, editorBtn, handoffBtn]) {
+        expect(btn).toHaveAttribute('aria-expanded', 'false');
+        expect(btn).not.toHaveAttribute('aria-controls');
+      }
+
+      // Open component picker sheet: focus moves to sheet, DOM places triggers before sheet
+      fireEvent.click(componentsBtn);
+      const sheet = screen.getByTestId('dach-mobile-sheet');
+      expect(sheet).toBeInTheDocument();
+      expect(sheet).toHaveAttribute('id', 'dach-mobile-sheet-panel');
+      expect(sheet).toHaveAttribute('tabindex', '0');
+      expect(componentsBtn).toHaveAttribute('aria-expanded', 'true');
+      expect(componentsBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+      expect(editorBtn).not.toHaveAttribute('aria-controls');
+      expect(handoffBtn).not.toHaveAttribute('aria-controls');
+      expect(Boolean(componentsBtn.compareDocumentPosition(sheet) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(
+        true
+      );
+      expect(document.activeElement).toBe(sheet);
+
+      // Switching tabs transfers focus back to the sheet and moves aria-controls
+      const closeBtn = screen.getByRole('button', { name: 'Unteres Panel schließen' });
+      closeBtn.focus();
+      expect(document.activeElement).toBe(closeBtn);
+      fireEvent.click(editorBtn);
+      expect(editorBtn).toHaveAttribute('aria-expanded', 'true');
+      expect(editorBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+      expect(componentsBtn).not.toHaveAttribute('aria-controls');
+      expect(document.activeElement).toBe(sheet);
+
+      // Escape dismisses the sheet and restores focus to the last-opened tab button
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(editorBtn);
+      expect(editorBtn).not.toHaveAttribute('aria-controls');
+
+      // Re-open components sheet and close via explicit close button -> focus returns to Bauteile
+      fireEvent.click(componentsBtn);
+      expect(document.activeElement).toBe(screen.getByTestId('dach-mobile-sheet'));
+      fireEvent.click(screen.getByRole('button', { name: 'Unteres Panel schließen' }));
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(componentsBtn);
+
+      // Re-open components sheet and add a window -> closes sheet and restores focus to Bauteile
+      fireEvent.click(componentsBtn);
       expect(screen.getByTestId('dach-mobile-sheet')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
       expect(rfMockState.latestNodes.some((n) => n.type === 'roofWindow')).toBe(true);
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(componentsBtn);
 
       // Open handoff sheet — still keeps single unique dach-handoff-card
-      fireEvent.click(screen.getByRole('button', { name: /200 W/i }));
+      fireEvent.click(handoffBtn);
+      expect(handoffBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
       expect(screen.getAllByTestId('dach-handoff-card')).toHaveLength(1);
       expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
     } finally {

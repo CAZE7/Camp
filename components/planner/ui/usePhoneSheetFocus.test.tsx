@@ -115,4 +115,85 @@ describe('usePhoneSheetFocus', () => {
     expect(screen.getByTestId('closed')).toBeInTheDocument();
     expect(focusSpy).not.toHaveBeenCalled();
   });
+
+  it('re-focuses the sheet when focusKey changes while open and restores focus to the last active tab trigger', () => {
+    function MultiTabSheetHost() {
+      const [activeTab, setActiveTab] = useState<'a' | 'b' | null>(null);
+      const sheetRef = useRef<HTMLDivElement>(null);
+      const triggerRefs = useRef<Record<'a' | 'b', HTMLButtonElement | null>>({ a: null, b: null });
+      const lastTabRef = useRef<'a' | 'b' | null>(null);
+
+      const toggle = (tab: 'a' | 'b') => {
+        lastTabRef.current = tab;
+        setActiveTab((current) => (current === tab ? null : tab));
+      };
+
+      usePhoneSheetFocus({
+        open: activeTab !== null,
+        focusKey: activeTab,
+        sheetRef,
+        onClose: () => setActiveTab(null),
+        returnFocusTo: () => (lastTabRef.current ? triggerRefs.current[lastTabRef.current] : null),
+      });
+
+      return (
+        <div>
+          <button
+            ref={(el) => {
+              triggerRefs.current.a = el;
+            }}
+            type="button"
+            data-testid="tab-a"
+            onClick={() => toggle('a')}
+          >
+            Tab A
+          </button>
+          <button
+            ref={(el) => {
+              triggerRefs.current.b = el;
+            }}
+            type="button"
+            data-testid="tab-b"
+            onClick={() => toggle('b')}
+          >
+            Tab B
+          </button>
+          {activeTab !== null && (
+            <div
+              ref={sheetRef}
+              tabIndex={0}
+              role="region"
+              aria-label={`Blatt ${activeTab}`}
+              data-testid="sheet"
+            >
+              <button type="button" data-testid="sheet-inner">
+                Aktion {activeTab}
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    render(<MultiTabSheetHost />);
+
+    const tabA = screen.getByTestId('tab-a');
+    const tabB = screen.getByTestId('tab-b');
+
+    fireEvent.click(tabA);
+    const sheet = screen.getByTestId('sheet');
+    expect(document.activeElement).toBe(sheet);
+
+    // Move focus inside the sheet, then switch tabs while keeping the sheet open
+    const innerButton = screen.getByTestId('sheet-inner');
+    innerButton.focus();
+    expect(document.activeElement).toBe(innerButton);
+
+    fireEvent.click(tabB);
+    expect(document.activeElement).toBe(sheet);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(tabB);
+  });
 });

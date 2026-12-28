@@ -241,6 +241,7 @@ function PlannerDashboardContent({
         onOpenMenu={(menu) => setOpenMenu(menu)}
         onOpenProjects={openProjectsModal}
         projectsDisabled={!capabilities.canSwitchProject}
+        projectsDisabledReason={actions.disabledReasons.projects}
         status={
           <span className="hidden items-center gap-2 sm:flex">
             {/* B-12 (QA-Bericht): Die Kopfzeile zählt die Ansicht, die offen ist —
@@ -274,6 +275,7 @@ function PlannerDashboardContent({
         onLoadTemplate={actions.loadTemplate}
         onOpenEblWizard={actions.openEblWizard}
         readOnly={!capabilities.canMutatePlan}
+        disabledReasons={actions.disabledReasons}
         viewMode={viewMode}
         onSelectViewMode={setViewMode}
         domainPanelId={domainPanelId}
@@ -291,6 +293,7 @@ function PlannerDashboardContent({
             menus={actions.menus}
             onOpenProjects={openProjectsModal}
             projectsDisabled={!capabilities.canSwitchProject}
+            projectsDisabledReason={actions.disabledReasons.projects}
           />
         }
         statusArea={

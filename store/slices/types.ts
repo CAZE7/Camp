@@ -27,11 +27,18 @@ export type ReconnectEdgeResult =
 
 export type { PlannerFlowNode };
 
+export type PowerstationHandoffTarget = 'powerstation' | 'discrete';
+
 export interface ApplySizingHandoffOptions {
   /** Umgang mit Spannungskonflikten (Standard bei Konflikt: `'keep-schematic'`). */
   voltagePolicy?: VoltageConflictPolicy;
   /** Optionale DC-Zielkante für Kabelquerschnitt-/Spannungsfall-Übergaben. */
   targetEdgeId?: string | null;
+  /**
+   * Ziel für Batterie-/Wechselrichter-Übergaben bei vorhandener Powerstation
+   * ohne getrenntes Einzelbauteil (Standard: `'powerstation'`).
+   */
+  powerstationTarget?: PowerstationHandoffTarget;
 }
 
 export interface SizingHandoffFuseAdjustment {

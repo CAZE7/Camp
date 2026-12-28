@@ -7,7 +7,9 @@ import {
 
 export interface UsePhoneSheetFocusOptions {
   open: boolean;
-  /** Sheet container ref (`tabIndex={-1}`) to focus with `preventScroll: true` when opened. */
+  /** Optional key identifying the active sheet tab/view; changing it while `open` is `true` moves focus to `sheetRef`. */
+  focusKey?: string | number | null;
+  /** Sheet container ref (`tabIndex={-1}` or `tabIndex={0}`) to focus with `preventScroll: true` when opened. */
   sheetRef?: RefObject<HTMLElement | null>;
   /** Called when `Escape` is pressed while open and no modal dialog is mounted above the sheet. */
   onClose?: () => void;
@@ -16,10 +18,10 @@ export interface UsePhoneSheetFocusOptions {
 }
 
 /**
- * Shared focus lifecycle hook for in-flow phone sheets (`role="region"`, `tabIndex={-1}`).
+ * Shared focus lifecycle hook for in-flow phone sheets (`role="region"`, `tabIndex={-1}` or `tabIndex={0}`).
  *
  * Mirrors the verified pattern from `ExpertPanelDrawer` / `ExpertPanel`:
- * - Moves focus into the sheet container on open (`preventScroll: true`).
+ * - Moves focus into the sheet container on open (and when `focusKey` changes while open) (`preventScroll: true`).
  * - Listens for `Escape` on `window`, ignoring it when a `[role="dialog"][aria-modal="true"]`
  *   modal is open above the sheet.
  * - Restores focus to the originating trigger element (`isConnected` guarded,
@@ -27,11 +29,13 @@ export interface UsePhoneSheetFocusOptions {
  */
 export function usePhoneSheetFocus({
   open,
+  focusKey,
   sheetRef,
   onClose,
   returnFocusTo,
 }: UsePhoneSheetFocusOptions): void {
   const prevOpenRef = useRef(false);
+  const prevFocusKeyRef = useRef<string | number | null | undefined>(undefined);
   const latestRef = useRef({ sheetRef, onClose, returnFocusTo });
 
   useLayoutEffect(() => {
@@ -40,10 +44,12 @@ export function usePhoneSheetFocus({
 
   useEffect(() => {
     const wasOpen = prevOpenRef.current;
+    const prevFocusKey = prevFocusKeyRef.current;
     prevOpenRef.current = open;
+    prevFocusKeyRef.current = focusKey;
 
     if (open) {
-      if (!wasOpen) {
+      if (!wasOpen || prevFocusKey !== focusKey) {
         const sheet = latestRef.current.sheetRef?.current;
         if (sheet?.isConnected) {
           sheet.focus({ preventScroll: true });
@@ -68,5 +74,5 @@ export function usePhoneSheetFocus({
         target.focus({ preventScroll: true });
       }
     }
-  }, [open]);
+  }, [open, focusKey]);
 }

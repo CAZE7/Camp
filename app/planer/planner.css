@@ -431,11 +431,11 @@
   .react-flow__handle[data-handleid*='minus'] {
     top: 80% !important;
   }
-  /* Sicherungsverteiler (fusedBusbar) führt 10 Anschlüsse pro Seite (BUS+/−, F1+/−..F4+/−)
-     und positioniert jeden Anschluss einzeln über --fused-busbar-handle-top. */
-  [data-testid='fused-busbar-node'] .react-flow__handle[data-handleid*='plus'],
-  [data-testid='fused-busbar-node'] .react-flow__handle[data-handleid*='minus'] {
-    top: var(--fused-busbar-handle-top) !important;
+  /* Mehrfach-Port-Karten (z. B. Powerstation, Sicherungsverteiler) positionieren
+     ihre Anschlüsse individuell über --multiport-handle-top statt auf 20/80 %. */
+  [data-multiport-handles='true'] .react-flow__handle[data-handleid*='plus'],
+  [data-multiport-handles='true'] .react-flow__handle[data-handleid*='minus'] {
+    top: var(--multiport-handle-top) !important;
   }
 
   /* Das Bibliotheks-Attributionsziel bleibt sichtbar und erhält auf schmalen

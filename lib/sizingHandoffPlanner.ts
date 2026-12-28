@@ -79,6 +79,14 @@ export interface ResolvedBatteryHandoff {
   chemistry: BatteryChemistry;
 }
 
+/**
+ * Rechnet eine aufgelöste Batterie-Übergabe (Nenn-Ah × effektive Systemspannung)
+ * in gerundete Wattstunden für Powerstation-Knoten um.
+ */
+export function batteryHandoffCapacityWh(battery: ResolvedBatteryHandoff): number {
+  return Math.round(battery.effectiveNominalAh * battery.effectiveVoltageV);
+}
+
 export interface ResolvedCableHandoff {
   source: 'cable' | 'voltageDrop';
   sourceCrossSectionMm2: number | null;

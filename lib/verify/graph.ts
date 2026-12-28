@@ -233,16 +233,26 @@ export function componentBehavior(node: Node): ComponentBehavior {
     case 'inverter':
     case 'powerstation': {
       const bond = stringField(data, 'neutralEarthBond');
-      const neutralEarthBond = bond === 'always' || bond === 'dynamic' || bond === 'never' ? bond : null;
-      return {
-        kind: 'CONVERTER',
-        inputDomain: 'DC_ELV',
-        outputDomain: 'AC_LV',
+      const neutralEarthBond: 'always' | 'dynamic' | 'never' | null =
+        bond === 'always' || bond === 'dynamic' || bond === 'never' ? bond : null;
+      const base = {
+        kind: 'CONVERTER' as const,
+        inputDomain: 'DC_ELV' as const,
+        outputDomain: 'AC_LV' as const,
         efficiency: numberField(data, 'efficiency'),
         continuousPowerW: numberField(data, 'continuousPower') ?? numberField(data, 'watts'),
         neutralEarthBond,
         hasIntegratedRcd: typeof data?.hasRcd === 'boolean' ? data.hasRcd : null,
       };
+      if (type === 'powerstation') {
+        const rawCapacityWh = numberField(data, 'capacityWh');
+        return {
+          ...base,
+          dcOutputSource: true,
+          capacityWh: rawCapacityWh !== null && rawCapacityWh > 0 ? rawCapacityWh : null,
+        };
+      }
+      return base;
     }
     case 'acBatteryCharger':
       return {

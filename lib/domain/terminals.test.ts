@@ -192,9 +192,81 @@ describe('lib/domain/terminals — Anschluss-Spezifikation (Regel M & ARCH-001)'
     expect(formatHandlePolarityLabel('minus', 'Solar')).toBe('-');
     expect(formatHandlePolarityLabel('ac_shore_in', 'AC_230V')).toBe('AC Landstrom');
     expect(formatHandlePolarityLabel('ac_inv_in', 'AC_230V')).toBe('AC WR');
-    expect(formatHandlePolarityLabel('ac_in', 'AC_230V')).toBe('AC IN');
-    expect(formatHandlePolarityLabel('ac_out', 'AC_230V')).toBe('AC OUT');
+    expect(formatHandlePolarityLabel('ac_in', 'AC_230V')).toBe('AC-In');
+    expect(formatHandlePolarityLabel('ac_out', 'AC_230V')).toBe('AC-Out');
     expect(formatHandlePolarityLabel('plus', 'AC_230V')).toBe('L/N/PE');
+    expect(formatHandlePolarityLabel('pv_plus', 'Solar')).toBe('PV+');
+    expect(formatHandlePolarityLabel('pv_minus', 'Solar')).toBe('PV-');
+    expect(formatHandlePolarityLabel('dc_in_plus', 'DC_12V')).toBe('DC-In+');
+    expect(formatHandlePolarityLabel('dc_in_minus', 'DC_12V')).toBe('DC-In-');
+    expect(formatHandlePolarityLabel('dc_out_plus', 'DC_12V')).toBe('12V-Out+');
+    expect(formatHandlePolarityLabel('dc_out_minus', 'DC_12V')).toBe('12V-Out-');
+  });
+
+  it('weist allen 8 Powerstation-Handles eindeutige, nicht-unbekannte Anschlussarten zu', () => {
+    for (const handleId of ['pv_plus', 'pv_minus'] as const) {
+      expect(
+        resolveTerminalSpec({
+          nodeType: 'powerstation',
+          handleId,
+          handleType: 'target',
+          domain: 'Solar',
+          crossSectionMm2: 6,
+        })
+      ).toEqual({ kind: 'mc4' });
+    }
+
+    for (const [handleId, handleType] of [
+      ['ac_in', 'target'],
+      ['ac_out', 'source'],
+    ] as const) {
+      expect(
+        resolveTerminalSpec({
+          nodeType: 'powerstation',
+          handleId,
+          handleType,
+          domain: 'AC_230V',
+          crossSectionMm2: 2.5,
+        })
+      ).toEqual({ kind: 'ferrule' });
+    }
+
+    for (const [handleId, handleType] of [
+      ['dc_in_plus', 'target'],
+      ['dc_in_minus', 'target'],
+      ['dc_out_plus', 'source'],
+      ['dc_out_minus', 'source'],
+    ] as const) {
+      expect(
+        resolveTerminalSpec({
+          nodeType: 'powerstation',
+          handleId,
+          handleType,
+          domain: 'DC_12V',
+          crossSectionMm2: 6,
+        })
+      ).toEqual({ kind: 'ferrule' });
+
+      expect(
+        resolveTerminalSpec({
+          nodeType: 'powerstation',
+          handleId,
+          handleType,
+          domain: 'DC_12V',
+          crossSectionMm2: 10,
+        })
+      ).toEqual({ kind: 'stud', bolt: 'M8' });
+
+      expect(
+        resolveTerminalSpec({
+          nodeType: 'powerstation',
+          handleId,
+          handleType,
+          domain: 'DC_12V',
+          crossSectionMm2: 35,
+        })
+      ).toEqual({ kind: 'stud', bolt: 'M10' });
+    }
   });
 
   it('erzeugt deterministische Kabel-IDs anhand der Plan-Kantenreihenfolge', () => {

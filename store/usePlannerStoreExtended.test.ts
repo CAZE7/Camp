@@ -1526,6 +1526,124 @@ describe('applyTemplate: lässt den Wasserplan unberührt', () => {
     expect(state.waterEdges).toEqual([waterEdge]);
   });
 
+  it('wechselt aus viewMode water auf electric und erhält waterNodes/waterEdges', () => {
+    const waterNode: Node = {
+      id: 'w-tank-2',
+      type: 'freshWaterTank',
+      position: { x: 10, y: 10 },
+      data: { label: 'Frischwassertank', capacity: 100 },
+    };
+    const waterEdge: Edge = {
+      id: 'w-pipe-2',
+      source: 'w-tank-2',
+      target: 'w-pump-2',
+      data: { pipeType: 'fresh' },
+    };
+    usePlannerStore.setState({
+      viewMode: 'water',
+      planView: 'detail',
+      nodes: [],
+      edges: [],
+      waterNodes: [waterNode],
+      waterEdges: [waterEdge],
+      selectedNodes: [],
+      selectedEdges: [],
+    });
+
+    let applied = false;
+    act(() => {
+      applied = usePlannerStore.getState().applyTemplate('allrounder');
+    });
+
+    const state = usePlannerStore.getState();
+    expect(applied).toBe(true);
+    expect(state.viewMode).toBe('electric');
+    expect(state.planView).toBe('detail');
+    expect(state.nodes.length).toBeGreaterThan(0);
+    expect(state.waterNodes).toEqual([waterNode]);
+    expect(state.waterEdges).toEqual([waterEdge]);
+  });
+
+  it('wechselt aus planView circuits auf detail und behält single-line bei', () => {
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'circuits',
+      nodes: [],
+      edges: [],
+    });
+
+    act(() => {
+      expect(usePlannerStore.getState().applyTemplate('minimalist')).toBe(true);
+    });
+    expect(usePlannerStore.getState().viewMode).toBe('electric');
+    expect(usePlannerStore.getState().planView).toBe('detail');
+
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'single-line',
+    });
+
+    act(() => {
+      expect(usePlannerStore.getState().applyTemplate('allrounder')).toBe(true);
+    });
+    expect(usePlannerStore.getState().viewMode).toBe('electric');
+    expect(usePlannerStore.getState().planView).toBe('single-line');
+  });
+
+  it('ändert viewMode und planView nicht bei abgelehntem applyTemplate (readOnlyShare, unbekannte ID, fixierte Leitung)', () => {
+    // 1) readOnlyShare
+    usePlannerStore.setState({
+      readOnlyShare: true,
+      viewMode: 'water',
+      planView: 'circuits',
+      nodes: [],
+      edges: [],
+    });
+    act(() => {
+      expect(usePlannerStore.getState().applyTemplate('allrounder')).toBe(false);
+    });
+    expect(usePlannerStore.getState().viewMode).toBe('water');
+    expect(usePlannerStore.getState().planView).toBe('circuits');
+
+    // 2) unbekannte Template-ID
+    usePlannerStore.setState({
+      readOnlyShare: false,
+      viewMode: 'water',
+      planView: 'circuits',
+    });
+    act(() => {
+      expect(usePlannerStore.getState().applyTemplate('non-existent-template')).toBe(false);
+    });
+    expect(usePlannerStore.getState().viewMode).toBe('water');
+    expect(usePlannerStore.getState().planView).toBe('circuits');
+
+    // 3) fixierte Leitung im aktuellen Plan
+    usePlannerStore.setState({
+      readOnlyShare: false,
+      viewMode: 'water',
+      planView: 'circuits',
+      nodes: [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+        { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 20 } },
+      ],
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { intent: 'locked', length: 1, crossSection: 2.5 },
+        },
+      ],
+    });
+    act(() => {
+      expect(usePlannerStore.getState().applyTemplate('allrounder')).toBe(false);
+    });
+    expect(usePlannerStore.getState().viewMode).toBe('water');
+    expect(usePlannerStore.getState().planView).toBe('circuits');
+  });
+
   describe('handleChangeFuseType / handleChangeFuseOffset (AUDIT ELE-004/DOM-002)', () => {
     const edge: Edge<CableEdgeData> = {
       id: 'e1',

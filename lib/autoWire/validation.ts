@@ -9,6 +9,7 @@ import { type CableEdge, labelOf } from './primitives';
 
 export const isVoltageDropStopType = (type: string | undefined): boolean =>
   type === 'battery' ||
+  type === 'powerstation' ||
   type === 'shorePower' ||
   type === 'solar' ||
   type === 'roofSolar' ||

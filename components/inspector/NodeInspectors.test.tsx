@@ -36,7 +36,7 @@ import { VDE_CONDUIT_INNER_DIAMETERS } from '../../lib/vde-standards';
 import { HARDWARE_PRESETS } from '../registry/hardwarePresets';
 import ElectroblockNode from '../nodes/ElectroblockNode';
 import PowerstationNode from '../nodes/PowerstationNode';
-import { TEMPLATE_POWERSTATION_HYBRID } from '../planner/templates';
+import { TEMPLATE_AUTARK_48V, TEMPLATE_POWERSTATION_HYBRID } from '../planner/templates';
 import { computeCableCurrents } from '../../lib/electricalGraph/currentFlow';
 import { usePlannerStore } from '../../store/usePlannerStore';
 
@@ -400,11 +400,50 @@ describe('InverterInspector — Leistungs-Label & abgeleitete 185-mm²-Modellgre
     fireEvent.change(voltageInput, { target: { value: '48' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: 48, systemVoltageV: 48 });
 
+    fireEvent.change(voltageInput, { target: { value: '0' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', {
+      nominalVoltage: undefined,
+      systemVoltageV: undefined,
+    });
+
     fireEvent.change(voltageInput, { target: { value: '' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', {
       nominalVoltage: undefined,
       systemVoltageV: undefined,
     });
+  });
+
+  it('bevorzugt nominalVoltage im InverterInspector und fällt bei Altdaten auf systemVoltageV zurück', () => {
+    const baseNode: InspectorNode<'inverter'> = {
+      id: 'inv-legacy-voltage',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'Altdaten-Wechselrichter', continuousPower: 2000, systemVoltageV: 24 },
+    };
+
+    const { rerender } = render(<InverterInspector node={baseNode} />);
+    expect((screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement).value).toBe('24');
+
+    rerender(
+      <InverterInspector
+        node={{ ...baseNode, data: { ...baseNode.data, nominalVoltage: 48, systemVoltageV: 24 } }}
+      />
+    );
+    expect((screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement).value).toBe('48');
+
+    rerender(
+      <InverterInspector
+        node={{ ...baseNode, data: { ...baseNode.data, nominalVoltage: 0, systemVoltageV: 24 } }}
+      />
+    );
+    expect((screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement).value).toBe('24');
+
+    rerender(
+      <InverterInspector
+        node={{ ...baseNode, data: { ...baseNode.data, nominalVoltage: Number.NaN, systemVoltageV: 0 } }}
+      />
+    );
+    expect((screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement).value).toBe('');
   });
 });
 
@@ -2858,5 +2897,137 @@ describe('PowerstationInspector, AcSourceSelector & PowerstationNode Parität', 
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('ConduitInspector — per-edge DC voltage island badges', () => {
+  it('renders DC 12V and DC 48V badges separately for mixed starter and house cables in TEMPLATE_AUTARK_48V', () => {
+    const conduit: InspectorNode<'conduit'> = {
+      id: 'conduit-mixed',
+      type: 'conduit',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Durchführung',
+        conduitType: 'EN 32',
+        assignedEdges: ['e-starter-dcdc', 'e-batt-plus'],
+      },
+    };
+
+    render(
+      <ConduitInspector
+        node={conduit}
+        nodes={TEMPLATE_AUTARK_48V.nodes}
+        edges={TEMPLATE_AUTARK_48V.edges}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    const starterRow = screen.getByText('Starterbatterie → DC-DC Ladebooster 48V').closest('label');
+    const houseRow = screen.getByText('100Ah LiFePO4 (48V) → Plus Busbar').closest('label');
+    expect(starterRow).not.toBeNull();
+    expect(houseRow).not.toBeNull();
+    expect(starterRow).toHaveTextContent('DC 12V +');
+    expect(starterRow).not.toHaveTextContent('DC 48V');
+    expect(houseRow).toHaveTextContent('DC 48V +');
+    expect(houseRow).not.toHaveTextContent('DC 12V');
+  });
+
+  it('renders a neutral DC badge without a guessed voltage number on a conflicted voltage island', () => {
+    const nodes = [
+      {
+        id: 'bat-12',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { label: '12V', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bat-48',
+        type: 'battery' as const,
+        position: { x: 0, y: 120 },
+        data: { label: '48V', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bus-conflict',
+        type: 'busbar' as const,
+        position: { x: 200, y: 60 },
+        data: { label: 'Sammelschiene' },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-conflict-1',
+        source: 'bat-12',
+        sourceHandle: 'plus',
+        target: 'bus-conflict',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+      {
+        id: 'e-conflict-2',
+        source: 'bat-48',
+        sourceHandle: 'plus',
+        target: 'bus-conflict',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+    ];
+    const conduit: InspectorNode<'conduit'> = {
+      id: 'conduit-conflict',
+      type: 'conduit',
+      position: { x: 300, y: 60 },
+      data: {
+        label: 'Konflikt-Leerrohr',
+        conduitType: 'EN 25',
+        assignedEdges: ['e-conflict-1'],
+      },
+    };
+
+    render(<ConduitInspector node={conduit} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />);
+
+    expect(screen.getAllByText('DC +').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/DC (12|24|48)V/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('NodeInspectors — Klartext-Vertrag für Feldhinweise', () => {
+  const INTERNAL_RULE_ID_PATTERN = /\b[A-Z]{2,5}-\d{3}\b/;
+
+  it('enthält keine internen Regel-IDs in .insp-field__help von FusedBusbarInspector und InverterInspector', () => {
+    const fusedBusbarNode: InspectorNode<'fusedBusbar'> = {
+      id: 'fbus-plain',
+      type: 'fusedBusbar',
+      position: { x: 0, y: 0 },
+      data: { label: 'Sicherungsverteiler', rating: 1000 },
+    };
+    const inverterNode: InspectorNode<'inverter'> = {
+      id: 'inv-plain',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'Wechselrichter', continuousPower: 1600, hasRcd: true },
+    };
+
+    const { container, rerender } = render(
+      <FusedBusbarInspector node={fusedBusbarNode} onUpdateNodeData={vi.fn()} />
+    );
+
+    const busbarHelps = Array.from(container.querySelectorAll('.insp-field__help')).map(
+      (el) => el.textContent ?? ''
+    );
+    expect(busbarHelps.length).toBeGreaterThan(0);
+    for (const helpText of busbarHelps) {
+      expect(helpText).not.toMatch(INTERNAL_RULE_ID_PATTERN);
+    }
+    expect(busbarHelps.some((text) => text.includes('Die Prüfung warnt bei Überschreitung.'))).toBe(true);
+
+    rerender(<InverterInspector node={inverterNode} onUpdateNodeData={vi.fn()} />);
+
+    const inverterHelps = Array.from(container.querySelectorAll('.insp-field__help')).map(
+      (el) => el.textContent ?? ''
+    );
+    expect(inverterHelps.length).toBeGreaterThan(0);
+    for (const helpText of inverterHelps) {
+      expect(helpText).not.toMatch(INTERNAL_RULE_ID_PATTERN);
+    }
+    expect(inverterHelps.some((text) => text.includes('(FI-Auslösung im Inselbetrieb)'))).toBe(true);
   });
 });

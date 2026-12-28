@@ -5,6 +5,7 @@ import { AlertTriangle, Check, Copy, FileText, Frame, Lock, Pencil } from 'lucid
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
+import { siteUrl } from '@/lib/site';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { buildShareUrl, type ShareLinkMode } from '../../../store/sharePlan';
 import { bomToForumMarkdown } from '../utils/bom';
@@ -23,6 +24,12 @@ interface ShareSnapshot extends PlanExportSnapshot {
 const SHARE_COPY_ERROR_MESSAGE = 'Zwischenablage nicht verfügbar — bitte den Text unten manuell kopieren.';
 const PINTEREST_EXPORT_CIRCUITS_HINT =
   'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).';
+
+export function resolveShareBaseUrl(): string {
+  return typeof window !== 'undefined'
+    ? `${window.location.origin}${window.location.pathname}`
+    : siteUrl('/planer/');
+}
 
 /**
  * „Teilen & Forum-Export“-Dialog:
@@ -104,10 +111,7 @@ export function SharePlanModal() {
           waterNodes,
           waterEdges,
         };
-        const base =
-          typeof window !== 'undefined'
-            ? `${window.location.origin}${window.location.pathname}`
-            : 'https://camper-elektrik.de/planer/';
+        const base = resolveShareBaseUrl();
         try {
           [roUrl, editUrl] = await Promise.all([
             buildShareUrl(planPayload, base, { readOnly: true }),
@@ -239,90 +243,99 @@ export function SharePlanModal() {
         ) : (
           <>
             {/* Freigabe-Modus */}
-            <section className="flex flex-col gap-2" aria-labelledby="share-mode-label">
-              <span
-                id="share-mode-label"
-                className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-              >
-                Freigabe-Modus
-              </span>
-              <RadioCardGroup<ShareLinkMode>
-                value={mode}
-                onChange={(nextMode) => {
-                  setMode(nextMode);
-                  clearCopied('url');
-                }}
-                aria-labelledby="share-mode-label"
-                className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-2"
-              >
-                <RadioCardOption
-                  value="readonly"
-                  data-testid="share-mode-ro"
-                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
-                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
-                  unselectedClassName="text-muted-foreground hover:text-foreground"
+            {!snapshot?.urlError && (
+              <section className="flex flex-col gap-2" aria-labelledby="share-mode-label">
+                <span
+                  id="share-mode-label"
+                  className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
                 >
-                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Nur-Lese-Link (für Foren)
-                </RadioCardOption>
-                <RadioCardOption
-                  value="editable"
-                  data-testid="share-mode-edit"
-                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
-                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
-                  unselectedClassName="text-muted-foreground hover:text-foreground"
+                  Freigabe-Modus
+                </span>
+                <RadioCardGroup<ShareLinkMode>
+                  value={mode}
+                  onChange={(nextMode) => {
+                    setMode(nextMode);
+                    clearCopied('url');
+                  }}
+                  aria-labelledby="share-mode-label"
+                  className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-2"
                 >
-                  <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Bearbeitbarer Link
-                </RadioCardOption>
-              </RadioCardGroup>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {mode === 'readonly'
-                  ? 'Ideal für Forenbeiträge: Helfer sehen deinen Plan schreibgeschützt, ohne dass ihr eigener lokaler Plan überschrieben wird.'
-                  : 'Empfänger können den Plan nach Rückfrage direkt übernehmen, anpassen und als neuen Link zurückschicken.'}
-              </p>
-            </section>
+                  <RadioCardOption
+                    value="readonly"
+                    data-testid="share-mode-ro"
+                    className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                    selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                    unselectedClassName="text-muted-foreground hover:text-foreground"
+                  >
+                    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Nur-Lese-Link (für Foren)
+                  </RadioCardOption>
+                  <RadioCardOption
+                    value="editable"
+                    data-testid="share-mode-edit"
+                    className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                    selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                    unselectedClassName="text-muted-foreground hover:text-foreground"
+                  >
+                    <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Bearbeitbarer Link
+                  </RadioCardOption>
+                </RadioCardGroup>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {mode === 'readonly'
+                    ? 'Ideal für Forenbeiträge: Helfer sehen deinen Plan schreibgeschützt, ohne dass ihr eigener lokaler Plan überschrieben wird.'
+                    : 'Empfänger können den Plan nach Rückfrage direkt übernehmen, anpassen und als neuen Link zurückschicken.'}
+                </p>
+              </section>
+            )}
 
             {/* Freigabe-URL */}
             <section className="flex flex-col gap-1.5">
-              <label
-                htmlFor="share-plan-url-input"
-                className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-              >
-                Freigabe-URL
-              </label>
               {snapshot?.urlError ? (
-                <div role="alert" className="warn-card warn-card-warning p-3 text-xs">
-                  {snapshot.urlError}
-                </div>
+                <>
+                  <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                    Freigabe-URL
+                  </span>
+                  <div role="alert" className="warn-card warn-card-warning p-3 text-xs">
+                    {snapshot.urlError}
+                  </div>
+                </>
               ) : (
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    id="share-plan-url-input"
-                    data-testid="share-url-input"
-                    type="text"
-                    readOnly
-                    value={activeUrl}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="min-h-10 flex-1 rounded-md border border-border bg-muted/30 px-3 font-mono text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-testid="share-copy-url"
-                    onClick={() => copyText(activeUrl, 'url')}
-                    disabled={!activeUrl}
-                    className="min-h-10 shrink-0 gap-1.5"
+                <>
+                  <label
+                    htmlFor="share-plan-url-input"
+                    className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
                   >
-                    {copiedUrl ? (
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-4 w-4" aria-hidden="true" />
-                    )}
-                    {copiedUrl ? 'Link kopiert!' : 'Link kopieren'}
-                  </Button>
-                </div>
+                    Freigabe-URL
+                  </label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      id="share-plan-url-input"
+                      data-testid="share-url-input"
+                      type="text"
+                      readOnly
+                      value={activeUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="min-h-10 flex-1 rounded-md border border-border bg-muted/30 px-3 font-mono text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid="share-copy-url"
+                      onClick={() => copyText(activeUrl, 'url')}
+                      disabled={!activeUrl}
+                      className="min-h-10 shrink-0 gap-1.5"
+                    >
+                      {copiedUrl ? (
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      {copiedUrl ? 'Link kopiert!' : 'Link kopieren'}
+                    </Button>
+                  </div>
+                </>
               )}
             </section>
 

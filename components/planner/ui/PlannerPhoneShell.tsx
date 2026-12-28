@@ -599,7 +599,7 @@ function PhoneCheckView({
     openAutoFixReview,
     closeAutoFixReview,
     canOpenAutoFixReview,
-    canMutatePlan,
+    canRunAutoFix,
     autoFixContext,
     handleApplyAutoFix,
   } = useAutoFixReview({ warnings, active: true });
@@ -732,12 +732,12 @@ function PhoneCheckView({
         </p>
       )}
       <AutoFixReviewDialog
-        open={autoFixOpen && canMutatePlan}
+        open={autoFixOpen && canRunAutoFix}
         onClose={closeAutoFixReview}
         plan={autoFixContext?.plan ?? null}
         nodes={autoFixContext?.nodes ?? []}
         edges={autoFixContext?.edges ?? []}
-        canMutatePlan={canMutatePlan}
+        canMutatePlan={canRunAutoFix}
         onApply={handleApplyAutoFix}
         returnFocusRef={autoFixTriggerRef}
       />
@@ -823,7 +823,16 @@ function PhoneMoreView({
   const isCircuitsView =
     actions.isCircuitsView ?? (domainCapabilities.viewMode === 'electric' && storePlanView === 'circuits');
   const automationHints =
-    actions.automationHints ?? getAutomationHints({ domainCapabilities, isSingleLineView, isCircuitsView });
+    actions.automationHints ??
+    getAutomationHints({
+      readOnlyShare: capabilities.isReadOnly,
+      domainCapabilities,
+      isSingleLineView,
+      isCircuitsView,
+      hasActiveNodes: !actions.layoutDisabled,
+      hasRoutableEdges: !actions.optimizeRoutingDisabled,
+      busy: actions.busy,
+    });
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);

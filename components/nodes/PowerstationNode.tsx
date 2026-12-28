@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Position } from '@xyflow/react';
 import { type PowerstationNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
@@ -21,13 +22,17 @@ function netFormLabel(bond: unknown): string {
   return 'Netzform?';
 }
 
+function handleTopStyle(top: string): React.CSSProperties {
+  return { '--multiport-handle-top': top } as React.CSSProperties;
+}
+
 const PowerstationNode = function ({
   id,
   data,
   isConnectable,
   selected,
 }: PlannerNodeProps<PowerstationNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
 
@@ -44,43 +49,169 @@ const PowerstationNode = function ({
   return (
     <div
       data-selected={selected || undefined}
+      data-multiport-handles="true"
       className={`node-card de-node-card custom-drag-handle w-64 p-3 ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="powerstation" dinCode={resolvedDesignator(designators, id, data)} />
 
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Powerstation Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || defaultTitle)}
+          {...getEditableFieldProps(
+            'label',
+            data.label || defaultTitle,
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || defaultTitle}
         >
           {data.label || defaultTitle}
         </div>
       )}
 
-      <div className="my-2 grid grid-cols-2 gap-x-2 gap-y-1.5 border-y border-border py-2 text-[11px] text-muted-foreground">
-        <div className="flex flex-col gap-1.5 text-left">
-          <span className="truncate">
-            PV + / −{maxPvVoltage !== null ? ` (≤${formatNumberDe(maxPvVoltage)} V)` : ''}
+      {/* Mittleres Port-Band: jede Anschlusszeile trägt ihre eigenen linken/rechten Klemmen auf 50 % Zeilenhöhe */}
+      <div
+        data-port-band="true"
+        className="my-2 flex flex-col gap-1 border-y border-border py-2 text-[11px] text-muted-foreground"
+      >
+        <div
+          data-port-row="pv_plus"
+          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+        >
+          <span className="truncate text-left" data-port-label="pv_plus">
+            PV +{maxPvVoltage !== null ? ` (≤${formatNumberDe(maxPvVoltage)} V)` : ''}
           </span>
-          <span className="truncate">DC-In + / −</span>
-          <span className="truncate">AC-In 230 V</span>
-        </div>
-        <div className="flex flex-col justify-between gap-1.5 text-right">
-          <span className="truncate">
+          <span className="truncate text-right" data-port-label="dc_out_plus">
             {formatNumberDe(nominalVoltage)} V Out
             {maxDcOutAmps !== null ? ` (≤${formatNumberDe(maxDcOutAmps)} A)` : ''}
           </span>
-          <span className="truncate">230 V Out ({netFormLabel(data.neutralEarthBond)})</span>
+          <ElectricTerminal
+            nodeType="powerstation"
+            type="target"
+            position={Position.Left}
+            id="pv_plus"
+            top="50%"
+            style={handleTopStyle('50%')}
+            isConnectable={isConnectable}
+          />
+          <ElectricTerminal
+            nodeType="powerstation"
+            type="source"
+            position={Position.Right}
+            id="dc_out_plus"
+            top="50%"
+            style={handleTopStyle('50%')}
+            pinLabel={`${dcOutVoltageClass}V+`}
+            accessibleLabel={`${dcOutVoltageClass}V Out Plus – DC-Ausgang`}
+            isConnectable={isConnectable}
+          />
+        </div>
+
+        <div
+          data-port-row="pv_minus"
+          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+        >
+          <span className="truncate text-left" data-port-label="pv_minus">
+            PV −
+          </span>
+          <span className="truncate text-right" data-port-label="dc_out_minus">
+            {formatNumberDe(nominalVoltage)} V Out −
+          </span>
+          <ElectricTerminal
+            nodeType="powerstation"
+            type="target"
+            position={Position.Left}
+            id="pv_minus"
+            top="50%"
+            style={handleTopStyle('50%')}
+            isConnectable={isConnectable}
+          />
+          <ElectricTerminal
+            nodeType="powerstation"
+            type="source"
+            position={Position.Right}
+            id="dc_out_minus"
+            top="50%"
+            style={handleTopStyle('50%')}
+            pinLabel={`${dcOutVoltageClass}V−`}
+            accessibleLabel={`${dcOutVoltageClass}V Out Minus – DC-Ausgang`}
+            isConnectable={isConnectable}
+          />
+        </div>
+
+        <div
+          data-port-row="dc_in_plus"
+          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+        >
+          <span className="truncate text-left" data-port-label="dc_in_plus">
+            DC-In +
+          </span>
+          <span />
+          <ElectricTerminal
+            nodeType="powerstation"
+            type="target"
+            position={Position.Left}
+            id="dc_in_plus"
+            top="50%"
+            style={handleTopStyle('50%')}
+            isConnectable={isConnectable}
+          />
+        </div>
+
+        <div
+          data-port-row="dc_in_minus"
+          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+        >
+          <span className="truncate text-left" data-port-label="dc_in_minus">
+            DC-In −
+          </span>
+          <span />
+          <ElectricTerminal
+            nodeType="powerstation"
+            type="target"
+            position={Position.Left}
+            id="dc_in_minus"
+            top="50%"
+            style={handleTopStyle('50%')}
+            isConnectable={isConnectable}
+          />
+        </div>
+
+        <div
+          data-port-row="ac_in"
+          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+        >
+          <span className="truncate text-left" data-port-label="ac_in">
+            AC-In 230 V
+          </span>
+          <span className="truncate text-right" data-port-label="ac_out">
+            230 V Out ({netFormLabel(data.neutralEarthBond)})
+          </span>
+          <ElectricTerminal
+            nodeType="powerstation"
+            type="target"
+            position={Position.Left}
+            id="ac_in"
+            top="50%"
+            style={handleTopStyle('50%')}
+            isConnectable={isConnectable}
+          />
+          <ElectricTerminal
+            nodeType="powerstation"
+            type="source"
+            position={Position.Right}
+            id="ac_out"
+            top="50%"
+            style={handleTopStyle('50%')}
+            isConnectable={isConnectable}
+          />
         </div>
       </div>
 
@@ -89,78 +220,6 @@ const PowerstationNode = function ({
         <span>{chemistry}</span>
         {continuousPower !== null && <span>· {formatNumberDe(continuousPower)} W AC</span>}
       </div>
-
-      {/* Linke Eingänge: Solar PV, DC-Ladeeingang, 230 V Landstrom */}
-      <ElectricTerminal
-        nodeType="powerstation"
-        type="target"
-        position={Position.Left}
-        id="pv_plus"
-        top="18%"
-        isConnectable={isConnectable}
-      />
-      <ElectricTerminal
-        nodeType="powerstation"
-        type="target"
-        position={Position.Left}
-        id="pv_minus"
-        top="32%"
-        isConnectable={isConnectable}
-      />
-      <ElectricTerminal
-        nodeType="powerstation"
-        type="target"
-        position={Position.Left}
-        id="dc_in_plus"
-        top="50%"
-        isConnectable={isConnectable}
-      />
-      <ElectricTerminal
-        nodeType="powerstation"
-        type="target"
-        position={Position.Left}
-        id="dc_in_minus"
-        top="64%"
-        isConnectable={isConnectable}
-      />
-      <ElectricTerminal
-        nodeType="powerstation"
-        type="target"
-        position={Position.Left}
-        id="ac_in"
-        top="84%"
-        isConnectable={isConnectable}
-      />
-
-      {/* Rechte Ausgänge: Geregelter DC-Ausgang und 230-V-AC-Ausgang */}
-      <ElectricTerminal
-        nodeType="powerstation"
-        type="source"
-        position={Position.Right}
-        id="dc_out_plus"
-        top="28%"
-        pinLabel={`${dcOutVoltageClass}V+`}
-        accessibleLabel={`${dcOutVoltageClass}V Out Plus – DC-Ausgang`}
-        isConnectable={isConnectable}
-      />
-      <ElectricTerminal
-        nodeType="powerstation"
-        type="source"
-        position={Position.Right}
-        id="dc_out_minus"
-        top="46%"
-        pinLabel={`${dcOutVoltageClass}V−`}
-        accessibleLabel={`${dcOutVoltageClass}V Out Minus – DC-Ausgang`}
-        isConnectable={isConnectable}
-      />
-      <ElectricTerminal
-        nodeType="powerstation"
-        type="source"
-        position={Position.Right}
-        id="ac_out"
-        top="76%"
-        isConnectable={isConnectable}
-      />
     </div>
   );
 };

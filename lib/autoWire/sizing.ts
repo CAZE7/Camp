@@ -102,7 +102,7 @@ function cumulativeDropAtIndexed(
 
   const node = nodeMap.get(nodeId);
   if (!node) return { result: NO_DROP, hitCycle: false };
-  if (node.type === 'battery' || node.type === 'shorePower') {
+  if (node.type === 'battery' || node.type === 'powerstation' || node.type === 'shorePower') {
     return { result: SUPPLY_ZERO_DROP, hitCycle: false };
   }
   if (isVoltageDropStopType(node.type)) {
@@ -665,6 +665,7 @@ export function applyFuseSizes(
         const srcNode = nodeMap.get(upstream.source);
         if (
           srcNode?.type !== 'battery' &&
+          srcNode?.type !== 'powerstation' &&
           srcNode?.type !== 'busbar' &&
           srcNode?.type !== 'fusedBusbar' &&
           srcNode?.type !== 'fuse'

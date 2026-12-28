@@ -7,7 +7,7 @@
  */
 
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, sizeSolarArray } from '@/lib/solarSizing';
-import { VDE_CHARGE_DERATING_FACTOR, VDE_SOLAR_WINTER_REDUCTION } from '@/lib/vde-standards';
+import { VDE_CHARGE_DERATING_FACTOR } from '@/lib/vde-standards';
 
 import type { SeoPageContent } from '../types';
 
@@ -53,16 +53,21 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
             'Dieselbe Zahl wie in der Batterieauslegung. Beide Rechnungen müssen vom selben Bedarf ausgehen.',
         },
         {
+          term: 'Region & Monat',
+          description:
+            'Fünf europäische Reiseregionen (Skandinavien, Norddeutschland, Mitteleuropa, Alpenraum, Südeuropa) mit 12-Monats-Flachdachkurven (0° Dachneigung).',
+        },
+        {
           term: `Spezifischer Ertrag (kWh/kWp/Tag)`,
-          description: `Standard ${DEFAULT_YIELD_KWH_PER_KWP_DAY.toFixed(1).replace('.', ',')} — rund 1 100 kWh je kWp im Jahr, unterer Rand guter mitteleuropäischer Dachflächen. Flache Montage, Ost-West oder Teilverschattung: Wert senken.`,
+          description: `Standard Mitteleuropa Juni: ${DEFAULT_YIELD_KWH_PER_KWP_DAY.toFixed(2).replace('.', ',')} kWh/kWp/Tag auf dem Flachdach (Dezember: ${winter.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} kWh/kWp/Tag). Optional manuell überschreibbar.`,
         },
         {
           term: 'Panel (Wp)',
           description: 'Leistung eines Moduls. Bestimmt die Panelanzahl, nicht die benötigte Gesamtleistung.',
         },
         {
-          term: `Winterfall`,
-          description: `Rechnet mit ${(VDE_SOLAR_WINTER_REDUCTION * 100).toLocaleString('de-DE')} % des Sommerertrags (Modellwert). Er zeigt, was im Dezember von der Anlage übrig bleibt.`,
+          term: 'Winterfall (Dezember)',
+          description: `Wählt Monat 12 der gewählten Region — in Mitteleuropa ${winter.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} kWh/kWp/Tag (${Math.round(winter.seasonFactor * 100)} % des Juni-Referenzwerts).`,
         },
         {
           term: 'Abschlag (%)',
@@ -86,18 +91,17 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
       id: 'beispiel',
       heading: 'Beispiel: 1 000 Wh Tagesbedarf',
       table: {
-        caption:
-          'Modellrechnung für 1 000 Wh Tagesbedarf am 12-V-Bordnetz, 100-Wp-Panels, Ertrag 3,0 kWh/kWp/Tag',
+        caption: `Modellrechnung für 1 000 Wh Tagesbedarf am 12-V-Bordnetz, 100-Wp-Panels, Mitteleuropa Flachdach (Juni ${summer.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} / Dezember ${winter.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} kWh/kWp/Tag)`,
         head: ['Jahreszeit', 'Nötige Leistung', 'Empfehlung', 'MPPT-Ladestrom (12,8 V)'],
         rows: [
           [
-            'Sommer',
+            'Sommer (Juni)',
             `${summer.requiredPeakWatts.toFixed(0)} Wp`,
             `${summer.recommendedPeakWatts} Wp (${summer.panelCount} Panels)`,
             `${summer.expectedChargeCurrentA.toFixed(0)} A`,
           ],
           [
-            'Winter',
+            'Winter (Dezember)',
             `${winter.requiredPeakWatts.toFixed(0)} Wp`,
             `${winter.recommendedPeakWatts} Wp (${winter.panelCount} Panels)`,
             `${winter.expectedChargeCurrentA.toFixed(0)} A`,
@@ -114,7 +118,7 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
       heading: 'Was das Ergebnis nicht sagt',
       list: {
         items: [
-          'Es ist keine Ertragsprognose: Neigung, Azimut, Schattenwurf und regionale Einstrahlung sind nicht modelliert.',
+          'Es ist keine lokale Wetter- oder Ertragsprognose: Fünf europäische Reiseregionen mit 12-Monats-Flachdachkurven sind modelliert, lokale Neigung, Azimut und Einzelverschattung jedoch nicht.',
           'Es sagt nichts über die Batterie — die Auslegung der Kapazität ist eine eigene Rechnung.',
           'Es prüft nicht, ob die Module mechanisch aufs Dach passen; dafür gibt es den Dach-Planer.',
           'Es berücksichtigt keine Verschattung einzelner Panels innerhalb eines Strings; der Abschlag ist eine Pauschale.',
@@ -152,13 +156,12 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
   faq: [
     {
       question: 'Wie viel Watt Solar brauche ich für den Camper?',
-      answer:
-        'Das ergibt sich aus dem Tagesbedarf: Bei 1 000 Wh und 3,0 kWh/kWp/Tag fordert die Rechnung im Sommer rund 400 Wp (vier 100-Wp-Panels), im Winter rund 1 100 Wp. Der Winterwert übersteigt die Dachfläche der meisten Fahrzeuge — dort helfen Landstrom oder Laden während der Fahrt.',
+      answer: `Das ergibt sich aus dem Tagesbedarf: Bei 1 000 Wh auf einem Flachdach in Mitteleuropa fordert die Rechnung im Juni (${summer.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} kWh/kWp/Tag) ${summer.recommendedPeakWatts} Wp (${summer.panelCount} × 100-Wp-Panels), im Dezember (${winter.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} kWh/kWp/Tag) ${winter.recommendedPeakWatts} Wp. Der Winterwert übersteigt die Dachfläche der meisten Fahrzeuge — dort helfen Landstrom oder Laden während der Fahrt.`,
     },
     {
       question: 'Was ist ein realistischer spezifischer Ertrag?',
       answer:
-        'Für eine gut belüftete Süddach-Montage in Mitteleuropa sind 3,0 kWh je kWp und Tag ein üblicher Jahresdurchschnitt (rund 1 100 kWh/kWp). Flache Montage, Ost-West-Ausrichtung, Verschattung durch Luken oder Dachboxen senken den Wert — dann gehört ein Abschlag in die Rechnung.',
+        'Das Modell nutzt statische 12-Monats-Flachdachkurven für fünf europäische Reiseregionen: In Mitteleuropa (48°N) sind das 4,20 kWh/kWp/Tag im Juni, 2,60 kWh/kWp/Tag im September und 0,63 kWh/kWp/Tag (15 %) im Dezember. Verschattung durch Luken oder Dachboxen wird zusätzlich über den Abschlag berücksichtigt.',
     },
     {
       question: 'Warum rechnet der Rechner mit einem Ladezeit-Aufschlag von 15 %?',
@@ -177,21 +180,20 @@ export const SOLARANLAGE_CONTENT: SeoPageContent = {
   sources: [
     {
       label: 'Modellwerte',
-      detail:
-        'Winterertrag 35 % des Sommerwerts (Modellwert für gut geneigte Südlage; flaches Dach 10–20 %), Batterie-Nennspannung 12,8 V je 12-V-Stufe, MPPT-Wirkungsgrad 95 %, Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.',
+      detail: `Fünf europäische Reiseregionen mit 12-Monats-Flachdachkurven (Mitteleuropa Juni ${summer.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} kWh/kWp/Tag, Dezember ${winter.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} kWh/kWp/Tag = ${Math.round(winter.seasonFactor * 100)} %), Batterie-Nennspannung 12,8 V je 12-V-Stufe, MPPT-Wirkungsgrad 95 %, Ladezeit-Aufschlag 1,15 — Modellwerte im 12V-Planer.`,
     },
     {
       label: 'Ertragsstandard',
       detail:
-        '3,0 kWh/kWp/Tag ist ein dokumentierter Eingabestandard im 12V-Planer, kein Messwert für einen konkreten Standort.',
+        'Die regionalen Monatskurven sind statische Flachdach-Richtwerte (0° Dachneigung) im 12V-Planer, kein Messwert für einen konkreten Standort.',
     },
   ],
   assumptions: [
-    'Der Ertragswert gilt für eine gut belüftete Dachmontage ohne Verschattung.',
+    'Der Ertragswert gilt für eine gut belüftete Flachdach-Montage (0°) ohne Verschattung.',
     'Die Auslegung rechnet den Tagesbedarf gegen den Tagesertrag; mehrtägige Schlechtwetterphasen sind nicht modelliert.',
   ],
   limits: [
-    'Keine Standortprognose (Neigung, Azimut, regionale Einstrahlung).',
+    'Keine lokale Wetter- oder Standortprognose (Neigung, Azimut, individueller Schattenwurf).',
     'Keine elektrische String-Auslegung — Sicherungen, Kabel und Laderegler stehen auf der MPPT-Seite.',
     'Keine mechanische Prüfung der Dachfläche.',
   ],

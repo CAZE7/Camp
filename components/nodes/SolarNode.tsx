@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Position } from '@xyflow/react';
 import { type SolarNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
@@ -14,7 +15,7 @@ const SOLAR_INLINE_OPTIONS = {
 } as const;
 
 const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<SolarNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id, SOLAR_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
   const resolvedVoltage = data.vmp ?? data.voltage ?? 0;
@@ -26,18 +27,21 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
     >
       <NodeSymbol kind="solar" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Solarmodul Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Solarmodul')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Solarmodul',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Solarmodul'}
         >
           {data.label || 'Solarmodul'}
@@ -48,40 +52,32 @@ const SolarNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
           <div className="font-semibold text-copper">Leistung: {formatNumberDe(data.watts)} W</div>
         )}
         {editingField === 'vmp' ? (
-          <div className="flex items-center gap-1">
-            <span>Spannung:</span>
-            <input
-              autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>V</span>
-          </div>
+          <InlineNodeInput
+            variant="metric"
+            label="Spannung:"
+            unit="V"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('vmp', resolvedVoltage)}>
+          <div {...getEditableFieldProps('vmp', resolvedVoltage)}>
             Spannung: {formatNumberDe(resolvedVoltage)} V
           </div>
         )}
         {editingField === 'amps' ? (
-          <div className="flex items-center gap-1">
-            <span>Strom:</span>
-            <input
-              autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>A</span>
-          </div>
+          <InlineNodeInput
+            variant="metric"
+            label="Strom:"
+            unit="A"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('amps', data.amps || 0)}>
+          <div {...getEditableFieldProps('amps', data.amps || 0)}>
             Strom: {formatNumberDe(data.amps ?? 0)} A
           </div>
         )}

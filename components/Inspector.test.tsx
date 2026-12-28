@@ -6,6 +6,7 @@ import { loadCustomPresets } from '../lib/domain/customPresets';
 import { CUSTOM_PRESETS_STORAGE_KEY } from '../lib/storageKeys';
 import Inspector from './Inspector';
 import type { PlannerFlowNode } from './nodes/types';
+import { TEMPLATE_AUTARK_24V, TEMPLATE_AUTARK_48V } from './planner/templates';
 import { type Edge } from '@xyflow/react';
 import { type CableEdgeData } from './edges/CableEdge';
 
@@ -1575,6 +1576,180 @@ describe('Inspector Component', () => {
       expect(screen.queryByTestId('inspector-distribute-horizontal')).not.toBeInTheDocument();
       expect(screen.queryByTestId('inspector-multi-duplicate')).not.toBeInTheDocument();
       expect(screen.queryByTestId('inspector-multi-delete')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('DC voltage island resolution in NodeInspector and TypeSpecificInspector', () => {
+    it('shows 12V hardware presets for starter-1 in TEMPLATE_AUTARK_48V and TEMPLATE_AUTARK_24V', () => {
+      for (const template of [TEMPLATE_AUTARK_48V, TEMPLATE_AUTARK_24V]) {
+        const nodes = template.nodes as PlannerFlowNode[];
+        const edges = template.edges as Edge[];
+        const starterNode = nodes.find((n) => n.id === 'starter-1');
+        expect(starterNode).toBeDefined();
+        if (!starterNode) continue;
+
+        const { unmount } = render(
+          <Inspector selectedNode={starterNode} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />
+        );
+
+        fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+        const listbox = screen.getByRole('listbox');
+        const optionsText = listbox.textContent ?? '';
+        expect(optionsText).toMatch(/12\s*V/i);
+        expect(screen.queryByText(/nur für 48 V/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/nur für 24 V/i)).not.toBeInTheDocument();
+
+        unmount();
+      }
+    });
+
+    it('produces no arc-flash alert for 32V fuses on the 12V starter island in 48V and 24V templates', () => {
+      for (const template of [TEMPLATE_AUTARK_48V, TEMPLATE_AUTARK_24V]) {
+        const baseNodes = template.nodes as PlannerFlowNode[];
+        const baseEdges = template.edges as Edge[];
+        for (const fuseType of ['ato', 'midi', 'mega', 'anl'] as const) {
+          const starterFuse: PlannerFlowNode = {
+            id: `starter-fuse-${fuseType}`,
+            type: 'fuse',
+            position: { x: 220, y: 240 },
+            data: { label: 'Starter-Sicherung', rating: 60, fuseType },
+          };
+          const nodes = [...baseNodes, starterFuse];
+          const edges: Edge[] = [
+            ...baseEdges,
+            {
+              id: `e-starter-fuse-${fuseType}`,
+              source: 'starter-1',
+              sourceHandle: 'plus',
+              target: starterFuse.id,
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V', length: 0.3, crossSection: 16 },
+            },
+          ];
+
+          const { unmount } = render(
+            <Inspector selectedNode={starterFuse} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />
+          );
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+          unmount();
+        }
+      }
+    });
+
+    it('triggers red arc-flash alert for a 32V fuse on a 48V secondary island inside a 12V plan', () => {
+      const house12: PlannerFlowNode = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '12V Aufbau',
+          role: 'house',
+          nominalVoltage: 12.8,
+          capacity: 200,
+          chemistry: 'LiFePO4',
+        },
+      };
+      const dcdc: PlannerFlowNode = {
+        id: 'dcdc-48',
+        type: 'dcdcCharger',
+        position: { x: 200, y: 0 },
+        data: { label: 'DC-DC 12/48', amps: 15 },
+      };
+      const secondary48: PlannerFlowNode = {
+        id: 'bat-48-sec',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: {
+          label: '48V Sekundär',
+          role: 'starter',
+          nominalVoltage: 51.2,
+          capacity: 50,
+          chemistry: 'LiFePO4',
+        },
+      };
+      const fuse48: PlannerFlowNode = {
+        id: 'fuse-48-sec',
+        type: 'fuse',
+        position: { x: 600, y: 0 },
+        data: { label: '48V Sicherung', rating: 60, fuseType: 'midi' },
+      };
+      const nodes = [house12, dcdc, secondary48, fuse48];
+      const edges: Edge[] = [
+        {
+          id: 'e-12-dcdc',
+          source: 'bat-12',
+          sourceHandle: 'plus',
+          target: 'dcdc-48',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-dcdc-48',
+          source: 'dcdc-48',
+          sourceHandle: 'plus',
+          target: 'bat-48-sec',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-48-fuse',
+          source: 'bat-48-sec',
+          sourceHandle: 'plus',
+          target: 'fuse-48-sec',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+      ];
+
+      render(<Inspector selectedNode={fuse48} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />);
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent(/51,2 V/i);
+      expect(alert).toHaveTextContent(/Lichtbogengefahr/i);
+    });
+
+    it('suppresses guessed fuse arc-flash alerts on a conflicted voltage island (Rule M)', () => {
+      const bat12: PlannerFlowNode = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '12V', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      const bat48: PlannerFlowNode = {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: '48V', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      const conflictFuse: PlannerFlowNode = {
+        id: 'fuse-conflict',
+        type: 'fuse',
+        position: { x: 200, y: 60 },
+        data: { label: 'Konflikt-Sicherung', rating: 60, fuseType: 'midi' },
+      };
+      const nodes = [bat12, bat48, conflictFuse];
+      const edges: Edge[] = [
+        {
+          id: 'e-12-conflict',
+          source: 'bat-12',
+          sourceHandle: 'plus',
+          target: 'fuse-conflict',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-48-conflict',
+          source: 'bat-48',
+          sourceHandle: 'plus',
+          target: 'fuse-conflict',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+      ];
+
+      render(
+        <Inspector selectedNode={conflictFuse} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
 });

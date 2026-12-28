@@ -12,7 +12,9 @@ import {
 } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import type { PlannerState } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { useRevisionGatedSnapshot } from '../hooks/useRevisionGatedSnapshot';
 import { getMemoizedSingleLineProjection } from '../utils/singleLineProjection';
 import {
   CANVAS_SEARCH_STATE_EVENT,
@@ -66,6 +68,22 @@ function isFocusableVisible(element: HTMLElement): boolean {
   return true;
 }
 
+function readSearchGraphSnapshot(state: PlannerState) {
+  return {
+    nodes: state.nodes,
+    edges: state.edges,
+    waterNodes: state.waterNodes,
+    waterEdges: state.waterEdges,
+  };
+}
+
+function selectSearchGraphInvalidationKey(state: PlannerState): string {
+  const isWater = state.viewMode === 'water';
+  const planNodeCount = isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0);
+  const planEdgeCount = isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0);
+  return `${state.viewMode}:${state.planView}:${state.electricalRevision ?? 0}:${planNodeCount}:${planEdgeCount}`;
+}
+
 function CanvasSearchPanel({
   variant,
   query,
@@ -78,66 +96,35 @@ function CanvasSearchPanel({
   const [activeIndex, setActiveIndex] = useState(0);
   const hasFocusedCurrentRef = useRef(false);
 
-  const {
-    viewMode,
-    planView,
-    electricalRevision,
-    contentRevision,
-    planNodeCount,
-    planEdgeCount,
-    fallbackNodes,
-    fallbackEdges,
-    fallbackWaterNodes,
-    fallbackWaterEdges,
-  } = usePlannerStore(
-    useShallow((state) => {
-      const isWater = state.viewMode === 'water';
-      const hasContentRev = typeof state.contentRevision === 'number';
-      return {
-        viewMode: state.viewMode,
-        planView: state.planView,
-        electricalRevision: state.electricalRevision,
-        contentRevision: state.contentRevision,
-        planNodeCount: isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0),
-        planEdgeCount: isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0),
-        fallbackNodes: hasContentRev ? null : state.nodes,
-        fallbackEdges: hasContentRev ? null : state.edges,
-        fallbackWaterNodes: hasContentRev ? null : state.waterNodes,
-        fallbackWaterEdges: hasContentRev ? null : state.waterEdges,
-      };
-    })
+  const { viewMode, planView, electricalRevision } = usePlannerStore(
+    useShallow((state) => ({
+      viewMode: state.viewMode,
+      planView: state.planView,
+      electricalRevision: state.electricalRevision,
+    }))
+  );
+
+  const { snapshot: graphArrays } = useRevisionGatedSnapshot(
+    'contentRevision',
+    readSearchGraphSnapshot,
+    selectSearchGraphInvalidationKey
   );
 
   const graphSource = useMemo(() => {
-    const state = usePlannerStore.getState();
-    const resolvedNodes = fallbackNodes ?? state.nodes;
-    const resolvedEdges = fallbackEdges ?? state.edges;
     const singleLineProjection =
       viewMode === 'electric' && planView === 'single-line'
-        ? getMemoizedSingleLineProjection(resolvedNodes, resolvedEdges, electricalRevision ?? 0)
+        ? getMemoizedSingleLineProjection(graphArrays.nodes, graphArrays.edges, electricalRevision ?? 0)
         : null;
     return {
       viewMode,
       planView,
       singleLineProjection,
-      nodes: resolvedNodes,
-      edges: resolvedEdges,
-      waterNodes: fallbackWaterNodes ?? state.waterNodes,
-      waterEdges: fallbackWaterEdges ?? state.waterEdges,
+      nodes: graphArrays.nodes,
+      edges: graphArrays.edges,
+      waterNodes: graphArrays.waterNodes,
+      waterEdges: graphArrays.waterEdges,
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Graph-Arrays werden gezielt bei Änderungen von viewMode, planView, electricalRevision, contentRevision oder Elementanzahl (bzw. Fallback-Arrays in Teil-Mocks) über getState() gelesen.
-  }, [
-    viewMode,
-    planView,
-    electricalRevision,
-    contentRevision,
-    planNodeCount,
-    planEdgeCount,
-    fallbackNodes,
-    fallbackEdges,
-    fallbackWaterNodes,
-    fallbackWaterEdges,
-  ]);
+  }, [viewMode, planView, electricalRevision, graphArrays]);
 
   const totalElements = useMemo(() => countSearchableElements(graphSource), [graphSource]);
 

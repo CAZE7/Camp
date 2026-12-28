@@ -15,6 +15,7 @@ const sampleItems: readonly BeispieleCardItem[] = [
     systemVoltage: 12,
     has230v: false,
     isEbl: false,
+    isPowerstation: false,
     guideLinks: [],
   },
   {
@@ -28,6 +29,7 @@ const sampleItems: readonly BeispieleCardItem[] = [
     systemVoltage: 12,
     has230v: true,
     isEbl: false,
+    isPowerstation: false,
     guideLinks: [],
   },
   {
@@ -41,6 +43,21 @@ const sampleItems: readonly BeispieleCardItem[] = [
     systemVoltage: 24,
     has230v: true,
     isEbl: false,
+    isPowerstation: false,
+    guideLinks: [],
+  },
+  {
+    id: 'powerstation-hybrid',
+    label: 'Powerstation Hybrid (12 V + 230 V)',
+    description: 'All-in-One Powerstation mit Solar, Alternator Charger und 12-V-Unterverteilung.',
+    badge: '12 V · Powerstation Hybrid',
+    href: '/planer/?template=powerstation-hybrid',
+    detailPath: '/beispiele/powerstation-hybrid/',
+    specStrip: '2.048 Wh LiFePO4 · 400 W Solar · 2.400 W WR',
+    systemVoltage: 12,
+    has230v: true,
+    isEbl: false,
+    isPowerstation: true,
     guideLinks: [],
   },
 ];
@@ -77,14 +94,29 @@ describe('BeispieleGalleryClient', () => {
     expect(liveRegion.textContent).toBe('Filter 48 V: 0 Vorlagen angezeigt.');
     expect(screen.queryAllByRole('article')).toHaveLength(0);
 
-    // Plural (3 Vorlagen) when resetting to Alle
-    const btnAll = screen.getByRole('button', { name: 'Alle (3)' });
+    // Plural (4 Vorlagen) when resetting to Alle
+    const btnAll = screen.getByRole('button', { name: 'Alle (4)' });
     btnAll.focus();
     fireEvent.click(btnAll);
     expect(btnAll).toHaveAttribute('aria-pressed', 'true');
     expect(btnAll).toHaveFocus();
-    expect(liveRegion.textContent).toBe('Filter Alle: 3 Vorlagen angezeigt.');
-    expect(screen.getAllByRole('article')).toHaveLength(3);
+    expect(liveRegion.textContent).toBe('Filter Alle: 4 Vorlagen angezeigt.');
+    expect(screen.getAllByRole('article')).toHaveLength(4);
+  });
+
+  it('filters to Powerstation templates when clicking the Powerstation chip', () => {
+    render(<BeispieleGalleryClient items={sampleItems} />);
+    const liveRegion = screen.getByTestId('beispiele-filter-status');
+    const btnPowerstation = screen.getByRole('button', { name: 'Powerstation' });
+
+    btnPowerstation.focus();
+    fireEvent.click(btnPowerstation);
+    expect(btnPowerstation).toHaveAttribute('aria-pressed', 'true');
+    expect(btnPowerstation).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter Powerstation: 1 Vorlage angezeigt.');
+    const articles = screen.getAllByRole('article');
+    expect(articles).toHaveLength(1);
+    expect(articles[0]).toHaveTextContent('Powerstation Hybrid (12 V + 230 V)');
   });
 
   it('mutates DOM text with a non-breaking space when clicking the same filter repeatedly', () => {
@@ -94,11 +126,38 @@ describe('BeispieleGalleryClient', () => {
 
     btn12v.focus();
     fireEvent.click(btn12v);
-    expect(liveRegion.textContent).toBe('Filter 12 V: 2 Vorlagen angezeigt.');
+    expect(liveRegion.textContent).toBe('Filter 12 V: 3 Vorlagen angezeigt.');
     expect(btn12v).toHaveFocus();
 
     fireEvent.click(btn12v);
-    expect(liveRegion.textContent).toBe('Filter 12 V: 2 Vorlagen angezeigt.\u00A0');
+    expect(liveRegion.textContent).toBe('Filter 12 V: 3 Vorlagen angezeigt.\u00A0');
     expect(btn12v).toHaveFocus();
+  });
+
+  it('rendert Passend-dazu-Links mit dauerhafter Unterstreichung, text-copper und Fokusring', () => {
+    const itemsWithGuides: readonly BeispieleCardItem[] = [
+      {
+        ...sampleItems[0]!,
+        guideLinks: [
+          { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt' },
+          { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen' },
+        ],
+      },
+    ];
+
+    render(<BeispieleGalleryClient items={itemsWithGuides} />);
+
+    for (const label of ['Kabelquerschnitt', 'Sicherungen']) {
+      const link = screen.getByRole('link', { name: label });
+      expect(link).toHaveClass(
+        'text-copper',
+        'underline',
+        'underline-offset-4',
+        'font-medium',
+        'focus-visible:outline-2',
+        'focus-visible:outline-offset-2',
+        'focus-visible:outline-oxide'
+      );
+    }
   });
 });

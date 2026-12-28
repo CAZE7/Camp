@@ -1,10 +1,11 @@
 'use client';
 
 import type React from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Download, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
+import { requestConfirm } from '../ui/ConfirmDialog';
 import { Button } from '../ui/button';
 import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
 import {
@@ -111,6 +112,14 @@ export interface CustomPresetManagerModalProps {
 }
 
 export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: CustomPresetManagerModalProps) {
+  if (!open) return null;
+  return <CustomPresetManagerModalContent onClose={onClose} returnFocusRef={returnFocusRef} />;
+}
+
+function CustomPresetManagerModalContent({
+  onClose,
+  returnFocusRef,
+}: Omit<CustomPresetManagerModalProps, 'open'>) {
   const { presets, createPreset, updatePreset, duplicatePreset, removePreset, exportJson, importJson } =
     useCustomPresets();
 
@@ -120,7 +129,9 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
   const [form, setForm] = useState<FormState>(() => createEmptyForm('battery'));
   const [feedback, setFeedback] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingDeleteFocusRef = useRef<{ type: 'option'; id: string } | { type: 'new' } | null>(null);
 
   const selectedRecord = useMemo(
     () => (selectedId ? (presets.find((p) => p.id === selectedId) ?? null) : null),
@@ -274,17 +285,58 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
     }
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!selectedRecord) return;
+    const targetId = selectedRecord.id;
     const removedLabel = selectedRecord.label;
-    removePreset(selectedRecord.id);
+    const confirmed = await requestConfirm(
+      `Eigenes Modell „${removedLabel}“ wirklich unwiderruflich löschen?`
+    );
+    if (!confirmed) return;
+
+    const deletedIndex = filteredPresets.findIndex((preset) => preset.id === targetId);
+    const remaining = filteredPresets.filter((preset) => preset.id !== targetId);
+    const nextPreset =
+      remaining.length > 0
+        ? remaining[deletedIndex >= 0 ? Math.min(deletedIndex, remaining.length - 1) : 0]
+        : undefined;
+
+    if (nextPreset) {
+      pendingDeleteFocusRef.current = { type: 'option', id: nextPreset.id };
+    } else {
+      pendingDeleteFocusRef.current = { type: 'new' };
+    }
+
+    removePreset(targetId);
     setSelectedId(null);
-    setFocusedPresetId(null);
+    setFocusedPresetId(nextPreset?.id ?? null);
     setForm(createEmptyForm('battery'));
     setFeedback({ tone: 'info', text: `„${removedLabel}“ gelöscht.` });
   };
 
+  useEffect(() => {
+    const pending = pendingDeleteFocusRef.current;
+    if (!pending) return;
+    pendingDeleteFocusRef.current = null;
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (pending.type === 'option') {
+        const optionNode = optionRefs.current.get(pending.id);
+        if (optionNode) {
+          optionNode.focus();
+          return;
+        }
+      }
+      newButtonRef.current?.focus();
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [filteredPresets]);
+
   const handleExport = () => {
+    if (presets.length === 0) return;
     const json = exportJson();
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -325,7 +377,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
 
   return (
     <AccessibleDialog
-      open={open}
+      open
       onClose={onClose}
       hideHeader
       title="Eigene Modelle verwalten"
@@ -371,6 +423,10 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
             variant="outline"
             size="sm"
             data-testid="custom-preset-export-btn"
+            disabled={presets.length === 0}
+            title={
+              presets.length === 0 ? 'Noch keine eigenen Modelle zum Exportieren gespeichert' : undefined
+            }
             onClick={handleExport}
             className="gap-1.5"
           >
@@ -438,6 +494,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
               />
             </div>
             <Button
+              ref={newButtonRef}
               type="button"
               size="sm"
               data-testid="custom-preset-new"
@@ -1256,7 +1313,9 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                 size="sm"
                 data-testid="custom-preset-delete"
                 disabled={!selectedRecord}
-                onClick={handleDelete}
+                onClick={() => {
+                  void handleDelete();
+                }}
                 className="flex-1 gap-1.5 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive sm:flex-none"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

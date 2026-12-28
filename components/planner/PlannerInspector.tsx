@@ -2,7 +2,7 @@ import React from 'react';
 import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import Inspector from '../Inspector';
 import { usePlannerStore } from '../../store/usePlannerStore';
-import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
+import { selectPlannerCapabilities, selectPlannerContentCapabilities } from '../../store/plannerCapabilities';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../lib/store';
 import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
@@ -129,6 +129,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     includeEnergyBalance: false,
   });
   const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
 
   const handleChangeIntent = React.useCallback(
     (id: string, intent: 'auto' | 'user' | 'locked') => {
@@ -208,9 +209,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
             hideHeader={hideHeader}
             vehicleTemplateId={vehicleTemplateId}
             onChangeVehicleTemplateId={readOnlyShare ? undefined : setVehicleTemplateId}
-            onRecalculateCableLengths={
-              readOnlyShare || viewMode === 'water' || nodes.length === 0 ? undefined : autoWireSystem
-            }
+            onRecalculateCableLengths={contentCapabilities.canAutoWirePlan ? autoWireSystem : undefined}
           />
         </div>
       </div>

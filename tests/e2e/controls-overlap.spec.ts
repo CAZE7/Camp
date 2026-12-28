@@ -201,6 +201,15 @@ test.describe('Tablet-Inspector verankert am Arbeitsbereich', () => {
       await expect(roBanner).toBeVisible();
       await expect(editAsCopyBtn).toBeVisible();
 
+      // Im Nur-Lese-Modus dürfen Bauteilkarten weder `cursor-text` tragen noch
+      // per Doppelklick Inline-Eingabefelder öffnen.
+      const roElectricNodes = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)');
+      await expect(roElectricNodes.first()).toBeVisible();
+      await expect(page.locator('.react-flow__node .cursor-text')).toHaveCount(0);
+      const firstRoLabel = roElectricNodes.first().locator('.font-bold').first();
+      await firstRoLabel.dblclick();
+      await expect(page.locator('.react-flow__node input, .react-flow__node select')).toHaveCount(0);
+
       // Tablet-Inspector im Nur-Lese-Modus über das Ansicht-Menü öffnen.
       if (!(await inspector.isVisible())) {
         await openMenubar(page, 'ansicht');
@@ -222,4 +231,46 @@ test.describe('Tablet-Inspector verankert am Arbeitsbereich', () => {
       await assertElementHitAtCenter(editAsCopyBtn, 'readonly-edit-as-copy');
     });
   }
+});
+
+async function selectPlanView(page: Page, view: 'detail' | 'single-line' | 'circuits'): Promise<void> {
+  const button = page.getByTestId(`plan-view-${view}`);
+  const phoneToggle = page.getByTestId('phone-controls-toggle');
+  if (!(await button.isVisible().catch(() => false)) && (await phoneToggle.isVisible().catch(() => false))) {
+    await phoneToggle.click();
+  }
+  await expect(button).toBeVisible();
+  await button.click();
+  if (
+    (await phoneToggle.isVisible().catch(() => false)) &&
+    (await phoneToggle.getAttribute('aria-expanded')) === 'true'
+  ) {
+    await phoneToggle.click();
+  }
+}
+
+test.describe('Stromkreise-Ansicht ohne überlagerndes Canvas-EmptyState', () => {
+  test('zeigt im leeren Elektrikplan in Stromkreise nur circuit-table-empty ohne Batterie-Overlay', async ({
+    page,
+  }) => {
+    await openPlanner(page);
+    await showCanvas(page);
+
+    await selectPlanView(page, 'circuits');
+
+    const circuitEmpty = page.getByTestId('circuit-table-empty');
+    await expect(circuitEmpty).toBeVisible();
+    await expect(circuitEmpty).toContainText('Noch keine Verbraucher-Stromkreise');
+    await assertElementHitAtCenter(circuitEmpty, 'circuit-table-empty');
+
+    await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toHaveCount(0);
+
+    // Rückwechsel in Detailplan und Einlinien zeigt das Canvas-EmptyState wieder sofort an.
+    await selectPlanView(page, 'detail');
+    await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toBeVisible();
+
+    await selectPlanView(page, 'single-line');
+    await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toBeVisible();
+  });
 });

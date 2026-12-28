@@ -131,11 +131,13 @@ export const TOOL_DEEP_LINKS = [
     name: 'Solaranlagen-Rechner',
     pagePath: '/rechner/solaranlage/',
     queryTemplate:
-      '?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}',
+      '?dailyEnergyWh={dailyEnergyWh}&region={region}&month={month}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}',
     exampleQuery:
-      '?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10',
+      '?dailyEnergyWh=1000&region=central_europe&month=6&systemVoltageV=12&panelWatts=200&deratePercent=10',
     queryParams: [
       'dailyEnergyWh',
+      'region',
+      'month',
       'yieldKwhPerKwpDay',
       'systemVoltageV',
       'panelWatts',

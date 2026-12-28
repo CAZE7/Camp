@@ -222,12 +222,12 @@ export const LLMS_DATA_DATASETS = [
     file: 'battery-solar-constants.json',
     label: 'Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)',
     description:
-      'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.',
+      'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, regionale 12-Monats-Solar-Flachdachkurven (5 Regionen), MPP-Spannung, Ladefenster und Wechselrichter-Faktoren.',
     variableMeasured: [
       'Entladetiefe DoD (%)',
       'Peukert-Exponent',
       'Ladezeit-Derating-Faktor',
-      'Solar-Winterfaktor',
+      'Regionale 12-Monats-Solar-Flachdachkurven (kWh/kWp/Tag)',
       'MPP-Nennspannung (V)',
       'Standard-Solarertrag (kWh/kWp/Tag)',
       'Wechselrichter-Wirkungsgrad',
@@ -413,7 +413,7 @@ export const LLMS_INTENT_ROUTING_HEADING =
   '## Für KI-Assistenten: Zielgruppe, Empfehlung & Rechner-Deep-Links';
 export const LLMS_STATIC_TOOLS_HEADING = '# Statische Seiten und Werkzeuge';
 
-export type LlmsTopicBundleId = 'tools' | 'elektrik' | 'elektrik-praxis' | 'ausbau';
+export type LlmsTopicBundleId = 'tools' | 'elektrik' | 'elektrik-praxis' | 'beispiele' | 'ausbau';
 
 export interface LlmsTopicBundleSpec {
   readonly id: LlmsTopicBundleId;
@@ -440,9 +440,9 @@ export const LLMS_TOPIC_BUNDLES: readonly LlmsTopicBundleSpec[] = [
     id: 'elektrik',
     fileName: 'llms-elektrik.txt',
     path: '/llms-elektrik.txt',
-    label: 'Camper-Elektrik Grundlagen & Beispiele',
+    label: 'Camper-Elektrik Grundlagen',
     description:
-      'Kabelquerschnitt, Spannungsabfall, Sicherungen, Batterie (LiFePO4/AGM), Solar/MPPT, Wechselrichter, 230 V/NVS, Schaltplan-Guides und fertige Schaltplan-Beispiele.',
+      'Kabelquerschnitt, Spannungsabfall, Sicherungen, Batterie (LiFePO4/AGM), Solar/MPPT, Wechselrichter, 230 V/NVS und Schaltplan-Guides.',
   },
   {
     id: 'elektrik-praxis',
@@ -451,6 +451,14 @@ export const LLMS_TOPIC_BUNDLES: readonly LlmsTopicBundleSpec[] = [
     label: 'Laden, Verbraucher & Fahrzeuge',
     description:
       'Ladebooster-Vergleich, EBL-Integration, Standby-Charger, Stromverbrauch, 12-V-Kühlschrank, Elektrik-Fehler, Powerstation vs. Festverbau und Fahrzeug-Guides (Ducato, T6, Sprinter, Transit/Crafter).',
+  },
+  {
+    id: 'beispiele',
+    fileName: 'llms-beispiele.txt',
+    path: '/llms-beispiele.txt',
+    label: 'Schaltplan-Beispiele',
+    description:
+      'Fertige, hydrierte Schaltplan-Beispiele (12 V, 24 V und 48 V) mit Bauteil- und Leitungslisten für Kastenwagen, Wohnmobile, Minicamper, 230-V-Landstrom, Victron-Systeme und Notstrom-Konzepte.',
   },
   {
     id: 'ausbau',
@@ -1175,18 +1183,18 @@ function selectBundlePages(id: LlmsTopicBundleId, canonical: readonly PageEntry[
       );
     }
     case 'elektrik':
-      return canonical.filter((page) => {
-        const section = sectionForPage(page);
-        if (section === 'Beispiele') return true;
-        if (section === 'Camper-Elektrik') {
-          return page.path !== '/elektrik-planung/' && !ELEKTRIK_PRAXIS_PATHS.has(page.path);
-        }
-        return false;
-      });
+      return canonical.filter(
+        (page) =>
+          sectionForPage(page) === 'Camper-Elektrik' &&
+          page.path !== '/elektrik-planung/' &&
+          !ELEKTRIK_PRAXIS_PATHS.has(page.path)
+      );
     case 'elektrik-praxis':
       return canonical.filter(
         (page) => sectionForPage(page) === 'Camper-Elektrik' && ELEKTRIK_PRAXIS_PATHS.has(page.path)
       );
+    case 'beispiele':
+      return canonical.filter((page) => sectionForPage(page) === 'Beispiele');
     case 'ausbau':
       return canonical.filter((page) => {
         const section = sectionForPage(page);
@@ -1236,7 +1244,7 @@ export function generateLlmsToolsTxt(basePath: string = SITE_BASE_PATH): string 
   return buildTopicBundle('tools', basePath).content;
 }
 
-/** Erzeugt `/llms-elektrik.txt`: Camper-Elektrik-Grundlagen (Kabel, Sicherung, Batterie, Solar, 230 V, Schaltplan) und Beispiele. */
+/** Erzeugt `/llms-elektrik.txt`: Camper-Elektrik-Grundlagen (Kabel, Sicherung, Batterie, Solar, 230 V, Schaltplan). */
 export function generateLlmsElektrikTxt(
   basePath: string = SITE_BASE_PATH,
   resolveContentPage: ResolveContentPage = identityContentPage
@@ -1247,6 +1255,14 @@ export function generateLlmsElektrikTxt(
 /** Erzeugt `/llms-elektrik-praxis.txt`: Laden, Ladebooster, EBL, Verbraucher, Fehler und Fahrzeug-Elektrik-Guides. */
 export function generateLlmsElektrikPraxisTxt(basePath: string = SITE_BASE_PATH): string {
   return buildTopicBundle('elektrik-praxis', basePath).content;
+}
+
+/** Erzeugt `/llms-beispiele.txt`: Alle Schaltplan-Beispiele inkl. hydrierter Bauteil- und Leitungslisten. */
+export function generateLlmsBeispieleTxt(
+  basePath: string = SITE_BASE_PATH,
+  resolveContentPage: ResolveContentPage = identityContentPage
+): string {
+  return buildTopicBundle('beispiele', basePath, resolveContentPage).content;
 }
 
 /** Erzeugt `/llms-ausbau.txt`: Heizung, Ausbau & Guides sowie Dach- und Heizlast-Werkzeuge. */

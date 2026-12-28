@@ -3,6 +3,7 @@ import React, { useContext, useEffect, useMemo, useRef } from 'react';
 import { Position, useEdges, useNodes, useUpdateNodeInternals, type Node } from '@xyflow/react';
 import { type InverterNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { type CommonNodeData } from './types';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
@@ -11,8 +12,12 @@ import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
 
+function positiveFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
 const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<InverterNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
 
@@ -20,7 +25,12 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
   const nodes = useNodes<Node<CommonNodeData>>();
   const edges = useEdges();
   const updateNodeInternals = useUpdateNodeInternals();
-  const dcInputVoltage = useMemo(() => getDisplaySystemVoltage(nodes), [nodes]);
+  const configuredDcVoltage =
+    positiveFiniteNumber(data.nominalVoltage) ?? positiveFiniteNumber(data.systemVoltageV);
+  const dcInputVoltage = useMemo(
+    () => configuredDcVoltage ?? getDisplaySystemVoltage(nodes),
+    [configuredDcVoltage, nodes]
+  );
 
   const overloadStats = useMemo(() => {
     const concurrentDevices = data.concurrentDevices || [];
@@ -80,18 +90,21 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     >
       <NodeSymbol kind="inverter" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Wechselrichter Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Wechselrichter')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Wechselrichter',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Wechselrichter'}
         >
           {data.label || 'Wechselrichter'}
@@ -112,7 +125,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
-        <div>{dcInputVoltage} V Eingang / 230 V Ausgang</div>
+        <div>{formatNumberDe(dcInputVoltage)} V Eingang / 230 V Ausgang</div>
         {showAcIn && <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>}
         <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
         {overloadStats.continuousPower > 0 && (
