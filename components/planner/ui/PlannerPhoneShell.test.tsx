@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 
 /**
  * Handy-Hülle — Vertrag aus Spezifikation §5–§8.
@@ -652,16 +653,38 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(slot).toHaveAttribute('role', 'status');
   });
 
-  it('Meldungsplatz: ein offener Dialog gewinnt — die Meldung bleibt gespeichert', () => {
+  it('Meldungsplatz: ein offener Dialog gewinnt — die Meldung bleibt gespeichert und es wird kein Body-Observer angehängt', () => {
     planState.plannerMessage = { type: 'error', message: 'Export fehlgeschlagen.' };
-    const dialog = document.createElement('div');
-    dialog.setAttribute('role', 'dialog');
-    document.body.appendChild(dialog);
+    const observeSpy = vi.spyOn(MutationObserver.prototype, 'observe');
 
-    render(<PlannerPhoneMessageBar entryMessage={null} />);
-    expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+    try {
+      const { rerender, unmount } = render(
+        <>
+          <PlannerPhoneMessageBar entryMessage={null} />
+          <AccessibleDialog open onClose={vi.fn()} title="Testdialog">
+            <p>Dialoginhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+      expect(observeSpy).not.toHaveBeenCalledWith(document.body, expect.anything());
 
-    dialog.remove();
+      rerender(
+        <>
+          <PlannerPhoneMessageBar entryMessage={null} />
+          <AccessibleDialog open={false} onClose={vi.fn()} title="Testdialog">
+            <p>Dialoginhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      const slot = screen.getByTestId('planner-message-slot');
+      expect(slot).toHaveAttribute('data-empty', 'false');
+      expect(slot).toHaveTextContent('Export fehlgeschlagen.');
+
+      unmount();
+    } finally {
+      observeSpy.mockRestore();
+    }
   });
 
   it('Schreibgeschützte Ansicht: Bauteile blendet Hinzufügen und Batterie hinzufügen aus', () => {
