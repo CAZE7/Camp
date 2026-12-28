@@ -1,7 +1,10 @@
 import type { Metadata } from 'next';
 
 import { markdownPathForRoute } from '@/lib/seo/llms';
+import { DEFAULT_PREVIEW_IMAGE, type PreviewImage } from '@/lib/seo/previewImages';
 import { SITE_NAME, siteUrl } from '@/lib/site';
+
+export { DEFAULT_PREVIEW_IMAGE, type PreviewImage };
 
 /**
  * app/siteMetadata.ts — die Felder des Kopfbereichs einer Seite entstehen an
@@ -16,14 +19,6 @@ import { SITE_NAME, siteUrl } from '@/lib/site';
  * (Vorlage). Seiten, deren Titel bereits vollständig ist, setzen
  * `absoluteTitle` — dann bleibt der Titel unverändert.
  */
-
-/** Vorschaubild, das gilt, wenn eine Seite kein eigenes mitbringt. */
-export const DEFAULT_PREVIEW_IMAGE = {
-  path: '/og/12v-planer.png',
-  width: 1200,
-  height: 630,
-  alt: '12V-Planer — Werkzeuge für den Camper-Ausbau: Elektrik, Dach und Heizlast',
-} as const;
 
 /**
  * Anweisung für Seiten, die in den Index gehören. `max-image-preview: large`
@@ -40,13 +35,6 @@ export const INDEXABLE_ROBOTS = {
 
 /** Anweisung für Ansichten ohne eigenen Inhalt: nicht aufnehmen, aber folgen. */
 export const NOINDEX_ROBOTS = { index: false, follow: true } as const;
-
-export type PreviewImage = {
-  path: string;
-  width: number;
-  height: number;
-  alt: string;
-};
 
 type PageMetadataInput = {
   /** Titel ohne Markenzusatz (der Wurzel-Layout ergänzt ihn). */
