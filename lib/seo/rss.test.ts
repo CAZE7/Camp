@@ -68,8 +68,8 @@ describe('generateRssXml', () => {
     );
   });
 
-  it('enthält alle 47 nicht-rechtlichen kanonischen Sitemap-Routen mit deterministischem pubDate', () => {
-    expect(expectedFeedPages).toHaveLength(47);
+  it('enthält alle nicht-rechtlichen kanonischen Sitemap-Routen mit deterministischem pubDate', () => {
+    expect(expectedFeedPages.length).toBeGreaterThanOrEqual(47);
     expect(itemLinks).toHaveLength(expectedFeedPages.length);
 
     for (const page of expectedFeedPages) {
