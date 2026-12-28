@@ -34,8 +34,10 @@ import type React from 'react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import type { PlannerState } from '../../store/slices/types';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectDomainCapabilities, selectPlannerCapabilities } from '../../store/plannerCapabilities';
+import { useRevisionGatedSnapshot } from './hooks/useRevisionGatedSnapshot';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -292,35 +294,59 @@ const SEVERITY_STYLES: Readonly<
   },
 };
 
+const EMPTY_NODES: PlannerState['nodes'] = [];
+const EMPTY_EDGES: PlannerState['edges'] = [];
+
+function readElectricGraph(state: PlannerState) {
+  return {
+    nodes: state.nodes ?? EMPTY_NODES,
+    edges: state.edges ?? EMPTY_EDGES,
+  };
+}
+
+function selectElectricGraphCountsKey(state: PlannerState): string {
+  return `${state.nodes?.length ?? 0}:${state.edges?.length ?? 0}`;
+}
+
+type AutoWirePreview = NonNullable<PlannerState['autoWirePreview']>;
+
 export function AutoWireReviewModal() {
+  // The preview itself is the source of truth. This also opens the dialog when
+  // the lazy-loaded modal mounts after the store action; no timing-sensitive
+  // CustomEvent is required. Clean proposals still require explicit approval.
   const preview = usePlannerStore((state) => state.autoWirePreview);
+  if (!preview) return null;
+  return <AutoWireReviewDialog preview={preview} />;
+}
+
+function AutoWireReviewDialog({ preview }: { preview: AutoWirePreview }) {
   // „Vorher" ist der AKTUELLE Plan: Er wird erst mit „Anwenden" überschrieben.
   // Der Dialog ist fokusgefangen — der Vorschlag bleibt bis zur Entscheidung
   // unverändert. Ein Zähler-Vergleich verhindert trotzdem, dass bei einem
   // zwischenzeitlich geänderten Plan falsche Vorher-Werte gezeigt werden.
-  const currentEdges = usePlannerStore((state) => state.edges);
-  const currentNodes = usePlannerStore((state) => state.nodes);
+  const { snapshot: electricGraph } = useRevisionGatedSnapshot(
+    'electricalRevision',
+    readElectricGraph,
+    selectElectricGraphCountsKey
+  );
+  const currentEdges = electricGraph.edges;
+  const currentNodes = electricGraph.nodes;
   const apply = usePlannerStore((state) => state.applyAutoWirePreview);
   const dismiss = usePlannerStore((state) => state.dismissAutoWirePreview);
   const capabilities = usePlannerStore(selectPlannerCapabilities);
   const domainCapabilities = usePlannerStore(selectDomainCapabilities);
 
-  // The preview itself is the source of truth. This also opens the dialog when
-  // the lazy-loaded modal mounts after the store action; no timing-sensitive
-  // CustomEvent is required. Clean proposals still require explicit approval.
-  const open = !!preview;
-
-  const summary = useMemo(() => {
-    if (!preview) return null;
-    return summarizeReport(preview.report, preview.previousEdgeCount, preview.edges.length);
-  }, [preview]);
+  const summary = useMemo(
+    () => summarizeReport(preview.report, preview.previousEdgeCount, preview.edges.length),
+    [preview]
+  );
 
   // P0-3: Der Vorschlag muss vor der Übernahme erklären, WARUM Querschnitt
   // und Sicherung von der 0,7-Pauschale abweichen — sonst wäre die
   // Verlegebedingung eine unsichtbare Änderung am Plan.
   const conditionedEdges = useMemo(
     () =>
-      (preview?.edges ?? []).filter((edge) => {
+      preview.edges.filter((edge) => {
         const id = edge.data?.installationCondition;
         return typeof id === 'string' && id !== 'reference';
       }).length,
@@ -331,7 +357,6 @@ export function AutoWireReviewModal() {
   // rechnet NICHTS — sie liest nur die Daten beider Kantenmengen und die
   // Konflikte desselben Reports. Keine zweite Fachlogik im Dialog.
   const diff = useMemo(() => {
-    if (!preview) return null;
     const previous = currentEdges ?? [];
     const consistent = previous.length === preview.previousEdgeCount;
     const rows = consistent
@@ -347,9 +372,9 @@ export function AutoWireReviewModal() {
     return { consistent, rows, activeRows, unchangedRows, summary: autoWireDiffSummary(rows) };
   }, [preview, currentEdges, currentNodes]);
 
-  const hasActiveChanges = Boolean(diff?.consistent && diff.activeRows.length > 0);
+  const hasActiveChanges = Boolean(diff.consistent && diff.activeRows.length > 0);
   const canApply = hasActiveChanges && capabilities.canMutatePlan && domainCapabilities.canAutoWire;
-  const defaultShowDiff = Boolean(diff && (!diff.consistent || diff.activeRows.length > 0));
+  const defaultShowDiff = Boolean(!diff.consistent || diff.activeRows.length > 0);
   const [syncedPreview, setSyncedPreview] = useState(preview);
   const [showDiff, setShowDiff] = useState(defaultShowDiff);
   const [showUnchanged, setShowUnchanged] = useState(false);
@@ -369,8 +394,6 @@ export function AutoWireReviewModal() {
   };
   const handleCancel = () => dismiss();
 
-  if (!preview || !summary || !diff) return null;
-
   const hasCritical = summary.critical > 0;
   const isStale = !diff.consistent;
   const isNoOp = diff.consistent && diff.activeRows.length === 0;
@@ -387,7 +410,7 @@ export function AutoWireReviewModal() {
 
   return (
     <AccessibleDialog
-      open={open}
+      open
       onClose={handleCancel}
       title="Automatisch verbinden — Vorschlag prüfen"
       description="Die automatische Verkabelung hat einen Vorschlag berechnet. Prüfe die Änderungen vor der Übernahme."
