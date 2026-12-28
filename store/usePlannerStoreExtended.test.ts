@@ -701,6 +701,8 @@ const ALLOWED_DATA_GAP_RULES = new Set([
   'RCD-005-loop-impedance', // Wechselrichter-Insel: Abschaltbedingung nur über Herstellerdaten belegbar
   'NET-003-ac-model-scope', // 230-V-Modellgrenzen: bewusst ausgewiesene, nicht behebbare Grenzen
   'ALT-001-alternator-missing', // Lichtmaschinen-Nennstrom der Starterbatterie ist eine Fahrzeugangabe des Nutzers
+  'AMP-010-busbar-ampacity', // Sammelschienen-Dauerstrom ist eine Herstellerangabe, die AutoWire nicht erfindet
+  'AMP-011-shunt-ampacity', // Shunt-Nennstrom ist eine Herstellerangabe, die AutoWire nicht erfindet
 ]);
 
 function assertZeroWarnings(nodes: Node[], edges: Edge<CableEdgeData>[]) {
@@ -925,7 +927,7 @@ describe('Auto-Wire: keine Warnungen nach performAutoWiring', () => {
       makeNode('ch1', 'charger', { label: 'Ladequelle', amps: 20 }),
       makeNode('ac1', 'acBatteryCharger', { label: '230V Ladegerät', amps: 25 }),
       makeNode('p1', 'shorePower', { label: 'Landstrom', hasRcd: true }),
-      makeNode('i1', 'inverter', { label: 'Inverter', watts: 1000, hasRcd: true }),
+      makeNode('i1', 'inverter', { label: 'Inverter', watts: 2000, hasRcd: true }),
       makeNode('c1', 'consumer', { label: 'Kühlschrank', watts: 60, hours: 4 }),
       makeNode('c2', 'consumer', { label: 'Pumpe', watts: 40, hours: 3 }),
       makeNode('c3', 'consumer', { label: 'LED', watts: 40, hours: 2 }),

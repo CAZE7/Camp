@@ -23,11 +23,11 @@ export const WOCHENEND_CAMPER_CONTENT: SeoPageContent = {
   sections: [
     {
       id: 'oeffnen',
-      heading: 'Im Planer öffnen',
+      heading: 'Vorlage direkt im Planer nutzen',
       body: [
         'Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Plan wird nicht still überschrieben, der Planer fragt vorher nach.',
       ],
-      links: [{ href: '/planer/?template=wochenende', label: 'Im Planer öffnen' }],
+      links: [{ href: '/planer/?template=wochenende', label: 'Im Planer öffnen', variant: 'primary' }],
     },
     {
       id: 'bauteile',

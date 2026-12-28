@@ -2,7 +2,7 @@ import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
 import { edgeDomainOf, handleDomain, type HandleDomainValue } from './domain/handleDomains';
 import { cableSizingFor, type CableConditionFields } from './cableConditions';
 
-export const VDE_SIZES = [1.5, 2.5, 4.0, 6.0, 10.0, 16.0, 25.0, 35.0, 50.0, 70.0];
+export const VDE_SIZES = [1.5, 2.5, 4.0, 6.0, 10.0, 16.0, 25.0, 35.0, 50.0, 70.0, 95.0, 120.0, 150.0, 185.0];
 
 /**
  * Strombelastbarkeit (A) je Querschnitt — Kupfer, PVC.
@@ -12,9 +12,10 @@ export const VDE_SIZES = [1.5, 2.5, 4.0, 6.0, 10.0, 16.0, 25.0, 35.0, 50.0, 70.0
  * {16.5, 23, 30, 38, 52, 69, 90, 111} decken sich mit den veröffentlichten
  * B2-Reihen; 50/70 mm² (136/172) weichen von einer verbreiteten Referenz
  * (133/168) leicht ab und sind unverändert übernommen (bestehende Pläne
- * und Golden Master). KEINE Klausel-Referenz — der Fahrzeugkontext
- * (FLRY, DIN EN 1648-2 / ISO 6722) ist NICHT modelliert; das ist eine
- * dokumentierte, konservative Annahme (AUDIT NORM-003).
+ * und Golden Master); 95/120/150/185 mm² (201/232/258/294) folgen derselben
+ * konservativen B2-30-°C-Referenzreihe. KEINE Klausel-Referenz — der
+ * Fahrzeugkontext (FLRY, DIN EN 1648-2 / ISO 6722) ist NICHT modelliert; das
+ * ist eine dokumentierte, konservative Annahme (AUDIT NORM-003).
  */
 export const VDE_AMPACITY: Record<number, number> = {
   1.5: 16.5,
@@ -27,6 +28,10 @@ export const VDE_AMPACITY: Record<number, number> = {
   35.0: 111.0,
   50.0: 136.0,
   70.0: 172.0,
+  95.0: 201.0,
+  120.0: 232.0,
+  150.0: 258.0,
+  185.0: 294.0,
 };
 
 /**
@@ -186,6 +191,32 @@ export const calculateMaxFuse = (crossSection: number): number => {
   }
   return maxFuse;
 };
+
+export interface SingleConductorModelLimit {
+  readonly maxCrossSectionMm2: number;
+  readonly rawAmpacityA: number;
+  readonly deratedAmpacityA: number;
+  readonly maxStandardFuseA: number;
+}
+
+/**
+ * Abgeleitete Modellgrenze für eine einzelne Kupferleitung aus `VDE_SIZES`,
+ * `VDE_AMPACITY`, `DERATE_FACTOR` und `FUSE_MAP`. UI-Hinweise (z. B. im
+ * Wechselrichter-Inspektor) nutzen diese Funktion als einzige Quelle statt
+ * hartcodierter Grenzwerte.
+ */
+export function getSingleConductorModelLimit(): SingleConductorModelLimit {
+  const maxCrossSectionMm2 = Math.max(...VDE_SIZES);
+  const rawAmpacityA = VDE_AMPACITY[maxCrossSectionMm2]!;
+  const maxStandardFuseA = calculateMaxFuse(maxCrossSectionMm2);
+  const deratedAmpacityA = Math.round(rawAmpacityA * DERATE_FACTOR * 10) / 10;
+  return Object.freeze({
+    maxCrossSectionMm2,
+    rawAmpacityA,
+    deratedAmpacityA,
+    maxStandardFuseA,
+  });
+}
 
 /**
  * Kleinstes `FUSE_MAP`-Schlüssel — der untere Modellrand der
@@ -366,14 +397,16 @@ export const MIN_STANDARD_FUSE: number = (() => {
  * @returns             Sicherungsgröße in Ampere (≤ FUSE_MAP[crossSection])
  */
 export const selectFuseSize = (currentA: number, crossSection: number): number => {
+  if (!Number.isFinite(currentA) || currentA < 0) {
+    throw new RangeError(`selectFuseSize: Strom muss endlich und ≥ 0 sein (erhielt ${currentA})`);
+  }
   const maxFuse = calculateMaxFuse(crossSection);
-  const minFuse = Math.max(1, Math.ceil(currentA));
   for (const size of STANDARD_FUSE_SIZES) {
-    if (size >= minFuse && size <= maxFuse) {
+    if (size >= currentA && size <= maxFuse) {
       return size;
     }
   }
-  // Keine Norm-Sicherung erfüllt minFuse ≤ size ≤ maxFuse. Statt eine
+  // Keine Norm-Sicherung erfüllt currentA ≤ size ≤ maxFuse. Statt eine
   // zu große Sicherung über dem Kabel-Maximum zu wählen, wird der
   // Kabel-Höchstwert zurückgegeben — der Querschnitt ist zu klein.
   return maxFuse || MIN_STANDARD_FUSE;
@@ -393,8 +426,7 @@ export const selectFuseSize = (currentA: number, crossSection: number): number =
  * (nicht behaupten, nicht werfen — der Aufrufer entscheidet und markiert).
  */
 export const crossSectionForFuse = (currentA: number): number | undefined => {
-  const required = Math.max(1, Math.ceil(currentA));
-  return VDE_SIZES.find((size) => (FUSE_MAP[size] ?? 0) >= required);
+  return VDE_SIZES.find((size) => (FUSE_MAP[size] ?? 0) >= currentA);
 };
 
 /**
@@ -404,8 +436,7 @@ export const crossSectionForFuse = (currentA: number): number | undefined => {
  */
 export const isFuseFeasible = (currentA: number, crossSection: number): boolean => {
   const maxFuse = calculateMaxFuse(crossSection);
-  const minFuse = Math.max(1, Math.ceil(currentA));
-  return minFuse <= maxFuse;
+  return STANDARD_FUSE_SIZES.some((size) => size >= currentA && size <= maxFuse);
 };
 
 /** Größter Querschnitt, für den eine Belastbarkeitstabelle hinterlegt ist. */
@@ -510,7 +541,7 @@ export function voltageDropBudgetVolts(domain: 'DC_12V' | 'AC_230V', nominalVolt
       `voltageDropBudgetVolts: Nennspannung ${nominalVoltage} V ist ungültig (muss endlich und > 0 sein)`
     );
   }
-  const nominal = nominalVoltage ?? (domain === 'AC_230V' ? AC_NOMINAL_VOLTAGE : DC_NOMINAL_VOLTAGE);
+  const nominal = domain === 'AC_230V' ? AC_NOMINAL_VOLTAGE : (nominalVoltage ?? DC_NOMINAL_VOLTAGE);
   return (nominal * voltageDropLimitPercent(domain)) / 100;
 }
 
@@ -547,6 +578,12 @@ export const calculateCrossSection = (
   nominalVoltage?: number,
   cableConditions?: CableConditionFields
 ): number => {
+  if (!Number.isFinite(I) || I < 0) {
+    throw new RangeError(`calculateCrossSection: Strom muss endlich und ≥ 0 sein (erhielt ${I})`);
+  }
+  if (!Number.isFinite(length) || length < 0) {
+    throw new RangeError(`calculateCrossSection: Länge muss endlich und ≥ 0 sein (erhielt ${length})`);
+  }
   // Schritt A: Mindestquerschnitt nach Spannungsfall
   // DC: 3 % der Nennspannung (Standard 12 V = 0,36 V; skaliert auf 24 V / 48 V /
   //   Solar-Vmp wenn `nominalVoltage` übergeben wird).
@@ -574,11 +611,11 @@ export const calculateCrossSection = (
   // Finaler Querschnitt: Maximum aus beiden Kriterien und eventuellem manuellen Querschnitt
   const rawMax = Math.max(1.5, dropArea, thermalArea, dataCrossSection || 0);
 
-  // Aufgerundet auf die nächste VDE-Normgröße. Über 70 mm² hinaus gibt es in
-  // der Normreihe keine Stufe mehr; ein vorhandener Nutzer-/importierter
-  // Querschnitt (z. B. 95 mm²) darf dabei nie auf 70 mm² heruntergerundet
+  // Aufgerundet auf die nächste VDE-Normgröße. Über die größte modellierte Stufe
+  // hinaus gibt es in der Normreihe keine Stufe mehr; ein vorhandener Nutzer-/
+  // importierter Querschnitt (z. B. 240 mm²) darf dabei nie heruntergerundet
   // werden — das würde eine bereits größere Leitung stillschweigend schwächen.
-  const fallback = dataCrossSection ? Math.max(rawMax, dataCrossSection) : 70.0;
+  const fallback = dataCrossSection ? Math.max(rawMax, dataCrossSection) : MAX_MODELED_CROSS_SECTION_MM2;
   return VDE_SIZES.find((size) => size >= rawMax) || fallback;
 };
 
@@ -655,7 +692,8 @@ export const assessCableSelection = (
     const maxAllowedVoltageDrop = voltageDropBudgetVolts(electricalDomain, nominalVoltage);
     const dropArea = (I * (length * 2)) / (COPPER_CONDUCTIVITY_MS_PER_MM2 * maxAllowedVoltageDrop);
     const rawDrop = Math.max(1.5, dropArea);
-    const recommendedCrossSection = VDE_SIZES.find((size) => size >= rawDrop) || 70.0;
+    const recommendedCrossSection =
+      VDE_SIZES.find((size) => size >= rawDrop) || MAX_MODELED_CROSS_SECTION_MM2;
     const installedCrossSection = hasStored ? storedCrossSection : recommendedCrossSection;
     return {
       installedCrossSection,

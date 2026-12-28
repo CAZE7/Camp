@@ -21,9 +21,9 @@ describe('geprüfte Modellbeispiele in SEO-Inhalten', () => {
       ['40 A', '16*', '16*', '16', '25', '35', '50'],
       ['50 A', '25*', '25*', '25*', '25', '50', '50'],
       ['63 A', '25*', '25*', '25', '35', '50', '70'],
-      ['80 A', '50*', '50*', '50*', '50', '70', '95‡'],
-      ['100 A', '70*', '70*', '70*', '70*', '95‡', '—†'],
-      ['150 A', { text: 'über 70 mm², bitte Fachbetrieb hinzuziehen', colSpan: 6 }],
+      ['80 A', '50*', '50*', '50*', '50', '70', '95'],
+      ['100 A', '70*', '70*', '70*', '70*', '95', '120'],
+      ['150 A', '120*', '120*', '120*', '120*', '120', '150'],
     ]);
     expect(table?.rowIds).toContain('40-ampere');
     expect(table?.rowIds).toContain('150-ampere');
@@ -32,11 +32,12 @@ describe('geprüfte Modellbeispiele in SEO-Inhalten', () => {
     expect(with95mm.dropV).toBeCloseTo(0.363, 3);
     expect(Math.round(with95mm.dropPercent * 100) / 100).toBe(3.02);
     expect(with95mm.verdict).toBe('verstoss');
-    expect(table?.rows.find((row) => row[0] === '100 A')?.[6]).toBe('—†');
-    expect(table?.rows.find((row) => row[0] === '80 A')?.[6]).toBe('95‡');
-    expect(table?.rows.find((row) => row[0] === '100 A')?.[5]).toBe('95‡');
-    expect(table?.note).toContain('Bei 100 A über 10 m reicht auch 95 mm² nicht');
-    expect(table?.note).toContain('Ströme über etwa 120 A überschreiten die Design-Grenze von 70 mm²');
+    expect(table?.rows.find((row) => row[0] === '100 A')?.[6]).toBe('120');
+    expect(table?.rows.find((row) => row[0] === '80 A')?.[6]).toBe('95');
+    expect(table?.rows.find((row) => row[0] === '100 A')?.[5]).toBe('95');
+    expect(table?.rows.find((row) => row[0] === '150 A')?.[6]).toBe('150');
+    expect(table?.note).toContain('205,8 A');
+    expect(table?.note).toContain('185 mm²');
   });
 
   it('hält Sicherungsbeispiele an den Modell-Normwerten fest', () => {
@@ -83,7 +84,8 @@ describe('geprüfte Modellbeispiele in SEO-Inhalten', () => {
     const inverterTable = POWERSTATION_ODER_FESTVERBAU_CONTENT.sections.find(
       (section) => section.id === 'wechselrichter-stroeme'
     )?.table;
-    expect(inverterTable?.rows.find((row) => row[0] === '1.800 W')?.[2]).toContain('außerhalb der Normreihe');
+    // 1.800 W (176 A) überschreitet FUSE_MAP[150] = 160 A → 185,0 mm² mit 200-A-Sicherung.
+    expect(inverterTable?.rows.find((row) => row[0] === '1.800 W')?.[2]).toBe('185,0 mm²');
 
     const chargingTable = POWERSTATION_ODER_FESTVERBAU_CONTENT.sections.find(
       (section) => section.id === 'laden-im-fahrzeug'

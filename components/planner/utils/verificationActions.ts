@@ -135,7 +135,7 @@ const INPUT_TABLE: Readonly<Record<string, Omit<VerificationAction, 'ruleId'>>> 
   },
   'RCD-005-loop-impedance': {
     kind: 'fill-input',
-    instruction: 'Leitungslänge der 230-V-Kante eintragen — die Schleifenimpedanz hängt direkt daran.',
+    instruction: 'Leitungslänge der 230-V-Leitung eintragen — die Schleifenimpedanz hängt direkt daran.',
     target: 'edge',
     group: 'Fehlende Leitungsdaten',
   },

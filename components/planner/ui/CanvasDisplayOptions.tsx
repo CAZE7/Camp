@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { SlidersHorizontal, X } from 'lucide-react';
 import { useMediaQuery } from '../hooks/useMediaCapabilities';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerDetailLevel } from '../../../store/slices/types';
 import { DOMAINS, DOMAIN_COLORS, DOMAIN_LABELS, type Domain } from '../utils/domainFilter';
+import { useDismissableLayer } from './useDismissableLayer';
 
 /**
  * Breite, ab der die offene Chip-Reihe neben dem Modus-Umschalter Platz hat.
@@ -32,6 +33,10 @@ type CanvasDisplayOptionsProps = {
   onToggleTrunkMode: () => void;
   backboneGrouping: boolean;
   onToggleBackboneGrouping: () => void;
+  /** Sperrt den Hauptstromkreis-Umschalter (z. B. in der Einlinien-Übersicht). */
+  backboneGroupingDisabled?: boolean;
+  /** Begründung für den gesperrten Hauptstromkreis-Umschalter (Tooltip & Hinweis). */
+  backboneGroupingDisabledReason?: string;
   /** Detailgrad der Bauteilkarten (`overview` = Symbol + Name). */
   detailLevel: PlannerDetailLevel;
   onSelectDetailLevel: (level: PlannerDetailLevel) => void;
@@ -70,6 +75,8 @@ type ToggleButtonProps = {
   /** Leitungs-/Akzentfarbe des Chips als CSS-Ton (Token-Variable). */
   tint: string;
   title?: string;
+  disabled?: boolean;
+  ariaLabel?: string;
 };
 
 /**
@@ -78,18 +85,29 @@ type ToggleButtonProps = {
  * (die dominierten das Canvas und standen im Widerspruch zur Text-Regel
  * „ein Akzent, Ruhe zuerst“). Die Volltonfarbe bleibt als Punkt erhalten.
  */
-function ToggleButton({ pressed, onClick, children, tint, title }: ToggleButtonProps) {
-  const style: CSSProperties = pressed
-    ? {
-        backgroundColor: `color-mix(in srgb, ${tint} 14%, var(--surface-panel))`,
-        borderColor: tint,
-        color: 'var(--text-high)',
-      }
-    : { borderColor: 'var(--rule)', color: 'var(--text-med)' };
+function ToggleButton({
+  pressed,
+  onClick,
+  children,
+  tint,
+  title,
+  disabled = false,
+  ariaLabel,
+}: ToggleButtonProps) {
+  const style: CSSProperties =
+    pressed && !disabled
+      ? {
+          backgroundColor: `color-mix(in srgb, ${tint} 14%, var(--surface-panel))`,
+          borderColor: tint,
+          color: 'var(--text-high)',
+        }
+      : { borderColor: 'var(--rule)', color: 'var(--text-med)' };
   return (
     <button
       type="button"
       aria-pressed={pressed}
+      aria-label={ariaLabel}
+      disabled={disabled}
       onClick={onClick}
       title={title}
       style={style}
@@ -108,11 +126,16 @@ function DisplayToggles({
   onToggleTrunkMode,
   backboneGrouping,
   onToggleBackboneGrouping,
+  backboneGroupingDisabled = false,
+  backboneGroupingDisabledReason,
   detailLevel,
   onSelectDetailLevel,
   compact = false,
 }: CanvasDisplayOptionsProps & { compact?: boolean }) {
   const layoutClass = compact ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-1.5';
+  const backboneTitle = backboneGroupingDisabled
+    ? (backboneGroupingDisabledReason ?? 'Nur im Detailplan verfügbar')
+    : 'Rahmen und Label für den Hauptstromkreis ein- oder ausblenden';
 
   // Im Popover trägt bereits das Panel (id="canvas-display-options-panel")
   // Rolle und Namen — eine zweite benannte Gruppe darin wäre ein duplizierter
@@ -141,12 +164,19 @@ function DisplayToggles({
       </ToggleButton>
       <ToggleButton
         pressed={backboneGrouping}
+        disabled={backboneGroupingDisabled}
         onClick={onToggleBackboneGrouping}
         tint="var(--oxide)"
-        title="Rahmen und Label für den Hauptstromkreis ein- oder ausblenden"
+        title={backboneTitle}
+        ariaLabel={backboneGroupingDisabled ? `Hauptstromkreis — ${backboneTitle}` : undefined}
       >
         Hauptstromkreis
       </ToggleButton>
+      {compact && backboneGroupingDisabled && (
+        <p data-testid="backbone-grouping-disabled-note" className="col-span-2 text-xs text-muted-foreground">
+          Hauptstromkreis: {backboneTitle}
+        </p>
+      )}
 
       {/* Detailgrad (UX-Reset 2026-09 / RECHERCHE C1): Bei 30–50 Bauteilen ist
           die volle Karte das größte Lesbarkeitsproblem. Der Schalter ist
@@ -206,6 +236,15 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
   const compact = compactViewport || (dockBreakpoint && inspectorDocked);
   const [open, setOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const closeAndRestoreFocus = () => {
+    setOpen(false);
+    const trigger = triggerRef.current;
+    if (trigger?.isConnected) {
+      trigger.focus({ preventScroll: true });
+    }
+  };
 
   // AUDIT T1 (react-hooks/set-state-in-effect): „Kein Kompakt-Modus -> kein
   // Popover“ zur Render-Zeit statt in einem zweiten Commit.
@@ -215,21 +254,13 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
     if (!compact) setOpen(false);
   }
 
-  useEffect(() => {
-    if (!open) return;
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!popoverRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [open]);
+  useDismissableLayer({
+    open,
+    refs: [popoverRef],
+    returnFocusTo: triggerRef,
+    ignoreWhenModalOpen: true,
+    onDismiss: () => setOpen(false),
+  });
 
   if (!compact) {
     return (
@@ -242,6 +273,7 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
   return (
     <div ref={popoverRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         data-testid="canvas-display-options"
         aria-expanded={open}
@@ -277,7 +309,7 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
             </div>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={closeAndRestoreFocus}
               className="cad-btn h-11 w-11 shrink-0 justify-center"
               aria-label="Ansichtsoptionen schließen"
             >
@@ -291,7 +323,7 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
             compact
             onSelectDetailLevel={(level) => {
               props.onSelectDetailLevel(level);
-              setOpen(false);
+              closeAndRestoreFocus();
             }}
           />
         </div>

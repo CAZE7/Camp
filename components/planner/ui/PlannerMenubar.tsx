@@ -1,11 +1,21 @@
 'use client';
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Menu, X } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import type { PlannerMenuGroup, PlannerMenuId, PlannerMenus } from '../hooks/usePlannerActions';
-import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
+import {
+  focusFirstMenuItem,
+  focusLastMenuItem,
+  getAdjacentMenubarItem,
+  handleMenubarKeyDown,
+  handleMenuKeyDown,
+} from './menuKeyboard';
+import { PlannerMenuGroupList } from './PlannerMenuGroupList';
+import { computeHorizontalOverflowShift, useClampedPopoverPosition } from './useClampedPopoverPosition';
+import { useDismissableLayer } from './useDismissableLayer';
 
 /**
  * Menüleiste der Planer-Anwendung (klassische Anwendungsstruktur).
@@ -35,6 +45,8 @@ export interface PlannerMenubarProps {
   showMenus?: boolean;
 }
 
+type MenubarTriggerId = 'projekte' | PlannerMenuId;
+
 const MENU_ORDER: PlannerMenuId[] = ['datei', 'bearbeiten', 'ansicht', 'werkzeuge', 'planung', 'hilfe'];
 
 const MENU_LABELS: Record<PlannerMenuId, string> = {
@@ -46,96 +58,45 @@ const MENU_LABELS: Record<PlannerMenuId, string> = {
   hilfe: 'Hilfe',
 };
 
-function MenuGroupList({
-  groups,
-  onClose,
-}: {
-  groups: PlannerMenuGroup[];
-  onClose: (restoreFocus?: boolean) => void;
-}) {
-  return (
-    <>
-      {groups.map((group, index) => (
-        <React.Fragment key={group.label ?? `g${index}`}>
-          {index > 0 && <div className="cad-menu__sep" role="separator" />}
-          {group.label && (
-            <p className="cad-menu__label" role="presentation">
-              {group.label}
-            </p>
-          )}
-          {group.items.map((item) => {
-            const Icon = item.icon;
-            const checkable = item.checked !== undefined;
-            return (
-              <button
-                key={item.label}
-                type="button"
-                role={checkable ? 'menuitemcheckbox' : 'menuitem'}
-                aria-checked={checkable ? item.checked : undefined}
-                {...(item.testId ? { 'data-testid': item.testId } : {})}
-                disabled={item.disabled}
-                onClick={() => {
-                  item.run();
-                  onClose(true);
-                }}
-                className={`cad-menu__item ${item.danger ? 'text-destructive' : ''}`}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1 text-left whitespace-normal">{item.label}</span>
-                {item.checked && (
-                  <span className="cad-menu__check" aria-hidden="true">
-                    ◆
-                  </span>
-                )}
-                {item.hint && <span className="cad-menu__hint">{item.hint}</span>}
-              </button>
-            );
-          })}
-        </React.Fragment>
-      ))}
-    </>
-  );
-}
-
 function MenuDropdown({
   id,
   groups,
+  initialFocus = 'first',
   onClose,
+  onNavigateHorizontal,
 }: {
   id: string;
   groups: PlannerMenuGroup[];
+  initialFocus?: 'first' | 'last';
   onClose: (restoreFocus?: boolean) => void;
+  onNavigateHorizontal?: (direction: 'prev' | 'next') => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
-  // Fokus in den ersten Eintrag: Tastaturbedienung ist der Normalfall in
+  // Fokus in den ersten bzw. letzten Eintrag: Tastaturbedienung ist der Normalfall in
   // technischen Anwendungen (Alt-unabhängig über die Menüleiste erreichbar).
   useEffect(() => {
-    focusFirstMenuItem(ref.current);
-  }, []);
+    if (initialFocus === 'last') {
+      focusLastMenuItem(ref.current);
+    } else {
+      focusFirstMenuItem(ref.current);
+    }
+  }, [initialFocus]);
 
   // Die Menüs folgen mit ihrer Breite dem Inhalt (globals.css: `width:
   // max-content`), damit lange Hinweise die Beschriftung nicht auf mehrere
   // Zeilen quetschen. Ein Menü am rechten Rand („Werkzeuge“ bei 768 px:
   // 385–918 px) ragt dadurch aus dem Fenster. Es wird nach dem Öffnen so
   // weit nach links geschoben, dass seine rechte Kante im Bild bleibt.
-  useLayoutEffect(() => {
+  const place = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    const margin = 8;
-    const place = () => {
-      el.style.transform = '';
-      const rect = el.getBoundingClientRect();
-      const overflowRight = rect.right - (window.innerWidth - margin);
-      if (overflowRight > 0) el.style.transform = `translateX(-${Math.ceil(overflowRight)}px)`;
-      const shifted = el.getBoundingClientRect();
-      const overflowLeft = margin - shifted.left;
-      if (overflowLeft > 0) el.style.transform = `translateX(${Math.ceil(overflowLeft)}px)`;
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    el.style.transform = '';
+    const shift = computeHorizontalOverflowShift(el.getBoundingClientRect(), window.innerWidth);
+    if (shift !== 0) el.style.transform = `translateX(${shift}px)`;
   }, []);
+
+  useClampedPopoverPosition({ open: true, onPosition: place });
 
   return (
     <div
@@ -147,9 +108,20 @@ function MenuDropdown({
          Der Auslöser steht dort in einer waagerecht scrollenden Reihe, ein
          Dropdown an seinem Rand läge außerhalb des Fensters. */
       className="cad-menu planner-menubar-sheet left-0"
-      onKeyDown={(event) => handleMenuKeyDown(event, onClose)}
+      onKeyDown={(event) =>
+        handleMenuKeyDown(
+          event,
+          onClose,
+          onNavigateHorizontal
+            ? {
+                onArrowLeft: () => onNavigateHorizontal('prev'),
+                onArrowRight: () => onNavigateHorizontal('next'),
+              }
+            : undefined
+        )
+      }
     >
-      <MenuGroupList groups={groups} onClose={onClose} />
+      <PlannerMenuGroupList groups={groups} onClose={onClose} />
     </div>
   );
 }
@@ -167,20 +139,37 @@ export function PlannerPhoneMenu({
   onOpenProjects?: () => void;
   projectsDisabled?: boolean;
 }) {
+  const baseId = useId();
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<PlannerMenuId | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const sectionTriggerRefs = useRef(new Map<PlannerMenuId, HTMLButtonElement>());
+  const sectionMenuRef = useRef<HTMLDivElement>(null);
 
   const close = useCallback(() => {
     setOpen(false);
     setSection(null);
   }, []);
 
+  const closeSection = useCallback(
+    (restoreFocus = false) => {
+      const activeSection = section;
+      setSection(null);
+      if (restoreFocus && activeSection) {
+        sectionTriggerRefs.current.get(activeSection)?.focus();
+      }
+    },
+    [section]
+  );
+
   useEffect(() => {
     if (!open || !section) return;
     const block = sheetRef.current?.querySelector(`[data-testid="menubar-${section}"]`)?.parentElement;
-    block?.scrollIntoView({ block: 'start', inline: 'nearest' });
+    if (typeof block?.scrollIntoView === 'function') {
+      block.scrollIntoView({ block: 'start', inline: 'nearest' });
+    }
+    focusFirstMenuItem(sectionMenuRef.current);
   }, [open, section]);
 
   return (
@@ -252,20 +241,33 @@ export function PlannerPhoneMenu({
           )}
           {MENU_ORDER.map((menu) => {
             const expanded = section === menu;
+            const sectionMenuId = `${baseId}-phone-${menu}`;
             return (
               <div key={menu} className="planner-phone-menu-sheet__block">
                 <button
+                  ref={(element) => {
+                    if (element) sectionTriggerRefs.current.set(menu, element);
+                    else sectionTriggerRefs.current.delete(menu);
+                  }}
                   type="button"
                   data-testid={`menubar-${menu}`}
                   aria-expanded={expanded}
+                  aria-controls={sectionMenuId}
                   className="planner-phone-menu-sheet__section"
                   onClick={() => setSection(expanded ? null : menu)}
                 >
                   {MENU_LABELS[menu]}
                 </button>
                 {expanded && (
-                  <div role="menu" aria-label={MENU_LABELS[menu]} className="planner-phone-menu-sheet__menu">
-                    <MenuGroupList groups={menus[menu]} onClose={close} />
+                  <div
+                    ref={sectionMenuRef}
+                    id={sectionMenuId}
+                    role="menu"
+                    aria-label={MENU_LABELS[menu]}
+                    className="planner-phone-menu-sheet__menu"
+                    onKeyDown={(event) => handleMenuKeyDown(event, closeSection)}
+                  >
+                    <PlannerMenuGroupList groups={menus[menu]} onClose={close} />
                   </div>
                 )}
               </div>
@@ -289,7 +291,19 @@ export function PlannerMenubar({
 }: PlannerMenubarProps) {
   const baseId = useId();
   const barRef = useRef<HTMLDivElement>(null);
-  const triggerRefs = useRef(new Map<PlannerMenuId, HTMLButtonElement>());
+  const triggerRefs = useRef(new Map<MenubarTriggerId, HTMLButtonElement>());
+  const enabledTriggers = useMemo<MenubarTriggerId[]>(
+    () => (onOpenProjects && !projectsDisabled ? ['projekte', ...MENU_ORDER] : [...MENU_ORDER]),
+    [onOpenProjects, projectsDisabled]
+  );
+  const [activeTrigger, setActiveTrigger] = useState<MenubarTriggerId>(
+    () => openMenu ?? enabledTriggers[0] ?? 'datei'
+  );
+  const [dropdownInitialFocus, setDropdownInitialFocus] = useState<'first' | 'last'>('first');
+
+  const rovingTrigger: MenubarTriggerId =
+    openMenu ?? (enabledTriggers.includes(activeTrigger) ? activeTrigger : (enabledTriggers[0] ?? 'datei'));
+
   const closeMenu = useCallback(
     (restoreFocus = false) => {
       const activeMenu = openMenu;
@@ -299,22 +313,77 @@ export function PlannerMenubar({
     [openMenu, onOpenMenu]
   );
 
+  const openSubmenu = useCallback(
+    (menu: PlannerMenuId, initialFocus: 'first' | 'last' = 'first') => {
+      setActiveTrigger(menu);
+      setDropdownInitialFocus(initialFocus);
+      onOpenMenu(menu);
+    },
+    [onOpenMenu]
+  );
+
+  const selectTrigger = useCallback(
+    (nextId: MenubarTriggerId, openIfSubmenu: boolean) => {
+      setActiveTrigger(nextId);
+      if (openIfSubmenu) {
+        if (nextId === 'projekte') {
+          onOpenMenu(null);
+          triggerRefs.current.get('projekte')?.focus();
+        } else {
+          setDropdownInitialFocus('first');
+          onOpenMenu(nextId);
+        }
+        return;
+      }
+      triggerRefs.current.get(nextId)?.focus();
+    },
+    [onOpenMenu]
+  );
+
+  const navigateFromDropdown = useCallback(
+    (currentMenu: PlannerMenuId, direction: 'prev' | 'next') => {
+      const nextId = getAdjacentMenubarItem(enabledTriggers, currentMenu, direction);
+      if (!nextId) return;
+      selectTrigger(nextId, true);
+    },
+    [enabledTriggers, selectTrigger]
+  );
+
+  const handleTriggerKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLButtonElement>, triggerId: MenubarTriggerId) => {
+      if (
+        handleMenubarKeyDown(event, enabledTriggers, triggerId, (nextId) => {
+          selectTrigger(nextId, openMenu !== null);
+        })
+      ) {
+        return;
+      }
+
+      if (triggerId === 'projekte') return;
+
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        event.stopPropagation();
+        const initialFocus = event.key === 'ArrowUp' ? 'last' : 'first';
+        if (openMenu === triggerId) {
+          const dropdown = document.getElementById(`${baseId}-${triggerId}`);
+          if (initialFocus === 'last') focusLastMenuItem(dropdown);
+          else focusFirstMenuItem(dropdown);
+          return;
+        }
+        openSubmenu(triggerId, initialFocus);
+      }
+    },
+    [baseId, enabledTriggers, openMenu, openSubmenu, selectTrigger]
+  );
+
   // Klick außerhalb schließt, Escape schließt und stellt den Fokus wieder her.
-  useEffect(() => {
-    if (!openMenu) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (barRef.current && !barRef.current.contains(event.target as Node)) closeMenu();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) closeMenu(true);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [openMenu, closeMenu]);
+  useDismissableLayer({
+    open: Boolean(openMenu),
+    refs: [barRef],
+    respectDefaultPrevented: true,
+    onDismiss: (reason) => closeMenu(reason === 'escape'),
+  });
 
   return (
     /* `barRef` bleibt auf der Titelleiste: Sie ist der Bezug für „Klick
@@ -345,17 +414,34 @@ export function PlannerMenubar({
         CSS-Klassen bleiben dieselben.
       */}
       {showMenus && (
-        <div className="cad-menubar__menus" role="menubar" aria-label="Hauptmenü des Planers">
+        <div
+          className="cad-menubar__menus"
+          role="menubar"
+          aria-label="Hauptmenü des Planers"
+          onBlur={(event) => {
+            if (openMenu && !event.currentTarget.contains(event.relatedTarget as Node | null)) closeMenu();
+          }}
+        >
           {onOpenProjects && (
             <button
+              ref={(element) => {
+                if (element) triggerRefs.current.set('projekte', element);
+                else triggerRefs.current.delete('projekte');
+              }}
               type="button"
               role="menuitem"
+              tabIndex={rovingTrigger === 'projekte' ? 0 : -1}
               aria-haspopup="dialog"
               disabled={projectsDisabled}
               aria-disabled={projectsDisabled || undefined}
               data-testid="menubar-projekte"
+              onFocus={() => {
+                if (!projectsDisabled) setActiveTrigger('projekte');
+              }}
+              onKeyDown={(event) => handleTriggerKeyDown(event, 'projekte')}
               onClick={() => {
                 if (projectsDisabled) return;
+                setActiveTrigger('projekte');
                 onOpenMenu(null);
                 onOpenProjects();
               }}
@@ -367,13 +453,7 @@ export function PlannerMenubar({
           {MENU_ORDER.map((menu) => {
             const open = openMenu === menu;
             return (
-              <div
-                key={menu}
-                className="relative"
-                onBlur={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeMenu();
-                }}
-              >
+              <div key={menu} className="relative">
                 <button
                   ref={(element) => {
                     if (element) triggerRefs.current.set(menu, element);
@@ -381,17 +461,34 @@ export function PlannerMenubar({
                   }}
                   type="button"
                   role="menuitem"
+                  tabIndex={rovingTrigger === menu ? 0 : -1}
                   aria-haspopup="menu"
                   aria-expanded={open}
                   aria-controls={`${baseId}-${menu}`}
                   data-open={open ? 'true' : 'false'}
                   data-testid={`menubar-${menu}`}
-                  onClick={() => onOpenMenu(open ? null : menu)}
+                  onFocus={() => setActiveTrigger(menu)}
+                  onKeyDown={(event) => handleTriggerKeyDown(event, menu)}
+                  onClick={() => {
+                    if (open) {
+                      onOpenMenu(null);
+                    } else {
+                      openSubmenu(menu, 'first');
+                    }
+                  }}
                   className="cad-menubar__item"
                 >
                   {MENU_LABELS[menu]}
                 </button>
-                {open && <MenuDropdown id={`${baseId}-${menu}`} groups={menus[menu]} onClose={closeMenu} />}
+                {open && (
+                  <MenuDropdown
+                    id={`${baseId}-${menu}`}
+                    groups={menus[menu]}
+                    initialFocus={dropdownInitialFocus}
+                    onClose={closeMenu}
+                    onNavigateHorizontal={(direction) => navigateFromDropdown(menu, direction)}
+                  />
+                )}
               </div>
             );
           })}

@@ -36,7 +36,11 @@ export default function UeberElektroplanerUmleitung() {
   return (
     <>
       <meta httpEquiv="refresh" content={`0; url=${ZIEL}`} />
-      <main id="main" className="container-page flex min-h-screen flex-col justify-center bg-paper text-ink">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="container-page flex min-h-screen flex-col justify-center bg-paper text-ink"
+      >
         <h1 className="font-display text-2xl font-semibold tracking-tight">Weiterleitung: Über 12V-Planer</h1>
         <p className="mt-3 max-w-3xl text-md text-ink-soft">
           Diese Seite ist umgezogen. Die Vertrauensseite mit Methodik, Quellen und Grenzen des Modells liegt

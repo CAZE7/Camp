@@ -305,6 +305,14 @@ test.describe('M12 Geometrie', () => {
       // (Spec §6.2); die Startansicht ist „Bauteile“.
       const schaltplan = page.getByTestId('nav-tab-schaltplan');
       if (await schaltplan.isVisible().catch(() => false)) await schaltplan.click();
+      for (const toggleId of ['phone-controls-toggle', 'phone-display-toggle'] as const) {
+        const toggle = page.getByTestId(toggleId);
+        if (await toggle.isVisible().catch(() => false)) {
+          await toggle.click();
+          await expect(page.getByTestId('phone-controls-sheet')).toBeVisible();
+          break;
+        }
+      }
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
       const result = await page.evaluate(() => {

@@ -13,6 +13,12 @@
 export const PHONE_CHROME_QUERY = '(max-width: 767px), (max-height: 500px)';
 
 /**
+ * Flaches Handy-Querformat — entspricht `@media (orientation: landscape) and (max-height: 500px)`
+ * in `app/planer/planner.css`.
+ */
+export const PHONE_LANDSCAPE_QUERY = '(orientation: landscape) and (max-height: 500px)';
+
+/**
  * Slide-over-Bereich für den Inspector (Tablet 768–1279 px, mit normaler Höhe):
  * entspricht `md:` (`min-width: 768px`) bis unter `xl:` (`max-width: 1279px`)
  * ohne Handy-Querformat (`min-height: 501px`). In diesem Bereich deckt ein

@@ -1,4 +1,6 @@
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import { getMemoizedSingleLineProjection } from '../../../lib/domain/singleLineProjection';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 
 export type PlannerEditCommand = 'undo' | 'redo' | 'duplicate' | 'copy' | 'paste';
@@ -45,6 +47,12 @@ export function executePlannerEditCommand(
   options?: ExecutePlannerEditCommandOptions
 ): boolean {
   const before = usePlannerStore.getState();
+  const capabilities = selectPlannerCapabilities(before);
+  if (command === 'undo' || command === 'redo') {
+    if (!capabilities.canMutatePlan) return false;
+  } else if (!capabilities.canEditGraphElements) {
+    return false;
+  }
 
   switch (command) {
     case 'undo':
@@ -121,11 +129,42 @@ export function executePlannerEditCommand(
   return true;
 }
 
-export function formatDeleteSelectionConfirmMessage(totalCount: number): string {
+export function formatDeleteBundledEdgeConfirmMessage(conductorCount: number): string {
+  return `Dieses Leitungsbündel (${conductorCount} Leiter) wirklich löschen? Alle gebündelten Leiter werden gemeinsam entfernt. Du kannst die Aktion anschließend rückgängig machen.`;
+}
+
+export function formatDeleteSelectionConfirmMessage(
+  totalCount: number,
+  bundledConductorCount?: number
+): string {
+  if (typeof bundledConductorCount === 'number' && bundledConductorCount > 1) {
+    if (totalCount === 1) {
+      return formatDeleteBundledEdgeConfirmMessage(bundledConductorCount);
+    }
+    return `${totalCount} ausgewählte Elemente (${bundledConductorCount} gebündelte Leiter) wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`;
+  }
   if (totalCount === 1) {
     return '1 ausgewähltes Element wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.';
   }
   return `${totalCount} ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`;
+}
+
+function countExpandedSingleLineEdges(state: ReturnType<typeof usePlannerStore.getState>): number {
+  if (state.viewMode !== 'electric' || state.planView !== 'single-line' || state.selectedEdges.length === 0) {
+    return state.selectedEdges.length;
+  }
+  const projection = getMemoizedSingleLineProjection(state.nodes, state.edges, state.electricalRevision ?? 0);
+  const expanded = new Set<string>();
+  for (const edge of state.selectedEdges) {
+    const primaryId = projection.edgeIdToPrimaryId.get(edge.id) ?? edge.id;
+    const bundledIds = projection.primaryIdToBundledIds.get(primaryId);
+    if (bundledIds && bundledIds.length > 0) {
+      for (const id of bundledIds) expanded.add(id);
+    } else {
+      expanded.add(edge.id);
+    }
+  }
+  return expanded.size;
 }
 
 /**
@@ -136,15 +175,19 @@ export function formatDeleteSelectionConfirmMessage(totalCount: number): string 
  */
 export async function confirmDeleteSelection(): Promise<boolean> {
   const current = usePlannerStore.getState();
-  if (current.readOnlyShare) return false;
+  if (!selectPlannerCapabilities(current).canEditGraphElements) return false;
   const totalSelected = current.selectedNodes.length + current.selectedEdges.length;
   if (totalSelected === 0) return false;
 
-  const confirmed = await requestConfirm(formatDeleteSelectionConfirmMessage(totalSelected));
+  const expandedEdges = countExpandedSingleLineEdges(current);
+  const bundledConductorCount = expandedEdges > current.selectedEdges.length ? expandedEdges : undefined;
+  const confirmed = await requestConfirm(
+    formatDeleteSelectionConfirmMessage(totalSelected, bundledConductorCount)
+  );
   if (!confirmed) return false;
 
   const latest = usePlannerStore.getState();
-  if (latest.readOnlyShare) return false;
+  if (!selectPlannerCapabilities(latest).canEditGraphElements) return false;
   if (latest.selectedNodes.length === 0 && latest.selectedEdges.length === 0) return false;
 
   latest.deleteSelected();

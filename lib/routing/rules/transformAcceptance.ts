@@ -1,11 +1,19 @@
 import {
   countBends,
+  createIndexedNodeRect,
+  createIndexedSegment,
+  createSpatialQueryScratch,
   manhattan,
   simplifyWaypoints,
+  SPATIAL_CELL_SIZE,
+  SpatialGridIndex,
   waypointsToSegments,
+  type IndexedNodeRect,
+  type IndexedSegment,
   type Point,
   type Rect,
   type Segment,
+  type SpatialQueryScratch,
 } from '../geometry';
 import { ROUTING_TOKENS, type RoutingTokens } from '../tokens';
 import { COST_WEIGHTS, type CostWeights } from './costModel';
@@ -14,7 +22,9 @@ import {
   isPortBundleOverlap,
   isPortBundleProximity,
   portBundleSizes,
+  portKeyOf,
   routedPathGeometry,
+  type RoutedPathGeometry,
 } from './portBundle';
 
 /**
@@ -116,6 +126,15 @@ export type CollisionWorld = {
    * verworfen (gemessen 2026-10-14 am Plan `complex`).
    */
   readonly pairClearance?: (a: string, b: string) => number;
+  /**
+   * Optionale Obergrenze für `pairClearance(a, b)` für räumliche
+   * Gitter-Abfragen. Fehlt `pairClearance`, gilt `tokens.cableClearance`.
+   * Wird `pairClearance` ohne endliche Obergrenze übergeben, fällt die
+   * vorberechnete Messung auf den Hüllbox-Scan über alle vorberechneten
+   * Kantengeometrien zurück, damit benutzerdefinierte Freigaben oberhalb
+   * von `crossDomainSpacing` keine Treffer verpassen.
+   */
+  readonly maxPairClearance?: number;
 };
 
 /** Verletzungs-/Qualitätsbilanz einer Trasse gegen die Welt. */
@@ -297,6 +316,275 @@ export function measureTransform(
     bends: countBends(simplifyWaypoints(edge.waypoints)),
     uTurns: countHandleUTurns(segments),
     length,
+  };
+}
+
+const SEGMENT_GRID_CELL_SIZE = SPATIAL_CELL_SIZE / 4;
+
+type PreparedCollisionWorld = {
+  readonly world: CollisionWorld;
+  readonly tokens: RoutingTokens;
+  readonly nodeIndex: SpatialGridIndex<IndexedNodeRect>;
+  readonly nodeScratch: SpatialQueryScratch;
+  readonly candidateNodes: number[];
+  readonly otherGeometries: readonly RoutedPathGeometry[];
+  readonly otherLengths: readonly number[];
+  readonly otherBoxes: readonly (BBox | null)[];
+  readonly otherIndexById: ReadonlyMap<string, number>;
+  readonly baseBundleSizes: Map<string, number>;
+  readonly maxPairClearance: number;
+  readonly segmentIndex: SpatialGridIndex<IndexedSegment> | null;
+  readonly segScratch: SpatialQueryScratch;
+  readonly candidateSegments: number[];
+  readonly overlapEdgeStamp: Uint32Array;
+  overlapStamp: number;
+};
+
+const segmentsLength = (segments: readonly Segment[]): number => {
+  let length = 0;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!;
+    length += manhattan(seg[0], seg[1]);
+  }
+  return length;
+};
+
+function prepareCollisionWorld(world: CollisionWorld, tokens: RoutingTokens): PreparedCollisionWorld {
+  const nodes = world.nodes;
+  const indexedNodes = new Array<IndexedNodeRect>(nodes.length);
+  for (let i = 0; i < nodes.length; i++) {
+    indexedNodes[i] = createIndexedNodeRect(i, nodes[i]!);
+  }
+  const nodeIndex = new SpatialGridIndex(indexedNodes);
+
+  const others = world.others;
+  const otherGeometries = new Array<RoutedPathGeometry>(others.length);
+  const otherLengths = new Array<number>(others.length);
+  const otherBoxes = new Array<BBox | null>(others.length);
+  const otherIndexById = new Map<string, number>();
+
+  const useSegmentIndex =
+    !world.pairClearance || (world.maxPairClearance !== undefined && Number.isFinite(world.maxPairClearance));
+  const maxPairClearance = Math.max(
+    tokens.cableClearance,
+    useSegmentIndex && world.maxPairClearance !== undefined ? world.maxPairClearance : tokens.cableClearance
+  );
+  const indexedSegments: IndexedSegment[] | null = useSegmentIndex ? [] : null;
+
+  for (let i = 0; i < others.length; i++) {
+    const other = others[i]!;
+    const geom = routedPathGeometry(other.waypoints);
+    otherGeometries[i] = geom;
+    otherLengths[i] = segmentsLength(geom.segments);
+    otherBoxes[i] = useSegmentIndex ? null : bboxOf(geom.segments);
+    otherIndexById.set(other.id, i);
+    if (indexedSegments) {
+      const segs = geom.segments;
+      for (let si = 0; si < segs.length; si++) {
+        indexedSegments.push(createIndexedSegment(i, si, segs[si]!));
+      }
+    }
+  }
+
+  const segmentIndex = indexedSegments ? new SpatialGridIndex(indexedSegments, SEGMENT_GRID_CELL_SIZE) : null;
+
+  return {
+    world,
+    tokens,
+    nodeIndex,
+    nodeScratch: createSpatialQueryScratch(nodes.length),
+    candidateNodes: [],
+    otherGeometries,
+    otherLengths,
+    otherBoxes,
+    otherIndexById,
+    baseBundleSizes: portBundleSizes(others),
+    maxPairClearance,
+    segmentIndex,
+    segScratch: createSpatialQueryScratch(segmentIndex ? segmentIndex.size : 0),
+    candidateSegments: [],
+    overlapEdgeStamp: new Uint32Array(others.length),
+    overlapStamp: 0,
+  };
+}
+
+function preparedEdgeLength(
+  prepared: PreparedCollisionWorld,
+  id: string,
+  waypoints: readonly Point[]
+): number {
+  const idx = prepared.otherIndexById.get(id);
+  if (idx !== undefined && prepared.world.others[idx]?.waypoints === waypoints) {
+    return prepared.otherLengths[idx]!;
+  }
+  return pathLengthOf(waypoints);
+}
+
+function measureTransformPrepared(edge: AcceptanceEdge, prepared: PreparedCollisionWorld): TransformMeasure {
+  const { world, tokens } = prepared;
+  const cachedIdx = prepared.otherIndexById.get(edge.id);
+  const reuseCached = cachedIdx !== undefined && world.others[cachedIdx]?.waypoints === edge.waypoints;
+  const geometry = reuseCached ? prepared.otherGeometries[cachedIdx]! : routedPathGeometry(edge.waypoints);
+  const segments = geometry.segments;
+  const clearance = tokens.cableClearance;
+
+  let hard = 0;
+  let weighted = 0;
+  let crossings = 0;
+
+  // ── I1/I3: Segment × fremdes Bauteil (räumlich indiziert) ────────────────
+  if (world.nodes.length > 0) {
+    for (let si = 0; si < segments.length; si++) {
+      const segment = segments[si]!;
+      prepared.nodeIndex.querySegmentInto(segment, clearance, prepared.candidateNodes, prepared.nodeScratch);
+      for (let ci = 0; ci < prepared.candidateNodes.length; ci++) {
+        const rect = world.nodes[prepared.candidateNodes[ci]!]!;
+        if (rect.id === edge.source || rect.id === edge.target) continue;
+        const verdict = classifySegmentAgainstNode(segment, rect, clearance);
+        if (verdict.class === 'hard') hard += 1;
+        else if (verdict.class === 'weighted') weighted += 1;
+      }
+    }
+  }
+
+  // ── I2: Selbstüberlappung derselben Kante ────────────────────────────────
+  if (hasSelfOverlap(segments, clearance)) hard += 1;
+
+  // ── I2/I3/I10: Segment × Segment fremder Kanten ──────────────────────────
+  // Bündelgrößen in O(1) um die Endpunkte der gemessenen Kante ergänzen —
+  // exakt identisch zu `portBundleSizes([edge, ...world.others])`.
+  const firstPt = edge.waypoints[0];
+  const lastPt = edge.waypoints[edge.waypoints.length - 1];
+  const k1 = firstPt ? portKeyOf(firstPt) : null;
+  const k2Raw = lastPt ? portKeyOf(lastPt) : null;
+  const k2 = k2Raw && k2Raw !== k1 ? k2Raw : null;
+  const prev1 = k1 !== null ? prepared.baseBundleSizes.get(k1) : undefined;
+  const prev2 = k2 !== null ? prepared.baseBundleSizes.get(k2) : undefined;
+  if (k1 !== null) prepared.baseBundleSizes.set(k1, (prev1 ?? 0) + 1);
+  if (k2 !== null) prepared.baseBundleSizes.set(k2, (prev2 ?? 0) + 1);
+
+  try {
+    if (prepared.segmentIndex) {
+      const indexedSegments = prepared.segmentIndex.items;
+      let stamp = ++prepared.overlapStamp;
+      if (stamp === 0xffffffff) {
+        prepared.overlapEdgeStamp.fill(0);
+        stamp = 1;
+        prepared.overlapStamp = 1;
+      }
+      const overlapEdgeStamp = prepared.overlapEdgeStamp;
+      const pairClearance = world.pairClearance;
+
+      for (let si = 0; si < segments.length; si++) {
+        const s1 = segments[si]!;
+        prepared.segmentIndex.querySegmentInto(
+          s1,
+          prepared.maxPairClearance,
+          prepared.candidateSegments,
+          prepared.segScratch
+        );
+        for (let ci = 0; ci < prepared.candidateSegments.length; ci++) {
+          const cand = indexedSegments[prepared.candidateSegments[ci]!]!;
+          const otherIdx = cand.edgeIndex;
+          const other = world.others[otherIdx]!;
+          if (other.id === edge.id) continue;
+          const otherGeometry = prepared.otherGeometries[otherIdx]!;
+          const pair = pairClearance ? Math.max(clearance, pairClearance(edge.id, other.id)) : clearance;
+          const verdict = classifySegmentAgainstSegment(s1, cand.segment, pair);
+          if (verdict.class === 'hard') {
+            if (
+              overlapEdgeStamp[otherIdx] !== stamp &&
+              !isPortBundleOverlap(geometry, otherGeometry, s1, cand.segment)
+            ) {
+              overlapEdgeStamp[otherIdx] = stamp;
+              hard += 1;
+            }
+            continue;
+          }
+          if (verdict.class === 'soft') {
+            crossings += 1;
+            continue;
+          }
+          if (verdict.class === 'weighted') {
+            if (
+              isPortBundleProximity(
+                geometry,
+                otherGeometry,
+                s1,
+                cand.segment,
+                tokens.portFacingClearance,
+                prepared.baseBundleSizes
+              )
+            ) {
+              continue;
+            }
+            const distance = verdict.distance ?? 0;
+            if (distance < pair - EPS) weighted += 1;
+          }
+        }
+      }
+    } else {
+      const ownBox = bboxOf(segments);
+      if (ownBox) {
+        for (let otherIdx = 0; otherIdx < world.others.length; otherIdx++) {
+          const other = world.others[otherIdx]!;
+          if (other.id === edge.id) continue;
+          const otherGeometry = prepared.otherGeometries[otherIdx]!;
+          const otherBox = prepared.otherBoxes[otherIdx];
+          const pair = Math.max(clearance, world.pairClearance?.(edge.id, other.id) ?? clearance);
+          if (!otherBox || boxesApartByMoreThan(ownBox, otherBox, pair)) continue;
+          let overlapFound = false;
+          for (const s1 of segments) {
+            for (const s2 of otherGeometry.segments) {
+              const verdict = classifySegmentAgainstSegment(s1, s2, pair);
+              if (verdict.class === 'hard') {
+                if (!isPortBundleOverlap(geometry, otherGeometry, s1, s2)) overlapFound = true;
+                continue;
+              }
+              if (verdict.class === 'soft') {
+                crossings += 1;
+                continue;
+              }
+              if (verdict.class === 'weighted') {
+                if (
+                  isPortBundleProximity(
+                    geometry,
+                    otherGeometry,
+                    s1,
+                    s2,
+                    tokens.portFacingClearance,
+                    prepared.baseBundleSizes
+                  )
+                ) {
+                  continue;
+                }
+                const distance = verdict.distance ?? 0;
+                if (distance < pair - EPS) weighted += 1;
+              }
+            }
+          }
+          if (overlapFound) hard += 1;
+        }
+      }
+    }
+  } finally {
+    if (k1 !== null) {
+      if (prev1 === undefined) prepared.baseBundleSizes.delete(k1);
+      else prepared.baseBundleSizes.set(k1, prev1);
+    }
+    if (k2 !== null) {
+      if (prev2 === undefined) prepared.baseBundleSizes.delete(k2);
+      else prepared.baseBundleSizes.set(k2, prev2);
+    }
+  }
+
+  return {
+    hard,
+    weighted,
+    crossings,
+    bends: countBends(geometry.points),
+    uTurns: countHandleUTurns(segments),
+    length: reuseCached ? prepared.otherLengths[cachedIdx]! : segmentsLength(segments),
   };
 }
 
@@ -629,23 +917,29 @@ export function acceptTransformStep(
     const afterWaypoints = after.get(id) ?? beforeWaypoints;
     if (sameWaypoints(beforeWaypoints, afterWaypoints)) continue;
     changed.push(id);
-    const ref = edgeRefs.get(id) ?? { source: '', target: '' };
-    beforeMeasure = addMeasure(
-      beforeMeasure,
-      measureTransform(
-        { id, source: ref.source, target: ref.target, waypoints: beforeWaypoints },
-        world,
-        tokens
-      )
-    );
-    afterMeasure = addMeasure(
-      afterMeasure,
-      measureTransform(
-        { id, source: ref.source, target: ref.target, waypoints: afterWaypoints },
-        world,
-        tokens
-      )
-    );
+  }
+
+  if (changed.length > 0) {
+    const prepared = prepareCollisionWorld(world, tokens);
+    for (const id of changed) {
+      const beforeWaypoints = before.get(id) ?? [];
+      const afterWaypoints = after.get(id) ?? beforeWaypoints;
+      const ref = edgeRefs.get(id) ?? { source: '', target: '' };
+      beforeMeasure = addMeasure(
+        beforeMeasure,
+        measureTransformPrepared(
+          { id, source: ref.source, target: ref.target, waypoints: beforeWaypoints },
+          prepared
+        )
+      );
+      afterMeasure = addMeasure(
+        afterMeasure,
+        measureTransformPrepared(
+          { id, source: ref.source, target: ref.target, waypoints: afterWaypoints },
+          prepared
+        )
+      );
+    }
   }
 
   const scoreBefore = transformScore(beforeMeasure, weights);
@@ -781,46 +1075,49 @@ export function acceptTransformChain(
   // den der Nutzer sieht.
   const beforeWorld = worldOf(raw);
   const afterWorld = worldOf(after);
+  const preparedBefore = prepareCollisionWorld(beforeWorld, tokens);
+  const preparedAfter = prepareCollisionWorld(afterWorld, tokens);
+  let beforeLength = 0;
+  let afterLength = 0;
+  // Längenbudget gegen die PLANSUMGE (alle Kanten) — unveränderte Kanten
+  // tragen auf beiden Seiten identisch bei, deshalb genügt die Summe der
+  // veränderten plus der unveränderten Länge.
+  for (const id of raw.keys()) {
+    const rawWaypoints = raw.get(id) ?? [];
+    const afterWaypoints = after.get(id) ?? rawWaypoints;
+    beforeLength += preparedEdgeLength(preparedBefore, id, rawWaypoints);
+    afterLength += preparedEdgeLength(preparedAfter, id, afterWaypoints);
+  }
   let beforeMeasure: TransformMeasure = {
     hard: 0,
     weighted: 0,
     crossings: 0,
     bends: 0,
     uTurns: 0,
-    length: 0,
+    length: beforeLength,
   };
-  let afterMeasure = beforeMeasure;
-  // Längenbudget gegen die PLANSUMGE (alle Kanten) — unveränderte Kanten
-  // tragen auf beiden Seiten identisch bei, deshalb genügt die Summe der
-  // veränderten plus der unveränderten Länge.
-  for (const id of raw.keys()) {
-    const ref = edgeRefs.get(id) ?? { source: '', target: '' };
-    beforeMeasure = {
-      ...beforeMeasure,
-      length: beforeMeasure.length + pathLengthOf(raw.get(id) ?? []),
-    };
-    afterMeasure = {
-      ...afterMeasure,
-      length: afterMeasure.length + pathLengthOf(after.get(id) ?? raw.get(id) ?? []),
-    };
-    void ref;
-  }
+  let afterMeasure: TransformMeasure = {
+    hard: 0,
+    weighted: 0,
+    crossings: 0,
+    bends: 0,
+    uTurns: 0,
+    length: afterLength,
+  };
   for (const id of changed) {
     const ref = edgeRefs.get(id) ?? { source: '', target: '' };
     beforeMeasure = addCounters(
       beforeMeasure,
-      measureTransform(
+      measureTransformPrepared(
         { id, source: ref.source, target: ref.target, waypoints: raw.get(id) ?? [] },
-        beforeWorld,
-        tokens
+        preparedBefore
       )
     );
     afterMeasure = addCounters(
       afterMeasure,
-      measureTransform(
+      measureTransformPrepared(
         { id, source: ref.source, target: ref.target, waypoints: after.get(id) ?? [] },
-        afterWorld,
-        tokens
+        preparedAfter
       )
     );
   }

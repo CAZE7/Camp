@@ -155,6 +155,9 @@ export const MCB_INSTANT_TRIP_MAX_MULTIPLE: Record<McbCharacteristic, number> = 
 /** Übliche Bemessungs-Abschaltvermögen (Icn) nach IEC 60898-1. */
 export const MCB_BREAKING_CAPACITY_KA_OPTIONS: readonly number[] = [6, 10];
 
+/** Übliche Bemessungsströme (A) von Leitungsschutzschaltern nach IEC 60898-1. */
+export const STANDARD_MCB_RATINGS_A: readonly number[] = [6, 10, 13, 16, 20, 25, 32, 40, 50, 63];
+
 /**
  * Garantierter Auslösestrom Ia [A] für die Abschaltzeit-Bedingung
  * (IEC 60364-4-41 §411.3.2.5): obere Grenze der Charakteristik × In.
@@ -313,6 +316,9 @@ export type AcTripAssessment = {
  *                             (AUDIT N1). Schlägt BEIDE Impedanz-Annahmen:
  *                             Ein Messwert vor Ort ist mehr wert als jede
  *                             Modellzahl.
+ * @param params.upstreamCableLoopOhm
+ *                             Zusätzlicher Schleifenwiderstand [Ω] vorgelagerter
+ *                             AC-Leitungen auf dem Versorgungspfad (Standard: 0).
  */
 export function evaluateAcEdgeProtection(params: {
   ratedCurrentA?: number;
@@ -322,8 +328,15 @@ export function evaluateAcEdgeProtection(params: {
   sourceKind?: AcSourceKind;
   upstreamRcd?: boolean;
   supplyProspectiveIkA?: number;
+  upstreamCableLoopOhm?: number;
 }): AcTripAssessment {
   const { sourceKind = 'unknown', upstreamRcd = false } = params;
+  const upstreamCableLoopOhm =
+    typeof params.upstreamCableLoopOhm === 'number' &&
+    Number.isFinite(params.upstreamCableLoopOhm) &&
+    params.upstreamCableLoopOhm > 0
+      ? params.upstreamCableLoopOhm
+      : 0;
   const declaredIkA =
     typeof params.supplyProspectiveIkA === 'number' &&
     Number.isFinite(params.supplyProspectiveIkA) &&
@@ -433,10 +446,11 @@ export function evaluateAcEdgeProtection(params: {
     : '';
   const iaA = guaranteedTripCurrentA(rated, descriptor.characteristic);
   const zsMaxOhm = maxLoopImpedanceOhm(rated, descriptor.characteristic);
-  const zsEstimateOhm = UPSTREAM_IMPEDANCE_ASSUMPTION_OHM + cableLoopOhm;
+  const totalCableLoopOhm = upstreamCableLoopOhm + cableLoopOhm;
+  const zsEstimateOhm = UPSTREAM_IMPEDANCE_ASSUMPTION_OHM + totalCableLoopOhm;
   // AUDIT N1: dieselbe Rechnung an der unteren Impedanz-Grenze — der
   // ungünstigste plausible Fall derselben Einspeisung (netznah/Generator).
-  const zsLowerBoundOhm = UPSTREAM_IMPEDANCE_MIN_OHM + cableLoopOhm;
+  const zsLowerBoundOhm = UPSTREAM_IMPEDANCE_MIN_OHM + totalCableLoopOhm;
 
   /**
    * AUDIT ELE-005: Das Abschaltvermögen Icn war dekorativ — geprüft wurde nur
@@ -555,7 +569,7 @@ export function evaluateAcEdgeProtection(params: {
 
   // Grenzwert-Komfortzone: nur der Kabelanteil unter der Annahme nah den
   // Zulasswert → der real gemessene Netzanteil entscheidet.
-  if (cableLoopOhm > 0.5 * zsMaxOhm) {
+  if (totalCableLoopOhm > 0.5 * zsMaxOhm) {
     return {
       ...base,
       iaA,
@@ -568,7 +582,7 @@ export function evaluateAcEdgeProtection(params: {
       prospectiveIkSource,
       limitation: reachLimitation,
       verdict: 'borderline',
-      reason: `Leitungsanteil ≈ ${cableLoopOhm.toFixed(2)} Ω beträgt mehr als die Hälfte des zulässigen ${zsMaxOhm.toFixed(2)} Ω — Abschaltbedingung hängt an der (angenommenen) Netzimpedanz; Schleifenimpedanz messen lassen.${assumptionNote}${declaredIkNote}${reachNote}`,
+      reason: `Leitungsanteil ≈ ${totalCableLoopOhm.toFixed(2)} Ω beträgt mehr als die Hälfte des zulässigen ${zsMaxOhm.toFixed(2)} Ω — Abschaltbedingung hängt an der (angenommenen) Netzimpedanz; Schleifenimpedanz messen lassen.${assumptionNote}${declaredIkNote}${reachNote}`,
     };
   }
 

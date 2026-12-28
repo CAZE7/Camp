@@ -285,4 +285,147 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
     expect(result.plan.nodes[1]?.data).not.toHaveProperty('watts');
     expect(result.warnings.join(' ')).toMatch(/watts/);
   });
+
+  it('lässt customPresets beim Export weg, wenn keine vorhanden sind, und bereinigt sie beim Import', () => {
+    const withoutPresets = serializePlannerProject({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+    });
+    const parsedWithout = JSON.parse(withoutPresets) as { plan: Record<string, unknown> };
+    expect(parsedWithout.plan).not.toHaveProperty('customPresets');
+
+    const withPresets = serializePlannerProject({
+      viewMode: 'electric',
+      season: 'summer',
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+      customPresets: [
+        {
+          id: 'custom:lynx-1',
+          type: 'busbar',
+          mode: 'electric',
+          label: 'Mein Lynx',
+          manufacturer: 'Victron Energy',
+          model: 'Lynx Custom',
+          category: 'Eigene Modelle',
+          description: 'Eigenes Modell: Mein Lynx.',
+          specsSummary: 'Zweipolig (+/-) · 1000 A',
+          supportedVoltages: [12, 24, 48],
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            fuseSlots: 4,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+    const parsedValid = parsePlannerProject(withPresets);
+    expect(parsedValid.ok).toBe(true);
+    if (parsedValid.ok) {
+      expect(parsedValid.plan.customPresets).toHaveLength(1);
+      expect(parsedValid.plan.customPresets?.[0]?.id).toBe('custom:lynx-1');
+    }
+
+    const parsedWithBadEntry = parsePlannerProject(
+      docWith((doc) => {
+        (doc.plan as Record<string, unknown>).customPresets = [
+          { id: 'bad', type: 'warpDrive', label: 'Ungültig', data: {} },
+        ];
+      })
+    );
+    expect(parsedWithBadEntry.ok).toBe(true);
+    if (parsedWithBadEntry.ok) {
+      expect(parsedWithBadEntry.plan.customPresets).toBeUndefined();
+      expect(parsedWithBadEntry.warnings.join(' ')).toMatch(/eigenes Modell/i);
+    }
+  });
+
+  it('migriert Legacy-Elektroblock-Enums (bypassed / ebl_internal) beim Projekt-Import ohne Warnungen', () => {
+    const legacyProject = docWith((doc) => {
+      (doc.plan as Record<string, unknown>).nodes = [
+        {
+          id: 'ebl-legacy',
+          type: 'electroblock',
+          position: { x: 200, y: 120 },
+          data: {
+            label: 'Schaudt EBL 99',
+            eblModel: 'schaudt-ebl-99',
+            amps: 18,
+            efficiency: 88,
+            hasInternalTrennrelais: true,
+            trennrelaisMode: 'bypassed',
+            trennrelaisDisabled: true,
+            hasInternalShunt: true,
+            shuntRouting: 'ebl_internal',
+          },
+        },
+      ];
+      (doc.plan as Record<string, unknown>).edges = [];
+    });
+
+    const parsed = parsePlannerProject(legacyProject);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.warnings).toEqual([]);
+      const ebl = parsed.plan.nodes.find((n) => n.id === 'ebl-legacy');
+      expect(ebl?.data.trennrelaisMode).toBe('booster-loop');
+      expect(ebl?.data.shuntRouting).toBe('internal');
+    }
+  });
+
+  it('erhält energyBalanceRegionId und energyBalanceMonth im Round-trip, lässt Defaults weg und warnt bei ungültigen Werten', () => {
+    const withScenario = serializePlannerProject(
+      {
+        ...samplePlan(),
+        energyBalanceRegionId: 'southern_europe',
+        energyBalanceMonth: 3,
+      },
+      '2026-10-12T10:00:00.000Z'
+    );
+    const parsed = parsePlannerProject(withScenario);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.warnings).toEqual([]);
+      expect(parsed.plan.energyBalanceRegionId).toBe('southern_europe');
+      expect(parsed.plan.energyBalanceMonth).toBe(3);
+    }
+
+    // Default-Region und null-Monat werden kompakt ausgelassen.
+    const withDefaults = serializePlannerProject(
+      {
+        ...samplePlan(),
+        energyBalanceRegionId: 'central_europe',
+        energyBalanceMonth: null,
+      },
+      '2026-10-12T10:00:00.000Z'
+    );
+    const defaultDoc = JSON.parse(withDefaults) as { plan: Record<string, unknown> };
+    expect(defaultDoc.plan).not.toHaveProperty('energyBalanceRegionId');
+    expect(defaultDoc.plan).not.toHaveProperty('energyBalanceMonth');
+
+    // Ungültige Werte werden mit Warnung verworfen.
+    const withInvalid = parsePlannerProject(
+      docWith((doc) => {
+        (doc.plan as Record<string, unknown>).energyBalanceRegionId = 'mars';
+        (doc.plan as Record<string, unknown>).energyBalanceMonth = 15;
+      })
+    );
+    expect(withInvalid.ok).toBe(true);
+    if (withInvalid.ok) {
+      expect(withInvalid.plan.energyBalanceRegionId).toBeUndefined();
+      expect(withInvalid.plan.energyBalanceMonth).toBeUndefined();
+      expect(withInvalid.warnings).toHaveLength(2);
+    }
+  });
 });

@@ -8,16 +8,50 @@ import type { PlannerError } from '../../lib/planner/plannerError';
 import type { PlannerOverlay, PlannerOverlayId } from '../../components/planner/ui/overlayRoute';
 import type { PlannerMessage } from '../../components/planner/ui/PlannerMessageSlot';
 import type { Domain } from '../../lib/domain/plannerDomains';
-import type { SizingHandoffState, UndersizedMpptFinding } from '../../lib/sizingHandoff';
-import type { ConnectionEvaluation } from '../../lib/connectionRules';
+import type {
+  SizingHandoffState,
+  UndersizedMpptFinding,
+  VoltageConflictPolicy,
+} from '../../lib/sizingHandoff';
+import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/connectionRules';
+import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
+import type { AlignMode, DistributeMode } from '../../lib/planner/alignDistribute';
+import type { SolarYieldPresetId } from '../../lib/energyBalance';
+import type { SolarMonth, SolarRegionId } from '../../lib/solarIrradiance';
+
+export type ReconnectEdgeResult =
+  | { status: 'reconnected'; unlockedRoute: boolean }
+  | { status: 'unchanged' }
+  | { status: 'rejected'; reason: ConnectionRejectionReason }
+  | { status: 'blocked'; reason: 'read-only' | 'single-line' | 'not-found' };
 
 export type { PlannerFlowNode };
+
+export interface ApplySizingHandoffOptions {
+  /** Umgang mit Spannungskonflikten (Standard bei Konflikt: `'keep-schematic'`). */
+  voltagePolicy?: VoltageConflictPolicy;
+  /** Optionale DC-Zielkante für Kabelquerschnitt-/Spannungsfall-Übergaben. */
+  targetEdgeId?: string | null;
+}
+
+export interface SizingHandoffFuseAdjustment {
+  edgeId: string;
+  previousFuseSize: number | null;
+  nextFuseSize: number;
+  clamped: boolean;
+}
 
 export interface SizingHandoffApplyResult {
   appliedCount: number;
   updatedNodeIds: string[];
   createdNodeIds: string[];
+  updatedEdgeIds: string[];
   undersizedMppt: UndersizedMpptFinding[];
+  voltageConflict: boolean;
+  appliedVoltagePolicy: VoltageConflictPolicy | null;
+  preservedVehicleId: string | null;
+  cableSkippedExceedsStandardRange: boolean;
+  adjustedFuseEdges: SizingHandoffFuseAdjustment[];
 }
 
 /** Wasserleitung mit ihrer Datenform (Rohrtyp, Länge). */
@@ -97,6 +131,9 @@ export interface PlannerState {
   setKabelplanOpen: (isOpen: boolean) => void;
   toggleKabelplan: () => void;
 
+  isCanvasSearchOpen: boolean;
+  setCanvasSearchOpen: (isOpen: boolean) => void;
+
   systemMessage: string | null;
   setSystemMessage: (msg: string | null) => void;
 
@@ -144,6 +181,19 @@ export interface PlannerState {
    * Verifikation beim Ziehen nicht laufen.
    */
   electricalRevision: number;
+  /**
+   * Monoton steigender Revisionszähler für inhaltliche Graph-Änderungen in
+   * Elektrik ODER Wasser (Topologie, Bauteil-/Leitungsdaten, Undo/Redo,
+   * Hydration, Planwechsel). Bleibt bei reinen Positions-, Auswahl- und
+   * Dimensions-Updates unverändert.
+   */
+  contentRevision: number;
+  /**
+   * Monoton steigender Revisionszähler für persistierte Speicher-Checkpoints
+   * (inkl. Drag-Ende, Undo/Redo, Hydration sowie Elektrik- und Wasser-Edits).
+   * Bleibt während laufender Drag-Frames (`dragging: true`) unverändert.
+   */
+  saveRevision: number;
   setNodes: (nodes: PlannerFlowNode[] | ((nds: PlannerFlowNode[]) => PlannerFlowNode[])) => void;
   setEdges: (edges: Edge<CableEdgeData>[] | ((eds: Edge<CableEdgeData>[]) => Edge<CableEdgeData>[])) => void;
 
@@ -154,6 +204,28 @@ export interface PlannerState {
 
   season: 'summer' | 'winter';
   setSeason: (season: 'summer' | 'winter') => void;
+
+  /**
+   * Nicht persistierte Szenario-Overrides für die Energiebilanz.
+   * Liegen im UI-Slice, damit mobile Tab-Wechsel (Unmount von PhoneCheckView)
+   * gewählte Presets und Reglerwerte nicht verwerfen.
+   */
+  energyBalancePresetId: SolarYieldPresetId | null;
+  setEnergyBalancePresetId: (presetId: SolarYieldPresetId | null) => void;
+  energyBalanceRegionId: SolarRegionId;
+  setEnergyBalanceRegionId: (regionId: SolarRegionId) => void;
+  energyBalanceMonth: SolarMonth | null;
+  setEnergyBalanceMonth: (month: SolarMonth | null) => void;
+  energyBalanceManualYieldOpen: boolean;
+  setEnergyBalanceManualYieldOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  energyBalanceManualYieldInput: string;
+  setEnergyBalanceManualYieldInput: (value: string) => void;
+  energyBalanceDrivingHoursOverride: number | undefined;
+  setEnergyBalanceDrivingHoursOverride: (hours: number | undefined) => void;
+  energyBalanceShoreEnabled: boolean;
+  setEnergyBalanceShoreEnabled: (enabled: boolean | ((prev: boolean) => boolean)) => void;
+  energyBalanceShoreHoursOverride: number | undefined;
+  setEnergyBalanceShoreHoursOverride: (hours: number | undefined) => void;
 
   /**
    * Optionales Fahrzeugprofil aus `lib/vehicleTemplates.ts` (z. B. `'sprinter-l3'`).
@@ -226,6 +298,8 @@ export interface PlannerState {
 
   /** Darstellungsart Detailplan / Einlinien / Stromkreise — siehe `PlanView`. */
   planView: PlanView;
+  /** Zuletzt aktive Zeichenflächen-Ansicht (für Rückkehr aus `circuits`). */
+  lastCanvasView: Exclude<PlanView, 'circuits'>;
   setPlanView: (view: PlanView) => void;
 
   /**
@@ -253,6 +327,8 @@ export interface PlannerState {
   duplicateSelected: () => void;
   copySelected: () => void;
   pasteClipboard: () => void;
+  alignSelectedNodes: (mode: AlignMode) => void;
+  distributeSelectedNodes: (mode: DistributeMode) => void;
   updateNodeData: (id: string, data: NodeDataPatch) => void;
   handleChangeLength: (id: string, length: number) => void;
   handleChangeCrossSection: (id: string, crossSection: number) => void;
@@ -285,6 +361,12 @@ export interface PlannerState {
   /** Speichert den deterministisch ermittelten Startweg für eine gesperrte Alt-Kante ohne Snapshot. */
   captureLockedWaypoints: (id: string, lockedWaypoints: readonly CableWaypoint[]) => void;
   /**
+   * Aktualisiert die manuell gezogenen Wegpunkte einer Leitung, normalisiert
+   * kollineare Zwischenpunkte, fixiert die Leitung (`intent: 'locked'`,
+   * `locked: true`) und schreibt genau einen Undo-Schritt.
+   */
+  setEdgeLockedWaypoints: (id: string, lockedWaypoints: readonly CableWaypoint[]) => void;
+  /**
    * AUDIT DOM-001: AC-Schutzorgan an einer AC-Kante ändern
    * (Bauform/Charakteristik/Abschaltvermögen nach IEC 60898-1).
    * `undefined` setzt das Feld zurück (kein Stempel mehr).
@@ -295,12 +377,21 @@ export interface PlannerState {
    * Batteriepol — Grundlage der 20-cm-Regel in collectEdgeErrors.
    */
   handleChangeFuseOffset: (id: string, fuseOffset: number) => void;
+  /**
+   * Wendet ausgewählte Auto-Fix-Kanten-Patches atomar in einem einzigen
+   * Undo-Schritt an. Sperrt bei `readOnlyShare`, validiert Zahlenfelder und
+   * leert `i2A` bei geändertem `fuseSize`. Gibt die Anzahl geänderter Kanten zurück.
+   */
+  applyAutoFixPlan: (patches: readonly AutoFixEdgePatch[]) => number;
 
   /**
    * Bewertet eine geplante Verbindung gegen den aktiven Modus, Knoten und
    * Kanten und liefert bei Ablehnung den konkreten Regelgrund.
    */
-  evaluateConnection: (connection: Connection | Edge<CableEdgeData>) => ConnectionEvaluation;
+  evaluateConnection: (
+    connection: Connection | Edge<CableEdgeData>,
+    options?: { ignoreEdgeId?: string }
+  ) => ConnectionEvaluation;
   /**
    * v12: React Flow prüft mit `IsValidConnection<EdgeType>` — der Callback
    * bekommt beim Verschieben eines Kantenendes die bestehende Kante statt
@@ -308,6 +399,12 @@ export interface PlannerState {
    */
   isValidConnection: (connection: Connection | Edge<CableEdgeData>) => boolean;
   onConnect: (connection: Connection) => void;
+  /**
+   * Hängt eine bestehende elektrische oder Wasser-Leitung zerstörungsfrei an
+   * einen neuen Quell- oder Zielanschluss um (UX-009). Behält Kanten-ID und
+   * konfigurierte Kabeldaten bei und erzeugt bei No-Op keinen History-Eintrag.
+   */
+  reconnectEdge: (edgeId: string, newConnection: Connection) => ReconnectEdgeResult;
   autoWireSystem: () => void;
   /**
    * AUTO-WIRE-REVIEW (Spec #29): Berechnet den Auto-Wire-Vorschlag, wendet
@@ -351,6 +448,8 @@ export interface PlannerState {
    * ein noch nicht strukturierter Zwischenstand wäre sonst schon „Starter“.
    */
   templateStructurePending: boolean;
+  /** Zuletzt geladene Vorlagen-ID (nicht persistiert; z. B. als Titel-Quelle im Pinterest-Pin-Export). */
+  activeTemplateId: string | null;
   onLayout: () => void;
   /**
    * ELK-Layout (ADR 0018): globaler Layout-Pass für Knotenpositionen.
@@ -382,17 +481,29 @@ export interface PlannerState {
    */
   applySizingHandoff: (
     handoff: SizingHandoffState,
-    fallbackCalculatedSolarWatts?: number
+    fallbackCalculatedSolarWatts?: number,
+    options?: ApplySizingHandoffOptions
   ) => SizingHandoffApplyResult;
   /** Lädt eine offizielle Vorlage über den Auto-Wire-Pfad; `false`, wenn sie nicht ersetzt werden durfte. */
-  applyTemplate: (templateId: string) => boolean;
+  applyTemplate: (
+    templateId: string,
+    options?: {
+      vehicleTemplateId?: string | null;
+    }
+  ) => boolean;
   /**
    * Erzeugt einen individuellen Plan aus einer synthetisierten Knotenliste über
    * denselben Auto-Wire- und ELK-Strukturpfad wie Vorlagen (ein Undo-Eintrag).
    * Gibt `false` zurück, wenn die Liste leer ist oder fixierte Leitungen das
    * Ersetzen blockieren.
    */
-  applyCustomPlan: (nodes: PlannerFlowNode[], options?: { vehicleTemplateId?: string | null }) => boolean;
+  applyCustomPlan: (
+    nodes: PlannerFlowNode[],
+    options?: {
+      vehicleTemplateId?: string | null;
+      edges?: Edge<CableEdgeData>[];
+    }
+  ) => boolean;
   /**
    * Kumulierter Spannungsfall bis zu einem Knoten — in Volt (typsicher).
    * Aufrufer, die weiterhin mit `number` rechnen, funktionieren unverändert,
@@ -444,6 +555,8 @@ export interface PlannerState {
 export interface ReadOnlyShareBackup {
   viewMode: 'electric' | 'water';
   season: 'summer' | 'winter';
+  energyBalanceRegionId: SolarRegionId;
+  energyBalanceMonth: SolarMonth | null;
   nodes: PlannerFlowNode[];
   edges: Edge<CableEdgeData>[];
   waterNodes: PlannerFlowNode[];
@@ -459,6 +572,8 @@ export interface ReadOnlyShareBackup {
 export interface ImportedProjectPlan {
   viewMode: 'electric' | 'water';
   season: 'summer' | 'winter';
+  energyBalanceRegionId?: SolarRegionId;
+  energyBalanceMonth?: SolarMonth | null;
   nodes: PlannerFlowNode[];
   edges: Edge<CableEdgeData>[];
   waterNodes: PlannerFlowNode[];

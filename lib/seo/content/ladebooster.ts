@@ -18,6 +18,7 @@
  *      Produktdaten dort aus Datenblättern und stehen nicht im Modell.
  */
 
+import { formatCrossSectionRange } from '@/lib/ampacityFormat';
 import { sizeCable } from '@/lib/cableSizing';
 import {
   DERATE_FACTOR,
@@ -33,6 +34,7 @@ const de = (value: number, digits = 1): string => value.toFixed(digits).replace(
 
 /** Derating als Text — die Konstante selbst trägt einen Punkt als Dezimaltrenner. */
 const DERATING_DE = DERATE_FACTOR.toFixed(1).replace('.', ',');
+const CROSS_SECTION_RANGE = formatCrossSectionRange();
 
 /** Beschriftung des bestimmenden Kriteriums aus `sizeCable`. */
 const CRITERION_LABELS: Record<string, string> = {
@@ -169,7 +171,7 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
           'Bemessung der Zuleitung bei 12 V, einfache Länge (Batterie → Booster), gerechnet mit dem Modell dieser Auslieferung',
         head: ['Ladestrom', 'Länge (einfach)', 'Querschnitt', 'Spannungsfall', 'Sicherung', 'Bestimmt durch'],
         rows: KABEL_ROWS,
-        note: `Fortsetzung: Bei 30 A über 8 m fordert die Rechnung ${de(sizeCable(30, 8).crossSectionMm2)} mm², bei 50 A über 8 m ${de(sizeCable(50, 8).crossSectionMm2)} mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 70 mm²; ist mehr nötig, meldet der Planer das statt zu runden.`,
+        note: `Fortsetzung: Bei 30 A über 8 m fordert die Rechnung ${de(sizeCable(30, 8).crossSectionMm2)} mm², bei 50 A über 8 m ${de(sizeCable(50, 8).crossSectionMm2)} mm². Alle Werte sind Normgrößen der Reihe ${CROSS_SECTION_RANGE}; ist mehr nötig, meldet der Planer das statt zu runden.`,
       },
       subsections: [
         {
@@ -271,6 +273,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
           href: '/camper-elektrik/vw-t6/',
           label: 'Ladebooster und Zweitbatterie im VW T6 / T6.1',
           description: 'Euro-6-Rekuperation, Trennrelais ersetzen und Kabelwege KR/LR.',
+        },
+        {
+          href: '/camper-elektrik/mercedes-sprinter/',
+          label: 'Ladebooster, EK1 und PSM im Mercedes Sprinter',
+          description: 'Sitzkasten, D+-Signal, Lichtmaschinenreserve und Leitungslängen L1–L4.',
+        },
+        {
+          href: '/camper-elektrik/ford-transit-crafter/',
+          label: 'Ladebooster im Ford Transit, VW Crafter & MAN TGE',
+          description: 'Euro 6d-Temp, CBE DS300-TR, CAN-Bus-Ruhestrom und Kabelquerschnitte.',
         },
       ],
     },
@@ -386,6 +398,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
       href: '/camper-elektrik/vw-t6/',
       label: 'VW T6 & T6.1 Elektrik planen',
       description: 'Zweitbatterie unter dem Fahrersitz, SmartShunt und Euro-6-Booster.',
+    },
+    {
+      href: '/camper-elektrik/mercedes-sprinter/',
+      label: 'Mercedes Sprinter Elektrik planen',
+      description: 'Sitzkasten, EK1-Klemmleiste, PSM/D+ und Leitungslängen L1–L4.',
+    },
+    {
+      href: '/camper-elektrik/ford-transit-crafter/',
+      label: 'Ford Transit, VW Crafter & MAN TGE Elektrik',
+      description: 'Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen und CAN-Bus-Ruhestrom.',
     },
     {
       href: '/planer/',

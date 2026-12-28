@@ -102,6 +102,8 @@ export type ContentLink = {
   href: string;
   label: string;
   description?: RichText;
+  /** Optionale Darstellung als primärer Handlungsbutton statt Fließtext-Link. */
+  variant?: 'default' | 'primary';
 };
 
 /** Ein Abschnitt der Seite: genau eine `h2`, wahlweise mit Inhaltsteilen. */
@@ -128,7 +130,12 @@ export type ContentSection = {
 
 /** Kennung der eingebauten Rechner (Zuordnung erfolgt in `components/rechner`). */
 export type CalculatorId =
-  'spannungsabfall' | 'batteriekapazitaet' | 'solaranlage' | 'kabelquerschnitt' | 'wechselrichter';
+  | 'spannungsabfall'
+  | 'batteriekapazitaet'
+  | 'solaranlage'
+  | 'kabelquerschnitt'
+  | 'wechselrichter'
+  | 'ladebooster';
 
 /** Frage/Antwort-Paar — dieselbe Zeichenkette für Anzeige und strukturierte Daten. */
 export type FaqEntry = {
@@ -183,6 +190,12 @@ export type SeoPageContent = {
    * `CollectionPage` und die Liste ein `ItemList` aus denselben Namen und Pfaden.
    */
   collection?: readonly { name: string; path: string }[];
+  /**
+   * Geordnete Liste sichtbarer Zielseiten eines Hubs (`ItemList` zusätzlich zu
+   * `WebPage` + `TechArticle`, ohne die Seite zu einer `CollectionPage` zu machen).
+   * Jeder Eintrag muss einem sichtbaren Link der Seite entsprechen.
+   */
+  itemList?: readonly { name: string; path: string }[];
   /** Stand der fachlichen Durchsicht als ISO-Monat (`2026-10`) oder ISO-Datum (`2026-10-15`). */
   contentRevision: string;
   /** Änderungsfrequenz für die Sitemap (nur indexierbare Seiten). */

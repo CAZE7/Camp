@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { Node } from '../../../lib/domain/graph';
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
-import { verifyPlan } from '../../../lib/verify';
+import { verifyPlan, type AuditEvent } from '../../../lib/verify';
 import { actionFor, nextStepSummary, verificationActions, type ActionKind } from './verificationActions';
 import { PLANNER_VERIFICATION_OPTIONS } from './verificationWarnings';
 
@@ -144,5 +144,27 @@ describe('verificationActions — jeder offene Befund hat einen nächsten Schrit
       expect(unmodeled[0]!.kind).toBe('model-limit');
       expect(unmodeled[0]!.instruction).toMatch(/nicht abgebildet|fachlich/i);
     }
+  });
+
+  it('RCD-005-loop-impedance spricht von 230-V-Leitung statt internem Graph-Begriff 230-V-Kante', () => {
+    const event: AuditEvent = {
+      kind: 'UNVERIFIABLE',
+      ruleId: 'RCD-005-loop-impedance',
+      severity: 'CRITICAL_SAFETY',
+      standard: 'DIN VDE 0100-410',
+      clause: null,
+      provenance: 'UNVERIFIED',
+      entity: { kind: 'edge', id: 'ac-1' },
+      equation: 'Zs <= Zs_max',
+      calculatedValue: null,
+      allowedLimit: null,
+      unit: 'Ohm',
+      message: 'Schleifenimpedanz nicht prüfbar',
+      autoFixRemedy: 'Leitungslänge eintragen.',
+    };
+    const action = actionFor(event);
+    expect(action).not.toBeNull();
+    expect(action?.instruction).toContain('Leitungslänge der 230-V-Leitung eintragen');
+    expect(action?.instruction).not.toContain('230-V-Kante');
   });
 });

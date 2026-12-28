@@ -40,8 +40,11 @@ import { compareIds } from '../sortOrder';
 import { safeText } from '../safeText';
 import {
   AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
+  ELECTROBLOCK_AC_TARGET_HANDLES,
   INVERTER_AC_SOURCE_HANDLES,
   INVERTER_AC_TARGET_HANDLES,
+  POWERSTATION_AC_SOURCE_HANDLES,
+  POWERSTATION_AC_TARGET_HANDLES,
   TRANSFER_SWITCH_AC_SOURCE_HANDLES,
   TRANSFER_SWITCH_AC_TARGET_HANDLES,
   handleDomain,
@@ -122,8 +125,18 @@ export function acEndpointRole(
     if (INVERTER_AC_SOURCE_HANDLES.includes(handleId ?? '')) return 'emit';
     return 'pass';
   }
+  if (nodeType === 'powerstation') {
+    if (handleType === 'target' && POWERSTATION_AC_TARGET_HANDLES.includes(handleId ?? '')) return 'consume';
+    if (handleType === 'source' && POWERSTATION_AC_SOURCE_HANDLES.includes(handleId ?? '')) return 'emit';
+    return 'pass';
+  }
   if (nodeType === 'acBatteryCharger') {
     return handleType === 'target' && AC_BATTERY_CHARGER_AC_TARGET_HANDLES.includes(handleId ?? '')
+      ? 'consume'
+      : 'pass';
+  }
+  if (nodeType === 'electroblock') {
+    return handleType === 'target' && ELECTROBLOCK_AC_TARGET_HANDLES.includes(handleId ?? '')
       ? 'consume'
       : 'pass';
   }
@@ -131,7 +144,7 @@ export function acEndpointRole(
     if (handleType === 'target' && TRANSFER_SWITCH_AC_TARGET_HANDLES.includes(handleId ?? '')) {
       return 'consume';
     }
-    if (handleType === 'source' && TRANSFER_SWITCH_AC_SOURCE_HANDLES.includes(handleId ?? '')) {
+    if (TRANSFER_SWITCH_AC_SOURCE_HANDLES.includes(handleId ?? '')) {
       return 'emit';
     }
     return 'pass';
@@ -145,9 +158,9 @@ export function isInterlockedTransferSwitch(node: Node | undefined): boolean {
   return (node.data as { interlocked?: unknown } | undefined)?.interlocked === true;
 }
 
-/** Ist der Knoten ein Kombi-Wechselrichter mit integriertem Transferschalter? */
+/** Ist der Knoten ein Kombi-Wechselrichter (oder eine Powerstation) mit integriertem Transferschalter? */
 export function isCombiTransferInverter(node: Node | undefined): boolean {
-  if (!node || node.type !== 'inverter') return false;
+  if (!node || (node.type !== 'inverter' && node.type !== 'powerstation')) return false;
   return (node.data as { hasTransferSwitch?: unknown } | undefined)?.hasTransferSwitch === true;
 }
 
@@ -161,15 +174,25 @@ function isAcConnection(edge: Edge, nodes: ReadonlyMap<string, Node>): boolean {
   return sourceDomain === 'AC_230V' && targetDomain === 'AC_230V';
 }
 
-type DirectedAcEdge = { from: string; to: string };
+type DirectedAcEdge = { from: string; to: string; targetHandle: string | null };
 
-/**
- * Baut das AC-Modell eines Plans.
- *
- * Deterministisch: Knoten und Kanten werden vor jeder Traversierung nach ID
- * sortiert; alle Ergebnislisten sind sortiert.
- */
-export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): AcSystemModel {
+/** Gemeinsamer Fail-Closed-Bucket für fehlende oder unbekannte ATS-Zielhandles. */
+const UNKNOWN_ATS_TERMINAL = '__unknown__';
+
+function transferSwitchTerminalBucket(handleId: string | null): string {
+  if (handleId && TRANSFER_SWITCH_AC_TARGET_HANDLES.includes(handleId)) {
+    return handleId;
+  }
+  return UNKNOWN_ATS_TERMINAL;
+}
+
+interface AcSystemAnalysis {
+  model: AcSystemModel;
+  /** Interlocked ATS nodeId → terminal bucket (`ac_shore_in` | `ac_inv_in` | `__unknown__`) → upstream sourceIds. */
+  transferSwitchTerminalSources: Map<string, Map<string, Set<string>>>;
+}
+
+function analyzeAcSystem(nodes: readonly Node[], edges: readonly Edge[]): AcSystemAnalysis {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const sortedNodes = [...nodes].sort((left, right) => compareIds(left.id, right.id));
 
@@ -178,7 +201,7 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
   const changeoverBoundaryIds = new Set<string>();
   for (const node of sortedNodes) {
     if (node.type === 'shorePower') sources.push({ id: node.id, kind: 'shore', label: labelOfNode(node) });
-    if (node.type === 'inverter') {
+    if (node.type === 'inverter' || node.type === 'powerstation') {
       sources.push({ id: node.id, kind: 'inverter', label: labelOfNode(node) });
       if (isCombiTransferInverter(node)) changeoverBoundaryIds.add(node.id);
     }
@@ -186,12 +209,14 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
       sources.push({ id: node.id, kind: 'transfer-switch', label: labelOfNode(node) });
       changeoverBoundaryIds.add(node.id);
     }
-    if (node.type === 'consumer230v' || node.type === 'acBatteryCharger') {
+    if (node.type === 'consumer230v' || node.type === 'acBatteryCharger' || node.type === 'electroblock') {
       loads.push({ id: node.id, label: labelOfNode(node), type: node.type });
     }
-    // Der Wechselrichter zählt zusätzlich als Verbraucher SEINES Eingangs —
-    // der Landstromkreis speist ihn. Er steht deshalb in beiden Listen.
-    if (node.type === 'inverter') loads.push({ id: node.id, label: labelOfNode(node), type: 'inverter' });
+    // Wechselrichter und Powerstations zählen zusätzlich als Verbraucher IHRES Eingangs —
+    // der Landstromkreis speist sie. Sie stehen deshalb in beiden Listen.
+    if (node.type === 'inverter' || node.type === 'powerstation') {
+      loads.push({ id: node.id, label: labelOfNode(node), type: node.type });
+    }
   }
   loads.sort((left, right) => compareIds(left.id, right.id) || compareIds(left.type, right.type));
 
@@ -203,29 +228,35 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
     const sourceRole = acEndpointRole(byId.get(edge.source)?.type, edge.sourceHandle, 'source');
     const targetRole = acEndpointRole(byId.get(edge.target)?.type, edge.targetHandle, 'target');
     if (sourceRole === 'emit' || targetRole === 'consume') {
-      directed.push({ from: edge.source, to: edge.target });
+      directed.push({ from: edge.source, to: edge.target, targetHandle: edge.targetHandle ?? null });
     }
     if (targetRole === 'emit' || sourceRole === 'consume') {
-      directed.push({ from: edge.target, to: edge.source });
+      directed.push({ from: edge.target, to: edge.source, targetHandle: edge.sourceHandle ?? null });
     }
     if (sourceRole === 'pass' && targetRole === 'pass') {
       // Reine Durchleitung (Sicherung ↔ Verteiler): in beide Richtungen.
-      directed.push({ from: edge.source, to: edge.target });
-      directed.push({ from: edge.target, to: edge.source });
+      directed.push({ from: edge.source, to: edge.target, targetHandle: edge.targetHandle ?? null });
+      directed.push({ from: edge.target, to: edge.source, targetHandle: edge.sourceHandle ?? null });
     }
   }
 
-  const outgoing = new Map<string, string[]>();
+  const outgoing = new Map<string, DirectedAcEdge[]>();
   for (const link of directed) {
     const list = outgoing.get(link.from);
-    if (list) list.push(link.to);
-    else outgoing.set(link.from, [link.to]);
+    if (list) list.push(link);
+    else outgoing.set(link.from, [link]);
   }
-  for (const list of outgoing.values()) list.sort(compareIds);
+  for (const list of outgoing.values()) {
+    list.sort(
+      (left, right) =>
+        compareIds(left.to, right.to) || compareIds(left.targetHandle ?? '', right.targetHandle ?? '')
+    );
+  }
 
-  const loadTypes = new Set(['consumer230v', 'acBatteryCharger']);
+  const loadTypes = new Set(['consumer230v', 'acBatteryCharger', 'electroblock']);
   const reachedBy = new Map<string, Set<string>>();
   const circuitMembers = new Map<string, { loads: Set<string>; distribution: Set<string> }>();
+  const transferSwitchTerminalSources = new Map<string, Map<string, Set<string>>>();
 
   for (const source of sources) {
     const members = { loads: new Set<string>(), distribution: new Set<string>() };
@@ -235,11 +266,37 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
     const queue: string[] = [source.id];
     while (queue.length > 0) {
       const currentId = queue.shift()!;
-      for (const nextId of outgoing.get(currentId) ?? []) {
+      for (const link of outgoing.get(currentId) ?? []) {
+        const nextId = link.to;
+        const nextNode = byId.get(nextId);
+        const nextType = nextNode?.type;
+        const isLoad =
+          nextType !== undefined &&
+          (loadTypes.has(nextType) || nextType === 'inverter' || nextType === 'powerstation');
+        if (!isLoad && changeoverBoundaryIds.has(nextId)) {
+          // Eine verriegelte Netzvorrangschaltung (ATS) trennt die speisenden
+          // Quellen (Landstrom / WR) vom gemeinsamen Ausgangskreis. Sie ist
+          // selbst eine eigene Quelle für die nachgelagerten 230-V-Lasten.
+          // Jeder eingehende Pfad wird pro Eingangsklemme erfasst (ohne
+          // Enqueueing), damit auch mehrere Pfade derselben Quelle zu
+          // verschiedenen Klemmen der ATS sichtbar bleiben.
+          if (nextId === source.id) continue;
+          members.distribution.add(nextId);
+          if (isInterlockedTransferSwitch(nextNode)) {
+            const bucket = transferSwitchTerminalBucket(link.targetHandle);
+            let byTerminal = transferSwitchTerminalSources.get(nextId);
+            if (!byTerminal) {
+              byTerminal = new Map<string, Set<string>>();
+              transferSwitchTerminalSources.set(nextId, byTerminal);
+            }
+            const sourceSet = byTerminal.get(bucket) ?? new Set<string>();
+            sourceSet.add(source.id);
+            byTerminal.set(bucket, sourceSet);
+          }
+          continue;
+        }
         if (visited.has(nextId)) continue;
         visited.add(nextId);
-        const nextType = byId.get(nextId)?.type;
-        const isLoad = nextType !== undefined && (loadTypes.has(nextType) || nextType === 'inverter');
         if (isLoad) {
           members.loads.add(nextId);
           const set = reachedBy.get(nextId) ?? new Set<string>();
@@ -248,13 +305,6 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
           // Hinter einem Verbraucher endet der Kreis. Ein Wechselrichter
           // leitet seinen Eingang NICHT an seinen Ausgang weiter — sein
           // Ausgang ist eine eigene Quelle mit eigenem Kreis.
-          continue;
-        }
-        if (changeoverBoundaryIds.has(nextId)) {
-          // Eine verriegelte Netzvorrangschaltung (ATS) trennt die speisenden
-          // Quellen (Landstrom / WR) vom gemeinsamen Ausgangskreis. Sie ist
-          // selbst eine eigene Quelle für die nachgelagerten 230-V-Lasten.
-          members.distribution.add(nextId);
           continue;
         }
         members.distribution.add(nextId);
@@ -269,7 +319,7 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
   const conflicts: AcAssignmentConflict[] = [];
 
   for (const load of loads) {
-    if (sourceIds.has(load.id) && load.type !== 'inverter') continue;
+    if (sourceIds.has(load.id) && load.type !== 'inverter' && load.type !== 'powerstation') continue;
     const node = byId.get(load.id);
     const declared = safeText((node?.data as { acSourceId?: unknown } | undefined)?.acSourceId).trim();
     const reached = [...(reachedBy.get(load.id) ?? new Set<string>())].sort(compareIds);
@@ -309,9 +359,9 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
       sourceOfLoad.set(load.id, reached[0]!);
       continue;
     }
-    // Ein Wechselrichter ohne Landstrom-Einspeisung ist der Normalfall —
+    // Ein Wechselrichter / eine Powerstation ohne Landstrom-Einspeisung ist der Normalfall —
     // das ist kein Konflikt, sondern „kein Netzeingang".
-    if (load.type !== 'inverter') {
+    if (load.type !== 'inverter' && load.type !== 'powerstation') {
       sourceOfLoad.set(load.id, null);
       conflicts.push({
         kind: 'no-source',
@@ -336,7 +386,42 @@ export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): A
 
   conflicts.sort((left, right) => compareIds(left.loadId, right.loadId) || compareIds(left.kind, right.kind));
 
-  return { sources, loads, circuits, conflicts, sourceOfLoad };
+  return {
+    model: { sources, loads, circuits, conflicts, sourceOfLoad },
+    transferSwitchTerminalSources,
+  };
+}
+
+/**
+ * Baut das AC-Modell eines Plans.
+ *
+ * Deterministisch: Knoten und Kanten werden vor jeder Traversierung nach ID
+ * sortiert; alle Ergebnislisten sind sortiert.
+ */
+export function buildAcSystem(nodes: readonly Node[], edges: readonly Edge[]): AcSystemModel {
+  return analyzeAcSystem(nodes, edges).model;
+}
+
+/**
+ * Liefert für jede verriegelte Netzvorrangschaltung (ATS) die speisenden
+ * AC-Quellen je Ziel-Klemmenbucket (`ac_shore_in`, `ac_inv_in` oder `__unknown__`).
+ */
+export function getTransferSwitchInputSources(
+  nodes: readonly Node[],
+  edges: readonly Edge[]
+): ReadonlyMap<string, ReadonlyMap<string, readonly string[]>> {
+  const { transferSwitchTerminalSources } = analyzeAcSystem(nodes, edges);
+  const result = new Map<string, ReadonlyMap<string, readonly string[]>>();
+  const sortedAtsIds = [...transferSwitchTerminalSources.keys()].sort(compareIds);
+  for (const atsId of sortedAtsIds) {
+    const byTerminal = transferSwitchTerminalSources.get(atsId)!;
+    const sortedTerminals = new Map<string, readonly string[]>();
+    for (const terminal of [...byTerminal.keys()].sort(compareIds)) {
+      sortedTerminals.set(terminal, [...byTerminal.get(terminal)!].sort(compareIds));
+    }
+    result.set(atsId, sortedTerminals);
+  }
+  return result;
 }
 
 /**
@@ -368,7 +453,7 @@ export function resolveAcSourceForLoad(loadId: string, model: AcSystemModel): st
  */
 export function findAcBackfeedFindings(nodes: readonly Node[], edges: readonly Edge[]): AcBackfeedFinding[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const model = buildAcSystem(nodes, edges);
+  const { model, transferSwitchTerminalSources } = analyzeAcSystem(nodes, edges);
   const changeoverBoundaryIds = new Set<string>();
   for (const node of nodes) {
     if (isInterlockedTransferSwitch(node) || isCombiTransferInverter(node)) {
@@ -436,6 +521,16 @@ export function findAcBackfeedFindings(nodes: readonly Node[], edges: readonly E
   }
   for (const [distId, sources] of distributionSources.entries()) {
     record(distId, 'distribution', sources);
+  }
+  // Verriegelte ATS: getrennte Eingänge (`ac_shore_in`, `ac_inv_in`) sind erlaubt,
+  // aber ≥ 2 verschiedene Quellen auf derselben Eingangsklemme (oder im
+  // gemeinsamen Fail-Closed-Bucket für fehlende/unbekannte Handles) sind ein
+  // Kurzschluss-/Rückspeisefehler.
+  for (const atsId of [...transferSwitchTerminalSources.keys()].sort(compareIds)) {
+    const byTerminal = transferSwitchTerminalSources.get(atsId)!;
+    for (const terminal of [...byTerminal.keys()].sort(compareIds)) {
+      record(atsId, 'distribution', byTerminal.get(terminal)!);
+    }
   }
   for (const [sourceNodeId, sources] of directSourceFeed.entries()) {
     record(sourceNodeId, 'source', sources);

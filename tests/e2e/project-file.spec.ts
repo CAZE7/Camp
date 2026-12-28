@@ -118,6 +118,7 @@ test.describe('Projektdatei und Stückliste', () => {
     await page.getByTestId('action-bom').click();
     const status = page.getByTestId('bom-release-status');
     await expect(status).toBeVisible();
+    await page.getByTestId('bom-export-menu-trigger').click();
     const csvButton = page.getByTestId('bom-export-csv');
 
     if ((await status.getAttribute('data-status')) === 'gesperrt') {

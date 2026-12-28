@@ -47,6 +47,8 @@ import { componentCurrentLimit, resolveComponentConstraints } from '../../lib/el
 import { amps } from '../../lib/units';
 import { bankShortCircuitCurrentA, bankEquivalentRiMilliOhm } from '../../lib/shortCircuit';
 import { verifyPlan } from '../../lib/verify/pipeline';
+import { computeAutoFixPlan, simulateAutoFixSelection } from '../../lib/verify/autoFixPlan';
+import type { PlanEdge } from '../../lib/verify/graph';
 import { verificationOptions } from '../../lib/verify/context';
 import { evaluateDesignBudget } from '../../lib/autoWire/designBudget';
 import { hasVoltageDropError } from '../../components/edges/utils/voltageDrop';
@@ -97,7 +99,7 @@ describe('I-E-01 — unzulässige Eingabe erzeugt einen Fehler, keinen Default',
 
   it('die Belastbarkeit wirft bei unbekanntem Querschnitt', () => {
     expect(() => calculateCableIz({ crossSectionMm2: 3 })).toThrow(RangeError);
-    expect(() => calculateCableIz({ crossSectionMm2: 95 })).toThrow(RangeError);
+    expect(() => calculateCableIz({ crossSectionMm2: 240 })).toThrow(RangeError);
   });
 
   it('die Verlegebedingungen werfen bei unbekannter Bedingung oder Nicht-Zahl', () => {
@@ -1167,5 +1169,256 @@ describe('I-E-12 — jeder Befund trägt Einheit, Gleichung und Herkunft', () =>
     expect(trace?.crossSectionMm2).toBe(1.5);
     expect(trace?.conductorTemperatureC).toBeGreaterThan(0);
     expect(trace!.resistivityOhmMm2PerM).toBeGreaterThan(0);
+  });
+});
+
+// ============================================================================
+// I-E-13 — Monotone Sicherheitsinvariante für Auto-Fix & TOPO-004-Kontext
+// ============================================================================
+
+describe('I-E-13 — Auto-Fix verschlechtert niemals die Plansicherheit und ist permutationsinvariant', () => {
+  const buildViolatedPlan = (watts1: number, watts2: number, cs1: number, fuse1: number, offset1: number) => {
+    const nodes: Node[] = [
+      node('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('bus1', 'busbar', { label: 'Verteiler', role: 'plus', rating: 250 }),
+      node('load1', 'consumer', { label: 'Heizung', watts: watts1, hours: 2 }),
+      node('load2', 'consumer', { label: 'Kühlbox', watts: watts2, hours: 4 }),
+      node('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+      node('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    const edges: PlanEdge[] = [
+      {
+        id: 'e-main',
+        source: 'bat1',
+        target: 'bus1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { crossSection: cs1, length: 3, fuseSize: fuse1, fuseType: 'ato', fuseOffset: offset1 },
+      },
+      {
+        id: 'e-load1',
+        source: 'bus1',
+        target: 'load1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { crossSection: 1.5, length: 4, fuseSize: 10, fuseType: 'ato' },
+      },
+      {
+        id: 'e-load2',
+        source: 'bus1',
+        target: 'load2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { crossSection: 2.5, length: 3, fuseSize: 15, fuseType: 'ato' },
+      },
+      {
+        id: 'e-bat-shunt',
+        source: 'bat1',
+        target: 'shunt1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { crossSection: 16, length: 0.5 },
+      },
+      {
+        id: 'e-shunt-l1',
+        source: 'shunt1',
+        target: 'load1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { crossSection: 10, length: 3 },
+      },
+      {
+        id: 'e-shunt-l2',
+        source: 'shunt1',
+        target: 'load2',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { crossSection: 4, length: 3 },
+      },
+      {
+        id: 'e-bond',
+        source: 'bat1',
+        target: 'gnd1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { crossSection: 16, length: 0.4 },
+      },
+    ];
+    return { nodes, edges };
+  };
+
+  it('computeAutoFixPlan erhöht weder criticalCount noch violationCount, mutiert keine Eingaben und bleibt unter Kantenpermutation deterministisch', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 60, max: 360 }),
+        fc.integer({ min: 30, max: 180 }),
+        fc.constantFrom(1.5, 2.5, 4, 6),
+        fc.constantFrom(10, 15, 25, 40),
+        fc.constantFrom(0.1, 0.4, 0.8),
+        (watts1, watts2, cs1, fuse1, offset1) => {
+          const { nodes, edges } = buildViolatedPlan(watts1, watts2, cs1, fuse1, offset1);
+          const beforeJson = JSON.stringify(edges);
+
+          const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
+
+          // 1. Keine Mutation der Eingabekanten
+          expect(JSON.stringify(edges)).toBe(beforeJson);
+          // 2. Monotone Sicherheitsverbesserung (nie mehr kritische Befunde oder Verstöße)
+          expect(plan.simulatedSummary.criticalCount).toBeLessThanOrEqual(plan.initialSummary.criticalCount);
+          expect(plan.simulatedSummary.violationCount).toBeLessThanOrEqual(
+            plan.initialSummary.violationCount
+          );
+
+          // 3. Determinismus unter Kantenpermutation (umgekehrte Reihenfolge)
+          const reversed = [...edges].reverse();
+          const planReversed = computeAutoFixPlan(nodes, reversed, PLANNER_VERIFICATION_OPTIONS);
+          expect(planReversed.edgeDiffs).toEqual(plan.edgeDiffs);
+          expect(planReversed.simulatedSummary).toEqual(plan.simulatedSummary);
+          expect(planReversed.passesExecuted).toBe(plan.passesExecuted);
+          expect(planReversed.converged).toBe(plan.converged);
+        }
+      ),
+      { numRuns: 20, seed: 20261227 }
+    );
+  });
+
+  it('simulateAutoFixSelection erhält Immutabilität sowie Randfälle (leere vs. vollständige Auswahl)', () => {
+    const { nodes, edges } = buildViolatedPlan(240, 120, 6, 40, 0.45);
+    const beforeJson = JSON.stringify(edges);
+    const plan = computeAutoFixPlan(nodes, edges, PLANNER_VERIFICATION_OPTIONS);
+
+    expect(plan.edgeDiffs.length).toBeGreaterThan(0);
+
+    const noneSim = simulateAutoFixSelection(
+      nodes,
+      edges,
+      plan.edgeDiffs,
+      new Set(),
+      PLANNER_VERIFICATION_OPTIONS
+    );
+    expect(noneSim.simulatedSummary.certificateHash).toBe(plan.initialSummary.certificateHash);
+    expect(JSON.stringify(edges)).toBe(beforeJson);
+
+    const allIds = new Set(plan.edgeDiffs.map((d) => d.edgeId));
+    const allSim = simulateAutoFixSelection(
+      nodes,
+      edges,
+      plan.edgeDiffs,
+      allIds,
+      PLANNER_VERIFICATION_OPTIONS
+    );
+    expect(allSim.simulatedSummary.certificateHash).toBe(plan.simulatedSummary.certificateHash);
+    expect(allSim.simulatedSummary.criticalCount).toBeLessThanOrEqual(plan.initialSummary.criticalCount);
+    expect(allSim.simulatedSummary.violationCount).toBeLessThanOrEqual(plan.initialSummary.violationCount);
+    expect(JSON.stringify(edges)).toBe(beforeJson);
+  });
+});
+
+describe('I-E-14 — TOPO-004-ground-loop unterscheidet Fahrzeug-Karosserie vs. Nicht-Fahrzeug-Kontexte', () => {
+  const dualChassisNodes: Node[] = [
+    node('bat1', 'battery', {
+      label: 'Aufbaubatterie',
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+    }),
+    node('bb1', 'busbar', { label: 'Minus-Schiene', role: 'minus', rating: 250 }),
+    node('gnd1', 'ground', { label: 'Masse vorn' }),
+    node('gnd2', 'ground', { label: 'Masse hinten' }),
+  ];
+  const dualChassisEdges: PlanEdge[] = [
+    {
+      id: 'e-bat-bb',
+      source: 'bat1',
+      target: 'bb1',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { crossSection: 16, length: 0.5 },
+    },
+    {
+      id: 'e-bat-g1',
+      source: 'bat1',
+      target: 'gnd1',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { crossSection: 16, length: 0.5 },
+    },
+    {
+      id: 'e-bb-g2',
+      source: 'bb1',
+      target: 'gnd2',
+      sourceHandle: 'minus',
+      targetHandle: 'minus',
+      data: { crossSection: 16, length: 0.5 },
+    },
+  ];
+
+  it('zwei über Minus gekoppelte Massepunkte bilden im VEHICLE-Kontext eine Karosserieschleife, nicht aber in STATIONARY/MARINE', () => {
+    const vehicleReport = verifyPlan({
+      nodes: dualChassisNodes,
+      edges: dualChassisEdges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    expect(
+      vehicleReport.events.some((e) => e.ruleId === 'TOPO-004-ground-loop' && e.kind === 'VIOLATION')
+    ).toBe(true);
+
+    for (const nonVehicleContext of ['STATIONARY', 'MARINE'] as const) {
+      const report = verifyPlan({
+        nodes: dualChassisNodes,
+        edges: dualChassisEdges,
+        options: { profile: 'CAMP_MODEL', context: nonVehicleContext },
+      });
+      expect(
+        report.events.some((e) => e.ruleId === 'TOPO-004-ground-loop' && e.kind === 'VIOLATION'),
+        nonVehicleContext
+      ).toBe(false);
+    }
+  });
+
+  it('eine physisch geschlossene Referenzschleife wird in allen Kontexten (VEHICLE, MARINE, STATIONARY) als VIOLATION erkannt', () => {
+    const physicalCycleEdges: PlanEdge[] = [
+      {
+        id: 'e-bat-bb',
+        source: 'bat1',
+        target: 'bb1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { crossSection: 16, length: 0.5 },
+      },
+      {
+        id: 'e-bb-g1',
+        source: 'bb1',
+        target: 'gnd1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { crossSection: 16, length: 0.5 },
+      },
+      {
+        id: 'e-bat-g1',
+        source: 'bat1',
+        target: 'gnd1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { crossSection: 16, length: 0.5 },
+      },
+    ];
+
+    for (const context of ['VEHICLE', 'MARINE', 'STATIONARY'] as const) {
+      const report = verifyPlan({
+        nodes: dualChassisNodes.slice(0, 3),
+        edges: physicalCycleEdges,
+        options: { profile: 'CAMP_MODEL', context },
+      });
+      expect(
+        report.events.some((e) => e.ruleId === 'TOPO-004-ground-loop' && e.kind === 'VIOLATION'),
+        context
+      ).toBe(true);
+    }
   });
 });

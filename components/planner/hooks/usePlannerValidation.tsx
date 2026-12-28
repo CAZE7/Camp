@@ -154,6 +154,13 @@ export function useComputePlannerValidation(): PlannerValidationState {
     typeof state.electricalRevision === 'number' ? null : state.edges
   );
   const viewMode = usePlannerStore((state) => state.viewMode);
+  const contentRevision = usePlannerStore((state) => state.contentRevision);
+  const fallbackWaterNodes = usePlannerStore((state) =>
+    typeof state.contentRevision === 'number' ? null : state.waterNodes
+  );
+  const fallbackWaterEdges = usePlannerStore((state) =>
+    typeof state.contentRevision === 'number' ? null : state.waterEdges
+  );
   const waterWarning = usePlannerStore((state) => state.waterWarning);
   const lockedMutationErrors = usePlannerStore((state) => state.lockedMutationErrors);
   const autoWireReport = usePlannerStore((state) => state.autoWireReport);
@@ -166,6 +173,15 @@ export function useComputePlannerValidation(): PlannerValidationState {
     return { nodes: state.nodes, edges: state.edges };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Snapshot der elektrischen Knoten/Kanten wird gezielt bei Änderungen von electricalRevision (bzw. fallbackNodes/fallbackEdges in Teil-Mocks) neu gelesen.
   }, [electricalRevision, fallbackNodes, fallbackEdges]);
+
+  const { waterNodes, waterEdges } = useMemo(() => {
+    if (fallbackWaterNodes !== null && fallbackWaterEdges !== null) {
+      return { waterNodes: fallbackWaterNodes, waterEdges: fallbackWaterEdges };
+    }
+    const state = usePlannerStore.getState();
+    return { waterNodes: state.waterNodes, waterEdges: state.waterEdges };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Snapshot der Wasser-Knoten/-Kanten wird gezielt bei Änderungen von contentRevision (bzw. fallbackWaterNodes/fallbackWaterEdges in Teil-Mocks) neu gelesen.
+  }, [contentRevision, fallbackWaterNodes, fallbackWaterEdges]);
 
   const verificationReport = useVerificationReport(
     nodes,
@@ -194,11 +210,13 @@ export function useComputePlannerValidation(): PlannerValidationState {
         viewMode,
         nodes,
         edges,
+        waterNodes,
+        waterEdges,
         liveWarnings,
         lockedMutationErrors,
         waterWarning,
       }),
-    [viewMode, nodes, edges, liveWarnings, lockedMutationErrors, waterWarning]
+    [viewMode, nodes, edges, waterNodes, waterEdges, liveWarnings, lockedMutationErrors, waterWarning]
   );
   const routingView = viewMode === 'electric' ? routingStatus : null;
   const findingCounts = useMemo(

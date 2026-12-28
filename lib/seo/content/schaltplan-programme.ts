@@ -7,7 +7,11 @@
  * Nutzerzahlen, Preise außer „kostenlos" und keine Ranglisten.
  */
 
+import { SYSTEM_VOLTAGES } from '../../cableSizing';
+import { formatCompactVoltageList } from '../../voltageFormat';
 import type { SeoPageContent } from '../types';
+
+const SUPPORTED_DC_VOLTAGES = formatCompactVoltageList(SYSTEM_VOLTAGES);
 
 export const SCHALTPLAN_PROGRAMME_CONTENT: SeoPageContent = {
   path: '/camper-elektrik/schaltplan-programme/',
@@ -66,7 +70,7 @@ export const SCHALTPLAN_PROGRAMME_CONTENT: SeoPageContent = {
           ],
           [
             'Systemspannung',
-            '12 V und 24 V',
+            SUPPORTED_DC_VOLTAGES,
             '12, 24 und 48 V',
             '12, 24 und 48 V',
             'beliebig (nur Zeichnung)',
@@ -145,7 +149,7 @@ export const SCHALTPLAN_PROGRAMME_CONTENT: SeoPageContent = {
         {
           heading: 'VoltPlan',
           body: [
-            'Wenn du mit echten Herstellerkomponenten aus einem Katalog planen willst, 48 V brauchst oder ein Boot ausbaust. Gut ist auch der Lese-Link, mit dem andere den Plan samt Kabel- und Sicherungstabelle ohne Konto sehen. Die Bemessungsregeln lehnen sich laut VoltPlan an NEC- und ABYC-Werte an, also an US-Regelwerke.',
+            'Wenn du mit echten Herstellerkomponenten aus einem Katalog planen willst oder ein Boot ausbaust. Gut ist auch der Lese-Link, mit dem andere den Plan samt Kabel- und Sicherungstabelle ohne Konto sehen. Die Bemessungsregeln lehnen sich laut VoltPlan an NEC- und ABYC-Werte an, also an US-Regelwerke.',
           ],
         },
         {
@@ -197,8 +201,7 @@ export const SCHALTPLAN_PROGRAMME_CONTENT: SeoPageContent = {
     },
     {
       question: 'Was ist der Unterschied zwischen 12V-Planer und VoltPlan?',
-      answer:
-        'Beide rechnen Querschnitt und Sicherung automatisch und sind kostenlos. Der 12V-Planer ist auf deutsche Camper-Ausbauten ausgelegt, mit DIN VDE 0298-4 für die Strombelastbarkeit und ISO 13297:2020 Clause 12.1 als Small-Craft-Referenz; 0,2 m ist eine planerinterne Planungsvorgabe, dazu Stückliste und Plan lokal im Browser. VoltPlan bietet einen Herstellerkatalog, 48 V und Bemessungsregeln nach NEC und ABYC.',
+      answer: `Beide rechnen Querschnitt und Sicherung für ${SUPPORTED_DC_VOLTAGES} automatisch und sind kostenlos. Der 12V-Planer ist auf deutsche Camper-Ausbauten ausgelegt, mit DIN VDE 0298-4 für die Strombelastbarkeit und ISO 13297:2020 Clause 12.1 als Small-Craft-Referenz; 0,2 m ist eine planerinterne Planungsvorgabe, dazu Stückliste und Plan lokal im Browser. VoltPlan bietet einen Herstellerkatalog und Bemessungsregeln nach NEC und ABYC.`,
     },
     {
       question: 'Ist der 12V-Planer dasselbe wie der Elektroplaner Camper?',

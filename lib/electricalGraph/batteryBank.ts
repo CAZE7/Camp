@@ -136,6 +136,16 @@ function sumIfComplete(values: readonly (Amps | undefined)[]): Amps | undefined 
   return values.length > 0 ? amps(total) : undefined;
 }
 
+/** Kleinster Wert nur, wenn JEDER Beitrag bekannt ist — sonst `undefined`. */
+function minIfComplete(values: readonly (Amps | undefined)[]): Amps | undefined {
+  let best: number | undefined;
+  for (const value of values) {
+    if (value === undefined) return undefined;
+    if (best === undefined || value < best) best = value;
+  }
+  return best === undefined ? undefined : amps(best);
+}
+
 /** Kleinster bekannter Wert; `undefined`, wenn keiner bekannt ist. */
 function minDefined(values: readonly (Amps | undefined)[]): Amps | undefined {
   let best: number | undefined;
@@ -394,14 +404,15 @@ export function deriveBatteryBanks(
         maxChargeCurrent = sumIfComplete(chargeLimits);
         maxDischargeCurrent = sumIfComplete(dischargeLimits);
         break;
-      case 'series-parallel':
+      case 'series-parallel': {
         nominalVoltage = volts(cellVoltage * seriesCount);
         capacityAh = cellCapacity * parallelCount;
-        maxChargeCurrent =
-          maxChargeCurrent === undefined ? undefined : amps(maxChargeCurrent * parallelCount);
-        maxDischargeCurrent =
-          maxDischargeCurrent === undefined ? undefined : amps(maxDischargeCurrent * parallelCount);
+        const minCharge = minIfComplete(chargeLimits);
+        const minDischarge = minIfComplete(dischargeLimits);
+        maxChargeCurrent = minCharge === undefined ? undefined : amps(minCharge * parallelCount);
+        maxDischargeCurrent = minDischarge === undefined ? undefined : amps(minDischarge * parallelCount);
         break;
+      }
       case 'unassigned':
         // Unentschieden: KEINE Addition. Die Bank zählt wie ihre schwächste
         // Einzelbatterie — die sichere Seite, bis der Nutzer geantwortet hat.

@@ -24,10 +24,12 @@
  * Schichten: Diese Datei importiert ausschließlich `lib/`-Typen (ADR 0008).
  */
 
+import type { ElectroblockShuntRouting, ElectroblockTrennrelaisMode } from '../domain/electroblock';
 import type { Node } from '../domain/graph';
 import type { HandleDomainValue } from '../domain/handleDomains';
-import type { BatteryBankModel } from '../electricalGraph/batteryBank';
+import type { BankRole, BatteryBankModel } from '../electricalGraph/batteryBank';
 import type { CableCurrentExplanation } from '../electricalGraph/currentFlow';
+import type { DcIslandReason, DcVoltageIslandModel } from '../electricalGraph/dcVoltageIslands';
 import type { RootCause } from './rootCauses';
 
 // ============================================================================
@@ -197,6 +199,8 @@ export type RuleId =
   | 'TOPO-004-ground-loop'
   | 'TOPO-005-fluid-electrical-bridge'
   | 'TOPO-006-dc-return-path'
+  | 'TOPO-007-ebl-trennrelais-loop'
+  | 'TOPO-008-ebl-internal-shunt-conflict'
   // Pass 3 — Ampazität & Schutz
   | 'AMP-001-ib-in-iz'
   | 'AMP-002-i2-vs-iz'
@@ -207,6 +211,9 @@ export type RuleId =
   | 'AMP-007-main-switch-ampacity'
   | 'AMP-008-transfer-switch-ampacity'
   | 'AMP-009-ac-input-limit'
+  | 'AMP-010-busbar-ampacity'
+  | 'AMP-011-shunt-ampacity'
+  | 'AMP-012-powerstation-dc-out'
   // Pass 4 — Spannungsfall & Energiebilanz
   | 'VDR-001-voltage-drop-edge'
   | 'VDR-002-voltage-drop-path'
@@ -307,6 +314,12 @@ export type ComponentBehavior =
        * „kein FI“ zu unterstellen.
        */
       hasIntegratedRcd?: boolean | null;
+      /**
+       * Elektroblock (EBL): Die 12-V-Schiene ist intern galvanisch durchverbunden
+       * (Plus↔Plus, Minus↔Minus), während der 230-V-AC-Eingang (`ac_in`)
+       * galvanisch getrennt bleibt.
+       */
+      dcPassThrough?: boolean;
     }
   | {
       kind: 'LOAD';
@@ -317,6 +330,14 @@ export type ComponentBehavior =
   | { kind: 'PROTECTION'; device: ProtectionDevice }
   | { kind: 'MEASUREMENT'; measurement: 'shunt' | 'other' }
   | { kind: 'REFERENCE'; reference: 'chassis' | 'pe' }
+  | {
+      kind: 'TRANSFER_SWITCH';
+      /**
+       * Mechanisch/elektrisch verriegelte Umschaltung (`transferSwitch.data.interlocked`).
+       * `null` = nicht angegeben — kein stiller Rückgriff auf `true` (Regel M).
+       */
+      interlocked: boolean | null;
+    }
   | { kind: 'PASSIVE' }
   | { kind: 'NON_ELECTRICAL' }
   | { kind: 'UNKNOWN'; reason: string };
@@ -364,6 +385,8 @@ export interface FuseDevice {
   i2A?: number | null;
   /** Bemessungs-Abschaltvermögen (A) — explizit aus Datenblatt. */
   breakingCapacityA?: number | null;
+  /** Maximale DC-Nennspannung (V) — explizit aus Datenblatt (überschreibt Bauform-Tabelle). */
+  maxVoltageV?: number | null;
   /** Vorbelegung I²t (A²s) für die Selektivitätsprüfung (Datenblatt). */
   clearingI2tA2s?: number | null;
   preArcingI2tA2s?: number | null;
@@ -388,8 +411,8 @@ export interface RcdDevice {
   type: 'rcd';
   /** Bemessungsdifferenzstrom IΔn in A (z. B. 0,03). */
   ratedResidualCurrentA: number;
-  /** Fehlerstromtyp nach IEC 60755/61008/61009 (AC/A/F/B). */
-  residualType: 'AC' | 'A' | 'F' | 'B';
+  /** Fehlerstromtyp nach IEC 60755/61008/61009 (AC/A/F/B); `null` = im Plan nicht angegeben. */
+  residualType: 'AC' | 'A' | 'F' | 'B' | null;
   poles?: 1 | 2 | null;
   /** Selektiv (zeitverzögert, Typ S)? */
   selective?: boolean | null;
@@ -431,6 +454,18 @@ export interface CableModel {
   carrier: 'dc' | 'ac' | 'solar' | 'water';
   /** Aufgelöste String-Vmp für Solar-Kabel (V); fehlt bei nicht-Solar-Kabeln. */
   solarBasisVoltageV?: number;
+  /**
+   * Aufgelöste Nennspannung der DC-Spannungsinsel (V); `null` bei Spannungskonflikt
+   * oder unentschiedener Banktopologie; `undefined` für AC/Solar/Wasser oder
+   * unzugeordnete Test-Fixtures.
+   */
+  dcIslandVoltageV?: number | null;
+  /** Eindeutige speisende Batteriebank-ID dieser DC-Insel (Starter oder Aufbau); `null` wenn mehrdeutig/unentschieden. */
+  dcIslandBankId?: string | null;
+  /** Rolle der speisenden Batteriebank (`'starter' | 'house'`), falls eindeutig. */
+  dcIslandRole?: BankRole | null;
+  /** Auflösungsstatus der DC-Spannungsinsel. */
+  dcIslandStatus?: DcIslandReason;
   /** Länge in Metern; `null` = nicht angegeben (nicht 0!). */
   lengthM: number | null;
   lengthIsAssumption: boolean;
@@ -455,6 +490,17 @@ export interface ShuntModel {
   batterySide: PortRef | null;
   /** Lastseite (LOAD−): Port, von dem die Verbraucher abgehen. */
   loadSide: PortRef | null;
+}
+
+/** Werks-Elektroblock (EBL) mit Trennrelais- und Shunt-Metadaten für Pass-2-Prüfungen. */
+export interface ElectroblockModel {
+  nodeId: string;
+  eblModel: string | null;
+  hasInternalTrennrelais: boolean;
+  trennrelaisDisabled: boolean;
+  trennrelaisMode: ElectroblockTrennrelaisMode;
+  hasInternalShunt: boolean;
+  shuntRouting: ElectroblockShuntRouting;
 }
 
 /** Ein Bauteil im elektrischen Modell. */
@@ -489,8 +535,12 @@ export interface ConductionGraph {
   /** Kanten mit unbekanntem Handle (Kanten-ID → Handle). */
   unknownPorts: ReadonlyArray<{ edgeId: string; nodeId: string; handleId: string | null }>;
   shunts: readonly ShuntModel[];
+  /** Werks-Elektroblöcke (EBL) im Plan für Trennrelais- und Shunt-Prüfungen. */
+  electroblocks: readonly ElectroblockModel[];
   /** Abgeleitetes Batteriebank-Modell (eine Bank-Autorität für Pass 2 und Pass 3). */
   batteryBanks: BatteryBankModel;
+  /** Aufgelöste DC-Spannungsinseln (eine Insel-Autorität für Pass 3 und Pass 4). */
+  dcVoltageIslands?: DcVoltageIslandModel;
   /** Batterieknoten nach ID (für Serien-Verbindungsprüfung `canConnectBatteriesInSeries`). */
   batteryNodes: ReadonlyMap<string, Node>;
   /** Systemspannung der DC-Auslegung in V (aus `getSystemVoltage`). */

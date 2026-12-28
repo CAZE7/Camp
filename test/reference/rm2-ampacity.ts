@@ -71,7 +71,7 @@
  */
 
 /** Normreihe [mm²] — bewusst neu deklariert, nicht importiert. */
-export const REF_SIZES: readonly number[] = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70];
+export const REF_SIZES: readonly number[] = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185];
 
 /**
  * Tabellenbelastbarkeit I_z,Basis [A] je Querschnitt.
@@ -88,6 +88,10 @@ export const REF_AMPACITY: Readonly<Record<number, number>> = {
   35: 111,
   50: 136,
   70: 172,
+  95: 201,
+  120: 232,
+  150: 258,
+  185: 294,
 };
 
 /** Bündelungsfaktoren f₂ für n = 1…9 (Index 0 ⇒ n = 1). */
@@ -248,7 +252,7 @@ export function refThermalCrossSection(
     return {
       status: 'outside-model',
       requiredCurrentA: currentA,
-      maximumModeledCurrentA: REF_AMPACITY[70]! * REF_DERATE_FACTOR,
+      maximumModeledCurrentA: REF_AMPACITY[185]! * REF_DERATE_FACTOR,
     };
   }
   return { status: 'within-model', crossSectionMm2: size };

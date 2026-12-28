@@ -227,3 +227,501 @@ export function refColdVoc(input: {
   }
   return input.vocStcV * (1 + input.tempCoeffPerKelvin * (input.designMinTemperatureC - stc));
 }
+
+// ============================================================================
+// Erweiterung RM-5: 12/24/48-V-Solarstrings, MPPT-Ladestrom, Solar-Sizing
+// ============================================================================
+
+/** Winterertragsfaktor (35 % des Sommerertrags) — MODELLANNAHME. */
+export const REF_SOLAR_WINTER_REDUCTION = 0.35;
+
+/** Standard-Tagesertrag [kWh/kWp/Tag] im Solarrechner — Eingabestandard. */
+export const REF_DEFAULT_YIELD_KWH_PER_KWP_DAY = 3.0;
+
+/** Bezugsleistung für kWp [W]. */
+export const REF_KWP_WATTS = 1000;
+
+/** Nominale 12-V-Batteriespannung für MPPT-Ladestromberechnung [V] (LiFePO4 4s). */
+export const REF_DEFAULT_SYSTEM_VOLTAGE_V = 12.8;
+
+/** Skalierte MPP-Bezugsspannung für 12 V (18 V), 24 V (36 V) und 48 V (72 V). */
+export function refScaledMppVoltage(systemVoltageV: number): number {
+  if (!(systemVoltageV > 0)) {
+    throw new RangeError(`refScaledMppVoltage: Systemspannung > 0 (${systemVoltageV})`);
+  }
+  return REF_SOLAR_VMP_V * (systemVoltageV / 12);
+}
+
+/** Skalierte nominale Batteriespannung für 12 V (12,8 V), 24 V (25,6 V) und 48 V (51,2 V). */
+export function refScaledChargeVoltage(systemVoltageV: number): number {
+  if (!(systemVoltageV > 0)) {
+    throw new RangeError(`refScaledChargeVoltage: Systemspannung > 0 (${systemVoltageV})`);
+  }
+  return REF_DEFAULT_SYSTEM_VOLTAGE_V * (systemVoltageV / 12);
+}
+
+/**
+ * Mehr-Panel-String-Kennwerte (Reihe × Parallel) für 12-V-, 24-V- und 48-V-Systeme.
+ * Reihenschaltung addiert U_mpp, Parallelschaltung addiert I_mp.
+ */
+export function refSolarStringMetrics(input: {
+  panelWatts: number;
+  seriesCount: number;
+  parallelCount: number;
+  panelVmpV?: number;
+}): { totalWatts: number; stringVoltageV: number; stringCurrentA: number } {
+  const vmp = input.panelVmpV ?? REF_SOLAR_VMP_V;
+  if (!(input.panelWatts > 0) || !(vmp > 0) || !(input.seriesCount >= 1) || !(input.parallelCount >= 1)) {
+    throw new RangeError('refSolarStringMetrics: positive Parameter erforderlich');
+  }
+  const panelImp = input.panelWatts / vmp;
+  return {
+    totalWatts: input.panelWatts * input.seriesCount * input.parallelCount,
+    stringVoltageV: vmp * input.seriesCount,
+    stringCurrentA: panelImp * input.parallelCount,
+  };
+}
+
+/**
+ * Unabhängiger MPPT-Batterieladestrom auf der Batteriesammelschiene [A]:
+ *   I_Bat = (P_PV · η_MPPT) / U_Bat
+ * (Unabhängig von der PV-String-Spannung; MPPT setzt PV-Leistung auf Batteriespannung um.)
+ */
+export function refMpptBatteryChargeCurrent(
+  peakWatts: number,
+  batteryVoltageV: number,
+  mpptEfficiency = 1
+): number {
+  if (!(peakWatts >= 0) || !(batteryVoltageV > 0) || !(mpptEfficiency > 0 && mpptEfficiency <= 1)) {
+    throw new RangeError('refMpptBatteryChargeCurrent: ungültige Eingaben');
+  }
+  return (peakWatts * mpptEfficiency) / batteryVoltageV;
+}
+
+/** Mindest-Nennstrom eines MPPT-Reglers im Handoff (0,1-A-Aufrundung ohne Wirkungsgradabschlag). */
+export function refRequiredMpptAmps(solarWatts: number, systemVoltageV: number): number {
+  if (
+    !Number.isFinite(solarWatts) ||
+    solarWatts <= 0 ||
+    !Number.isFinite(systemVoltageV) ||
+    systemVoltageV <= 0
+  ) {
+    return 0;
+  }
+  return Math.ceil((solarWatts / systemVoltageV) * 10) / 10;
+}
+
+export interface RefSolarSizingInput {
+  dailyEnergyWh: number;
+  yieldKwhPerKwpDay?: number;
+  systemVoltageV: number;
+  panelWatts?: number;
+  winterDesign?: boolean;
+  deratePercent?: number;
+  mpptEfficiency?: number;
+}
+
+export interface RefSolarSizingResult {
+  effectiveYieldKwhPerKwpDay: number;
+  seasonFactor: number;
+  requiredPeakWatts: number;
+  recommendedPeakWatts: number;
+  panelCount: number;
+  effectiveMppVoltageV: number;
+  effectiveChargeVoltageV: number;
+  expectedChargeCurrentA: number;
+  coverageFactor: number;
+}
+
+/** Unabhängige Nachrechnung von `sizeSolarArray` für 12 V, 24 V und 48 V. */
+export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingResult {
+  const {
+    dailyEnergyWh,
+    yieldKwhPerKwpDay,
+    systemVoltageV,
+    panelWatts = 100,
+    winterDesign = false,
+    deratePercent = 0,
+    mpptEfficiency = REF_DEFAULT_MPPT_EFFICIENCY,
+  } = input;
+
+  const baseYieldKwhPerKwpDay =
+    yieldKwhPerKwpDay !== undefined ? yieldKwhPerKwpDay : winterDesign ? 0.63 : 4.2;
+
+  if (!(dailyEnergyWh > 0) || !(baseYieldKwhPerKwpDay > 0) || !(systemVoltageV > 0) || !(panelWatts > 0)) {
+    throw new RangeError('refSizeSolarArray: positive Eingaben erforderlich');
+  }
+  if (!(deratePercent >= 0 && deratePercent <= 70)) {
+    throw new RangeError(`refSizeSolarArray: Abschlag 0…70 % (${deratePercent})`);
+  }
+  if (!Number.isFinite(mpptEfficiency) || mpptEfficiency <= 0 || mpptEfficiency > 1) {
+    throw new RangeError(`refSizeSolarArray: MPPT-Wirkungsgrad (0, 1] (${mpptEfficiency})`);
+  }
+
+  const seasonFactor = baseYieldKwhPerKwpDay / 4.2;
+  const effectiveYieldKwhPerKwpDay = baseYieldKwhPerKwpDay * (1 - deratePercent / 100);
+  const yieldWhPerKwpDay = effectiveYieldKwhPerKwpDay * 1000;
+  const requiredPeakWatts = (dailyEnergyWh / yieldWhPerKwpDay) * REF_KWP_WATTS * REF_CHARGE_DERATING_FACTOR;
+  const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));
+  const recommendedPeakWatts = panelCount * panelWatts;
+  const effectiveMppVoltageV = refScaledMppVoltage(systemVoltageV);
+  const effectiveChargeVoltageV = refScaledChargeVoltage(systemVoltageV);
+  const expectedChargeCurrentA = refMpptBatteryChargeCurrent(
+    recommendedPeakWatts,
+    effectiveChargeVoltageV,
+    mpptEfficiency
+  );
+  const expectedYieldWh = (recommendedPeakWatts / REF_KWP_WATTS) * yieldWhPerKwpDay;
+
+  return {
+    effectiveYieldKwhPerKwpDay,
+    seasonFactor,
+    requiredPeakWatts,
+    recommendedPeakWatts,
+    panelCount,
+    effectiveMppVoltageV,
+    effectiveChargeVoltageV,
+    expectedChargeCurrentA,
+    coverageFactor: expectedYieldWh / (dailyEnergyWh * REF_CHARGE_DERATING_FACTOR),
+  };
+}
+
+// ============================================================================
+// Erweiterung RM-5: Wechselrichter-Dimensionierung (Anlaufstrom & DC-Strom)
+// ============================================================================
+
+/** Wechselrichter-Wirkungsgrad η — MODELLANNAHME. */
+export const REF_INVERTER_EFFICIENCY = 0.85;
+
+/** Entladeschlussspannungsfaktor U_min / U_nenn (12,8 V → 12,0 V) — MODELLANNAHME. */
+export const REF_DISCHARGE_VOLTAGE_FACTOR = 0.9375;
+
+/** Anlaufstrom-Multiplikatoren je Lastkategorie — MODELLANNAHME. */
+export const REF_SURGE_MULTIPLIERS: Readonly<Record<string, number>> = {
+  resistive: 1,
+  electronics: 1.25,
+  motor: 3,
+  pump: 4,
+  compressor: 5,
+};
+
+export interface RefInverterLoad {
+  watts: number;
+  loadCategory?: string;
+  surgeMultiplier?: number;
+}
+
+export function refEffectiveSurgeMultiplier(
+  load: Pick<RefInverterLoad, 'loadCategory' | 'surgeMultiplier'>
+): number {
+  if (
+    typeof load.surgeMultiplier === 'number' &&
+    Number.isFinite(load.surgeMultiplier) &&
+    load.surgeMultiplier >= 1 &&
+    load.surgeMultiplier <= 10
+  ) {
+    return load.surgeMultiplier;
+  }
+  if (load.loadCategory && REF_SURGE_MULTIPLIERS[load.loadCategory] !== undefined) {
+    return REF_SURGE_MULTIPLIERS[load.loadCategory]!;
+  }
+  return 1;
+}
+
+export function refSizeInverter(input: {
+  loads: readonly RefInverterLoad[];
+  systemVoltageV: number;
+  efficiency?: number;
+}): {
+  continuousWatts: number;
+  peakSurgeWatts: number;
+  dcInputAmps: number;
+  peakDcInputAmps: number;
+  floorVoltageV: number;
+  efficiency: number;
+} {
+  const efficiency = input.efficiency ?? REF_INVERTER_EFFICIENCY;
+  if (!(input.systemVoltageV > 0) || !Number.isFinite(input.systemVoltageV)) {
+    throw new RangeError('refSizeInverter: Systemspannung > 0');
+  }
+  if (!(efficiency > 0 && efficiency <= 1) || !Number.isFinite(efficiency)) {
+    throw new RangeError('refSizeInverter: Wirkungsgrad (0, 1]');
+  }
+
+  let continuousWatts = 0;
+  let maxExtraSurgeWatts = 0;
+  for (const load of input.loads) {
+    if (!Number.isFinite(load.watts) || load.watts < 0) {
+      throw new RangeError('refSizeInverter: Verbraucherleistung ≥ 0');
+    }
+    if (load.watts === 0) continue;
+    const k = refEffectiveSurgeMultiplier(load);
+    continuousWatts += load.watts;
+    const extra = load.watts * (k - 1);
+    if (extra > maxExtraSurgeWatts) maxExtraSurgeWatts = extra;
+  }
+
+  const peakSurgeWatts = continuousWatts + maxExtraSurgeWatts;
+  const floorVoltageV = input.systemVoltageV * REF_DISCHARGE_VOLTAGE_FACTOR;
+  const dcInputAmps = continuousWatts > 0 ? continuousWatts / (floorVoltageV * efficiency) : 0;
+  const peakDcInputAmps = peakSurgeWatts > 0 ? peakSurgeWatts / (floorVoltageV * efficiency) : 0;
+
+  return {
+    continuousWatts,
+    peakSurgeWatts,
+    dcInputAmps,
+    peakDcInputAmps,
+    floorVoltageV,
+    efficiency,
+  };
+}
+
+// ============================================================================
+// Erweiterung RM-5: Netto-Tagesenergiebilanz & 5-Tage-SoC-Verlauf
+// ============================================================================
+
+/** Standard-MPPT-Wirkungsgrad — MODELLANNAHME. */
+export const REF_DEFAULT_MPPT_EFFICIENCY = 0.95;
+
+/** Sichtbare Ertragspresets [kWh/kWp/Tag] — MODELLANNAHME. */
+export const REF_SOLAR_YIELD_PRESETS: Readonly<
+  Record<string, { yieldKwhPerKwpDay: number; isWinter: boolean }>
+> = {
+  summer_central_eu: { yieldKwhPerKwpDay: 4.2, isWinter: false },
+  transition_central_eu: { yieldKwhPerKwpDay: 2.0, isWinter: false },
+  winter_flat_roof: { yieldKwhPerKwpDay: 0.63, isWinter: true },
+  winter_southern_eu: { yieldKwhPerKwpDay: 2.5, isWinter: false },
+};
+
+export function refDailyConsumptionAh(input: {
+  dcConsumers: ReadonlyArray<{ watts: number; hours: number; isHeater?: boolean }>;
+  acConsumers: ReadonlyArray<{ watts: number; hours: number }>;
+  inverters?: ReadonlyArray<{ idleWatts: number; hours?: number }>;
+  systemVoltageV: number;
+  isWinter: boolean;
+}): { dcAh: number; acAh: number; idleAh: number; totalAh: number } {
+  let dcAh = 0;
+  for (const c of input.dcConsumers) {
+    if (!(c.watts > 0) || !(c.hours > 0)) continue;
+    const factor = input.isWinter && c.isHeater ? 2 : 1;
+    dcAh += (c.watts / input.systemVoltageV) * c.hours * factor;
+  }
+  let acAh = 0;
+  let maxAcHours = 0;
+  for (const c of input.acConsumers) {
+    if (!(c.watts > 0) || !(c.hours > 0)) continue;
+    if (c.hours > maxAcHours) maxAcHours = c.hours;
+    acAh += ((c.watts / input.systemVoltageV) * c.hours) / REF_INVERTER_EFFICIENCY;
+  }
+  let idleAh = 0;
+  for (const inv of input.inverters ?? []) {
+    if (!(inv.idleWatts > 0)) continue;
+    const h =
+      inv.hours !== undefined
+        ? Math.min(24, Math.max(0, inv.hours))
+        : maxAcHours > 0
+          ? Math.min(24, maxAcHours)
+          : 24;
+    idleAh += (inv.idleWatts * h) / input.systemVoltageV;
+  }
+  return { dcAh, acAh, idleAh, totalAh: dcAh + acAh + idleAh };
+}
+
+export function refDailyRechargeAh(input: {
+  installedSolarWp: number;
+  yieldKwhPerKwpDay: number;
+  mpptEfficiency?: number;
+  systemVoltageV: number;
+  b2bAmpsHours?: ReadonlyArray<{ amps: number; hours: number }>;
+  shoreAmpsHours?: ReadonlyArray<{ amps: number; hours: number }>;
+}): { solarAh: number; b2bAh: number; shoreAh: number; totalAh: number } {
+  const eta = input.mpptEfficiency ?? REF_DEFAULT_MPPT_EFFICIENCY;
+  const solarWh = input.installedSolarWp * input.yieldKwhPerKwpDay * eta;
+  const solarAh = solarWh / input.systemVoltageV;
+  let b2bAh = 0;
+  for (const b of input.b2bAmpsHours ?? []) {
+    if (b.amps > 0 && b.hours > 0) b2bAh += (b.amps * Math.min(24, b.hours)) / REF_CHARGE_DERATING_FACTOR;
+  }
+  let shoreAh = 0;
+  for (const s of input.shoreAmpsHours ?? []) {
+    if (s.amps > 0 && s.hours > 0) shoreAh += (s.amps * Math.min(24, s.hours)) / REF_CHARGE_DERATING_FACTOR;
+  }
+  return { solarAh, b2bAh, shoreAh, totalAh: solarAh + b2bAh + shoreAh };
+}
+
+export function refFiveDaySoc(input: {
+  nominalCapacityAh: number;
+  netBalanceAh: number;
+  dodLimitPercent: number;
+}): { endOfDaySocPercents: number[]; firstDodBreachDay: number | null } {
+  const dodFloor = Math.max(0, Math.min(100, 100 - input.dodLimitPercent));
+  const socs: number[] = [];
+  let firstBreach: number | null = null;
+  let soc = 100;
+  for (let day = 1; day <= 5; day++) {
+    if (input.nominalCapacityAh > 0) {
+      const deltaPercent = (input.netBalanceAh / input.nominalCapacityAh) * 100;
+      soc = Math.max(0, Math.min(100, soc + deltaPercent));
+    } else if (input.netBalanceAh < 0) {
+      soc = 0;
+    }
+    socs.push(soc);
+    if (firstBreach === null && soc <= dodFloor) {
+      firstBreach = day;
+    }
+  }
+  return { endOfDaySocPercents: socs, firstDodBreachDay: firstBreach };
+}
+
+// ============================================================================
+// Erweiterung RM-5: Ladebooster-Sizing & Powerstation-Energiebilanz
+// ============================================================================
+
+/** Zuschlagfaktor (20 %) für die Konstantspannungsphase — MODELLANNAHME. */
+export const REF_LADEBOOSTER_CV_FACTOR = 1.2;
+
+/** Standard-DC-DC-Wirkungsgrad (90 %) — MODELLANNAHME. */
+export const REF_DCDC_EFFICIENCY = 0.9;
+
+/** Standard-Fahrzeug-Grundlast [A] — MODELLANNAHME. */
+export const REF_VEHICLE_BASE_LOAD_A = 20;
+
+/** C-Raten-Fenster je Chemie für den Ladebooster-Rechner. */
+export const REF_LADEBOOSTER_WINDOWS: Readonly<
+  Record<'lifepo4' | 'lead', { readonly min: number; readonly max: number }>
+> = {
+  lifepo4: { min: 0.3, max: 0.5 },
+  lead: { min: 0.2, max: 0.3 },
+};
+
+/** Unabhängige Einordnung des Ziel-Ladestroms in eine Ladebooster-Geräteklasse. */
+export function refClassifyLadeboosterDeviceClass(currentA: number): string {
+  if (currentA <= 35) return '30-A-Klasse';
+  if (currentA <= 75) return '60–70-A-Klasse';
+  if (currentA <= 100) return '90-A-Klasse';
+  if (currentA <= 130) return '100–120-A-Klasse';
+  return 'über 120 A – Einzelfall prüfen';
+}
+
+export interface RefLadeboosterSizingResult {
+  minCurrentA: number;
+  maxCurrentA: number;
+  targetCurrentA: number;
+  sizedCurrentA: number;
+  cRate: number;
+  deviceClass: string;
+  windowPosition: 'below' | 'within' | 'above';
+  boosterInputA: number;
+  totalAlternatorLoadA: number;
+  alternatorUtilizationPercent: number;
+  alternatorState: 'ok' | 'warn' | 'bad';
+}
+
+/**
+ * Unabhängige Nachrechnung des Ladebooster-Rechners (`lib/ladeboosterSizing.ts`):
+ * C-Raten-Klemme, CV-Phase (1,2×), Geräteklasse und Lichtmaschinen-Auslastung.
+ */
+export function refLadeboosterSizing(input: {
+  batteryAh: number;
+  chemistry: 'lifepo4' | 'lead';
+  driveHours: number;
+  alternatorA: number;
+}): RefLadeboosterSizingResult {
+  const win = REF_LADEBOOSTER_WINDOWS[input.chemistry];
+  const minCurrentA = input.batteryAh * win.min;
+  const maxCurrentA = input.batteryAh * win.max;
+  const targetCurrentA = (input.batteryAh / input.driveHours) * REF_LADEBOOSTER_CV_FACTOR;
+  const sizedCurrentA = Math.min(maxCurrentA, Math.max(minCurrentA, targetCurrentA));
+  const cRate = targetCurrentA / input.batteryAh;
+  const windowPosition: 'below' | 'within' | 'above' =
+    targetCurrentA > maxCurrentA ? 'above' : targetCurrentA < minCurrentA ? 'below' : 'within';
+
+  const boosterInputA = sizedCurrentA > 0 ? sizedCurrentA / REF_DCDC_EFFICIENCY : 0;
+  const totalAlternatorLoadA = boosterInputA + REF_VEHICLE_BASE_LOAD_A;
+  const alternatorUtilizationPercent =
+    input.alternatorA > 0 ? (totalAlternatorLoadA / input.alternatorA) * 100 : 0;
+  const alternatorState: 'ok' | 'warn' | 'bad' =
+    alternatorUtilizationPercent > 100 ? 'bad' : alternatorUtilizationPercent > 80 ? 'warn' : 'ok';
+
+  return {
+    minCurrentA,
+    maxCurrentA,
+    targetCurrentA,
+    sizedCurrentA,
+    cRate,
+    deviceClass: refClassifyLadeboosterDeviceClass(sizedCurrentA),
+    windowPosition,
+    boosterInputA,
+    totalAlternatorLoadA,
+    alternatorUtilizationPercent,
+    alternatorState,
+  };
+}
+
+/**
+ * Unabhängige Nachrechnung der Powerstation-Kapazitätsaggregation
+ * (kombiniert optionale klassische Hausbank mit 1..n Powerstations).
+ */
+export function refPowerstationBatteryStats(input: {
+  baseNominalAh?: number;
+  baseUsableAh?: number;
+  baseEffectiveDod?: number;
+  powerstations: ReadonlyArray<{ capacityWh: number; chemistry?: string }>;
+  systemVoltageV: number;
+}): { nominalCapacityAh: number; usableCapacityAh: number; effectiveDod: number } {
+  const baseNominal = input.baseNominalAh ?? 0;
+  const baseUsable = input.baseUsableAh ?? 0;
+  const baseDod = input.baseEffectiveDod ?? 0;
+
+  let psNominalAh = 0;
+  let psUsableAh = 0;
+  let psWeightedDod = 0;
+
+  for (const ps of input.powerstations) {
+    if (!(ps.capacityWh > 0)) continue;
+    const dod = ps.chemistry !== undefined && ps.chemistry in REF_DOD ? REF_DOD[ps.chemistry]! : 0.9;
+    const ah = ps.capacityWh / input.systemVoltageV;
+    psNominalAh += ah;
+    psUsableAh += ah * dod;
+    psWeightedDod += ah * dod;
+  }
+
+  const nominalCapacityAh = baseNominal + psNominalAh;
+  const usableCapacityAh = baseUsable + psUsableAh;
+  const effectiveDod =
+    nominalCapacityAh > 0 ? (baseNominal * baseDod + psWeightedDod) / nominalCapacityAh : baseDod;
+
+  return { nominalCapacityAh, usableCapacityAh, effectiveDod };
+}
+
+/**
+ * Unabhängige Nachrechnung des stromgewichteten MPPT-Wirkungsgrads über
+ * MPPT-Regler und Powerstations (Powerstation nutzt `REF_DEFAULT_MPPT_EFFICIENCY`).
+ */
+export function refWeightedMpptEfficiency(
+  controllers: ReadonlyArray<{ kind: 'mppt' | 'powerstation'; efficiency?: number; amps?: number }>
+): number {
+  let weightedSum = 0;
+  let totalAmps = 0;
+  let fallbackSum = 0;
+  let count = 0;
+
+  for (const ctrl of controllers) {
+    const rawEff = ctrl.kind === 'powerstation' ? REF_DEFAULT_MPPT_EFFICIENCY : ctrl.efficiency;
+    let eff = REF_DEFAULT_MPPT_EFFICIENCY;
+    if (typeof rawEff === 'number' && Number.isFinite(rawEff) && rawEff > 0 && rawEff <= 100) {
+      eff = rawEff > 1 ? rawEff / 100 : rawEff;
+    }
+    const a = typeof ctrl.amps === 'number' && Number.isFinite(ctrl.amps) && ctrl.amps > 0 ? ctrl.amps : 0;
+    count += 1;
+    fallbackSum += eff;
+    if (a > 0) {
+      weightedSum += a * eff;
+      totalAmps += a;
+    }
+  }
+
+  if (totalAmps > 0) return weightedSum / totalAmps;
+  if (count > 0) return fallbackSum / count;
+  return REF_DEFAULT_MPPT_EFFICIENCY;
+}

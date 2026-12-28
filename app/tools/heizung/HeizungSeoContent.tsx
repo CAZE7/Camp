@@ -2,57 +2,17 @@ import Link from 'next/link';
 
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { HEATER_CATALOG } from '@/lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS } from '@/lib/heizlast';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
+import { THERMO_CONSTANT_ROWS } from '@/lib/seo/staticContent/heizung';
 
 import { HEIZUNG_FAQ } from './heizungSeoTexte';
 
 function formatDe(value: number, digits: number): string {
   return value.toFixed(digits).replace('.', ',');
 }
-
-const THERMO_CONSTANT_ROWS = [
-  {
-    symbol: 'U_Fenster',
-    value: `${formatDe(HEIZLAST_CONSTANTS.U_FENSTER, 1)} W/(m²·K)`,
-    meaning: 'Wärmedurchgangskoeffizient der Glasflächen (Einfachverglasung im Kastenwagen-Ausbau).',
-  },
-  {
-    symbol: 'U_blank',
-    value: `${formatDe(HEIZLAST_CONSTANTS.U_BLANK, 2)} W/(m²·K)`,
-    meaning: 'Wärmedurchgangskoeffizient ungedämmter Blech- und GFK-Flächen (Holme, Rahmen).',
-  },
-  {
-    symbol: 'λ_Armaflex',
-    value: `${formatDe(HEIZLAST_CONSTANTS.K_ARMAFLEX, 3)} W/(m·K)`,
-    meaning: 'Wärmeleitfähigkeit geschlossenzelliger Kautschukdämmung (z. B. Armaflex XG).',
-  },
-  {
-    symbol: 'R_si + R_se',
-    value: `${formatDe(HEIZLAST_CONSTANTS.R_OBERFLAECHEN, 2)} m²·K/W`,
-    meaning: 'Summe der Wärmeübergangswiderstände an Innen- und Außenfläche.',
-  },
-  {
-    symbol: 'c_Luft',
-    value: `${formatDe(HEIZLAST_CONSTANTS.LUFTWAERME_KAPAZIT, 2)} Wh/(m³·h·K)`,
-    meaning: 'Volumetrische Wärmekapazität der Raumluft für den Lüftungswärmeverlust.',
-  },
-  {
-    symbol: 'n_Basis / n_Fenster',
-    value: `${formatDe(HEIZLAST_CONSTANTS.LUFTWECHSEL_BASIS, 1)} /h + ${formatDe(HEIZLAST_CONSTANTS.LUFTWECHSEL_PRO_FENSTER, 1)} /h je m² (max. +${formatDe(HEIZLAST_CONSTANTS.LUFTWECHSEL_ZUSATZ_MAX, 1)} /h)`,
-    meaning: 'Grundluftwechsel zuzüglich fensterabhängigem Infiltrationszuschlag.',
-  },
-  {
-    symbol: 'Aufheizzuschlag',
-    value: `× ${formatDe(HEIZLAST_CONSTANTS.AUFHEIZZUSCHLAG, 1)} (+30 %)`,
-    meaning: 'Optionaler Leistungsfaktor für schnelles Aufheizen eines ausgekühlten Fahrzeugs.',
-  },
-  {
-    symbol: 'T_Referenz',
-    value: `${HEIZLAST_CONSTANTS.REFERENZ_AUSSENTEMPERATUR_C} °C`,
-    meaning: 'Referenz-Außentemperatur zur Prüfung gegen die minimale Modulationsgrenze (Takten).',
-  },
-] as const;
 
 /**
  * Statische, serverseitig gerenderte Fachdokumentation unterhalb des
@@ -63,6 +23,8 @@ const THERMO_CONSTANT_ROWS = [
  * `app/tools/heizung/heizungSeoTexte.ts` (identisch zum `FAQPage`-JSON-LD).
  */
 export function HeizungSeoContent() {
+  const pinCards = pinCardsForPath('/tools/heizung/');
+
   return (
     <div className="border-t border-rule bg-paper text-ink">
       <div className="mx-auto w-full max-w-5xl space-y-12 px-5 py-12">
@@ -84,10 +46,16 @@ export function HeizungSeoContent() {
               Blechfläche (U = {formatDe(HEIZLAST_CONSTANTS.U_BLANK, 2)} W/(m²·K)) aufgeteilt; Fenster gehen
               pauschal mit U = {formatDe(HEIZLAST_CONSTANTS.U_FENSTER, 1)} W/(m²·K) ein. Die Gesamtheizlast
               folgt der Beziehung{' '}
-              <span className="font-mono text-ink">Q_total = (Q_trans + Q_luft) · Zuschlag</span> mit{' '}
-              <span className="font-mono text-ink">Q_trans = (Σ U_i · A_i) · ΔT</span> und{' '}
               <span className="font-mono text-ink">
-                Q_luft = {formatDe(HEIZLAST_CONSTANTS.LUFTWAERME_KAPAZIT, 2)} · V · n · ΔT
+                Q<sub>gesamt</sub> = (Q<sub>trans</sub> + Q<sub>luft</sub>) · Zuschlag
+              </span>{' '}
+              mit{' '}
+              <span className="font-mono text-ink">
+                Q<sub>trans</sub> = (Σ U<sub>i</sub> · A<sub>i</sub>) · ΔT
+              </span>{' '}
+              und{' '}
+              <span className="font-mono text-ink">
+                Q<sub>luft</sub> = {formatDe(HEIZLAST_CONSTANTS.LUFTWAERME_KAPAZIT, 2)} · V · n · ΔT
               </span>
               .
             </p>
@@ -211,6 +179,8 @@ export function HeizungSeoContent() {
             <FaqAkkordeon entries={HEIZUNG_FAQ} />
           </div>
         </section>
+
+        <PinPreviewSection pins={pinCards} />
 
         <ContentRevisionStamp path="/tools/heizung/" className="border-t border-rule pt-4" />
       </div>

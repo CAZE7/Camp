@@ -7,6 +7,7 @@ import {
   AC_ASSESSMENT_LABEL,
   QUALIFIED_PERSONNEL_NOTICE,
   checkAcModelScope,
+  hasModeledTransferDevice,
 } from './acScope';
 import { ruleSpec } from './rules';
 import { ENGINE_LIMITATIONS, verifyPlan } from './pipeline';
@@ -306,5 +307,166 @@ describe('NET-003 — Verhalten im Prüfbericht', () => {
     ).events.flatMap((event) => event.details?.acScopeItems ?? []);
     expect(bypassedItems.find((i) => i.id === 'changeover')?.assessment).toBe('unverifiable');
     expect(bypassedItems.find((i) => i.id === 'backfeed')?.assessment).toBe('unverifiable');
+  });
+
+  it('kurzgeschlossene ATS-Eingänge, Rückspeisung auf ac_out und ungültige Zielhandles liefern hasModeledTransferDevice = false und halten NET-003 auf unverifiable', () => {
+    const baseNodes: FixturePlan['nodes'] = [
+      { id: 'shore1', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        position: { x: 0, y: 120 },
+        data: { label: 'WR', continuousPower: 1500 },
+      },
+      {
+        id: 'ats1',
+        type: 'transferSwitch',
+        position: { x: 200, y: 60 },
+        data: { label: 'ATS', transferSwitchAmps: 16, interlocked: true },
+      },
+      {
+        id: 'tv1',
+        type: 'consumer230v',
+        position: { x: 400, y: 60 },
+        data: { label: 'Steckdose', watts: 600 },
+      },
+    ];
+
+    const assertUnverifiable = (plan: FixturePlan): void => {
+      expect(hasModeledTransferDevice(plan.nodes, plan.edges)).toBe(false);
+      const items = checkAcModelScope(contextOf(plan)).events.flatMap(
+        (event) => event.details?.acScopeItems ?? []
+      );
+      expect(items.find((i) => i.id === 'changeover')?.assessment).toBe('unverifiable');
+      expect(items.find((i) => i.id === 'backfeed')?.assessment).toBe('unverifiable');
+    };
+
+    // 1. Zwei Quellen auf ats1:ac_shore_in
+    assertUnverifiable({
+      nodes: baseNodes,
+      edges: [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e2',
+          source: 'inv1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e3',
+          source: 'ats1',
+          target: 'tv1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+      ],
+    });
+
+    // 2. Zwei Quellen über getrennte Sicherungen auf ats1:ac_inv_in
+    assertUnverifiable({
+      nodes: [
+        ...baseNodes,
+        { id: 'f1', type: 'fuse', position: { x: 100, y: 0 }, data: { label: 'F1' } },
+        { id: 'f2', type: 'fuse', position: { x: 100, y: 120 }, data: { label: 'F2' } },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'f1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e2',
+          source: 'f1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_inv_in',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e3',
+          source: 'inv1',
+          target: 'f2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e4',
+          source: 'f2',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_inv_in',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e5',
+          source: 'ats1',
+          target: 'tv1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+      ],
+    });
+
+    // 3. Externe Quelle rückgespeist auf ats1:ac_out
+    assertUnverifiable({
+      nodes: baseNodes,
+      edges: [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_out',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e2',
+          source: 'ats1',
+          target: 'tv1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+      ],
+    });
+
+    // 4. Einzelne Quelle über unbekanntes Zielhandle (kein gültiger ATS-Eingang)
+    assertUnverifiable({
+      nodes: baseNodes,
+      edges: [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'unknown_in',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+        {
+          id: 'e2',
+          source: 'ats1',
+          target: 'tv1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V', crossSection: 2.5, length: 2 },
+        },
+      ],
+    });
   });
 });

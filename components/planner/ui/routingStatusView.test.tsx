@@ -74,7 +74,8 @@ describe('useRoutingStatusView (AUDIT F-07)', () => {
     const bad = screen.getByTestId('routing-status-invalid');
     expect(bad).toBeInTheDocument();
     expect(bad.getAttribute('aria-label')).toBe('Routing nicht verifiziert: 1 Regelverletzung');
-    expect(bad).toHaveTextContent('I1 Bauteil-Kollisionen: 1');
+    expect(bad).toHaveTextContent('Bauteil-Kollisionen: 1');
+    expect(bad.textContent).not.toMatch(/\bI[123]\b/);
     // ADR 0014: Kabel werden immer automatisch verlegt — der Hinweis darf
     // keine Handlung verlangen, die die App nicht anbietet.
     expect(bad).not.toHaveTextContent('Leitungen umlegen');
@@ -113,6 +114,8 @@ describe('useRoutingStatusView (AUDIT F-07)', () => {
     expect(result.current?.testId).toBe('routing-status-valid');
     expect(result.current?.label).toBe('Routing verifiziert');
     expect(result.current?.findingCount).toBe(0);
+    expect(result.current?.details[0]).toBe('1 Leitung geprüft, keine Kollisionen oder Abstandsverstöße');
+    expect(result.current?.details.join(' ')).not.toMatch(/\bI[123]\b/);
   });
 });
 

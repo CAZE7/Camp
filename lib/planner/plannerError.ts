@@ -146,12 +146,33 @@ export function samePlannerError(left: PlannerError, right: PlannerError): boole
   return l1 === r1 && l2 === r2;
 }
 
+/** Eingabe für den kanonischen Deduplizierungs-Schlüssel eines Prüfbefunds. */
+export interface FindingDedupeInput {
+  code?: PlannerErrorCode;
+  ruleId?: string;
+  severity: PlannerErrorSeverity;
+  nodeIds?: readonly string[];
+  edgeIds?: readonly string[];
+}
+
+/**
+ * Kanonischer Deduplizierungs-Schlüssel für Prüfbefunde — eine gemeinsame
+ * Quelle für `dedupePlannerErrors`, `buildDomainWarnings` (`WarningCenter` /
+ * `PlannerStatusBar`) und `lib/verify/autoFixPlan` (`AutoFixReviewDialog`).
+ */
+export function findingDedupeKey(input: FindingDedupeInput): string {
+  const code = input.code ?? plannerErrorCodeFromRuleId(input.ruleId);
+  const nodeIds = [...(input.nodeIds ?? [])].sort().join(',');
+  const edgeIds = [...(input.edgeIds ?? [])].sort().join(',');
+  return `${code}|${input.severity}|${nodeIds}|${edgeIds}`;
+}
+
 /** Dedupliziert eine Liste von Fehlern (erster gewinnt bei Gleichheit). */
 export function dedupePlannerErrors(errors: readonly PlannerError[]): readonly PlannerError[] {
   const seen = new Set<string>();
   const out: PlannerError[] = [];
   for (const error of errors) {
-    const key = `${error.code}|${error.severity}|${[...error.nodeIds].sort().join(',')}|${[...error.edgeIds].sort().join(',')}`;
+    const key = findingDedupeKey(error);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(error);

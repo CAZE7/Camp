@@ -20,15 +20,22 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
+import { hydrateBeispielPage } from '../../components/seo/beispielAusVorlage';
+import { CONTENT_PAGES } from '../../lib/seo/content';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
 import {
   generateLlmsFullTxt,
+  generateLlmsTopicBundles,
   generateLlmsTxt,
   generatePageMarkdownFiles,
+  LLMS_TOPIC_BUNDLE_MAX_BYTES,
+  LLMS_TOPIC_BUNDLE_PATHS,
   markdownPathForRoute,
 } from '../../lib/seo/llms';
 import { escapeXml, generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
+import { homeCollectionItems } from '../../lib/seo/staticContent/home';
+import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
 import { SITE_ORIGIN, SITE_BASE_PATH, SITE_NAME, siteUrl } from '../../lib/site';
 import {
   EXCLUDED_INTERNAL_ROUTE_PREFIXES,
@@ -44,20 +51,27 @@ import {
   type Finding,
   type HeavyLibrary,
   checkCalculatorBundles,
+  checkCapabilityParity,
   checkContentRevisionTime,
   checkDataAlternateLink,
   checkEditorialMarkers,
+  checkEmptyMarkdownTables,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
   checkInitialScriptBudget,
   checkLlmsAlternateLink,
   checkLlmsArtifact,
+  checkLlmsBundleSizeBudget,
+  checkLlmsFullPriorityOrder,
   checkMarkdownAlternateLink,
+  checkMarkdownNonStub,
   checkPage,
   checkRssAlternateLink,
   checkSitemap,
   checkStructuredData,
+  checkUnexpandedTemplateTokens,
+  checkUnlinkedSourceNorms,
   exportFileCandidates,
   internalLinkTargets,
   metaContent,
@@ -116,6 +130,12 @@ const INITIAL_SCRIPT_BUDGETS: Record<string, number> = {
   '/tools/dach/': 1100 * 1024,
   '/ki-assistent/': 700 * 1024,
 };
+
+const CAPABILITY_PARITY_ROUTES = new Set<string>([
+  '/planer/',
+  '/beispiele/',
+  '/camper-elektrik/schaltplan-programme/',
+]);
 
 /** Wortzahl, unter der eine Inhaltsseite als dünn gilt (Hinweis, kein Fehler). */
 const WOERTER_MINDESTBESTAND = 300;
@@ -225,6 +245,17 @@ function main(): void {
   const expectedRssHref = `${SITE_BASE_PATH}/rss.xml`;
   const expectedDataHref = `${SITE_BASE_PATH}/data/capabilities.json`;
   const expectedDatasetUrls = DATA_FILE_NAMES.map((fileName) => siteUrl(`/data/${fileName}`));
+  const expectedSoftwareHelpUrls = [
+    siteUrl('/ueber-12v-planer/#methodik'),
+    siteUrl('/data/capabilities.json'),
+  ];
+  const expectedItemListCounts = new Map<string, number>([['/', homeCollectionItems().length]]);
+  for (const contentPage of CONTENT_PAGES) {
+    const list = contentPage.collection ?? contentPage.itemList;
+    if (list && list.length > 0) {
+      expectedItemListCounts.set(contentPage.path, list.length);
+    }
+  }
 
   for (const page of pages) {
     const html = readFileSync(page, 'utf8');
@@ -237,6 +268,17 @@ function main(): void {
     findings.push(...checkRssAlternateLink(page, html, expectedRssHref));
     findings.push(...checkDataAlternateLink(page, html, expectedDataHref));
     findings.push(...checkEditorialMarkers(page, html));
+    if (CAPABILITY_PARITY_ROUTES.has(path)) {
+      findings.push(...checkCapabilityParity(page, html));
+    } else {
+      findings.push(
+        ...checkCapabilityParity(page, html, {
+          checkStaleVoltages: false,
+          checkStaleTemplates: false,
+          checkStaleAmpacityCeiling: true,
+        })
+      );
+    }
     findings.push(...checkFontPreloads(page, html, technisch ? null : 4));
 
     const entry = pageByPath(path);
@@ -282,6 +324,9 @@ function main(): void {
     }
     const expectedDateModified =
       isCanonical && entry.contentRevision ? normalizeContentRevision(entry.contentRevision) : undefined;
+    const expectedDeepLink = toolDeepLinkByPath(path);
+    const hasWebApplication = entry?.structuredData.includes('WebApplication') ?? false;
+    const expectedItemListCount = expectedItemListCounts.get(path);
     findings.push(
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
@@ -294,8 +339,15 @@ function main(): void {
               expectedH1: entry.h1,
               expectedDescription: entry.description,
               ...(expectedDateModified ? { expectedDateModified } : {}),
+              ...(expectedItemListCount !== undefined ? { expectedItemListCount } : {}),
             }
           : {}),
+        ...(hasWebApplication ? { expectedSoftwareHelpUrls } : {}),
+        ...(expectedDeepLink
+          ? { expectedPotentialActionUrlTemplate: toolDeepLinkTemplateUrl(expectedDeepLink, SITE_BASE_PATH) }
+          : hasWebApplication
+            ? { forbidPotentialAction: true }
+            : {}),
         ...(entry && !isCanonical ? { forbidDateModified: true } : {}),
       })
     );
@@ -503,7 +555,13 @@ function main(): void {
       `robots: ${textFiles.length} Textdateien im Export, ${robotViolations.length} Regelverstöße.\n`
     );
     const disallowTxtIndex = robots.indexOf('Disallow: /*.txt$');
-    for (const allowedPath of ['/llms.txt', '/llms-full.txt', '/.well-known/llms.txt']) {
+    const requiredLlmsAllowPaths = [
+      '/llms.txt',
+      '/llms-full.txt',
+      ...LLMS_TOPIC_BUNDLE_PATHS,
+      '/.well-known/llms.txt',
+    ];
+    for (const allowedPath of requiredLlmsAllowPaths) {
       const allowIndex = robots.indexOf(`Allow: ${allowedPath}`);
       if (allowIndex === -1 || (disallowTxtIndex !== -1 && allowIndex > disallowTxtIndex)) {
         findings.push({
@@ -517,12 +575,38 @@ function main(): void {
   }
 
   const expectedLlmsTxt = generateLlmsTxt(SITE_BASE_PATH);
+  const expectedLlmsFullTxt = generateLlmsFullTxt(SITE_BASE_PATH, hydrateBeispielPage);
+  const expectedTopicBundles = generateLlmsTopicBundles(SITE_BASE_PATH, hydrateBeispielPage);
   const requiredLlmsUrls = SITEMAP_ROUTES.map((route) => siteUrl(route.path));
-  const llmsTargets: readonly { file: string; expected: string }[] = [
-    { file: join(OUT, 'llms.txt'), expected: expectedLlmsTxt },
-    { file: join(OUT, '.well-known', 'llms.txt'), expected: expectedLlmsTxt },
-    { file: join(OUT, 'llms-full.txt'), expected: generateLlmsFullTxt(SITE_BASE_PATH) },
+  const llmsTargets: readonly {
+    file: string;
+    expected: string;
+    requiredUrls: readonly string[];
+    maxBytes?: number;
+    checkPriorityOrder?: boolean;
+  }[] = [
+    { file: join(OUT, 'llms.txt'), expected: expectedLlmsTxt, requiredUrls: requiredLlmsUrls },
+    {
+      file: join(OUT, '.well-known', 'llms.txt'),
+      expected: expectedLlmsTxt,
+      requiredUrls: requiredLlmsUrls,
+    },
+    {
+      file: join(OUT, 'llms-full.txt'),
+      expected: expectedLlmsFullTxt,
+      requiredUrls: requiredLlmsUrls,
+      checkPriorityOrder: true,
+    },
+    ...expectedTopicBundles.map((bundle) => ({
+      file: join(OUT, bundle.fileName),
+      expected: bundle.content,
+      requiredUrls: bundle.routePaths.map((routePath) => siteUrl(routePath)),
+      maxBytes: LLMS_TOPIC_BUNDLE_MAX_BYTES,
+    })),
   ];
+  const contentPathSet = new Set(CONTENT_PAGES.map((page) => page.path));
+  const firstContentRoute = SITEMAP_ROUTES.find((route) => contentPathSet.has(route.path));
+  const firstContentMarker = firstContentRoute ? `- **URL:** ${siteUrl(firstContentRoute.path)}` : '';
   for (const target of llmsTargets) {
     if (!existsSync(target.file)) {
       findings.push({
@@ -533,11 +617,20 @@ function main(): void {
       });
     } else {
       const actual = readFileSync(target.file, 'utf8');
-      findings.push(...checkLlmsArtifact(target.file, actual, target.expected, requiredLlmsUrls));
+      findings.push(...checkLlmsArtifact(target.file, actual, target.expected, target.requiredUrls));
+      findings.push(...checkCapabilityParity(target.file, actual));
+      findings.push(...checkUnexpandedTemplateTokens(target.file, actual));
+      findings.push(...checkEmptyMarkdownTables(target.file, actual));
+      if (target.checkPriorityOrder && firstContentMarker) {
+        findings.push(...checkLlmsFullPriorityOrder(target.file, actual, firstContentMarker));
+      }
+      if (target.maxBytes !== undefined) {
+        findings.push(...checkLlmsBundleSizeBudget(target.file, actual, target.maxBytes));
+      }
     }
   }
 
-  const expectedMarkdownFiles = generatePageMarkdownFiles(SITE_BASE_PATH);
+  const expectedMarkdownFiles = generatePageMarkdownFiles(SITE_BASE_PATH, hydrateBeispielPage);
   for (const entry of expectedMarkdownFiles) {
     const file = join(OUT, entry.markdownPath.replace(/^\/+/, ''));
     if (!existsSync(file)) {
@@ -556,6 +649,23 @@ function main(): void {
           rule: 'markdown-drift',
           message: `${file} weicht vom deterministischen Generator-Stand ab. Mit "npm run seo:llms" neu erzeugen.`,
         });
+      }
+      findings.push(...checkUnexpandedTemplateTokens(file, actual));
+      findings.push(...checkEmptyMarkdownTables(file, actual));
+      const pageEntry = pageByPath(entry.routePath);
+      if (pageEntry) {
+        findings.push(...checkMarkdownNonStub(file, actual, entry.routePath, pageEntry.kind));
+      }
+      if (CAPABILITY_PARITY_ROUTES.has(entry.routePath)) {
+        findings.push(...checkCapabilityParity(file, actual));
+      } else {
+        findings.push(
+          ...checkCapabilityParity(file, actual, {
+            checkStaleVoltages: false,
+            checkStaleTemplates: false,
+            checkStaleAmpacityCeiling: true,
+          })
+        );
       }
     }
   }
@@ -618,10 +728,11 @@ function main(): void {
   const dataFindings = validateExportedDatasets(OUT);
   findings.push(...dataFindings);
   process.stdout.write(
-    `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde.\n`
+    `data: ${DATA_FILE_NAMES.length} JSON-Referenzdatensätze geprüft, ${dataFindings.length} Befunde (${TOOL_DEEP_LINKS.length} Werkzeug-Deep-Links).\n`
   );
 
   findings.push(...checkFontAssets(OUT, listExportPaths(OUT)));
+  findings.push(...checkUnlinkedSourceNorms(CONTENT_PAGES));
 
   if (!existsSync(join(OUT, '.nojekyll'))) {
     findings.push({

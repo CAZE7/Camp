@@ -9,6 +9,11 @@
  * Formeln (ARCHITECTURE-RULES Rule D).
  */
 
+import {
+  formatCrossSectionRange,
+  formatMaxCrossSectionLabel,
+  formatMaxDesignCurrentLabel,
+} from '@/lib/ampacityFormat';
 import { sizeBattery, type BatteryChemistry } from '@/lib/batterySizing';
 import { DC_NOMINAL_VOLTAGE_V, sizeCable } from '@/lib/cableSizing';
 import {
@@ -21,6 +26,9 @@ import {
 import type { SeoPageContent } from '../types';
 
 const FLOOR_V = dischargeFloorVoltage(DEFAULT_SYSTEM_VOLTAGE);
+const CROSS_SECTION_RANGE = formatCrossSectionRange();
+const MAX_CROSS_SECTION_LABEL = formatMaxCrossSectionLabel();
+const MAX_DESIGN_CURRENT_LABEL = formatMaxDesignCurrentLabel();
 const LIFEPO4_DOD_PCT = Math.round((VDE_BATTERY_DOD.LiFePO4 ?? 0.9) * 100);
 const AGM_DOD_PCT = Math.round((VDE_BATTERY_DOD.AGM ?? 0.5) * 100);
 
@@ -62,7 +70,9 @@ const INVERTER_SIZING_ROWS = [500, 1000, 1800, 2000].map((watts) => {
   return [
     `${watts.toLocaleString('de-DE')} W`,
     `${current.toFixed(0)} A`,
-    outside ? 'außerhalb der Normreihe (> 70 mm²)' : formatCrossSection(sizing.crossSectionMm2),
+    outside
+      ? `außerhalb der Normreihe (> ${MAX_CROSS_SECTION_LABEL})`
+      : formatCrossSection(sizing.crossSectionMm2),
     outside ? '—' : `${sizing.fuseA ?? '—'} A`,
     outside ? '—' : `${formatDe(sizing.voltageDropPercent, 2)} %`,
   ];
@@ -236,7 +246,7 @@ export const POWERSTATION_ODER_FESTVERBAU_CONTENT: SeoPageContent = {
       id: 'wechselrichter-stroeme',
       heading: 'Rechenvergleich: DC-Zuleitung eines 12-V-Wechselrichters (1,5 m)',
       body: [
-        'Wer eine Powerstation der 1 800-W-Klasse durch einen festen 12-V-Wechselrichter ersetzen möchte, sollte den DC-Eingangsstrom nicht unterschätzen. Schon ab 1 800 W verlässt die Zuleitung im 12-V-Modell die genormte Tabellenreihe bis 70 mm².',
+        `Wer eine Powerstation der 1 800-W- oder 2 000-W-Klasse durch einen festen 12-V-Wechselrichter ersetzen möchte, sollte den DC-Eingangsstrom nicht unterschätzen. Schon 1 800 W (~${inverterInputCurrentA(1800).toFixed(0)} A, 150,0 mm²) und 2 000 W (~${inverterInputCurrentA(2000).toFixed(0)} A, ${MAX_CROSS_SECTION_LABEL}) liegen am oberen Rand der modellierten Normreihe (${CROSS_SECTION_RANGE}, max. ${MAX_DESIGN_CURRENT_LABEL}); noch höhere Lasten (etwa 3 000 W) überschreiten die Reihe vollständig.`,
       ],
       table: {
         caption:
@@ -249,7 +259,7 @@ export const POWERSTATION_ODER_FESTVERBAU_CONTENT: SeoPageContent = {
           'Spannungsfall',
         ],
         rows: INVERTER_SIZING_ROWS,
-        note: 'Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von 70 mm² ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.',
+        note: `Werte direkt aus dem Leitungsmodell (DIN VDE 0298-4, Verlegeart B2, Derating 0,7; 3-%-Spannungsfallgrenze). Oberhalb von ${MAX_CROSS_SECTION_LABEL} (${MAX_DESIGN_CURRENT_LABEL}) ist im 12-V-System ein Wechsel auf 24 V oder eine fachlich ausgelegte Sonderlösung erforderlich.`,
       },
     },
     {
@@ -328,6 +338,12 @@ export const POWERSTATION_ODER_FESTVERBAU_CONTENT: SeoPageContent = {
         text: 'Unsicher, wie groß dein Tagesbedarf wirklich ist? Ermittle zuerst die benötigte Kapazität im [Batteriekapazitäts-Rechner](/rechner/batteriekapazitaet/) und plane einen Festverbau anschließend direkt mit automatischer Kabel- und Sicherungsprüfung im [12V-Planer](/planer/).',
       },
       links: [
+        {
+          href: '/planer/?template=powerstation-hybrid',
+          label: 'Powerstation-Hybrid-Setup im Planer öffnen',
+          description:
+            'Fertiges Beispiel mit EcoFlow DELTA 2 Max, 200 W Solar, Alternator Charger, 12-V-Verteiler und 230-V-Prüfung.',
+        },
         {
           href: '/rechner/batteriekapazitaet/',
           label: 'Batteriekapazität berechnen',

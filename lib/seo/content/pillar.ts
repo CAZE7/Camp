@@ -12,7 +12,8 @@ import { FUSE_MAP, VDE_AMPACITY, VOLTAGE_DROP_PCT_PLAN_LIMIT, designAmpacity } f
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
 import { VDE_BATTERY_DOD } from '@/lib/vde-standards';
 
-import type { SeoPageContent } from '../types';
+import type { ContentSection, SeoPageContent } from '../types';
+import { itemListFromSections } from './itemListFromSections';
 
 const DOD_ROWS = Object.entries(VDE_BATTERY_DOD).map(([chemistry, dod]) => [
   chemistry === 'Blei' ? 'Nassblei' : chemistry,
@@ -37,6 +38,236 @@ const CONSUMER_ROWS: readonly (readonly string[])[] = [
   ['Summe (Beispiel)', '—', '—', '1 074 Wh'],
 ];
 
+const CAMPER_ELEKTRIK_SECTIONS: readonly ContentSection[] = [
+  {
+    id: 'reihenfolge',
+    heading: 'Die Reihenfolge, in der Elektrik geplant wird',
+    body: [
+      'Die häufigste Ursache für eine Elektrik, die zweimal gebaut werden muss, ist die Reihenfolge: Wer mit dem Kabel anfängt, wählt es nach Gefühl und findet den Fehler erst, wenn der Kühlschrank im Sommer abschaltet. Der Weg unten kehrt die Abhängigkeiten um — jede Stufe liefert die Eingabe für die nächste.',
+      'Jede Stufe hat eine eigene Seite mit Rechenweg, Beispiel und typischen Fehlern. Diese Seite ist die Landkarte; die Details stehen dort.',
+    ],
+    list: {
+      ordered: true,
+      items: [
+        'Verbrauch aufschreiben: jedes Gerät mit Leistung in Watt und Nutzungsdauer in Stunden am Tag. Die Summe ist der Tagesbedarf in Wh.',
+        'Bordnetzspannung festlegen — 12 V für kleine, 24 V für große Anlagen. Sie entscheidet über Ströme und damit über Kabel und Sicherungen.',
+        'Leitungen bemessen: Querschnitt über Spannungsfall und Strombelastbarkeit, danach die Sicherung nach der Leitungsgrenze.',
+        'Verteilen und absichern: Plusverteilung, Massen, Schutzorgan unmittelbar am Batteriepol.',
+        'Batterie dimensionieren: Tagesbedarf, Autarkietage, Entladetiefe der Chemie.',
+        'Ladung planen: Solar mit Laderegler, Landstrom oder Lichtmaschine.',
+        '230 V nur dort, wo nötig — mit FI-Schutz und Abnahme durch eine Fachkraft.',
+        'Plan zeichnen, prüfen lassen und erst dann Kabel konfektionieren.',
+      ],
+    },
+    links: [
+      {
+        href: '/camper-elektrik/schaltplan/',
+        label: 'Schaltplan für den Camper zeichnen',
+        description: 'Wie aus der Rechnung ein Plan wird, den man abarbeiten kann.',
+      },
+    ],
+  },
+  {
+    id: 'verbrauch',
+    heading: 'Mit dem Verbrauch anfangen, nicht mit dem Kabel',
+    body: [
+      'Der Tagesbedarf in Wattstunden (Wh) ist die einzige Zahl, aus der sich alles andere ergibt: Batteriegröße, Solarleistung, Leitungsströme. Eine Beispielrechnung für einen einfachen Kastenwagen:',
+      'Die Summe von rund 1 074 Wh ist der Ausgangspunkt. Bei 12 V entspricht das 90 Ah am Tag — eine Zahl, die man nur mit Lithium oder einer großen Solarinsel autark deckt (zur Batterie: [Camper-Batterie dimensionieren](/camper-elektrik/batterie/)).',
+    ],
+    table: {
+      caption: 'Beispielverbrauch eines Kastenwagens — Beispielwerte, keine Messwerte',
+      head: ['Verbraucher', 'Leistung', 'Nutzung/Tag', 'Energie/Tag'],
+      rows: CONSUMER_ROWS,
+      note: 'Watt und Stunden stammen aus Datenblättern oder eigener Messung. Wer keine Messung hat, setzt bewusst konservativ an — der Fehler wirkt sonst erst im Winter.',
+    },
+    links: [
+      {
+        href: '/rechner/batteriekapazitaet/',
+        label: 'Batteriekapazität aus dem Tagesbedarf berechnen',
+        description: 'Vom Wh-Bedarf zur benötigten Nennkapazität in Ah.',
+      },
+    ],
+  },
+  {
+    id: 'leitungen',
+    heading: 'Leitungen: der Spannungsfall entscheidet, nicht das Tabellenbuch',
+    body: [
+      'Bei 12 V sind die Ströme bei gleicher Leistung rund 19-mal so hoch wie bei 230 V — deshalb ist der Spannungsfall hier oft das bestimmende Kriterium. Bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit maßgeblich. Eine Leitung, die thermisch 20 A trägt, kann über fünf Meter bei 10 A bereits sichtbar Spannung verlieren.',
+      'Die Formel ist in beide Richtungen nutzbar: A = (2 · L · I) / (κ · ΔU) sucht den Querschnitt, ΔU = I · 2L / (κ · A) bewertet eine gewählte Leitung. Der Faktor 2 steht für Hin- und Rückleitung, κ ist die Leitfähigkeit von Kupfer mit ' +
+        `${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C. Geplant wird mit ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % zulässigem Spannungsfall — bei 12 V also 0,36 V.`,
+    ],
+    formula: {
+      expression: 'A = (2 · L · I) / (κ · ΔU)',
+      caption: 'Kleinster Querschnitt, damit über die Länge L bei Strom I höchstens ΔU abfällt.',
+    },
+    table: {
+      caption:
+        'Normreihe mit Belastbarkeit und größter Sicherung (Modell: Tabellenwerte nach DIN VDE 0298-4, B2, 30 °C; Derating 0,7 als Modellannahme)',
+      head: ['Querschnitt', 'Tabelle', 'Design (×0,7)', 'Größte Sicherung'],
+      rows: CABLE_ROWS,
+      note: 'Die letzte Spalte schützt die LEITUNG. Welche Sicherung zu einem Gerät passt, ist eine andere Frage — siehe [Sicherungen im Camper](/camper-elektrik/sicherungen/).',
+    },
+    links: [
+      {
+        href: '/camper-elektrik/kabelquerschnitt/',
+        label: '12V-Kabelquerschnitt für den Camper berechnen',
+        description: 'Formel, Normreihe, Rechenbeispiele und Rechner.',
+      },
+      {
+        href: '/camper-elektrik/spannungsabfall/',
+        label: 'Spannungsabfall bei 12 V verstehen',
+        description: 'Warum 3 % die Planungsgrenze sind und wann 2 % nötig werden.',
+      },
+    ],
+  },
+  {
+    id: 'batterie',
+    heading: 'Batterie: nutzbar ist nicht gleich nominell',
+    body: [
+      'Eine 100-Ah-Batterie liefert je nach Chemie zwischen 30 Ah und 90 Ah, bevor sie leer ist. Die Entladetiefe (Depth of Discharge, DoD) steht im Modell je Chemie — sie ist der wichtigste Hebel bei der Dimensionierung.',
+    ],
+    table: {
+      caption: 'Entladetiefen des Modells (VDE_BATTERY_DOD)',
+      head: ['Chemie', 'Entladetiefe', 'Nutzbar bei 100 Ah'],
+      rows: DOD_ROWS,
+    },
+    links: [
+      {
+        href: '/camper-elektrik/batterie/',
+        label: 'Camper-Batterie dimensionieren',
+        description: 'Kapazität, Peukert-Effekt und Autarkie zusammengerechnet.',
+      },
+      {
+        href: '/camper-elektrik/lifepo4/',
+        label: 'LiFePO4 im Camper',
+        description: '90 % Entladetiefe, BMS und Temperaturgrenzen.',
+      },
+      {
+        href: '/camper-elektrik/lifepo4-umruesten/',
+        label: 'Auf LiFePO4 umrüsten',
+        description: 'Checkliste für AGM-Tausch, BMS-Abschaltung (OVP/UVP) und SmartShunt.',
+      },
+      {
+        href: '/camper-elektrik/agm/',
+        label: 'AGM und Gel im Camper',
+        description: '50 % Entladetiefe, Ladekennlinie und Grenzen.',
+      },
+    ],
+  },
+  {
+    id: 'laden',
+    heading: 'Ladung: Solar, Laderegler, Landstrom',
+    body: [
+      'Eine Batterie ohne Ladung ist ein Vorrat, kein System. Die Solarinsel wird aus demselben Tagesbedarf ausgelegt wie die Batterie — im Winter mit dem Modellwert 35 % des Sommerertrags (gut geneigte Südlage; ein flaches Dach liegt bei 10–20 %), weil die Auslegung sonst nur im Juli trägt. Der Laderegler (MPPT oder PWM) bestimmt, wie viel von der Modulleistung tatsächlich in der Batterie ankommt.',
+    ],
+    links: [
+      {
+        href: '/rechner/solaranlage/',
+        label: 'Solaranlage für den Camper berechnen',
+        description: 'Modulleistung aus Tagesbedarf, Ertrag und Jahreszeit.',
+      },
+      {
+        href: '/camper-elektrik/solar/',
+        label: 'Solar im Camper auslegen',
+        description: 'Ertrag, Verschattung, Winterfall.',
+      },
+      {
+        href: '/camper-elektrik/ladebooster/',
+        label: 'Ladebooster im Camper auslegen',
+        description: 'Ladung aus der Lichtmaschine: Trennrelais oder DC-DC, 30 A oder 50 A.',
+      },
+      {
+        href: '/camper-elektrik/mppt/',
+        label: 'MPPT-Laderegler auslegen',
+        description: 'Spannungsfenster, Kalt-Leerlaufspannung, Ströme.',
+      },
+      {
+        href: '/camper-elektrik/ebl-integration/',
+        label: 'Elektroblock (EBL) im Serien-Camper erweitern',
+        description: 'Schaudt EBL, CBE DS300 und Nordelettronica mit LiFePO4, Booster und MPPT.',
+      },
+    ],
+  },
+  {
+    id: 'stromkreise',
+    heading: 'Von der Batterie zu den Verbrauchern',
+    body: [
+      'Zwischen Batterie und Verbraucher liegt mehr als ein Kabel: Verteiler, Sammelschienen, Schutzorgane, Schalter. Zwei Regeln tragen die Sicherheit dieser Ebene — das Schutzorgan sitzt unmittelbar am Batteriepol, und jede Leitung ist gegen den Strom geschützt, den sie führen kann, nicht gegen den, den das Gerät zieht.',
+    ],
+    links: [
+      {
+        href: '/camper-elektrik/sicherungen/',
+        label: 'Sicherungen im Camper richtig setzen',
+        description: 'Ort, Größe und Schutzziel des Schutzorgans.',
+      },
+      {
+        href: '/camper-elektrik/wechselrichter/',
+        label: 'Wechselrichter auslegen',
+        description: '230 V aus 12 V: Wirkungsgrad, Leerlaufverbrauch, Kabel.',
+      },
+      {
+        href: '/camper-elektrik/230v/',
+        label: '230-V-Anlage im Camper',
+        description: 'Landstrom, FI-Schutz und Abnahme.',
+      },
+      {
+        href: '/camper-elektrik/netzvorrangschaltung/',
+        label: 'Netzvorrangschaltung (NVS) im Camper',
+        description: 'Landstrom und Wechselrichter sauber trennen, Ladegerät abzweigen, FI-Fehler vermeiden.',
+      },
+    ],
+  },
+  {
+    id: 'pruefen',
+    heading: 'Woran man eine fertige Planung prüft',
+    body: [
+      'Die folgende Liste hat sich als Prüfschritt vor dem ersten Schnitt bewährt. Wer sie durchgeht, findet die meisten Fehler, ohne ein Kabel zu verlegen.',
+    ],
+    list: {
+      items: [
+        'Ist jede Leitung über ihre ganze Länge gesichert — auch die kurze Strecke vom Batteriepol zum Verteiler?',
+        'Sind die Ströme mit Hin- und Rückleitung gerechnet, oder fehlt der Faktor 2?',
+        'Trägt die Batterie den Tagesbedarf auch an einem trüben Wintertag, oder nur im Sommer?',
+        'Sind die 230-V-Kreise mit FI-Schutz ausgestattet, und ist die Abnahme durch eine Fachkraft eingeplant?',
+        'Steht in der Stückliste zu jedem Querschnitt auch die passende Sicherung?',
+      ],
+    },
+    callout: {
+      tone: 'info',
+      text: 'Der 12V-Planer prüft diese Punkte automatisch mit: Er rechnet Spannungsfall je Kabel, prüft die Absicherung, warnt vor dem Schutzorgan weit weg vom Batteriepol und erzeugt die Stückliste. Hier kannst du einen [kostenlosen Camper-Schaltplan erstellen](/planer/).',
+    },
+  },
+  {
+    id: 'fahrzeug-leitfaeden',
+    heading: 'Fahrzeugspezifische Leitfäden: Maße, Sitzkonsole und Kabelwege',
+    body: [
+      'Die Rechenregeln gelten für jedes Fahrzeug — aber Batterieplatz, Kabeldurchführung, D+-Signal und Leitungslängen hängen direkt am Basisfahrzeug. Für die häufigsten Ausbaubasen bündeln eigene Leitfäden Maße, Leitungslängen aus den Fahrzeugvorlagen und typische Einbau-Besonderheiten:',
+    ],
+    links: [
+      {
+        href: '/camper-elektrik/fiat-ducato/',
+        label: 'Fiat Ducato Elektrik planen (auch Boxer & Jumper)',
+        description: 'Sitzkonsole, Leitungslängen L1H1–L4H2, Euro-6-D+ und Serien-EBL.',
+      },
+      {
+        href: '/camper-elektrik/vw-t6/',
+        label: 'VW T6 & T6.1 Elektrik planen (KR & LR)',
+        description: 'Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, SmartShunt und Booster.',
+      },
+      {
+        href: '/camper-elektrik/mercedes-sprinter/',
+        label: 'Mercedes Sprinter Elektrik planen (906, 907 & VS30)',
+        description: 'Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul und Leitungslängen L1–L4.',
+      },
+      {
+        href: '/camper-elektrik/ford-transit-crafter/',
+        label: 'Ford Transit, VW Crafter & MAN TGE Elektrik planen',
+        description: 'Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen sowie Crafter-/TGE-CAN-Bus.',
+      },
+    ],
+  },
+];
+
 export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
   path: '/camper-elektrik/',
   slug: 'camper-elektrik',
@@ -52,226 +283,8 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
   contentRevision: '2026-10',
-  sections: [
-    {
-      id: 'reihenfolge',
-      heading: 'Die Reihenfolge, in der Elektrik geplant wird',
-      body: [
-        'Die häufigste Ursache für eine Elektrik, die zweimal gebaut werden muss, ist die Reihenfolge: Wer mit dem Kabel anfängt, wählt es nach Gefühl und findet den Fehler erst, wenn der Kühlschrank im Sommer abschaltet. Der Weg unten kehrt die Abhängigkeiten um — jede Stufe liefert die Eingabe für die nächste.',
-        'Jede Stufe hat eine eigene Seite mit Rechenweg, Beispiel und typischen Fehlern. Diese Seite ist die Landkarte; die Details stehen dort.',
-      ],
-      list: {
-        ordered: true,
-        items: [
-          'Verbrauch aufschreiben: jedes Gerät mit Leistung in Watt und Nutzungsdauer in Stunden am Tag. Die Summe ist der Tagesbedarf in Wh.',
-          'Bordnetzspannung festlegen — 12 V für kleine, 24 V für große Anlagen. Sie entscheidet über Ströme und damit über Kabel und Sicherungen.',
-          'Leitungen bemessen: Querschnitt über Spannungsfall und Strombelastbarkeit, danach die Sicherung nach der Leitungsgrenze.',
-          'Verteilen und absichern: Plusverteilung, Massen, Schutzorgan unmittelbar am Batteriepol.',
-          'Batterie dimensionieren: Tagesbedarf, Autarkietage, Entladetiefe der Chemie.',
-          'Ladung planen: Solar mit Laderegler, Landstrom oder Lichtmaschine.',
-          '230 V nur dort, wo nötig — mit FI-Schutz und Abnahme durch eine Fachkraft.',
-          'Plan zeichnen, prüfen lassen und erst dann Kabel konfektionieren.',
-        ],
-      },
-      links: [
-        {
-          href: '/camper-elektrik/schaltplan/',
-          label: 'Schaltplan für den Camper zeichnen',
-          description: 'Wie aus der Rechnung ein Plan wird, den man abarbeiten kann.',
-        },
-      ],
-    },
-    {
-      id: 'verbrauch',
-      heading: 'Mit dem Verbrauch anfangen, nicht mit dem Kabel',
-      body: [
-        'Der Tagesbedarf in Wattstunden (Wh) ist die einzige Zahl, aus der sich alles andere ergibt: Batteriegröße, Solarleistung, Leitungsströme. Eine Beispielrechnung für einen einfachen Kastenwagen:',
-        'Die Summe von rund 1 074 Wh ist der Ausgangspunkt. Bei 12 V entspricht das 90 Ah am Tag — eine Zahl, die man nur mit Lithium oder einer großen Solarinsel autark deckt (zur Batterie: [Camper-Batterie dimensionieren](/camper-elektrik/batterie/)).',
-      ],
-      table: {
-        caption: 'Beispielverbrauch eines Kastenwagens — Beispielwerte, keine Messwerte',
-        head: ['Verbraucher', 'Leistung', 'Nutzung/Tag', 'Energie/Tag'],
-        rows: CONSUMER_ROWS,
-        note: 'Watt und Stunden stammen aus Datenblättern oder eigener Messung. Wer keine Messung hat, setzt bewusst konservativ an — der Fehler wirkt sonst erst im Winter.',
-      },
-      links: [
-        {
-          href: '/rechner/batteriekapazitaet/',
-          label: 'Batteriekapazität aus dem Tagesbedarf berechnen',
-          description: 'Vom Wh-Bedarf zur benötigten Nennkapazität in Ah.',
-        },
-      ],
-    },
-    {
-      id: 'leitungen',
-      heading: 'Leitungen: der Spannungsfall entscheidet, nicht das Tabellenbuch',
-      body: [
-        'Bei 12 V sind die Ströme bei gleicher Leistung rund 19-mal so hoch wie bei 230 V — deshalb ist der Spannungsfall hier oft das bestimmende Kriterium. Bei hohen Strömen und kurzen Wegen bleibt die Strombelastbarkeit maßgeblich. Eine Leitung, die thermisch 20 A trägt, kann über fünf Meter bei 10 A bereits sichtbar Spannung verlieren.',
-        'Die Formel ist in beide Richtungen nutzbar: A = (2 · L · I) / (κ · ΔU) sucht den Querschnitt, ΔU = I · 2L / (κ · A) bewertet eine gewählte Leitung. Der Faktor 2 steht für Hin- und Rückleitung, κ ist die Leitfähigkeit von Kupfer mit ' +
-          `${COPPER_CONDUCTIVITY_MS_PER_MM2} m/(Ω·mm²) bei 20 °C. Geplant wird mit ${VOLTAGE_DROP_PCT_PLAN_LIMIT} % zulässigem Spannungsfall — bei 12 V also 0,36 V.`,
-      ],
-      formula: {
-        expression: 'A = (2 · L · I) / (κ · ΔU)',
-        caption: 'Kleinster Querschnitt, damit über die Länge L bei Strom I höchstens ΔU abfällt.',
-      },
-      table: {
-        caption:
-          'Normreihe mit Belastbarkeit und größter Sicherung (Modell: Tabellenwerte nach DIN VDE 0298-4, B2, 30 °C; Derating 0,7 als Modellannahme)',
-        head: ['Querschnitt', 'Tabelle', 'Design (×0,7)', 'Größte Sicherung'],
-        rows: CABLE_ROWS,
-        note: 'Die letzte Spalte schützt die LEITUNG. Welche Sicherung zu einem Gerät passt, ist eine andere Frage — siehe [Sicherungen im Camper](/camper-elektrik/sicherungen/).',
-      },
-      links: [
-        {
-          href: '/camper-elektrik/kabelquerschnitt/',
-          label: '12V-Kabelquerschnitt für den Camper berechnen',
-          description: 'Formel, Normreihe, Rechenbeispiele und Rechner.',
-        },
-        {
-          href: '/camper-elektrik/spannungsabfall/',
-          label: 'Spannungsabfall bei 12 V verstehen',
-          description: 'Warum 3 % die Planungsgrenze sind und wann 2 % nötig werden.',
-        },
-      ],
-    },
-    {
-      id: 'batterie',
-      heading: 'Batterie: nutzbar ist nicht gleich nominell',
-      body: [
-        'Eine 100-Ah-Batterie liefert je nach Chemie zwischen 30 Ah und 90 Ah, bevor sie leer ist. Die Entladetiefe (Depth of Discharge, DoD) steht im Modell je Chemie — sie ist der wichtigste Hebel bei der Dimensionierung.',
-      ],
-      table: {
-        caption: 'Entladetiefen des Modells (VDE_BATTERY_DOD)',
-        head: ['Chemie', 'Entladetiefe', 'Nutzbar bei 100 Ah'],
-        rows: DOD_ROWS,
-      },
-      links: [
-        {
-          href: '/camper-elektrik/batterie/',
-          label: 'Camper-Batterie dimensionieren',
-          description: 'Kapazität, Peukert-Effekt und Autarkie zusammengerechnet.',
-        },
-        {
-          href: '/camper-elektrik/lifepo4/',
-          label: 'LiFePO4 im Camper',
-          description: '90 % Entladetiefe, BMS und Temperaturgrenzen.',
-        },
-        {
-          href: '/camper-elektrik/lifepo4-umruesten/',
-          label: 'Auf LiFePO4 umrüsten',
-          description: 'Checkliste für AGM-Tausch, BMS-Abschaltung (OVP/UVP) und SmartShunt.',
-        },
-        {
-          href: '/camper-elektrik/agm/',
-          label: 'AGM und Gel im Camper',
-          description: '50 % Entladetiefe, Ladekennlinie und Grenzen.',
-        },
-      ],
-    },
-    {
-      id: 'laden',
-      heading: 'Ladung: Solar, Laderegler, Landstrom',
-      body: [
-        'Eine Batterie ohne Ladung ist ein Vorrat, kein System. Die Solarinsel wird aus demselben Tagesbedarf ausgelegt wie die Batterie — im Winter mit dem Modellwert 35 % des Sommerertrags (gut geneigte Südlage; ein flaches Dach liegt bei 10–20 %), weil die Auslegung sonst nur im Juli trägt. Der Laderegler (MPPT oder PWM) bestimmt, wie viel von der Modulleistung tatsächlich in der Batterie ankommt.',
-      ],
-      links: [
-        {
-          href: '/rechner/solaranlage/',
-          label: 'Solaranlage für den Camper berechnen',
-          description: 'Modulleistung aus Tagesbedarf, Ertrag und Jahreszeit.',
-        },
-        {
-          href: '/camper-elektrik/solar/',
-          label: 'Solar im Camper auslegen',
-          description: 'Ertrag, Verschattung, Winterfall.',
-        },
-        {
-          href: '/camper-elektrik/ladebooster/',
-          label: 'Ladebooster im Camper auslegen',
-          description: 'Ladung aus der Lichtmaschine: Trennrelais oder DC-DC, 30 A oder 50 A.',
-        },
-        {
-          href: '/camper-elektrik/mppt/',
-          label: 'MPPT-Laderegler auslegen',
-          description: 'Spannungsfenster, Kalt-Leerlaufspannung, Ströme.',
-        },
-        {
-          href: '/camper-elektrik/ebl-integration/',
-          label: 'Elektroblock (EBL) im Serien-Camper erweitern',
-          description: 'Schaudt EBL, CBE DS300 und Nordelettronica mit LiFePO4, Booster und MPPT.',
-        },
-      ],
-    },
-    {
-      id: 'stromkreise',
-      heading: 'Von der Batterie zu den Verbrauchern',
-      body: [
-        'Zwischen Batterie und Verbraucher liegt mehr als ein Kabel: Verteiler, Sammelschienen, Schutzorgane, Schalter. Zwei Regeln tragen die Sicherheit dieser Ebene — das Schutzorgan sitzt unmittelbar am Batteriepol, und jede Leitung ist gegen den Strom geschützt, den sie führen kann, nicht gegen den, den das Gerät zieht.',
-      ],
-      links: [
-        {
-          href: '/camper-elektrik/sicherungen/',
-          label: 'Sicherungen im Camper richtig setzen',
-          description: 'Ort, Größe und Schutzziel des Schutzorgans.',
-        },
-        {
-          href: '/camper-elektrik/wechselrichter/',
-          label: 'Wechselrichter auslegen',
-          description: '230 V aus 12 V: Wirkungsgrad, Leerlaufverbrauch, Kabel.',
-        },
-        {
-          href: '/camper-elektrik/230v/',
-          label: '230-V-Anlage im Camper',
-          description: 'Landstrom, FI-Schutz und Abnahme.',
-        },
-        {
-          href: '/camper-elektrik/netzvorrangschaltung/',
-          label: 'Netzvorrangschaltung (NVS) im Camper',
-          description:
-            'Landstrom und Wechselrichter sauber trennen, Ladegerät abzweigen, FI-Fehler vermeiden.',
-        },
-      ],
-    },
-    {
-      id: 'pruefen',
-      heading: 'Woran man eine fertige Planung prüft',
-      body: [
-        'Die folgende Liste hat sich als Prüfschritt vor dem ersten Schnitt bewährt. Wer sie durchgeht, findet die meisten Fehler, ohne ein Kabel zu verlegen.',
-      ],
-      list: {
-        items: [
-          'Ist jede Leitung über ihre ganze Länge gesichert — auch die kurze Strecke vom Batteriepol zum Verteiler?',
-          'Sind die Ströme mit Hin- und Rückleitung gerechnet, oder fehlt der Faktor 2?',
-          'Trägt die Batterie den Tagesbedarf auch an einem trüben Wintertag, oder nur im Sommer?',
-          'Sind die 230-V-Kreise mit FI-Schutz ausgestattet, und ist die Abnahme durch eine Fachkraft eingeplant?',
-          'Steht in der Stückliste zu jedem Querschnitt auch die passende Sicherung?',
-        ],
-      },
-      callout: {
-        tone: 'info',
-        text: 'Der 12V-Planer prüft diese Punkte automatisch mit: Er rechnet Spannungsfall je Kabel, prüft die Absicherung, warnt vor dem Schutzorgan weit weg vom Batteriepol und erzeugt die Stückliste. Hier kannst du einen [kostenlosen Camper-Schaltplan erstellen](/planer/).',
-      },
-    },
-    {
-      id: 'fahrzeug-leitfaeden',
-      heading: 'Fahrzeugspezifische Leitfäden: Maße, Sitzkonsole und Kabelwege',
-      body: [
-        'Die Rechenregeln gelten für jedes Fahrzeug — aber Batterieplatz, Kabeldurchführung, D+-Signal und Leitungslängen hängen direkt am Basisfahrzeug. Für die beiden häufigsten Ausbaubasen bündeln eigene Leitfäden Maße, Leitungslängen aus den Fahrzeugvorlagen und typische Einbau-Besonderheiten:',
-      ],
-      links: [
-        {
-          href: '/camper-elektrik/fiat-ducato/',
-          label: 'Fiat Ducato Elektrik planen (auch Boxer & Jumper)',
-          description: 'Sitzkonsole, Leitungslängen L1H1–L4H2, Euro-6-D+ und Serien-EBL.',
-        },
-        {
-          href: '/camper-elektrik/vw-t6/',
-          label: 'VW T6 & T6.1 Elektrik planen (KR & LR)',
-          description: 'Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, SmartShunt und Booster.',
-        },
-      ],
-    },
-  ],
+  itemList: itemListFromSections(CAMPER_ELEKTRIK_SECTIONS),
+  sections: CAMPER_ELEKTRIK_SECTIONS,
   faq: [
     {
       question: 'Womit fange ich bei der Camper-Elektrik an?',
@@ -299,6 +312,8 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
     { href: '/camper-elektrik/netzvorrangschaltung/', label: 'Netzvorrangschaltung (NVS) planen' },
     { href: '/camper-elektrik/fiat-ducato/', label: 'Fiat Ducato Elektrik planen' },
     { href: '/camper-elektrik/vw-t6/', label: 'VW T6 & T6.1 Elektrik planen' },
+    { href: '/camper-elektrik/mercedes-sprinter/', label: 'Mercedes Sprinter Elektrik planen' },
+    { href: '/camper-elektrik/ford-transit-crafter/', label: 'Ford Transit, VW Crafter & MAN TGE Elektrik' },
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan zeichnen' },
     { href: '/camper-ausbau/', label: 'Ausbau dokumentieren' },
     { href: '/rechner/', label: 'Alle Rechner im Überblick' },

@@ -11,11 +11,7 @@ import {
   type ProjectImportChoice,
 } from './projectImportEvents';
 
-export {
-  requestProjectImportChoice,
-  type ProjectImportChoice,
-  type ProjectImportRequest,
-} from './projectImportEvents';
+export type { ProjectImportChoice } from './projectImportEvents';
 
 /**
  * In-App-Auswahldialog beim Öffnen einer `.json`-Projektdatei, wenn die
