@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 
 import { Label } from '@/components/ui/label';
@@ -108,6 +108,9 @@ interface ActiveValidationError {
   message: string;
 }
 
+type PendingFocusTarget =
+  { kind: 'remove'; rowId: number } | { kind: 'name'; rowId: number } | { kind: 'add' };
+
 export function WechselrichterRechner() {
   const search = useLocationSearch();
   const hydrated = useMemo(
@@ -117,6 +120,11 @@ export function WechselrichterRechner() {
 
   const [voltageOverride, setVoltage] = useState<string | undefined>(undefined);
   const [appliancesOverride, setAppliances] = useState<ApplianceRow[] | undefined>(undefined);
+
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
+  const removeButtonRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
+  const nameInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
+  const pendingFocusRef = useRef<PendingFocusTarget | null>(null);
 
   const voltage = voltageOverride ?? hydrated.voltage ?? '12';
   const appliances: readonly ApplianceRow[] = appliancesOverride ?? hydrated.appliances ?? INITIAL_APPLIANCES;
@@ -148,8 +156,45 @@ export function WechselrichterRechner() {
   };
 
   const removeAppliance = (id: number) => {
+    const removedIndex = appliances.findIndex((row) => row.id === id);
+    if (removedIndex !== -1) {
+      const nextRows = appliances.filter((row) => row.id !== id);
+      if (nextRows.length > 1) {
+        const targetRow = nextRows[Math.min(removedIndex, nextRows.length - 1)]!;
+        pendingFocusRef.current = { kind: 'remove', rowId: targetRow.id };
+      } else if (nextRows.length === 1) {
+        pendingFocusRef.current = { kind: 'name', rowId: nextRows[0]!.id };
+      } else {
+        pendingFocusRef.current = { kind: 'add' };
+      }
+    }
     setAppliances((prev) => (prev ?? [...appliances]).filter((row) => row.id !== id));
   };
+
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    pendingFocusRef.current = null;
+
+    const firstRemainingRowId = appliances[0]?.id;
+    const firstRemainingNameInput =
+      firstRemainingRowId !== undefined ? nameInputRefs.current.get(firstRemainingRowId) : undefined;
+
+    let target: HTMLElement | null | undefined;
+    if (pending.kind === 'remove') {
+      target =
+        removeButtonRefs.current.get(pending.rowId) ??
+        nameInputRefs.current.get(pending.rowId) ??
+        firstRemainingNameInput ??
+        addButtonRef.current;
+    } else if (pending.kind === 'name') {
+      target = nameInputRefs.current.get(pending.rowId) ?? firstRemainingNameInput ?? addButtonRef.current;
+    } else {
+      target = addButtonRef.current;
+    }
+
+    target?.focus();
+  }, [appliances]);
 
   let state: State;
   const parsedLoads: InverterLoadInput[] = [];
@@ -258,6 +303,7 @@ export function WechselrichterRechner() {
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-medium text-ink">Gleichzeitige 230-V-Verbraucher</span>
               <button
+                ref={addButtonRef}
                 type="button"
                 id="wechselrichter-geraet-hinzufuegen"
                 onClick={() => addAppliance()}
@@ -307,6 +353,13 @@ export function WechselrichterRechner() {
                       </legend>
                       {appliances.length > 1 && (
                         <button
+                          ref={(node) => {
+                            if (node) {
+                              removeButtonRefs.current.set(row.id, node);
+                            } else {
+                              removeButtonRefs.current.delete(row.id);
+                            }
+                          }}
                           type="button"
                           onClick={() => removeAppliance(row.id)}
                           aria-label={`Verbraucher ${index + 1} entfernen`}
@@ -322,6 +375,13 @@ export function WechselrichterRechner() {
                           <div className="space-y-1">
                             <Label htmlFor={`wechselrichter-name-${row.id}`}>Bezeichnung (optional)</Label>
                             <input
+                              ref={(node) => {
+                                if (node) {
+                                  nameInputRefs.current.set(row.id, node);
+                                } else {
+                                  nameInputRefs.current.delete(row.id);
+                                }
+                              }}
                               id={`wechselrichter-name-${row.id}`}
                               type="text"
                               value={row.name}
