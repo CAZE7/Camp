@@ -2858,7 +2858,7 @@ describe('lib/verify/ampacity — AMP-012 (12-V-DC-Ausgang Powerstation)', () =>
   });
 
   it('besteht bei 12-V-DC-Last innerhalb von maxDcOutAmps ohne Doppelzählung von Minus', () => {
-    // 120 W / 12 V = 10 A ≤ 30 A (dc_out_minus darf nicht doppelt gezählt werden)
+    // 120 W / (12 V × 0,9375) ≈ 10,67 A ≤ 30 A (dc_out_minus darf nicht doppelt gezählt werden)
     const result = checkPowerstationDcOutAmpacity(
       contextOf(powerstationPlan({ maxDcOutAmps: 30 }, { watts: 120, hours: 4 }))
     );
@@ -2868,7 +2868,7 @@ describe('lib/verify/ampacity — AMP-012 (12-V-DC-Ausgang Powerstation)', () =>
   });
 
   it('meldet FAIL (VIOLATION), wenn die 12-V-DC-Last maxDcOutAmps überschreitet', () => {
-    // 180 W / 12 V = 15 A > 10 A
+    // 180 W / (12 V × 0,9375) = 16 A > 10 A (explizite nominalVoltage: 12 V der Powerstation)
     const result = checkPowerstationDcOutAmpacity(
       contextOf(powerstationPlan({ maxDcOutAmps: 10 }, { watts: 180, hours: 2 }))
     );
@@ -2879,7 +2879,7 @@ describe('lib/verify/ampacity — AMP-012 (12-V-DC-Ausgang Powerstation)', () =>
     expect(event.ruleId).toBe('AMP-012-powerstation-dc-out');
     expect(event.kind).toBe('VIOLATION');
     expect(event.entity).toEqual({ kind: 'node', id: 'ps-1' });
-    expect(event.calculatedValue).toBeCloseTo(15, 3);
+    expect(event.calculatedValue).toBeCloseTo(16, 3);
     expect(event.allowedLimit).toBe(10);
     expect(event.unit).toBe('A');
     expect(event.equation).toBe('I_b,DC-out ≤ maxDcOutAmps');
