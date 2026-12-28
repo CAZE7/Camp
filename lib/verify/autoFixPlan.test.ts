@@ -1061,4 +1061,149 @@ describe('lib/verify/autoFixPlan', () => {
     const unfusedDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-unfused');
     expect(unfusedDiff?.proposed.fuseSize).toBeUndefined();
   });
+
+  it('respektiert fuseMaxVoltageV-Override, Bauform-Spannungs-/Stromgrenzen und Paired-Return-Sync-Randfälle (L389–L413, L548–L578)', () => {
+    // 1) fuseMaxVoltageV-Override überschritten bei gültiger Bauform (ATO) UND bei ungültiger Bauform (Fallback-Label)
+    const nodesV: Node[] = [
+      fixtureNode('bat48', 'battery', {
+        label: '48V LiFePO4',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        internalResistance: 20,
+      }),
+      fixtureNode('l1', 'consumer', { label: 'Last A', watts: 600, hours: 1 }),
+      fixtureNode('l2', 'consumer', { label: 'Last B', watts: 600, hours: 1 }),
+      fixtureNode('l3', 'consumer', { label: 'Last C', watts: 3500, hours: 1 }),
+    ];
+    const edgesV: PlanEdge[] = [
+      // Expliziter fuseMaxVoltageV (32 V < 51,2 V) mit ungültiger fuseType -> Fallback-Label 'Gewählte Sicherungsbauform'
+      fixtureEdge('e-override-invalid', 'bat48', 'plus', 'l1', 'plus', {
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 10,
+        fuseType: 'unknown_type',
+        fuseMaxVoltageV: 32,
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-override-invalid-m', 'l1', 'minus', 'bat48', 'minus', {
+        crossSection: 2.5,
+        length: 2,
+      }),
+      // Gültige Bauform ATO (maxVoltageV = 32 V < 51,2 V) ohne expliziten Override -> Katalog-Spannungsgrenze greift
+      fixtureEdge('e-ato-48v', 'bat48', 'plus', 'l2', 'plus', {
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 10,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-ato-48v-m', 'l2', 'minus', 'bat48', 'minus', {
+        crossSection: 2.5,
+        length: 2,
+      }),
+      // Gültige Bauform MRBF (maxVoltageV = 58 V >= 51,2 V), aber fuseMaxVoltageV = 0 (ungültig -> null) -> Katalog-Spannung & maxCurrentA filtern
+      fixtureEdge('e-mrbf-ok', 'bat48', 'plus', 'l3', 'plus', {
+        crossSection: 16,
+        length: 2,
+        fuseSize: 50,
+        fuseType: 'mrbf',
+        fuseMaxVoltageV: 0,
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-mrbf-ok-m', 'l3', 'minus', 'bat48', 'minus', {
+        crossSection: 16,
+        length: 2,
+      }),
+    ];
+    const planV = computeAutoFixPlan(nodesV, edgesV, PRACTICE_OPTIONS);
+    expect(planV.remainingManualItems.length).toBeGreaterThan(0);
+
+    // 2) Bauform-Stromgrenze (ATO max 40 A) bei 12,8 V und 60-A-Last -> STANDARD_FUSE_SIZES auf <= 40 A gefiltert
+    const nodesCap: Node[] = [
+      houseBattery('bat12', 200, 15),
+      fixtureNode('heavy', 'consumer', { label: 'Schwerlast', watts: 720, hours: 1 }),
+    ];
+    const edgesCap: PlanEdge[] = [
+      fixtureEdge('e-ato-cap', 'bat12', 'plus', 'heavy', 'plus', {
+        crossSection: 16,
+        length: 1,
+        fuseSize: 30,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-ato-cap-m', 'heavy', 'minus', 'bat12', 'minus', {
+        crossSection: 16,
+        length: 1,
+      }),
+    ];
+    const planCap = computeAutoFixPlan(nodesCap, edgesCap, PRACTICE_OPTIONS);
+    const capDiff = planCap.edgeDiffs.find((d) => d.edgeId === 'e-ato-cap');
+    // ATO kann nicht > 40 A gestempelt werden
+    if (capDiff?.proposed.fuseSize !== undefined) {
+      expect(capDiff.proposed.fuseSize).toBeLessThanOrEqual(40);
+    }
+
+    // 3) Paired-Return-Sync über Verteiler/Shunt (CONVERTER & LOAD), REFERENCE-Skip, bereits ausreichender Rückleiter,
+    //    fehlender Querschnitt am Rückleiter, und Dezimal- vs. Ganzzahl-Formatierung (2,5 mm² vs. 4 mm²)
+    const nodesRet: Node[] = [
+      houseBattery('bat', 200, 15),
+      fixtureNode('busP', 'busbar', { label: 'Plus', role: 'plus', rating: 200 }),
+      fixtureNode('busM', 'busbar', { label: 'Minus', role: 'minus', rating: 200 }),
+      fixtureNode('gnd', 'ground', { label: 'Karosserie' }),
+      // LOAD mit zu dünner Rückleitung über busM (targetCrossSection = 2.5 mm² -> Dezimal-Zweig) + Masse-Kante (REFERENCE skip)
+      fixtureNode('loadDec', 'consumer', { label: 'Pumpe', watts: 180, hours: 1 }),
+      // LOAD mit bereits ausreichend dickem Rückleiter (10 mm² >= target -> returnMm2 >= target skip)
+      fixtureNode('loadThick', 'consumer', { label: 'Heizung', watts: 240, hours: 1 }),
+      // CONVERTER mit Rückleiter ohne crossSection (-> typeof returnMm2 !== 'number' skip)
+      fixtureNode('invNoMm2', 'inverter', { label: 'WR', continuousPower: 600, watts: 600 }),
+    ];
+    const edgesRet: PlanEdge[] = [
+      fixtureEdge('e-bat-busP', 'bat', 'plus', 'busP', 'plus', {
+        crossSection: 35,
+        length: 0.5,
+        fuseSize: 150,
+        fuseType: 'mega',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-busM-bat', 'busM', 'minus', 'bat', 'minus', { crossSection: 35, length: 0.5 }),
+      // loadDec: Plus 1.5 mm² (zu dünn für 15 A / 4 m -> wird auf 2.5 oder 4 mm² gehoben), Rückleiter 1.5 mm² über busM + Massekante zu gnd
+      fixtureEdge('e-loadDec-p', 'busP', 'plus', 'loadDec', 'plus', {
+        crossSection: 1.5,
+        length: 3,
+        fuseSize: 20,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-loadDec-m', 'loadDec', 'minus', 'busM', 'minus', { crossSection: 1.5, length: 3 }),
+      fixtureEdge('e-loadDec-gnd', 'loadDec', 'minus', 'gnd', 'minus', { crossSection: 1.5, length: 1 }),
+      // loadThick: Plus 1.5 mm² (zu dünn), Rückleiter bereits 10 mm² (>= target -> nicht geändert)
+      fixtureEdge('e-loadThick-p', 'busP', 'plus', 'loadThick', 'plus', {
+        crossSection: 1.5,
+        length: 4,
+        fuseSize: 25,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-loadThick-m', 'loadThick', 'minus', 'busM', 'minus', { crossSection: 10, length: 4 }),
+      // invNoMm2: Plus 2.5 mm² (zu dünn), Rückleiter ohne crossSection
+      fixtureEdge('e-inv-p', 'busP', 'plus', 'invNoMm2', 'plus', {
+        crossSection: 2.5,
+        length: 1.5,
+        fuseSize: 80,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-inv-m', 'invNoMm2', 'minus', 'busM', 'minus', { length: 1.5 }),
+    ];
+    const planRet = computeAutoFixPlan(nodesRet, edgesRet, PRACTICE_OPTIONS);
+    const loadDecRetDiff = planRet.edgeDiffs.find((d) => d.edgeId === 'e-loadDec-m');
+    expect(loadDecRetDiff?.proposed.crossSection).toBeGreaterThan(1.5);
+    // REFERENCE-Kante zu gnd darf nicht synchronisiert werden
+    expect(planRet.edgeDiffs.find((d) => d.edgeId === 'e-loadDec-gnd')).toBeUndefined();
+    // Bereits 10 mm² Rückleiter bleibt unangetastet
+    expect(planRet.edgeDiffs.find((d) => d.edgeId === 'e-loadThick-m')).toBeUndefined();
+    // Rückleiter ohne crossSection wird übersprungen
+    expect(planRet.edgeDiffs.find((d) => d.edgeId === 'e-inv-m')).toBeUndefined();
+  });
 });

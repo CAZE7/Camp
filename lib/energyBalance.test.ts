@@ -693,4 +693,92 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(decBalance.assumptions.yieldKwhPerKwpDay).toBe(0.63);
     expect(decSizing.effectiveYieldKwhPerKwpDay).toBe(0.63);
   });
+
+  it('berechnet Powerstation-Landstromladung über chargerAmps, acInputLimitAmps-Fallback, maxDcInAmps-Fallback und shoreHours-Override', () => {
+    const baseConsumer: Node = { id: 'c1', type: 'consumer', position: pos, data: { watts: 64, hours: 5 } };
+    const shoreNode: Node = { id: 'sp1', type: 'shorePower', position: pos, data: { label: 'CEE 230V' } };
+
+    // 1) Explizite chargerAmps + node shoreHours (4 h) ohne Override
+    const psChargerAmps: Node = {
+      id: 'ps1',
+      type: 'powerstation',
+      position: pos,
+      data: { capacityWh: 1024, chemistry: 'LiFePO4', chargerAmps: 23, shoreHours: 4 },
+    };
+    const resCharger = calculateEnergyBalance({
+      nodes: [shoreNode, psChargerAmps, baseConsumer],
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreChargingEnabled: true },
+    });
+    expect(resCharger.assumptions.hasShoreCharger).toBe(true);
+    expect(resCharger.assumptions.shoreHours).toBe(4);
+    expect(resCharger.recharge.shoreAcAh).toBeCloseTo((23 * 4) / 1.15, 6);
+
+    // 2) Fallback auf acInputLimitAmps (4 A AC -> 4 * 230 * 0.9 / 12.8 = 64.6875 A DC) mit shoreHoursOverride = 2 h
+    const psAcIn: Node = {
+      id: 'ps2',
+      type: 'powerstation',
+      position: pos,
+      data: { capacityWh: 2048, chemistry: 'LiFePO4', acInputLimitAmps: 4, shoreHours: 1 },
+    };
+    const resAcIn = calculateEnergyBalance({
+      nodes: [shoreNode, psAcIn, baseConsumer],
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreChargingEnabled: true, shoreHoursOverride: 2 },
+    });
+    expect(resAcIn.assumptions.hasShoreCharger).toBe(true);
+    expect(resAcIn.assumptions.shoreHours).toBe(2);
+    expect(resAcIn.recharge.shoreAcAh).toBeCloseTo((((4 * 230 * 0.9) / 12.8) * 2) / 1.15, 6);
+
+    // 3) Fallback auf maxDcInAmps (15 A) ohne shoreHours (0 h) -> shoreChargingEnabled=false ergibt 0 Ah
+    const psDcIn: Node = {
+      id: 'ps3',
+      type: 'powerstation',
+      position: pos,
+      data: { capacityWh: 1024, chemistry: 'LiFePO4', maxDcInAmps: 15 },
+    };
+    const resDcInDisabled = calculateEnergyBalance({
+      nodes: [shoreNode, psDcIn, baseConsumer],
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreChargingEnabled: false, shoreHoursOverride: 3 },
+    });
+    expect(resDcInDisabled.assumptions.hasShoreCharger).toBe(true);
+    expect(resDcInDisabled.recharge.shoreAcAh).toBe(0);
+
+    const resDcInEnabled = calculateEnergyBalance({
+      nodes: [shoreNode, psDcIn, baseConsumer],
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreChargingEnabled: true, shoreHoursOverride: 3 },
+    });
+    expect(resDcInEnabled.recharge.shoreAcAh).toBeCloseTo((15 * 3) / 1.15, 6);
+
+    // 4) Powerstation ohne Ladeleistungsangabe (dcChargeAmps === 0) oder ohne shorePower-Knoten -> keine Landstromladung
+    const psNoCharge: Node = {
+      id: 'ps4',
+      type: 'powerstation',
+      position: pos,
+      data: { capacityWh: 1024, chemistry: 'LiFePO4' },
+    };
+    const resNoCharge = calculateEnergyBalance({
+      nodes: [shoreNode, psNoCharge, baseConsumer],
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreChargingEnabled: true, shoreHoursOverride: 3 },
+    });
+    expect(resNoCharge.assumptions.hasShoreCharger).toBe(false);
+    expect(resNoCharge.recharge.shoreAcAh).toBe(0);
+
+    const resWithoutShore = calculateEnergyBalance({
+      nodes: [psChargerAmps, baseConsumer],
+      edges: emptyEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'winter_flat_roof', shoreChargingEnabled: true, shoreHoursOverride: 3 },
+    });
+    expect(resWithoutShore.assumptions.hasShoreCharger).toBe(false);
+    expect(resWithoutShore.recharge.shoreAcAh).toBe(0);
+  });
 });
