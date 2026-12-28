@@ -322,6 +322,63 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
   });
 });
 
+describe('Werkzeugleiste — Kabelplan-Zustand', () => {
+  it('zeigt Kabelplan im Detail- und Einlinienplan als aktiv, wenn isKabelplanOpen gesetzt ist', () => {
+    for (const planView of ['detail', 'single-line'] as const) {
+      const { unmount } = render(
+        <PlannerToolbar
+          {...baseProps}
+          viewMode="electric"
+          planView={planView}
+          isKabelplanOpen
+          onToggleKabelplan={vi.fn()}
+        />
+      );
+      const kabelplanBtn = screen.getByTestId('action-kabelplan');
+      expect(kabelplanBtn).not.toBeDisabled();
+      expect(kabelplanBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(kabelplanBtn).toHaveClass('cad-btn--active');
+      unmount();
+    }
+  });
+
+  it('setzt Kabelplan in der Stromkreise-Ansicht trotz isKabelplanOpen auf inaktiv und bleibt klickbar', () => {
+    const onToggleKabelplan = vi.fn();
+    renderToolbar({
+      viewMode: 'electric',
+      planView: 'circuits',
+      isKabelplanOpen: true,
+      onToggleKabelplan,
+    });
+
+    const kabelplanBtn = screen.getByTestId('action-kabelplan');
+    expect(kabelplanBtn).not.toBeDisabled();
+    expect(kabelplanBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(kabelplanBtn).not.toHaveClass('cad-btn--active');
+
+    fireEvent.click(kabelplanBtn);
+    expect(onToggleKabelplan).toHaveBeenCalledTimes(1);
+  });
+
+  it('hält Kabelplan im Wasserplan gesperrt und inaktiv', () => {
+    const onToggleKabelplan = vi.fn();
+    renderToolbar({
+      viewMode: 'water',
+      planView: 'detail',
+      isKabelplanOpen: true,
+      onToggleKabelplan,
+    });
+
+    const kabelplanBtn = screen.getByTestId('action-kabelplan');
+    expect(kabelplanBtn).toBeDisabled();
+    expect(kabelplanBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(kabelplanBtn).not.toHaveClass('cad-btn--active');
+
+    fireEvent.click(kabelplanBtn);
+    expect(onToggleKabelplan).not.toHaveBeenCalled();
+  });
+});
+
 describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
   it('koppelt die Trenner neben der Ausgabe-Gruppe an deren Sichtbarkeitsklasse', () => {
     renderToolbar();
