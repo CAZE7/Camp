@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
@@ -389,5 +389,21 @@ describe('SeoPage', () => {
 
     const rechnerHub = CONTENT_PAGES.find((entry) => entry.path === '/rechner/')!;
     expect(rechnerHub.itemList).toHaveLength(8);
+  });
+
+  it('rendert den Über-12V-Planer-Link im TrustBlock mit dauerhafter Unterstreichung und Fokusring', () => {
+    render(<SeoPage page={SEITE} />);
+
+    const main = screen.getByRole('main');
+    const aboutLink = within(main).getByRole('link', { name: 'Über 12V-Planer' });
+    expect(aboutLink).toHaveAttribute('href', '/ueber-12v-planer');
+    expect(aboutLink).toHaveClass(
+      'underline',
+      'underline-offset-2',
+      'hover:text-ink',
+      'focus-visible:outline-2',
+      'focus-visible:outline-offset-2',
+      'focus-visible:outline-oxide'
+    );
   });
 });

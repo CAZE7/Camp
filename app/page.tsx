@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { InlineLink } from '@/components/seo/InlineLink';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
 import { ArrowRight, CalendarCheck, Flame, Sun, Zap, type LucideIcon } from 'lucide-react';
 import { metadataForPage } from '@/app/seoMetadata';
@@ -218,12 +219,9 @@ export default function Home() {
           </ul>
           <p className="mt-5 text-sm text-ink-soft">
             Alle Leitfäden gesammelt:{' '}
-            <Link
-              href="/guides"
-              className="font-semibold text-copper underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-            >
+            <InlineLink href="/guides" variant="accent" className="font-semibold">
               Zur Guides-Übersicht
-            </Link>
+            </InlineLink>
             .
           </p>
         </SiteSection>
