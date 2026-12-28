@@ -1628,24 +1628,9 @@ export function FlowCanvas() {
     [canReconnectEdges, reconnectEdge, showConnectionFeedback]
   );
 
-  const handleReconnectEnd = React.useCallback(
-    (
-      _event: MouseEvent | TouchEvent,
-      edge: Edge,
-      _handleType: HandleType,
-      connectionState: FinalConnectionState
-    ) => {
-      reconnectingEdgeRef.current = null;
-      if (!canReconnectEdges) {
-        reconnectSucceededRef.current = false;
-        return;
-      }
-      if (reconnectSucceededRef.current) {
-        reconnectSucceededRef.current = false;
-        return;
-      }
-
-      // Abbruch auf freier Zeichenfläche: ursprüngliche Leitung bleibt unverändert.
+  const reportConnectionEndRejection = React.useCallback(
+    (connectionState: FinalConnectionState | undefined, ignoreEdgeId?: string) => {
+      // Abbruch auf freier Zeichenfläche: kein Zielbauteil anvisiert → kein Fehler.
       if (!connectionState?.toNode) return;
 
       const { fromNode, toNode, fromHandle, toHandle } = connectionState;
@@ -1665,7 +1650,10 @@ export function FlowCanvas() {
               targetHandle: toHandle?.id ?? null,
             };
 
-        const evaluation = evaluateConnection(candidate, { ignoreEdgeId: edge.id });
+        const evaluation =
+          ignoreEdgeId !== undefined
+            ? evaluateConnection(candidate, { ignoreEdgeId })
+            : evaluateConnection(candidate);
         if (!evaluation.allowed) {
           showConnectionFeedback(connectionRejectionMessage(evaluation.reason), 4000);
           return;
@@ -1678,7 +1666,30 @@ export function FlowCanvas() {
 
       showConnectionFeedback(GENERIC_CONNECTION_ERROR, 4000);
     },
-    [canReconnectEdges, evaluateConnection, showConnectionFeedback]
+    [evaluateConnection, showConnectionFeedback]
+  );
+
+  const handleReconnectEnd = React.useCallback(
+    (
+      _event: MouseEvent | TouchEvent,
+      edge: Edge,
+      _handleType: HandleType,
+      connectionState: FinalConnectionState
+    ) => {
+      reconnectingEdgeRef.current = null;
+      if (!canReconnectEdges) {
+        reconnectSucceededRef.current = false;
+        return;
+      }
+      if (reconnectSucceededRef.current) {
+        reconnectSucceededRef.current = false;
+        return;
+      }
+
+      // Abbruch auf freier Zeichenfläche: ursprüngliche Leitung bleibt unverändert.
+      reportConnectionEndRejection(connectionState, edge.id);
+    },
+    [canReconnectEdges, reportConnectionEndRejection]
   );
 
   const handleConnect = React.useCallback(
@@ -1700,40 +1711,9 @@ export function FlowCanvas() {
       if (!connectionAttempt.current) return;
       connectionAttempt.current = false;
 
-      // Abbruch auf freier Zeichenfläche: kein Zielbauteil anvisiert → kein Fehler.
-      if (!connectionState?.toNode) return;
-
-      const { fromNode, toNode, fromHandle, toHandle } = connectionState;
-      if (fromNode) {
-        const isReversed = fromHandle?.type === 'target' && toHandle?.type === 'source';
-        const candidate: Connection = isReversed
-          ? {
-              source: toNode.id,
-              target: fromNode.id,
-              sourceHandle: toHandle?.id ?? null,
-              targetHandle: fromHandle?.id ?? null,
-            }
-          : {
-              source: fromNode.id,
-              target: toNode.id,
-              sourceHandle: fromHandle?.id ?? null,
-              targetHandle: toHandle?.id ?? null,
-            };
-
-        const evaluation = evaluateConnection(candidate);
-        if (!evaluation.allowed) {
-          showConnectionFeedback(connectionRejectionMessage(evaluation.reason), 4000);
-          return;
-        }
-        if (fromHandle?.type && toHandle?.type && fromHandle.type === toHandle.type) {
-          showConnectionFeedback(sameHandleDirectionMessage(toHandle.type), 3000);
-          return;
-        }
-      }
-
-      showConnectionFeedback(GENERIC_CONNECTION_ERROR, 4000);
+      reportConnectionEndRejection(connectionState);
     },
-    [evaluateConnection, isSingleLineView, readOnlyShare, showConnectionFeedback]
+    [isSingleLineView, readOnlyShare, reportConnectionEndRejection]
   );
 
   // AUDIT D3: Ein voller/blockierter localStorage brach den Debounce-Flush

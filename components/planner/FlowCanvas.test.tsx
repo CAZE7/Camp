@@ -257,6 +257,7 @@ const mockOnCustomDropFromStore = vi.fn();
 const mockEvaluateConnection = vi.fn().mockReturnValue({ allowed: true });
 const mockIsValidConnection = vi.fn().mockReturnValue(true);
 const mockOnConnect = vi.fn();
+const mockReconnectEdge = vi.fn().mockReturnValue({ status: 'reconnected', unlockedRoute: false });
 
 const mockStructureAutoWiring = vi.fn(async () => {});
 
@@ -275,6 +276,7 @@ const defaultPlannerStoreState = {
   onWaterNodesChange: vi.fn(),
   onWaterEdgesChange: vi.fn(),
   onConnect: mockOnConnect,
+  reconnectEdge: mockReconnectEdge,
   evaluateConnection: mockEvaluateConnection,
   isValidConnection: mockIsValidConnection,
   onSelectionChange: vi.fn(),
@@ -1330,6 +1332,244 @@ describe('FlowCanvas — gezieltes Verbindungsfeedback bei onConnectEnd', () => 
 
     window.removeEventListener('planner-action-feedback', listener);
     expect(received).toEqual([]);
+  });
+});
+
+describe('FlowCanvas — gezieltes Verbindungsfeedback bei onReconnectEnd', () => {
+  beforeEach(() => {
+    mockEvaluateConnection.mockClear();
+    mockReconnectEdge.mockClear();
+  });
+
+  it('zeigt keinen Fehler beim Abbrechen eines Umhängens auf leerer Zeichenfläche', () => {
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-1', source: 'sol1', target: 'mppt1' },
+          'target'
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-1', source: 'sol1', target: 'mppt1' },
+          'target',
+          {
+            fromNode: { id: 'sol1' },
+            fromHandle: { id: 'plus', type: 'source' },
+            toNode: null,
+            toHandle: null,
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).not.toHaveBeenCalled();
+      expect(received).toEqual([]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
+
+  it('normalisiert Rückwärts-Ziehen (target → source) mit ignoreEdgeId vor der Regelauswertung', () => {
+    mockEvaluateConnection.mockReturnValueOnce({ allowed: false, reason: 'water-direction' });
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-water-1', source: 'gray-1', target: 'sink-1' },
+          'source'
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-water-1', source: 'gray-1', target: 'sink-1' },
+          'source',
+          {
+            fromNode: { id: 'sink-1' },
+            fromHandle: { id: 'in', type: 'target' },
+            toNode: { id: 'gray-1' },
+            toHandle: { id: 'out', type: 'source' },
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).toHaveBeenCalledWith(
+        {
+          source: 'gray-1',
+          target: 'sink-1',
+          sourceHandle: 'out',
+          targetHandle: 'in',
+        },
+        { ignoreEdgeId: 'e-water-1' }
+      );
+      expect(received).toEqual([connectionRejectionMessage('water-direction')]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
+
+  it('meldet gleiche Anschlussrichtung beim Umhängen, wenn beide Handles denselben Typ haben', () => {
+    mockEvaluateConnection.mockReturnValueOnce({ allowed: true });
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target'
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target',
+          {
+            fromNode: { id: 'bat1' },
+            fromHandle: { id: 'plus', type: 'source' },
+            toNode: { id: 'bat2' },
+            toHandle: { id: 'plus', type: 'source' },
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).toHaveBeenCalledWith(
+        {
+          source: 'bat1',
+          target: 'bat2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+        },
+        { ignoreEdgeId: 'e-1' }
+      );
+      expect(received).toEqual([sameHandleDirectionMessage('source')]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
+
+  it('zeigt den generischen Fallback-Fehler, wenn das Umhängen trotz erlaubter Regelauswertung scheitert', () => {
+    mockEvaluateConnection.mockReturnValueOnce({ allowed: true });
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target'
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target',
+          {
+            fromNode: { id: 'bat1' },
+            fromHandle: { id: 'plus', type: 'source' },
+            toNode: { id: 'con2' },
+            toHandle: { id: 'plus', type: 'target' },
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).toHaveBeenCalledWith(
+        {
+          source: 'bat1',
+          target: 'con2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+        },
+        { ignoreEdgeId: 'e-1' }
+      );
+      expect(received).toEqual([GENERIC_CONNECTION_ERROR]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
+  });
+
+  it('sendet keine Fehlermeldung nach einem erfolgreichen Umhängen', () => {
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ message: string }>).detail.message);
+    };
+    window.addEventListener('planner-action-feedback', listener);
+
+    try {
+      render(<FlowCanvas />);
+      act(() => {
+        capturedOnReconnectStart?.(
+          {} as React.MouseEvent,
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target'
+        );
+        capturedOnReconnect?.(
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          {
+            source: 'bat1',
+            target: 'con2',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+          }
+        );
+      });
+      received.length = 0;
+
+      act(() => {
+        capturedOnReconnectEnd?.(
+          new MouseEvent('mouseup'),
+          { id: 'e-1', source: 'bat1', target: 'con1' },
+          'target',
+          {
+            fromNode: { id: 'bat1' },
+            fromHandle: { id: 'plus', type: 'source' },
+            toNode: { id: 'con2' },
+            toHandle: { id: 'plus', type: 'target' },
+          }
+        );
+      });
+
+      expect(mockEvaluateConnection).not.toHaveBeenCalled();
+      expect(received).toEqual([]);
+    } finally {
+      window.removeEventListener('planner-action-feedback', listener);
+    }
   });
 });
 
