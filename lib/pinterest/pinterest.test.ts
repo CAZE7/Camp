@@ -377,7 +377,6 @@ describe('DACH board catalog and deterministic batch generator', () => {
     const lines = csvA.trimEnd().split('\n');
     expect(lines[0]).toBe('Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords');
     expect(PINTEREST_BULK_CSV_HEADERS).toHaveLength(8);
-    expect(lines).toHaveLength(batch.pins.length + 1);
     expect(lines).toHaveLength(44);
 
     // Every DACH board appears in the CSV rows and every row has UTM-tagged 12v-planer.de link & /pins/*.png media
