@@ -30,7 +30,7 @@ export const PLANER_SCHRITTE: readonly { titel: string; text: string }[] = [
   },
   {
     titel: 'Verkabeln, Kabelplan pflegen und live prüfen',
-    text: 'Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten, berücksichtigt gemeinsame Karosseriemasse-Rückleiterpfade, blockiert unverriegelte 230-V-Doppeleinspeisungen (AC-Backfeed-Wächter) und berechnet für jede Leitung Querschnitt und Sicherung. Im synchronisierten Kabelplan-Drawer filterst, sortierst und bearbeitest du Leitungslängen direkt.',
+    text: 'Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten, trennt getrennte DC-Spannungsinseln (z. B. 12-V-Starter- und 24-V-/48-V-Aufbaubank über Ladebooster), berücksichtigt gemeinsame Karosseriemasse-Rückleiterpfade, blockiert unverriegelte 230-V-Doppeleinspeisungen (AC-Backfeed-Wächter) und berechnet Querschnitt, Sicherung sowie die regionale 12-Monats-Solar-Energiebilanz. Im synchronisierten Kabelplan-Drawer filterst, sortierst und bearbeitest du Leitungslängen direkt.',
   },
   {
     titel: 'Stückliste, Kabelschuh-Liste und Druckpaket exportieren',

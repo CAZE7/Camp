@@ -178,10 +178,13 @@ describe('scripts/seo/generateLlms --check', () => {
 
     const fullContent = readFileSync(join(dir, 'llms-full.txt'), 'utf8');
     const elektrikContent = readFileSync(join(dir, 'llms-elektrik.txt'), 'utf8');
+    const beispieleContent = readFileSync(join(dir, 'llms-beispiele.txt'), 'utf8');
     expect(checkUnexpandedTemplateTokens(join(dir, 'llms-full.txt'), fullContent)).toEqual([]);
     expect(checkEmptyMarkdownTables(join(dir, 'llms-full.txt'), fullContent)).toEqual([]);
     expect(checkUnexpandedTemplateTokens(join(dir, 'llms-elektrik.txt'), elektrikContent)).toEqual([]);
     expect(checkEmptyMarkdownTables(join(dir, 'llms-elektrik.txt'), elektrikContent)).toEqual([]);
+    expect(checkUnexpandedTemplateTokens(join(dir, 'llms-beispiele.txt'), beispieleContent)).toEqual([]);
+    expect(checkEmptyMarkdownTables(join(dir, 'llms-beispiele.txt'), beispieleContent)).toEqual([]);
 
     for (const template of PLANNER_TEMPLATES) {
       expect(template.detailPath).toBeDefined();
@@ -193,14 +196,15 @@ describe('scripts/seo/generateLlms --check', () => {
     }
 
     expect(
-      checkUnexpandedTemplateTokens('llms-elektrik.txt', `${elektrikContent}\nVerbrauch: {{tagesWh}} Wh`).map(
-        (finding) => finding.rule
-      )
+      checkUnexpandedTemplateTokens(
+        'llms-beispiele.txt',
+        `${beispieleContent}\nVerbrauch: {{tagesWh}} Wh`
+      ).map((finding) => finding.rule)
     ).toEqual(['llms-platzhalter']);
     expect(
       checkEmptyMarkdownTables(
-        'llms-elektrik.txt',
-        `${elektrikContent}\n| Bauteil | Wert |\n| --- | --- |\n`
+        'llms-beispiele.txt',
+        `${beispieleContent}\n| Bauteil | Wert |\n| --- | --- |\n`
       ).map((finding) => finding.rule)
     ).toEqual(['markdown-tabelle-leer']);
   });

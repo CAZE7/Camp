@@ -1568,11 +1568,29 @@ describe('checkLlmsFullPriorityOrder & checkLlmsBundleSizeBudget', () => {
     expect(rules).toContain('llms-full-flaggschiff-position');
   });
 
-  it('prüft das Byte-Budget für Themenpakete', () => {
-    expect(checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(100), 100)).toEqual([]);
-    expect(
-      checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(101), 100).map((finding) => finding.rule)
-    ).toEqual(['llms-bundle-groesse']);
+  it('prüft das Byte-Budget für Themenpakete inkl. 90-%-Warnschwelle', () => {
+    expect(checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(90), 100)).toEqual([]);
+
+    const warnAt91 = checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(91), 100);
+    expect(warnAt91).toHaveLength(1);
+    expect(warnAt91[0]).toMatchObject({
+      severity: 'hinweis',
+      rule: 'llms-bundle-groesse-warnung',
+    });
+
+    const warnAt100 = checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(100), 100);
+    expect(warnAt100).toHaveLength(1);
+    expect(warnAt100[0]).toMatchObject({
+      severity: 'hinweis',
+      rule: 'llms-bundle-groesse-warnung',
+    });
+
+    const failAt101 = checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(101), 100);
+    expect(failAt101).toHaveLength(1);
+    expect(failAt101[0]).toMatchObject({
+      severity: 'fehler',
+      rule: 'llms-bundle-groesse',
+    });
   });
 });
 

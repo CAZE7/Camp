@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CIRCUITS_PLANNER_CAPABILITIES,
   EDITABLE_PLANNER_CAPABILITIES,
   ELECTRIC_DOMAIN_CAPABILITIES,
   PLANNER_DISABLED_COPY,
@@ -33,39 +34,50 @@ describe('selectPlannerCapabilities', () => {
       canResetPlan: true,
       canEditGraphElements: true,
       canEditDetailTopology: true,
+      canRunAutoFix: true,
       canRunAutoLayout: true,
       canUseComponentPalette: true,
       canToggleBackboneGrouping: true,
     });
   });
 
-  it('disables detail topology, auto-layout, palette, and backbone grouping in electric single-line and circuits views while keeping project/save/onboarding active', () => {
-    for (const planView of ['single-line', 'circuits'] as const) {
-      const capabilities = selectPlannerCapabilities({
-        readOnlyShare: false,
-        viewMode: 'electric',
-        planView,
-      });
-      expect(capabilities).toBe(SINGLE_LINE_PLANNER_CAPABILITIES);
-      expect(Object.isFrozen(capabilities)).toBe(true);
-      expect(capabilities).toEqual({
-        isReadOnly: false,
-        canMutatePlan: true,
-        canSwitchProject: true,
-        canSaveLocally: true,
-        canApplySizingHandoff: true,
-        canOpenOnboarding: true,
-        canResetPlan: true,
-        canEditGraphElements: false,
-        canEditDetailTopology: false,
-        canRunAutoLayout: false,
-        canUseComponentPalette: false,
-        canToggleBackboneGrouping: false,
-      });
-    }
+  it('disables detail topology, auto-fix, auto-layout, palette, and backbone grouping in electric single-line and circuits views with explicit presets', () => {
+    const expected = {
+      isReadOnly: false,
+      canMutatePlan: true,
+      canSwitchProject: true,
+      canSaveLocally: true,
+      canApplySizingHandoff: true,
+      canOpenOnboarding: true,
+      canResetPlan: true,
+      canEditGraphElements: false,
+      canEditDetailTopology: false,
+      canRunAutoFix: false,
+      canRunAutoLayout: false,
+      canUseComponentPalette: false,
+      canToggleBackboneGrouping: false,
+    };
+
+    const singleLine = selectPlannerCapabilities({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'single-line',
+    });
+    expect(singleLine).toBe(SINGLE_LINE_PLANNER_CAPABILITIES);
+    expect(Object.isFrozen(singleLine)).toBe(true);
+    expect(singleLine).toEqual(expected);
+
+    const circuits = selectPlannerCapabilities({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'circuits',
+    });
+    expect(circuits).toBe(CIRCUITS_PLANNER_CAPABILITIES);
+    expect(Object.isFrozen(circuits)).toBe(true);
+    expect(circuits).toEqual(expected);
   });
 
-  it('keeps water mode editable regardless of electric planView while disabling electrical backbone grouping', () => {
+  it('keeps water mode editable regardless of electric planView while disabling electrical auto-fix and backbone grouping', () => {
     for (const planView of ['detail', 'single-line', 'circuits'] as const) {
       const capabilities = selectPlannerCapabilities({
         readOnlyShare: false,
@@ -84,6 +96,7 @@ describe('selectPlannerCapabilities', () => {
         canResetPlan: true,
         canEditGraphElements: true,
         canEditDetailTopology: true,
+        canRunAutoFix: false,
         canRunAutoLayout: true,
         canUseComponentPalette: true,
         canToggleBackboneGrouping: false,
@@ -111,6 +124,7 @@ describe('selectPlannerCapabilities', () => {
           canResetPlan: false,
           canEditGraphElements: false,
           canEditDetailTopology: false,
+          canRunAutoFix: false,
           canRunAutoLayout: false,
           canUseComponentPalette: false,
           canToggleBackboneGrouping: false,

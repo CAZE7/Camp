@@ -29,6 +29,8 @@ describe('store/slices/graphSlice — applyAutoFixPlan', () => {
       canUndo: false,
       canRedo: false,
       readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'detail',
       electricalRevision: 1,
     });
   });

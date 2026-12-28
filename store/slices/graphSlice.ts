@@ -1422,7 +1422,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   applyAutoFixPlan: (patches) => {
     let appliedCount = 0;
     set((state) => {
-      if (state.readOnlyShare || patches.length === 0) return state;
+      if (!selectPlannerCapabilities(state).canRunAutoFix || patches.length === 0) return state;
 
       const patchById = new Map<string, AutoFixEdgePatch>();
       for (const patch of patches) {
@@ -2004,22 +2004,35 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     return { status: 'reconnected', unlockedRoute: wasLocked };
   },
   autoWireSystem: () => {
-    if (get().readOnlyShare) return;
+    const current = get();
+    if (selectPlannerCapabilities(current).isReadOnly) {
+      if (current.autoWirePreview !== null) {
+        set({ autoWirePreview: null });
+      }
+      return;
+    }
     // Auto-Wire ist zunächst immer nur eine Vorschau. Auch ein konfliktfreier
     // Vorschlag verändert weder Leitungen noch Bauteile, bis der Nutzer im
     // Review-Dialog ausdrücklich „Vorschlag anwenden“ bestätigt.
-    get().previewAutoWire();
+    current.previewAutoWire();
   },
   /** Berechnet Auto-Wire als Preview, ohne den echten Graphen zu verändern. */
   previewAutoWire: () => {
-    if (get().readOnlyShare) return;
+    const current = get();
+    const capabilities = selectPlannerCapabilities(current);
+    if (capabilities.isReadOnly) {
+      if (current.autoWirePreview !== null) {
+        set({ autoWirePreview: null });
+      }
+      return;
+    }
     // N1 (Nachtest 2026-10-16, KRITISCH): „Auto-verbinden“ im Wasser-Tab
     // verkabelte ohne Rückfrage den ELEKTROPLAN um (13 → 22 Kabel plus
     // Shunt), weil AutoWire immer auf dem Elektro-Graphen lief. Der Guard
     // gehört in den Schreibpfad selbst (nicht nur in den Knopf): Im
     // Wasserplan entsteht kein Elektro-Vorschlag — nur eine Erklärung.
-    if (get().viewMode === 'water') {
-      get().addPlannerError(
+    if (current.viewMode === 'water') {
+      current.addPlannerError(
         createPlannerError({
           code: 'PLAN_INCOMPLETE',
           severity: 'info',
@@ -2033,7 +2046,22 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       set({ autoWirePreview: null });
       return;
     }
-    const { nodes, edges } = get();
+    if (!capabilities.canEditDetailTopology) {
+      current.addPlannerError(
+        createPlannerError({
+          code: 'PLAN_INCOMPLETE',
+          severity: 'info',
+          category: 'general',
+          message: 'Automatisch verbinden gibt es nur im Detailplan.',
+          explanation:
+            'In der Einlinien- und Stromkreise-Ansicht wird die Detail-Topologie nicht verändert. Der Elektroplan blieb unverändert.',
+          suggestedFix: 'Zum automatischen Verbinden in den Detailplan wechseln.',
+        })
+      );
+      set({ autoWirePreview: null });
+      return;
+    }
+    const { nodes, edges } = current;
 
     // ── DIAGNOSTIC: State A (initialer Plan vor AutoWire) ──
     recordInitialState(
@@ -2074,16 +2102,18 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   /** Übernimmt den Preview in den echten Graphen (mit History-Eintrag). */
   applyAutoWirePreview: () => {
     const current = get();
-    if (current.readOnlyShare) return;
-    const preview = current.autoWirePreview;
-    if (!preview) return;
-    // N1-Restweg: Wurde seit der Vorschau in den Wasserplan gewechselt,
-    // darf „Anwenden“ nicht aus dem Wasserplan heraus den Elektroplan
-    // umschreiben — Vorschlag verwerfen statt still anzuwenden.
-    if (current.viewMode === 'water') {
-      set({ autoWirePreview: null });
+    const capabilities = selectPlannerCapabilities(current);
+    // N1-Restweg & Ansichts-Sperre: Wurde seit der Vorschau in den Wasserplan,
+    // die Einlinien-/Stromkreise-Ansicht oder den Schreibschutz gewechselt,
+    // darf „Anwenden“ den Elektroplan nicht umschreiben — Vorschlag verwerfen.
+    if (capabilities.isReadOnly || current.viewMode === 'water' || !capabilities.canEditDetailTopology) {
+      if (current.autoWirePreview !== null) {
+        set({ autoWirePreview: null });
+      }
       return;
     }
+    const preview = current.autoWirePreview;
+    if (!preview) return;
     const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, preview.nodes, preview.edges);
     if (lockedMutations.length > 0) {
       for (const mutation of lockedMutations) {
