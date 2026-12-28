@@ -12,16 +12,16 @@ Workflow-Test (`scripts/ci/workflows.test.ts`) prüft die 1:1-Übereinstimmung b
 
 Sechs Kern-Workflows, eine einzige Quelle für die Qualitätsprüfung:
 
-| Datei                                     | Auslöser                                                                              | Zweck                                                                                                          |
-| ----------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `.github/workflows/quality.yml`           | `workflow_call`                                                                       | **Einzige** Definition von Install, Lint, Workflow-/Shell-Lint, Tests, Build, E2E                              |
-| `.github/workflows/ci.yml`                | Pull Request (alle Branches), `merge_group`, `workflow_dispatch`                      | Pflicht-Check für PRs und GitHub Merge Queue (ohne redundante Doppelläufe bei Pushes)                          |
-| `.github/workflows/deploy.yml`            | Push auf `main`, `workflow_run` (`CI` auf `main`), `schedule` (alle 15 Min.), manuell | Aktualitätsprüfung (`check-freshness`) + Quality Gate + Pages-Build + Deploy + Smoke-Check                     |
-| `.github/workflows/codeql.yml`            | Pull Request, `merge_group`, Push auf `main`, wöchentlicher `schedule`, manuell       | Statische Sicherheitsanalyse (CodeQL SAST) für `javascript-typescript` & `actions`                             |
-| `.github/workflows/baselines.yml`         | `workflow_dispatch` (manuell)                                                         | Nimmt Linux-Pixel-Baselines fail-fast neu auf, prüft generierte PNGs und lädt `pixel-baselines` strikt hoch    |
-| `.github/workflows/auto-merge-stitch.yml` | Pull Request (`opened`, `reopened`, `ready_for_review`, `synchronize`)                | Aktiviert GitHub Auto-Merge (squash) für PRs des `google-labs-stitch[bot]` aus demselben Repo (nicht im Draft) |
+| Datei                                     | Auslöser                                                                        | Zweck                                                                                                          |
+| ----------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/quality.yml`           | `workflow_call`                                                                 | **Einzige** Definition von Install, Lint, Workflow-/Shell-Lint, Tests, Build, E2E                              |
+| `.github/workflows/ci.yml`                | Pull Request (alle Branches), `merge_group`, `workflow_dispatch`                | Pflicht-Check für PRs und GitHub Merge Queue (ohne redundante Doppelläufe bei Pushes)                          |
+| `.github/workflows/deploy.yml`            | Push auf `main`, `schedule` (alle 15 Min.), manuell                             | Aktualitätsprüfung (`check-freshness`) + Quality Gate + Pages-Build + Deploy + Smoke-Check                     |
+| `.github/workflows/codeql.yml`            | Pull Request, `merge_group`, Push auf `main`, wöchentlicher `schedule`, manuell | Statische Sicherheitsanalyse (CodeQL SAST) für `javascript-typescript` & `actions`                             |
+| `.github/workflows/baselines.yml`         | `workflow_dispatch` (manuell)                                                   | Nimmt Linux-Pixel-Baselines fail-fast neu auf, prüft generierte PNGs und lädt `pixel-baselines` strikt hoch    |
+| `.github/workflows/auto-merge-stitch.yml` | Pull Request (`opened`, `reopened`, `ready_for_review`, `synchronize`)          | Aktiviert GitHub Auto-Merge (squash) für PRs des `google-labs-stitch[bot]` aus demselben Repo (nicht im Draft) |
 
-Der Auto-Merge-Workflow ist ein reines Steuerungs-Workflow (nur `gh`-Aufrufe, kein `actions/checkout`): Er setzt ausschließlich Job-Ebene `pull-requests: write` (für `gh pr merge --auto`) und `contents: write` (für `--delete-branch`), während das Top-Level strikt `contents: read` bleibt. Damit greift er nicht in die Write-Permission-Allowlist der Pages-Jobs (deploy.yml) ein. Er ist 1:1 mit `docs/ci/workflows/auto-merge-stitch.yml` identisch (vom Workflow-Test geprüft).
+Der Auto-Merge-Workflow ist ein reines Steuerungs-Workflow (kein `actions/checkout`): Das `GITHUB_TOKEN` bleibt strikt `contents: read` (ohne Job-Schreibrechte). Statt `secrets.GITHUB_TOKEN` (dessen Merges nachgelagerte `push`-Deploys unterdrücken) erzeugt ein SHA-gepinnter `actions/create-github-app-token`-Schritt ein kurzlebiges, strikt auf `CAZE7/Camp` (`contents: write`, `pull-requests: write`) begrenztes Installation-Token aus `AUTO_MERGE_APP_ID` und `AUTO_MERGE_APP_PRIVATE_KEY` und übergibt es als `GH_TOKEN` an `gh pr merge --auto --squash --delete-branch`. Er ist 1:1 mit `docs/ci/workflows/auto-merge-stitch.yml` identisch (vom Workflow-Test geprüft).
 
 ```
 pull_request / merge_group ─► ci.yml ─────► quality.yml
@@ -32,7 +32,7 @@ pull_request / merge_group ─► ci.yml ─────► quality.yml
                                               └─► visual (Pixel-Baselines & Lighthouse)
 pull_request / merge_group ─► codeql.yml ─► analyze (Matrix: javascript-typescript, actions)
 
-push / workflow_run (CI) / schedule (15m) / workflow_dispatch ─► deploy.yml ─► check-freshness (read-only)
+push / schedule (15m) / workflow_dispatch ─► deploy.yml ─► check-freshness (read-only)
                                                                                  └─► quality.yml (run-visual: false)
                                                                                        └─► build (Pages, basePath) ─► deploy ─► smoke-check (HTTP 200)
 push (default) ─► codeql.yml ─► analyze (Matrix: javascript-typescript, actions)
@@ -128,7 +128,7 @@ und Workflow-Liste gemeinsam angepasst werden.
 - Quality Gate führt Lint, Format, Typechecks, Coverage-Tests, Perf-Gate, den blockierenden LLMs-Sync-Check (`npm run seo:llms:check` für alle `public/llms*.txt`-Artefakte vor `npm run build`) und den Build aus
 - `run-visual`-Input steht in `quality.yml` auf `default: true`, wird in `ci.yml` nicht deaktiviert und in `deploy.yml` auf `false` gesetzt
 - Trigger-Entkoppelung (`ci.yml` triggert auf `pull_request`, `merge_group` und `workflow_dispatch`; kein redundanter `push`-Trigger)
-- `deploy.yml` triggert auf `push` (`main`), `workflow_run` (`CI` abgeschlossen auf `main`), `schedule` (`*/15 * * * *`) und `workflow_dispatch`; ein read-only `check-freshness`-Job (`contents: read`, `actions: read`, `timeout-minutes: 5`) vergleicht bei `workflow_run`/`schedule` den aktuellen `main`-HEAD gegen den letzten erfolgreichen `deploy.yml`-Lauf (`head_sha`) und überspringt `quality`, `build` und `deploy` sauber, wenn der Stand bereits live ist (während `push` und `workflow_dispatch` immer sofort deployen)
+- `deploy.yml` triggert auf `push` (`main`), `schedule` (`*/15 * * * *`) und `workflow_dispatch` (ohne toten `workflow_run`-Trigger, da `ci.yml` nie auf `main` läuft); ein read-only `check-freshness`-Job (`contents: read`, `actions: read`, `timeout-minutes: 5`) vergleicht bei `schedule` den aktuellen `main`-HEAD gegen den letzten erfolgreichen `deploy.yml`-Lauf (`head_sha`) und überspringt `quality`, `build` und `deploy` sauber, wenn der Stand bereits live ist (während `push` und `workflow_dispatch` immer sofort deployen)
 - Smoke-Check im Deploy-Job vorhanden
 - `quality.yml` enthält den blockierenden `workflow-lint`-Job (`actionlint` mit `shellcheck` + `shellcheck` für alle Repository-Shell-Skripte)
 - `codeql.yml` triggert auf `pull_request`, `merge_group`, `push` (`main`) und `schedule`, scannt `javascript-typescript` und `actions`, setzt `timeout-minutes > 0` und beschränkt `security-events: write` strikt auf den `analyze`-Job

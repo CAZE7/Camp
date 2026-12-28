@@ -28,13 +28,6 @@ on:
     # Default-Branches meldet der Wächter `npm run ci:verify-deploy-trigger`
     # im Quality Gate die Abweichung — das ist der beabsichtigte Alarm.
     branches: ["main"]
-  workflow_run:
-    # Fängt erfolgreiche CI-Läufe auf `main` ab (z. B. nach Auto-Merge mit
-    # GITHUB_TOKEN, bei dem GitHub keinen nachgelagerten `push`-Trigger feuert).
-    workflows: ["CI"]
-    types:
-      - completed
-    branches: ["main"]
   schedule:
     # Sicherheitsnetz alle 15 Minuten: erkennt neue Commits auf `main` auch
     # dann, wenn ein Auto-Merge über `pull_request`/`merge_group` erfolgte.
@@ -91,7 +84,7 @@ jobs:
             exit 0
           fi
 
-          # Für workflow_run und schedule: aktuellen HEAD von main gegen den
+          # Für schedule: aktuellen HEAD von main gegen den
           # letzten erfolgreichen deploy.yml-Lauf vergleichen.
           MAIN_SHA=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${DEFAULT_BRANCH}" --jq '.sha')
           if [ -z "${MAIN_SHA}" ]; then

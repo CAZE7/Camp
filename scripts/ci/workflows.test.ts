@@ -431,17 +431,17 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('Deploy fängt Auto-Merges per workflow_run + schedule ab und prüft Aktualität read-only', () => {
+  it('Deploy nutzt schedule-Sicherheitsnetz und prüft Aktualität read-only (ohne totes workflow_run)', () => {
     const workflow = readWorkflow('deploy.yml');
     const triggers = workflow.on as {
-      workflow_run?: { workflows?: string[]; types?: string[]; branches?: string[] };
       schedule?: Array<{ cron?: string }>;
       workflow_dispatch?: unknown;
     };
 
-    expect(triggers.workflow_run?.workflows).toEqual(['CI']);
-    expect(triggers.workflow_run?.types).toEqual(['completed']);
-    expect(triggers.workflow_run?.branches).toEqual(['main']);
+    expect(
+      workflow.on,
+      'deploy.yml darf keinen toten workflow_run-Trigger auf CI/main führen'
+    ).not.toHaveProperty('workflow_run');
     expect(triggers.schedule).toEqual([{ cron: '*/15 * * * *' }]);
     expect(workflow.on).toHaveProperty('workflow_dispatch');
 
@@ -573,9 +573,6 @@ describe('GitHub-Actions-Workflows', () => {
       'deploy.yml/deploy': ['id-token', 'pages'],
       // analyze-Job lädt SARIF-Ergebnisse nach GitHub Code Scanning hoch.
       'codeql.yml/analyze': ['security-events'],
-      // enable-auto-merge aktiviert Auto-Merge (pull-requests:write) und löscht
-      // den gemergten Branch (contents:write).
-      'auto-merge-stitch.yml/enable-auto-merge': ['contents', 'pull-requests'],
     };
 
     for (const file of WORKFLOW_FILES) {
@@ -865,6 +862,28 @@ describe('GitHub-Actions-Workflows', () => {
 
     const mergeStep = steps.find((step) => step.run?.includes('gh pr merge'));
     expect(mergeStep, 'gh pr merge-Schritt fehlt in auto-merge-stitch.yml').toBeDefined();
+    expect(mergeStep?.env?.['GH_TOKEN']).toBe('${{ steps.app-token.outputs.token }}');
+    expect(raw, 'auto-merge-stitch.yml darf nicht secrets.GITHUB_TOKEN für Auto-Merge nutzen').not.toContain(
+      'secrets.GITHUB_TOKEN'
+    );
+
+    const tokenStep = steps.find((step) => step.uses?.startsWith('actions/create-github-app-token@'));
+    expect(
+      tokenStep,
+      'SHA-gepinnter actions/create-github-app-token-Schritt fehlt in auto-merge-stitch.yml'
+    ).toBeDefined();
+    expect(tokenStep?.id).toBe('app-token');
+    const [, tokenRef] = tokenStep!.uses!.split('@');
+    expect(tokenRef, 'actions/create-github-app-token muss per 40-Zeichen-SHA gepinnt sein').toMatch(
+      /^[0-9a-f]{40}$/
+    );
+    expect(tokenStep?.with?.['client-id']).toBe('${{ secrets.AUTO_MERGE_APP_ID }}');
+    expect(tokenStep?.with?.['private-key']).toBe('${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}');
+    expect(tokenStep?.with?.['owner']).toBe('CAZE7');
+    expect(tokenStep?.with?.['repositories']).toBe('Camp');
+    expect(tokenStep?.with?.['permission-contents']).toBe('write');
+    expect(tokenStep?.with?.['permission-pull-requests']).toBe('write');
+
     const runScript = mergeStep?.run ?? '';
     expect(runScript).toContain('set -euo pipefail');
     expect(runScript, 'gh pr merge darf nicht per if-Bedingung maskiert werden').not.toMatch(

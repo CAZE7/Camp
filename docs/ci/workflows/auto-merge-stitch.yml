@@ -5,15 +5,14 @@ name: Auto-Merge Stitch-Bot-PRs
 # nicht im Entwurf (Draft) stehen.
 #
 # Repo-Invarianten (AGENTS.md K6 / scripts/ci/workflows.test.ts):
-#   - Top-Level `permissions: { contents: read }` (Least Privilege).
-#   - Schreibrechte liegen strikt auf dem Job: `pull-requests: write` für
-#     `gh pr merge --auto`, `contents: write` für `--delete-branch`.
-#   - Kein `actions/checkout` nötig (nur `gh` auf dem Runner), daher auch
-#     keine SHA-Pins / kein persist-credentials erforderlich — der Job ist
-#     explizit in der Write-Permission-Allowlist in
-#     `scripts/ci/workflows.test.ts` dokumentiert (`contents: write`,
-#     `pull-requests: write`) und fordert weder `security-events` noch
-#     `id-token` oder `attestations` an.
+#   - Top-Level `permissions: { contents: read }` (Least Privilege); auch der
+#     Job `enable-auto-merge` fordert keine Schreibrechte auf `GITHUB_TOKEN` an.
+#   - Statt `secrets.GITHUB_TOKEN` (dessen Merges nachgelagerte `push`-Workflows
+#     wie `deploy.yml` und `codeql.yml` unterdrücken) erzeugt ein SHA-gepinnter
+#     `actions/create-github-app-token`-Schritt ein kurzlebiges, strikt auf
+#     `CAZE7/Camp` (`contents: write`, `pull-requests: write`) begrenztes
+#     Installation-Token aus `AUTO_MERGE_APP_ID` und `AUTO_MERGE_APP_PRIVATE_KEY`.
+#   - Kein `actions/checkout` nötig (nur `gh` auf dem Runner).
 #   - PR-bezogene `concurrency`-Gruppe verhindert parallele Läufe auf
 #     demselben Pull Request.
 #   - `timeout-minutes` ist gesetzt, damit ein hängender Lauf das Gate nicht
@@ -38,14 +37,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: github.event.pull_request.user.login == 'google-labs-stitch[bot]' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
-    permissions:
-      contents: write
-      pull-requests: write
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PR_URL: ${{ github.event.pull_request.html_url }}
     steps:
+      - name: GitHub-App-Token erzeugen
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          # `client-id` ersetzt das abgekündigte `app-id` und akzeptiert sowohl App-ID als auch Client-ID.
+          client-id: ${{ secrets.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+          owner: CAZE7
+          repositories: Camp
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Auto-Merge (squash) aktivieren
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
           set -euo pipefail
 
