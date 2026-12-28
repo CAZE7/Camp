@@ -1763,7 +1763,7 @@ export function FlowCanvas() {
         </div>
       )}
 
-      {viewMode === 'electric' && nodes.length === 0 && (
+      {viewMode === 'electric' && !isCircuitsView && nodes.length === 0 && (
         <EmptyState
           className="pb-44 sm:pb-28 lg:pb-0"
           title={
