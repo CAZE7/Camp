@@ -1278,7 +1278,7 @@ export function performAutoWiring(
   // DOM-002: Bauform der Sicherungen mitschreiben (kleinste Bauform, deren
   // Abschaltvermögen den Bank-Ik am Einbauort trägt) — sonst meldete Rule A7
   // in jedem Auto-Plan „Abschaltvermögen unbekannt".
-  applyFuseTypes(allDcEdges, currentNodes, sysVoltage);
+  applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
   sizeAcEdges(allEdges, currentNodes);
 
   // P0 / V2-BMS-002: Das BMS ist eine DESIGN-CONSTRAINT, keine nachgelagerte
