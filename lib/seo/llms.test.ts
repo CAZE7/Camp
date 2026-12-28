@@ -719,6 +719,23 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       }
     }
 
+    const dcIslandsCapability = PLANNER_CAPABILITIES.find((entry) => entry.id === 'dc-voltage-islands');
+    const regionalSolarCapability = PLANNER_CAPABILITIES.find(
+      (entry) => entry.id === 'regional-solar-energy-balance'
+    );
+    expect(dcIslandsCapability, 'dc-voltage-islands fehlt in PLANNER_CAPABILITIES').toBeDefined();
+    expect(
+      regionalSolarCapability,
+      'regional-solar-energy-balance fehlt in PLANNER_CAPABILITIES'
+    ).toBeDefined();
+
+    for (const capability of [dcIslandsCapability!, regionalSolarCapability!]) {
+      expect(planerInventory!.webApplication!.features).toContain(capability.manifestLabel);
+      expect(planerMd!.content).toContain(capability.staticDescription);
+      expect(llmsFull).toContain(capability.staticDescription);
+      expect(llms).toContain(capability.intentKeyword!);
+    }
+
     expect(PLANNER_CAPABILITY_INTENT_KEYWORDS.length).toBeGreaterThanOrEqual(8);
   });
 
