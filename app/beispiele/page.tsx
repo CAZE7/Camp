@@ -59,6 +59,7 @@ function buildSpecStrip(templateId: BeispielVorlageId): {
   systemVoltage: 12 | 24 | 48;
   has230v: boolean;
   isEbl: boolean;
+  isPowerstation: boolean;
 } {
   const k = vorlagenKennwerte(templateId);
   const parts: string[] = [k.batterySummary];
@@ -78,6 +79,7 @@ function buildSpecStrip(templateId: BeispielVorlageId): {
     systemVoltage: k.systemVoltage,
     has230v: k.has230v,
     isEbl: k.isEbl,
+    isPowerstation: k.isPowerstation,
   };
 }
 
@@ -99,6 +101,7 @@ function buildCards(): readonly BeispieleCardItem[] {
       systemVoltage: specs.systemVoltage,
       has230v: specs.has230v,
       isEbl: specs.isEbl,
+      isPowerstation: specs.isPowerstation,
       guideLinks: CARD_GUIDES[id] ?? [],
     };
   });

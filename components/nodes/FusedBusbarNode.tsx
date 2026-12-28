@@ -26,7 +26,7 @@ const SLOT_HANDLE_TOPS: Record<FusedBusbarSlotNumber, { plus: string; minus: str
 };
 
 function handleTopStyle(top: string): React.CSSProperties {
-  return { '--fused-busbar-handle-top': top } as React.CSSProperties;
+  return { '--multiport-handle-top': top } as React.CSSProperties;
 }
 
 const FusedBusbarNode = function ({
@@ -45,6 +45,7 @@ const FusedBusbarNode = function ({
     <div
       data-selected={selected || undefined}
       data-testid="fused-busbar-node"
+      data-multiport-handles="true"
       className={`node-card de-node-card custom-drag-handle min-h-[460px] w-72 p-3 ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="fusedBusbar" dinCode={resolvedDesignator(designators, id, data)} />

@@ -517,4 +517,84 @@ describe('SizingHandoffBar (inverter handoff)', () => {
       unmount();
     }
   });
+
+  it('previews Powerstation (EcoFlow DELTA 2 Max) updates by default and toggles to discrete nodes', () => {
+    const onApply = vi.fn();
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'ps-1',
+        type: 'powerstation' as const,
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          continuousPower: 2400,
+          watts: 2400,
+        },
+      },
+    ];
+    const handoff = {
+      battery: {
+        recommendedNominalAh: 250,
+        chemistry: 'LiFePO4' as const,
+        systemVoltageV: 12 as const,
+        chargeCurrentA: 50,
+        dailyEnergyWh: 1800,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      inverter: {
+        continuousWatts: 3000,
+        peakSurgeWatts: 6000,
+        dcInputAmps: 270,
+        systemVoltageV: 12 as const,
+        updatedAt: 1001,
+      },
+    };
+
+    render(
+      <SizingHandoffBar
+        variant="docked-desktop"
+        handoff={handoff}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        onApply={onApply}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    const updateBtn = screen.getByTestId('powerstation-target-update');
+    const discreteBtn = screen.getByTestId('powerstation-target-discrete');
+    expect(updateBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(discreteBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(updateBtn.className).toContain('min-h-11');
+    expect(discreteBtn.className).toContain('min-h-11');
+
+    expect(screen.getByText('Powerstation (EcoFlow DELTA 2 Max) · Kapazität:')).toBeInTheDocument();
+    expect(screen.getByText('2.048 Wh → 3.000 Wh LiFePO4')).toBeInTheDocument();
+    expect(screen.getByText('Powerstation (EcoFlow DELTA 2 Max) · AC:')).toBeInTheDocument();
+    expect(screen.getByText('2.400 W → 3.000 W (6.000 W Spitze)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({
+      targetEdgeId: null,
+      powerstationTarget: 'powerstation',
+    });
+
+    fireEvent.click(discreteBtn);
+    expect(discreteBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(updateBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Batterie:')).toBeInTheDocument();
+    expect(screen.getByText('neu: 250 Ah LiFePO4')).toBeInTheDocument();
+    expect(screen.getByText('Wechselrichter:')).toBeInTheDocument();
+    expect(screen.getByText('neu: 3.000 W (6.000 W Spitze)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({
+      targetEdgeId: null,
+      powerstationTarget: 'discrete',
+    });
+  });
 });

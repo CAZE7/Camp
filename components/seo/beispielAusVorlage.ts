@@ -339,6 +339,7 @@ export type VorlagenKennwerte = {
   dailyEnergyWh: number;
   has230v: boolean;
   isEbl: boolean;
+  isPowerstation: boolean;
   componentCount: number;
   cableCount: number;
 };
@@ -392,6 +393,7 @@ export function vorlagenKennwerte(templateId: BeispielVorlageId): VorlagenKennwe
     template.edges.some((edge) => edge.data?.edgeDomain === 'AC_230V');
 
   const isEbl = template.nodes.some((node) => node.type === 'electroblock');
+  const isPowerstation = Boolean(powerstation);
 
   return {
     systemVoltage,
@@ -401,6 +403,7 @@ export function vorlagenKennwerte(templateId: BeispielVorlageId): VorlagenKennwe
     dailyEnergyWh: tagesenergieWh(templateId),
     has230v,
     isEbl,
+    isPowerstation,
     componentCount: template.nodes.length,
     cableCount: template.edges.length,
   };
