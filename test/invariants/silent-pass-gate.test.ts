@@ -219,4 +219,337 @@ describe('G6 — kein stilles UNVERIFIABLE → PASS', () => {
       );
     }
   });
+
+  it('Widersprüchliche oder unbekannte DC-Spannungsinseln fallen niemals still auf COMPLIANT zurück', () => {
+    const conflictNodes = [
+      {
+        id: 'b12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Bat 12V', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'b24',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: 'Bat 24V', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 25.6 },
+      },
+      { id: 'bb', type: 'busbar', position: { x: 180, y: 60 }, data: { label: 'Schiene', rating: 200 } },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 360, y: 60 },
+        data: { label: 'Last', watts: 120, hours: 2 },
+      },
+    ];
+    const conflictEdges = [
+      {
+        id: 'e1',
+        source: 'b12',
+        target: 'bb',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 16, fuseSize: 60, fuseType: 'midi' },
+      },
+      {
+        id: 'e2',
+        source: 'b24',
+        target: 'bb',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 16, fuseSize: 60, fuseType: 'midi' },
+      },
+      {
+        id: 'e3',
+        source: 'bb',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 4, fuseSize: 20, fuseType: 'ato' },
+      },
+      {
+        id: 'e4',
+        source: 'c1',
+        target: 'b12',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 1, crossSection: 4 },
+      },
+    ];
+
+    // Unzugeordnete Mehrbatterie-Bank (2x 12.8 V ohne bankTopology) -> UNVERIFIABLE
+    const unassignedNodes = conflictNodes.map((n) =>
+      n.id === 'b24' ? { ...n, data: { ...n.data, label: 'Bat 2', nominalVoltage: 12.8 } } : n
+    );
+
+    for (const [label, nodes] of [
+      ['voltage-conflict', conflictNodes],
+      ['unassigned-bank-topology', unassignedNodes],
+    ] as const) {
+      for (const profile of ['NORM_CORE', 'CAMP_MODEL', 'PRACTICE'] as const) {
+        const report = verifyPlan({
+          nodes: nodes as never,
+          edges: conflictEdges as never,
+          options: { profile, context: 'VEHICLE' },
+        });
+        const open = report.events.filter((e) => e.kind === 'VIOLATION' || e.kind === 'UNVERIFIABLE');
+        expect(open.length, `${label}/${profile}: offene Befunde dürfen nicht 0 sein`).toBeGreaterThan(0);
+        expect(report.verdict, `${label}/${profile}: darf niemals COMPLIANT sein`).not.toBe('COMPLIANT');
+      }
+    }
+  });
+
+  it('Unkonfigurierter FusedBusbar-Slot fällt niemals still auf PASS zurück (auch bei veralteter Kanten-fuseSize)', () => {
+    const nodes = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Bat', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'fb1',
+        type: 'fusedBusbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Lynx Distributor', rating: 500 },
+      },
+      {
+        id: 'load1',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        data: { label: 'Kühlbox', watts: 60, hours: 8 },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-in-p',
+        source: 'bat',
+        target: 'fb1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 35, fuseSize: 150, fuseType: 'mega' },
+      },
+      {
+        id: 'e-in-m',
+        source: 'fb1',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 0.5, crossSection: 35 },
+      },
+      {
+        id: 'e-slot-p',
+        source: 'fb1',
+        target: 'load1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        // Veraltete Kanten-Sicherung darf fehlende Slot-Konfiguration nicht maskieren!
+        data: { length: 2, crossSection: 4, fuseSize: 15, fuseType: 'ato' },
+      },
+      {
+        id: 'e-slot-m',
+        source: 'load1',
+        target: 'fb1',
+        sourceHandle: 'minus',
+        targetHandle: 'slot-1-minus',
+        data: { length: 2, crossSection: 4 },
+      },
+    ];
+
+    for (const profile of ['NORM_CORE', 'CAMP_MODEL', 'PRACTICE'] as const) {
+      const report = verifyPlan({
+        nodes: nodes as never,
+        edges: edges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      const open = report.events.filter((e) => e.kind === 'VIOLATION' || e.kind === 'UNVERIFIABLE');
+      expect(open.length, `${profile}: unkonfigurierter Slot muss Befund erzeugen`).toBeGreaterThan(0);
+      expect(report.verdict, `${profile}: unkonfigurierter Slot darf nicht COMPLIANT sein`).not.toBe(
+        'COMPLIANT'
+      );
+    }
+  });
+
+  it('Verriegelter Netzvorrangschalter: Landstrom-RCD maskiert niemals ungeschützten Wechselrichterpfad', () => {
+    const nodes = [
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 150 },
+        data: { label: 'Bat', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 180, y: 150 },
+        data: { label: 'WR', continuousPower: 1500, neutralEarthBond: 'never' },
+      },
+      {
+        id: 'ats',
+        type: 'transferSwitch',
+        position: { x: 360, y: 75 },
+        data: { label: 'NVS', interlocked: true },
+      },
+      {
+        id: 'sock',
+        type: 'consumer230v',
+        position: { x: 540, y: 75 },
+        data: { label: 'Steckdose', watts: 1000 },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-dc-p',
+        source: 'bat',
+        target: 'inv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 50, fuseSize: 150, fuseType: 'mega' },
+      },
+      {
+        id: 'e-dc-m',
+        source: 'inv',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { length: 0.5, crossSection: 50 },
+      },
+      {
+        id: 'e-shore',
+        source: 'shore',
+        target: 'ats',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_shore_in',
+        data: {
+          edgeDomain: 'AC_230V',
+          length: 1,
+          crossSection: 2.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualCurrentMa: 30, rcdType: 'A', poles: 2 },
+        },
+      },
+      {
+        id: 'e-inv',
+        source: 'inv',
+        target: 'ats',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_inv_in',
+        data: { edgeDomain: 'AC_230V', length: 1, crossSection: 2.5, fuseSize: 16 },
+      },
+      {
+        id: 'e-sock',
+        source: 'ats',
+        target: 'sock',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+    ];
+
+    for (const profile of ['NORM_CORE', 'CAMP_MODEL', 'PRACTICE'] as const) {
+      const report = verifyPlan({
+        nodes: nodes as never,
+        edges: edges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      expect(
+        report.events.some((e) => e.ruleId === 'RCD-001-rcd-deviation' && e.kind === 'VIOLATION'),
+        `${profile}: fehlender RCD am WR-Pfad muss RCD-001 VIOLATION auslösen`
+      ).toBe(true);
+      expect(report.verdict, `${profile}: ATS-Leck darf niemals COMPLIANT sein`).toBe('NON_COMPLIANT');
+    }
+  });
+
+  it('Multi-Port-Powerstation mit ungeschütztem AC-Abgang oder unbestimmter DC-Last fällt niemals still auf PASS zurück', () => {
+    const nodes = [
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'ps1',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'EcoFlow DELTA 2',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          maxDcOutAmps: 10,
+          continuousPower: 1800,
+          neutralEarthBond: 'never',
+        },
+      },
+      {
+        id: 'ac-load',
+        type: 'consumer230v',
+        position: { x: 420, y: -60 },
+        data: { label: 'Steckdose', watts: 1000 },
+      },
+      {
+        id: 'dc-unknown',
+        type: 'consumer',
+        position: { x: 420, y: 80 },
+        // Keine watts/amps hinterlegt -> unbestimmte DC-Last (Regel M)
+        data: { label: 'Unbekannte DC-Last' },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-ac-in',
+        source: 'shore',
+        target: 'ps1',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: {
+          edgeDomain: 'AC_230V',
+          length: 2,
+          crossSection: 2.5,
+          fuseSize: 16,
+          hasRcd: true,
+          rcdResidualCurrentMa: 30,
+          rcdType: 'A',
+        },
+      },
+      {
+        id: 'e-ac-out',
+        source: 'ps1',
+        target: 'ac-load',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5, fuseSize: 16 },
+      },
+      {
+        id: 'e-dc-p',
+        source: 'ps1',
+        target: 'dc-unknown',
+        sourceHandle: 'dc_out_plus',
+        targetHandle: 'plus',
+        data: { length: 1.5, crossSection: 4, fuseSize: 15, fuseType: 'ato' },
+      },
+      {
+        id: 'e-dc-m',
+        source: 'dc-unknown',
+        target: 'ps1',
+        sourceHandle: 'minus',
+        targetHandle: 'dc_out_minus',
+        data: { length: 1.5, crossSection: 4 },
+      },
+    ];
+
+    for (const profile of ['CAMP_MODEL', 'PRACTICE'] as const) {
+      const report = verifyPlan({
+        nodes: nodes as never,
+        edges: edges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      expect(
+        report.events.some((e) => e.ruleId === 'AMP-012-powerstation-dc-out' && e.kind === 'UNVERIFIABLE'),
+        `${profile}: unbestimmte DC-Last an Powerstation muss AMP-012 UNVERIFIABLE auslösen`
+      ).toBe(true);
+      expect(
+        report.events.some((e) => e.ruleId.startsWith('RCD-') && e.kind === 'VIOLATION'),
+        `${profile}: ungeschützter Powerstation-AC-Abgang muss RCD-VIOLATION auslösen`
+      ).toBe(true);
+      expect(report.verdict, `${profile}: darf niemals COMPLIANT sein`).toBe('NON_COMPLIANT');
+    }
+  });
 });

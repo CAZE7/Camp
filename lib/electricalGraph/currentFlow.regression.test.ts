@@ -734,6 +734,113 @@ describe('DC-DC-Ladebooster — Kachel-Äquivalenz und lineares Laufzeitwachstum
   });
 });
 
+describe('currentFlow — Fail-Safe bei unbestimmter DC-Inselspannung und explizitem Spannungs-Override (L886–L1020)', () => {
+  it('liefert fail-safe null für Wechselrichter-, Verbraucher-, Solar-/MPPT- und AC-Lader-Ströme auf einer Spannungskonflikt-Insel', () => {
+    // 12,8 V und 25,6 V Batterien direkt an derselben Sammelschiene -> status === 'voltage-conflict' -> nodeDcVoltageOf === null
+    const nodes: PlanNode[] = [
+      node('b12', 'battery', {
+        label: 'Akku 12V',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('b24', 'battery', {
+        label: 'Akku 24V',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 25.6,
+      }),
+      node('busP', 'busbar', { label: 'Plus', role: 'plus', rating: 200 }),
+      node('busM', 'busbar', { label: 'Minus', role: 'minus', rating: 200 }),
+      node('loadW', 'consumer', { label: 'Watt-Last', watts: 120 }),
+      node('invPure', 'inverter', { label: 'Reiner WR', continuousPower: 1200, watts: 1200 }),
+      node('inv', 'inverter', { label: 'Kombi-WR', continuousPower: 1200, watts: 1200, chargerAmps: 40 }),
+      node('shore', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      node('sock', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+      node('pv', 'solar', { label: 'PV 200W', watts: 200, voc: 24, vmp: 20, isc: 10 }),
+      node('mppt', 'mpptController', { label: 'MPPT', amps: 20 }),
+      node('chgW', 'charger', { label: 'Watt-Lader', watts: 240 }),
+      node('acChg', 'acBatteryCharger', { label: 'AC-Lader', amps: 30 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-b12-p', 'b12', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b24-p', 'b24', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b12-m', 'b12', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-b24-m', 'b24', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-p', 'busP', 'loadW', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-m', 'loadW', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-invPure-p', 'busP', 'invPure', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-invPure-m', 'invPure', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-p', 'busP', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-m', 'inv', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shore-inv', 'shore', 'inv', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-sock', 'inv', 'sock', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-pv-mppt-p', 'pv', 'mppt', 'plus', 'solar_plus', { edgeDomain: 'Solar' }),
+      edge('e-pv-mppt-m', 'pv', 'mppt', 'minus', 'solar_minus', { edgeDomain: 'Solar' }),
+      edge('e-mppt-bus-p', 'mppt', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-mppt-bus-m', 'mppt', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-chgW-bus-p', 'chgW', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chgW-bus-m', 'chgW', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shore-acChg', 'shore', 'acChg', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-acChg-bus-p', 'acChg', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-acChg-bus-m', 'acChg', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = modelOf(nodes, edges);
+    // Bei Spannungskonflikt dürfen keine stillen Ersatzströme berechnet werden
+    expect(model.byEdgeId.get('e-load-p')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-invPure-p')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-shore-inv')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-mppt-bus-p')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-chgW-bus-p')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-shore-acChg')?.operatingCurrent).toBeNull();
+
+    // Mit explizitem systemVoltageV-Override greift hasExplicitVoltageOverride === true
+    const overrideModel = computeCableCurrents({
+      nodes,
+      edges,
+      systemVoltageV: 24,
+    } as Parameters<typeof computeCableCurrents>[0]);
+    expect(overrideModel.byEdgeId.get('e-load-p')?.operatingCurrent).toBeGreaterThan(0);
+    expect(overrideModel.byEdgeId.get('e-invPure-p')?.operatingCurrent).toBeGreaterThan(0);
+    expect(overrideModel.byEdgeId.get('e-mppt-bus-p')?.operatingCurrent).toBeGreaterThan(0);
+    expect(overrideModel.byEdgeId.get('e-chgW-bus-p')?.operatingCurrent).toBeGreaterThan(0);
+    expect(overrideModel.byEdgeId.get('e-shore-acChg')?.operatingCurrent).toBeGreaterThan(0);
+  });
+
+  it('nutzt bei unassigned-bank-topology die Zellspannung als Fallback und deckt unbekannte AC-Last hinter Kombi-WR ab', () => {
+    const nodes: PlanNode[] = [
+      node('b1', 'battery', { label: 'Akku 1', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      node('b2', 'battery', { label: 'Akku 2', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      node('busP', 'busbar', { label: 'Plus', role: 'plus', rating: 200 }),
+      node('busM', 'busbar', { label: 'Minus', role: 'minus', rating: 200 }),
+      node('load', 'consumer', { label: 'Last', watts: 120 }),
+      node('inv', 'inverter', { label: 'Kombi-WR', continuousPower: 1200, chargerAmps: 30 }),
+      node('shore', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      // Unbekannte AC-Last (weder watts noch amps) -> output.hasUnknownLoad === true
+      node('sockUnknown', 'consumer230v', { label: 'Unbekannte Steckdose' }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-b1-p', 'b1', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b2-p', 'b2', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b1-m', 'b1', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-b2-m', 'b2', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-p', 'busP', 'load', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-m', 'load', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-p', 'busP', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-m', 'inv', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shore-inv', 'shore', 'inv', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-sock', 'inv', 'sockUnknown', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = modelOf(nodes, edges);
+    // Zellspannung 12,8 V (floor 12 V) -> 120 W / 12 V = 10 A
+    expect(model.byEdgeId.get('e-load-p')?.operatingCurrent).toBeCloseTo(10, 1);
+    // Unbekannte AC-Last hinter Kombi-WR -> ac_in bleibt fail-safe null
+    expect(model.byEdgeId.get('e-shore-inv')?.operatingCurrent).toBeNull();
+  });
+});
+
 describe('Polarisierter Solar-Graph — Zweileiter-PV-Kreise (PV+ und PV-)', () => {
   it('400 Wp (21,5 A) Zweileiter-PV-Kreis mit 10 m 1,5 mm² trägt 21,5 A auf PV+ und PV- und löst AMP-001-ib-in-iz (CRITICAL_SAFETY) aus', () => {
     const nodes: PlanNode[] = [

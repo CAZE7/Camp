@@ -1344,5 +1344,102 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       );
       expect(noChargerResult.current.chargingTimeStr).toBe('Kein Ladegerät');
     });
+
+    it('erkennt doppelte Wasser-Verbraucher bei syncToEnergyBalance (Pumpe/Boiler mit und ohne Label) und ignoriert Gas-Boiler sowie unsynchronisierte Knoten (L671–L687)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        {
+          id: 'manual-pump',
+          type: 'consumer',
+          position: { x: 100, y: 0 },
+          data: { label: 'Druckwasserpumpe', watts: 60, hours: 0.5 },
+        },
+        {
+          id: 'manual-boiler',
+          type: 'consumer230v',
+          position: { x: 200, y: 0 },
+          data: { label: 'Warmwasser-Boiler', watts: 300, hours: 1 },
+        },
+      ];
+      const waterNodes: Node[] = [
+        // Nicht synchronisiert -> wird übersprungen
+        {
+          id: 'w-nosync',
+          type: 'pump',
+          position: { x: 0, y: 0 },
+          data: { label: 'Ignorierte Pumpe', syncToEnergyBalance: false, powerWatts: 50 },
+        },
+        // Synchronisierte Pumpe MIT Label -> Duplikat-Hinweis mit eigenem Label
+        {
+          id: 'w-pump-named',
+          type: 'pump',
+          position: { x: 0, y: 0 },
+          data: { label: 'Shurflo', syncToEnergyBalance: true, powerWatts: 60, runtimeMinutesPerDay: 30 },
+        },
+        // Synchronisierte Pumpe OHNE Label -> Fallback-Label 'Wasserpumpe'
+        {
+          id: 'w-pump-unnamed',
+          type: 'pump',
+          position: { x: 0, y: 0 },
+          data: { syncToEnergyBalance: true, powerWatts: 40, runtimeMinutesPerDay: 15 },
+        },
+        // Synchronisierter elektrischer Boiler MIT Label -> Duplikat-Hinweis
+        {
+          id: 'w-boiler-elec',
+          type: 'boiler',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Elgena KB6',
+            syncToEnergyBalance: true,
+            boilerHeatSource: 'electric_230v',
+            powerWatts: 200,
+            runtimeMinutesPerDay: 60,
+          },
+        },
+        // Synchronisierter elektrischer Boiler OHNE Label -> Fallback-Label 'Boiler'
+        {
+          id: 'w-boiler-unnamed',
+          type: 'boiler',
+          position: { x: 0, y: 0 },
+          data: {
+            syncToEnergyBalance: true,
+            boilerHeatSource: 'electric_12v',
+            powerWatts: 0,
+          },
+        },
+        // Synchronisierter Gas-Boiler -> NICHT elektrisch, kein Duplikat-Hinweis
+        {
+          id: 'w-boiler-gas',
+          type: 'boiler',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Truma Gasboiler',
+            syncToEnergyBalance: true,
+            boilerHeatSource: 'gas',
+            powerWatts: 10,
+          },
+        },
+      ];
+
+      const { result } = renderHook(() =>
+        useDashboardMetrics(nodes, emptyEdges, 'summer', 0, undefined, waterNodes)
+      );
+      const dups = result.current.duplicateWaterLoads;
+      expect(
+        dups.map((d) => ({ id: d.waterNodeId, type: d.waterNodeType, label: d.waterNodeLabel }))
+      ).toEqual([
+        { id: 'w-pump-named', type: 'pump', label: 'Shurflo' },
+        { id: 'w-pump-unnamed', type: 'pump', label: 'Wasserpumpe' },
+        { id: 'w-boiler-elec', type: 'boiler', label: 'Elgena KB6' },
+        { id: 'w-boiler-unnamed', type: 'boiler', label: 'Boiler' },
+      ]);
+      expect(dups[0]?.matchingElectricNodeIds).toEqual(['manual-pump']);
+      expect(dups[2]?.matchingElectricNodeIds).toEqual(['manual-boiler']);
+    });
   });
 });

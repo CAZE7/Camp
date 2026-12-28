@@ -769,6 +769,141 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
     expect(acHarsh.data?.fuseSize).toBe(16);
   });
 
+  it('applyFuseTypes deckt MPPT-seitige, Array-weite PV-Kalt-Voc-Auflösung und DC-Insel-Fallbacks ab', () => {
+    // 1) MPPT-seitig (solarTopology.byMpptId): Busbar -> MPPT ohne direktes Panel am Kantenende
+    const mpptNodesValid: Node[] = [
+      n('p1', 'solar', { watts: 200, voc: 21, isc: 10, tempCoefficient: -0.35 }),
+      n('p2', 'solar', { watts: 200, voc: 21, isc: 10, tempCoefficient: -0.35 }),
+      n('pvbus', 'busbar', { rating: 100 }),
+      n('mppt', 'mpptController', { amps: 30, maxPvVoltage: 100 }),
+    ];
+    const mpptEdgesValid: CableEdge[] = [
+      {
+        id: 'e-ser',
+        source: 'p1',
+        target: 'p2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'Solar', length: 1, crossSection: 6 },
+      },
+      {
+        id: 'e-p2-bus',
+        source: 'p2',
+        target: 'pvbus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'Solar', length: 1, crossSection: 6 },
+      },
+      {
+        id: 'e-bus-mppt',
+        source: 'pvbus',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { edgeDomain: 'Solar', length: 1, crossSection: 6, fuseSize: 30 },
+      },
+      {
+        id: 'e-mppt-p1',
+        source: 'mppt',
+        target: 'p1',
+        sourceHandle: 'pv_minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'Solar', length: 1, crossSection: 6 },
+      },
+    ];
+    applyFuseTypes([mpptEdgesValid[2]!], mpptNodesValid, 12.8, mpptEdgesValid);
+    expect(mpptEdgesValid[2]?.data?.fuseType).toBe('mrbf');
+
+    // MPPT-seitig mit fehlender Voc -> bleibt ehrlich undefined
+    const mpptNodesMissingVoc: Node[] = mpptNodesValid.map((node) =>
+      node.id === 'p1' ? n('p1', 'solar', { watts: 200, isc: 10 }) : node
+    );
+    const mpptEdgeMissing: CableEdge = {
+      ...mpptEdgesValid[2]!,
+      data: { edgeDomain: 'Solar', length: 1, crossSection: 6, fuseSize: 30 },
+    };
+    applyFuseTypes([mpptEdgeMissing], mpptNodesMissingVoc, 12.8, [
+      mpptEdgesValid[0]!,
+      mpptEdgesValid[1]!,
+      mpptEdgeMissing,
+      mpptEdgesValid[3]!,
+    ]);
+    expect(mpptEdgeMissing.data?.fuseType).toBeUndefined();
+
+    // 2) Array-Ebene (solarTopology.strings): Solar-Kante zwischen zwei Busbars (weder Panel noch MPPT am Ende)
+    const arrayBusNodes: Node[] = [...mpptNodesValid, n('pvbus2', 'busbar', { rating: 100 })];
+    const eBusToBus: CableEdge = {
+      id: 'e-bus-bus',
+      source: 'pvbus',
+      target: 'pvbus2',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'Solar', length: 1, crossSection: 6, fuseSize: 30 },
+    };
+    applyFuseTypes([eBusToBus], arrayBusNodes, 12.8, [...mpptEdgesValid, eBusToBus]);
+    expect(eBusToBus.data?.fuseType).toBe('mrbf');
+
+    // Array-Ebene ohne gültige Strings (kein Panel im Plan) -> null -> bleibt undefined
+    const eNoPanels: CableEdge = {
+      id: 'e-no-panels',
+      source: 'pvbus',
+      target: 'pvbus2',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { edgeDomain: 'Solar', length: 1, crossSection: 6, fuseSize: 30 },
+    };
+    applyFuseTypes(
+      [eNoPanels],
+      [n('pvbus', 'busbar', { rating: 100 }), n('pvbus2', 'busbar', { rating: 100 })],
+      12.8,
+      [eNoPanels]
+    );
+    expect(eNoPanels.data?.fuseType).toBeUndefined();
+
+    // 3) DC-Insel-Fallback: voltage-conflict, unassigned-bank-topology, no-battery (null), ungemappte Kante -> sysVoltage
+    const conflictNodes: Node[] = [
+      n('b12', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('b24', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 25.6 }),
+      n('bb', 'busbar', { rating: 200 }),
+      n('l1', 'consumer', { watts: 120 }),
+    ];
+    const conflictEdges: CableEdge[] = [
+      dcEdge('ec1', 'b12', 'bb', 0.5, { crossSection: 16, fuseSize: 50 }),
+      dcEdge('ec2', 'b24', 'bb', 0.5, { crossSection: 16, fuseSize: 50 }),
+      dcEdge('ec3', 'bb', 'l1', 1, { crossSection: 4, fuseSize: 15 }),
+    ];
+    applyFuseTypes(conflictEdges, conflictNodes, 12.8, conflictEdges);
+    expect(conflictEdges[2]?.data?.fuseType).toBeUndefined();
+
+    const unassignedNodes: Node[] = [
+      n('b1', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('b2', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('bb', 'busbar', { rating: 200 }),
+      n('l1', 'consumer', { watts: 120 }),
+    ];
+    const unassignedEdges: CableEdge[] = [
+      dcEdge('eu1', 'b1', 'bb', 0.5, { crossSection: 16, fuseSize: 50 }),
+      dcEdge('eu2', 'b2', 'bb', 0.5, { crossSection: 16, fuseSize: 50 }),
+      dcEdge('eu3', 'bb', 'l1', 1, { crossSection: 4, fuseSize: 15 }),
+    ];
+    applyFuseTypes(unassignedEdges, unassignedNodes, 12.8, unassignedEdges);
+    expect(unassignedEdges[2]?.data?.fuseType).toBeUndefined();
+
+    // Kante nicht in allEdges -> islandId undefined -> fällt auf sysVoltage zurück und stempelt fuseType
+    const standaloneNodes: Node[] = [
+      n('bat', 'battery', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 20,
+      }),
+      n('l1', 'consumer', { watts: 120 }),
+    ];
+    const unmappedEdge = dcEdge('e-unmapped', 'bat', 'l1', 1, { crossSection: 4, fuseSize: 15 });
+    applyFuseTypes([unmappedEdge], standaloneNodes, 12.8, []);
+    expect(unmappedEdge.data?.fuseType).toBeDefined();
+  });
+
   it('applyFuseSizes löscht veraltetes i2A bei fuseSize-Änderung (inkl. Selektivitäts-Anhebung) und behält es bei unverändertem Endwert', () => {
     const nodes: Node[] = [
       n('bat', 'battery', { capacity: 100, chemistry: 'LiFePO4' }),

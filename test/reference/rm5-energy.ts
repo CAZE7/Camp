@@ -725,3 +725,29 @@ export function refWeightedMpptEfficiency(
   if (count > 0) return fallbackSum / count;
   return REF_DEFAULT_MPPT_EFFICIENCY;
 }
+
+// ============================================================================
+// Erweiterung RM-5: Europäische 12-Monats-Flachdach-Solarkurven (5 Regionen)
+// ============================================================================
+
+export type RefSolarRegionId =
+  'scandinavia' | 'northern_germany' | 'central_europe' | 'alpine' | 'southern_europe';
+
+/** Unabhängige 12-Monats-Referenzkurven (kWh/kWp/Tag, horizontal 0° Flachdach). */
+export const REF_REGIONAL_MONTHLY_YIELD: Readonly<Record<RefSolarRegionId, readonly number[]>> = {
+  scandinavia: [0.25, 0.65, 1.55, 2.75, 3.65, 4.05, 3.85, 3.05, 1.95, 0.95, 0.38, 0.2],
+  northern_germany: [0.52, 1.05, 1.9, 2.95, 3.7, 4.0, 3.85, 3.3, 2.35, 1.35, 0.7, 0.44],
+  central_europe: [0.78, 1.32, 2.1, 3.15, 3.85, 4.2, 4.1, 3.55, 2.6, 1.6, 0.95, 0.63],
+  alpine: [0.95, 1.55, 2.45, 3.35, 4.05, 4.4, 4.3, 3.75, 2.85, 1.85, 1.12, 0.8],
+  southern_europe: [1.95, 2.55, 3.55, 4.45, 5.15, 5.55, 5.45, 4.9, 3.95, 2.9, 2.15, 1.8],
+};
+
+/** Relativer Ertragsfaktor bezogen auf Mitteleuropa Juni (4,20 kWh/kWp/Tag), geklemmt auf [0, 1]. */
+export function refRegionalSolarFactor(regionId: RefSolarRegionId, month: number): number {
+  const curve = REF_REGIONAL_MONTHLY_YIELD[regionId];
+  const yieldVal = curve[month - 1];
+  if (yieldVal === undefined || !(yieldVal >= 0)) {
+    throw new RangeError(`refRegionalSolarFactor: ungültiger Monat ${month}`);
+  }
+  return Math.min(1, yieldVal / 4.2);
+}
