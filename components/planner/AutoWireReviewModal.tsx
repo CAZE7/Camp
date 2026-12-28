@@ -35,6 +35,7 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectDomainCapabilities, selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -301,6 +302,8 @@ export function AutoWireReviewModal() {
   const currentNodes = usePlannerStore((state) => state.nodes);
   const apply = usePlannerStore((state) => state.applyAutoWirePreview);
   const dismiss = usePlannerStore((state) => state.dismissAutoWirePreview);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const domainCapabilities = usePlannerStore(selectDomainCapabilities);
 
   // The preview itself is the source of truth. This also opens the dialog when
   // the lazy-loaded modal mounts after the store action; no timing-sensitive
@@ -345,6 +348,7 @@ export function AutoWireReviewModal() {
   }, [preview, currentEdges, currentNodes]);
 
   const hasActiveChanges = Boolean(diff?.consistent && diff.activeRows.length > 0);
+  const canApply = hasActiveChanges && capabilities.canMutatePlan && domainCapabilities.canAutoWire;
   const defaultShowDiff = Boolean(diff && (!diff.consistent || diff.activeRows.length > 0));
   const [syncedPreview, setSyncedPreview] = useState(preview);
   const [showDiff, setShowDiff] = useState(defaultShowDiff);
@@ -358,6 +362,9 @@ export function AutoWireReviewModal() {
 
   const handleApply = () => {
     if (!hasActiveChanges) return;
+    const latestState = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(latestState).canMutatePlan) return;
+    if (!selectDomainCapabilities(latestState).canAutoWire) return;
     apply();
   };
   const handleCancel = () => dismiss();
@@ -365,8 +372,18 @@ export function AutoWireReviewModal() {
   if (!preview || !summary || !diff) return null;
 
   const hasCritical = summary.critical > 0;
+  const isStale = !diff.consistent;
   const isNoOp = diff.consistent && diff.activeRows.length === 0;
   const isClean = preview.report.conflicts.length === 0 && preview.report.questions.length === 0;
+  const footerStatusText = !capabilities.canMutatePlan
+    ? 'Schreibgeschützte Ansicht — Änderungen können hier nicht übernommen werden'
+    : !domainCapabilities.canAutoWire
+      ? 'Nur im Elektrikplan verfügbar — zum Übernehmen in den Elektrikplan wechseln'
+      : isStale
+        ? 'Der Plan hat sich geändert — bitte Vorschlag verwerfen und neu berechnen'
+        : !hasActiveChanges
+          ? 'Keine Änderungen zu übernehmen'
+          : 'Alle Änderungen lassen sich mit einem Schritt rückgängig machen';
 
   return (
     <AccessibleDialog
@@ -397,6 +414,26 @@ export function AutoWireReviewModal() {
             value={summary.warnings + summary.critical + summary.questions}
           />
         </dl>
+
+        {/* Hinweis bei veralteter Vorschau — bleibt auch sichtbar, wenn der Diff eingeklappt wird */}
+        {isStale && (
+          <div
+            role="status"
+            data-testid="autowire-stale-notice"
+            className="aw-section flex items-start gap-2.5 text-sm"
+            style={{
+              background: 'var(--warn-warning-bg)',
+              borderColor: 'var(--warn-warning-border)',
+              color: 'var(--warn-warning)',
+            }}
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <p>
+              Der Plan hat sich seit der Vorschau geändert. Dieser Vorschlag kann nicht mehr übernommen werden
+              — bitte den Vorschlag verwerfen und neu berechnen.
+            </p>
+          </div>
+        )}
 
         {/* Ruhige Bestätigung bei 0 Änderungen (oder konfliktfreiem Vorschlag) */}
         {isNoOp && isClean && (
@@ -451,7 +488,9 @@ export function AutoWireReviewModal() {
             <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
               {isNoOp && diff.unchangedRows.length > 0
                 ? unchangedCountLabel(diff.unchangedRows.length, showDiff)
-                : diff.summary}
+                : isStale
+                  ? 'Vorschau veraltet'
+                  : diff.summary}
               {showDiff ? (
                 <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               ) : (
@@ -601,7 +640,7 @@ export function AutoWireReviewModal() {
         )}
 
         {/* Erklärung bei konfliktfreiem Vorschlag mit aktiven Änderungen */}
-        {!isNoOp && isClean && (
+        {!isStale && !isNoOp && isClean && (
           <p
             className="aw-section"
             style={{
@@ -623,11 +662,7 @@ export function AutoWireReviewModal() {
         data-testid="autowire-review-footer"
         className="flex shrink-0 flex-col gap-3 border-t border-border bg-card px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
       >
-        <span className="min-w-0 text-xs text-muted-foreground">
-          {!hasActiveChanges
-            ? 'Keine Änderungen zu übernehmen'
-            : 'Alle Änderungen lassen sich mit einem Schritt rückgängig machen'}
-        </span>
+        <span className="min-w-0 text-xs text-muted-foreground">{footerStatusText}</span>
         <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3">
           <Button type="button" variant="outline" onClick={handleCancel} className="min-h-11">
             Abbrechen
@@ -636,7 +671,7 @@ export function AutoWireReviewModal() {
             type="button"
             variant={hasCritical ? 'destructive' : 'default'}
             onClick={handleApply}
-            disabled={!hasActiveChanges}
+            disabled={!canApply}
             className="min-h-11"
           >
             {hasCritical ? 'Trotzdem anwenden' : 'Vorschlag anwenden'}
