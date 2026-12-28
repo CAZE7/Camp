@@ -649,7 +649,7 @@ export function refLadeboosterSizing(input: {
     targetCurrentA,
     sizedCurrentA,
     cRate,
-    deviceClass: refClassifyLadeboosterDeviceClass(targetCurrentA),
+    deviceClass: refClassifyLadeboosterDeviceClass(sizedCurrentA),
     windowPosition,
     boosterInputA,
     totalAlternatorLoadA,

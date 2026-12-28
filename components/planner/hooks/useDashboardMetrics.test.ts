@@ -1319,10 +1319,10 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
           },
         },
       ];
-      // nominalCapacityAh = 2048 / 12.8 = 160 Ah (LiFePO4 12,8 V); totalChargerAmps = 100 A
-      // chargingTime = (160 / 100) * 1.15 = 1.84 -> "1.8 Stunden"
+      // nominalCapacityAh = 2048 / 12 = 170.67 Ah (powerstation nominalVoltage = 12 V); totalChargerAmps = 100 A
+      // chargingTime = (170.67 / 100) * 1.15 = 1.96 -> "2.0 Stunden"
       const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
-      expect(result.current.chargingTimeStr).toBe('1.8 Stunden');
+      expect(result.current.chargingTimeStr).toBe('2.0 Stunden');
 
       // Ohne chargerAmps wird kein Ladegerät gemeldet
       const nodesWithoutCharger: Node[] = [
