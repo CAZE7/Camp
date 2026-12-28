@@ -1,0 +1,358 @@
+import { describe, expect, it } from 'vitest';
+
+import type { CableEdgeData } from '../domain/cableEdgeData';
+import type { Edge, Node } from '../domain/graph';
+import { getCableCurrents } from '../electricalGraph/currentFlow';
+import { verifyPlan } from './pipeline';
+
+function makeNode(id: string, type: string, data: Record<string, unknown> = {}): Node {
+  return { id, type, position: { x: 0, y: 0 }, data };
+}
+
+function makeEdge(
+  id: string,
+  source: string,
+  target: string,
+  sourceHandle = 'plus',
+  targetHandle = 'plus',
+  data: Partial<CableEdgeData> = {}
+): Edge<CableEdgeData> {
+  return {
+    id,
+    source,
+    target,
+    sourceHandle,
+    targetHandle,
+    data: { edgeDomain: 'DC_12V', ...data } as CableEdgeData,
+  };
+}
+
+/**
+ * CAMP_MODEL Dual-Voltage-Reproduktion:
+ * 12 V 80 Ah AGM Starterbatterie → Orion 12/48 DC-DC-Ladebooster → 48 V Aufbaubank
+ * mit 60-W-Radio auf der Starterseite (5 m, 1,5 mm², 10-A-ATO-Sicherung) und
+ * 60-A-MIDI-Startersicherung sowie 48-V-Aufbauseite.
+ */
+function buildCampModelDualVoltagePlan(options?: {
+  houseFuseType?: 'classT' | 'midi';
+  sharedNegativeBusbar?: boolean;
+}) {
+  const houseFuseType = options?.houseFuseType ?? 'classT';
+  const sharedNegativeBusbar = options?.sharedNegativeBusbar ?? false;
+
+  const nodes: Node[] = [
+    makeNode('starter', 'battery', {
+      label: 'Starterbatterie',
+      role: 'starter',
+      nominalVoltage: 12,
+      capacity: 80,
+      chemistry: 'AGM',
+    }),
+    makeNode('dcdc', 'dcdcCharger', {
+      label: 'Orion-Tr Smart 12/48',
+      amps: 10,
+      efficiency: 0.87,
+    }),
+    makeNode('house', 'battery', {
+      label: '48V Aufbaubank',
+      role: 'house',
+      nominalVoltage: 51.2,
+      capacity: 100,
+      chemistry: 'LiFePO4',
+    }),
+    makeNode('radio', 'consumer', {
+      label: 'Radio',
+      watts: 60,
+      hours: 2,
+    }),
+    makeNode('house-load', 'consumer', {
+      label: '48V Verbraucher',
+      watts: 240,
+      hours: 2,
+    }),
+  ];
+
+  const edges: Edge<CableEdgeData>[] = [
+    // Starterseite (12 V): 60-A-MIDI zum Booster + 60-W-Radio (5 m, 1,5 mm², 10-A-ATO @ 0,3 m)
+    makeEdge('e-starter-dcdc', 'starter', 'dcdc', 'plus', 'plus', {
+      crossSection: 16,
+      length: 1.5,
+      fuseSize: 60,
+      fuseType: 'midi',
+      fuseOffset: 0.1,
+    }),
+    makeEdge('e-starter-radio', 'starter', 'radio', 'plus', 'plus', {
+      crossSection: 1.5,
+      length: 5,
+      fuseSize: 10,
+      fuseType: 'ato',
+      fuseOffset: 0.3,
+    }),
+    // Aufbauseite (51,2 V)
+    makeEdge('e-dcdc-house', 'dcdc', 'house', 'plus', 'plus', {
+      crossSection: 6,
+      length: 1.5,
+      fuseSize: 20,
+      fuseType: houseFuseType,
+      fuseOffset: 0.1,
+    }),
+    makeEdge('e-house-load', 'house', 'house-load', 'plus', 'plus', {
+      crossSection: 4,
+      length: 2,
+      fuseSize: 15,
+      fuseType: houseFuseType,
+      fuseOffset: 0.1,
+    }),
+  ];
+
+  if (sharedNegativeBusbar) {
+    nodes.push(
+      makeNode('neg-bus', 'busbar', { label: 'Gemeinsame Minus-Schiene', role: 'negative', rating: 250 }),
+      makeNode('ground', 'ground', { label: 'Fahrzeugmasse' })
+    );
+    edges.push(
+      makeEdge('e-starter-neg', 'starter', 'neg-bus', 'minus', 'minus', { crossSection: 16, length: 0.5 }),
+      makeEdge('e-radio-neg', 'radio', 'neg-bus', 'minus', 'minus', { crossSection: 1.5, length: 5 }),
+      makeEdge('e-dcdc-neg', 'dcdc', 'neg-bus', 'minus', 'minus', { crossSection: 16, length: 1 }),
+      makeEdge('e-house-neg', 'house', 'neg-bus', 'minus', 'minus', { crossSection: 16, length: 0.5 }),
+      makeEdge('e-house-load-neg', 'house-load', 'neg-bus', 'minus', 'minus', {
+        crossSection: 4,
+        length: 2,
+      }),
+      makeEdge('e-neg-ground', 'neg-bus', 'ground', 'minus', 'minus', { crossSection: 16, length: 0.5 })
+    );
+  } else {
+    edges.push(
+      makeEdge('e-radio-neg', 'radio', 'starter', 'minus', 'minus', { crossSection: 1.5, length: 5 }),
+      makeEdge('e-dcdc-starter-neg', 'dcdc', 'starter', 'minus', 'minus', { crossSection: 16, length: 1.5 }),
+      makeEdge('e-dcdc-house-neg', 'dcdc', 'house', 'minus', 'minus', { crossSection: 6, length: 1.5 }),
+      makeEdge('e-house-load-neg', 'house-load', 'house', 'minus', 'minus', { crossSection: 4, length: 2 })
+    );
+  }
+
+  return { nodes, edges };
+}
+
+describe('Dual-Voltage DC-Inseln — End-to-End-Verifikation (CAMP_MODEL)', () => {
+  it('reproduziert CAMP_MODEL: VDR-001 & VDR-002 melden 6,20 % Spannungsfall am 12-V-Radio und AMP-004 meldet keine falschen 48-V-Lichtbogenfehler auf der Starterseite', () => {
+    const plan = buildCampModelDualVoltagePlan({ houseFuseType: 'classT' });
+
+    // 1) Stromfluss nutzt 12 V auf der Starterseite und 51,2 V auf der Hausseite
+    const currents = getCableCurrents(plan.nodes, plan.edges);
+    const radioCurrent = currents.byEdgeId.get('e-starter-radio');
+    expect(radioCurrent?.voltage).toBe(12);
+    expect(radioCurrent?.operatingCurrent).toBeCloseTo(60 / (12 * 0.9375), 2); // 5,33 A
+
+    const houseLoadCurrent = currents.byEdgeId.get('e-house-load');
+    expect(houseLoadCurrent?.voltage).toBe(51.2);
+    expect(houseLoadCurrent?.operatingCurrent).toBeCloseTo(240 / (51.2 * 0.9375), 2); // 5,00 A
+
+    // 2) Verifikation im CAMP_MODEL-Profil
+    const report = verifyPlan({
+      nodes: plan.nodes,
+      edges: plan.edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+
+    // VDR-001: Radio-Kabel scheitert mit 6,20 % Spannungsfall bei nominalV = 12 V
+    const vdr001Radio = report.events.find(
+      (e) => e.ruleId === 'VDR-001-voltage-drop-edge' && e.entity.id === 'e-starter-radio'
+    );
+    expect(vdr001Radio?.kind).toBe('VIOLATION');
+    expect(vdr001Radio?.calculatedValue).toBeCloseTo(6.2, 2);
+    expect(vdr001Radio?.details?.voltageDropTrace?.nominalV).toBe(12);
+
+    // VDR-002: Radio-Pfad scheitert ebenfalls mit 6,20 % Spannungsfall bei nominalV = 12 V
+    const vdr002Radio = report.events.find(
+      (e) => e.ruleId === 'VDR-002-voltage-drop-path' && e.entity.id === 'radio'
+    );
+    expect(vdr002Radio?.kind).toBe('VIOLATION');
+    expect(vdr002Radio?.calculatedValue).toBeCloseTo(6.2, 2);
+    expect(vdr002Radio?.details?.voltageDropTrace?.nominalV).toBe(12);
+
+    // AMP-004: Keine falschen 48-V-Lichtbogenfehler für 60-A-MIDI & 10-A-ATO auf der 12-V-Starterseite
+    const amp004Events = report.events.filter((e) => e.ruleId === 'AMP-004-breaking-capacity');
+    expect(amp004Events).toEqual([]);
+  });
+
+  it('lehnt auf der 48-V-Hausseite weiterhin 32-V-Sicherungen als Lichtbogengefahr in AMP-004 ab', () => {
+    const plan = buildCampModelDualVoltagePlan({ houseFuseType: 'midi' });
+    const report = verifyPlan({
+      nodes: plan.nodes,
+      edges: plan.edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+
+    const amp004House = report.events.filter(
+      (e) =>
+        e.ruleId === 'AMP-004-breaking-capacity' &&
+        e.kind === 'VIOLATION' &&
+        (e.entity.id === 'e-dcdc-house' || e.entity.id === 'e-house-load')
+    );
+    expect(amp004House.length).toBeGreaterThanOrEqual(1);
+    for (const event of amp004House) {
+      expect(event.calculatedValue).toBe(51.2);
+      expect(event.allowedLimit).toBe(32);
+      expect(event.unit).toBe('V');
+    }
+
+    // Starter-Sicherungen bleiben dennoch ohne AMP-004-Verstoß
+    const amp004Starter = report.events.filter(
+      (e) =>
+        e.ruleId === 'AMP-004-breaking-capacity' &&
+        (e.entity.id === 'e-starter-dcdc' || e.entity.id === 'e-starter-radio')
+    );
+    expect(amp004Starter).toEqual([]);
+  });
+
+  it('hält bei gemeinsamer Minus-Sammelschiene und Fahrzeugmasse Plus-Inseln getrennt und ordnet Rückleitungen korrekt zu', () => {
+    const plan = buildCampModelDualVoltagePlan({ houseFuseType: 'classT', sharedNegativeBusbar: true });
+    const currents = getCableCurrents(plan.nodes, plan.edges);
+
+    expect(currents.byEdgeId.get('e-radio-neg')?.voltage).toBe(12);
+    expect(currents.byEdgeId.get('e-radio-neg')?.operatingCurrent).toBeCloseTo(5.33, 2);
+    expect(currents.byEdgeId.get('e-house-load-neg')?.voltage).toBe(51.2);
+    expect(currents.byEdgeId.get('e-house-load-neg')?.operatingCurrent).toBeCloseTo(5.0, 2);
+
+    const report = verifyPlan({
+      nodes: plan.nodes,
+      edges: plan.edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+    const vdr001Radio = report.events.find(
+      (e) => e.ruleId === 'VDR-001-voltage-drop-edge' && e.entity.id === 'e-starter-radio'
+    );
+    expect(vdr001Radio?.calculatedValue).toBeCloseTo(6.2, 2);
+    expect(report.events.filter((e) => e.ruleId === 'AMP-004-breaking-capacity')).toEqual([]);
+  });
+
+  it('meldet UNVERIFIABLE in AMP-004, VDR-001 und VDR-002 bei widersprüchlichen Batteriespannungen in einer DC-Insel', () => {
+    const nodes: Node[] = [
+      makeNode('b1', 'battery', {
+        label: '12V',
+        role: 'house',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'bank-mixed',
+        bankTopology: 'parallel',
+      }),
+      makeNode('b2', 'battery', {
+        label: '24V',
+        role: 'house',
+        nominalVoltage: 25.6,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'bank-mixed',
+        bankTopology: 'parallel',
+      }),
+      makeNode('bus', 'busbar', { label: 'Plus', role: 'positive', rating: 200 }),
+      makeNode('load', 'consumer', { label: 'Last', watts: 60, hours: 1 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e-b1', 'b1', 'bus', 'plus', 'plus', {
+        crossSection: 16,
+        length: 0.5,
+        fuseSize: 60,
+        fuseType: 'classT',
+      }),
+      makeEdge('e-b2', 'b2', 'bus', 'plus', 'plus', {
+        crossSection: 16,
+        length: 0.5,
+        fuseSize: 60,
+        fuseType: 'classT',
+      }),
+      makeEdge('e-load', 'bus', 'load', 'plus', 'plus', {
+        crossSection: 2.5,
+        length: 3,
+        fuseSize: 15,
+        fuseType: 'ato',
+      }),
+      makeEdge('e-neg', 'load', 'b1', 'minus', 'minus', { crossSection: 2.5, length: 3 }),
+    ];
+
+    const report = verifyPlan({
+      nodes,
+      edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+
+    expect(
+      report.events.some((e) => e.ruleId === 'AMP-004-breaking-capacity' && e.kind === 'UNVERIFIABLE')
+    ).toBe(true);
+    expect(
+      report.events.some(
+        (e) =>
+          e.ruleId === 'VDR-001-voltage-drop-edge' && e.entity.id === 'e-load' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    expect(
+      report.events.some(
+        (e) => e.ruleId === 'VDR-002-voltage-drop-path' && e.entity.id === 'load' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+  });
+
+  it('meldet UNVERIFIABLE in AMP-004, VDR-001 und VDR-002 bei unentschiedener Banktopologie in einer DC-Insel', () => {
+    const nodes: Node[] = [
+      makeNode('b1', 'battery', {
+        label: 'Haus 1',
+        role: 'house',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('b2', 'battery', {
+        label: 'Haus 2',
+        role: 'house',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('bus', 'busbar', { label: 'Plus', role: 'positive', rating: 200 }),
+      makeNode('load', 'consumer', { label: 'Last', watts: 60, hours: 1 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e-b1', 'b1', 'bus', 'plus', 'plus', {
+        crossSection: 16,
+        length: 0.5,
+        fuseSize: 60,
+        fuseType: 'classT',
+      }),
+      makeEdge('e-b2', 'b2', 'bus', 'plus', 'plus', {
+        crossSection: 16,
+        length: 0.5,
+        fuseSize: 60,
+        fuseType: 'classT',
+      }),
+      makeEdge('e-load', 'bus', 'load', 'plus', 'plus', {
+        crossSection: 2.5,
+        length: 3,
+        fuseSize: 15,
+        fuseType: 'ato',
+      }),
+      makeEdge('e-neg', 'load', 'b1', 'minus', 'minus', { crossSection: 2.5, length: 3 }),
+    ];
+
+    const report = verifyPlan({
+      nodes,
+      edges,
+      options: { profile: 'CAMP_MODEL', context: 'VEHICLE' },
+    });
+
+    expect(
+      report.events.some((e) => e.ruleId === 'AMP-004-breaking-capacity' && e.kind === 'UNVERIFIABLE')
+    ).toBe(true);
+    expect(
+      report.events.some(
+        (e) =>
+          e.ruleId === 'VDR-001-voltage-drop-edge' && e.entity.id === 'e-load' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    expect(
+      report.events.some(
+        (e) => e.ruleId === 'VDR-002-voltage-drop-path' && e.entity.id === 'load' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+  });
+});

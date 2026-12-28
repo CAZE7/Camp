@@ -74,7 +74,8 @@ import {
 } from '../solar';
 import { compareIds } from '../sortOrder';
 import { isInterlockedTransferSwitch } from './acSystem';
-import { deriveBatteryBanks } from './batteryBank';
+import { deriveBatteryBanks, type BatteryBankModel } from './batteryBank';
+import { resolveDcVoltageIslands, type DcVoltageIslandModel } from './dcVoltageIslands';
 
 // ============================================================================
 // 1. TYPEN
@@ -394,6 +395,7 @@ interface PlanIndex {
   stringOfBattery: Map<string, string>;
   /** Interne String-Kabel: edgeId → String-ID. */
   internalEdgeOfString: Map<string, string>;
+  bankModel: BatteryBankModel;
   notes: string[];
 }
 
@@ -534,6 +536,7 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
     strings,
     stringOfBattery,
     internalEdgeOfString,
+    bankModel,
     notes,
   };
 }
@@ -871,9 +874,29 @@ function buildFlowNet(
   kind: NetKind,
   systemVoltageV: number,
   acIslandWattsOf: (inverterId: string) => AcOutputLoad,
-  solarGraph: SolarGraph
+  solarGraph: SolarGraph,
+  dcIslands: DcVoltageIslandModel,
+  hasExplicitVoltageOverride: boolean
 ): FlowNet {
-  const floor = systemVoltageV * 0.9375; // Entladeschlussspannung (AUDIT ELE-005)
+  const nodeDcVoltageOf = (nodeId: string, converterSide?: 'input' | 'output'): number | null => {
+    if (hasExplicitVoltageOverride) return systemVoltageV;
+    const islandId =
+      converterSide === 'input'
+        ? (dcIslands.converterInputIslandId.get(nodeId) ?? dcIslands.islandIdByNodeId.get(nodeId))
+        : converterSide === 'output'
+          ? (dcIslands.converterOutputIslandId.get(nodeId) ?? dcIslands.islandIdByNodeId.get(nodeId))
+          : dcIslands.islandIdByNodeId.get(nodeId);
+    if (islandId === undefined) return systemVoltageV;
+    const island = dcIslands.islandById.get(islandId);
+    if (!island) return systemVoltageV;
+    if (island.nominalVoltageV !== null) return island.nominalVoltageV;
+    if (island.status === 'unassigned-bank-topology') return island.cellVoltageV;
+    return null;
+  };
+  const floorOf = (nodeId: string, converterSide?: 'input' | 'output'): number | null => {
+    const v = nodeDcVoltageOf(nodeId, converterSide);
+    return v !== null && v > 0 ? v * 0.9375 : null; // Entladeschlussspannung (AUDIT ELE-005)
+  };
 
   const inverterChargerAmpsOf = (node: Node): number | null => {
     const amps = numberField(node.data as Record<string, unknown>, 'chargerAmps');
@@ -885,6 +908,8 @@ function buildFlowNet(
     const island = acIslandWattsOf(node.id).watts;
     const loadW = Math.max(own ?? 0, island);
     if (loadW <= 0) return null;
+    const floor = floorOf(node.id);
+    if (floor === null) return null;
     const eta = converterEfficiencyFraction('inverter', numberField(data, 'efficiency'));
     return loadW / floor / eta;
   };
@@ -901,16 +926,21 @@ function buildFlowNet(
     const chargerA = inverterChargerAmpsOf(node);
     let chargerAcA = 0;
     if (chargerA !== null) {
+      const dcVoltageV = nodeDcVoltageOf(node.id);
+      if (dcVoltageV === null) return null;
       const effRaw = numberField(data, 'chargerEfficiency');
       const eta = converterEfficiencyFraction('inverterCharger', effRaw);
-      chargerAcA = roundCurrent((chargerA * systemVoltageV) / AC_VOLTAGE_V / eta);
+      chargerAcA = roundCurrent((chargerA * dcVoltageV) / AC_VOLTAGE_V / eta);
     }
     return passThroughA + chargerAcA;
   };
   const consumerDemandOf = (node: Node): number | null => {
     const data = node.data as Record<string, unknown>;
     const watts = numberField(data, 'watts');
-    if (watts !== null) return watts / floor;
+    if (watts !== null) {
+      const floor = floorOf(node.id);
+      return floor === null ? null : watts / floor;
+    }
     const amps = numberField(data, 'amps');
     if (amps !== null) return amps;
     return null;
@@ -936,6 +966,8 @@ function buildFlowNet(
       // (P_PV / 18 V) als Batteriestrom verwendet — bei 12,8 V rund 25 %
       // zu niedrig (Ladekabel/Sicherung unterdimensioniert), bei 48 V zu hoch.
       // Der Regler begrenzt auf seinen Ausgangsnennstrom (`amps`).
+      const dcVoltageV = nodeDcVoltageOf(node.id, 'output');
+      if (dcVoltageV === null) return null;
       const data = node.data as Record<string, unknown>;
       const rated = numberField(data, 'amps');
       const effRaw = numberField(data, 'efficiency');
@@ -943,7 +975,7 @@ function buildFlowNet(
         node.type === 'mpptController' ? 'mpptController' : 'charger',
         effRaw
       );
-      const batteryA = (solarW * eta) / systemVoltageV;
+      const batteryA = (solarW * eta) / dcVoltageV;
       const capped = rated !== null && rated > 0 ? Math.min(rated, batteryA) : batteryA;
       return roundCurrent(capped);
     }
@@ -951,7 +983,10 @@ function buildFlowNet(
     const amps = numberField(data, 'amps');
     if (amps !== null) return amps;
     const watts = numberField(data, 'watts');
-    if (watts !== null) return watts / floor;
+    if (watts !== null) {
+      const floor = floorOf(node.id, 'output');
+      return floor === null ? null : watts / floor;
+    }
     return null;
   };
   const acLoadDemandOf = (node: Node): number | null => {
@@ -963,9 +998,11 @@ function buildFlowNet(
     if (node.type === 'acBatteryCharger' || node.type === 'electroblock') {
       const amps = numberField(data, 'amps');
       if (amps !== null && amps > 0) {
+        const dcVoltageV = nodeDcVoltageOf(node.id, 'output');
+        if (dcVoltageV === null) return null;
         const effRaw = numberField(data, 'efficiency');
         const eta = converterEfficiencyFraction('acBatteryCharger', effRaw);
-        return roundCurrent((amps * systemVoltageV) / AC_VOLTAGE_V / eta);
+        return roundCurrent((amps * dcVoltageV) / AC_VOLTAGE_V / eta);
       }
     }
     const watts = numberField(data, 'watts');
@@ -1866,7 +1903,8 @@ function runNetFlows(
   flows: Map<string, CableFlowState>,
   notes: string[],
   splitInfo: Map<string, EdgeSplitInfo>,
-  dataFor: (edgeId: string) => CableConductance
+  dataFor: (edgeId: string) => CableConductance,
+  dcIslands?: DcVoltageIslandModel
 ): void {
   const flexibleSources: string[] = [];
   const fixedSources: string[] = [];
@@ -1891,6 +1929,29 @@ function runNetFlows(
   };
   const isFlexible = (nodeId: string): boolean => net.members.get(nodeId)?.isFlexibleSource === true;
 
+  // Bei geteilten Minus-Sammelschienen / Fahrzeugmasse kehrt der Rückstrom einer
+  // DC-Last bzw. eines Wandlers nur zu den Batterien SEINER DC-Insel zurück (KCL).
+  const isFlexibleInIsland = (member: NetMember, side: 'sink' | 'source'): ((nodeId: string) => boolean) => {
+    if (net.kind !== 'minus' || !dcIslands) return isFlexible;
+    const targetIslandId =
+      side === 'sink'
+        ? (dcIslands.converterInputIslandId.get(member.node) ?? dcIslands.islandIdByNodeId.get(member.node))
+        : (dcIslands.converterOutputIslandId.get(member.node) ?? dcIslands.islandIdByNodeId.get(member.node));
+    if (!targetIslandId) return isFlexible;
+    const hasIslandFlex = flexibleSources.some((flexId) => {
+      const flexMember = net.members.get(flexId);
+      return flexMember !== undefined && dcIslands.islandIdByNodeId.get(flexMember.node) === targetIslandId;
+    });
+    if (!hasIslandFlex) return isFlexible;
+    return (nodeId: string): boolean => {
+      const candidate = net.members.get(nodeId);
+      return (
+        candidate?.isFlexibleSource === true &&
+        dcIslands.islandIdByNodeId.get(candidate.node) === targetIslandId
+      );
+    };
+  };
+
   // (b) Lastfluss: jede Last → flexible Quellen, volle Last (Regel A1/A2).
   for (const sinkId of sinks) {
     const member = net.members.get(sinkId);
@@ -1898,7 +1959,7 @@ function runNetFlows(
     const demand = member.loadDemand;
     if (demand === null || !(demand > 0)) continue; // Datenlücke → unten ausgewiesen
     if (flexibleSources.length === 0) continue; // (a2) übernimmt die Speisung
-    const paths = enumeratePaths(net, sinkId, isFlexible, passThrough);
+    const paths = enumeratePaths(net, sinkId, isFlexibleInIsland(member, 'sink'), passThrough);
     if (paths.length === 0) {
       notes.push(
         `Last „${member.label}“ (${sinkId}) hat keinen Versorgungspfad zu einer flexiblen Quelle — ihr Strom wird nicht eingeordnet.`
@@ -1971,7 +2032,12 @@ function runNetFlows(
 
       let handled = false;
       if (net.kind !== 'ac' && flexibleSources.length > 0) {
-        const chargePathsRaw = enumeratePaths(net, sourceId, isFlexible, passThrough);
+        const chargePathsRaw = enumeratePaths(
+          net,
+          sourceId,
+          isFlexibleInIsland(member, 'source'),
+          passThrough
+        );
         const chargeRestricted = restrictToConverterSide(net, member, chargePathsRaw, 'source');
         if (chargeRestricted.note !== null) notes.push(chargeRestricted.note);
         const chargePaths = chargeRestricted.paths;
@@ -2131,12 +2197,45 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   const index = buildPlanIndex(input.nodes, input.edges);
   notes.push(...index.notes);
   const systemVoltageV = input.systemVoltageV ?? toNumber(getSystemVoltage(input.nodes as Node[]));
+  const hasExplicitVoltageOverride =
+    typeof input.systemVoltageV === 'number' &&
+    Number.isFinite(input.systemVoltageV) &&
+    input.systemVoltageV > 0;
+  const dcIslands = resolveDcVoltageIslands(index.sortedNodes, index.validEdges, {
+    batteryBanks: index.bankModel,
+    systemVoltageOverrideV: hasExplicitVoltageOverride ? input.systemVoltageV : undefined,
+    fallbackVoltageV: systemVoltageV,
+  });
   const acIslandWattsOf = buildAcIslandWatts(index);
   const solarGraph = buildSolarGraph(index);
   const solarTopology = solarArrayTopologyOf(index.sortedNodes, index.validEdges);
-  const plusNet = buildFlowNet(index, 'plus', systemVoltageV, acIslandWattsOf, solarGraph);
-  const minusNet = buildFlowNet(index, 'minus', systemVoltageV, acIslandWattsOf, solarGraph);
-  const acNet = buildFlowNet(index, 'ac', systemVoltageV, acIslandWattsOf, solarGraph);
+  const plusNet = buildFlowNet(
+    index,
+    'plus',
+    systemVoltageV,
+    acIslandWattsOf,
+    solarGraph,
+    dcIslands,
+    hasExplicitVoltageOverride
+  );
+  const minusNet = buildFlowNet(
+    index,
+    'minus',
+    systemVoltageV,
+    acIslandWattsOf,
+    solarGraph,
+    dcIslands,
+    hasExplicitVoltageOverride
+  );
+  const acNet = buildFlowNet(
+    index,
+    'ac',
+    systemVoltageV,
+    acIslandWattsOf,
+    solarGraph,
+    dcIslands,
+    hasExplicitVoltageOverride
+  );
   const solarCurrents = buildSolarCableCurrent(index, solarGraph, solarTopology, notes);
 
   const flows = new Map<string, CableFlowState>();
@@ -2147,7 +2246,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     ['minus', minusNet],
     ['ac', acNet],
   ];
-  for (const [, net] of nets) runNetFlows(net, flows, notes, splitInfo, dataFor);
+  for (const [, net] of nets) runNetFlows(net, flows, notes, splitInfo, dataFor, dcIslands);
 
   // ── Dual-Rollen-Klassifikation (Auftrag Phase 3) ────────────────────────
   // Erst hier, nach dem Bau aller drei Netze, ist entscheidbar, WIE ein
@@ -2219,6 +2318,13 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   // ── Kanten-Erklärungen ──────────────────────────────────────────────────
   const byEdgeId = new Map<string, CableCurrentExplanation>();
   const nodeById = index.nodeById;
+  const edgeDcVoltageOf = (edgeId: string): number => {
+    if (hasExplicitVoltageOverride) return systemVoltageV;
+    const islandId = dcIslands.islandIdByEdgeId.get(edgeId);
+    if (!islandId) return systemVoltageV;
+    const island = dcIslands.islandById.get(islandId);
+    return island?.nominalVoltageV ?? systemVoltageV;
+  };
 
   for (const edge of index.sortedEdges) {
     const sourceNode = nodeById.get(edge.source);
@@ -2244,7 +2350,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
         edge.id,
         buildExplanation(
           edge,
-          voltageFor(domain, systemVoltageV),
+          voltageFor(domain, edgeDcVoltageOf(edge.id)),
           explicit,
           [],
           upstreamFor(flows.get(edge.id)),
@@ -2335,7 +2441,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
         edge.id,
         buildExplanation(
           edge,
-          systemVoltageV,
+          edgeDcVoltageOf(edge.id),
           operating,
           state ? [...state.contributions].sort((a, b) => compareIds(a.componentId, b.componentId)) : [],
           state ? [...state.sources].sort() : [],
@@ -2404,7 +2510,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
       edge.id,
       buildExplanation(
         edge,
-        voltageFor(domain, systemVoltageV),
+        voltageFor(domain, edgeDcVoltageOf(edge.id)),
         operatingCurrent,
         flow
           ? [...flow.contributions].sort(

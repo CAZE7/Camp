@@ -568,6 +568,59 @@ describe('circuitTable', () => {
     expect(fridge?.status).toBe('ok');
   });
 
+  it('gives fusedBusbar slot rating and type precedence over stale edge.data.fuseSize mirrors in deriveCircuitTable', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4 12V', nominalVoltage: 12.8, capacity: 200, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'dist-1',
+        type: 'fusedBusbar',
+        position: { x: 250, y: 0 },
+        data: {
+          label: 'Victron Lynx Distributor',
+          rating: 1000,
+          slot1Rating: 20,
+          slot1FuseType: 'mega',
+        },
+      },
+      {
+        id: 'cons-1',
+        type: 'consumer',
+        position: { x: 550, y: 0 },
+        data: { label: 'Kühlbox', watts: 60, hours: 8 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat-plus',
+        source: 'bat-12',
+        target: 'dist-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 35, length: 0.5 },
+      },
+      {
+        id: 'e-slot1-plus',
+        source: 'dist-1',
+        target: 'cons-1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 10, length: 2, fuseSize: 10, fuseType: 'ato' },
+      },
+    ];
+
+    const table = deriveCircuitTable(nodes, edges, { season: 'summer', plannerErrors: [] });
+    const row = table.rows.find((r) => r.consumerNodeId === 'cons-1');
+    expect(row?.fuseSizeA).toBe(20);
+    expect(row?.fuseLabel).toBe('20 A MEGA');
+    expect(row?.status).toBe('ok');
+    expect(row?.statusMessage).toBe('OK');
+  });
+
   it('preserves persisted data.designator via resolvedDesignator fallback and defaults to empty string when absent', () => {
     vi.mocked(designatorMapFor).mockReturnValueOnce(new Map());
 

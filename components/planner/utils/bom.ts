@@ -16,8 +16,8 @@ import { handlePolarity } from '../../../lib/domain/connectionPolicy';
 import {
   parseFusedBusbarSlotHandle,
   readFusedBusbarSlot,
-  readFusedBusbarSlotForHandle,
   readFusedBusbarSlots,
+  resolveFusedBusbarPlusSlotForEdge,
   type FusedBusbarSlotNumber,
 } from '../../../lib/domain/fusedBusbar';
 import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
@@ -399,6 +399,7 @@ function trimmedString(value: unknown): string | undefined {
 function formatScheduleFuseLabel(
   edge: Edge<CableEdgeData>,
   sourceNode: Node | undefined,
+  targetNode: Node | undefined,
   domain: 'DC_12V' | 'AC_230V' | 'Solar'
 ): { fuseLabel: string; fuseSizeA?: number; fuseType?: string } {
   if (domain === 'AC_230V') {
@@ -420,32 +421,29 @@ function formatScheduleFuseLabel(
     return { fuseLabel: '—' };
   }
 
+  const resolvedSlot = resolveFusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
+  if (resolvedSlot) {
+    const fuseSizeA = resolvedSlot.slot.rating;
+    const rawFuseType = resolvedSlot.slot.fuseType ? trimmedString(resolvedSlot.slot.fuseType) : undefined;
+    const shortType = rawFuseType ? (FUSE_SHORT_LABELS[rawFuseType] ?? rawFuseType.toUpperCase()) : '';
+    return {
+      fuseLabel: shortType ? `${fuseSizeA} A ${shortType}` : `${fuseSizeA} A`,
+      fuseSizeA,
+      fuseType: rawFuseType,
+    };
+  }
+
   const edgeFuse = Number(edge.data?.fuseSize);
   const sourceFuse = sourceNode?.type === 'fuse' ? Number(sourceNode.data?.rating) : Number.NaN;
-  const rawFusedBusbarSlot =
-    sourceNode?.type === 'fusedBusbar'
-      ? readFusedBusbarSlotForHandle(
-          sourceNode.data as Record<string, unknown> | undefined,
-          edge.sourceHandle
-        )
-      : null;
-  const fusedBusbarSlot =
-    rawFusedBusbarSlot &&
-    rawFusedBusbarSlot.polarity === 'plus' &&
-    rawFusedBusbarSlot.rating !== null &&
-    rawFusedBusbarSlot.rating > 0
-      ? rawFusedBusbarSlot
-      : null;
   const fuseSizeA =
     Number.isFinite(edgeFuse) && edgeFuse > 0
       ? edgeFuse
       : Number.isFinite(sourceFuse) && sourceFuse > 0
         ? sourceFuse
-        : (fusedBusbarSlot?.rating ?? undefined);
+        : undefined;
   const rawFuseType =
     trimmedString(edge.data?.fuseType) ??
-    (sourceNode?.type === 'fuse' ? trimmedString(sourceNode.data?.fuseType) : undefined) ??
-    (fusedBusbarSlot?.fuseType ? trimmedString(fusedBusbarSlot.fuseType) : undefined);
+    (sourceNode?.type === 'fuse' ? trimmedString(sourceNode.data?.fuseType) : undefined);
 
   if (fuseSizeA === undefined) return { fuseLabel: '—' };
   const shortType = rawFuseType ? (FUSE_SHORT_LABELS[rawFuseType] ?? rawFuseType.toUpperCase()) : '';
@@ -547,7 +545,7 @@ export function buildCableSchedule(
       cumulativeDropVolts,
     });
 
-    const fuse = formatScheduleFuseLabel(edge, sourceNode, domain);
+    const fuse = formatScheduleFuseLabel(edge, sourceNode, targetNode, domain);
     const fromDesignator = resolvedDesignator(
       designators,
       edge.source,

@@ -36,6 +36,7 @@ import {
 import type { Edge, Node } from '../domain/graph';
 import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
+import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { isFuseType, type FuseType } from '../shortCircuit';
 import { solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
@@ -50,7 +51,7 @@ import {
   FUSED_BUSBAR_ALL_HANDLES,
   FUSED_BUSBAR_MINUS_HANDLES,
   FUSED_BUSBAR_PLUS_HANDLES,
-  readFusedBusbarSlotForHandle,
+  resolveFusedBusbarPlusSlotsForEdge,
 } from '../domain/fusedBusbar';
 import {
   AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
@@ -613,6 +614,14 @@ export function nominalVoltageOfCable(cable: CableModel, systemVoltageV: number)
       ? cable.solarBasisVoltageV
       : toNumber(solarDropBasisVoltageOf());
   }
+  if (cable.dcIslandVoltageV === null) return Number.NaN;
+  if (
+    typeof cable.dcIslandVoltageV === 'number' &&
+    Number.isFinite(cable.dcIslandVoltageV) &&
+    cable.dcIslandVoltageV > 0
+  ) {
+    return cable.dcIslandVoltageV;
+  }
   return systemVoltageV;
 }
 
@@ -635,6 +644,11 @@ export function buildConductionGraph(
   const nodeById = new Map(nodeList.map((node) => [node.id, node]));
   const systemVoltageV = options.systemVoltageV ?? toNumber(getSystemVoltage(nodeList));
   const batteryBanks = deriveBatteryBanks(nodeList, getBaseBatteryVoltage(nodeList));
+  const dcVoltageIslands = resolveDcVoltageIslands(nodeList, edgeList, {
+    batteryBanks,
+    systemVoltageOverrideV: options.systemVoltageV,
+    fallbackVoltageV: systemVoltageV,
+  });
   const batteryNodes = new Map(
     nodeList.filter((node) => node.type === 'battery').map((node) => [node.id, node])
   );
@@ -748,51 +762,49 @@ export function buildConductionGraph(
           )
         : undefined;
 
-    const cableProtections = protectionsOf(data, edge.id, isAc);
+    let cableProtections: ProtectionPlacement[];
     if (!isAc) {
-      const slotEndpoints: Array<{
-        node: Node;
-        handleId: string | null;
-        positionFromSourceM: number | null;
-      }> = [];
-      if (sourceNode.type === 'fusedBusbar') {
-        slotEndpoints.push({ node: sourceNode, handleId: from.handleId, positionFromSourceM: 0 });
-      }
-      if (targetNode.type === 'fusedBusbar') {
-        slotEndpoints.push({ node: targetNode, handleId: to.handleId, positionFromSourceM: lengthM });
-      }
-      const slotProtections: ProtectionPlacement[] = [];
-      for (const slotEndpoint of slotEndpoints) {
-        const slot = readFusedBusbarSlotForHandle(
-          slotEndpoint.node.data as Record<string, unknown> | undefined,
-          slotEndpoint.handleId
-        );
-        if (slot && slot.polarity === 'plus' && slot.rating !== null && slot.rating > 0) {
-          slotProtections.push({
-            device: {
-              type: 'fuse',
-              productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
-              variant: slot.fuseType,
-              ratedCurrentA: slot.rating,
-              i2A: null,
-              breakingCapacityA: slot.breakingCapacityA,
-              maxVoltageV: slot.maxVoltageV,
-            },
-            host: 'node',
-            hostId: slotEndpoint.node.id,
-            positionFromSourceM: slotEndpoint.positionFromSourceM,
-            assumedAtSource: false,
-          });
+      const resolvedSlots = resolveFusedBusbarPlusSlotsForEdge(edge, sourceNode, targetNode);
+      const slotProtections: ProtectionPlacement[] = resolvedSlots.map(({ node, endpoint, slot }) => ({
+        device: {
+          type: 'fuse',
+          productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
+          variant: slot.fuseType,
+          ratedCurrentA: slot.rating,
+          i2A: null,
+          breakingCapacityA: slot.breakingCapacityA,
+          maxVoltageV: slot.maxVoltageV,
+        },
+        host: 'node',
+        hostId: node.id,
+        positionFromSourceM: endpoint === 'source' ? 0 : lengthM,
+        assumedAtSource: false,
+      }));
+      if (slotProtections.length > 0) {
+        const hasSourceSideSlot = resolvedSlots.some((s) => s.endpoint === 'source');
+        if (!hasSourceSideSlot && sourceNode.type === 'battery') {
+          // Batterie → entfernter `fusedBusbar`-Slot: eine zusätzliche Inline-Sicherung
+          // am Batteriepol (AMP-003, ≤ 0,2 m) ist ein eigenes physisches Schutzorgan am
+          // Quellende, während die Slot-Sicherung am Zielende sitzt.
+          cableProtections = [...slotProtections, ...protectionsOf(data, edge.id, isAc)];
+        } else {
+          // Der `fusedBusbar`-Slot ist die alleinige Schutzquelle für diese Leitung;
+          // veraltete Spiegelwerte auf `edge.data.fuseSize` (Altpläne) werden ignoriert.
+          cableProtections = slotProtections;
+        }
+      } else {
+        cableProtections = protectionsOf(data, edge.id, isAc);
+        if (cableProtections.length === 0) {
+          const branchFuse = busbarBranchFusePlacement(sourceNode, from, isAc);
+          if (branchFuse) cableProtections.push(branchFuse);
         }
       }
-      if (slotProtections.length > 0) {
-        cableProtections.unshift(...slotProtections);
-      }
-      if (cableProtections.length === 0) {
-        const branchFuse = busbarBranchFusePlacement(sourceNode, from, isAc);
-        if (branchFuse) cableProtections.push(branchFuse);
-      }
+    } else {
+      cableProtections = protectionsOf(data, edge.id, isAc);
     }
+
+    const dcIslandId = carrier === 'dc' ? dcVoltageIslands.islandIdByEdgeId.get(edge.id) : undefined;
+    const dcIsland = dcIslandId ? dcVoltageIslands.islandById.get(dcIslandId) : undefined;
 
     const cable: CableModel = {
       edgeId: edge.id,
@@ -803,6 +815,14 @@ export function buildConductionGraph(
       sourceDomain: edgeDomain,
       carrier,
       ...(solarBasisVoltageV !== undefined ? { solarBasisVoltageV } : {}),
+      ...(dcIsland !== undefined
+        ? {
+            dcIslandVoltageV: dcIsland.nominalVoltageV,
+            dcIslandBankId: dcIsland.supplyingBank?.id ?? null,
+            dcIslandRole: dcIsland.role,
+            dcIslandStatus: dcIsland.status,
+          }
+        : {}),
       lengthM,
       lengthIsAssumption: data?.lengthIsAssumption === true,
       crossSectionMm2: crossSection === null ? null : toNumber(crossSection),
@@ -919,6 +939,7 @@ export function buildConductionGraph(
     shunts,
     electroblocks,
     batteryBanks,
+    dcVoltageIslands,
     batteryNodes,
     systemVoltageV,
     context: options.context ?? 'VEHICLE',

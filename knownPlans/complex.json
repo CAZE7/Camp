@@ -134,7 +134,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 10,
+          "crossSection": 16,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -373,13 +373,12 @@
       {
         "data": {
           "autoWired": false,
-          "crossSection": 16,
+          "crossSection": 25,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 25,
-          "fuseType": "midi",
+          "fuseType": "classT",
           "fuseWarning": false,
-          "i2A": 54,
           "length": 5
         },
         "id": "e-starter-dcdc",
@@ -860,8 +859,7 @@
         "data": {
           "crossSection": 16,
           "fuseSize": 40,
-          "fuseType": "midi",
-          "i2A": 54,
+          "fuseType": "classT",
           "length": 5
         },
         "id": "e-starter-dcdc",

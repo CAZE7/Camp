@@ -381,7 +381,7 @@ Kompakte Übersicht aller 40 deterministischen Prüfregeln der Verifikations-Eng
 | `AMP-009-ac-input-limit` | 3 | AC-Eingangslimit des Kombi-Wechselrichters | Herstellerangabe AC-Eingangsstromgrenze (Kombi-Wechselrichter / Landstrom-Absicherung) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `AMP-010-busbar-ampacity` | 3 | Dauerstrom-Belastbarkeit der DC-Sammelschiene | Herstellerangabe Dauerstrom-Belastbarkeit (DC-Sammelschiene / Sicherungsverteiler) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `AMP-011-shunt-ampacity` | 3 | Dauerstrom-Belastbarkeit des Batterie-Shunts | Herstellerangabe Dauerstrom-Belastbarkeit (Batteriemonitor / Messshunt) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
-| `AMP-012-powerstation-dc-out` | 3 | Dauerstrom-Belastbarkeit des 12-V-DC-Ausgangs der Powerstation | Herstellerangabe Dauerstrom-Belastbarkeit (Powerstation 12-V-DC-Ausgang) — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
+| `AMP-012-powerstation-dc-out` | 3 | 12-V-DC-Ausgangsbelastbarkeit der Powerstation | Herstellerangabe 12-V-DC-Ausgangsstrom (Powerstation) — ohne belegte Klausel | MODEL_ASSUMPTION | CRITICAL_SAFETY |
 | `VDR-001-voltage-drop-edge` | 4 | Spannungsfall einer Leitung | CAMP-Planungsvorgabe ΔU-Budget (DIN VDE 0298-4 enthält keine Spannungsfall-Grenzwerte) — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `VDR-002-voltage-drop-path` | 4 | Spannungsfall über den Gesamtpfad | CAMP-Planungsvorgabe ΔU-Budget — ohne belegte Klausel | MODEL_ASSUMPTION | CODE_VIOLATION |
 | `PWR-001-energy-balance` | 4 | Energiebilanz (Peukert) | CAMP-Modell (Peukert, lib/peukert.ts) — ohne belegte Klausel | MODEL_ASSUMPTION | EFFICIENCY_WARNING |
@@ -3642,7 +3642,7 @@ Tagesenergie aus den Startwerten: 880 Wh, ohne Leerlauf des Wechselrichters. Das
 | Batteriecomputer (Shunt) → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
 | Solarmodul → MPPT | 3 m | 6 mm² | 20 A ATO |
 | MPPT → Plus-Sammelschiene | 1 m | 10 mm² | 30 A ATO |
-| Starterbatterie → Ladebooster | 5 m | 25 mm² | 40 A MIDI |
+| Starterbatterie → Ladebooster | 5 m | 25 mm² | 40 A Class T |
 | Ladebooster → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
 | Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A MIDI |
 | Sicherungskasten → Kühlschrank | 3 m | 4 mm² | 10 A ATO |
@@ -3745,7 +3745,7 @@ Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. D
 | Bordbatterie − → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
 | Solarmodul → MPPT | 4 m | 10 mm² | 25 A ATO |
 | MPPT → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
-| Starterbatterie → Ladebooster | 5 m | 16 mm² | 40 A MIDI |
+| Starterbatterie → Ladebooster | 5 m | 16 mm² | 40 A Class T |
 | Ladebooster → Plus-Sammelschiene | 1 m | 10 mm² | 25 A ATO |
 | Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A MIDI |
 | Sicherungskasten → Kühlschrank | 3 m | 4 mm² | 10 A ATO |

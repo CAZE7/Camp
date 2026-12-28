@@ -1,5 +1,5 @@
 import type { Node } from '../domain/graph'; // ARCH-001
-import { readFusedBusbarSlotForHandle, type FusedBusbarSlotConfig } from '../domain/fusedBusbar';
+import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
 import { VDE_SIZES, calculateCrossSection, isFuseFeasible, crossSectionForFuse } from '../electrical';
 import { getCableCurrents } from '../electricalGraph/currentFlow';
 import {
@@ -10,6 +10,7 @@ import {
   mm2,
   scaleVolts,
   subtractVolts,
+  volts,
   ZERO_AMPS,
   ZERO_VOLTS,
   type Amps,
@@ -47,6 +48,7 @@ import {
   shortCircuitAtFuseA,
   type FuseType,
 } from '../shortCircuit'; // DOM-002
+import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { loadClassOf } from '../verify/graph';
 import { voltageDropBudgetPercent } from '../verify/physics';
 
@@ -303,12 +305,26 @@ export function sizeDcEdges(
     );
     return result.hasSupplyPath ? result.supply : result.any;
   };
-  const dropLimit = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_FRACTION);
-  const perEdgeCap = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION);
-  const loadDropBudgetOf = (loadNode: Node): { limit: Volts; edgeCap: Volts } => {
+  const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
+  const edgeNominalVoltage = (edge: CableEdge): Volts => {
+    const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
+    const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+    return island?.nominalVoltageV !== null && island?.nominalVoltageV !== undefined
+      ? volts(island.nominalVoltageV)
+      : sysVoltage;
+  };
+  const nodeNominalVoltage = (nodeId: string): Volts => {
+    const islandId = dcIslands.islandIdByNodeId.get(nodeId);
+    const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+    return island?.nominalVoltageV !== null && island?.nominalVoltageV !== undefined
+      ? volts(island.nominalVoltageV)
+      : sysVoltage;
+  };
+  const loadDropBudgetOf = (loadNode: Node, basisVoltage: Volts): { limit: Volts; edgeCap: Volts } => {
     const budgetFraction = voltageDropBudgetPercent(loadClassOf(loadNode)) / 100;
-    const limit = scaleVolts(sysVoltage, budgetFraction);
-    const edgeCap = limit < perEdgeCap ? limit : perEdgeCap;
+    const limit = scaleVolts(basisVoltage, budgetFraction);
+    const baseEdgeCap = scaleVolts(basisVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION);
+    const edgeCap = limit < baseEdgeCap ? limit : baseEdgeCap;
     return { limit, edgeCap };
   };
   // AUDIT ELE-007 / NsMp: Panel-Zuleitungen bekommen ihr Drop-Budget an der
@@ -326,9 +342,13 @@ export function sizeDcEdges(
     const targetNode = nodeMap.get(edge.target);
     const panel = solarPanelEndOf(sourceNode, targetNode);
     if (panel) return solarDropBudgetOf(edge);
+    const basisVoltage = edgeNominalVoltage(edge);
     const loadNode = dcLoadEndOf(sourceNode, targetNode);
-    if (loadNode) return loadDropBudgetOf(loadNode);
-    return { limit: dropLimit, edgeCap: perEdgeCap };
+    if (loadNode) return loadDropBudgetOf(loadNode, basisVoltage);
+    return {
+      limit: scaleVolts(basisVoltage, VDE_MAX_DC_DROP_FRACTION),
+      edgeCap: scaleVolts(basisVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION),
+    };
   };
 
   const sizeEdge = (edge: CableEdge, allowedOwn: Volts): Mm2 => {
@@ -429,7 +449,7 @@ export function sizeDcEdges(
 
   for (const loadNode of nodes) {
     if (loadNode.type !== 'consumer' && loadNode.type !== 'inverter') continue;
-    const loadDropLimit = loadDropBudgetOf(loadNode).limit;
+    const loadDropLimit = loadDropBudgetOf(loadNode, nodeNominalVoltage(loadNode.id)).limit;
     if (dropAt(loadNode.id) <= loadDropLimit) continue;
     const chain = chainOf(loadNode.id, new Set<string>());
     if (chain.length === 0) continue;
@@ -469,34 +489,6 @@ export function sizeDcEdges(
   }
 
   syncPairedDcBranchConductors(dcEdges, nodes);
-}
-
-function fusedBusbarPlusSlotForEdge(
-  edge: CableEdge,
-  sourceNode: Node | undefined,
-  targetNode: Node | undefined
-): (FusedBusbarSlotConfig & { polarity: 'plus' | 'minus' }) | null {
-  const fromSource =
-    sourceNode?.type === 'fusedBusbar'
-      ? readFusedBusbarSlotForHandle(
-          sourceNode.data as Record<string, unknown> | undefined,
-          edge.sourceHandle
-        )
-      : null;
-  if (fromSource && fromSource.polarity === 'plus' && fromSource.rating !== null && fromSource.rating > 0) {
-    return fromSource;
-  }
-  const fromTarget =
-    targetNode?.type === 'fusedBusbar'
-      ? readFusedBusbarSlotForHandle(
-          targetNode.data as Record<string, unknown> | undefined,
-          edge.targetHandle
-        )
-      : null;
-  if (fromTarget && fromTarget.polarity === 'plus' && fromTarget.rating !== null && fromTarget.rating > 0) {
-    return fromTarget;
-  }
-  return null;
 }
 
 function isFusedBusbarSlotUnsafe(
@@ -563,15 +555,27 @@ export function applyFuseSizes(
       edge.data.crossSection = cs;
     }
 
-    const fusedBusbarSlot = fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
-    if (fusedBusbarSlot && fusedBusbarSlot.rating !== null) {
-      edge.data.fuseSize = fusedBusbarSlot.rating;
-      if (fusedBusbarSlot.fuseType) edge.data.fuseType = fusedBusbarSlot.fuseType;
-      if (fusedBusbarSlot.maxVoltageV !== null) edge.data.fuseMaxVoltageV = fusedBusbarSlot.maxVoltageV;
-      if (fusedBusbarSlot.breakingCapacityA !== null) {
-        edge.data.fuseBreakingCapacity = fusedBusbarSlot.breakingCapacityA;
+    const resolvedBusbarSlot = resolveFusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
+    if (resolvedBusbarSlot) {
+      // Die Sicherung sitzt physisch im `fusedBusbar`-Slot (Single Source of Truth):
+      // keine Spiegelung auf Kantenfelder, und veraltete Spiegelwerte entfernen.
+      delete edge.data.fuseSize;
+      delete edge.data.fuseType;
+      delete edge.data.fuseMaxVoltageV;
+      delete edge.data.fuseBreakingCapacity;
+      delete edge.data.fuseOffset;
+      delete edge.data.i2A;
+      const slotRating = resolvedBusbarSlot.slot.rating;
+      if (sizing.valid && cs <= MAX_CROSS_SECTION && slotRating > sizing.maxFuse(cs)) {
+        const larger = VDE_SIZES.find(
+          (s) => s > cs && s <= MAX_CROSS_SECTION && slotRating <= sizing.maxFuse(s)
+        );
+        if (larger !== undefined) {
+          cs = mm2(larger);
+          edge.data.crossSection = cs;
+        }
       }
-      edge.data.fuseWarning = isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, fuseCurrent, cs, sizing);
+      edge.data.fuseWarning = isFusedBusbarSlotUnsafe(slotRating, fuseCurrent, cs, sizing);
       continue;
     }
 
@@ -631,7 +635,12 @@ export function applyFuseSizes(
       if (!downstreamEdges) continue;
       let maxDownstreamFuse = 0;
       for (const edge of downstreamEdges) {
-        const fuse = Number(edge.data?.fuseSize ?? 0);
+        const slot = resolveFusedBusbarPlusSlotForEdge(
+          edge,
+          nodeMap.get(edge.source),
+          nodeMap.get(edge.target)
+        );
+        const fuse = slot ? slot.slot.rating : Number(edge.data?.fuseSize ?? 0);
         if (Number.isFinite(fuse) && fuse > maxDownstreamFuse) maxDownstreamFuse = fuse;
       }
       if (maxDownstreamFuse <= 0) continue;
@@ -660,6 +669,11 @@ export function applyFuseSizes(
           srcNode?.type !== 'fusedBusbar' &&
           srcNode?.type !== 'fuse'
         ) {
+          continue;
+        }
+        // Slot-geschützte `fusedBusbar`-Abgänge tragen ihre Sicherung im Knoten-Slot,
+        // nicht auf `edge.data.fuseSize`.
+        if (resolveFusedBusbarPlusSlotForEdge(upstream, srcNode, nodeMap.get(upstream.target))) {
           continue;
         }
         if (!upstream.data) upstream.data = {};
@@ -913,10 +927,12 @@ export function markInfeasibleSizing(
     const infeasible = isPlusConductor
       ? !sizing.isFuseFeasible(checkCurrent, lookupCs)
       : checkCurrent > sizing.iz(lookupCs);
-    const fusedBusbarSlot = isPlusConductor ? fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode) : null;
+    const fusedBusbarSlot = isPlusConductor
+      ? resolveFusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode)
+      : null;
     const slotUnsafe =
-      fusedBusbarSlot !== null && fusedBusbarSlot.rating !== null
-        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, checkCurrent, cs, sizing)
+      fusedBusbarSlot !== null
+        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.slot.rating, checkCurrent, cs, sizing)
         : false;
     // Ungültige Verlegebedingungen sind eine DATENLÜCKE, kein Rechenfehler:
     // die Leitung wird als nicht ausführbar markiert, statt still mit der
@@ -967,16 +983,15 @@ export function applyFuseTypes(
   allEdges: readonly CableEdge[] = dcEdges
 ): void {
   const batteries = nodes.filter((n) => n.type === 'battery');
+  const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   let solarTopology: ReturnType<typeof solarArrayTopologyOf> | undefined;
-
   for (const edge of dcEdges) {
     const data = edge.data;
     const fuseSizeA = Number(data?.fuseSize);
     if (!data || !(fuseSizeA > 0)) continue;
     if (data.edgeDomain === 'AC_230V') continue;
     if (isFuseType(data.fuseType) || Number(data.fuseBreakingCapacity) > 0) continue;
-
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     const isSolar = data.edgeDomain === 'Solar' || solarPanelEndOf(sourceNode, targetNode) !== undefined;
@@ -990,8 +1005,26 @@ export function applyFuseTypes(
       evalVoltage = pvContext.voltageV;
       ik = pvContext.faultCurrentA;
     } else {
-      evalVoltage = sysVoltage;
-      ik = shortCircuitAtFuseA(batteries, data.fuseOffset, data.crossSection, sysVoltage);
+      const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
+      const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+      if (
+        island &&
+        (island.status === 'voltage-conflict' ||
+          island.status === 'unassigned-bank-topology' ||
+          island.nominalVoltageV === null)
+      ) {
+        continue; // Inselspannung / Banktopologie nicht eindeutig → ehrlich nichts erfinden
+      }
+      evalVoltage = island?.nominalVoltageV ?? sysVoltage;
+      const bankId = island?.supplyingBank?.id;
+      ik = shortCircuitAtFuseA(
+        batteries,
+        data.fuseOffset,
+        data.crossSection,
+        evalVoltage,
+        dcIslands.batteryBanks,
+        bankId
+      );
       if (ik === null) continue; // Bank nicht schätzbar → ehrlich nichts erfinden
     }
 

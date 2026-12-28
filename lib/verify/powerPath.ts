@@ -145,6 +145,13 @@ function missingDatum(cable: CableModel): string {
   if (cable.lengthM === null) missing.push('Länge');
   if (cable.crossSectionMm2 === null) missing.push('Querschnitt');
   if (cable.currentA === null) missing.push('Betriebsstrom');
+  if (cable.dcIslandVoltageV === null) {
+    missing.push(
+      cable.dcIslandStatus === 'voltage-conflict'
+        ? 'eindeutige Inselspannung (Spannungskonflikt)'
+        : 'eindeutige Inselspannung (Banktopologie)'
+    );
+  }
   return missing.join(', ');
 }
 

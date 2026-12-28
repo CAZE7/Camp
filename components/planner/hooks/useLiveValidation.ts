@@ -1642,8 +1642,9 @@ export function useLiveValidation(
       }
     }
 
-    // AMP-012-powerstation-dc-out wird direkt von lib/verify (Pass 3) geprüft
-    // und über verificationWarnings(activeReport) eingespeist (Regel D).
+    // --- Rule AMP-012: Powerstation 12-V-DC-Ausgang ---
+    // Wird zentral in `lib/verify/ampacity.ts` (`checkPowerstationDcOutAmpacity`)
+    // geprüft und oben über `verificationWarnings(report)` in `warnings` eingespeist.
 
     // --- Rule E: DC-DC Charger Connection ---
     dcdcChargers.forEach((charger) => {
