@@ -406,4 +406,25 @@ describe('SeoPage', () => {
       'focus-visible:outline-oxide'
     );
   });
+
+  it('rendert übergebene calculatorSlots im zugehörigen Abschnitt und wirft bei fehlendem Slot', () => {
+    const mitRechner: SeoPageContent = {
+      ...SEITE,
+      sections: [{ id: 'rechner', heading: 'Spannungsfall berechnen', calculator: 'spannungsabfall' }],
+    };
+
+    render(
+      <SeoPage
+        page={mitRechner}
+        calculatorSlots={{
+          spannungsabfall: <div data-testid="slot-spannungsabfall">Eingebetteter Rechner</div>,
+        }}
+      />
+    );
+    expect(screen.getByTestId('slot-spannungsabfall')).toHaveTextContent('Eingebetteter Rechner');
+
+    expect(() => render(<SeoPage page={mitRechner} />)).toThrow(
+      /verlangt Rechner „spannungsabfall“.*calculatorSlots/
+    );
+  });
 });

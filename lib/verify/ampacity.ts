@@ -918,6 +918,9 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     // der Batteriebank (der MPPT trennt die Seiten). Eine 1-kA-ATO gegen
     // 3,2 kA Bank-I_k zu prüfen, war ein falscher kritischer Befund.
     if (cable.carrier === 'solar') continue;
+    // DC-Inseln ohne Batterie (z. B. isolierter Powerstation-Kreis) sehen keinen
+    // Kurzschlussstrom einer unverbundenen Batteriebank im selben Plan.
+    if (cable.dcIslandStatus === 'no-battery') continue;
     const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
     const placements = protectingPlacements(
       cable,
@@ -968,15 +971,7 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
                 context.graph.batteryBanks,
                 cable.dcIslandBankId
               )
-            : cable.dcIslandStatus === 'no-battery'
-              ? shortCircuitAtFuseA(
-                  batteries,
-                  position,
-                  cable.crossSectionMm2 ?? undefined,
-                  cableVoltageV,
-                  context.graph.batteryBanks
-                )
-              : null
+            : null
           : shortCircuitAtFuseA(
               batteries,
               position,
@@ -2130,12 +2125,17 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
       continue;
     }
 
-    const dcOutCables = cablesAt(context.graph, ps.id).filter(
-      (cable) =>
-        isDcLike(cable) &&
-        cable.from.nodeId === ps.id &&
-        (cable.from.handleId === 'dc_out_plus' || cable.from.handleId === 'plus')
-    );
+    const isPsDcOutPort = (port: { nodeId: string; handleId: string | null }): boolean =>
+      port.nodeId === ps.id && (port.handleId === 'dc_out_plus' || port.handleId === 'plus');
+
+    const seenEdgeIds = new Set<string>();
+    const dcOutCables = cablesAt(context.graph, ps.id).filter((cable) => {
+      if (!isDcLike(cable)) return false;
+      if (!(isPsDcOutPort(cable.from) || isPsDcOutPort(cable.to))) return false;
+      if (seenEdgeIds.has(cable.edgeId)) return false;
+      seenEdgeIds.add(cable.edgeId);
+      return true;
+    });
     if (dcOutCables.length === 0) continue;
 
     if (dcOutCables.some((cable) => cable.currentA === null)) {

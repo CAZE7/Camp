@@ -211,28 +211,47 @@ export function resolveSizingHandoffForSchematic(
         referenceVoltageV > 0
       ) {
         const sizing = sizeCable(cableTarget.currentA, cableTarget.lengthM, referenceVoltageV);
-        if (sizing.exceedsStandardRange) {
+        if (shouldRecomputeCable && !sizing.exceedsStandardRange) {
+          cable = {
+            source: cableTarget.source,
+            sourceCrossSectionMm2: null,
+            ...(cableTarget.systemVoltageV !== undefined
+              ? { sourceVoltageV: cableTarget.systemVoltageV }
+              : {}),
+            currentA: cableTarget.currentA,
+            lengthM: cableTarget.lengthM,
+            crossSectionMm2: sizing.crossSectionMm2,
+            fuseA: sizing.fuseA,
+            maxFuseA: sizing.maxFuseA,
+            effectiveVoltageV: voltageCompatibility.schematicVoltageV,
+            recomputed: true,
+            exceedsStandardRange: false,
+            requiredCrossSectionMm2: sizing.requiredCrossSectionMm2,
+          };
+        } else if (sizing.exceedsStandardRange) {
           requiredCrossSectionMm2 = sizing.requiredCrossSectionMm2;
         }
       }
-      cable = {
-        source: cableTarget.source,
-        sourceCrossSectionMm2: null,
-        ...(cableTarget.systemVoltageV !== undefined ? { sourceVoltageV: cableTarget.systemVoltageV } : {}),
-        currentA: cableTarget.currentA,
-        lengthM: cableTarget.lengthM,
-        crossSectionMm2: null,
-        fuseA: null,
-        maxFuseA: null,
-        ...(shouldRecomputeCable
-          ? { effectiveVoltageV: voltageCompatibility.schematicVoltageV }
-          : cableTarget.systemVoltageV !== undefined
-            ? { effectiveVoltageV: cableTarget.systemVoltageV }
-            : {}),
-        recomputed: shouldRecomputeCable,
-        exceedsStandardRange: true,
-        ...(requiredCrossSectionMm2 !== undefined ? { requiredCrossSectionMm2 } : {}),
-      };
+      if (!cable) {
+        cable = {
+          source: cableTarget.source,
+          sourceCrossSectionMm2: null,
+          ...(cableTarget.systemVoltageV !== undefined ? { sourceVoltageV: cableTarget.systemVoltageV } : {}),
+          currentA: cableTarget.currentA,
+          lengthM: cableTarget.lengthM,
+          crossSectionMm2: null,
+          fuseA: null,
+          maxFuseA: null,
+          ...(shouldRecomputeCable
+            ? { effectiveVoltageV: voltageCompatibility.schematicVoltageV }
+            : cableTarget.systemVoltageV !== undefined
+              ? { effectiveVoltageV: cableTarget.systemVoltageV }
+              : {}),
+          recomputed: shouldRecomputeCable,
+          exceedsStandardRange: true,
+          ...(requiredCrossSectionMm2 !== undefined ? { requiredCrossSectionMm2 } : {}),
+        };
+      }
     } else if (shouldRecomputeCable) {
       const sizing = sizeCable(
         cableTarget.currentA,

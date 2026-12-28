@@ -269,6 +269,30 @@ export const CALCULATOR_BUNDLE_MARKERS: readonly { id: CalculatorId; markers: re
   { id: 'ladebooster', markers: ['ladebooster-kapazitaet', 'ladebooster-fahrzeit'] },
 ];
 
+/**
+ * Kennungen der serverseitig gerenderten Referenzrechnung (`CalculatorSummaryFallback` /
+ * `lib/calculatorSummaries.ts`). Sie dürfen auf KEINER Route im initialen Client-JS
+ * landen — auch nicht auf Rechnerseiten.
+ */
+export const CALCULATOR_SUMMARY_MARKERS: readonly string[] = [
+  'Standard-Referenzrechnung',
+  'data-calculator-summary',
+  'Interaktiver Rechner wird geladen',
+];
+
+/**
+ * Kennungen der Berechnungs- und VDE-Kernmodule (`lib/*Sizing.ts`, `lib/vde-standards.ts`).
+ * Auf rechnerfreien Routen dürfen sie nicht im initialen Skriptbestand erscheinen.
+ */
+export const CALCULATOR_SIZING_MARKERS: readonly { module: string; markers: readonly string[] }[] = [
+  { module: 'cableSizing', markers: ['VDE_SIZES ist leer'] },
+  { module: 'batterySizing', markers: ['VDE_BATTERY_DOD kennt sie nicht'] },
+  { module: 'vde-standards', markers: ['VDE_BATTERY_DOD ohne LiFePO4-Eintrag'] },
+  { module: 'solarSizing', markers: ['Der angesetzte Ertrag ist nach Abschlag 0'] },
+  { module: 'inverterSizing', markers: ['Verbraucherleistung muss eine endliche Zahl'] },
+  { module: 'ladeboosterSizing', markers: ['über 120 A – Einzelfall prüfen'] },
+];
+
 /** Rechnerkomponenten, deren Code im initial geladenen Skriptbestand vorkommt. */
 export function calculatorBundlesLoaded(
   html: string,
@@ -285,14 +309,43 @@ export function calculatorBundlesLoaded(
   return [...loaded].sort();
 }
 
-/** Verhindert, dass ein Text-Ratgeber Rechner-Code herunterlädt, den er nicht rendert. */
+/** Prüft, ob die serverseitige Rechner-Referenzrechnung in Client-Skripte geleakt ist. */
+export function calculatorSummaryLoaded(
+  html: string,
+  resolveChunk: (source: string) => string | null
+): boolean {
+  for (const source of scriptSources(html)) {
+    const code = resolveChunk(source);
+    if (code === null) continue;
+    if (CALCULATOR_SUMMARY_MARKERS.some((marker) => code.includes(marker))) return true;
+  }
+  return false;
+}
+
+/** Berechnungs- und VDE-Module, deren Code im initial geladenen Skriptbestand vorkommt. */
+export function calculatorSizingModulesLoaded(
+  html: string,
+  resolveChunk: (source: string) => string | null
+): string[] {
+  const loaded = new Set<string>();
+  for (const source of scriptSources(html)) {
+    const code = resolveChunk(source);
+    if (code === null) continue;
+    for (const entry of CALCULATOR_SIZING_MARKERS) {
+      if (entry.markers.some((marker) => code.includes(marker))) loaded.add(entry.module);
+    }
+  }
+  return [...loaded].sort();
+}
+
+/** Verhindert, dass ein Text-Ratgeber Rechner-, Summary- oder Berechnungs-Code herunterlädt. */
 export function checkCalculatorBundles(
   file: string,
   html: string,
   options: { resolveChunk: (source: string) => string | null; allowed?: readonly CalculatorId[] }
 ): Finding[] {
   const allowed = new Set(options.allowed ?? []);
-  return calculatorBundlesLoaded(html, options.resolveChunk)
+  const findings: Finding[] = calculatorBundlesLoaded(html, options.resolveChunk)
     .filter((calculator) => !allowed.has(calculator))
     .map((calculator) => ({
       severity: 'fehler' as const,
@@ -300,6 +353,29 @@ export function checkCalculatorBundles(
       rule: 'rechner-bundle',
       message: `Der ${calculator}-Rechner wird im initialen Skriptbestand geladen, obwohl die Seite ihn nicht rendert.`,
     }));
+
+  if (calculatorSummaryLoaded(html, options.resolveChunk)) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'rechner-summary-bundle',
+      message:
+        'Die Rechner-Referenzrechnung (CalculatorSummaryFallback / calculatorSummaries) wird im initialen Client-Skriptbestand geladen — sie muss serverseitig gerendert bleiben.',
+    });
+  }
+
+  if (allowed.size === 0) {
+    for (const mod of calculatorSizingModulesLoaded(html, options.resolveChunk)) {
+      findings.push({
+        severity: 'fehler',
+        file,
+        rule: 'rechner-sizing-bundle',
+        message: `Das Berechnungsmodul „${mod}“ wird im initialen Skriptbestand einer rechnerfreien Seite geladen.`,
+      });
+    }
+  }
+
+  return findings;
 }
 
 /** Gemessene unkomprimierte Erstaufbau-Skripte gegen ein Seitenbudget prüfen. */

@@ -1206,4 +1206,336 @@ describe('lib/verify/autoFixPlan', () => {
     // Rückleiter ohne crossSection wird übersprungen
     expect(planRet.edgeDiffs.find((d) => d.edgeId === 'e-inv-m')).toBeUndefined();
   });
+
+  it('blockiert 32-V-ATO-Sicherung auf einer 48-V-Nebeninsel trotz 12,8-V-Hausbatterie (I_b > I_n und I_n > I_z)', () => {
+    const nodes: Node[] = [
+      fixtureNode('house12', 'battery', {
+        label: '12V Hausbatterie',
+        role: 'house',
+        nominalVoltage: 12.8,
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        internalResistance: 5,
+      }),
+      fixtureNode('dcdc', 'dcdcCharger', {
+        label: 'DC-DC 12/48',
+        amps: 10,
+        efficiency: 0.9,
+      }),
+      fixtureNode('aux48', 'battery', {
+        label: '48V Nebenbank',
+        role: 'starter',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        internalResistance: 12,
+      }),
+      fixtureNode('load48a', 'consumer', { label: '48V Last A', watts: 768, hours: 1 }),
+      fixtureNode('load48b', 'consumer', { label: '48V Last B', watts: 240, hours: 1 }),
+    ];
+    // 12,8-V-Hausbank (systemVoltageV = 12,8 V) + galvanisch über DC-DC getrennte 51,2-V-Insel:
+    // - e-48v-ib: 768 W @ 51,2 V ≈ 15 A auf 6 mm² mit 10-A-ATO (I_b > I_n)
+    // - e-48v-in: 240 W @ 51,2 V ≈ 4,7 A auf 2,5 mm² mit 30-A-ATO (I_n > I_z)
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-house-dcdc-p', 'house12', 'plus', 'dcdc', 'plus', {
+        crossSection: 16,
+        length: 1,
+        fuseSize: 60,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-house-dcdc-m', 'house12', 'minus', 'dcdc', 'minus', {
+        crossSection: 16,
+        length: 1,
+      }),
+      fixtureEdge('e-dcdc-aux-p', 'dcdc', 'plus', 'aux48', 'plus', {
+        crossSection: 6,
+        length: 1,
+        fuseSize: 30,
+        fuseType: 'mrbf',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-dcdc-aux-m', 'dcdc', 'minus', 'aux48', 'minus', {
+        crossSection: 6,
+        length: 1,
+      }),
+      fixtureEdge('e-48v-ib', 'aux48', 'plus', 'load48a', 'plus', {
+        crossSection: 6,
+        length: 1,
+        fuseSize: 10,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-48v-ib-m', 'aux48', 'minus', 'load48a', 'minus', {
+        crossSection: 6,
+        length: 1,
+      }),
+      fixtureEdge('e-48v-in', 'aux48', 'plus', 'load48b', 'plus', {
+        crossSection: 2.5,
+        length: 1,
+        fuseSize: 30,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-48v-in-m', 'aux48', 'minus', 'load48b', 'minus', {
+        crossSection: 2.5,
+        length: 1,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+
+    expect(plan.converged).toBe(false);
+    expect(plan.edgeDiffs.find((d) => d.edgeId === 'e-48v-ib')?.proposed.fuseSize).toBeUndefined();
+    expect(plan.edgeDiffs.find((d) => d.edgeId === 'e-48v-in')?.proposed.fuseSize).toBeUndefined();
+    expect(plan.edgeDiffs.find((d) => d.edgeId === 'e-48v-in')?.proposed.crossSection).toBeUndefined();
+
+    const manualIb = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-48v-ib'
+    );
+    expect(manualIb?.remedy).toContain('32 V');
+    expect(manualIb?.remedy).toContain('MRBF');
+
+    const manualIn = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-48v-in'
+    );
+    expect(manualIn?.remedy).toContain('32 V');
+    expect(manualIn?.remedy).toContain('MRBF');
+  });
+
+  it('patcht gültige 32-V-ATO-Sicherung auf der 12-V-Starterinsel in einem 51,2-V-Hausplan', () => {
+    const nodes: Node[] = [
+      fixtureNode('starter12', 'battery', {
+        label: 'Starterbatterie',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+        internalResistance: 8,
+      }),
+      fixtureNode('dcdc', 'dcdcCharger', {
+        label: 'Orion-Tr Smart 12/48',
+        amps: 10,
+        efficiency: 0.87,
+      }),
+      fixtureNode('house48', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        internalResistance: 12,
+      }),
+      fixtureNode('radio', 'consumer', { label: 'Radio', watts: 120, hours: 2 }),
+      fixtureNode('house-load', 'consumer', { label: '48V Last', watts: 240, hours: 2 }),
+    ];
+    // 51,2-V-Hausplan (systemVoltageV = 51,2 V) mit 12-V-Starterinsel:
+    // Radio 120 W @ 12 V = 10 A auf 2,5 mm² (I_z = 16,1 A) mit 5-A-ATO (I_b > I_n).
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-starter-dcdc-p', 'starter12', 'plus', 'dcdc', 'plus', {
+        crossSection: 16,
+        length: 1,
+        fuseSize: 60,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-starter-dcdc-m', 'starter12', 'minus', 'dcdc', 'minus', {
+        crossSection: 16,
+        length: 1,
+      }),
+      fixtureEdge('e-starter-radio-p', 'starter12', 'plus', 'radio', 'plus', {
+        crossSection: 2.5,
+        length: 1,
+        fuseSize: 5,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-starter-radio-m', 'starter12', 'minus', 'radio', 'minus', {
+        crossSection: 2.5,
+        length: 1,
+      }),
+      fixtureEdge('e-dcdc-house-p', 'dcdc', 'plus', 'house48', 'plus', {
+        crossSection: 10,
+        length: 1,
+        fuseSize: 30,
+        fuseType: 'mrbf',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-dcdc-house-m', 'dcdc', 'minus', 'house48', 'minus', {
+        crossSection: 10,
+        length: 1,
+      }),
+      fixtureEdge('e-house-load-p', 'house48', 'plus', 'house-load', 'plus', {
+        crossSection: 10,
+        length: 1,
+        fuseSize: 30,
+        fuseType: 'mrbf',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-house-load-m', 'house48', 'minus', 'house-load', 'minus', {
+        crossSection: 10,
+        length: 1,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const radioDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-starter-radio-p');
+
+    expect(radioDiff).toBeDefined();
+    expect(radioDiff?.proposed.fuseSize).toBeGreaterThanOrEqual(10);
+    expect(radioDiff?.proposed.fuseSize).toBeLessThanOrEqual(16);
+    expect(
+      plan.simulatedReport.events.filter(
+        (event) =>
+          event.kind === 'VIOLATION' &&
+          event.ruleId === 'AMP-001-ib-in-iz' &&
+          event.entity.id === 'e-starter-radio-p'
+      )
+    ).toEqual([]);
+  });
+
+  it.each([
+    { fuseType: 'mega' as const, initialOverFuse: 40, minCurrentA: 40 },
+    { fuseType: 'midi' as const, initialOverFuse: 30, minCurrentA: 30 },
+    { fuseType: 'mrbf' as const, initialOverFuse: 30, minCurrentA: 30 },
+    { fuseType: 'classT' as const, initialOverFuse: 100, minCurrentA: 100 },
+  ])(
+    'schlägt bei 12 V / 120 W / 2,5 mm² niemals eine 10-A-Sicherung für $fuseType vor und meldet keine Scheinkonvergenz',
+    ({ fuseType, initialOverFuse, minCurrentA }) => {
+      const makePlan = (fuseSize: number) => {
+        const nodes: Node[] = [
+          houseBattery('bat1', 200, 15),
+          fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 120, hours: 4 }),
+          fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+        ];
+        const edges: PlanEdge[] = [
+          fixtureEdge('e-branch', 'bat1', 'plus', 'load1', 'plus', {
+            crossSection: 2.5,
+            length: 1,
+            fuseSize,
+            fuseType,
+            fuseOffset: 0.1,
+          }),
+          fixtureEdge('e-branch-m', 'bat1', 'minus', 'load1', 'minus', {
+            crossSection: 2.5,
+            length: 1,
+          }),
+          fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+        ];
+        return computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+      };
+
+      // Fall A: I_n > I_z (z. B. 40-A-MEGA auf 2,5 mm² mit I_z = 16,1 A)
+      const planOver = makePlan(initialOverFuse);
+      const diffOver = planOver.edgeDiffs.find((d) => d.edgeId === 'e-branch');
+      expect(diffOver?.proposed.fuseSize).toBeUndefined();
+      expect(planOver.converged).toBe(false);
+      const manualOver = planOver.remainingManualItems.find(
+        (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-branch'
+      );
+      expect(manualOver).toBeDefined();
+      expect(manualOver?.remedy).toContain(`${minCurrentA} A`);
+
+      // Fall B: I_b > I_n (z. B. 5-A-Wert unterhalb von minCurrentA)
+      const planUnder = makePlan(5);
+      const diffUnder = planUnder.edgeDiffs.find((d) => d.edgeId === 'e-branch');
+      expect(diffUnder?.proposed.fuseSize).toBeUndefined();
+      expect(planUnder.converged).toBe(false);
+      const manualUnder = planUnder.remainingManualItems.find(
+        (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-branch'
+      );
+      expect(manualUnder).toBeDefined();
+      expect(manualUnder?.remedy).toContain(`${minCurrentA} A`);
+    }
+  );
+
+  it('blockiert Sicherungs-Patches bei voltage-conflict und unassigned-bank-topology und meldet manuellen Prüfbedarf (Regel M)', () => {
+    const buildAmbiguousIsland = (mode: 'voltage-conflict' | 'unassigned-bank-topology') => {
+      const b1Data =
+        mode === 'voltage-conflict'
+          ? {
+              label: '12V Bank',
+              role: 'house',
+              nominalVoltage: 12.8,
+              capacity: 100,
+              chemistry: 'LiFePO4',
+              bankId: 'bank-mixed',
+              bankTopology: 'parallel',
+            }
+          : {
+              label: 'Haus 1',
+              role: 'house',
+              nominalVoltage: 12.8,
+              capacity: 100,
+              chemistry: 'LiFePO4',
+            };
+      const b2Data =
+        mode === 'voltage-conflict'
+          ? {
+              label: '24V Bank',
+              role: 'house',
+              nominalVoltage: 25.6,
+              capacity: 100,
+              chemistry: 'LiFePO4',
+              bankId: 'bank-mixed',
+              bankTopology: 'parallel',
+            }
+          : {
+              label: 'Haus 2',
+              role: 'house',
+              nominalVoltage: 12.8,
+              capacity: 100,
+              chemistry: 'LiFePO4',
+            };
+
+      const nodes: Node[] = [
+        fixtureNode('b1', 'battery', b1Data),
+        fixtureNode('b2', 'battery', b2Data),
+        fixtureNode('bus', 'busbar', { label: 'Plus-Schiene', role: 'plus', rating: 200 }),
+        // Expliziter Betriebsstrom (amps: 15), damit AMP-001 I_b > I_n trotz ungelöster Inselspannung feuert
+        fixtureNode('load', 'consumer', { label: 'Verbraucher', amps: 15, hours: 1 }),
+      ];
+      const edges: PlanEdge[] = [
+        fixtureEdge('e-b1', 'b1', 'plus', 'bus', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 60,
+          fuseType: 'classT',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-b2', 'b2', 'plus', 'bus', 'plus', {
+          crossSection: 16,
+          length: 0.5,
+          fuseSize: 60,
+          fuseType: 'classT',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-load', 'bus', 'plus', 'load', 'plus', {
+          crossSection: 6,
+          length: 1,
+          fuseSize: 10,
+          fuseType: 'ato',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-load-m', 'load', 'minus', 'b1', 'minus', { crossSection: 6, length: 1 }),
+      ];
+      return computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    };
+
+    const conflictPlan = buildAmbiguousIsland('voltage-conflict');
+    expect(conflictPlan.converged).toBe(false);
+    expect(conflictPlan.edgeDiffs.find((d) => d.edgeId === 'e-load')?.proposed.fuseSize).toBeUndefined();
+    const conflictManual = conflictPlan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-load'
+    );
+    expect(conflictManual?.remedy).toContain('Spannungskonflikt');
+
+    const unassignedPlan = buildAmbiguousIsland('unassigned-bank-topology');
+    expect(unassignedPlan.converged).toBe(false);
+    expect(unassignedPlan.edgeDiffs.find((d) => d.edgeId === 'e-load')?.proposed.fuseSize).toBeUndefined();
+    const unassignedManual = unassignedPlan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-load'
+    );
+    expect(unassignedManual?.remedy).toContain('Banktopologie');
+  });
 });

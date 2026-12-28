@@ -17,6 +17,7 @@ import { VDE_SIZES } from '../../../lib/electrical';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { FilterStatusLiveRegion } from '../../ui/FilterStatusLiveRegion';
 import { formatCrossSectionDe, getMemoizedCableSchedule, type CableScheduleRow } from '../utils/bom';
+import { restoreKabelplanTriggerFocus } from '../utils/kabelplanFocus';
 import { requestBomModalOpen } from '../utils/modalEvents';
 import { getDisplaySystemVoltage } from '../utils/systemVoltageLabel';
 
@@ -54,28 +55,7 @@ export interface KabelplanDrawerProps {
   onClose?: () => void;
 }
 
-function isFocusableTrigger(el: HTMLElement | null): el is HTMLElement {
-  if (!el || !el.isConnected) return false;
-  if ('disabled' in el && (el as HTMLButtonElement).disabled) return false;
-  if (el.getAttribute('aria-disabled') === 'true') return false;
-  return true;
-}
-
-export function restoreKabelplanTriggerFocus(returnFocusRef?: React.RefObject<HTMLElement | null>): boolean {
-  if (typeof document === 'undefined') return false;
-  const refTarget = returnFocusRef?.current ?? null;
-  const fallbackTarget = document.querySelector<HTMLElement>('[data-testid="action-kabelplan"]');
-  const target = isFocusableTrigger(refTarget)
-    ? refTarget
-    : isFocusableTrigger(fallbackTarget)
-      ? fallbackTarget
-      : null;
-  if (target) {
-    target.focus({ preventScroll: true });
-    return true;
-  }
-  return false;
-}
+export { restoreKabelplanTriggerFocus } from '../utils/kabelplanFocus';
 
 function formatNumberDe(value: number, decimals = 1): string {
   if (!Number.isFinite(value)) return '—';

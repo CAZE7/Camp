@@ -17,7 +17,8 @@
  * eine Seite vergessen werden kann.
  */
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { previewImagesForPage } from '../../app/seoMetadata';
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
@@ -33,8 +34,8 @@ import {
   LLMS_TOPIC_BUNDLE_PATHS,
   markdownPathForRoute,
 } from '../../lib/seo/llms';
-import { pinCardsForPath } from '../../lib/seo/pinCards';
-import { escapeXml, generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
+import { PIN_CARDS, pinCardsForPath } from '../../lib/seo/pinCards';
+import { escapeXml, generateBoardPinsRssFeeds, generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { homeCollectionItems } from '../../lib/seo/staticContent/home';
 import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
@@ -115,20 +116,23 @@ const ERLAUBTE_BIBLIOTHEKEN: Record<string, readonly HeavyLibrary[]> = {
  * geschehen, als die Zeichenanwendung auf die eigene Route `/planer/` umzog.
  */
 const INITIAL_SCRIPT_BUDGETS: Record<string, number> = {
-  default: 700 * 1024,
   /**
-   * `/elektrik-planung/` brauchte früher eine Ausnahme (750 KiB), weil die
-   * Seite den Planer einbettete. Seit dem Umzug der Anwendung auf `/planer/`
-   * lädt sie nur noch Rechner und Redaktion: gemessen 643,6 KiB (2026-10-11,
-   * `NEXT_PUBLIC_BASE_PATH=/Camp npm run build`) — die Ausnahme ist entfernt,
-   * es gilt wieder das Standardbudget.
-   *
-   * `/planer/` trägt bewusst KEINEN Eintrag: Die Anwendung ist 606,9 KiB
-   * schwer im Erstaufbau und liegt damit unter dem Standard. React Flow, ELK
-   * und Dagre kommen erst mit dem dynamisch nachgeladenen `PlannerInner`
-   * (`components/Planner.tsx`, `ssr: false`) — ein statischer Import würde
-   * sowohl dieses Budget als auch `bundle-schwer` reißen.
+   * Standardbudget nach Entkopplung der Rechner-Slots aus `SeoPage` und
+   * Serverseitig-Rendering von `CalculatorSummaryFallback`: rechnerfreie
+   * `SeoPage`-Routen liegen bei ~633,1 KiB, die 7 `SeoPage`-Rechnerrouten bei
+   * ~634,9 KiB und `/planer/` bei ~657,9 KiB.
    */
+  default: 660 * 1024,
+  /**
+   * `/camper-elektrik/ladebooster/` bündelt zusätzlich das interaktive
+   * Vergleichs-Skript (`LadeboosterVergleichBehavior`): gemessen ~682,0 KiB.
+   */
+  '/camper-elektrik/ladebooster/': 695 * 1024,
+  /**
+   * `/elektrik-planung/` bettet `KabelquerschnittRechner` direkt ohne `SeoPage`
+   * ein: gemessen ~700,0 KiB.
+   */
+  '/elektrik-planung/': 710 * 1024,
   '/tools/heizung/': 900 * 1024,
   '/tools/dach/': 1100 * 1024,
   '/ki-assistent/': 700 * 1024,
@@ -738,26 +742,9 @@ function main(): void {
     process.stdout.write(`rss: ${rssItemLinks.size} Einträge geprüft.\n`);
   }
 
-  const pinsRssFile = join(OUT, 'pins', 'rss.xml');
-  const expectedPinsRssXml = generatePinsRssXml(SITE_BASE_PATH);
-  if (!existsSync(pinsRssFile)) {
-    findings.push({
-      severity: 'fehler',
-      file: pinsRssFile,
-      rule: 'pins-rss-fehlt',
-      message: `${pinsRssFile} fehlt im Export.`,
-    });
-  } else {
-    const actualPinsRss = readFileSync(pinsRssFile, 'utf8');
-    if (Buffer.compare(Buffer.from(actualPinsRss, 'utf8'), Buffer.from(expectedPinsRssXml, 'utf8')) !== 0) {
-      findings.push({
-        severity: 'fehler',
-        file: pinsRssFile,
-        rule: 'pins-rss-drift',
-        message: `${pinsRssFile} weicht vom deterministischen Pinterest-RSS-Generator ab. Mit "npm run seo:llms" neu erzeugen.`,
-      });
-    }
-  }
+  const pinRssFindings = auditPinsRssExports(OUT, SITE_BASE_PATH);
+  findings.push(...pinRssFindings);
+  process.stdout.write(`pins-rss: Sammel-Feed + 6 Board-Feeds geprüft, ${pinRssFindings.length} Befunde.\n`);
 
   const dataFindings = validateExportedDatasets(OUT);
   findings.push(...dataFindings);
@@ -802,4 +789,138 @@ function main(): void {
   );
 }
 
-main();
+function verifyEnclosuresAgainstOutPins(
+  feedFile: string,
+  xml: string,
+  outPinByteSizes: ReadonlyMap<string, number>,
+  findings: Finding[]
+): void {
+  const enclosureMatches = [...xml.matchAll(/<enclosure\b([^>]*)\/>/g)];
+  if (enclosureMatches.length === 0) {
+    findings.push({
+      severity: 'fehler',
+      file: feedFile,
+      rule: 'pins-rss-enclosure',
+      message: `${feedFile} enthält keine <enclosure>-Elemente.`,
+    });
+    return;
+  }
+
+  for (const match of enclosureMatches) {
+    const attrs = match[1] ?? '';
+    const url = /\burl="([^"]+)"/.exec(attrs)?.[1];
+    const rawLength = /\blength="([^"]+)"/.exec(attrs)?.[1];
+    const parsedLength = rawLength !== undefined && /^\d+$/.test(rawLength) ? Number(rawLength) : NaN;
+
+    if (!Number.isInteger(parsedLength) || parsedLength <= 0) {
+      findings.push({
+        severity: 'fehler',
+        file: feedFile,
+        rule: 'pins-rss-enclosure',
+        message: `Ungültige oder leere <enclosure length="${rawLength ?? ''}"> in ${feedFile} (${url ?? 'unbekannte URL'}).`,
+      });
+      continue;
+    }
+
+    if (url) {
+      const filename = url.split('/pins/')[1];
+      const expectedSize = filename ? outPinByteSizes.get(filename) : undefined;
+      if (expectedSize !== undefined && parsedLength !== expectedSize) {
+        findings.push({
+          severity: 'fehler',
+          file: feedFile,
+          rule: 'pins-rss-enclosure',
+          message: `<enclosure length="${parsedLength}"> für "${filename}" in ${feedFile} weicht von out/pins/${filename} (${expectedSize} B) ab.`,
+        });
+      }
+    }
+  }
+}
+
+/**
+ * Prüft `out/pins/rss.xml` sowie alle 6 Board-Feeds unter `out/pins/rss/<board-slug>.xml`
+ * gegen die PNG-Dateigrößen in `out/pins/` und den deterministischen RSS-Generator.
+ */
+export function auditPinsRssExports(outDir: string, basePath: string = SITE_BASE_PATH): Finding[] {
+  const findings: Finding[] = [];
+  const outPinByteSizes = new Map<string, number>();
+
+  for (const card of PIN_CARDS) {
+    const pinFile = join(outDir, 'pins', card.filename);
+    if (!existsSync(pinFile)) {
+      findings.push({
+        severity: 'fehler',
+        file: pinFile,
+        rule: 'pins-bild-fehlt',
+        message: `Pin-Grafik ${pinFile} fehlt im Export.`,
+      });
+      continue;
+    }
+    const stat = statSync(pinFile);
+    if (!stat.isFile() || stat.size <= 0) {
+      findings.push({
+        severity: 'fehler',
+        file: pinFile,
+        rule: 'pins-rss-enclosure',
+        message: `Pin-Grafik ${pinFile} hat eine ungültige Dateigröße (${stat.size} B).`,
+      });
+      continue;
+    }
+    outPinByteSizes.set(card.filename, stat.size);
+  }
+
+  if (outPinByteSizes.size !== PIN_CARDS.length) {
+    return findings;
+  }
+
+  const feedsToVerify: readonly {
+    file: string;
+    expectedXml: string;
+    missingRule: string;
+    driftRule: string;
+  }[] = [
+    {
+      file: join(outDir, 'pins', 'rss.xml'),
+      expectedXml: generatePinsRssXml(outPinByteSizes, basePath),
+      missingRule: 'pins-rss-fehlt',
+      driftRule: 'pins-rss-drift',
+    },
+    ...generateBoardPinsRssFeeds(outPinByteSizes, basePath).map((feed) => ({
+      file: join(outDir, feed.feedPath.replace(/^\/+/, '')),
+      expectedXml: feed.xml,
+      missingRule: 'pins-board-rss-fehlt',
+      driftRule: 'pins-board-rss-drift',
+    })),
+  ];
+
+  for (const entry of feedsToVerify) {
+    if (!existsSync(entry.file)) {
+      findings.push({
+        severity: 'fehler',
+        file: entry.file,
+        rule: entry.missingRule,
+        message: `${entry.file} fehlt im Export.`,
+      });
+      continue;
+    }
+
+    const actualXml = readFileSync(entry.file, 'utf8');
+    verifyEnclosuresAgainstOutPins(entry.file, actualXml, outPinByteSizes, findings);
+
+    if (Buffer.compare(Buffer.from(actualXml, 'utf8'), Buffer.from(entry.expectedXml, 'utf8')) !== 0) {
+      findings.push({
+        severity: 'fehler',
+        file: entry.file,
+        rule: entry.driftRule,
+        message: `${entry.file} weicht vom deterministischen Pinterest-RSS-Generator ab. Mit "npm run seo:llms" neu erzeugen.`,
+      });
+    }
+  }
+
+  return findings;
+}
+
+const invokedPath = process.argv[1];
+if (invokedPath && resolve(invokedPath) === fileURLToPath(import.meta.url)) {
+  main();
+}

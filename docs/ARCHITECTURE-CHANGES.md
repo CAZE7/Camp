@@ -1,5 +1,17 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-12-28 — Polarisierter Solar-Graph (`buildSolarGraph`) für Zweileiter-PV-Kreise
+
+**Anlass:** `buildSolarGraph` in `lib/electricalGraph/currentFlow.ts` legte `PV+`- und `PV-`-Leitungen in eine unpolarisierte Knoten-Adjazenzliste zusammen. Sobald ein Solarmodul sowohl über `PV+` als auch über `PV-` mit einem MPPT-Regler verbunden war, wertete `allPathsUseEdge` den gegenpoligen Rückleiter als Parallelpfad und lieferte `false` für beide Adern — `buildSolarCableCurrent` fiel anschließend auf `0 A` zurück und unterdrückte damit `AMP-001-ib-in-iz` sowie den BOM-Spannungsfall.
+
+**Verhalten:** `buildSolarGraph` modelliert Solar-Endpunkte nun polarisiert nach `(nodeId, handlePolarity)` mit gerichteten internen Serien-Übergängen (`minus → plus` im Vorwärtslauf, `plus → minus` im Rückleiterlauf). Dadurch tragen `PV+` und `PV-` in `1s1p`-, `2s1p`-, `1s2p`- und `2s2p`-Zweileiter-Arrays den exakten String- bzw. Summen-`I_mp`, während Legacy-Einzelleiter erhalten bleiben und mehrdeutige/unpolarisierte Live-Topologien nach Regel M `null` statt `0 A` liefern.
+
+**Baseline-Diff (`knownPlans/solar.json`, `knownPlans/complex.json`):** Bewusst besser, weil die beiden Referenzpläne mit vollständiger Zweileiter-PV-Verkabelung bisher fälschlich `0 A` auf den Solarleitungen einfroren:
+
+- `knownPlans/solar.json` (200 W / 18 V): `e-auto-8` (`PV+`) und `e-auto-9` (`PV-`) korrigiert `0 A` → `11,11 A`.
+- `knownPlans/complex.json` (400 W / 31 V): `e-solar-charger` (`PV+`) und `e-auto-6` (`PV-`) korrigiert `0 A` → `12,9 A`.
+- Alle nicht-solaren Kanten, AutoWire-Querschnitte, Routing-Pfade und `test/invariants/verdict-snapshot.test.ts` bleiben unverändert.
+
 ## LEDGER 2026-12-27 — Powerstation-Regel AMP-012 in Engine (`lib/verify/`) & Erweiterte Safety-Gates
 
 **Anlass:** `AMP-012-powerstation-dc-out` lief zuvor ausschließlich im UI-Hook `components/planner/hooks/useLiveValidation.ts`, sodass die kopflose Verifikations-Engine (`verifyPlan`) überlastete Powerstation-12-V-Ausgänge nicht meldete. Zudem fehlten Referenz-, Mutations- und Invarianten-Gates für Powerstations, `lib/ladeboosterSizing.ts`, `lib/verify/autoFixPlan.ts` und `TOPO-004-ground-loop`.

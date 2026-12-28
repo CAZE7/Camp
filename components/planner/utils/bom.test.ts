@@ -2593,4 +2593,159 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(hop2Custom?.voltageDropPercent).toBeGreaterThan(35);
     expect(hop2Custom?.hasDropError).toBe(true);
   });
+
+  it('Zweileiter-PV-Kreis (400 Wp / 21,5 A, 10 m 1,5 mm²): buildBom().cableSchedule meldet 21,5 A und Spannungsfall auf PV+ und PV-', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'mppt-1',
+        type: 'mpptController',
+        position: { x: 200, y: 0 },
+        data: { label: 'MPPT', amps: 40, maxPvVoltage: 100 },
+      },
+      {
+        id: 'pv-1',
+        type: 'solar',
+        position: { x: 400, y: 0 },
+        data: { label: '400Wp Solar', watts: 400, amps: 21.5, vmp: 18.6, voc: 22.8, isc: 23.1 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-pv-plus',
+        source: 'pv-1',
+        target: 'mppt-1',
+        sourceHandle: 'pv_plus',
+        targetHandle: 'pv_plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'Solar', length: 10, crossSection: 1.5, fuseSize: 25 },
+      } as Edge<CableEdgeData>,
+      {
+        id: 'e-pv-minus',
+        source: 'pv-1',
+        target: 'mppt-1',
+        sourceHandle: 'pv_minus',
+        targetHandle: 'pv_minus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'Solar', length: 10, crossSection: 1.5 },
+      } as Edge<CableEdgeData>,
+    ];
+
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+    const plusRow = bom.cableSchedule?.find((r) => r.edgeId === 'e-pv-plus');
+    const minusRow = bom.cableSchedule?.find((r) => r.edgeId === 'e-pv-minus');
+
+    expect(plusRow?.currentA).toBe(21.5);
+    expect(minusRow?.currentA).toBe(21.5);
+    expect(plusRow?.voltageDropPercent).toBeGreaterThan(0);
+    expect(minusRow?.voltageDropPercent).toBeGreaterThan(0);
+    expect(plusRow?.voltageDropPercent).toBeCloseTo(minusRow?.voltageDropPercent ?? 0, 4);
+  });
+});
+
+describe('buildCableSchedule & buildBom — keine erfundenen B16-AC-Schalter', () => {
+  const inverter: Node = {
+    id: 'inv-ac',
+    type: 'inverter',
+    position: { x: 0, y: 0 },
+    data: { label: 'Wechselrichter', continuousPower: 1500 },
+  };
+  const socket: Node = {
+    id: 'sock-ac',
+    type: 'consumer230v',
+    position: { x: 300, y: 0 },
+    data: { label: 'Steckdose', watts: 600 },
+  };
+  const acEdge = (id: string, data: Partial<CableEdgeData>): Edge<CableEdgeData> => ({
+    id,
+    source: 'inv-ac',
+    target: 'sock-ac',
+    sourceHandle: 'ac_out',
+    targetHandle: 'plus',
+    type: 'cableEdge',
+    data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5, ...data } as CableEdgeData,
+  });
+
+  it('erfindet bei fehlendem oder ungültigem AC-fuseSize weder 16 A im Kabelplan noch einen 16-A-Eintrag in der Stückliste', () => {
+    const edges = [
+      acEdge('e-rcbo-missing', { acProtection: { kind: 'rcbo' } }),
+      acEdge('e-mcb-zero', { fuseSize: 0, acProtection: { kind: 'mcb' } }),
+      acEdge('e-mcb-neg', { fuseSize: -10, acProtection: { kind: 'mcb' } }),
+      acEdge('e-rcbo-nan', { fuseSize: Number.NaN, acProtection: { kind: 'rcbo', characteristic: 'B' } }),
+      acEdge('e-plain-missing', {}),
+    ];
+
+    const schedule = buildCableSchedule([inverter, socket], edges, { routeOf: noRoute });
+    const byId = new Map(schedule.map((row) => [row.edgeId, row]));
+
+    expect(byId.get('e-rcbo-missing')).toMatchObject({
+      fuseLabel: 'FI/LS (ohne Nennstrom)',
+      fuseType: 'rcbo',
+    });
+    expect(byId.get('e-rcbo-missing')?.fuseSizeA).toBeUndefined();
+
+    expect(byId.get('e-mcb-zero')).toMatchObject({
+      fuseLabel: 'LS (ohne Nennstrom)',
+      fuseType: 'mcb',
+    });
+    expect(byId.get('e-mcb-zero')?.fuseSizeA).toBeUndefined();
+
+    expect(byId.get('e-mcb-neg')?.fuseLabel).toBe('LS (ohne Nennstrom)');
+    expect(byId.get('e-mcb-neg')?.fuseSizeA).toBeUndefined();
+
+    expect(byId.get('e-rcbo-nan')?.fuseLabel).toBe('FI/LS (ohne Nennstrom)');
+    expect(byId.get('e-rcbo-nan')?.fuseSizeA).toBeUndefined();
+
+    expect(byId.get('e-plain-missing')?.fuseLabel).toBe('—');
+    expect(byId.get('e-plain-missing')?.fuseSizeA).toBeUndefined();
+
+    const bom = buildBom({ nodes: [inverter, socket], edges, waterNodes: [], waterEdges: [] }, noRoute);
+    expect(bom.fuses).toBeUndefined();
+  });
+
+  it('erfindet bei fehlender Charakteristik kein B-Präfix und erhält explizite Charakteristiken sowie reine Nennströme', () => {
+    const edges = [
+      acEdge('e-rcbo-no-char', { fuseSize: 10, acProtection: { kind: 'rcbo' } }),
+      acEdge('e-mcb-blank-char', { fuseSize: 16, acProtection: { kind: 'mcb', characteristic: '  ' } }),
+      acEdge('e-rcbo-c16', {
+        fuseSize: 16,
+        acProtection: { kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 6 },
+      }),
+      acEdge('e-rated-no-prot', { fuseSize: 13 }),
+    ];
+
+    const schedule = buildCableSchedule([inverter, socket], edges, { routeOf: noRoute });
+    const byId = new Map(schedule.map((row) => [row.edgeId, row]));
+
+    expect(byId.get('e-rcbo-no-char')).toMatchObject({
+      fuseLabel: '10 A FI/LS',
+      fuseSizeA: 10,
+      fuseType: 'rcbo',
+    });
+    expect(byId.get('e-mcb-blank-char')).toMatchObject({
+      fuseLabel: '16 A LS',
+      fuseSizeA: 16,
+      fuseType: 'mcb',
+    });
+    expect(byId.get('e-rcbo-c16')).toMatchObject({
+      fuseLabel: 'C16 FI/LS',
+      fuseSizeA: 16,
+      fuseType: 'rcbo',
+    });
+    expect(byId.get('e-rated-no-prot')).toMatchObject({
+      fuseLabel: '13 A',
+      fuseSizeA: 13,
+    });
+
+    const bom = buildBom({ nodes: [inverter, socket], edges, waterNodes: [], waterEdges: [] }, noRoute);
+    expect(bom.fuses?.find((f) => f.key === 'rcbo:10')?.count).toBe(1);
+    expect(bom.fuses?.find((f) => f.key === 'mcb:16')?.count).toBe(1);
+    expect(bom.fuses?.find((f) => f.key === 'rcbo:16')?.count).toBe(1);
+    expect(bom.fuses).toHaveLength(3);
+  });
 });

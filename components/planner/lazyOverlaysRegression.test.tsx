@@ -12,6 +12,8 @@ import { ProjectImportDialogHost } from '../ui/ProjectImportDialog';
 import { getPendingProjectImport, requestProjectImportChoice } from '../ui/projectImportEvents';
 import { ShortcutOverlay } from './ui/ShortcutOverlay';
 import { ShortcutOverlayShell } from '../PlannerInner';
+import { Sidebar } from '../Sidebar';
+import { restoreKabelplanTriggerFocus } from './utils/kabelplanFocus';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 const ROOT = resolve(process.cwd());
@@ -35,6 +37,7 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
     const imports = staticValueImportSources(readSource('components/PlannerInner.tsx'));
     const forbidden = [
       './planner/OnboardingWizard',
+      './planner/ui/KabelplanDrawer',
       './planner/ui/ProjectLibraryModal',
       './planner/ui/SharePlanModal',
       './planner/ui/ShortcutOverlay',
@@ -45,6 +48,11 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
     for (const mod of forbidden) {
       expect(imports).not.toContain(mod);
     }
+  });
+
+  it('Sidebar.tsx does not statically import CustomPresetManagerModal', () => {
+    const imports = staticValueImportSources(readSource('components/Sidebar.tsx'));
+    expect(imports).not.toContain('./sidebar/CustomPresetManagerModal');
   });
 
   it('FlowCanvas.tsx does not statically import CircuitTableView or singleLineProjection', () => {
@@ -189,5 +197,48 @@ describe('Lazy-loading regression guard for planner overlays and secondary views
 
     unmount();
     remountedTrigger.remove();
+  });
+
+  it('restores focus to the Kabelplan trigger via the extracted kabelplanFocus helper', () => {
+    const trigger = document.createElement('button');
+    trigger.setAttribute('data-testid', 'action-kabelplan');
+    document.body.appendChild(trigger);
+
+    const ref = { current: trigger };
+    expect(restoreKabelplanTriggerFocus(ref)).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.blur();
+    expect(restoreKabelplanTriggerFocus({ current: null })).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.remove();
+  });
+
+  it('lazily mounts CustomPresetManagerModal from Sidebar and restores focus + clears inert on close', async () => {
+    const { container, unmount } = render(<Sidebar mode="electric" />);
+    expect(screen.queryByTestId('custom-preset-manager-modal')).not.toBeInTheDocument();
+
+    const manageButton = screen.getByTestId('sidebar-manage-custom-presets');
+    manageButton.focus();
+    fireEvent.click(manageButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('custom-preset-manager-modal')).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('custom-preset-manager-modal')).not.toBeInTheDocument();
+    });
+
+    expect(container.querySelector('[inert]')).toBeNull();
+    expect(document.body.querySelector('[inert]')).toBeNull();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(manageButton);
+    });
+
+    unmount();
   });
 });

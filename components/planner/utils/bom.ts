@@ -394,17 +394,23 @@ function formatScheduleFuseLabel(
   if (domain === 'AC_230V') {
     const acProt = edge.data?.acProtection;
     const rawRating = Number(edge.data?.fuseSize);
-    const rating = Number.isFinite(rawRating) && rawRating > 0 ? rawRating : acProt ? 16 : 0;
+    const rating = Number.isFinite(rawRating) && rawRating > 0 ? rawRating : undefined;
     if (acProt) {
       const kind = acProt.kind === 'rcbo' ? 'FI/LS' : 'LS';
-      const char = acProt.characteristic ?? 'B';
+      if (rating === undefined) {
+        return {
+          fuseLabel: `${kind} (ohne Nennstrom)`,
+          fuseType: acProt.kind,
+        };
+      }
+      const char = trimmedString(acProt.characteristic);
       return {
-        fuseLabel: `${char}${rating} ${kind}`,
+        fuseLabel: char ? `${char}${rating} ${kind}` : `${rating} A ${kind}`,
         fuseSizeA: rating,
         fuseType: acProt.kind,
       };
     }
-    if (rating > 0) {
+    if (rating !== undefined) {
       return { fuseLabel: `${rating} A`, fuseSizeA: rating };
     }
     return { fuseLabel: '—' };
