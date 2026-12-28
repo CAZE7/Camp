@@ -62,6 +62,7 @@ import {
 import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
 import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
 import { getComponentDefaults } from '../../lib/domain/componentDefaults';
+import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
 import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
 import {
@@ -2850,15 +2851,29 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
 
     if (handoff.ladebooster) {
       const sizedAmps = Math.round(handoff.ladebooster.sizedCurrentA);
+      const rawDriveHours = handoff.ladebooster.driveHours;
+      const validDriveHours =
+        typeof rawDriveHours === 'number' &&
+        Number.isFinite(rawDriveHours) &&
+        rawDriveHours >= 0 &&
+        rawDriveHours <= 24
+          ? rawDriveHours
+          : undefined;
       const existingBooster = nextNodes.find((n) => n.type === 'dcdcCharger');
       if (existingBooster) {
+        const currentLabel =
+          typeof existingBooster.data?.label === 'string' ? existingBooster.data.label.trim() : '';
+        const isAutoBoosterLabel = /^Ladebooster\s+\d+(?:[.,]\d+)?\s*A$/i.test(currentLabel);
+        const nextLabel = isAutoBoosterLabel ? `Ladebooster ${sizedAmps} A` : existingBooster.data?.label;
         nextNodes = nextNodes.map((n) =>
           n.id === existingBooster.id
             ? {
                 ...n,
                 data: {
                   ...n.data,
+                  ...(nextLabel !== undefined ? { label: nextLabel } : {}),
                   amps: sizedAmps,
+                  ...(validDriveHours !== undefined ? { hours: validDriveHours } : {}),
                 },
               }
             : n
@@ -2871,7 +2886,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           { x: 260, y: 40 },
           {
             amps: sizedAmps,
-            efficiency: 90,
+            efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.dcdcCharger,
+            ...(validDriveHours !== undefined ? { hours: validDriveHours } : {}),
           }
         );
         nextNodes = nextNodes.concat(created);
