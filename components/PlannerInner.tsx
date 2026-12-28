@@ -12,6 +12,7 @@ import { FlowCanvas } from './planner/FlowCanvas';
 import { KabelplanDrawer, restoreKabelplanTriggerFocus } from './planner/ui/KabelplanDrawer';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
 import { SizingHandoffBar } from './planner/ui/SizingHandoffBar';
+import { DIALOG_SELECTOR } from './planner/ui/overlayRoute';
 import { usePlannerEntryPlan } from './planner/hooks/usePlannerEntryPlan';
 import { isShortcutOverlayToggleEvent } from './planner/hooks/usePlannerActions';
 import {
@@ -231,6 +232,44 @@ function ProjectImportDialogShell() {
   }, []);
 
   return hasPending ? <DynamicProjectImportDialogHost /> : null;
+}
+
+/**
+ * Stellt den Tastaturfokus nach dem Entfernen der `SizingHandoffBar` wieder her
+ * (WCAG 2.2 SC 2.4.3), wenn der Browser `document.activeElement` auf `body`
+ * zurückgesetzt hat. Überspringt die Fokusbewegung, falls inzwischen ein
+ * modaler Dialog geöffnet oder ein anderes Bedienelement fokussiert wurde.
+ */
+function tryFocusStableElement(element: HTMLElement | null): boolean {
+  if (!element || !element.isConnected || element.closest('[inert]')) return false;
+  element.focus({ preventScroll: true });
+  return document.activeElement === element;
+}
+
+function restoreFocusAfterSizingHandoff(preferredNodeIds: readonly string[] = []): void {
+  if (typeof window === 'undefined') return;
+  window.requestAnimationFrame(() => {
+    if (document.querySelector(DIALOG_SELECTOR) !== null) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) {
+      return;
+    }
+
+    for (const nodeId of preferredNodeIds) {
+      const escaped =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(nodeId)
+          : nodeId.replace(/["\\]/g, '\\$&');
+      const nodeEl = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${escaped}"]`);
+      if (tryFocusStableElement(nodeEl)) return;
+    }
+
+    const canvasEl = document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]');
+    if (tryFocusStableElement(canvasEl)) return;
+
+    const mainEl = document.querySelector<HTMLElement>('main#main');
+    tryFocusStableElement(mainEl);
+  });
 }
 
 /**
@@ -933,6 +972,8 @@ function PlannerShell() {
       useAppStore.getState().clearSizingHandoff?.();
       setHandoffDismissed(true);
       setHandoffMinimized(false);
+      const preferredNodeIds = result ? [...result.updatedNodeIds, ...result.createdNodeIds] : [];
+      restoreFocusAfterSizingHandoff(preferredNodeIds);
       if (!result) return;
       if (result.undersizedMppt.length > 0) {
         const first = result.undersizedMppt[0]!;
@@ -978,10 +1019,16 @@ function PlannerShell() {
   );
 
   const handleDismissSizingHandoff = useCallback(() => {
-    if (!selectPlannerCapabilities(usePlannerStore.getState()).canApplySizingHandoff) return;
+    const planner = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
     useAppStore.getState().clearSizingHandoff?.();
     setHandoffDismissed(true);
     setHandoffMinimized(false);
+    planner.setPlannerMessage?.({
+      type: 'info',
+      message: 'Rechner-Übergabe verworfen.',
+    });
+    restoreFocusAfterSizingHandoff();
   }, []);
 
   const showOnboardingWizard =

@@ -1107,7 +1107,7 @@ export function usePlannerActions({
               label: 'Kabelplan',
               icon: Cable,
               testId: 'action-kabelplan-menu',
-              checked: domainCapabilities.hasKabelplan && isKabelplanOpen,
+              checked: domainCapabilities.hasKabelplan && isKabelplanOpen && !isCircuitsView,
               disabled: kabelplanDisabled,
               title: kabelplanDisabled ? 'Kabelplan — nur im Elektrikplan verfügbar' : undefined,
               run: toggleKabelplan,

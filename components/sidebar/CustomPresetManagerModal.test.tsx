@@ -286,4 +286,15 @@ describe('CustomPresetManagerModal', () => {
     expect(screen.getByTestId('custom-preset-label')).toHaveValue('');
     expect(screen.getByTestId('custom-preset-delete')).toBeDisabled();
   });
+
+  it('derives max="10000" from NODE_DATA_SCHEMA for fusedBusbar slot rating inputs', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'fusedBusbar' } });
+
+    for (const slotNum of [1, 2, 3, 4]) {
+      const slotInput = screen.getByLabelText(`Abgang F${slotNum} Strom in A`);
+      expect(slotInput).toHaveAttribute('max', '10000');
+    }
+  });
 });

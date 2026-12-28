@@ -619,6 +619,9 @@ export function FlowCanvas() {
   } | null>(null);
   const isCircuitsViewRef = useRef(false);
   const focusEpochRef = useRef(0);
+  const singleLineProjectorRef = useRef<
+    typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
+  >(null);
 
   const tryFocusTarget = React.useCallback(
     (target: { id: string; elementType: 'node' | 'edge' }, requireMeasured: boolean): Promise<boolean> => {
@@ -638,28 +641,62 @@ export function FlowCanvas() {
           })
         ).then((moved) => moved !== false);
       }
+      const focusEdgeById = (
+        state: ReturnType<typeof usePlannerStore.getState>,
+        resolvedEdgeId: string
+      ): Promise<boolean> => {
+        const edge = [...state.edges, ...state.waterEdges].find((item) => item.id === resolvedEdgeId);
+        if (!edge) return Promise.resolve(false);
+        const source = getNode(edge.source);
+        const targetNode = getNode(edge.target);
+        if (!source || !targetNode) return Promise.resolve(false);
+        if (
+          requireMeasured &&
+          (measuredWidth(source) === undefined ||
+            measuredHeight(source) === undefined ||
+            measuredWidth(targetNode) === undefined ||
+            measuredHeight(targetNode) === undefined)
+        ) {
+          return Promise.resolve(false);
+        }
+        return Promise.resolve(
+          setCenter(
+            (source.position.x + targetNode.position.x) / 2 + 100,
+            (source.position.y + targetNode.position.y) / 2 + 60,
+            { zoom: 1.05, duration: 450 }
+          )
+        ).then((moved) => moved !== false);
+      };
+
       const state = usePlannerStore.getState();
-      const edge = [...state.edges, ...state.waterEdges].find((item) => item.id === target.id);
-      if (!edge) return Promise.resolve(false);
-      const source = getNode(edge.source);
-      const targetNode = getNode(edge.target);
-      if (!source || !targetNode) return Promise.resolve(false);
-      if (
-        requireMeasured &&
-        (measuredWidth(source) === undefined ||
-          measuredHeight(source) === undefined ||
-          measuredWidth(targetNode) === undefined ||
-          measuredHeight(targetNode) === undefined)
-      ) {
-        return Promise.resolve(false);
+      const isElectricSingleLine = state.viewMode === 'electric' && state.planView === 'single-line';
+      if (!isElectricSingleLine) {
+        return focusEdgeById(state, target.id);
       }
-      return Promise.resolve(
-        setCenter(
-          (source.position.x + targetNode.position.x) / 2 + 100,
-          (source.position.y + targetNode.position.y) / 2 + 60,
-          { zoom: 1.05, duration: 450 }
-        )
-      ).then((moved) => moved !== false);
+      const projector = singleLineProjectorRef.current;
+      if (projector) {
+        const resolvedEdgeId =
+          projector(state.nodes, state.edges, state.electricalRevision ?? 0).edgeIdToPrimaryId.get(
+            target.id
+          ) ?? target.id;
+        return focusEdgeById(state, resolvedEdgeId);
+      }
+      return import('./utils/singleLineProjection').then((mod) => {
+        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
+        const latestState = usePlannerStore.getState();
+        const latestIsElectricSingleLine =
+          latestState.viewMode === 'electric' && latestState.planView === 'single-line';
+        const resolvedEdgeId = latestIsElectricSingleLine
+          ? (mod
+              .getMemoizedSingleLineProjection(
+                latestState.nodes,
+                latestState.edges,
+                latestState.electricalRevision ?? 0
+              )
+              .edgeIdToPrimaryId.get(target.id) ?? target.id)
+          : target.id;
+        return focusEdgeById(latestState, resolvedEdgeId);
+      });
     },
     [getNode, setCenter]
   );
@@ -1153,7 +1190,7 @@ export function FlowCanvas() {
       cancelled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [pendingFocus, isCircuitsView, nodes, waterNodes, allNodesMeasured, tryFocusTarget]);
+  }, [pendingFocus, isCircuitsView, planView, nodes, waterNodes, allNodesMeasured, tryFocusTarget]);
 
   const [singleLineProjector, setSingleLineProjector] = useState<
     typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
@@ -1164,6 +1201,7 @@ export function FlowCanvas() {
     let cancelled = false;
     void import('./utils/singleLineProjection').then((mod) => {
       if (!cancelled) {
+        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
         setSingleLineProjector(() => mod.getMemoizedSingleLineProjection);
       }
     });
@@ -1793,7 +1831,8 @@ export function FlowCanvas() {
         ) : (
           <div
             ref={canvasWrapperRef}
-            className="de-canvas relative h-full w-full flex-1"
+            tabIndex={-1}
+            className="de-canvas relative h-full w-full flex-1 focus-visible:outline-offset-[-2px]"
             data-planner-mode={plannerMode}
             data-plan-view={viewMode === 'electric' ? planView : 'water'}
           >

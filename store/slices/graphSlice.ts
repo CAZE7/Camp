@@ -913,10 +913,48 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   // Fokussiert eine betroffene Komponente/Leitung ("Beheben" aus der Warn-Zentrale):
   // markiert sie als ausgewählt (ReactFlow-Highlight + Inspector) und passt die Ansicht ein.
   focusElement: (id, elementType) => {
+    let revealedFromSingleLine = false;
     set((state) => {
-      const nextPlanView =
+      let nextPlanView =
         state.viewMode === 'electric' && state.planView === 'circuits' ? 'detail' : state.planView;
+
+      if (isElectricSingleLineView(state)) {
+        const projection = getMemoizedSingleLineProjection(
+          state.nodes,
+          state.edges,
+          state.electricalRevision
+        );
+        if (elementType === 'node') {
+          if (projection.hiddenNodeIds.has(id)) {
+            nextPlanView = 'detail';
+            revealedFromSingleLine = true;
+          }
+        } else {
+          const primaryId = projection.edgeIdToPrimaryId.get(id) ?? id;
+          const primaryEdge = state.edges.find((edge) => edge.id === primaryId);
+          const hasHiddenProjectedEndpoint =
+            primaryEdge !== undefined &&
+            (projection.hiddenNodeIds.has(primaryEdge.source) ||
+              projection.hiddenNodeIds.has(primaryEdge.target));
+          const isCanonicalElectricEdgeWithoutPrimary =
+            primaryEdge === undefined && state.edges.some((edge) => edge.id === id);
+          if (hasHiddenProjectedEndpoint || isCanonicalElectricEdgeWithoutPrimary) {
+            nextPlanView = 'detail';
+            revealedFromSingleLine = true;
+          }
+        }
+      }
+
       const planViewChanged = state.planView !== nextPlanView;
+      const planViewPatch = planViewChanged
+        ? {
+            planView: nextPlanView,
+            ...(revealedFromSingleLine && nextPlanView !== 'circuits'
+              ? { lastCanvasView: nextPlanView }
+              : {}),
+          }
+        : {};
+
       if (elementType === 'edge') {
         const edges = withSelection(state.edges, id);
         const waterEdges = withSelection(state.waterEdges, id);
@@ -937,7 +975,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           return state;
         }
         return {
-          ...(planViewChanged ? { planView: nextPlanView } : {}),
+          ...planViewPatch,
           edges: keepIfSame(state.edges, edges),
           waterEdges: keepIfSame(state.waterEdges, waterEdges),
           nodes: keepIfSame(state.nodes, nodes),
@@ -962,7 +1000,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         return state;
       }
       return {
-        ...(planViewChanged ? { planView: nextPlanView } : {}),
+        ...planViewPatch,
         nodes: keepIfSame(state.nodes, nodes),
         waterNodes: keepIfSame(state.waterNodes, waterNodes),
         edges: keepIfSame(state.edges, edges),
@@ -972,6 +1010,15 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     });
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('planner-focus-element', { detail: { id, elementType } }));
+      if (revealedFromSingleLine) {
+        const message =
+          elementType === 'edge'
+            ? 'In den Detailplan gewechselt, um die ausgeblendete Leitung anzuzeigen.'
+            : 'In den Detailplan gewechselt, um das ausgeblendete Bauteil anzuzeigen.';
+        window.dispatchEvent(
+          new CustomEvent('planner-action-feedback', { detail: { type: 'info', message } })
+        );
+      }
     }
   },
   deleteSelected: () => {

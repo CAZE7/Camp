@@ -851,8 +851,6 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     if (node.type === 'conduit') {
       const rawType = typeof node.data?.conduitType === 'string' ? node.data.conduitType.trim() : '';
       const key = rawType !== '' ? `conduit:${rawType}` : 'conduit';
-      counts[key] = (counts[key] || 0) + 1;
-      addComponentItem(key, node);
       conduitNodes.push({ node, conduitType: rawType !== '' ? rawType : null, key });
       return;
     }

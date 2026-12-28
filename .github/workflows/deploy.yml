@@ -28,6 +28,19 @@ on:
     # Default-Branches meldet der Wächter `npm run ci:verify-deploy-trigger`
     # im Quality Gate die Abweichung — das ist der beabsichtigte Alarm.
     branches: ["main"]
+  workflow_run:
+    # Fängt erfolgreiche CI-Läufe auf `main` ab (z. B. nach Auto-Merge mit
+    # GITHUB_TOKEN, bei dem GitHub keinen nachgelagerten `push`-Trigger feuert).
+    workflows: ["CI"]
+    types:
+      - completed
+    branches: ["main"]
+  schedule:
+    # Sicherheitsnetz alle 15 Minuten: erkennt neue Commits auf `main` auch
+    # dann, wenn ein Auto-Merge über `pull_request`/`merge_group` erfolgte.
+    # Der vorgeschaltete `check-freshness`-Job überspringt den Lauf ohne
+    # Quality Gate / Build / Deploy, sobald `main` bereits deployt ist.
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 # Standard: nur Lesen. Schreibrechte werden pro Job vergeben.
@@ -49,10 +62,63 @@ env:
   NEXT_TELEMETRY_DISABLED: 1
 
 jobs:
+  # ── 0) Deploy-Aktualität prüfen (verhindert unnötige Läufe, fängt Auto-Merges auf)
+  check-freshness:
+    name: Deploy-Aktualität prüfen
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      should_deploy: ${{ steps.freshness.outputs.should_deploy }}
+    steps:
+      - name: Prüfen, ob ein neuer Commit deployt werden muss
+        id: freshness
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          # Direkte Pushes auf main und manuelle Starts deployen immer sofort.
+          if [ "${EVENT_NAME}" = "push" ] || [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "Event '${EVENT_NAME}' erzwingt einen Deploy."
+            echo "should_deploy=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # Für workflow_run und schedule: aktuellen HEAD von main gegen den
+          # letzten erfolgreichen deploy.yml-Lauf vergleichen.
+          MAIN_SHA=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${DEFAULT_BRANCH}" --jq '.sha')
+          if [ -z "${MAIN_SHA}" ]; then
+            echo "::error::Konnte aktuellen HEAD-Commit von '${DEFAULT_BRANCH}' nicht ermitteln."
+            exit 1
+          fi
+
+          LAST_DEPLOYED_SHA=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=${DEFAULT_BRANCH}&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')
+
+          echo "Default-Branch (${DEFAULT_BRANCH}) HEAD: ${MAIN_SHA}"
+          echo "Letzter erfolgreicher Deploy-Commit: ${LAST_DEPLOYED_SHA:-<keiner>}"
+
+          if [ -z "${LAST_DEPLOYED_SHA}" ] || [ "${MAIN_SHA}" != "${LAST_DEPLOYED_SHA}" ]; then
+            echo "Neuer Stand erkannt — Deploy wird gestartet."
+            echo "should_deploy=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Live-Stand entspricht bereits ${MAIN_SHA} — Quality Gate, Build und Deploy werden übersprungen."
+            echo "should_deploy=false" >> "${GITHUB_OUTPUT}"
+          fi
+
   # ── 1) Dieselbe Prüfung wie im Pull Request ────────────────────────────────
   quality:
     name: Quality Gate
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: check-freshness
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.check-freshness.outputs.should_deploy == 'true'
     uses: ./.github/workflows/quality.yml
     with:
       run-visual: false
@@ -62,9 +128,9 @@ jobs:
   # ── 2) Pages-Build (Basepath/Assets für GitHub Pages) ──────────────────────
   build:
     name: Pages-Build
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: [check-freshness, quality]
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.check-freshness.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
-    needs: quality
     timeout-minutes: 30
     permissions:
       contents: read
@@ -239,8 +305,8 @@ jobs:
   deploy:
     name: Deploy
     runs-on: ubuntu-latest
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    needs: build
+    needs: [check-freshness, build]
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.check-freshness.outputs.should_deploy == 'true'
     timeout-minutes: 10
     permissions:
       contents: read

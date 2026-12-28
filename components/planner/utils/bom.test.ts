@@ -1535,8 +1535,15 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
       noRoute
     );
 
-    expect(bom.counts['conduit:EN 20']).toBe(2);
-    expect(bom.counts['conduit:EN 32']).toBe(1);
+    expect(bom.counts['conduit:EN 20']).toBeUndefined();
+    expect(bom.counts['conduit:EN 32']).toBeUndefined();
+    expect(bom.counts.conduit).toBeUndefined();
+    expect(Object.keys(bom.counts).filter((key) => key === 'conduit' || key.startsWith('conduit:'))).toEqual(
+      []
+    );
+    expect(
+      (bom.componentItems ?? []).filter((item) => item.type === 'conduit' || item.type.startsWith('conduit:'))
+    ).toEqual([]);
     expect(bom.conduits).toEqual([
       {
         key: 'conduit:EN 20',
@@ -1571,16 +1578,34 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     );
 
     const csv = bomToCsv(bom, { planFingerprint: 'fp-conduit', documentStatus: 'Entwurf' });
+    const csvRows = csv
+      .replace(/^\uFEFF/, '')
+      .trim()
+      .split('\r\n');
     expect(csv).toContain('Leerrohr;Leerrohr (EN 20);2;m;;6.5;aus Kabelstrecken geschätzt');
     expect(csv).toContain('Leerrohr;Leerrohr (EN 32);1;Stk;;;keine Kabellängen vorhanden');
+    expect(csvRows.filter((row) => row.startsWith('Bauteil;Leerrohr'))).toEqual([]);
+    expect(csvRows.filter((row) => row.startsWith('Leerrohr;'))).toHaveLength(2);
 
     const md = bomToForumMarkdown(bom);
     expect(md).toContain('Leerrohr (EN 20): ca. 6,5 m (aus Kabelstrecken geschätzt)');
     expect(md).toContain('Leerrohr (EN 32): 1× (Länge offen)');
+    const bauteileSection = md.split('**Bauteile:**')[1]?.split('**Kabel & Leitungen:**')[0] ?? '';
+    expect(bauteileSection).not.toContain('Leerrohr');
 
     const json = JSON.parse(bomToJson(bom)) as {
+      components: Array<{ type: string; count: number }>;
+      componentItems?: Array<{ type: string; label: string; count: number }>;
       conduits?: Array<{ conduitType: string | null; estimatedLengthM: number | null }>;
     };
+    expect(
+      json.components.filter((entry) => entry.type === 'conduit' || entry.type.startsWith('conduit:'))
+    ).toEqual([]);
+    expect(
+      (json.componentItems ?? []).filter(
+        (entry) => entry.type === 'conduit' || entry.type.startsWith('conduit:')
+      )
+    ).toEqual([]);
     expect(json.conduits).toEqual([
       expect.objectContaining({ conduitType: 'EN 20', estimatedLengthM: 6.5 }),
       expect.objectContaining({ conduitType: 'EN 32', estimatedLengthM: null }),
@@ -1615,7 +1640,12 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
       },
       noRoute
     );
-    expect(bomUntyped.counts.conduit).toBe(3);
+    expect(bomUntyped.counts.conduit).toBeUndefined();
+    expect(
+      (bomUntyped.componentItems ?? []).filter(
+        (item) => item.type === 'conduit' || item.type.startsWith('conduit:')
+      )
+    ).toEqual([]);
     expect(bomUntyped.conduits).toEqual([
       expect.objectContaining({
         key: 'conduit',

@@ -1016,4 +1016,64 @@ describe('PlannerDashboard — Kabelplan-Menüregistrierung', () => {
     expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
     expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
   });
+
+  it('meldet Kabelplan in Werkzeugleiste, Ansicht- und Überlaufmenü in der Stromkreise-Ansicht trotz isKabelplanOpen als inaktiv und ungeprüft', () => {
+    mockState.planView = 'circuits';
+    mockState.lastCanvasView = 'single-line';
+    mockState.isKabelplanOpen = true;
+    renderDashboard();
+
+    const toolbarBtn = screen.getByTestId('action-kabelplan');
+    expect(toolbarBtn).not.toBeDisabled();
+    expect(toolbarBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(toolbarBtn).not.toHaveClass('cad-btn--active');
+
+    openMenu('ansicht');
+    const ansichtItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(ansichtItem).not.toBeDisabled();
+    expect(ansichtItem).toHaveAttribute('aria-checked', 'false');
+
+    openMoreMenu();
+    const overflowItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(overflowItem).not.toBeDisabled();
+    expect(overflowItem).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(overflowItem);
+    expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
+    expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
+
+    mockSetPlanView.mockClear();
+    mockSetKabelplanOpen.mockClear();
+
+    fireEvent.click(toolbarBtn);
+    expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
+    expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('stellt aktive und geprüfte Kabelplan-Indikatoren bei Rückkehr aus der Stromkreise-Ansicht wieder her', () => {
+    mockState.planView = 'circuits';
+    mockState.isKabelplanOpen = true;
+    const { rerender } = renderDashboard();
+
+    expect(screen.getByTestId('action-kabelplan')).toHaveAttribute('aria-pressed', 'false');
+
+    mockState.planView = 'detail';
+    rerender(<PlannerDashboard />);
+
+    const toolbarBtn = screen.getByTestId('action-kabelplan');
+    expect(toolbarBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(toolbarBtn).toHaveClass('cad-btn--active');
+
+    openMenu('ansicht');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+
+    openMoreMenu();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+  });
 });

@@ -1474,4 +1474,133 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
     expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
     expect(onboardingMock.clearSizingHandoff).not.toHaveBeenCalled();
   });
+
+  it('meldet Verwerfen der Rechner-Übergabe über setPlannerMessage und stellt Fokus auf den Canvas wieder her', async () => {
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 400;
+    const setPlannerMessageMock = vi.fn();
+    plannerState.setPlannerMessage = setPlannerMessageMock;
+
+    const canvasTarget = document.createElement('div');
+    canvasTarget.className = 'de-canvas';
+    canvasTarget.setAttribute('tabindex', '-1');
+    document.body.appendChild(canvasTarget);
+
+    try {
+      render(<PlannerInner />);
+      const dismissBtn = screen.getByTestId('sizing-handoff-dismiss');
+      dismissBtn.focus();
+      expect(document.activeElement).toBe(dismissBtn);
+
+      fireEvent.click(dismissBtn);
+
+      expect(setPlannerMessageMock).toHaveBeenCalledWith({
+        type: 'info',
+        message: 'Rechner-Übergabe verworfen.',
+      });
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(canvasTarget);
+      });
+    } finally {
+      canvasTarget.remove();
+    }
+  });
+
+  it('stellt Fokus beim Übernehmen auf den ersten aktualisierten Knoten wieder her und fällt auf main#main zurück', async () => {
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 1200,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+    };
+    onboardingMock.clearSizingHandoff.mockImplementationOnce(() => {
+      onboardingMock.sizingHandoff = {};
+    });
+    plannerState.applySizingHandoff = vi.fn(() => ({
+      appliedCount: 1,
+      updatedNodeIds: ['bat-1'],
+      createdNodeIds: [],
+      updatedEdgeIds: [],
+      undersizedMppt: [],
+      adjustedFuseEdges: [],
+      cableSkippedExceedsStandardRange: false,
+    }));
+
+    const nodeEl = document.createElement('div');
+    nodeEl.className = 'react-flow__node';
+    nodeEl.setAttribute('data-id', 'bat-1');
+    nodeEl.setAttribute('tabindex', '0');
+    document.body.appendChild(nodeEl);
+
+    try {
+      const { unmount } = render(<PlannerInner />);
+      const applyBtn = screen.getByTestId('sizing-handoff-apply');
+      applyBtn.focus();
+      fireEvent.click(applyBtn);
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(nodeEl);
+      });
+      unmount();
+    } finally {
+      nodeEl.remove();
+      delete plannerState.applySizingHandoff;
+    }
+
+    // Fallback auf main#main, wenn weder Zielknoten noch Canvas vorhanden sind.
+    onboardingMock.calculatedSolarWatts = 300;
+    const mainEl = document.createElement('main');
+    mainEl.id = 'main';
+    mainEl.setAttribute('tabindex', '-1');
+    document.body.appendChild(mainEl);
+
+    try {
+      render(<PlannerInner />);
+      const dismissBtn = screen.getByTestId('sizing-handoff-dismiss');
+      dismissBtn.focus();
+      fireEvent.click(dismissBtn);
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(mainEl);
+      });
+    } finally {
+      mainEl.remove();
+    }
+  });
+
+  it('überspringt Fokus-Wiederherstellung, wenn ein Dialog offen ist', async () => {
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 300;
+
+    const canvasTarget = document.createElement('div');
+    canvasTarget.className = 'de-canvas';
+    canvasTarget.setAttribute('tabindex', '-1');
+    document.body.appendChild(canvasTarget);
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+
+    try {
+      render(<PlannerInner />);
+      const dismissBtn = screen.getByTestId('sizing-handoff-dismiss');
+      dismissBtn.focus();
+      fireEvent.click(dismissBtn);
+
+      await act(async () => {
+        await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+      });
+      expect(document.activeElement).not.toBe(canvasTarget);
+    } finally {
+      canvasTarget.remove();
+      dialog.remove();
+    }
+  });
 });

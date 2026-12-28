@@ -3,7 +3,8 @@ import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { readFusedBusbarSlots } from '../../../lib/domain/fusedBusbar';
 import { formatWireId } from '../../../lib/domain/terminals';
 import { FUSE_TYPE_LABELS, isFuseType } from '../../../lib/shortCircuit';
-import type { PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
+import type { PlanView, PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
+import type { SingleLineProjection } from './singleLineProjection';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorModel';
 import { labelOfType } from '../../registry';
@@ -22,10 +23,14 @@ export interface CanvasSearchMatch {
   title: string;
   subtitle: string;
   typeLabel: string;
+  /** Kurzer deutscher Ansichtshinweis im Einlinienplan (z. B. „Detailplan“ oder „Gebündelt“). */
+  viewHint?: string;
 }
 
 export interface CanvasSearchSource {
   viewMode: 'electric' | 'water';
+  planView?: PlanView;
+  singleLineProjection?: SingleLineProjection | null;
   nodes: readonly PlannerFlowNode[];
   edges: readonly Edge<CableEdgeData>[];
   waterNodes: readonly PlannerFlowNode[];
@@ -157,6 +162,8 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
   if (!needle) return [];
 
   const isWater = source.viewMode === 'water';
+  const activeSingleLineProjection =
+    !isWater && source.planView === 'single-line' ? (source.singleLineProjection ?? null) : null;
   const activeNodes = (isWater ? source.waterNodes : source.nodes).filter(
     (node) => !isPresentationOnlyNode(node)
   );
@@ -224,6 +231,7 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
     else if (lowerLabel.startsWith(needle)) rank = 2;
 
     const title = label || typeLabel;
+    const viewHint = activeSingleLineProjection?.hiddenNodeIds.has(node.id) ? 'Detailplan' : undefined;
     ranked.push({
       rank,
       order: order++,
@@ -234,6 +242,7 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
         title,
         subtitle: buildNodeSubtitle(node, typeLabel),
         typeLabel,
+        ...(viewHint ? { viewHint } : {}),
       },
     });
   }
@@ -334,6 +343,18 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
 
       const lowerWireId = wireId.toLowerCase();
       const edgeRank = lowerWireId === needle || lowerWireId.startsWith(needle) ? 4 : 5;
+      let viewHint: string | undefined;
+      if (activeSingleLineProjection) {
+        const primaryId = activeSingleLineProjection.edgeIdToPrimaryId.get(edge.id);
+        if (primaryId !== undefined && primaryId !== edge.id) {
+          viewHint = 'Gebündelt';
+        } else if (
+          activeSingleLineProjection.hiddenNodeIds.has(edge.source) ||
+          activeSingleLineProjection.hiddenNodeIds.has(edge.target)
+        ) {
+          viewHint = 'Detailplan';
+        }
+      }
 
       ranked.push({
         rank: edgeRank,
@@ -345,6 +366,7 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
           title: `${sourceLabel} → ${targetLabel}`,
           subtitle: buildElectricEdgeSubtitle(data),
           typeLabel: 'Kabel',
+          ...(viewHint ? { viewHint } : {}),
         },
       });
     }
