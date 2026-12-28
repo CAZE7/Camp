@@ -478,24 +478,25 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 </button>
               </div>
               {customPresetsOpen && filteredCustomPresets.length > 0 && (
-                <div role="listbox" aria-label="Eigene Modelle" className="pb-1">
+                <ul aria-label="Eigene Modelle" className="m-0 list-none p-0 pb-1">
                   {filteredCustomPresets.map((comp) => {
                     const key = `custom:${comp.presetId ?? ''}:${comp.type}:${comp.label}`;
                     return (
-                      <ComponentTile
-                        key={key}
-                        comp={comp}
-                        onMobileAdd={onMobileAdd}
-                        accent="preset"
-                        selected={selectedComponent === key}
-                        onSelect={() => setSelectedComponent(key)}
-                        onNavigate={navigateRows}
-                        onRenameCustomPreset={renamePreset}
-                        onDeleteCustomPreset={removePreset}
-                      />
+                      <li key={key}>
+                        <ComponentTile
+                          comp={comp}
+                          onMobileAdd={onMobileAdd}
+                          accent="preset"
+                          selected={selectedComponent === key}
+                          onSelect={() => setSelectedComponent(key)}
+                          onNavigate={navigateRows}
+                          onRenameCustomPreset={renamePreset}
+                          onDeleteCustomPreset={removePreset}
+                        />
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               )}
             </section>
           </>
