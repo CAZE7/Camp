@@ -2214,6 +2214,82 @@ describe('Schema-abgeleitete Obergrenzen in allen 9 Inspectoren & 100.000-W-Leis
     bus.unmount();
   });
 
+  it('erlaubt das Leeren von Abgangssicherungen im FusedBusbarInspector, lehnt 0 ab und übernimmt max="10000" aus dem Schema', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const fb = render(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-clear',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 125,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+            slot2Rating: 60,
+            slot2FuseType: 'midi',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const busbarRating = document.getElementById('fb-clear-rating') as HTMLInputElement;
+    const slot1Rating = document.getElementById('fb-clear-slot1Rating') as HTMLInputElement;
+    const slot1Label = document.getElementById('fb-clear-slot1Label') as HTMLInputElement;
+    const slot1FuseType = document.getElementById('fb-clear-slot1FuseType') as HTMLSelectElement;
+
+    expect(busbarRating).toHaveAttribute('max', '10000');
+    expect(slot1Rating).toHaveAttribute('max', '10000');
+    expect(slot1Rating).toHaveAttribute('placeholder', 'offen');
+    expect(slot1Rating.value).toBe('125');
+
+    // 0 must fail strictlyPositive and revert on blur instead of clearing the slot
+    fireEvent.focus(slot1Rating);
+    fireEvent.change(slot1Rating, { target: { value: '0' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(slot1Rating).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.blur(slot1Rating);
+    expect(slot1Rating.value).toBe('125');
+    expect(slot1Rating).not.toHaveAttribute('aria-invalid', 'true');
+
+    // Clearing slot1Rating emits { slot1Rating: undefined } and stays empty after blur
+    fireEvent.focus(slot1Rating);
+    fireEvent.change(slot1Rating, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledTimes(1);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-clear', { slot1Rating: undefined });
+    expect(slot1Rating).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.blur(slot1Rating);
+    expect(slot1Rating.value).toBe('');
+
+    // Re-rendering with cleared rating shows 'offen' and preserves sibling fields
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-clear',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: undefined,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+            slot2Rating: 60,
+            slot2FuseType: 'midi',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(slot1Rating.value).toBe('');
+    expect(screen.getByTestId('inspector-fused-slot-1')).toHaveTextContent('offen · MEGA-Sicherung');
+    expect(slot1Label.value).toBe('Wechselrichter');
+    expect(slot1FuseType.value).toBe('mega');
+    fb.unmount();
+  });
+
   it('zeigt 48-V-Spannungsgrenzen, formatierte Slot-Header und Inline-Warnungen in FusedBusbarInspector und abgesicherter Busbar', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
 

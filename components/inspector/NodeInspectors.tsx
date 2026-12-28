@@ -55,7 +55,7 @@ import {
 import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
 import { UPSTREAM_IMPEDANCE_ASSUMPTION_OHM } from '../../lib/acProtection'; // AUDIT N1: I_k der Einspeisung
 import { QUALIFIED_PERSONNEL_NOTICE } from '../../lib/verify/acScope'; // NET-003: Modellgrenzen
-import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
+import { BATTERY_CHEMISTRIES, getNumericFieldBounds } from '../../lib/nodeSchema';
 import { normalizeBatteryChemistry, PEUKERT_EXPONENT } from '../../lib/peukert';
 import {
   FUSE_TYPE_LABELS,
@@ -566,7 +566,7 @@ export function FusedBusbarInspector({
             help="Maximaler Gesamtstrom der internen Kupferschienen (z. B. 1000 A beim Lynx Distributor, 200 A beim SafetyHub 150). Wird durch AMP-010 geprüft."
             isFloat
             min="1"
-            max="5000"
+            max={getNumericFieldBounds('fusedBusbar', 'rating')?.max}
             value={node.data?.rating ?? 1000}
             rules={buildSchemaRules('fusedBusbar', 'rating', 'A', { strictlyPositive: true })}
             onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
@@ -618,12 +618,15 @@ export function FusedBusbarInspector({
                     label="Sicherung (A)"
                     isFloat
                     min="1"
-                    max="1000"
+                    max={getNumericFieldBounds('fusedBusbar', `slot${slotNum}Rating`)?.max}
+                    allowEmpty
                     value={slot.rating ?? ''}
+                    placeholder="offen"
                     rules={buildSchemaRules('fusedBusbar', `slot${slotNum}Rating`, 'A', {
                       strictlyPositive: true,
                     })}
                     onValidChange={(value) => handleSlotPatch(slotNum, 'Rating', value)}
+                    onEmptyChange={() => handleSlotPatch(slotNum, 'Rating', undefined)}
                     inputClassName="min-h-10"
                   />
                   <div className="flex flex-col">
