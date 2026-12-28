@@ -19,8 +19,6 @@
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-import { previewImagesForPage } from '../../app/seoMetadata';
-import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
 import { hydrateBeispielPage } from '../../components/seo/beispielAusVorlage';
 import { CONTENT_PAGES } from '../../lib/seo/content';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
@@ -34,6 +32,11 @@ import {
   markdownPathForRoute,
 } from '../../lib/seo/llms';
 import { pinCardsForPath } from '../../lib/seo/pinCards';
+import {
+  DEFAULT_PREVIEW_IMAGE,
+  previewImagesForPage,
+  structuredDataImagesForPage,
+} from '../../lib/seo/previewImages';
 import { escapeXml, generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { homeCollectionItems } from '../../lib/seo/staticContent/home';
@@ -336,6 +339,7 @@ function main(): void {
     const expectedDeepLink = toolDeepLinkByPath(path);
     const hasWebApplication = entry?.structuredData.includes('WebApplication') ?? false;
     const expectedItemListCount = expectedItemListCounts.get(path);
+    const expectedPrimaryImageUrl = entry ? structuredDataImagesForPage(entry).primaryImageUrl : undefined;
     findings.push(
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
@@ -347,6 +351,7 @@ function main(): void {
               expectedCanonical: canonical,
               expectedH1: entry.h1,
               expectedDescription: entry.description,
+              ...(expectedPrimaryImageUrl ? { expectedPrimaryImageUrl } : {}),
               ...(expectedDateModified ? { expectedDateModified } : {}),
               ...(expectedItemListCount !== undefined ? { expectedItemListCount } : {}),
             }

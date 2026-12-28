@@ -27,6 +27,20 @@ describe('buildElektrikPlanungJsonLd', () => {
     expect(page['mainEntity']).toEqual({
       '@id': `${siteUrl('/elektrik-planung/')}#webapplication`,
     });
+    expect(page['hasPart']).toEqual(
+      expect.arrayContaining([
+        { '@id': `${siteUrl('/elektrik-planung/')}#webapplication` },
+        { '@id': `${siteUrl('/elektrik-planung/')}#faq` },
+        { '@id': `${siteUrl('/elektrik-planung/')}#breadcrumb` },
+      ])
+    );
+    expect(page['image']).toEqual([
+      expect.objectContaining({
+        '@type': 'ImageObject',
+        url: siteUrl('/og/elektrik-planung.png'),
+        contentUrl: siteUrl('/og/elektrik-planung.png'),
+      }),
+    ]);
   });
 
   it('beschreibt die Anwendung mit Kategorie, System, Zuordnung, Stand, Vorschaubild und kostenlosem Angebot', () => {
@@ -117,6 +131,15 @@ describe('mit Basis-Pfad der Auslieferung', () => {
       expect(page['@id']).toBe('https://12v-planer.de/Camp/elektrik-planung/#webpage');
       expect(page['url']).toBe('https://12v-planer.de/Camp/elektrik-planung/');
       expect(page['isPartOf']).toEqual({ '@id': 'https://12v-planer.de/Camp/#website' });
+      expect(page['hasPart']).toEqual(
+        expect.arrayContaining([{ '@id': 'https://12v-planer.de/Camp/elektrik-planung/#webapplication' }])
+      );
+      expect(page['image']).toEqual([
+        expect.objectContaining({
+          '@type': 'ImageObject',
+          url: 'https://12v-planer.de/Camp/og/elektrik-planung.png',
+        }),
+      ]);
       expect(application['screenshot']).toBe('https://12v-planer.de/Camp/og/elektrik-planung.png');
       expect(application['mainEntityOfPage']).toEqual({
         '@id': 'https://12v-planer.de/Camp/elektrik-planung/#webpage',
