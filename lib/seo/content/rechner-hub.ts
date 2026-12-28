@@ -91,7 +91,7 @@ const RECHNER_HUB_SECTIONS: readonly ContentSection[] = [
     ],
     callout: {
       tone: 'info',
-      text: 'Alle Rechner laufen im Browser, ohne Anmeldung. Berechnete Werte lassen sich im Planer an den Bauteilen eintragen — dort greifen sie in die Prüfungen ein.',
+      text: 'Alle Rechner laufen im Browser, ohne Anmeldung. Über „In den Schaltplan übernehmen“ gibst du berechnete Werte direkt aus jedem Rechner in den 12V-Planer weiter — ohne manuelles Abtippen.',
     },
   },
   {
