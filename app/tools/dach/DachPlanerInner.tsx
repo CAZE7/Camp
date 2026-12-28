@@ -22,6 +22,7 @@ import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplat
 import { useDachNodes } from './hooks/useDachNodes';
 import { DachHandoffCard, DachPanel, DachSelectedNodeEditor } from './components/DachPanel';
 import { useMediaQuery } from '@/components/planner/hooks/useMediaCapabilities';
+import { usePhoneSheetFocus } from '@/components/planner/ui/usePhoneSheetFocus';
 import RoofBackgroundNode from '@/components/nodes/RoofBackgroundNode';
 import RoofSolarNode from '@/components/nodes/RoofSolarNode';
 import RoofWindowNode from '@/components/nodes/RoofWindowNode';
@@ -278,9 +279,33 @@ function DachPlanerCanvas() {
     event.dataTransfer.effectAllowed = 'move';
   };
 
+  const mobileSheetRef = useRef<HTMLDivElement>(null);
+  const mobileDockTriggerRefs = useRef<Record<MobileSheetTab, HTMLButtonElement | null>>({
+    components: null,
+    editor: null,
+    handoff: null,
+  });
+  const lastOpenedMobileSheetRef = useRef<MobileSheetTab | null>(null);
+
   const toggleMobileSheet = useCallback((tab: MobileSheetTab) => {
+    lastOpenedMobileSheetRef.current = tab;
     setActiveMobileSheet((current) => (current === tab ? null : tab));
   }, []);
+
+  const closeMobileSheet = useCallback(() => {
+    setActiveMobileSheet(null);
+  }, []);
+
+  usePhoneSheetFocus({
+    open: isCompactViewport && activeMobileSheet !== null,
+    focusKey: activeMobileSheet,
+    sheetRef: mobileSheetRef,
+    onClose: closeMobileSheet,
+    returnFocusTo: () => {
+      const tab = lastOpenedMobileSheetRef.current;
+      return tab ? mobileDockTriggerRefs.current[tab] : null;
+    },
+  });
 
   const vehicleSelectBlock = (
     <div className="space-y-2">
@@ -587,10 +612,72 @@ function DachPlanerCanvas() {
           <>
             <div
               data-testid="dach-mobile-dock"
-              className="sticky bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone shadow-md md:bottom-0 lg:hidden"
+              className="sticky bottom-[var(--mobile-bottom-nav-height)] z-overlay flex flex-col-reverse border-t border-rule bg-bone shadow-md md:bottom-0 lg:hidden"
             >
+              <div className="grid grid-cols-3 gap-2 px-3 py-2">
+                <button
+                  ref={(el) => {
+                    mobileDockTriggerRefs.current.components = el;
+                  }}
+                  type="button"
+                  aria-expanded={activeMobileSheet === 'components'}
+                  aria-controls={activeMobileSheet === 'components' ? 'dach-mobile-sheet-panel' : undefined}
+                  onClick={() => toggleMobileSheet('components')}
+                  className={cn(
+                    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
+                    activeMobileSheet === 'components'
+                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
+                  )}
+                >
+                  <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Bauteile
+                </button>
+                <button
+                  ref={(el) => {
+                    mobileDockTriggerRefs.current.editor = el;
+                  }}
+                  type="button"
+                  aria-expanded={activeMobileSheet === 'editor'}
+                  aria-controls={activeMobileSheet === 'editor' ? 'dach-mobile-sheet-panel' : undefined}
+                  onClick={() => toggleMobileSheet('editor')}
+                  className={cn(
+                    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
+                    activeMobileSheet === 'editor'
+                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      : selectedNode
+                        ? 'border-copper bg-surface-raised text-copper hover:bg-surface-hover'
+                        : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
+                  )}
+                >
+                  <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Anpassen
+                </button>
+                <button
+                  ref={(el) => {
+                    mobileDockTriggerRefs.current.handoff = el;
+                  }}
+                  type="button"
+                  aria-expanded={activeMobileSheet === 'handoff'}
+                  aria-controls={activeMobileSheet === 'handoff' ? 'dach-mobile-sheet-panel' : undefined}
+                  onClick={() => toggleMobileSheet('handoff')}
+                  className={cn(
+                    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
+                    activeMobileSheet === 'handoff'
+                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      : 'border-copper bg-copper text-paper hover:bg-copper/90'
+                  )}
+                >
+                  <span>{totalRoofSolarWatts} W</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </button>
+              </div>
+
               {activeMobileSheet !== null && (
                 <div
+                  id="dach-mobile-sheet-panel"
+                  ref={mobileSheetRef}
+                  tabIndex={0}
                   role="region"
                   aria-label={
                     activeMobileSheet === 'components'
@@ -600,7 +687,7 @@ function DachPlanerCanvas() {
                         : 'Schaltplan-Übergabe'
                   }
                   data-testid="dach-mobile-sheet"
-                  className="max-h-[52vh] overflow-y-auto border-b border-rule bg-bone px-4 py-3"
+                  className="max-h-[52vh] overflow-y-auto border-b border-rule bg-bone px-4 py-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <h2 className="kicker text-ink-soft">
@@ -612,7 +699,7 @@ function DachPlanerCanvas() {
                     </h2>
                     <button
                       type="button"
-                      onClick={() => setActiveMobileSheet(null)}
+                      onClick={closeMobileSheet}
                       className="flex h-11 w-11 shrink-0 items-center justify-center border border-rule bg-paper text-ink hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
                       aria-label="Unteres Panel schließen"
                     >
@@ -651,53 +738,6 @@ function DachPlanerCanvas() {
                   )}
                 </div>
               )}
-
-              <div className="grid grid-cols-3 gap-2 px-3 py-2">
-                <button
-                  type="button"
-                  aria-expanded={activeMobileSheet === 'components'}
-                  onClick={() => toggleMobileSheet('components')}
-                  className={cn(
-                    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
-                    activeMobileSheet === 'components'
-                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
-                      : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
-                  )}
-                >
-                  <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Bauteile
-                </button>
-                <button
-                  type="button"
-                  aria-expanded={activeMobileSheet === 'editor'}
-                  onClick={() => toggleMobileSheet('editor')}
-                  className={cn(
-                    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
-                    activeMobileSheet === 'editor'
-                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
-                      : selectedNode
-                        ? 'border-copper bg-surface-raised text-copper hover:bg-surface-hover'
-                        : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
-                  )}
-                >
-                  <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Anpassen
-                </button>
-                <button
-                  type="button"
-                  aria-expanded={activeMobileSheet === 'handoff'}
-                  onClick={() => toggleMobileSheet('handoff')}
-                  className={cn(
-                    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
-                    activeMobileSheet === 'handoff'
-                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
-                      : 'border-copper bg-copper text-paper hover:bg-copper/90'
-                  )}
-                >
-                  <span>{totalRoofSolarWatts} W</span>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                </button>
-              </div>
             </div>
 
             {/* Gestapelte Status- & Übergabe-Karten unter dem Canvas */}
