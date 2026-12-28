@@ -240,11 +240,18 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     const examplesLink = templateMenu.getByTestId('toolbar-template-examples');
     await expect(examplesLink).toHaveAttribute('role', 'menuitem');
+    await expect(examplesLink).toHaveAttribute('tabindex', '-1');
     await page.keyboard.press('ArrowUp');
     await expect(examplesLink).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(templateMenu).toBeHidden();
     await expect(templateTrigger).toBeFocused();
+
+    // Tab schließt das Vorlagenmenü mit einem Tastendruck
+    await templateTrigger.click();
+    await expect(templateMenu).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(templateMenu).toBeHidden();
 
     // 2. PlannerMenubar (Roving tabIndex, Pfeiltasten auf Leiste & im offenen Dropdown)
     const menubar = page.getByRole('menubar', { name: 'Hauptmenü des Planers' });
@@ -311,6 +318,12 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await expect(menubarDropdown).toBeHidden();
     await expect(ansichtTrigger).toBeFocused();
 
+    // Tab schließt das offene Menüleisten-Dropdown mit einem Tastendruck
+    await page.keyboard.press('ArrowDown');
+    await expect(menubarDropdown).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(menubarDropdown).toBeHidden();
+
     // 3. OverflowMenu
     const moreTrigger = page.getByTestId('action-more');
     await moreTrigger.click();
@@ -321,6 +334,11 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await page.keyboard.press('Escape');
     await expect(overflowMenu).toBeHidden();
     await expect(moreTrigger).toBeFocused();
+
+    await moreTrigger.click();
+    await expect(overflowMenu).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(overflowMenu).toBeHidden();
   });
 
   test('CanvasContextMenu ist barrierefrei, per Pfeiltasten navigierbar und schließt sofort mit Escape', async ({
@@ -351,10 +369,18 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     const items = contextMenu.getByRole('menuitem');
     const enabledItems = contextMenu.locator('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])');
-    expect(await items.count()).toBeGreaterThanOrEqual(7);
+    const itemCount = await items.count();
+    expect(itemCount).toBeGreaterThanOrEqual(7);
+    await expect(contextMenu.locator('[role="menuitem"][tabindex="-1"]')).toHaveCount(itemCount);
     await expect(enabledItems.first()).toBeFocused();
 
     await page.keyboard.press('ArrowDown');
+    await expect(enabledItems.nth(1)).toBeFocused();
+
+    // 2D-Pfeiltasten im Fein-verschieben-Kreuz (Links <-> Rechts)
+    await page.keyboard.press('ArrowRight');
+    await expect(enabledItems.nth(2)).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
     await expect(enabledItems.nth(1)).toBeFocused();
 
     await page.keyboard.press('End');
@@ -365,6 +391,107 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     await page.keyboard.press('Escape');
     await expect(contextMenu).toBeHidden();
+
+    // Tab schließt das Kontextmenü mit einem Tastendruck
+    await firstNode.dispatchEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 120,
+      clientY: 200,
+    });
+    await expect(contextMenu).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(contextMenu).toBeHidden();
+  });
+
+  test('SelectionArrangeBar nutzt Roving-tabIndex mit Pfeiltasten, Home und End', async ({ page }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 768, 'SelectionArrangeBar wird auf Desktop/Tablet über Mehrfachauswahl getestet.');
+
+    await openExamplePlanner(page);
+
+    // Auf schmaleren Viewports (z. B. tablet-768) liegen Randknoten bei geöffneter
+    // linker Sidebar außerhalb des sichtbaren Canvas-Ausschnitts; ein erzwungener
+    // Klick auf nodes.nth(1) landet dann auf der Sidebar statt auf dem Knoten.
+    const collapseSidebar = page.getByRole('button', { name: 'Linke Sidebar einklappen' });
+    if (width < 1024 && (await collapseSidebar.isVisible().catch(() => false))) {
+      await collapseSidebar.click();
+      await expect(page.getByTestId('sidebar')).toBeHidden();
+    }
+
+    const paneBox = await page.locator('.react-flow').boundingBox();
+    expect(paneBox).not.toBeNull();
+
+    const nodes = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)');
+    const nodeCount = await nodes.count();
+    expect(nodeCount).toBeGreaterThanOrEqual(2);
+
+    const visibleIndices: number[] = [];
+    for (let i = 0; i < nodeCount && visibleIndices.length < 2; i += 1) {
+      const box = await nodes.nth(i).boundingBox();
+      if (!box || !paneBox) continue;
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      if (
+        cx > paneBox.x + 24 &&
+        cx < paneBox.x + paneBox.width - 24 &&
+        cy > paneBox.y + 120 &&
+        cy < paneBox.y + paneBox.height - 80
+      ) {
+        visibleIndices.push(i);
+      }
+    }
+    expect(visibleIndices).toHaveLength(2);
+    const [firstNodeIndex, secondNodeIndex] = visibleIndices;
+    if (firstNodeIndex === undefined || secondNodeIndex === undefined) {
+      throw new Error('Weniger als zwei sichtbare Knoten im Canvas gefunden.');
+    }
+
+    const inspectorBackdrop = page.getByTestId('inspector-backdrop');
+    await nodes.nth(firstNodeIndex).click({ force: true });
+    // Im Tablet-Slide-over-Bereich (768–1279 px) öffnet die erste Auswahl den
+    // Inspector mit Backdrop über dem Canvas; erst schließen, damit der
+    // Control+Klick auf den zweiten Knoten nicht vom Backdrop abgefangen wird.
+    if (width < 1280) {
+      await expect(inspectorBackdrop).toBeVisible();
+      await inspectorBackdrop.click();
+      await expect(inspectorBackdrop).toBeHidden();
+    }
+
+    await nodes.nth(secondNodeIndex).click({ modifiers: ['Control'], force: true });
+    if (width < 1280) {
+      await expect(inspectorBackdrop).toBeVisible();
+      await inspectorBackdrop.click();
+      await expect(inspectorBackdrop).toBeHidden();
+    }
+
+    const arrangeBar = page.getByTestId('selection-arrange-bar');
+    await expect(arrangeBar).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    await expect(arrangeBar.locator('button[tabindex="0"]')).toHaveCount(1);
+    await expect(arrangeBar.locator('button[tabindex="-1"]')).toHaveCount(7);
+
+    const alignLeft = arrangeBar.getByTestId('arrange-align-left');
+    const alignCenterX = arrangeBar.getByTestId('arrange-align-centerX');
+    const alignBottom = arrangeBar.getByTestId('arrange-align-bottom');
+
+    await alignLeft.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(alignCenterX).toBeFocused();
+    await expect(alignCenterX).toHaveAttribute('tabindex', '0');
+
+    await page.keyboard.press('End');
+    await expect(alignBottom).toBeFocused();
+
+    await page.keyboard.press('ArrowRight');
+    await expect(alignLeft).toBeFocused();
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(alignBottom).toBeFocused();
+
+    await page.keyboard.press('Home');
+    await expect(alignLeft).toBeFocused();
   });
 
   test('BOMModal-Scrollbereich ist per Tastatur fokussierbar, scrollbar und ohne kritische/schwere axe-Verstöße', async ({

@@ -110,13 +110,38 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('setzt tabIndex=-1 auf allen Vorlagen-Einträgen und schließt bei Tab und Shift+Tab', () => {
+    const { trigger } = renderToolbar();
+    fireEvent.click(trigger);
+
+    const menu = screen.getByRole('menu', { name: 'Vorlage laden' });
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item).toHaveAttribute('tabindex', '-1');
+    }
+
+    const tabNotCanceled = fireEvent.keyDown(menu, { key: 'Tab' });
+    expect(tabNotCanceled).toBe(true);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).not.toHaveFocus();
+
+    fireEvent.click(trigger);
+    const reopenedMenu = screen.getByRole('menu', { name: 'Vorlage laden' });
+    const shiftTabNotCanceled = fireEvent.keyDown(reopenedMenu, { key: 'Tab', shiftKey: true });
+    expect(shiftTabNotCanceled).toBe(true);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+  });
 });
 
 describe('Überlaufmenü der Werkzeugleiste', () => {
   it('stellt schaltbare Einträge als menuitemcheckbox mit aria-checked dar und traversiert sie per Pfeiltasten', () => {
     const Icon = ({ className }: { className?: string }) => <span className={className} />;
+    const onOpenMenu = vi.fn();
     renderToolbar({
       openMenu: 'more',
+      onOpenMenu,
       overflow: [
         {
           label: 'Ansicht',
@@ -138,6 +163,9 @@ describe('Überlaufmenü der Werkzeugleiste', () => {
 
     expect(summer).toHaveAttribute('aria-checked', 'true');
     expect(winter).toHaveAttribute('aria-checked', 'false');
+    expect(summer).toHaveAttribute('tabindex', '-1');
+    expect(winter).toHaveAttribute('tabindex', '-1');
+    expect(exportItem).toHaveAttribute('tabindex', '-1');
     expect(summer).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
@@ -145,6 +173,9 @@ describe('Überlaufmenü der Werkzeugleiste', () => {
 
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(exportItem).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'Tab' });
+    expect(onOpenMenu).toHaveBeenCalledWith(null);
   });
 });
 

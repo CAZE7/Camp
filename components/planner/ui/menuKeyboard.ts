@@ -12,6 +12,13 @@ export type MenubarNavigationKey = 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End';
 export interface MenuKeyDownOptions {
   onArrowLeft?: () => void;
   onArrowRight?: () => void;
+  /**
+   * Optional selector for a nested group inside the menu (e.g. a 2D nudge pad)
+   * that supports horizontal `ArrowLeft` / `ArrowRight` movement between enabled
+   * menu items. Items marked with `data-menu-axis="horizontal"` are preferred as
+   * horizontal targets when present.
+   */
+  horizontalGroupSelector?: string;
 }
 
 /** Moves focus to the first enabled menu item inside a menu container. */
@@ -86,6 +93,11 @@ export function handleMenuKeyDown(
     return;
   }
 
+  if (event.key === 'Tab') {
+    onClose(false);
+    return;
+  }
+
   if (event.key === 'ArrowLeft' && options?.onArrowLeft) {
     event.preventDefault();
     event.stopPropagation();
@@ -97,6 +109,33 @@ export function handleMenuKeyDown(
     event.preventDefault();
     event.stopPropagation();
     options.onArrowRight();
+    return;
+  }
+
+  if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && options?.horizontalGroupSelector) {
+    const active = document.activeElement;
+    const group =
+      active instanceof HTMLElement ? active.closest<HTMLElement>(options.horizontalGroupSelector) : null;
+    if (group && event.currentTarget.contains(group)) {
+      const groupItems = Array.from(group.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR));
+      const horizontalAxisItems = groupItems.filter((item) => item.dataset.menuAxis === 'horizontal');
+      const targetItems = horizontalAxisItems.length > 0 ? horizontalAxisItems : groupItems;
+      if (targetItems.length > 0) {
+        const currentIndex = active instanceof HTMLElement ? targetItems.indexOf(active) : -1;
+        let nextIndex: number;
+        if (currentIndex >= 0) {
+          nextIndex =
+            event.key === 'ArrowRight'
+              ? (currentIndex + 1) % targetItems.length
+              : (currentIndex - 1 + targetItems.length) % targetItems.length;
+        } else {
+          nextIndex = event.key === 'ArrowLeft' ? 0 : targetItems.length - 1;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        targetItems[nextIndex]?.focus();
+      }
+    }
     return;
   }
 
