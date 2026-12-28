@@ -651,7 +651,7 @@
       "e-auto-3": 5,
       "e-auto-4": 3.33,
       "e-auto-5": 3.33,
-      "e-auto-6": 0,
+      "e-auto-6": 12.9,
       "e-auto-7": 29.69,
       "e-auto-8": 20,
       "e-auto-9": 23.7,
@@ -667,7 +667,7 @@
       "e-fuse-heat": 3.33,
       "e-inv-induct": 2.17,
       "e-shore-inv": 2.17,
-      "e-solar-charger": 0,
+      "e-solar-charger": 12.9,
       "e-starter-dcdc": 23.7
     },
     "systemVoltage": 12.8

@@ -2593,4 +2593,57 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(hop2Custom?.voltageDropPercent).toBeGreaterThan(35);
     expect(hop2Custom?.hasDropError).toBe(true);
   });
+
+  it('Zweileiter-PV-Kreis (400 Wp / 21,5 A, 10 m 1,5 mm²): buildBom().cableSchedule meldet 21,5 A und Spannungsfall auf PV+ und PV-', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'mppt-1',
+        type: 'mpptController',
+        position: { x: 200, y: 0 },
+        data: { label: 'MPPT', amps: 40, maxPvVoltage: 100 },
+      },
+      {
+        id: 'pv-1',
+        type: 'solar',
+        position: { x: 400, y: 0 },
+        data: { label: '400Wp Solar', watts: 400, amps: 21.5, vmp: 18.6, voc: 22.8, isc: 23.1 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-pv-plus',
+        source: 'pv-1',
+        target: 'mppt-1',
+        sourceHandle: 'pv_plus',
+        targetHandle: 'pv_plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'Solar', length: 10, crossSection: 1.5, fuseSize: 25 },
+      } as Edge<CableEdgeData>,
+      {
+        id: 'e-pv-minus',
+        source: 'pv-1',
+        target: 'mppt-1',
+        sourceHandle: 'pv_minus',
+        targetHandle: 'pv_minus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'Solar', length: 10, crossSection: 1.5 },
+      } as Edge<CableEdgeData>,
+    ];
+
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+    const plusRow = bom.cableSchedule?.find((r) => r.edgeId === 'e-pv-plus');
+    const minusRow = bom.cableSchedule?.find((r) => r.edgeId === 'e-pv-minus');
+
+    expect(plusRow?.currentA).toBe(21.5);
+    expect(minusRow?.currentA).toBe(21.5);
+    expect(plusRow?.voltageDropPercent).toBeGreaterThan(0);
+    expect(minusRow?.voltageDropPercent).toBeGreaterThan(0);
+    expect(plusRow?.voltageDropPercent).toBeCloseTo(minusRow?.voltageDropPercent ?? 0, 4);
+  });
 });
