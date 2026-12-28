@@ -978,3 +978,91 @@ test.describe('axe & Tastatur: CustomPresetManagerModal', () => {
     await expectNoBlockingModalAxe();
   });
 });
+
+test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
+  test('Dach-Planer Mobile-Sheet erfüllt Fokusreihenfolge, aria-controls, Escape und axe-Gate', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 1024, 'Das Dach-Planer Mobile-Sheet ist nur unter 1024 px aktiv.');
+
+    await page.goto('/tools/dach/');
+    const dock = page.getByTestId('dach-mobile-dock');
+    await expect(dock).toBeVisible({ timeout: 30_000 });
+
+    const componentsBtn = dock.getByRole('button', { name: /Bauteile/i });
+    const editorBtn = dock.getByRole('button', { name: /Anpassen/i });
+    const handoffBtn = dock.getByRole('button', { name: /\d+ W/i });
+
+    await expect(componentsBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(componentsBtn).not.toHaveAttribute('aria-controls', /.+/);
+
+    // 1. Sheet öffnen: Fokus geht ins Sheet, DOM-Reihenfolge Trigger -> Sheet, aria-controls gesetzt
+    await componentsBtn.click();
+    const sheet = page.getByTestId('dach-mobile-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute('id', 'dach-mobile-sheet-panel');
+    await expect(sheet).toHaveAttribute('tabindex', '0');
+    await expect(componentsBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(componentsBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+    await expect(sheet).toBeFocused();
+
+    const triggerPrecedesSheet = await dock.evaluate(() => {
+      const sheetEl = document.querySelector('[data-testid="dach-mobile-sheet"]');
+      const firstBtn = document.querySelector('[data-testid="dach-mobile-dock"] button');
+      if (!sheetEl || !firstBtn) return false;
+      return Boolean(firstBtn.compareDocumentPosition(sheetEl) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(triggerPrecedesSheet).toBe(true);
+
+    // Tab ab dem offenen Sheet führt in die Bedienelemente innerhalb des Sheets
+    await page.keyboard.press('Tab');
+    await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    // Axe-Check mit geöffnetem Mobile-Sheet
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .exclude('.react-flow')
+      .analyze();
+    const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+    expect(
+      blocking,
+      blocking
+        .map(
+          (v) =>
+            `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes.map((n) => String(n.target).slice(0, 120)).join('\n  → ')}`
+        )
+        .join('\n')
+    ).toEqual([]);
+
+    // 2. Tab-Wechsel zu Anpassen: Fokus wechselt erneut ins Sheet, Escape kehrt zu Anpassen zurück
+    await editorBtn.click();
+    await expect(editorBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+    await expect(componentsBtn).not.toHaveAttribute('aria-controls', /.+/);
+    await expect(sheet).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await expect(editorBtn).toBeFocused();
+
+    // 3. Schließen-Button und addNode stellen Fokus jeweils auf Bauteile zurück
+    await componentsBtn.click();
+    await expect(sheet).toBeFocused();
+    await sheet.getByRole('button', { name: 'Unteres Panel schließen' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(componentsBtn).toBeFocused();
+
+    await componentsBtn.click();
+    await expect(sheet).toBeFocused();
+    await sheet.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }).click();
+    await expect(sheet).toBeHidden();
+    await expect(componentsBtn).toBeFocused();
+
+    // Handoff-Tab öffnet ohne hängende aria-controls auf den anderen Buttons
+    await handoffBtn.click();
+    await expect(handoffBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+    await expect(sheet).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(handoffBtn).toBeFocused();
+  });
+});
