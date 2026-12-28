@@ -5,6 +5,7 @@ import { usePlannerStore } from '../../store/usePlannerStore';
 import { PX_PER_METER } from '../../lib/units';
 import { requestBomModalOpen } from './utils/modalEvents';
 import * as sharePlanModule from '../../store/sharePlan';
+import * as printReportModule from './utils/printReport';
 
 /**
  * AUDIT L1 — die Stückliste nennt Längen und muss ihre Quelle kennen.
@@ -176,6 +177,7 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
   beforeEach(() => {
     routes.clear();
     act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
       usePlannerStore.getState().setNodes([
         { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
         { id: 'c1', type: 'consumer', position: { x: 400, y: 0 }, data: { label: 'Kühlbox' } },
@@ -407,7 +409,7 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     expect(screen.queryByText(/12-V-Verbraucher/)).not.toBeInTheDocument();
   });
 
-  it('zeigt auf leerem Plan keine falschen Kritisch-Tooltips für CSV und Druckbericht', async () => {
+  it('deaktiviert Exportieren-Menü und Druckbericht auf leerem Plan ohne falsche Kritisch-Tooltips', async () => {
     act(() => {
       usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], waterEdges: [] });
     });
@@ -416,17 +418,19 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     openBom();
 
     const printBtn = await screen.findByTestId('bom-print-report');
-    await openExportMenu();
-    const csvBtn = screen.getByTestId('bom-export-csv');
-    expect(csvBtn).toBeDisabled();
+    const exportTrigger = screen.getByTestId('bom-export-menu-trigger');
+    expect(exportTrigger).toBeDisabled();
     expect(printBtn).toBeDisabled();
-    expect(csvBtn.getAttribute('title')).not.toMatch(/kritische Befunde/i);
+    expect(exportTrigger.getAttribute('title')).not.toMatch(/kritische Befunde/i);
     expect(printBtn.getAttribute('title')).not.toMatch(/kritische Befunde/i);
-    expect(csvBtn.getAttribute('title')).toMatch(/Keine Bauteile/i);
+    expect(exportTrigger.getAttribute('title')).toMatch(/Keine Bauteile/i);
     expect(printBtn.getAttribute('title')).toMatch(/Keine Bauteile/i);
+
+    fireEvent.click(exportTrigger);
+    expect(screen.queryByTestId('bom-export-menu')).not.toBeInTheDocument();
   });
 
-  it('deaktiviert bom-copy-markdown bis buildShareUrl abgeschlossen ist und kopiert danach inkl. Share-Link', async () => {
+  it('deaktiviert bom-copy-markdown bis buildShareUrl abgeschlossen ist, zeigt Pending-Tooltip und kopiert danach inkl. Share-Link', async () => {
     let resolveShareUrl!: (url: string) => void;
     const buildSpy = vi.spyOn(sharePlanModule, 'buildShareUrl').mockImplementation(
       () =>
@@ -447,6 +451,7 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
       await openExportMenu();
       const copyMdBtn = screen.getByTestId('bom-copy-markdown');
       expect(copyMdBtn).toBeDisabled();
+      expect(copyMdBtn.getAttribute('title')).toMatch(/Nur-Lese-Link wird vorbereitet/i);
 
       await act(async () => {
         resolveShareUrl('https://12v-planer.de/planer/#plan=test-link&view=ro');
@@ -454,6 +459,7 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
       });
 
       await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
+      expect(copyMdBtn.getAttribute('title')).toMatch(/Markdown-Zusammenfassung/i);
       fireEvent.click(copyMdBtn);
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
       expect(String(writeText.mock.calls[0]?.[0])).toContain(
@@ -738,5 +744,84 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     const conduitsSection = screen.getByTestId('bom-conduits');
     expect(within(conduitsSection).getByText('Leerrohr (EN 20)')).toBeInTheDocument();
     expect(within(conduitsSection).getByText('1 ×')).toBeInTheDocument();
+  });
+
+  it('deaktiviert den Druckbericht in der Stromkreise-Ansicht (Elektrik) mit klarem Hinweis auf Detailplan oder Einlinien', async () => {
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits', edges: [] });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    const printBtn = await screen.findByTestId('bom-print-report');
+    expect(printBtn).toBeDisabled();
+    expect(printBtn.getAttribute('title')).toMatch(/Detailplan oder Einlinien/i);
+  });
+
+  it('lässt den Druckbericht im Wasserplan auch dann aktiv, wenn planView auf circuits steht', async () => {
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'water',
+        planView: 'circuits',
+        waterNodes: [
+          {
+            id: 'tank-1',
+            type: 'freshWaterTank',
+            position: { x: 0, y: 0 },
+            data: { label: 'Frischwassertank' },
+          },
+        ],
+        waterEdges: [],
+      });
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const printBtn = await screen.findByTestId('bom-print-report');
+      expect(printBtn).not.toBeDisabled();
+      expect(printBtn.getAttribute('title')).toMatch(/Druckbericht mit Schaltplan/i);
+    } finally {
+      act(() => {
+        usePlannerStore.setState({
+          viewMode: 'electric',
+          planView: 'detail',
+          waterNodes: [],
+          waterEdges: [],
+        });
+      });
+    }
+  });
+
+  it('öffnet kein Druckfenster und zeigt einen Fehler, wenn während offenem Dialog in die Stromkreise-Ansicht gewechselt wird', async () => {
+    const windowSpy = vi.spyOn(printReportModule, 'openPrintReportWindow');
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', edges: [] });
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const printBtn = await screen.findByTestId('bom-print-report');
+      expect(printBtn).not.toBeDisabled();
+
+      act(() => {
+        usePlannerStore.setState({ planView: 'circuits' });
+      });
+
+      fireEvent.click(printBtn);
+
+      const errorBox = await screen.findByTestId('bom-report-error');
+      expect(errorBox).toHaveTextContent(/Detailplan oder Einlinien/i);
+      expect(windowSpy).not.toHaveBeenCalled();
+    } finally {
+      windowSpy.mockRestore();
+      act(() => {
+        usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
+      });
+    }
   });
 });
