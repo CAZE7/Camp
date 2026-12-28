@@ -82,4 +82,32 @@ describe('V2-UX-001: PlannerModeSwitch', () => {
 
     expect(screen.getByTestId('planner-mode-physisch')).toHaveAttribute('aria-label', 'Physisch, Lage');
   });
+
+  it('unterstützt Tastaturnavigation mit ArrowRight, ArrowLeft, Home und End inklusive Fokuswechsel', () => {
+    const onSelect = vi.fn();
+    render(<PlannerModeSwitch mode="planung" onSelect={onSelect} />);
+
+    const planungBtn = screen.getByTestId('planner-mode-planung');
+    const physischBtn = screen.getByTestId('planner-mode-physisch');
+    const pruefungBtn = screen.getByTestId('planner-mode-pruefung');
+
+    planungBtn.focus();
+    expect(planungBtn).toHaveFocus();
+
+    fireEvent.keyDown(planungBtn, { key: 'ArrowRight' });
+    expect(onSelect).toHaveBeenLastCalledWith('physisch');
+    expect(physischBtn).toHaveFocus();
+
+    fireEvent.keyDown(planungBtn, { key: 'ArrowLeft' });
+    expect(onSelect).toHaveBeenLastCalledWith('pruefung');
+    expect(pruefungBtn).toHaveFocus();
+
+    fireEvent.keyDown(pruefungBtn, { key: 'Home' });
+    expect(onSelect).toHaveBeenLastCalledWith('planung');
+    expect(planungBtn).toHaveFocus();
+
+    fireEvent.keyDown(planungBtn, { key: 'End' });
+    expect(onSelect).toHaveBeenLastCalledWith('pruefung');
+    expect(pruefungBtn).toHaveFocus();
+  });
 });
