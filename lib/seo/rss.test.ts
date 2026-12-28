@@ -148,9 +148,9 @@ describe('generatePinsRssXml', () => {
     );
   });
 
-  it('enthält alle 30 Pins mit XML-maskierten UTM-Links, guid, Board-Kategorie, pubDate, enclosure und media:content', () => {
+  it('enthält alle 43 Pins mit XML-maskierten UTM-Links, guid, Board-Kategorie, pubDate, enclosure und media:content', () => {
     const itemCount = (xml.match(/<item>/g) ?? []).length;
-    expect(itemCount).toBe(30);
+    expect(itemCount).toBe(43);
     expect(itemCount).toBe(batch.pins.length);
 
     const revisionByPath = new Map(
@@ -181,7 +181,7 @@ describe('generatePinsRssXml', () => {
       );
     }
 
-    expect(seenGuids.size).toBe(30);
+    expect(seenGuids.size).toBe(43);
     expect(xml).not.toMatch(/utm_source=pinterest&utm_medium=/);
   });
 

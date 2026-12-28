@@ -365,7 +365,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(escapeCsvField('Zeile 1\r\nZeile 2')).toBe('"Zeile 1\r\nZeile 2"');
   });
 
-  it('serializes buildDachPublishBatch into deterministic Pinterest Bulk Create CSV with 30 valid rows across 6 boards', () => {
+  it('serializes buildDachPublishBatch into deterministic Pinterest Bulk Create CSV with 43 valid rows across 6 boards', () => {
     expect(DEFAULT_DACH_CSV_PATH).toBe('docs/marketing/pinterest-dach-launch-batch.csv');
     const batch = buildDachPublishBatch();
     const csvA = serializePublishBatchCsv(batch);
@@ -377,7 +377,8 @@ describe('DACH board catalog and deterministic batch generator', () => {
     const lines = csvA.trimEnd().split('\n');
     expect(lines[0]).toBe('Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords');
     expect(PINTEREST_BULK_CSV_HEADERS).toHaveLength(8);
-    expect(lines).toHaveLength(31);
+    expect(lines).toHaveLength(batch.pins.length + 1);
+    expect(lines).toHaveLength(44);
 
     // Every DACH board appears in the CSV rows and every row has UTM-tagged 12v-planer.de link & /pins/*.png media
     for (const board of DACH_BOARDS) {
