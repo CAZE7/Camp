@@ -162,19 +162,22 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
   // markierte. Jetzt laufen beide Träger durch dieselbe Prüfung; das Budget
   // kommt aus der Lastklasse (DC 1/3 %, AC 2 % über `voltageDropBudgetPercent`
   // je Domäne).
-  const loadCables = sortedCables(context.graph).filter(
-    (cable) =>
-      (cable.carrier === 'dc' || cable.carrier === 'solar' || cable.carrier === 'ac') &&
-      behaviorOf(context.graph, cable.to.nodeId).kind === 'LOAD'
-  );
+  const loadCables = sortedCables(context.graph).filter((cable) => {
+    if (cable.carrier !== 'dc' && cable.carrier !== 'solar' && cable.carrier !== 'ac') return false;
+    const targetBehavior = behaviorOf(context.graph, cable.to.nodeId);
+    return (
+      targetBehavior.kind === 'LOAD' || (targetBehavior.kind === 'CONVERTER' && cable.to.role === 'target')
+    );
+  });
   if (loadCables.length === 0) {
-    // Ohne Verbraucher gibt es kein Spannungsfallbudget zu prüfen.
+    // Ohne Verbraucher oder Wandler-Eingänge gibt es kein Spannungsfallbudget zu prüfen.
     return passedCheck(ruleId, 0);
   }
 
   for (const cable of loadCables) {
     const entity = { kind: 'edge' as const, id: cable.edgeId };
     const label = `${labelOfNode(context.graph, cable.from.nodeId)} → ${labelOfNode(context.graph, cable.to.nodeId)}`;
+    const targetIsConverter = behaviorOf(context.graph, cable.to.nodeId).kind === 'CONVERTER';
     const drop = dropOfCable(context, cable);
     if (drop === null) {
       events.push(
@@ -183,8 +186,9 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
           entity,
           kind: 'UNVERIFIABLE',
           message: `Leitung ${label}: ${missingDatum(cable)} fehlt — der Spannungsfall ist nicht bestimmbar.`,
-          autoFixRemedy:
-            'Länge (m), Querschnitt (mm²) und Leistung/Strom des Verbrauchers eintragen, damit ΔU = 2·L·I_b·ρ(T)/A gerechnet werden kann.',
+          autoFixRemedy: targetIsConverter
+            ? 'Länge (m), Querschnitt (mm²) und Leistung/Strom des Wandlers eintragen, damit ΔU = 2·L·I_b·ρ(T)/A gerechnet werden kann.'
+            : 'Länge (m), Querschnitt (mm²) und Leistung/Strom des Verbrauchers eintragen, damit ΔU = 2·L·I_b·ρ(T)/A gerechnet werden kann.',
         })
       );
       continue;
@@ -373,10 +377,14 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
   let evaluated = 0;
   const portGraph = buildPortGraph(context.graph);
 
-  // Nur DC-/Solar-Verbraucher: Das ΔU-Budget dieses Modells ist eine
-  // DC-Auslegungsvorgabe; die 230-V-Seite hat eigene Regeln (RCD-005).
+  // Nur DC-/Solar-Verbraucher und Wandler mit DC-Eingang: Das ΔU-Budget dieses
+  // Modells ist eine DC-Auslegungsvorgabe; die 230-V-Seite hat eigene Regeln (RCD-005).
   const loads = [...context.graph.components.values()]
-    .filter((component) => component.behavior.kind === 'LOAD')
+    .filter(
+      (component) =>
+        component.behavior.kind === 'LOAD' ||
+        (component.behavior.kind === 'CONVERTER' && component.behavior.inputDomain === 'DC_ELV')
+    )
     .filter((component) => component.ports.some((port) => port.domain === 'DC_ELV'))
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   if (loads.length === 0) return passedCheck(ruleId, 0);
@@ -384,8 +392,13 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
   for (const load of loads) {
     const entity = { kind: 'node' as const, id: load.nodeId };
     const label = labelOfNode(context.graph, load.nodeId);
+    const isConverter = load.behavior.kind === 'CONVERTER';
+    const subject = isConverter ? 'Wandler' : 'Verbraucher';
     const targetPorts = [...load.ports]
-      .filter((port) => port.domain === 'DC_ELV' && port.polarity === 'positive')
+      .filter(
+        (port) =>
+          port.domain === 'DC_ELV' && port.polarity === 'positive' && (!isConverter || port.role === 'target')
+      )
       .sort((a, b) => a.key.localeCompare(b.key));
     if (targetPorts.length === 0) continue;
 
@@ -402,9 +415,10 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Verbraucher ${label}: kein vollständig bekannter Versorgungspfad — mindestens eine Leitung auf dem Weg hat keine Länge/keinen Querschnitt/keinen Strom.`,
-          autoFixRemedy:
-            'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Verbraucher vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.',
+          message: `${subject} ${label}: kein vollständig bekannter Versorgungspfad — mindestens eine Leitung auf dem Weg hat keine Länge/keinen Querschnitt/keinen Strom.`,
+          autoFixRemedy: isConverter
+            ? 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Wandler vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.'
+            : 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Verbraucher vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.',
         })
       );
       continue;
@@ -427,7 +441,7 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
           calculatedValue: best.totalPercent,
           allowedLimit: budget,
           unit: '%',
-          message: `Verbraucher ${label}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
+          message: `${subject} ${label}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
           autoFixRemedy: `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
             .slice()
             .sort((a, b) => b.dropPercent - a.dropPercent)
