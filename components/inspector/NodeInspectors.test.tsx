@@ -400,11 +400,50 @@ describe('InverterInspector — Leistungs-Label & abgeleitete 185-mm²-Modellgre
     fireEvent.change(voltageInput, { target: { value: '48' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: 48, systemVoltageV: 48 });
 
+    fireEvent.change(voltageInput, { target: { value: '0' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', {
+      nominalVoltage: undefined,
+      systemVoltageV: undefined,
+    });
+
     fireEvent.change(voltageInput, { target: { value: '' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', {
       nominalVoltage: undefined,
       systemVoltageV: undefined,
     });
+  });
+
+  it('bevorzugt nominalVoltage im InverterInspector und fällt bei Altdaten auf systemVoltageV zurück', () => {
+    const baseNode: InspectorNode<'inverter'> = {
+      id: 'inv-legacy-voltage',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'Altdaten-Wechselrichter', continuousPower: 2000, systemVoltageV: 24 },
+    };
+
+    const { rerender } = render(<InverterInspector node={baseNode} />);
+    expect((screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement).value).toBe('24');
+
+    rerender(
+      <InverterInspector
+        node={{ ...baseNode, data: { ...baseNode.data, nominalVoltage: 48, systemVoltageV: 24 } }}
+      />
+    );
+    expect((screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement).value).toBe('48');
+
+    rerender(
+      <InverterInspector
+        node={{ ...baseNode, data: { ...baseNode.data, nominalVoltage: 0, systemVoltageV: 24 } }}
+      />
+    );
+    expect((screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement).value).toBe('24');
+
+    rerender(
+      <InverterInspector
+        node={{ ...baseNode, data: { ...baseNode.data, nominalVoltage: Number.NaN, systemVoltageV: 0 } }}
+      />
+    );
+    expect((screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement).value).toBe('');
   });
 });
 

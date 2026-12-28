@@ -1669,6 +1669,17 @@ export function InverterInspector({
     [node.data, node.id, onUpdateNodeData]
   );
 
+  const configuredNominalVoltage =
+    typeof node.data?.nominalVoltage === 'number' &&
+    Number.isFinite(node.data.nominalVoltage) &&
+    node.data.nominalVoltage > 0
+      ? node.data.nominalVoltage
+      : typeof node.data?.systemVoltageV === 'number' &&
+          Number.isFinite(node.data.systemVoltageV) &&
+          node.data.systemVoltageV > 0
+        ? node.data.systemVoltageV
+        : '';
+
   const singleConductorLimit = getSingleConductorModelLimit();
 
   return (
@@ -1722,15 +1733,16 @@ export function InverterInspector({
             step="0.1"
             isFloat={true}
             allowEmpty
-            value={node.data?.nominalVoltage ?? ''}
+            value={configuredNominalVoltage}
             placeholder="optional (z. B. 12, 24 oder 48)"
             rules={buildSchemaRules('inverter', 'nominalVoltage', 'V')}
-            onValidChange={(val) =>
+            onValidChange={(val) => {
+              const nextVoltage = val > 0 ? val : undefined;
               onUpdateNodeData?.(node.id, {
-                nominalVoltage: val,
-                systemVoltageV: val > 0 ? val : undefined,
-              })
-            }
+                nominalVoltage: nextVoltage,
+                systemVoltageV: nextVoltage,
+              });
+            }}
             onEmptyChange={() =>
               onUpdateNodeData?.(node.id, {
                 nominalVoltage: undefined,
