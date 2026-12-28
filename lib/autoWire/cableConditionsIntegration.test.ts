@@ -198,9 +198,25 @@ describe('performAutoWiring erhält Verlegebedingungen und i2A über wiederholte
     const sizing = cableSizingFor({ installationCondition: 'engine-bay' });
 
     expect(restored.data?.installationCondition).toBe('engine-bay');
-    expect(restored.data?.i2A).toBe(240);
     expect(restored.data?.crossSection).toBeGreaterThanOrEqual(referenceCrossSection);
     expect(restored.data?.fuseSize).toBeLessThanOrEqual(sizing.maxFuse(restored.data!.crossSection!));
+    // Da die Verlegebedingung `engine-bay` den Sicherungsnennstrom verändert
+    // (160 A → 125 A), wird das veraltete `i2A` des Vorlaufs verworfen.
+    expect(restored.data?.fuseSize).not.toBe(targetEdge.data?.fuseSize);
+    expect(restored.data?.i2A).toBeUndefined();
+
+    // Bei unverändertem Sicherungsnennstrom bleibt ein gültiges `i2A` über
+    // erneute Auto-Wire-Läufe erhalten.
+    const withMatchingI2 = second.edges.map((edge) =>
+      edge.id === restored.id ? { ...edge, data: { ...edge.data, i2A: 200 } } : edge
+    );
+    const third = performAutoWiring(second.nodes, withMatchingI2)!;
+    const preserved = third.edges.find(
+      (edge) =>
+        edge.source === targetEdge.source && edge.target === targetEdge.target && edge.targetHandle === 'plus'
+    )!;
+    expect(preserved.data?.fuseSize).toBe(restored.data?.fuseSize);
+    expect(preserved.data?.i2A).toBe(200);
   });
 
   it('erhält eigene Verlegebedingungen inklusive negativer Umgebungstemperatur und Datenblatt-Iz', () => {

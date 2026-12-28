@@ -768,4 +768,184 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
     expect(acHarsh.data?.crossSection).toBeGreaterThanOrEqual(4);
     expect(acHarsh.data?.fuseSize).toBe(16);
   });
+
+  it('applyFuseSizes löscht veraltetes i2A bei fuseSize-Änderung (inkl. Selektivitäts-Anhebung) und behält es bei unverändertem Endwert', () => {
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 100, chemistry: 'LiFePO4' }),
+      n('bus', 'busbar', { role: 'plus' }),
+      n('load', 'consumer', { watts: 720 }), // 56,25 A → 60 A
+    ];
+    const mainEdge: CableEdge = {
+      id: 'e-auto-1',
+      source: 'bat',
+      target: 'bus',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        edgeDomain: 'DC_12V',
+        autoWired: true,
+        length: 0.2,
+        crossSection: 35,
+        i2A: 96,
+      },
+    };
+    const branchEdge: CableEdge = {
+      id: 'e-auto-2',
+      source: 'bus',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        edgeDomain: 'DC_12V',
+        autoWired: true,
+        length: 1,
+        crossSection: 16,
+        i2A: 14.5,
+      },
+    };
+    const edges = [mainEdge, branchEdge];
+    // Vorlauf: Hauptstrang war bereits durch Selektivität auf 100 A, Abzweig war auf 10 A.
+    const previousFuseSizes = new Map<string, number>([
+      ['e-auto-1', 100],
+      ['e-auto-2', 10],
+    ]);
+
+    applyFuseSizes(edges, nodes, volts(12.8), new Map(nodes.map((x) => [x.id, x])), edges, previousFuseSizes);
+
+    // Hauptstrang landet nach Selektivitäts-Pass wieder bei 100 A → gültiges i2A bleibt erhalten.
+    expect(mainEdge.data?.fuseSize).toBe(100);
+    expect(mainEdge.data?.i2A).toBe(96);
+    // Abzweig steigt von 10 A auf 60 A → veraltetes i2A (14,5 A) wird gelöscht.
+    expect(branchEdge.data?.fuseSize).toBe(60);
+    expect(branchEdge.data?.i2A).toBeUndefined();
+
+    // Wenn die Selektivitäts-Anhebung den Hauptstrang von 60 A auf 100 A anhebt, wird i2A ebenfalls gelöscht.
+    mainEdge.data!.i2A = 96;
+    applyFuseSizes(
+      edges,
+      nodes,
+      volts(12.8),
+      new Map(nodes.map((x) => [x.id, x])),
+      edges,
+      new Map([['e-auto-1', 60]])
+    );
+    expect(mainEdge.data?.fuseSize).toBe(100);
+    expect(mainEdge.data?.i2A).toBeUndefined();
+  });
+
+  it('applyFuseTypes validiert übernommene Auto-Kanten-Bauformen neu und schont Nutzerkanten', () => {
+    const bank48Nodes: Node[] = [
+      n('b1', 'battery', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        internalResistance: 16,
+      }),
+      n('bus1', 'busbar', {}),
+    ];
+    // 1) Auto-Kante mit 32-V-MEGA auf 51,2 V → wird durch Class T ersetzt (Ik = 3200 A > 2000 A)
+    const staleVoltageAuto: CableEdge = {
+      id: 'e-auto-10',
+      source: 'b1',
+      target: 'bus1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        autoWired: true,
+        edgeDomain: 'DC_12V',
+        crossSection: 35,
+        fuseSize: 100,
+        fuseType: 'mega',
+        fuseMaxVoltageV: 32,
+        i2A: 160,
+      },
+    };
+    // 2) Auto-Kante mit 10-A-MRBF auf 51,2 V → kein modellierter Kandidat passt → ehrlich ungesetzt (Regel M)
+    const impossibleCurrentAuto: CableEdge = {
+      id: 'e-auto-11',
+      source: 'b1',
+      target: 'bus1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        autoWired: true,
+        edgeDomain: 'DC_12V',
+        crossSection: 2.5,
+        fuseSize: 10,
+        fuseType: 'mrbf',
+        fuseMaxVoltageV: 58,
+        i2A: 16,
+      },
+    };
+    // 3) Auto-Kante mit eigenem gültigen fuseBreakingCapacity ohne Bauform → bleibt erhalten
+    const customValidAuto: CableEdge = {
+      id: 'e-auto-12',
+      source: 'b1',
+      target: 'bus1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        autoWired: true,
+        edgeDomain: 'DC_12V',
+        crossSection: 35,
+        fuseSize: 100,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+      },
+    };
+    // 4) Auto-Kante mit unzureichendem eigenem fuseBreakingCapacity (1000 A < 3200 A) → wird ersetzt
+    const customTooLowAuto: CableEdge = {
+      id: 'e-auto-13',
+      source: 'b1',
+      target: 'bus1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        autoWired: true,
+        edgeDomain: 'DC_12V',
+        crossSection: 35,
+        fuseSize: 100,
+        fuseBreakingCapacity: 1_000,
+        i2A: 160,
+      },
+    };
+    // 5) Nutzerkante bleibt trotz 32-V-MEGA unangetastet (D1)
+    const userEdge: CableEdge = {
+      id: 'user-1',
+      source: 'b1',
+      target: 'bus1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        autoWired: false,
+        edgeDomain: 'DC_12V',
+        crossSection: 35,
+        fuseSize: 100,
+        fuseType: 'mega',
+        fuseMaxVoltageV: 32,
+      },
+    };
+
+    const edges = [staleVoltageAuto, impossibleCurrentAuto, customValidAuto, customTooLowAuto, userEdge];
+    applyFuseTypes(edges, bank48Nodes, 51.2, edges);
+
+    expect(staleVoltageAuto.data?.fuseType).toBe('classT');
+    expect(staleVoltageAuto.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(staleVoltageAuto.data?.i2A).toBeUndefined();
+
+    expect(impossibleCurrentAuto.data?.fuseType).toBeUndefined();
+    expect(impossibleCurrentAuto.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(impossibleCurrentAuto.data?.i2A).toBeUndefined();
+
+    expect(customValidAuto.data?.fuseType).toBeUndefined();
+    expect(customValidAuto.data?.fuseBreakingCapacity).toBe(10_000);
+    expect(customValidAuto.data?.fuseMaxVoltageV).toBe(80);
+
+    expect(customTooLowAuto.data?.fuseType).toBe('classT');
+    expect(customTooLowAuto.data?.fuseBreakingCapacity).toBeUndefined();
+    expect(customTooLowAuto.data?.i2A).toBeUndefined();
+
+    expect(userEdge.data?.fuseType).toBe('mega');
+    expect(userEdge.data?.fuseMaxVoltageV).toBe(32);
+  });
 });
