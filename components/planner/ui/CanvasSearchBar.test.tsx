@@ -728,4 +728,128 @@ describe('CanvasSearchBar', () => {
     expect(statusRegion).toContainElement(screen.getByTestId('canvas-search-empty'));
     expect(statusRegion).toHaveTextContent('Noch keine Bauteile im Plan');
   });
+
+  it('marks hidden minus busbar with Detailplan and bundled return cable with Gebündelt in single-line view, and omits hints in detail and water views', async () => {
+    const dualNodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 200 },
+      },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus-Sammelschiene' },
+      },
+      {
+        id: 'bus-minus',
+        type: 'busbar',
+        position: { x: 200, y: 180 },
+        data: { label: 'Minus-Sammelschiene' },
+      },
+      {
+        id: 'c-1',
+        type: 'consumer',
+        position: { x: 420, y: 80 },
+        data: { label: 'Kühlbox', watts: 45 },
+      },
+    ];
+    const dualEdges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat-plus',
+        source: 'bat-1',
+        sourceHandle: 'plus',
+        target: 'bus-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 35, fuseSize: 150 },
+      },
+      {
+        id: 'e-bat-minus',
+        source: 'bat-1',
+        sourceHandle: 'minus',
+        target: 'bus-minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 35 },
+      },
+      {
+        id: 'e-c1-plus',
+        source: 'bus-plus',
+        sourceHandle: 'plus',
+        target: 'c-1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 4, fuseSize: 15 },
+      },
+      {
+        id: 'e-c1-minus',
+        source: 'bus-minus',
+        sourceHandle: 'minus',
+        target: 'c-1',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 4 },
+      },
+    ];
+
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        planView: 'single-line',
+        nodes: dualNodes,
+        edges: dualEdges,
+        waterNodes,
+        waterEdges,
+        electricalRevision: 101,
+        contentRevision: 101,
+        focusElement: usePlannerStore.getInitialState().focusElement,
+      });
+    });
+
+    render(<CanvasSearchBar />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+    const input = await screen.findByTestId('canvas-search-input');
+
+    // Hidden minus busbar shows 'Detailplan' hint; bundled return cable shows 'Gebündelt' hint.
+    fireEvent.change(input, { target: { value: 'Minus-Sammelschiene' } });
+    const minusBarResult = screen.getByTestId('canvas-search-result-0');
+    expect(minusBarResult).toHaveTextContent('Minus-Sammelschiene');
+    expect(screen.getByTestId('canvas-search-result-hint-0')).toHaveTextContent('Detailplan');
+
+    // Bundled cables connected to Minus-Sammelschiene also appear and carry 'Gebündelt'.
+    expect(screen.getByTestId('canvas-search-result-hint-1')).toHaveTextContent('Gebündelt');
+
+    // Clicking a bundled return cable keeps single-line active and selects the canonical edge.
+    fireEvent.click(screen.getByTestId('canvas-search-result-1'));
+    expect(usePlannerStore.getState().planView).toBe('single-line');
+    expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-bat-minus');
+
+    // Clicking the hidden minus busbar switches to detail view and selects it.
+    fireEvent.click(screen.getByTestId('canvas-search-result-0'));
+    expect(usePlannerStore.getState().planView).toBe('detail');
+    expect(usePlannerStore.getState().selectedNodes[0]?.id).toBe('bus-minus');
+
+    // In detail view, no single-line view hints are rendered.
+    expect(screen.queryByTestId('canvas-search-result-hint-0')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('canvas-search-result-hint-1')).not.toBeInTheDocument();
+
+    // In water view (even if planView === 'single-line'), no view hints are rendered.
+    const waterMatches = searchCanvasElements('Frischwasser', {
+      viewMode: 'water',
+      planView: 'single-line',
+      singleLineProjection: {
+        edges: [],
+        hiddenNodeIds: new Set(['w-tank']),
+        edgeIdToPrimaryId: new Map([['w-e1', 'w-other']]),
+        primaryIdToBundledIds: new Map(),
+      },
+      nodes: dualNodes,
+      edges: dualEdges,
+      waterNodes,
+      waterEdges,
+    });
+    expect(waterMatches.length).toBeGreaterThan(0);
+    expect(waterMatches.every((m) => m.viewHint === undefined)).toBe(true);
+  });
 });

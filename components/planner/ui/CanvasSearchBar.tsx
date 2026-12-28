@@ -13,6 +13,7 @@ import {
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { getMemoizedSingleLineProjection } from '../utils/singleLineProjection';
 import {
   CANVAS_SEARCH_STATE_EVENT,
   CLOSE_CANVAS_SEARCH_EVENT,
@@ -79,6 +80,8 @@ function CanvasSearchPanel({
 
   const {
     viewMode,
+    planView,
+    electricalRevision,
     contentRevision,
     planNodeCount,
     planEdgeCount,
@@ -92,6 +95,8 @@ function CanvasSearchPanel({
       const hasContentRev = typeof state.contentRevision === 'number';
       return {
         viewMode: state.viewMode,
+        planView: state.planView,
+        electricalRevision: state.electricalRevision,
         contentRevision: state.contentRevision,
         planNodeCount: isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0),
         planEdgeCount: isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0),
@@ -105,16 +110,26 @@ function CanvasSearchPanel({
 
   const graphSource = useMemo(() => {
     const state = usePlannerStore.getState();
+    const resolvedNodes = fallbackNodes ?? state.nodes;
+    const resolvedEdges = fallbackEdges ?? state.edges;
+    const singleLineProjection =
+      viewMode === 'electric' && planView === 'single-line'
+        ? getMemoizedSingleLineProjection(resolvedNodes, resolvedEdges, electricalRevision ?? 0)
+        : null;
     return {
       viewMode,
-      nodes: fallbackNodes ?? state.nodes,
-      edges: fallbackEdges ?? state.edges,
+      planView,
+      singleLineProjection,
+      nodes: resolvedNodes,
+      edges: resolvedEdges,
       waterNodes: fallbackWaterNodes ?? state.waterNodes,
       waterEdges: fallbackWaterEdges ?? state.waterEdges,
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Graph-Arrays werden gezielt bei Änderungen von viewMode, contentRevision oder Elementanzahl (bzw. Fallback-Arrays in Teil-Mocks) über getState() gelesen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Graph-Arrays werden gezielt bei Änderungen von viewMode, planView, electricalRevision, contentRevision oder Elementanzahl (bzw. Fallback-Arrays in Teil-Mocks) über getState() gelesen.
   }, [
     viewMode,
+    planView,
+    electricalRevision,
     contentRevision,
     planNodeCount,
     planEdgeCount,
@@ -312,7 +327,19 @@ function CanvasSearchPanel({
                   {badgeText}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-semibold text-ink">{match.title}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">
+                      {match.title}
+                    </span>
+                    {match.viewHint && (
+                      <span
+                        data-testid={`canvas-search-result-hint-${index}`}
+                        className="shrink-0 rounded border border-rule bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                      >
+                        {match.viewHint}
+                      </span>
+                    )}
+                  </span>
                   <span className="block truncate font-mono text-xs text-muted-foreground">
                     {match.subtitle}
                   </span>

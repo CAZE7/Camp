@@ -423,4 +423,90 @@ describe('graphSlice single-line bundle mutations', () => {
     usePlannerStore.getState().onConnect(waterCandidate);
     expect(usePlannerStore.getState().waterEdges).toHaveLength(1);
   });
+
+  it('focusElement reveals hidden minus busbar in detail view with German notice while keeping single-line for visible nodes and bundled return cables', () => {
+    const plan = makeDualBusbarPlan();
+    seedStore(plan, 'single-line');
+    usePlannerStore.setState({ lastCanvasView: 'single-line' });
+
+    const focusEvents: Array<{ id: string; elementType: 'node' | 'edge' }> = [];
+    const feedbackEvents: Array<{ type: string; message: string }> = [];
+    const onFocus = (event: Event) => {
+      focusEvents.push((event as CustomEvent<{ id: string; elementType: 'node' | 'edge' }>).detail);
+    };
+    const onFeedback = (event: Event) => {
+      feedbackEvents.push((event as CustomEvent<{ type: string; message: string }>).detail);
+    };
+    window.addEventListener('planner-focus-element', onFocus);
+    window.addEventListener('planner-action-feedback', onFeedback);
+
+    try {
+      // 1. Visible node keeps single-line active and emits no feedback notice.
+      usePlannerStore.getState().focusElement('bat-1', 'node');
+      expect(usePlannerStore.getState().planView).toBe('single-line');
+      expect(usePlannerStore.getState().selectedNodes.map((n) => n.id)).toEqual(['bat-1']);
+      expect(feedbackEvents).toHaveLength(0);
+
+      // 2. Bundled return cable keeps single-line active, selects canonical edge, emits no notice.
+      usePlannerStore.getState().focusElement('e-c1-minus', 'edge');
+      expect(usePlannerStore.getState().planView).toBe('single-line');
+      expect(usePlannerStore.getState().selectedEdges.map((e) => e.id)).toEqual(['e-c1-minus']);
+      expect(feedbackEvents).toHaveLength(0);
+
+      // 3. Hidden minus busbar switches to detail view, updates lastCanvasView, selects node, emits German notice.
+      usePlannerStore.getState().focusElement('bus-minus', 'node');
+      expect(usePlannerStore.getState().planView).toBe('detail');
+      expect(usePlannerStore.getState().lastCanvasView).toBe('detail');
+      expect(usePlannerStore.getState().selectedNodes.map((n) => n.id)).toEqual(['bus-minus']);
+      expect(feedbackEvents).toHaveLength(1);
+      expect(feedbackEvents[0]?.type).toBe('info');
+      expect(feedbackEvents[0]?.message).toContain('Detailplan');
+      expect(feedbackEvents[0]?.message).not.toContain('bus-minus');
+
+      // 4. Read-only share mode also auto-reveals hidden minus busbar without mutating graph/history.
+      usePlannerStore.setState({
+        readOnlyShare: true,
+        planView: 'single-line',
+        lastCanvasView: 'single-line',
+        selectedNodes: [],
+      });
+      const nodesBeforeRo = usePlannerStore.getState().nodes;
+      const edgesBeforeRo = usePlannerStore.getState().edges;
+      usePlannerStore.getState().focusElement('bus-minus', 'node');
+      expect(usePlannerStore.getState().planView).toBe('detail');
+      expect(usePlannerStore.getState().selectedNodes.map((n) => n.id)).toEqual(['bus-minus']);
+      expect(usePlannerStore.getState().nodes).toHaveLength(nodesBeforeRo.length);
+      expect(usePlannerStore.getState().edges).toBe(edgesBeforeRo);
+      expect(usePlannerStore.getState().historyPast).toHaveLength(0);
+      expect(feedbackEvents).toHaveLength(2);
+
+      // 5. Water mode stays unaffected even when planView is 'single-line'.
+      usePlannerStore.setState({
+        readOnlyShare: false,
+        viewMode: 'water',
+        planView: 'single-line',
+        waterNodes: [
+          { id: 'bus-minus', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { label: 'Tank' } },
+          { id: 'w-pump', type: 'pump', position: { x: 200, y: 0 }, data: { label: 'Pumpe' } },
+        ],
+        waterEdges: [
+          { id: 'w-e1', source: 'bus-minus', target: 'w-pump', data: { pipeType: 'fresh', length: 2 } },
+        ],
+      });
+      usePlannerStore.getState().focusElement('bus-minus', 'node');
+      expect(usePlannerStore.getState().planView).toBe('single-line');
+      expect(feedbackEvents).toHaveLength(2);
+
+      expect(focusEvents.map((e) => `${e.elementType}:${e.id}`)).toEqual([
+        'node:bat-1',
+        'edge:e-c1-minus',
+        'node:bus-minus',
+        'node:bus-minus',
+        'node:bus-minus',
+      ]);
+    } finally {
+      window.removeEventListener('planner-focus-element', onFocus);
+      window.removeEventListener('planner-action-feedback', onFeedback);
+    }
+  });
 });

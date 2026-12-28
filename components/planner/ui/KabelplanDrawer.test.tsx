@@ -597,4 +597,105 @@ describe('KabelplanDrawer', () => {
     expect(acBtn).toHaveFocus();
     expect(liveRegion.textContent).toBe('Filter 230 V AC: 1 Leitung angezeigt.');
   });
+
+  it('behält bei Klick auf einen gebündelten Rückleiter den Einlinienplan aktiv (auch beim Rücksprung aus Stromkreise)', () => {
+    const focusListener = vi.fn();
+    const feedbackListener = vi.fn();
+    window.addEventListener('planner-focus-element', focusListener);
+    window.addEventListener('planner-action-feedback', feedbackListener);
+
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        planView: 'single-line',
+        lastCanvasView: 'single-line',
+        electricalRevision: 77,
+        nodes: [
+          {
+            id: 'bat-1',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: 'Aufbaubatterie', capacity: 200 },
+          },
+          {
+            id: 'bus-plus',
+            type: 'busbar',
+            position: { x: 200, y: 0 },
+            data: { label: 'Plus-Schiene' },
+          },
+          {
+            id: 'bus-minus',
+            type: 'busbar',
+            position: { x: 200, y: 180 },
+            data: { label: 'Minus-Schiene' },
+          },
+          {
+            id: 'c-1',
+            type: 'consumer',
+            position: { x: 420, y: 80 },
+            data: { label: 'Kühlbox', watts: 45 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e-bat-plus',
+            source: 'bat-1',
+            sourceHandle: 'plus',
+            target: 'bus-plus',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V', crossSection: 35, fuseSize: 150, length: 1.5 },
+          },
+          {
+            id: 'e-bat-minus',
+            source: 'bat-1',
+            sourceHandle: 'minus',
+            target: 'bus-minus',
+            targetHandle: 'minus',
+            data: { edgeDomain: 'DC_12V', crossSection: 35, length: 1.5 },
+          },
+          {
+            id: 'e-c1-plus',
+            source: 'bus-plus',
+            sourceHandle: 'plus',
+            target: 'c-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V', crossSection: 4, fuseSize: 15, length: 2.5 },
+          },
+          {
+            id: 'e-c1-minus',
+            source: 'bus-minus',
+            sourceHandle: 'minus',
+            target: 'c-1',
+            targetHandle: 'minus',
+            data: { edgeDomain: 'DC_12V', crossSection: 4, length: 2.5 },
+          },
+        ],
+      });
+    });
+
+    try {
+      render(<KabelplanDrawer />);
+      fireEvent.click(screen.getByTestId('kabelplan-row-e-c1-minus'));
+
+      expect(usePlannerStore.getState().planView).toBe('single-line');
+      expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-c1-minus');
+      expect(focusListener).toHaveBeenCalledTimes(1);
+      expect(feedbackListener).not.toHaveBeenCalled();
+
+      // From circuits view with lastCanvasView === 'single-line', clicking a bundled return cable returns to single-line.
+      act(() => {
+        usePlannerStore.getState().setPlanView('circuits');
+      });
+      expect(usePlannerStore.getState().planView).toBe('circuits');
+      expect(usePlannerStore.getState().lastCanvasView).toBe('single-line');
+
+      fireEvent.click(screen.getByTestId('kabelplan-row-e-c1-minus'));
+      expect(usePlannerStore.getState().planView).toBe('single-line');
+      expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-c1-minus');
+      expect(feedbackListener).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('planner-focus-element', focusListener);
+      window.removeEventListener('planner-action-feedback', feedbackListener);
+    }
+  });
 });
