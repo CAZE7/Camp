@@ -281,7 +281,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     });
     expect(genCode).toBe(0);
     expect(genErrors).toEqual([]);
-    expect(genLogs[0]).toContain('6 boards, 30 pins');
+    expect(genLogs[0]).toContain('6 boards, 43 pins');
 
     // --csv --check passes on freshly generated CSV
     const checkOkLogs: string[] = [];
@@ -305,7 +305,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(driftErrors[0]).toContain('out of date');
     expect(driftErrors[0]).toContain('--csv');
 
-    // --csv --stdout emits header and 30 rows
+    // --csv --stdout emits header and 43 rows
     const stdoutLogs: string[] = [];
     const stdoutCode = runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--stdout'], {
       log: (l) => stdoutLogs.push(l),
@@ -316,7 +316,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(stdoutLines[0]).toBe(
       'Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords'
     );
-    expect(stdoutLines).toHaveLength(31);
+    expect(stdoutLines).toHaveLength(44);
 
     // Checked-in CSV artifact at DEFAULT_DACH_CSV_PATH stays synchronized
     const repoCsvErrors: string[] = [];
@@ -326,6 +326,6 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     });
     expect(repoCsvCode).toBe(0);
     expect(repoCsvErrors).toEqual([]);
-    expect(readFileSync(DEFAULT_DACH_CSV_PATH, 'utf8').trimEnd().split('\n')).toHaveLength(31);
+    expect(readFileSync(DEFAULT_DACH_CSV_PATH, 'utf8').trimEnd().split('\n')).toHaveLength(44);
   });
 });
