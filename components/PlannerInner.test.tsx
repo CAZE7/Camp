@@ -12,6 +12,7 @@ import { saveFailureNotice } from './planner/utils/saveFailureText';
 
 vi.mock('next/dynamic', async () => {
   const { OnboardingWizard } = await import('./planner/OnboardingWizard');
+  const { KabelplanDrawer } = await import('./planner/ui/KabelplanDrawer');
   const { ProjectLibraryModal } = await import('./planner/ui/ProjectLibraryModal');
   const { SharePlanModal } = await import('./planner/ui/SharePlanModal');
   const { ShortcutOverlay } = await import('./planner/ui/ShortcutOverlay');
@@ -20,6 +21,7 @@ vi.mock('next/dynamic', async () => {
     default: (loader: () => Promise<unknown>) => {
       const src = loader.toString();
       if (src.includes('OnboardingWizard')) return OnboardingWizard;
+      if (src.includes('KabelplanDrawer')) return KabelplanDrawer;
       if (src.includes('ProjectLibraryModal')) return ProjectLibraryModal;
       if (src.includes('SharePlanModal')) return SharePlanModal;
       if (src.includes('ShortcutOverlay')) return ShortcutOverlay;

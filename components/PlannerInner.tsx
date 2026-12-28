@@ -9,7 +9,7 @@ import { PlannerSidebar } from './planner/PlannerSidebar';
 import { PlannerInspector } from './planner/PlannerInspector';
 import { PlannerDashboard } from './planner/PlannerDashboard';
 import { FlowCanvas } from './planner/FlowCanvas';
-import { KabelplanDrawer, restoreKabelplanTriggerFocus } from './planner/ui/KabelplanDrawer';
+import { restoreKabelplanTriggerFocus } from './planner/utils/kabelplanFocus';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
 import { SizingHandoffBar } from './planner/ui/SizingHandoffBar';
 import { DIALOG_SELECTOR } from './planner/ui/overlayRoute';
@@ -132,6 +132,11 @@ const DynamicShortcutOverlay = dynamic(
 
 const DynamicProjectImportDialogHost = dynamic(
   () => import('./ui/ProjectImportDialog').then((mod) => mod.ProjectImportDialogHost),
+  { ssr: false, loading: () => null }
+);
+
+const DynamicKabelplanDrawer = dynamic(
+  () => import('./planner/ui/KabelplanDrawer').then((mod) => mod.KabelplanDrawer),
   { ssr: false, loading: () => null }
 );
 
@@ -1209,7 +1214,7 @@ function PlannerShell() {
                 blieb davon 0×0 px (im Browser gemessen 2026-11-10). */}
             <ExpertPanel open={expertOpen} onOpenChange={setExpertOpen} phoneSheet={phoneChrome} />
             {phoneKabelplanOpen && (
-              <KabelplanDrawer
+              <DynamicKabelplanDrawer
                 phoneSheet
                 returnFocusRef={kabelplanTriggerRef}
                 onClose={() => {
@@ -1237,7 +1242,7 @@ function PlannerShell() {
 
           {/* Synchronisierter Kabelplan-Drawer unterhalb der Zeichenfläche */}
           {!phoneChrome && canShowKabelplan && (
-            <KabelplanDrawer
+            <DynamicKabelplanDrawer
               returnFocusRef={kabelplanTriggerRef}
               onClose={() => {
                 shouldRestoreKabelplanFocusRef.current = true;
