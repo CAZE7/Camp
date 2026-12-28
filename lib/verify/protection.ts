@@ -935,9 +935,26 @@ function acTripVerdictRank(verdict: AcTripVerdict): number {
   }
 }
 
+function isPassAcAssessment(assessment: AcTripAssessment): boolean {
+  return (
+    (assessment.verdict === 'ok-with-assumption' || assessment.verdict === 'rcd-covered') &&
+    assessment.limitation !== 'breaking-capacity-reach' &&
+    !assessment.descriptorAssumed
+  );
+}
+
 function isStricterAcAssessment(candidate: AcTripAssessment, current: AcTripAssessment): boolean {
+  const candidatePass = isPassAcAssessment(candidate);
+  const currentPass = isPassAcAssessment(current);
+  if (candidatePass !== currentPass) return !candidatePass;
   const rankDiff = acTripVerdictRank(candidate.verdict) - acTripVerdictRank(current.verdict);
   if (rankDiff !== 0) return rankDiff > 0;
+  const candidateReach = candidate.limitation === 'breaking-capacity-reach';
+  const currentReach = current.limitation === 'breaking-capacity-reach';
+  if (candidateReach !== currentReach) return candidateReach;
+  if (candidate.descriptorAssumed !== current.descriptorAssumed) {
+    return candidate.descriptorAssumed;
+  }
   if (candidate.verdict === 'breaking-capacity-fail') {
     return (candidate.prospectiveIkA ?? -1) > (current.prospectiveIkA ?? -1);
   }
@@ -1098,7 +1115,7 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
         );
         continue;
       }
-      if (assessment.verdict === 'ok-with-assumption' || assessment.verdict === 'rcd-covered') continue;
+      if (isPassAcAssessment(assessment)) continue;
       events.push(
         auditEvent({
           ruleId,

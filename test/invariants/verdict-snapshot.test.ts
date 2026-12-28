@@ -132,7 +132,9 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 2,
       'RCD-004-two-pole-switching|UNVERIFIABLE': 1,
-      'RCD-005-loop-impedance|UNVERIFIABLE': 1,
+      // Fehlende AC-Schutzorgan-Datenblätter (descriptorAssumed: true) werden in
+      // RCD-005 nicht mehr still übersprungen, sondern ehrlich UNVERIFIABLE gemeldet (1 → 2).
+      'RCD-005-loop-impedance|UNVERIFIABLE': 2,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
   },

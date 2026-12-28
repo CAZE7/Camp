@@ -638,6 +638,117 @@ describe('lib/verify/protection — RCD-005 (Abschaltbedingung)', () => {
     expect(prospectiveIkOf({ prospectiveIkA: 0, acCurrentA: 16 })).toBeUndefined();
     expect(prospectiveIkOf(undefined)).toBeUndefined();
   });
+
+  it('meldet UNVERIFIABLE mit breaking-capacity-reach-Hinweis für 1-kA-C16-FI/LS ohne angegebenen prospectiveIkA', () => {
+    const plan = shoreWith(
+      { rating: 16, hasRcd: false },
+      {
+        crossSection: 2.5,
+        length: 1.5,
+        fuseSize: 16,
+        acProtection: { kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 1, poles: 2 },
+      }
+    );
+    const check = checkLoopImpedance(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.ruleId).toBe('RCD-005-loop-impedance');
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+    expect(check.events[0]?.autoFixRemedy).toContain('Messwert');
+    expect(check.events[0]?.message).toContain('Reichweitengrenze');
+  });
+
+  it('meldet CRITICAL_SAFETY für schwache 150-A-Landstrom-Einspeisung an 2,0 m / 2,5 mm² mit C16-LS', () => {
+    const plan = shoreWith(
+      { rating: 16, hasRcd: false, prospectiveIkA: 150 },
+      {
+        crossSection: 2.5,
+        length: 2.0,
+        fuseSize: 16,
+        acProtection: { kind: 'mcb', characteristic: 'C', breakingCapacityKA: 6, poles: 2 },
+      }
+    );
+    const check = checkLoopImpedance(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.ruleId).toBe('RCD-005-loop-impedance');
+    expect(check.events[0]?.kind).toBe('VIOLATION');
+    expect(check.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(check.events[0]?.calculatedValue).toBeCloseTo(230 / 150 + 0.028, 4);
+    expect(check.events[0]?.allowedLimit).toBeCloseTo((2 / 3) * (230 / 160), 4);
+    expect(check.events[0]?.unit).toBe('Ω');
+  });
+
+  it('meldet UNVERIFIABLE bei fehlendem AC-Schutzorgan-Datenblatt (descriptorAssumed) trotz ok-with-assumption', () => {
+    const plan = shoreWith(
+      { rating: 16, hasRcd: true },
+      {
+        crossSection: 2.5,
+        length: 2.0,
+        fuseSize: 16,
+        acProtection: undefined,
+      }
+    );
+    const check = checkLoopImpedance(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.ruleId).toBe('RCD-005-loop-impedance');
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+    expect(check.events[0]?.message).toContain('Annahme mangels Datenblatt');
+    expect(check.events[0]?.autoFixRemedy).toContain('Schutzorgan-Datenblatt');
+  });
+
+  it('behält bei zwei AC-Versorgungspfaden den Pfad mit breaking-capacity-reach statt ihn hinter einem sauberen Pfad zu verbergen', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore-declared', 'shorePower', {
+          label: 'Landstrom gemessen',
+          rating: 16,
+          hasRcd: true,
+          systemForm: 'TN-S',
+          prospectiveIkA: 500,
+        }),
+        fixtureNode('shore-unknown-ik', 'shorePower', {
+          label: 'Landstrom ungemessen',
+          rating: 16,
+          hasRcd: true,
+          systemForm: 'TN-S',
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 1000, hours: 1 }),
+      ],
+      edges: [
+        fixtureEdge('e-declared-bus', 'shore-declared', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-unknown-bus', 'shore-unknown-ik', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-bus-load', 'bus1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 1, poles: 2 },
+        }),
+      ],
+    };
+    const check = checkLoopImpedance(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    const branchEvent = check.events.find((event) => event.entity.id === 'e-bus-load');
+    expect(branchEvent).toBeDefined();
+    expect(branchEvent?.kind).toBe('UNVERIFIABLE');
+    expect(branchEvent?.autoFixRemedy).toContain('Messwert');
+    expect(branchEvent?.message).toContain('Reichweitengrenze');
+  });
 });
 
 describe('lib/verify/protection — RCD-006 (FI-Selektivität)', () => {
@@ -2148,17 +2259,20 @@ describe('lib/verify/protection — ATS-Isolation für RCD-001, RCD-003 und RCD-
     kind: 'rcbo' as const,
     residualType: 'A' as const,
     characteristic: 'B' as const,
+    breakingCapacityKA: 6,
     poles: 2 as const,
   };
   const rcdB = {
     kind: 'rcbo' as const,
     residualType: 'B' as const,
     characteristic: 'B' as const,
+    breakingCapacityKA: 6,
     poles: 2 as const,
   };
   const mcbB = {
     kind: 'mcb' as const,
     characteristic: 'B' as const,
+    breakingCapacityKA: 6,
     poles: 2 as const,
   };
 
