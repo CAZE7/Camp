@@ -413,17 +413,48 @@ describe('GitHub-Actions-Workflows', () => {
     expect(smokeStep?.run).toContain('200');
   });
 
-  it('Post-Deploy Smoke-Check prüft p:domain_verify im Live-HTML, wenn die Variable gesetzt ist', () => {
+  it('Pages-Build prüft Organization.sameAs-Reziprozität vor dem Build im block-Modus', () => {
+    const workflow = readWorkflow('deploy.yml');
+    const buildSteps = workflow.jobs.build?.steps ?? [];
+    const reciprocityIndex = buildSteps.findIndex((step) =>
+      step.run?.includes('npm run ci:verify-sameas-reciprocity')
+    );
+    const buildIndex = buildSteps.findIndex((step) => step.run?.trim() === 'npm run build');
+
+    expect(
+      reciprocityIndex,
+      'Reziprozitäts-Wächter (`npm run ci:verify-sameas-reciprocity`) fehlt im build-Job'
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      buildIndex,
+      '`npm run ci:verify-sameas-reciprocity` muss vor `npm run build` laufen'
+    ).toBeGreaterThan(reciprocityIndex);
+
+    const reciprocityStep = buildSteps[reciprocityIndex]!;
+    expect(reciprocityStep.env?.['SAMEAS_RECIPROCITY_GATE']).toBe('block');
+    expect(reciprocityStep.env?.['NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY']).toBe(
+      '${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}'
+    );
+    expect(reciprocityStep['continue-on-error']).not.toBe(true);
+  });
+
+  it('Post-Deploy Smoke-Check erzwingt nicht-leeres PINTEREST_DOMAIN_VERIFY und prüft p:domain_verify im Live-HTML', () => {
     const workflow = readWorkflow('deploy.yml');
     const deploySteps = workflow.jobs.deploy?.steps ?? [];
     const smokeStep = deploySteps.find((step) => step.name?.includes('Smoke-Check'));
     expect(smokeStep, 'Smoke-Check-Schritt fehlt im deploy-Job').toBeDefined();
+    expect(smokeStep?.['continue-on-error']).not.toBe(true);
     expect(smokeStep?.env?.['PINTEREST_DOMAIN_VERIFY']).toBe(
       '${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}'
     );
-    expect(smokeStep?.run).toContain('p:domain_verify');
-    expect(smokeStep?.run).toContain('PINTEREST_DOMAIN_VERIFY');
-    expect(smokeStep?.run).not.toContain('${{');
+    const runScript = smokeStep?.run ?? '';
+    expect(runScript).toContain('p:domain_verify');
+    expect(runScript).toContain('PINTEREST_DOMAIN_VERIFY');
+    expect(runScript).not.toContain('${{');
+    expect(runScript).not.toMatch(/if\s+\[\s+-n\s+"\$\{PINTEREST_DOMAIN_VERIFY:-\}"\s+\]/);
+    expect(runScript).toMatch(
+      /if\s+\[\s+-z\s+"\$\{PINTEREST_DOMAIN_VERIFY:-\}"\s+\];\s*then[\s\S]*?::error::[\s\S]*?exit 1[\s\S]*?fi/
+    );
   });
 
   it('laufende Produktiv-Deploys werden nie abgebrochen, neue Runs reihen sich ein', () => {

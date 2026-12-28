@@ -128,15 +128,15 @@ jobs:
         run: npm run ci:verify-privacy-notice
 
       - name: Organization.sameAs-Reziprozität prüfen
-        # Prüft, ob NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY gesetzt ist und ob die
-        # GitHub-Metadaten von CAZE7/Camp mit package.json übereinstimmen.
-        # Stufe ist Entscheidung des Betreibers: startet auf `warn`, bis die
-        # einmalige Metadaten-Synchronisierung und Pinterest-Verifizierung live
-        # sind, und wird danach auf `block` umgestellt. Externe HTTP-403/429-
-        # oder Netzwerkfehler (`inconclusive`) blockieren den Deploy nie.
+        # Prüft, ob NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY gesetzt und gültig formatiert
+        # ist und ob die GitHub-Metadaten von CAZE7/Camp mit package.json übereinstimmen.
+        # Stufe ist Entscheidung des Betreibers: `block` stoppt den Deploy bei leerem
+        # oder ungültigem Verifizierungstoken sowie bei GitHub-Metadaten-Drift.
+        # Externe HTTP-403/429- oder Netzwerkfehler sowie manuelle Profilprüfungen
+        # (`inconclusive`) blockieren den Deploy nie.
         # Bewusst ohne continue-on-error (scripts/ci/workflows.test.ts).
         env:
-          SAMEAS_RECIPROCITY_GATE: warn
+          SAMEAS_RECIPROCITY_GATE: block
           NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY: ${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -303,22 +303,24 @@ jobs:
             exit 1
           fi
           echo "✔ Asset erreichbar: ${SMOKE_ASSET}"
-          # Wenn das Pinterest-Domain-Verifizierungstoken konfiguriert ist,
-          # muss das Meta-Tag unabhängig von der Attributreihenfolge im
-          # ausgelieferten HTML enthalten sein.
-          if [ -n "${PINTEREST_DOMAIN_VERIFY:-}" ]; then
-            PINTEREST_TAG=$(printf '%s' "${HTML}" | grep -oiE '<meta[[:space:]][^>]*name="p:domain_verify"[^>]*>' || true)
-            EXPECTED_CONTENT="content=\"${PINTEREST_DOMAIN_VERIFY}\""
-            case "${PINTEREST_TAG}" in
-              *"${EXPECTED_CONTENT}"*)
-                echo "✔ Pinterest-Verifizierungs-Tag nachgewiesen (p:domain_verify)."
-                ;;
-              *)
-                echo "::error::Meta-Tag p:domain_verify mit erwartetem Token fehlt im ausgelieferten HTML von ${DEPLOYED_URL}."
-                exit 1
-                ;;
-            esac
+          # Das Pinterest-Domain-Verifizierungstoken ist Pflicht; das Meta-Tag
+          # muss unabhängig von der Attributreihenfolge im ausgelieferten HTML
+          # enthalten sein.
+          if [ -z "${PINTEREST_DOMAIN_VERIFY:-}" ]; then
+            echo "::error::Repository-Variable NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY ist leer — Meta-Tag p:domain_verify kann im Live-HTML von ${DEPLOYED_URL} nicht verifiziert werden."
+            exit 1
           fi
+          PINTEREST_TAG=$(printf '%s' "${HTML}" | grep -oiE '<meta[[:space:]][^>]*name="p:domain_verify"[^>]*>' || true)
+          EXPECTED_CONTENT="content=\"${PINTEREST_DOMAIN_VERIFY}\""
+          case "${PINTEREST_TAG}" in
+            *"${EXPECTED_CONTENT}"*)
+              echo "✔ Pinterest-Verifizierungs-Tag nachgewiesen (p:domain_verify)."
+              ;;
+            *)
+              echo "::error::Meta-Tag p:domain_verify mit erwartetem Token fehlt im ausgelieferten HTML von ${DEPLOYED_URL}."
+              exit 1
+              ;;
+          esac
 
       - name: Checkout (IndexNow-Skript)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
