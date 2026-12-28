@@ -37,6 +37,7 @@
  */
 
 import type { Node } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import { resolveFusedBusbarPlusSlotForEdge } from './domain/fusedBusbar';
 import { pruneConduitNodes } from './conduitAssignments';
 import { getBaseBatteryVoltage, getSystemVoltage, isStarterBatteryLabel } from './vde-standards';
 import {
@@ -1278,7 +1279,7 @@ export function performAutoWiring(
   // DOM-002: Bauform der Sicherungen mitschreiben (kleinste Bauform, deren
   // Abschaltvermögen den Bank-Ik am Einbauort trägt) — sonst meldete Rule A7
   // in jedem Auto-Plan „Abschaltvermögen unbekannt".
-  applyFuseTypes(allDcEdges, currentNodes, sysVoltage);
+  applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
   sizeAcEdges(allEdges, currentNodes);
 
   // P0 / V2-BMS-002: Das BMS ist eine DESIGN-CONSTRAINT, keine nachgelagerte
@@ -1294,10 +1295,18 @@ export function performAutoWiring(
     (e) =>
       e.source === rails.plus.id && e.target === fuseBoxNode.id && handlePolarity(e.sourceHandle) === 'plus'
   );
-  if (fuseBoxFeed?.data?.fuseSize) {
+  const fuseBoxFeedSlot = fuseBoxFeed
+    ? resolveFusedBusbarPlusSlotForEdge(
+        fuseBoxFeed,
+        nodeMap.get(fuseBoxFeed.source),
+        nodeMap.get(fuseBoxFeed.target)
+      )
+    : null;
+  const fuseBoxFeedRating = fuseBoxFeedSlot?.slot.rating ?? fuseBoxFeed?.data?.fuseSize;
+  if (fuseBoxFeedRating && fuseBoxFeedRating > 0) {
     const currentRating = Number(fuseBoxNode.data.rating) || 0;
-    if (autoCreatedNodeIds.has(fuseBoxNode.id) || currentRating < fuseBoxFeed.data.fuseSize) {
-      fuseBoxNode.data.rating = fuseBoxFeed.data.fuseSize;
+    if (autoCreatedNodeIds.has(fuseBoxNode.id) || currentRating < fuseBoxFeedRating) {
+      fuseBoxNode.data.rating = fuseBoxFeedRating;
     }
   }
 

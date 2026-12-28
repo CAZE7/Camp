@@ -79,53 +79,60 @@ export interface FuseVoltageBand {
 
 /**
  * Einheitlicher DC-Sicherungskatalog (Hersteller-Datenblattanker, VERIFIED):
- * maximale zulässige DC-Nennspannung (`maxVoltageV`), maximaler Nennstrom der
- * Bauform (`maxCurrentA`) und spannungsabhängiges Abschaltvermögen je Bauform.
+ * maximale zulässige DC-Nennspannung (`maxVoltageV`), zulässiger
+ * Nennstrombereich laut Herstellerkatalog (`minCurrentA`–`maxCurrentA`) und
+ * spannungsabhängiges Abschaltvermögen je Bauform.
  */
 export interface FuseSpec {
   readonly maxVoltageV: number;
+  readonly minCurrentA: number;
   readonly maxCurrentA: number;
   readonly breakingCapacityByVoltage: readonly FuseVoltageBand[];
 }
 
 /**
  * Einheitliche DC-Spezifikation je Bauform (Littelfuse + Blue Sea):
- * Standard-Kfz-/Bolzensicherungen (`ato`, `midi`, `mega`, `anl`) sind
- * konservativ auf max. 32 V DC begrenzt; 48-V-Systeme (51,2 V nominal)
- * erfordern `mrbf` (bis 58 V DC / 2 kA) oder `classT` (bis 160 V DC / 20 kA)
- * bzw. explizite Datenblattwerte (`fuseMaxVoltageV` + `fuseBreakingCapacity`).
- *
- * Nennstrom-Obergrenzen (`maxCurrentA`, Hersteller-Datenblattanker):
- * - ATO/Blade (ISO 8820-3 / Littelfuse 257): bis 40 A
- * - MIDI/AMI (Littelfuse 498 / Blue Sea): bis 200 A
- * - MEGA (Littelfuse 298): bis 500 A
- * - ANL (Littelfuse / Blue Sea): konservativ bis 500 A
- * - MRBF (Blue Sea 5175–5191): bis 300 A
- * - Class T (Blue Sea 5112–5121): bis 400 A
+ * - Spannungsfestigkeit: Standard-Kfz-/Bolzensicherungen (`ato`, `midi`,
+ *   `mega`, `anl`) sind konservativ auf max. 32 V DC begrenzt; 48-V-Systeme
+ *   (51,2 V nominal) erfordern `mrbf` (bis 58 V DC / 2 kA) oder `classT`
+ *   (bis 160 V DC / 20 kA) bzw. explizite Datenblattwerte (`fuseMaxVoltageV` +
+ *   `fuseBreakingCapacity`).
+ * - Nennstrombereiche laut Herstellerkatalog (`minCurrentA`–`maxCurrentA`):
+ *   - `ato` (ISO 8820-3 / Littelfuse 257): 1–40 A
+ *   - `midi` (Littelfuse MIDI 498 / Blue Sea AMI): 30–200 A
+ *   - `mega` (Littelfuse MEGA 298): 40–500 A
+ *   - `anl` (Littelfuse / Blue Sea ANL): konservativ 35–500 A
+ *   - `mrbf` (Blue Sea / Bussmann MRBF 5175–5191): 30–300 A
+ *   - `classT` (Littelfuse JLLN / Bussmann JJN 160 VDC / Blue Sea 5112–5121): 100–400 A
  */
 export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   ato: {
     maxVoltageV: 32,
+    minCurrentA: 1,
     maxCurrentA: 40,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 1_000 }],
   },
   midi: {
     maxVoltageV: 32,
+    minCurrentA: 30,
     maxCurrentA: 200,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
   },
   mega: {
     maxVoltageV: 32,
+    minCurrentA: 40,
     maxCurrentA: 500,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
   },
   anl: {
     maxVoltageV: 32,
+    minCurrentA: 35,
     maxCurrentA: 500,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 6_000 }],
   },
   mrbf: {
     maxVoltageV: 58,
+    minCurrentA: 30,
     maxCurrentA: 300,
     breakingCapacityByVoltage: [
       { maxVolts: 16, capacity: 10_000 }, // 12-V-Systeme inkl. Ladefenster (@14 V DC)
@@ -135,6 +142,7 @@ export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   },
   classT: {
     maxVoltageV: 160,
+    minCurrentA: 100,
     maxCurrentA: 400,
     breakingCapacityByVoltage: [{ maxVolts: 160, capacity: 20_000 }],
   },
@@ -426,6 +434,19 @@ export function isFuseTypeRatedForVoltage(fuseType: unknown, systemVoltageV: num
     return false;
   }
   return systemVoltageV <= maxVoltageV;
+}
+
+/**
+ * Prüft, ob die Standard-Bauform für den angegebenen Nennstrom im
+ * Herstellerkatalog existiert (`minCurrentA <= fuseSizeA <= maxCurrentA`).
+ */
+export function isFuseTypeRatedForCurrent(fuseType: unknown, fuseSizeA: number): boolean {
+  if (!isFuseType(fuseType)) return false;
+  if (typeof fuseSizeA !== 'number' || !Number.isFinite(fuseSizeA) || fuseSizeA <= 0) {
+    return false;
+  }
+  const spec = FUSE_SPECS[fuseType];
+  return fuseSizeA >= spec.minCurrentA && fuseSizeA <= spec.maxCurrentA;
 }
 
 /**

@@ -2044,20 +2044,8 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
 }
 
 // ============================================================================
-// AMP-012 — Strombelastbarkeit 12-V-DC-Ausgang Powerstation
+// AMP-012 — 12-V-DC-Ausgangsbelastbarkeit der Powerstation
 // ============================================================================
-
-function isPowerstationDcOutPlusCable(
-  cable: {
-    from: { nodeId: string; handleId: string | null };
-    to: { nodeId: string; handleId: string | null };
-  },
-  powerstationId: string
-): boolean {
-  const isDcOutPlus = (port: { nodeId: string; handleId: string | null }): boolean =>
-    port.nodeId === powerstationId && (port.handleId === 'dc_out_plus' || port.handleId === 'plus');
-  return isDcOutPlus(cable.from) || isDcOutPlus(cable.to);
-}
 
 export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResult {
   const ruleId = 'AMP-012-powerstation-dc-out' as const;
@@ -2072,7 +2060,8 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
     evaluated += 1;
     const entity = { kind: 'node' as const, id: ps.id };
     const label = labelOfNode(context.graph, ps.id);
-    const maxDcOutAmps = parsePositiveRating((ps.data as Record<string, unknown> | undefined)?.maxDcOutAmps);
+    const data = ps.data as Record<string, unknown> | undefined;
+    const maxDcOutAmps = parsePositiveRating(data?.maxDcOutAmps);
 
     if (!Number.isFinite(maxDcOutAmps)) {
       events.push(
@@ -2080,16 +2069,19 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Powerstation „${label}“: maximal zulässiger 12-V-DC-Ausgangsstrom (maxDcOutAmps) fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
+          message: `Powerstation „${label}“: maximal zulässiger 12-V-Ausgangsstrom (maxDcOutAmps) fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
           autoFixRemedy:
-            'Maximalen 12-V-DC-Ausgangsstrom (A) laut Datenblatt im Powerstation-Inspektor eintragen (z. B. 10 A oder 30 A).',
+            'Maximalen 12-V-DC-Ausgangsstrom (A) laut Datenblatt im Powerstation-Inspektor eintragen.',
         })
       );
       continue;
     }
 
     const dcOutCables = cablesAt(context.graph, ps.id).filter(
-      (cable) => isDcLike(cable) && isPowerstationDcOutPlusCable(cable, ps.id)
+      (cable) =>
+        isDcLike(cable) &&
+        cable.from.nodeId === ps.id &&
+        (cable.from.handleId === 'dc_out_plus' || cable.from.handleId === 'plus')
     );
     if (dcOutCables.length === 0) continue;
 
@@ -2099,7 +2091,7 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Powerstation „${label}“: 12-V-DC-Ausgangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(maxDcOutAmps)} A nicht möglich.`,
+          message: `Powerstation „${label}“: 12-V-Ausgangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(maxDcOutAmps)} A nicht möglich.`,
           autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen 12-V-Verbraucher eintragen.',
         })
       );
@@ -2115,8 +2107,8 @@ export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResul
           calculatedValue: dcOutLoadA,
           allowedLimit: maxDcOutAmps,
           unit: 'A',
-          equation: 'I_b,DC-out ≤ maxDcOutAmps',
-          message: `Powerstation „${label}“: 12-V-DC-Ausgangsstrom I_b = ${formatA(dcOutLoadA)} A überschreitet das zulässige Limit ${formatA(maxDcOutAmps)} A.`,
+          equation: 'I_b,DC-Out ≤ I_max,DC-Out',
+          message: `Powerstation „${label}“: angeschlossene 12-V-Verbraucher ziehen ${formatA(dcOutLoadA)} A — der 12-V-DC-Ausgang ist auf max. ${formatA(maxDcOutAmps)} A begrenzt.`,
           autoFixRemedy: `12-V-Gesamtlast auf ≤ ${formatA(maxDcOutAmps)} A reduzieren oder eine Powerstation mit höherem 12-V-DC-Ausgang (z. B. 30 A Anderson) wählen.`,
         })
       );

@@ -74,7 +74,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "mrbf",
           "fuseWarning": false,
           "length": 1,
           "lengthIsAssumption": true
@@ -92,7 +91,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "mrbf",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true

@@ -9,6 +9,8 @@ import {
   readFusedBusbarSlot,
   readFusedBusbarSlotForHandle,
   readFusedBusbarSlots,
+  resolveFusedBusbarPlusSlotForEdge,
+  resolveFusedBusbarPlusSlotsForEdge,
 } from './fusedBusbar';
 import { buildConductionGraph } from '../verify/graph';
 import { verifyPlan } from '../verify';
@@ -422,5 +424,151 @@ describe('lib/domain/fusedBusbar', () => {
     const busPass = verifyPlan({ ...makeFusedRegularBusbarPlan(true), options: opts });
     const busPassAmp004 = busPass.events.filter((e) => e.ruleId === 'AMP-004-breaking-capacity');
     expect(busPassAmp004).toEqual([]);
+  });
+
+  it('resolves active slot-N-plus protections on source or target endpoints and ignores minus/unconfigured handles', () => {
+    const busbar: Node = {
+      id: 'dist-1',
+      type: 'fusedBusbar',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Lynx Distributor',
+        rating: 1000,
+        slot1Rating: 60,
+        slot1FuseType: 'mega',
+        slot2Rating: 200,
+        slot2FuseType: 'ul248-classT',
+        slot3Rating: 0,
+      },
+    };
+    const load: Node = { id: 'load-1', type: 'consumer', position: { x: 200, y: 0 }, data: { watts: 120 } };
+    const mppt: Node = {
+      id: 'mppt-1',
+      type: 'mpptController',
+      position: { x: -200, y: 0 },
+      data: { amps: 30 },
+    };
+
+    const fromSource = resolveFusedBusbarPlusSlotForEdge(
+      { sourceHandle: 'slot-1-plus', targetHandle: 'plus' },
+      busbar,
+      load
+    );
+    expect(fromSource?.node.id).toBe('dist-1');
+    expect(fromSource?.endpoint).toBe('source');
+    expect(fromSource?.slot).toMatchObject({ slot: 1, polarity: 'plus', rating: 60, fuseType: 'mega' });
+
+    const fromTarget = resolveFusedBusbarPlusSlotForEdge(
+      { sourceHandle: 'plus', targetHandle: 'slot-2-plus' },
+      mppt,
+      busbar
+    );
+    expect(fromTarget?.node.id).toBe('dist-1');
+    expect(fromTarget?.endpoint).toBe('target');
+    expect(fromTarget?.slot).toMatchObject({ slot: 2, polarity: 'plus', rating: 200, fuseType: 'classT' });
+
+    expect(
+      resolveFusedBusbarPlusSlotForEdge({ sourceHandle: 'slot-1-minus', targetHandle: 'minus' }, busbar, load)
+    ).toBeNull();
+    expect(
+      resolveFusedBusbarPlusSlotForEdge({ sourceHandle: 'slot-3-plus', targetHandle: 'plus' }, busbar, load)
+    ).toBeNull();
+    expect(
+      resolveFusedBusbarPlusSlotsForEdge(
+        { sourceHandle: 'slot-1-plus', targetHandle: 'slot-2-plus' },
+        busbar,
+        busbar
+      )
+    ).toHaveLength(2);
+  });
+
+  it('registers exactly one host: "node" protection in buildConductionGraph and ignores legacy edge.data.fuseSize mirrors', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4 200Ah', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'dist-1',
+        type: 'fusedBusbar',
+        position: { x: 300, y: 0 },
+        data: {
+          label: 'Victron Lynx Distributor',
+          rating: 1000,
+          slot1Rating: 60,
+          slot1FuseType: 'mega',
+          slot2Rating: 50,
+          slot2FuseType: 'mega',
+        },
+      },
+      {
+        id: 'load-1',
+        type: 'consumer',
+        position: { x: 600, y: 0 },
+        data: { label: 'Last', watts: 120, hours: 1 },
+      },
+      {
+        id: 'mppt-1',
+        type: 'mpptController',
+        position: { x: 600, y: 150 },
+        data: { label: 'MPPT', amps: 30 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-bat-dist-p',
+        source: 'bat-1',
+        sourceHandle: 'plus',
+        target: 'dist-1',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 50, fuseSize: 150, fuseType: 'mega', fuseOffset: 0.1 },
+      },
+      {
+        id: 'e-bat-dist-m',
+        source: 'bat-1',
+        sourceHandle: 'minus',
+        target: 'dist-1',
+        targetHandle: 'minus',
+        data: { length: 0.5, crossSection: 50 },
+      },
+      {
+        id: 'e-slot-source',
+        source: 'dist-1',
+        sourceHandle: 'slot-1-plus',
+        target: 'load-1',
+        targetHandle: 'plus',
+        // Legacy mirrored edge fuse with stale lower rating must be ignored
+        data: { length: 1, crossSection: 6, fuseSize: 15, fuseType: 'ato' },
+      },
+      {
+        id: 'e-slot-target',
+        source: 'mppt-1',
+        sourceHandle: 'plus',
+        target: 'dist-1',
+        targetHandle: 'slot-2-plus',
+        data: { length: 1, crossSection: 16, fuseSize: 50, fuseType: 'mega' },
+      },
+    ];
+
+    const graph = buildConductionGraph(nodes, edges);
+    const sourceCable = graph.cables.find((c) => c.edgeId === 'e-slot-source');
+    expect(sourceCable?.protections).toHaveLength(1);
+    expect(sourceCable?.protections[0]).toMatchObject({
+      host: 'node',
+      hostId: 'dist-1',
+      positionFromSourceM: 0,
+      device: { type: 'fuse', ratedCurrentA: 60, variant: 'mega' },
+    });
+
+    const targetCable = graph.cables.find((c) => c.edgeId === 'e-slot-target');
+    expect(targetCable?.protections).toHaveLength(1);
+    expect(targetCable?.protections[0]).toMatchObject({
+      host: 'node',
+      hostId: 'dist-1',
+      positionFromSourceM: 1,
+      device: { type: 'fuse', ratedCurrentA: 50, variant: 'mega' },
+    });
   });
 });

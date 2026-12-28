@@ -176,25 +176,43 @@ describe('Powerstation composite node — presets, template, safety checks & ene
       },
     ];
 
-    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const reportOverload = verificationReportFor(nodes, edges);
+    const engineOverload = reportOverload.events.find((e) => e.ruleId === 'AMP-012-powerstation-dc-out');
+    expect(engineOverload).toBeDefined();
+    expect(engineOverload?.kind).toBe('VIOLATION');
+    expect(engineOverload?.severity).toBe('CRITICAL_SAFETY');
+    expect(engineOverload?.allowedLimit).toBe(10);
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges, reportOverload));
     const dcOverloadWarnings = result.current.filter((w) =>
       w.ruleId?.startsWith('AMP-012-powerstation-dc-out')
     );
     expect(dcOverloadWarnings).toHaveLength(1);
-    expect(dcOverloadWarnings[0]?.ruleId).toBe('AMP-012-powerstation-dc-out');
-    expect(dcOverloadWarnings[0]?.type).toBe('critical');
+    const dcOverload = dcOverloadWarnings[0];
+    expect(dcOverload?.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(dcOverload?.type).toBe('critical');
+    expect(dcOverload?.remedy).toBe(engineOverload?.autoFixRemedy);
 
-    // Fehlende maxDcOutAmps ⇒ explizite UNVERIFIABLE-/UNKNOWN-Warnung ohne Doppelmeldung
+    // Fehlende maxDcOutAmps ⇒ explizite UNVERIFIABLE-Warnung aus verifyPlan (Regel M)
     const nodesMissingLimit = nodes.map((n) =>
       n.id === 'ps-1' ? { ...n, data: { ...n.data, maxDcOutAmps: undefined } } : n
     );
-    const { result: missingResult } = renderHook(() => useLiveValidation(nodesMissingLimit, edges));
+    const reportMissing = verificationReportFor(nodesMissingLimit, edges);
+    expect(
+      reportMissing.events.some(
+        (e) => e.ruleId === 'AMP-012-powerstation-dc-out' && e.kind === 'UNVERIFIABLE'
+      )
+    ).toBe(true);
+    const { result: missingResult } = renderHook(() =>
+      useLiveValidation(nodesMissingLimit, edges, reportMissing)
+    );
     const missingLimitWarnings = missingResult.current.filter((w) =>
       w.ruleId?.startsWith('AMP-012-powerstation-dc-out')
     );
     expect(missingLimitWarnings).toHaveLength(1);
     expect(missingLimitWarnings[0]?.ruleId).toBe('AMP-012-powerstation-dc-out');
     expect(missingLimitWarnings[0]?.unverified).toBe(true);
+    expect(missingLimitWarnings[0]?.status).toBe('incomplete');
   });
 
   it('meldet NET-002 bei ≥ 2 230-V-Verbrauchern im IT-Netz und UNVERIFIABLE bei fehlender Netzform', () => {

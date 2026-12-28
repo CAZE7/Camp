@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 
 import {
   MAX_STANDARD_CROSS_SECTION_MM2,
@@ -7,6 +8,7 @@ import {
   thermalCurrentFor,
   voltageDropFor,
 } from './cableSizing';
+import { calculateMaxFuse } from './electrical';
 
 /**
  * Die Erwartungswerte sind von Hand aus den veröffentlichten Formeln
@@ -132,6 +134,67 @@ describe('sizeCable', () => {
     expect(() => sizeCable(0, 5)).toThrow(RangeError);
     expect(() => sizeCable(Number.POSITIVE_INFINITY, 5)).toThrow(RangeError);
     expect(() => sizeCable(10, 5, 0)).toThrow(RangeError);
+  });
+
+  it('stuft in allen Ampacity-Totzonen (10,5 A bis 205 A) hoch oder markiert exceedsStandardRange', () => {
+    // Alle realen Totzonen zwischen FUSE_MAP[cs] und designAmpacity(cs):
+    // thermisch trägt der kleinere Querschnitt den Strom, aber FUSE_MAP[cs] < currentA
+    // → muss auf die nächsthöhere Normstufe mit I_b ≤ I_n ≤ maxFuse hochstufen.
+    const resolvableDeadbands: ReadonlyArray<[number, number]> = [
+      [10.5, 2.5], // 1,5 mm² (max 10 A, Iz 11,55 A) → 2,5 mm² (15 A)
+      [16.05, 4], // 2,5 mm² (max 16 A, Iz 16,1 A) → 4 mm² (20 A)
+      [20.5, 6], // 4 mm² (max 20 A, Iz 21 A) → 6 mm² (25 A)
+      [25.5, 10], // 6 mm² (max 25 A, Iz 26,6 A) → 10 mm² (30 A)
+      [35, 16], // 10 mm² (max 32 A, Iz 36,4 A) → 16 mm² (40 A)
+      [45, 25], // 16 mm² (max 40 A, Iz 48,3 A) → 25 mm² (50 A)
+      [70, 50], // 35 mm² (max 63 A, Iz 77,7 A) → 50 mm² (80 A)
+      [85, 70], // 50 mm² (max 80 A, Iz 95,2 A) → 70 mm² (100 A)
+      [110, 95], // 70 mm² (max 100 A, Iz 120,4 A) → 95 mm² (125 A)
+      [130, 120], // 95 mm² (max 125 A, Iz 140,7 A) → 120 mm² (160 A)
+      [161, 185], // 120/150 mm² (max 160 A, Iz 162,4/180,6 A) → 185 mm² (200 A)
+      [170, 185], // 150 mm² (max 160 A, Iz 180,6 A) → 185 mm² (200 A)
+    ];
+
+    for (const [currentA, expectedMinCs] of resolvableDeadbands) {
+      const result = sizeCable(currentA, 0.2);
+      expect(result.exceedsStandardRange).toBe(false);
+      expect(result.crossSectionMm2).toBeGreaterThanOrEqual(expectedMinCs);
+      expect(result.fuseA).not.toBeNull();
+      expect(result.maxFuseA).not.toBeNull();
+      expect(result.fuseA!).toBeGreaterThanOrEqual(currentA);
+      expect(result.fuseA!).toBeLessThanOrEqual(result.maxFuseA!);
+      expect(result.maxFuseA!).toBe(calculateMaxFuse(result.crossSectionMm2));
+    }
+
+    // 11. Totzone (200 A < I ≤ 205,8 A): 185 mm² trägt 205,8 A thermisch, aber
+    // FUSE_MAP[185] = 200 A → keine realisierbare Normsicherung → exceedsStandardRange.
+    const topDeadband = sizeCable(205, 0.2);
+    expect(topDeadband.exceedsStandardRange).toBe(true);
+    expect(topDeadband.fuseA).toBeNull();
+    expect(topDeadband.maxFuseA).toBeNull();
+  });
+
+  it('Property: liefert für 0,1 A bis 250 A niemals fuseA < currentA', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0.1, max: 250, noNaN: true }),
+        fc.double({ min: 0.1, max: 15, noNaN: true }),
+        fc.constantFrom(12, 24, 48),
+        (currentA, lengthM, voltageV) => {
+          const result = sizeCable(currentA, lengthM, voltageV);
+          if (result.exceedsStandardRange) {
+            expect(result.fuseA).toBeNull();
+            expect(result.maxFuseA).toBeNull();
+          } else {
+            expect(result.fuseA).not.toBeNull();
+            expect(result.maxFuseA).not.toBeNull();
+            expect(result.fuseA!).toBeGreaterThanOrEqual(currentA);
+            expect(result.fuseA!).toBeLessThanOrEqual(result.maxFuseA!);
+          }
+        }
+      ),
+      { numRuns: 500 }
+    );
   });
 });
 

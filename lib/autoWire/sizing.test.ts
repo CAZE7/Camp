@@ -12,6 +12,7 @@ import {
 import { edgeCrossSection, edgeVoltageDrop, type CableEdge } from './primitives';
 import { VDE_SIZES } from '../electrical';
 import { meters, volts } from '../units';
+import { verifyPlan } from '../verify/pipeline';
 import type { Node } from '../domain/graph';
 
 const n = (id: string, type: string, data: Record<string, unknown>): Node => ({
@@ -194,7 +195,7 @@ describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () 
     expect(edges[0]!.data?.fuseType).toBeUndefined();
   });
 
-  it('48-V-Bank (4s 51,2 V 100 Ah): überspringt 32-V-Bauformen und wählt MRBF (≤ 2 kA) bzw. Class T (> 2 kA)', () => {
+  it('48-V-Bank (4s 51,2 V 100 Ah): überspringt 32-V-Bauformen, lehnt 15-A-MRBF ab und wählt MRBF (≥30 A, ≤2 kA) bzw. Class T (>2 kA)', () => {
     // 4 × 12,8 V 100 Ah @ 4 mΩ in Reihe → U = 51,2 V, Ri = 16 mΩ, Bank-Ik = 3200 A
     const series48 = {
       capacity: 100,
@@ -213,11 +214,134 @@ describe('AUDIT DOM-002 — applyFuseTypes: Bauform nach Abschaltvermögen', () 
     ];
     // Hauptkabel am Pol (fuseOffset = 0): Ik = 3200 A > 2000 A → Class T (nie ANL/MEGA)
     const mainEdge = fusedEdge(100, { crossSection: 35, fuseOffset: 0 });
-    // Abzweig ≤ 30 A mit Leitungsdämpfung (2,5 mm², 1 m → R_cable ≈ 0,0138 Ω → Ik ≈ 1719 A ≤ 2000 A) → MRBF (nie ATO/MIDI/MEGA/ANL)
-    const branchEdge = fusedEdge(15, { crossSection: 2.5, fuseOffset: 1 });
-    applyFuseTypes([mainEdge, branchEdge], bank48Nodes, 51.2);
+    // 30-A-Abzweig mit Leitungsdämpfung (2,5 mm², 1 m → Ik ≈ 1719 A ≤ 2000 A) → MRBF (ab 30 A im Katalog)
+    const branch30Edge = fusedEdge(30, { id: 'e-30', crossSection: 2.5, fuseOffset: 1 });
+    // 15-A-Abzweig: MRBF beginnt erst bei 30 A, ATO/ANL nur bis 32 V → ehrlich ungesetzt
+    const branch15Edge = fusedEdge(15, { id: 'e-15', crossSection: 2.5, fuseOffset: 1 });
+    applyFuseTypes([mainEdge, branch30Edge, branch15Edge], bank48Nodes, 51.2);
     expect(mainEdge.data?.fuseType).toBe('classT');
-    expect(branchEdge.data?.fuseType).toBe('mrbf');
+    expect(branch30Edge.data?.fuseType).toBe('mrbf');
+    expect(branch15Edge.data?.fuseType).toBeUndefined();
+  });
+
+  it('lehnt nicht existierende 5-A- und 10-A-ANL-Zuweisungen ab und lässt fuseType ehrlich ungesetzt', () => {
+    // 100-Ah-LiFePO4 (Ik ≈ 4,27 kA): ATO (1 kA) reicht nicht, ANL/MRBF/Class T
+    // existieren nicht bei 5 A / 10 A → fuseType bleibt undefined statt ANL/Class T.
+    const edge5 = fusedEdge(5, { crossSection: 1.5 });
+    const edge10 = fusedEdge(10, { crossSection: 1.5 });
+    applyFuseTypes([edge5, edge10], nodes, 12.8);
+    expect(edge5.data?.fuseType).toBeUndefined();
+    expect(edge10.data?.fuseType).toBeUndefined();
+  });
+
+  it('stempelt niemals eine 32-V-Sicherung auf einen 90-V-Solar-PV-String (bewertet Kalt-Voc & Isc)', () => {
+    // 2s-String aus je 40 V Voc → bei -10 °C Kalt-Voc ≈ 90 V (> 32 V ANL, > 58 V MRBF)
+    const pvNodes = [
+      battery({}),
+      n('s1', 'solar', { watts: 200, vmp: 34, voc: 40, isc: 9 }),
+      n('s2', 'solar', { watts: 200, vmp: 34, voc: 40, isc: 9 }),
+      n('m1', 'mpptController', { amps: 40, maxPvVoltage: 150, maxPvIsc: 30 }),
+    ];
+    const seriesEdge: CableEdge = {
+      id: 'e-pv-series',
+      source: 's1',
+      target: 's2',
+      sourceHandle: 'plus',
+      targetHandle: 'minus',
+      data: { length: 1, edgeDomain: 'Solar' },
+    };
+    const pvFeedEdge: CableEdge = {
+      id: 'e-pv-feed',
+      source: 's2',
+      target: 'm1',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 5, crossSection: 6, fuseSize: 15, edgeDomain: 'Solar' },
+    };
+    applyFuseTypes([pvFeedEdge], pvNodes, 12.8, [seriesEdge, pvFeedEdge]);
+    // Keine modellierte Bauform trägt 90 V DC bei 15 A → ehrlich ungesetzt (nie ANL/ATO/Class T)
+    expect(pvFeedEdge.data?.fuseType).toBeUndefined();
+  });
+});
+
+describe('Sicherungs-Machbarkeit (AC) & gepaarte sensible DC-Rückleiter', () => {
+  it('sizeAcEdges hebt 2500-W-AC-Last (10,87 A) auf ≥2,5 mm² mit 15/16-A-Sicherung an und vermeidet AMP-001', () => {
+    const nodes: Node[] = [
+      n('inv1', 'inverter', { label: 'Wechselrichter', watts: 3000, continuousPower: 3000 }),
+      n('c230', 'consumer230v', { label: 'Wasserkocher', watts: 2500 }),
+    ];
+    const acEdge: CableEdge = {
+      id: 'e-ac-2500',
+      source: 'inv1',
+      target: 'c230',
+      sourceHandle: 'acOut',
+      targetHandle: 'acIn',
+      data: { length: 2, edgeDomain: 'AC_230V' },
+    };
+    sizeAcEdges([acEdge], nodes);
+    expect(acEdge.data?.crossSection).toBeGreaterThanOrEqual(2.5);
+    expect([15, 16]).toContain(acEdge.data?.fuseSize);
+    expect(acEdge.data?.fuseWarning).toBeUndefined();
+
+    const report = verifyPlan({ nodes, edges: [acEdge] });
+    const amp001Violations = report.events.filter(
+      (ev) => ev.ruleId === 'AMP-001-ib-in-iz' && ev.kind === 'VIOLATION'
+    );
+    expect(amp001Violations).toEqual([]);
+  });
+
+  it('sizeAcEdges setzt fuseWarning = true auf Referenz- und Custom-Pfad, wenn kein Querschnitt bis 185 mm² machbar ist', () => {
+    // 50 kW @ 230 V ≈ 217,4 A > maxFuse(185 mm²) = 200 A
+    const nodes: Node[] = [
+      n('inv1', 'inverter', { watts: 50000, continuousPower: 50000 }),
+      n('c230', 'consumer230v', { watts: 50000 }),
+    ];
+    const refEdge: CableEdge = {
+      id: 'e-ac-over-ref',
+      source: 'inv1',
+      target: 'c230',
+      sourceHandle: 'acOut',
+      targetHandle: 'acIn',
+      data: { length: 2, edgeDomain: 'AC_230V' },
+    };
+    sizeAcEdges([refEdge], nodes);
+    expect(refEdge.data?.fuseWarning).toBe(true);
+
+    const customEdge: CableEdge = {
+      id: 'e-ac-over-custom',
+      source: 'inv1',
+      target: 'c230',
+      sourceHandle: 'acOut',
+      targetHandle: 'acIn',
+      data: { length: 2, edgeDomain: 'AC_230V', installationCondition: 'engine-bay' },
+    };
+    sizeAcEdges([customEdge], nodes);
+    expect(customEdge.data?.fuseWarning).toBe(true);
+  });
+
+  it('sizeDcEdges dimensioniert eine sensible 180-W-Standheizung mit 1-%-Budget und symmetrischen Plus-/Minus-Querschnitten', () => {
+    const nodes: Node[] = [
+      n('bat', 'battery', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      n('busP', 'busbar', { label: 'Plus-Schiene' }),
+      n('busM', 'busbar', { label: 'Minus-Schiene' }),
+      n('fb', 'fuse', { label: 'Sicherungskasten' }),
+      n('heater', 'consumer', { label: 'Diesel-Standheizung', watts: 180, loadClass: 'sensitive' }),
+    ];
+    const edges: CableEdge[] = [
+      dcEdge('e-bat-busP', 'bat', 'busP', 0.3),
+      dcEdge('e-busP-fb', 'busP', 'fb', 0.5),
+      dcEdge('e-fb-heater', 'fb', 'heater', 3),
+      minusEdge('e-bat-busM', 'bat', 'busM', 0.3),
+      minusEdge('e-busM-heater', 'busM', 'heater', 3),
+    ];
+
+    sizeDcEdges(edges, nodes, edges, volts(12.8));
+
+    const plusBranch = edges.find((e) => e.id === 'e-fb-heater')!;
+    const minusBranch = edges.find((e) => e.id === 'e-busM-heater')!;
+    // 180 W / 12,8 V = 14,06 A über 3 m bei 1-%-Budget (0,128 V) → ≥ 16 mm² (3 % hätte 6 mm² erlaubt)
+    expect(plusBranch.data?.crossSection).toBeGreaterThanOrEqual(16);
+    expect(minusBranch.data?.crossSection).toBe(plusBranch.data?.crossSection);
   });
 });
 
@@ -562,7 +686,15 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
       target: 'load1',
       sourceHandle: 'slot-1-plus',
       targetHandle: 'plus',
-      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      data: {
+        edgeDomain: 'DC_12V',
+        length: 1,
+        crossSection: 6,
+        fuseSize: 99,
+        fuseType: 'ato',
+        fuseMaxVoltageV: 32,
+        fuseBreakingCapacity: 1000,
+      },
     };
     const eSlot2: CableEdge = {
       id: 'e-slot2',
@@ -570,7 +702,7 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
       target: 'load2',
       sourceHandle: 'slot-2-plus',
       targetHandle: 'plus',
-      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 3 },
+      data: { edgeDomain: 'DC_12V', length: 1, crossSection: 3, fuseSize: 10 },
     };
     const edges = [eBatSw, eSwFb, eSlot1, eSlot2];
 
@@ -580,17 +712,20 @@ describe('Regressionen: Derated AC-Sizing, Solar-1,56×Isc-Warnung und >70-mm²-
     expect(eSwFb.data?.fuseSize).toBeUndefined();
     expect(eSwFb.data?.fuseType).toBeUndefined();
     expect(eSwFb.data?.crossSection).toBeGreaterThanOrEqual(35);
+    // Selektivitäts-Koordination liest Slot 1 (40 A * 1,6 = 64 A) und hebt Hauptsicherung an
+    expect(eBatSw.data?.fuseSize).toBeGreaterThanOrEqual(64);
 
-    // fusedBusbar Slot 1 (40 A >= 20 A, 16 mm² trägt 40 A) -> ok, Overrides übernommen
-    expect(eSlot1.data?.fuseSize).toBe(40);
-    expect(eSlot1.data?.fuseType).toBe('midi');
-    expect(eSlot1.data?.fuseMaxVoltageV).toBe(32);
-    expect(eSlot1.data?.fuseBreakingCapacity).toBe(2000);
+    // fusedBusbar Slot 1 (40 A >= 20 A): 6 mm² auf 16 mm² hochdimensioniert, keine Kantenspiegelung
+    expect(eSlot1.data?.crossSection).toBe(16);
+    expect(eSlot1.data?.fuseSize).toBeUndefined();
+    expect(eSlot1.data?.fuseType).toBeUndefined();
+    expect(eSlot1.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(eSlot1.data?.fuseBreakingCapacity).toBeUndefined();
     expect(eSlot1.data?.fuseWarning).toBe(false);
 
-    // fusedBusbar Slot 2 (10 A < 20 A) -> fuseWarning = true, 3 mm² auf 4 mm² angehoben
+    // fusedBusbar Slot 2 (10 A < 20 A) -> fuseWarning = true, 3 mm² auf 4 mm² angehoben, keine Kantenspiegelung
     expect(eSlot2.data?.crossSection).toBe(4);
-    expect(eSlot2.data?.fuseSize).toBe(10);
+    expect(eSlot2.data?.fuseSize).toBeUndefined();
     expect(eSlot2.data?.fuseWarning).toBe(true);
   });
 

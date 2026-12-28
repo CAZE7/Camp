@@ -567,22 +567,22 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
   {
     id: 'AMP-012-powerstation-dc-out',
     pass: 3,
-    title: 'Dauerstrom-Belastbarkeit des 12-V-DC-Ausgangs einer Powerstation',
+    title: '12-V-DC-Ausgangsbelastbarkeit der Powerstation',
     requirement:
-      'Der maximale 12-V-DC-Ausgangsstrom einer tragbaren Powerstation darf das im Datenblatt angegebene DC-Ausgangslimit (maxDcOutAmps) nicht überschreiten.',
-    standard: 'Herstellerangabe 12-V-DC-Ausgangsstromgrenze (tragbare Powerstation)',
+      'Die Summe der angeschlossenen 12-V-DC-Verbraucherströme am DC-Ausgang einer Powerstation darf deren zulässigen maximalen 12-V-Ausgangsstrom (maxDcOutAmps) nicht überschreiten.',
+    standard: 'Herstellerangabe 12-V-DC-Ausgangsstrom (Powerstation)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: 'I_b,DC-out ≤ maxDcOutAmps',
+    formalTest: 'I_b,DC-Out ≤ I_max,DC-Out',
     abortCriterion:
-      '∃ Powerstation mit I_b,DC-out > maxDcOutAmps → FAIL (CRITICAL_SAFETY); fehlendes maxDcOutAmps oder unbestimmbarer 12-V-DC-Ausgangsstrom → UNPROVABLE',
+      '∃ Powerstation mit I_b,DC-Out > maxDcOutAmps → FAIL (CRITICAL_SAFETY); fehlende oder nicht positive maxDcOutAmps bzw. unbestimmbarer 12-V-Laststrom → UNPROVABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Geprüft wird die Summe der stationären Betriebsströme aller am 12-V-DC-Ausgang (dc_out_plus) der Powerstation angeschlossenen Leitungen; kurzzeitige Einschaltspitzen, USB-C-/12-V-Buchsen-Einzelgrenzen und internes Derating werden nicht gesondert modelliert.',
+      'Geprüft wird die Summe der Dauerbetriebsströme aller vom 12-V-DC-Ausgang (dc_out_plus/plus) abgehenden Leitungen aus dem Topologie-Strommodell gegen maxDcOutAmps; kurzzeitige Anlaufströme einzelner Verbraucher werden nicht gesondert modelliert.',
   },
 
   // ────────────────────────────────────────────────────────────────────────

@@ -1,5 +1,27 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-12-27 — Powerstation-Regel AMP-012 in Engine (`lib/verify/`) & Erweiterte Safety-Gates
+
+**Anlass:** `AMP-012-powerstation-dc-out` lief zuvor ausschließlich im UI-Hook `components/planner/hooks/useLiveValidation.ts`, sodass die kopflose Verifikations-Engine (`verifyPlan`) überlastete Powerstation-12-V-Ausgänge nicht meldete. Zudem fehlten Referenz-, Mutations- und Invarianten-Gates für Powerstations, `lib/ladeboosterSizing.ts`, `lib/verify/autoFixPlan.ts` und `TOPO-004-ground-loop`.
+
+**Verhalten:** `AMP-012-powerstation-dc-out` (`CRITICAL_SAFETY`, Pass 3, `CAMP_MODEL`) ist nun zentral in `lib/verify/types.ts`, `lib/verify/rules.ts` und `lib/verify/ampacity.ts` (`checkPowerstationDcOutAmpacity`) registriert und wird in `runPass3` ausgeführt. `useLiveValidation.ts` konsumiert den Befund über `verificationWarnings(report)` ohne doppelte Rechenlogik. Fehlende/nicht positive `maxDcOutAmps` oder unbekannte 12-V-Lastströme liefern regelkonform `UNVERIFIABLE` (Regel M).
+
+**Baseline-Diff (`test/invariants/verdict-snapshot.test.ts`, `components/planner/utils/verificationWarnings.test.ts`):** Bewusste Ergänzung der 40. Regel in `RULE_MATRIX` (`rulesApplied` 39 → 40). Da keiner der sechs Golden-Master-Referenzpläne eine Powerstation enthält, steigt `notApplicable` je Plan um +1 und die `certificateHash`-Werte aktualisieren sich entsprechend; sämtliche Verdikte, `passed`-, `failed`-, `unprovable`-Zahlen, `decisionRatio` und `eventCounts` bleiben unverändert. AutoWire-Kanten und Routing-Ergebnisse sind unberührt.
+
+## LEDGER 2026-12-27 — Sicherungs-Machbarkeit (I_b ≤ I_n ≤ I_z), Katalog-Nennstromgrenzen, PV-Kalt-Voc & symmetrische DC-Rückleiter
+
+**Anlass:** Vier Sicherheits- und Konsistenzdefekte in `lib/cableSizing.ts`, `lib/shortCircuit.ts` und `lib/autoWire/sizing.ts`:
+
+1. `sizeCable` prüfte `isFuseFeasible` nicht und gab in 11 Totzonen (10,5 A bis 205 A) Sicherungen `< I_b` mit `exceedsStandardRange: false` aus.
+2. `sizeAcEdges` prüfte `acSizing.isFuseFeasible` nicht (z. B. 2500 W / 10,87 A auf 1,5 mm² mit 10-A-Sicherung → `AMP-001`-Verstoß) und setzte auf dem Referenzpfad kein `fuseWarning` bei unlösbarer Sicherung.
+3. `FUSE_SPECS` enthielt keine realen Katalog-Nennstromgrenzen (`minCurrentA`/`maxCurrentA`); `applyFuseTypes` stempelte nicht existierende Sicherungen (5 A/10 A/15 A/25 A ANL, 5 A/15 A/25 A MRBF), bewertete Solar-Kanten mit Batterie-`Ik`/`sysVoltage` (32-V-ANL auf 90-V-PV-Strings) und fiel still auf `'classT'` zurück.
+4. `sizeDcEdges` wandte das 1-%-Spannungsfallbudget sensibler Lastklassen (`sensitive`, `charging`, `safety`) nicht an und synchronisierte gepaarte Plus-/Minus-Zweigleitungen von Verbrauchern/Wechselrichtern nicht auf den größeren Querschnitt.
+
+**Baseline-Diff (`knownPlans/*.json`, `test/invariants/verdict-snapshot.test.ts`):** Bewusst sicherer und ehrlicher:
+
+- `knownPlans/simple.json`, `solar.json`, `inverter.json`, `acdc.json`: nicht existierende Bauform-Stempel (`5 A`/`7,5 A`/`15 A`/`25 A` ANL und `5 A`/`25 A` MRBF) entfallen (`fuseType` ehrlich ungesetzt statt erfundener Bauform; `AMP-004-breaking-capacity|UNVERIFIABLE` steigt entsprechend in `verdict-snapshot.test.ts`: `simple` 2 → 7, `solar` 1 → 6, `inverter` 1 → 3, `acdc` 1 → 4).
+- `knownPlans/camper.json`, `complex.json`, `solar.json`: Minus-Rückleitungen von Verbraucherzweigen werden auf den Querschnitt der zugehörigen Plus-Zuleitung synchronisiert (niedrigerer kumulierter Spannungsfall an den Verbrauchern).
+
 ## LEDGER 2026-12-25 — Zweipolige Sammelschienen, Shunt-Nennströme (AMP-010/AMP-011) & Eigene Modelle
 
 **Anlass:** Neue Verifikationsregeln `AMP-010-busbar-ampacity` (inkl. `role: 'dual'` und integrierter Zweigsicherungen) und `AMP-011-shunt-ampacity`. `TEMPLATE_AUTARK` (Basis für `knownPlans/complex.json`) trägt nun explizit `rating: 250` an `busbar-plus` und `busbar-minus`, damit der Standardplan keine behebbaren Datenlücken ausweist.

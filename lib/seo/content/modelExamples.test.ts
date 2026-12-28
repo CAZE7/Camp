@@ -84,7 +84,8 @@ describe('geprüfte Modellbeispiele in SEO-Inhalten', () => {
     const inverterTable = POWERSTATION_ODER_FESTVERBAU_CONTENT.sections.find(
       (section) => section.id === 'wechselrichter-stroeme'
     )?.table;
-    expect(inverterTable?.rows.find((row) => row[0] === '1.800 W')?.[2]).toBe('150,0 mm²');
+    // 1.800 W (176 A) überschreitet FUSE_MAP[150] = 160 A → 185,0 mm² mit 200-A-Sicherung.
+    expect(inverterTable?.rows.find((row) => row[0] === '1.800 W')?.[2]).toBe('185,0 mm²');
 
     const chargingTable = POWERSTATION_ODER_FESTVERBAU_CONTENT.sections.find(
       (section) => section.id === 'laden-im-fahrzeug'
