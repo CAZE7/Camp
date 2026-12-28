@@ -63,6 +63,12 @@ export const HEIZUNG_BOUNDS = {
   insulationCoveragePercent: { min: 0, max: 100 },
 } as const satisfies Record<string, InputBounds>;
 
+/** Diskrete Armaflex-Dämmstärken (mm) im Heizlast-Rechner (`/tools/heizung/`). */
+export const HEIZUNG_INSULATION_THICKNESS_OPTIONS = [0, 6, 19, 25, 32] as const;
+
+/** Standard-Armaflex-Dämmstärke (mm) im Heizlast-Rechner. */
+export const DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM: (typeof HEIZUNG_INSULATION_THICKNESS_OPTIONS)[number] = 19;
+
 /**
  * Text → endliche Zahl, sonst `null`. Leer ist `null`, nicht 0.
  *
