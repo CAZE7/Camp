@@ -1468,9 +1468,17 @@ export function routeAllCables(
     if (!domainA || !domainB) return ROUTING_TOKENS.cableClearance;
     return requiredClearanceBetween(domainA, domainB);
   };
+  const hasCrossDomainPairRule = hasPairRuleAbove(
+    order.map((id) => domainById.get(id)),
+    ROUTING_TOKENS.cableClearance
+  );
+  const maxPairClearance = hasCrossDomainPairRule
+    ? ROUTING_TOKENS.crossDomainSpacing
+    : ROUTING_TOKENS.cableClearance;
   const collisionWorldOf = (state: ReadonlyMap<string, readonly Point[]>): CollisionWorld => ({
     nodes: acceptanceNodes,
     pairClearance: pairClearanceFor,
+    maxPairClearance,
     others: order.map((id) => {
       const ref = transformRefs.get(id);
       return {
@@ -1581,10 +1589,7 @@ export function routeAllCables(
   // Ein reiner 12-V-Gleichstrom-Plan (der Regelfall im Perf-Parcours:
   // 36 Knoten / 134 Kanten, durchweg `dc12`) hat keins — dann ist der
   // zweite Gang eine Messung ohne jeden Befund und kostet nur Zeit.
-  const domainSeparated = hasPairRuleAbove(
-    order.map((id) => domainById.get(id)),
-    ROUTING_TOKENS.cableClearance
-  )
+  const domainSeparated = hasCrossDomainPairRule
     ? separateCableClearance(
         order.map((id) => ({
           id,
