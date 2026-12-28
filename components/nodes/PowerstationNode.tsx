@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Position } from '@xyflow/react';
 import { type PowerstationNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
@@ -31,7 +32,7 @@ const PowerstationNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<PowerstationNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
 
@@ -54,18 +55,21 @@ const PowerstationNode = function ({
       <NodeSymbol kind="powerstation" dinCode={resolvedDesignator(designators, id, data)} />
 
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Powerstation Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || defaultTitle)}
+          {...getEditableFieldProps(
+            'label',
+            data.label || defaultTitle,
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || defaultTitle}
         >
           {data.label || defaultTitle}
@@ -79,7 +83,7 @@ const PowerstationNode = function ({
       >
         <div
           data-port-row="pv_plus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="pv_plus">
             PV +{maxPvVoltage !== null ? ` (≤${formatNumberDe(maxPvVoltage)} V)` : ''}
@@ -112,7 +116,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="pv_minus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="pv_minus">
             PV −
@@ -144,7 +148,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="dc_in_plus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="dc_in_plus">
             DC-In +
@@ -163,7 +167,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="dc_in_minus"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="dc_in_minus">
             DC-In −
@@ -182,7 +186,7 @@ const PowerstationNode = function ({
 
         <div
           data-port-row="ac_in"
-          className="relative -mx-3 grid min-h-7 grid-cols-2 items-center gap-x-2 px-3"
+          className="relative -mx-3 grid min-h-11 grid-cols-2 items-center gap-x-2 px-3"
         >
           <span className="truncate text-left" data-port-label="ac_in">
             AC-In 230 V

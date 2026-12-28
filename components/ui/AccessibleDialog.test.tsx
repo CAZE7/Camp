@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { AccessibleDialog } from './AccessibleDialog';
+import { AccessibleDialog, getDialogOpenSnapshot, subscribeDialogOpen } from './AccessibleDialog';
 
 function renderDialog(onClose = vi.fn()) {
   render(
@@ -221,5 +221,74 @@ describe('AccessibleDialog', () => {
 
     fireEvent.keyDown(document, { key: 'Tab' });
     expect(closeButton).toHaveFocus();
+  });
+
+  it('notifies dialog-open subscribers across nested, inline, and custom-portal dialogs', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeDialogOpen(listener);
+    const customPortal = document.createElement('div');
+    customPortal.className = 'planner-shell';
+    document.body.appendChild(customPortal);
+
+    try {
+      expect(getDialogOpenSnapshot()).toBe(false);
+
+      function MultiDialogHarness() {
+        const [portalOpen, setPortalOpen] = useState(false);
+        const [inlineOpen, setInlineOpen] = useState(false);
+        return (
+          <div>
+            <button type="button" onClick={() => setPortalOpen((value) => !value)}>
+              Portal umschalten
+            </button>
+            <button type="button" onClick={() => setInlineOpen((value) => !value)}>
+              Inline umschalten
+            </button>
+            <AccessibleDialog
+              open={portalOpen}
+              onClose={() => setPortalOpen(false)}
+              title="Warnzentrale"
+              portalContainer={customPortal}
+            >
+              <p>Portal-Inhalt</p>
+            </AccessibleDialog>
+            <AccessibleDialog
+              open={inlineOpen}
+              onClose={() => setInlineOpen(false)}
+              title="Experten-Panel"
+              portalContainer={null}
+            >
+              <p>Inline-Inhalt</p>
+            </AccessibleDialog>
+          </div>
+        );
+      }
+
+      const { unmount } = render(<MultiDialogHarness />);
+      expect(getDialogOpenSnapshot()).toBe(false);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Portal umschalten' }));
+      expect(getDialogOpenSnapshot()).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Inline umschalten' }));
+      expect(getDialogOpenSnapshot()).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(2);
+
+      // Closing one dialog while another remains open keeps snapshot true
+      fireEvent.click(screen.getByRole('button', { name: 'Inline umschalten' }));
+      expect(getDialogOpenSnapshot()).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(3);
+
+      // Closing the last dialog resets snapshot to false
+      fireEvent.click(screen.getByRole('button', { name: 'Portal umschalten' }));
+      expect(getDialogOpenSnapshot()).toBe(false);
+      expect(listener).toHaveBeenCalledTimes(4);
+
+      unmount();
+    } finally {
+      unsubscribe();
+      customPortal.remove();
+    }
   });
 });

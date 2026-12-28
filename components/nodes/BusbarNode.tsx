@@ -17,7 +17,7 @@ function shownBusbarRating(rating: unknown): number | null {
 }
 
 const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BusbarNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const updateNodeInternals = useUpdateNodeInternals();
@@ -77,8 +77,11 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
         />
       ) : (
         <div
-          className="mb-1.5 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Sammelschiene')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Sammelschiene',
+            'mb-1.5 text-center text-sm font-bold'
+          )}
           title={data.label || 'Sammelschiene'}
         >
           {data.label || 'Sammelschiene'}
@@ -147,7 +150,7 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}>
+          <div {...getEditableFieldProps('rating', data.rating ?? '')}>
             {shownBusbarRating(data.rating) !== null
               ? `Max Strom: ${shownBusbarRating(data.rating)} A`
               : 'Max Strom: nicht angegeben'}

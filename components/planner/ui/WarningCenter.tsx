@@ -198,7 +198,9 @@ function FindingCard({
       <div className="flex items-start gap-2">
         {style.icon}
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold break-words text-foreground">{warning.title || style.label}</p>
+          <p className="text-sm font-bold break-words text-foreground">
+            {warning.title ? toPlainGerman(warning.title) : style.label}
+          </p>
 
           {/* Kompakte Wertzeile (AMP-001, H7): Betriebsstrom / Sicherung / Zulässig. */}
           {values && (
@@ -410,7 +412,8 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
   const [expandedRuleGroups, setExpandedRuleGroups] = useState<Record<string, boolean>>({});
   const dialogId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const triggerHadFocusRef = useRef(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const closePanel = useCallback(() => setOpen(false), []);
   const isInspectorOpen = usePlannerStore((state) => state.isInspectorOpen);
@@ -419,7 +422,7 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
     openAutoFixReview,
     closeAutoFixReview,
     canOpenAutoFixReview,
-    canMutatePlan,
+    canRunAutoFix,
     autoFixContext,
     handleApplyAutoFix,
   } = useAutoFixReview({ warnings, active: open });
@@ -476,17 +479,14 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
   // „Keine Hinweise“ gilt nur, wenn wirklich NICHTS offen ist — auch keine
   // Kabeltrassen-Regelverletzung. Vorher hätte ein Plan mit 0 Warnungen und 2
   // Trassenverletzungen hier „Keine Hinweise“ gezeigt.
-  if (warnings.length === 0 && !hasRoutingFinding) {
-    return (
-      <>
-        {liveRegion}
-        <span className="hidden min-h-11 items-center gap-1 rounded border border-chrome-ok bg-chrome-ok/10 px-3 text-xs font-semibold text-chrome-ok md:inline-flex">
-          <Check className="h-4 w-4" />
-          Keine Hinweise
-        </span>
-      </>
-    );
-  }
+  const isEmpty = warnings.length === 0 && !hasRoutingFinding;
+
+  useEffect(() => {
+    if (isEmpty && triggerHadFocusRef.current) {
+      triggerHadFocusRef.current = false;
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+  }, [isEmpty]);
 
   const topType: ValidationWarning['type'] =
     criticalTotal > 0 ? 'critical' : warningishTotal > 0 ? 'warning' : 'info';
@@ -526,42 +526,76 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
       ? (document.querySelector('.planner-shell') ?? document.body)
       : null;
 
+  const autoFixDialog = (
+    <AutoFixReviewDialog
+      open={autoFixOpen && canRunAutoFix}
+      onClose={closeAutoFixReview}
+      plan={autoFixContext?.plan ?? null}
+      nodes={autoFixContext?.nodes ?? []}
+      edges={autoFixContext?.edges ?? []}
+      canMutatePlan={canRunAutoFix}
+      onApply={handleApplyAutoFix}
+      returnFocusRef={triggerRef}
+    />
+  );
+
   return (
-    <div className="de-warning-center relative" ref={containerRef}>
+    <>
       {liveRegion}
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-controls={dialogId}
-        // Der Name war ein Satz mit drei Zahlen („24 Prüfhinweise anzeigen,
-        // davon 0 kritisch") — Vorlesewerkzeuge lasen ihn vor jedem Wechsel
-        // mit. Jetzt: sichtbare Beschriftung (Zahl + Schwere) plus Aktion. Die
-        // sichtbare Beschriftung bleibt im Namen enthalten — sonst ließe sich
-        // der Knopf per Sprachsteuerung nicht mehr über seinen Text aufrufen
-        // (WCAG 2.5.3 „Label in Name").
-        aria-label={`${badgeLabel} — Planungsprüfung öffnen${
-          hasRoutingFinding
-            ? `, davon ${routingFindings} im Kabelrouting`
-            : routingView
-              ? `; ${routingView.label}`
-              : ''
-        }`}
-        // Ghost-Knopf (Designkonzept 2026-10, Planer-Regel 3): Zahl in
-        // --text-high, Symbol in der Statusfarbe, keine gefüllte Pille.
-        className="flex min-h-11 items-center gap-1.5 rounded border border-control-border bg-surface-raised px-2 text-xs font-semibold text-ink shadow-none transition-colors duration-150 hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-oxide focus-visible:ring-offset-2 focus-visible:outline-none md:px-3"
-      >
-        {topType === 'critical' ? (
-          <OctagonAlert className={`h-4 w-4 ${TYPE_STYLES[topType].badge}`} aria-hidden="true" />
-        ) : topType === 'warning' ? (
-          <AlertTriangle className={`h-4 w-4 ${TYPE_STYLES[topType].badge}`} aria-hidden="true" />
-        ) : (
-          <Info className={`h-4 w-4 ${TYPE_STYLES[topType].badge}`} aria-hidden="true" />
-        )}
-        <span className="cad-warn-chip__text whitespace-nowrap">{badgeLabel}</span>
-        {/* Kompakt: Der vollständige Satz („14 von 24 kritisch“) braucht
+      {isEmpty ? (
+        <span
+          ref={(node) => {
+            triggerRef.current = node;
+          }}
+          tabIndex={-1}
+          className="hidden min-h-11 items-center gap-1 rounded border border-chrome-ok bg-chrome-ok/10 px-3 text-xs font-semibold text-chrome-ok focus-visible:ring-2 focus-visible:ring-oxide focus-visible:ring-offset-2 focus-visible:outline-none md:inline-flex"
+        >
+          <Check className="h-4 w-4" />
+          Keine Hinweise
+        </span>
+      ) : (
+        <div className="de-warning-center relative" ref={containerRef}>
+          <button
+            ref={(node) => {
+              triggerRef.current = node;
+            }}
+            onFocus={() => {
+              triggerHadFocusRef.current = true;
+            }}
+            onBlur={() => {
+              triggerHadFocusRef.current = false;
+            }}
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            aria-controls={dialogId}
+            // Der Name war ein Satz mit drei Zahlen („24 Prüfhinweise anzeigen,
+            // davon 0 kritisch") — Vorlesewerkzeuge lasen ihn vor jedem Wechsel
+            // mit. Jetzt: sichtbare Beschriftung (Zahl + Schwere) plus Aktion. Die
+            // sichtbare Beschriftung bleibt im Namen enthalten — sonst ließe sich
+            // der Knopf per Sprachsteuerung nicht mehr über seinen Text aufrufen
+            // (WCAG 2.5.3 „Label in Name").
+            aria-label={`${badgeLabel} — Planungsprüfung öffnen${
+              hasRoutingFinding
+                ? `, davon ${routingFindings} im Kabelrouting`
+                : routingView
+                  ? `; ${routingView.label}`
+                  : ''
+            }`}
+            // Ghost-Knopf (Designkonzept 2026-10, Planer-Regel 3): Zahl in
+            // --text-high, Symbol in der Statusfarbe, keine gefüllte Pille.
+            className="flex min-h-11 items-center gap-1.5 rounded border border-control-border bg-surface-raised px-2 text-xs font-semibold text-ink shadow-none transition-colors duration-150 hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-oxide focus-visible:ring-offset-2 focus-visible:outline-none md:px-3"
+          >
+            {topType === 'critical' ? (
+              <OctagonAlert className={`h-4 w-4 ${TYPE_STYLES[topType].badge}`} aria-hidden="true" />
+            ) : topType === 'warning' ? (
+              <AlertTriangle className={`h-4 w-4 ${TYPE_STYLES[topType].badge}`} aria-hidden="true" />
+            ) : (
+              <Info className={`h-4 w-4 ${TYPE_STYLES[topType].badge}`} aria-hidden="true" />
+            )}
+            <span className="cad-warn-chip__text whitespace-nowrap">{badgeLabel}</span>
+            {/* Kompakt: Der vollständige Satz („14 von 24 kritisch“) braucht
             ~190 px und verdrängt in der 44-px-Werkzeugleiste die Aktionsgruppe.
             Unter 1400 px zeigt die Leiste nur die Zahl der schwersten Stufe; die
             vollständige Aussage tragen `aria-label` und der Dialog.
@@ -569,189 +603,186 @@ export function WarningCenter({ warnings, onFix, includeRouting = true }: Warnin
             Element **ohne Textknoten**: `textContent` der Leiste bleibt damit
             der vollständige Satz — genau der Vertrag, den
             `WarningCenter.test.tsx` festhält („2 von 3 kritisch“). */}
-        <span
-          className="cad-warn-chip__count whitespace-nowrap tabular-nums"
-          data-compact={criticalTotal > 0 ? criticalTotal : totalFindings}
-          aria-hidden="true"
-        />
-        <ChevronDown
-          className={`hidden h-4 w-4 transition-transform md:block ${open ? 'rotate-180' : ''}`}
-          aria-hidden="true"
-        />
-      </button>
+            <span
+              className="cad-warn-chip__count whitespace-nowrap tabular-nums"
+              data-compact={criticalTotal > 0 ? criticalTotal : totalFindings}
+              aria-hidden="true"
+            />
+            <ChevronDown
+              className={`hidden h-4 w-4 transition-transform md:block ${open ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
 
-      <AccessibleDialog
-        open={open}
-        onClose={closePanel}
-        ariaLabel="Planungsprüfung"
-        dialogId={dialogId}
-        portalContainer={portalTarget ?? undefined}
-        unstyledPanel
-        hideHeader
-        preventScroll
-        lockBodyScroll={false}
-        backdropButtonClassName="planner-sheet-backdrop"
-        backdropLabel="Prüfliste zuklappen"
-        returnFocusRef={triggerRef}
-        panelRef={panelRef}
-        // Am Abzeichen verankert läge die Prüfliste außerhalb des Fensters:
-        // schmal sitzt das Abzeichen nicht am rechten Rand (gemessen: 375 px
-        // ⇒ linke Kante −68 px), breit steht in der Statuszeile direkt unter
-        // dem Abzeichen nur wenig Höhe zur Verfügung (gemessen: 1440 px ⇒
-        // Unterkante 1292 px bei 900 px Fenster). Über das Portal verlässt
-        // der Dialog den Stapelkontext von `.cad-toolbar` (z-chrome) und
-        // rückt ab 1280 px neben den angedockten Inspector.
-        className={`planner-warning-dialog fixed inset-x-2 bottom-[calc(9.5rem+env(safe-area-inset-bottom))] z-sheet flex max-h-[60dvh] min-w-0 flex-col overflow-hidden overscroll-contain rounded border border-rule-strong bg-card shadow-[var(--cad-shadow-overlay)] focus:outline-none md:inset-x-auto md:top-[6.25rem] md:right-3 md:bottom-auto md:max-h-[min(32rem,calc(100dvh-7.5rem))] md:w-96 ${
-          isInspectorOpen ? 'planner-warning-dialog--inspector-open' : ''
-        }`}
-      >
-        <div className="planner-layer-header sticky top-0 z-10">
-          <div>
-            <h3 className="text-sm font-bold text-foreground">Planungsprüfung</h3>
-            {/* Urteilszeile (Auftrag §17): kritisch = nur severity critical. */}
-            <p
-              className={`text-xs font-semibold ${counts.critical > 0 ? 'text-warn-critical' : 'text-moss'}`}
-            >
-              {counts.critical > 0 ? 'Anlage nicht sicher' : 'Keine kritischen Fehler'}
-            </p>
-            {/* Gruppierung: Sicherheit / Planung / fehlende Angaben. */}
-            {/* Nachtest Bug 4: Zwei Zählerzeilen mit Fachworten
+          <AccessibleDialog
+            open={open}
+            onClose={closePanel}
+            ariaLabel="Planungsprüfung"
+            dialogId={dialogId}
+            portalContainer={portalTarget ?? undefined}
+            unstyledPanel
+            hideHeader
+            preventScroll
+            lockBodyScroll={false}
+            backdropButtonClassName="planner-sheet-backdrop"
+            backdropLabel="Prüfliste zuklappen"
+            returnFocusRef={triggerRef}
+            panelRef={panelRef}
+            // Am Abzeichen verankert läge die Prüfliste außerhalb des Fensters:
+            // schmal sitzt das Abzeichen nicht am rechten Rand (gemessen: 375 px
+            // ⇒ linke Kante −68 px), breit steht in der Statuszeile direkt unter
+            // dem Abzeichen nur wenig Höhe zur Verfügung (gemessen: 1440 px ⇒
+            // Unterkante 1292 px bei 900 px Fenster). Über das Portal verlässt
+            // der Dialog den Stapelkontext von `.cad-toolbar` (z-chrome) und
+            // rückt ab 1280 px neben den angedockten Inspector.
+            className={`planner-warning-dialog fixed inset-x-2 bottom-[calc(9.5rem+env(safe-area-inset-bottom))] z-sheet flex max-h-[60dvh] min-w-0 flex-col overflow-hidden overscroll-contain rounded border border-rule-strong bg-card shadow-[var(--cad-shadow-overlay)] focus:outline-none md:inset-x-auto md:top-[6.25rem] md:right-3 md:bottom-auto md:max-h-[min(32rem,calc(100dvh-7.5rem))] md:w-96 ${
+              isInspectorOpen ? 'planner-warning-dialog--inspector-open' : ''
+            }`}
+          >
+            <div className="planner-layer-header sticky top-0 z-10">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">Planungsprüfung</h3>
+                {/* Urteilszeile (Auftrag §17): kritisch = nur severity critical. */}
+                <p
+                  className={`text-xs font-semibold ${counts.critical > 0 ? 'text-warn-critical' : 'text-moss'}`}
+                >
+                  {counts.critical > 0 ? 'Anlage nicht sicher' : 'Keine kritischen Fehler'}
+                </p>
+                {/* Gruppierung: Sicherheit / Planung / fehlende Angaben. */}
+                {/* Nachtest Bug 4: Zwei Zählerzeilen mit Fachworten
                   („verletzt“, „ohne ausreichende Angaben“) verwirrten mehr,
                   als sie erklärten. Eine Zeile, Klartext, dieselben Zahlen
                   wie die Karten darunter. */}
-            {warnings.length > 0 ? (
-              <p className="text-xs text-muted-foreground">
-                {groups.safety + groups.planning} Probleme · {groups.gaps}× Angaben fehlen
-              </p>
-            ) : (
-              // Kein Planungsbefund, aber eine Trassen-Regelverletzung: Die
-              // Zeile „0 Probleme · 0× Angaben fehlen“ wäre eine Aussage über
-              // die falsche Hälfte des Berichts.
-              <p className="text-xs text-muted-foreground">{routingView?.label ?? 'Keine Planungsbefunde'}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              triggerRef.current?.focus({ preventScroll: true });
-            }}
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            aria-label="Prüfhinweise schließen"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {canOpenAutoFixReview && (
-          <div className="border-b border-rule bg-surface-raised px-3 py-2">
-            <Button
-              type="button"
-              variant="outline"
-              data-testid="open-auto-fix-review"
-              onClick={() => {
-                setOpen(false);
-                openAutoFixReview();
-              }}
-              className="min-h-11 w-full justify-center gap-2 text-xs font-semibold"
-            >
-              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-              Korrektur-Vorschau öffnen
-            </Button>
-          </div>
-        )}
-
-        {routingView && (
-          <div className="border-b border-rule px-3 py-2">
-            <RoutingStatusSummary view={routingView} />
-          </div>
-        )}
-
-        <ul
-          data-testid="warning-sheet-body"
-          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3"
-        >
-          {displayEntries.map((entry) => {
-            if (entry.kind === 'single') {
-              const { warning } = entry;
-              return (
-                <FindingCard
-                  key={warning.id}
-                  warning={warning}
-                  {...(warning.rootCauseId !== undefined && rootCauses.has(warning.rootCauseId)
-                    ? { rootCause: rootCauses.get(warning.rootCauseId)! }
-                    : {})}
-                  onFix={onFix}
-                  onClose={() => setOpen(false)}
-                />
-              );
-            }
-            const representative = entry.warnings[0]!;
-            const isExpanded = Boolean(expandedRuleGroups[entry.key]);
-            return (
-              <li
-                key={`group-${entry.key}`}
-                data-testid={`warning-group-${entry.key}`}
-                className="rounded border border-l-4 border-border border-l-muted-foreground bg-accent p-3 text-sm"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <span className="inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-bold text-foreground">
-                      {entry.warnings.length}× gleichartiger Hinweis
-                    </span>
-                    <p className="mt-1 font-bold text-foreground">
-                      {representative.title ? toPlainGerman(representative.title) : representative.message}
-                    </p>
-                    {!isExpanded && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {toPlainGerman(representative.message)}
-                      </p>
-                    )}
-                    <p className="mt-1.5 text-xs font-medium text-foreground">{nextStep(representative)}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedRuleGroups((prev) => ({ ...prev, [entry.key]: !prev[entry.key] }))
-                  }
-                  aria-expanded={isExpanded}
-                  className="mt-2 inline-flex min-h-11 items-center gap-1 rounded border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  {isExpanded
-                    ? 'Einzelne Leitungen einklappen'
-                    : `Alle ${entry.warnings.length} betroffenen Stellen einzeln anzeigen`}
-                </button>
-                {isExpanded && (
-                  <ul className="mt-2 flex flex-col gap-2 border-t border-border pt-2">
-                    {entry.warnings.map((warning) => (
-                      <FindingCard
-                        key={warning.id}
-                        warning={warning}
-                        {...(warning.rootCauseId !== undefined && rootCauses.has(warning.rootCauseId)
-                          ? { rootCause: rootCauses.get(warning.rootCauseId)! }
-                          : {})}
-                        onFix={onFix}
-                        onClose={() => setOpen(false)}
-                      />
-                    ))}
-                  </ul>
+                {warnings.length > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {groups.safety + groups.planning} Probleme · {groups.gaps}× Angaben fehlen
+                  </p>
+                ) : (
+                  // Kein Planungsbefund, aber eine Trassen-Regelverletzung: Die
+                  // Zeile „0 Probleme · 0× Angaben fehlen“ wäre eine Aussage über
+                  // die falsche Hälfte des Berichts.
+                  <p className="text-xs text-muted-foreground">
+                    {routingView?.label ?? 'Keine Planungsbefunde'}
+                  </p>
                 )}
-              </li>
-            );
-          })}
-        </ul>
-      </AccessibleDialog>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  triggerRef.current?.focus({ preventScroll: true });
+                }}
+                className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                aria-label="Prüfhinweise schließen"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
 
-      <AutoFixReviewDialog
-        open={autoFixOpen && canMutatePlan}
-        onClose={closeAutoFixReview}
-        plan={autoFixContext?.plan ?? null}
-        nodes={autoFixContext?.nodes ?? []}
-        edges={autoFixContext?.edges ?? []}
-        canMutatePlan={canMutatePlan}
-        onApply={handleApplyAutoFix}
-      />
-    </div>
+            {canOpenAutoFixReview && (
+              <div className="border-b border-rule bg-surface-raised px-3 py-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="open-auto-fix-review"
+                  onClick={() => {
+                    setOpen(false);
+                    openAutoFixReview();
+                  }}
+                  className="min-h-11 w-full justify-center gap-2 text-xs font-semibold"
+                >
+                  <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  Korrektur-Vorschau öffnen
+                </Button>
+              </div>
+            )}
+
+            {routingView && (
+              <div className="border-b border-rule px-3 py-2">
+                <RoutingStatusSummary view={routingView} />
+              </div>
+            )}
+
+            <ul
+              data-testid="warning-sheet-body"
+              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3"
+            >
+              {displayEntries.map((entry) => {
+                if (entry.kind === 'single') {
+                  const { warning } = entry;
+                  return (
+                    <FindingCard
+                      key={warning.id}
+                      warning={warning}
+                      {...(warning.rootCauseId !== undefined && rootCauses.has(warning.rootCauseId)
+                        ? { rootCause: rootCauses.get(warning.rootCauseId)! }
+                        : {})}
+                      onFix={onFix}
+                      onClose={() => setOpen(false)}
+                    />
+                  );
+                }
+                const representative = entry.warnings[0]!;
+                const isExpanded = Boolean(expandedRuleGroups[entry.key]);
+                return (
+                  <li
+                    key={`group-${entry.key}`}
+                    data-testid={`warning-group-${entry.key}`}
+                    className="rounded border border-l-4 border-border border-l-muted-foreground bg-accent p-3 text-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <span className="inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-bold text-foreground">
+                          {entry.warnings.length}× gleichartiger Hinweis
+                        </span>
+                        <p className="mt-1 font-bold text-foreground">
+                          {toPlainGerman(representative.title || representative.message)}
+                        </p>
+                        {!isExpanded && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {toPlainGerman(representative.message)}
+                          </p>
+                        )}
+                        <p className="mt-1.5 text-xs font-medium text-foreground">
+                          {nextStep(representative)}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedRuleGroups((prev) => ({ ...prev, [entry.key]: !prev[entry.key] }))
+                      }
+                      aria-expanded={isExpanded}
+                      className="mt-2 inline-flex min-h-11 items-center gap-1 rounded border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    >
+                      {isExpanded
+                        ? 'Einzelne Leitungen einklappen'
+                        : `Alle ${entry.warnings.length} betroffenen Stellen einzeln anzeigen`}
+                    </button>
+                    {isExpanded && (
+                      <ul className="mt-2 flex flex-col gap-2 border-t border-border pt-2">
+                        {entry.warnings.map((warning) => (
+                          <FindingCard
+                            key={warning.id}
+                            warning={warning}
+                            {...(warning.rootCauseId !== undefined && rootCauses.has(warning.rootCauseId)
+                              ? { rootCause: rootCauses.get(warning.rootCauseId)! }
+                              : {})}
+                            onFix={onFix}
+                            onClose={() => setOpen(false)}
+                          />
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </AccessibleDialog>
+        </div>
+      )}
+      {autoFixDialog}
+    </>
   );
 }

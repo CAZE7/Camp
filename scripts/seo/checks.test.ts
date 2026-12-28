@@ -1568,11 +1568,29 @@ describe('checkLlmsFullPriorityOrder & checkLlmsBundleSizeBudget', () => {
     expect(rules).toContain('llms-full-flaggschiff-position');
   });
 
-  it('prüft das Byte-Budget für Themenpakete', () => {
-    expect(checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(100), 100)).toEqual([]);
-    expect(
-      checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(101), 100).map((finding) => finding.rule)
-    ).toEqual(['llms-bundle-groesse']);
+  it('prüft das Byte-Budget für Themenpakete inkl. 90-%-Warnschwelle', () => {
+    expect(checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(90), 100)).toEqual([]);
+
+    const warnAt91 = checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(91), 100);
+    expect(warnAt91).toHaveLength(1);
+    expect(warnAt91[0]).toMatchObject({
+      severity: 'hinweis',
+      rule: 'llms-bundle-groesse-warnung',
+    });
+
+    const warnAt100 = checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(100), 100);
+    expect(warnAt100).toHaveLength(1);
+    expect(warnAt100[0]).toMatchObject({
+      severity: 'hinweis',
+      rule: 'llms-bundle-groesse-warnung',
+    });
+
+    const failAt101 = checkLlmsBundleSizeBudget('out/llms-tools.txt', 'a'.repeat(101), 100);
+    expect(failAt101).toHaveLength(1);
+    expect(failAt101[0]).toMatchObject({
+      severity: 'fehler',
+      rule: 'llms-bundle-groesse',
+    });
   });
 });
 
@@ -1757,6 +1775,55 @@ describe('checkCapabilityParity', () => {
         checkStaleTemplates: false,
         checkStaleAmpacityCeiling: false,
         checkStaleCalculators: true,
+      })
+    ).toEqual([]);
+  });
+
+  it('meldet veraltete Solar-Winterfaktor- und fehlende Regionalmodell-Aussagen und ignoriert Temperaturkoeffizienten (−0,35 %/K)', () => {
+    const staleSolar = [
+      'Der Winterfaktor 35 % ist ein Modellwert aus der Auslieferung.',
+      'Im Winter sinkt der Solarertrag auf 35 % des Sommerwerts.',
+      '| Winter (Dezember/Januar) | 0,35 | 0,63 kWh/kWp/Tag | 1900 Wp |',
+      '<tr><td>Winter (Dezember)</td><td>0,35</td></tr>',
+      'Neigung, Azimut, Schattenwurf und regionale Einstrahlung sind nicht modelliert.',
+      'Keine Standortprognose (Neigung, Azimut, regionale Einstrahlung).',
+    ].join('\n');
+
+    const findings = checkCapabilityParity('public/llms-elektrik.txt', staleSolar, {
+      checkStaleVoltages: false,
+      checkStaleTemplates: false,
+      checkStaleAmpacityCeiling: false,
+      checkStaleCalculators: false,
+    });
+    expect(findings.length).toBeGreaterThanOrEqual(6);
+    expect(findings.every((f) => f.rule === 'capability-solar-model-parity')).toBe(true);
+
+    // Abschaltbar über checkStaleSolarModel: false
+    expect(
+      checkCapabilityParity('public/llms-elektrik.txt', staleSolar, {
+        checkStaleVoltages: false,
+        checkStaleTemplates: false,
+        checkStaleAmpacityCeiling: false,
+        checkStaleCalculators: false,
+        checkStaleSolarModel: false,
+      })
+    ).toEqual([]);
+
+    // Legitime Angaben (inkl. −0,35 %/K Temperaturkoeffizient und 15 % Dezember-Flachdachwert) bleiben grün.
+    const clean = [
+      'Das Modell rechnet mit −20 °C und −0,35 %/K bzw. -0,35 %/K für die Kalt-Leerlaufspannung.',
+      'Mitteleuropa Flachdach: 4,20 kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag (15 %) im Dezember.',
+      '| Winter (Dezember, Mitteleuropa) | 0,15 | 0,63 kWh/kWp/Tag | 1900 Wp |',
+      'Eine Reserve von 35 % lässt sich im Rechner frei einstellen.',
+      'Keine lokale Wetter- oder Standortprognose (Neigung, Azimut, individueller Schattenwurf).',
+    ].join('\n');
+
+    expect(
+      checkCapabilityParity('out/camper-elektrik/solar/index.html', clean, {
+        checkStaleVoltages: false,
+        checkStaleTemplates: false,
+        checkStaleAmpacityCeiling: false,
+        checkStaleCalculators: false,
       })
     ).toEqual([]);
   });

@@ -11,6 +11,8 @@ import {
   REQUIRED_OAUTH_SCOPES,
   type CreateBoardPayload,
   type CreatePinPayload,
+  type PinterestAccountAnalyticsQuery,
+  type PinterestAnalyticsQuery,
   type PinterestTransport,
   type UpdateBoardPayload,
 } from '@/lib/pinterest';
@@ -148,6 +150,37 @@ describe('scripts/pinterest/publish.ts CLI', () => {
       ),
       createPin: vi.fn((payload: CreatePinPayload) =>
         Promise.resolve({ id: 'pin-202', boardId: payload.boardId, title: payload.title, link: payload.link })
+      ),
+      getAccountAnalytics: vi.fn((query: PinterestAccountAnalyticsQuery) =>
+        Promise.resolve({
+          startDate: query.startDate,
+          endDate: query.endDate,
+          summary: {
+            impressions: 0,
+            saves: 0,
+            pinClicks: 0,
+            outboundClicks: 0,
+            saveRate: 0,
+            outboundCtr: 0,
+          },
+          dailyMetrics: [],
+        })
+      ),
+      getPinAnalytics: vi.fn((pinId: string, query: PinterestAnalyticsQuery) =>
+        Promise.resolve({
+          pinId,
+          startDate: query.startDate,
+          endDate: query.endDate,
+          summary: {
+            impressions: 0,
+            saves: 0,
+            pinClicks: 0,
+            outboundClicks: 0,
+            saveRate: 0,
+            outboundCtr: 0,
+          },
+          dailyMetrics: [],
+        })
       ),
     };
 

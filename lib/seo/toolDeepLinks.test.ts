@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { PLANNER_TEMPLATES, STARTER_TEMPLATE_ID } from '@/components/planner/templates';
+import { parseSolarSizingQuery } from '@/components/rechner/queryParams';
+import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { SITE_ORIGIN, siteUrl } from '@/lib/site';
+import { DEFAULT_SOLAR_REGION_ID, DEFAULT_SUMMER_MONTH } from '@/lib/solarIrradiance';
 import { vehicleTemplates } from '@/lib/vehicleTemplates';
 
 import { CALCULATOR_DEEP_LINKS } from './llms';
@@ -51,6 +54,20 @@ describe('lib/seo/toolDeepLinks — einheitliche Deep-Link-Registry', () => {
     const inverterSpec = toolDeepLinkById('inverter-sizing');
     expect(inverterSpec.queryTemplate).toContain('loads[0].name={name}');
     expect(inverterSpec.queryParams).toContain('loads[0].name');
+  });
+
+  it('dokumentiert region und month im Solaranlagen-Rechner synchron zu parseSolarSizingQuery', () => {
+    const solarSpec = toolDeepLinkById('solar-sizing');
+    expect(solarSpec.queryTemplate).toContain('region={region}');
+    expect(solarSpec.queryTemplate).toContain('month={month}');
+    expect(solarSpec.queryParams).toEqual(expect.arrayContaining(['region', 'month']));
+    expect(solarSpec.exampleQuery).not.toContain('yieldKwhPerKwpDay=3');
+
+    const parsed = parseSolarSizingQuery(solarSpec.exampleQuery, SYSTEM_VOLTAGES);
+    expect(parsed.region).toBe(DEFAULT_SOLAR_REGION_ID);
+    expect(parsed.month).toBe(DEFAULT_SUMMER_MONTH);
+    expect(parsed.yieldRaw).toBeUndefined();
+    expect(parsed.energyRaw).toBe('1000');
   });
 
   it('löst IDs und Pfade deterministisch auf und lehnt unbekannte IDs ab', () => {

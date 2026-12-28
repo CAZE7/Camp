@@ -18,8 +18,36 @@ interface OpenDialogEntry {
 }
 
 const openDialogStack: OpenDialogEntry[] = [];
+const dialogStackListeners = new Set<() => void>();
 const inertByDialogs = new Set<HTMLElement>();
 const INERT_IGNORED_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE']);
+
+function notifyDialogStackListeners(): void {
+  for (const listener of dialogStackListeners) {
+    listener();
+  }
+}
+
+/**
+ * Abonniert Änderungen am `AccessibleDialog`-Stapel (für `useSyncExternalStore`).
+ */
+export function subscribeDialogOpen(listener: () => void): () => void {
+  dialogStackListeners.add(listener);
+  return () => {
+    dialogStackListeners.delete(listener);
+  };
+}
+
+/**
+ * Liefert `true`, solange mindestens ein `AccessibleDialog` geöffnet ist.
+ */
+export function getDialogOpenSnapshot(): boolean {
+  return openDialogStack.length > 0;
+}
+
+export function getDialogOpenServerSnapshot(): boolean {
+  return false;
+}
 
 function syncInertBackground(): void {
   if (typeof document === 'undefined' || !document.body) return;
@@ -234,6 +262,7 @@ export function AccessibleDialog({
 
     openDialogStack.push({ key: dialogKey, getRoots });
     syncInertBackground();
+    notifyDialogStackListeners();
 
     const isTopmost = () => openDialogStack.at(-1)?.key === dialogKey;
     const previousElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -301,6 +330,7 @@ export function AccessibleDialog({
       const index = openDialogStack.findIndex((entry) => entry.key === dialogKey);
       if (index >= 0) openDialogStack.splice(index, 1);
       syncInertBackground();
+      if (index >= 0) notifyDialogStackListeners();
 
       const previous = previousFocusRef.current;
       const fallback = explicitReturnFocusRefLatest.current?.current ?? null;

@@ -158,7 +158,7 @@ const CAMPER_ELEKTRIK_SECTIONS: readonly ContentSection[] = [
     id: 'laden',
     heading: 'Ladung: Solar, Laderegler, Landstrom',
     body: [
-      'Eine Batterie ohne Ladung ist ein Vorrat, kein System. Die Solarinsel wird aus demselben Tagesbedarf ausgelegt wie die Batterie — im Winter mit dem Modellwert 35 % des Sommerertrags (gut geneigte Südlage; ein flaches Dach liegt bei 10–20 %), weil die Auslegung sonst nur im Juli trägt. Der Laderegler (MPPT oder PWM) bestimmt, wie viel von der Modulleistung tatsächlich in der Batterie ankommt.',
+      'Eine Batterie ohne Ladung ist ein Vorrat, kein System. Die Solarinsel wird aus demselben Tagesbedarf ausgelegt wie die Batterie — über 12-Monats-Flachdachkurven für fünf europäische Reiseregionen (Mitteleuropa: 4,20 kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag bzw. 15 % im Dezember), weil die Auslegung sonst nur im Sommer trägt. Der Laderegler (MPPT oder PWM) bestimmt, wie viel von der Modulleistung tatsächlich in der Batterie ankommt.',
     ],
     links: [
       {

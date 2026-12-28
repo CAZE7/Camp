@@ -1874,25 +1874,43 @@ export function checkLlmsFullPriorityOrder(
   return findings;
 }
 
+/** Warnschwelle (90 %) für das Byte-Budget themenspezifischer `llms-*.txt`-Pakete. */
+export const LLMS_TOPIC_BUNDLE_WARN_RATIO = 0.9;
+
 /**
  * Prüft das Byte-Budget für ein themenspezifisches `llms-*.txt`-Paket
- * (Standard: 250.000 Bytes ≈ < 75.000 deutsche Tokens).
+ * (Standard: 250.000 Bytes ≈ < 75.000 deutsche Tokens; Hinweis ab > 90 %).
  */
 export function checkLlmsBundleSizeBudget(
   file: string,
   content: string,
-  maxBytes: number = LLMS_TOPIC_BUNDLE_MAX_BYTES
+  maxBytes: number = LLMS_TOPIC_BUNDLE_MAX_BYTES,
+  warnRatio: number = LLMS_TOPIC_BUNDLE_WARN_RATIO
 ): Finding[] {
   const bytes = Buffer.byteLength(content, 'utf8');
-  if (bytes <= maxBytes) return [];
-  return [
-    {
-      severity: 'fehler',
-      file,
-      rule: 'llms-bundle-groesse',
-      message: `${file} umfasst ${bytes} Bytes und überschreitet das Themenpaket-Budget von ${maxBytes} Bytes.`,
-    },
-  ];
+  if (bytes > maxBytes) {
+    return [
+      {
+        severity: 'fehler',
+        file,
+        rule: 'llms-bundle-groesse',
+        message: `${file} umfasst ${bytes} Bytes und überschreitet das Themenpaket-Budget von ${maxBytes} Bytes.`,
+      },
+    ];
+  }
+  const warnBytes = Math.floor(maxBytes * warnRatio);
+  if (bytes > warnBytes) {
+    const percent = ((bytes / maxBytes) * 100).toFixed(1);
+    return [
+      {
+        severity: 'hinweis',
+        file,
+        rule: 'llms-bundle-groesse-warnung',
+        message: `${file} umfasst ${bytes} Bytes (${percent} % des Themenpaket-Budgets von ${maxBytes} Bytes; Warnschwelle ${(warnRatio * 100).toFixed(0)} %).`,
+      },
+    ];
+  }
+  return [];
 }
 
 /** Seitenarten, deren statische `.md`-Exporte über den Metadaten-Block hinaus strukturierte Abschnitte (`##`/`###`) tragen müssen. */
@@ -2108,10 +2126,26 @@ const STALE_FIVE_CALCULATOR_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
+ * Veraltete Solar-Modell-Behauptungen aus der Zeit vor den 5-Regionen-Flachdachkurven
+ * (`lib/solarIrradiance.ts`: Mitteleuropa Juni 4,20 kWh/kWp/Tag, Dezember 0,63 kWh/kWp/Tag = 15 %).
+ * Bewusst schmal formuliert, damit Temperaturkoeffizienten (−0,35 %/K) oder
+ * themenfremde Prozentwerte niemals fehlschlagen.
+ */
+const STALE_SOLAR_MODEL_PATTERNS: readonly RegExp[] = [
+  /\b(?:Winterfaktor|Winterertrag|Winterfall|Winterauslegung|Solarertrag)[^.\n]{0,60}(?:35\s*%|(?<![-−])0[,.]35\b)/gi,
+  /(?<![-−])\b(?:35\s*%|0[,.]35)\s+des\s+Sommer(?:werts|ertrags)\b/gi,
+  /\bWinter\b[^|\n]{0,40}\|\s*0[,.]35\s*\|/gi,
+  /\bWinter\b[^<\n]{0,40}<\/td>\s*<td[^>]*>\s*0[,.]35\s*<\/td>/gi,
+  /regionale\s+Einstrahlung\s+(?:ist|sind)\s+nicht\s+modelliert/gi,
+  /Keine\s+Standortprognose\s*\([^)\n]*regionale\s+Einstrahlung[^)\n]*\)/gi,
+];
+
+/**
  * Prüft HTML- oder Markdown-/llms-Artefakte auf veraltete Fähigkeitsangaben,
  * die den kanonischen `SYSTEM_VOLTAGES` (`lib/cableSizing.ts`),
  * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`),
- * `CALCULATOR_DEEP_LINKS` (`lib/seo/llms.ts`) oder der modellierten
+ * `CALCULATOR_DEEP_LINKS` (`lib/seo/llms.ts`),
+ * `SOLAR_REGIONS` (`lib/solarIrradiance.ts`) oder der modellierten
  * Querschnitts-/Stromobergrenze (`MAX_STANDARD_CROSS_SECTION_MM2`) widersprechen.
  */
 export function checkCapabilityParity(
@@ -2122,6 +2156,7 @@ export function checkCapabilityParity(
     checkStaleTemplates?: boolean;
     checkStaleAmpacityCeiling?: boolean;
     checkStaleCalculators?: boolean;
+    checkStaleSolarModel?: boolean;
   } = {}
 ): Finding[] {
   const {
@@ -2129,6 +2164,7 @@ export function checkCapabilityParity(
     checkStaleTemplates = true,
     checkStaleAmpacityCeiling = true,
     checkStaleCalculators = true,
+    checkStaleSolarModel = true,
   } = options;
   const findings: Finding[] = [];
 
@@ -2203,6 +2239,25 @@ export function checkCapabilityParity(
             file,
             rule: 'capability-calculator-parity',
             message: `Veraltete Rechner-Anzahl "${snippet}" gefunden (kanonisch: ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner).`,
+          });
+        }
+      }
+    }
+  }
+
+  if (checkStaleSolarModel) {
+    const matched = new Set<string>();
+    for (const pattern of STALE_SOLAR_MODEL_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-solar-model-parity',
+            message: `Veraltete Solar-Modell-Aussage "${snippet}" gefunden (kanonisch: 5-Regionen-Flachdachkurven, Mitteleuropa Juni 4,20 / Dezember 0,63 kWh/kWp/Tag = 15 %).`,
           });
         }
       }

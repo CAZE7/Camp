@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Position } from '@xyflow/react';
 import { type FusedBusbarNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { ElectricTerminal } from './ElectricTerminal';
@@ -35,7 +36,7 @@ const FusedBusbarNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<FusedBusbarNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { canEdit, editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const slots = readFusedBusbarSlots(data);
@@ -50,18 +51,22 @@ const FusedBusbarNode = function ({
     >
       <NodeSymbol kind="fusedBusbar" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
+        <InlineNodeInput
+          variant="title"
+          label="Sicherungsverteiler Bezeichnung"
           className="mb-1.5 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
       ) : (
         <div
-          className="mb-1 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Sicherungsverteiler')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Sicherungsverteiler',
+            'mb-1 text-center text-sm font-bold'
+          )}
           title={data.label || 'Sicherungsverteiler'}
         >
           {data.label || 'Sicherungsverteiler'}
@@ -73,23 +78,25 @@ const FusedBusbarNode = function ({
           Plus (+) &amp; Minus (−)
         </span>
         {editingField === 'rating' ? (
-          <span className="inline-flex items-center gap-1">
-            <input
-              autoFocus
-              type="text"
-              className="min-h-8 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>A</span>
-          </span>
+          <InlineNodeInput
+            variant="metric"
+            label="Sammelschienen-Belastbarkeit"
+            unit="A"
+            hideLabel
+            className="min-h-8 w-16 rounded border border-border px-1 text-xs"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
         ) : (
           <span
-            className="measure cursor-text rounded-full border border-border px-2 py-0.5 font-semibold text-foreground"
-            onDoubleClick={() => handleDoubleClick('rating', railRating)}
-            title="Doppelklick zum Bearbeiten der Sammelschienen-Belastbarkeit"
+            {...getEditableFieldProps(
+              'rating',
+              railRating,
+              'measure rounded-full border border-border px-2 py-0.5 font-semibold text-foreground'
+            )}
+            title={canEdit ? 'Doppelklick zum Bearbeiten der Sammelschienen-Belastbarkeit' : undefined}
           >
             {railRating} A Bus
           </span>

@@ -41,6 +41,7 @@ const PAGES: Array<{ path: string; name: string }> = [
   { path: '/camper-elektrik/kabelquerschnitt/', name: 'Kabelquerschnitt' },
   { path: '/camper-elektrik/ladebooster/', name: 'Ladebooster-Vergleich' },
   { path: '/rechner/spannungsabfall-12v/', name: 'Spannungsabfall-Rechner' },
+  { path: '/rechner/solaranlage/', name: 'Solaranlagen-Rechner' },
   { path: '/ueber-12v-planer/', name: 'Über 12V-Planer' },
 ];
 
@@ -1192,4 +1193,232 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
     await page.keyboard.press('Escape');
     await expect(handoffBtn).toBeFocused();
   });
+});
+
+test.describe('axe & WCAG 2.2: Solaranlagen-Rechner Monatsbalken (SC 2.5.8 & SC 1.4.10)', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Monatsbalken erfüllen 24x24 px Zielgröße ohne Seiten-Überlauf (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/rechner/solaranlage/');
+      await expect(page.locator('body')).not.toBeEmpty();
+      await page.waitForLoadState('networkidle');
+
+      const chart = page.getByTestId('solar-monthly-coverage');
+      await expect(chart).toBeVisible();
+
+      const monthButtons = chart.locator('button[data-month]');
+      await expect(monthButtons).toHaveCount(12);
+
+      const currentViewport = page.viewportSize() ?? { width: 1440, height: 900 };
+      const viewports =
+        currentViewport.width === 375 ? [{ width: 320, height: 568 }, currentViewport] : [currentViewport];
+
+      for (const viewport of viewports) {
+        if (viewport.width !== currentViewport.width || viewport.height !== currentViewport.height) {
+          await page.setViewportSize(viewport);
+        }
+        await expect(chart).toBeVisible();
+
+        const geometry = await page.evaluate(() => {
+          const docOverflow = document.documentElement.scrollWidth - window.innerWidth;
+          const group = document.querySelector<HTMLElement>('[data-testid="solar-monthly-coverage"]');
+          const wrapper = group?.parentElement ?? null;
+          const wrapperOverflow = wrapper ? wrapper.scrollWidth - wrapper.clientWidth : 0;
+          const buttons = Array.from(
+            document.querySelectorAll<HTMLButtonElement>(
+              '[data-testid="solar-monthly-coverage"] button[data-month]'
+            )
+          ).map((btn) => {
+            const rect = btn.getBoundingClientRect();
+            return {
+              month: btn.dataset.month ?? '',
+              width: rect.width,
+              height: rect.height,
+            };
+          });
+          return { docOverflow, wrapperOverflow, buttons };
+        });
+
+        expect(
+          geometry.docOverflow,
+          `Kein horizontaler Dokument-Überlauf bei ${viewport.width}x${viewport.height}`
+        ).toBeLessThanOrEqual(0);
+        if (viewport.width >= 1024) {
+          expect(
+            geometry.wrapperOverflow,
+            `Desktop ${viewport.width}x${viewport.height} zeigt alle 12 Monate ohne Scrollbalken`
+          ).toBeLessThanOrEqual(0);
+        }
+        expect(geometry.buttons).toHaveLength(12);
+        for (const btn of geometry.buttons) {
+          expect(
+            btn.width,
+            `Monat ${btn.month} Breite >= 24 px bei ${viewport.width}x${viewport.height}`
+          ).toBeGreaterThanOrEqual(24);
+          expect(
+            btn.height,
+            `Monat ${btn.month} Höhe >= 24 px bei ${viewport.width}x${viewport.height}`
+          ).toBeGreaterThanOrEqual(24);
+        }
+
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+        expect(
+          blocking,
+          `[${colorScheme} / ${viewport.width}x${viewport.height}]\n` +
+            blocking
+              .map(
+                (v) =>
+                  `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                    .map((n) => String(n.target).slice(0, 120))
+                    .join('\n  → ')}`
+              )
+              .join('\n')
+        ).toEqual([]);
+      }
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 1.4.1: Inline-Links mit dauerhafter Unterstreichung', () => {
+  const INLINE_LINK_CASES: ReadonlyArray<{
+    path: string;
+    label: string;
+    linkName: string | RegExp;
+  }> = [
+    { path: '/', label: 'Startseite (Zur Guides-Übersicht)', linkName: 'Zur Guides-Übersicht' },
+    { path: '/guides/', label: 'Guides-Übersicht (Zu den Rechnern)', linkName: 'Zu den Rechnern' },
+    {
+      path: '/beispiele/',
+      label: 'Beispiele-Galerie (Passend dazu)',
+      linkName: /Ladebooster|Kabelquerschnitt|Sicherungen/,
+    },
+    {
+      path: '/camper-elektrik/',
+      label: 'SEO-Seite TrustBlock (Über 12V-Planer)',
+      linkName: 'Über 12V-Planer',
+    },
+    {
+      path: '/rechner/spannungsabfall-12v/',
+      label: 'Rechner-Seite TrustBlock (Über 12V-Planer)',
+      linkName: 'Über 12V-Planer',
+    },
+  ];
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Inline-Links tragen im Ruhezustand eine Unterstreichung und sichtbaren Fokusring (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+
+      for (const testCase of INLINE_LINK_CASES) {
+        await page.goto(testCase.path, { waitUntil: 'load' });
+        const main = page.getByRole('main');
+        await expect(main).toBeVisible();
+
+        const link =
+          testCase.path === '/beispiele/'
+            ? main.locator('p', { hasText: 'Passend dazu:' }).getByRole('link').first()
+            : main.getByRole('link', { name: testCase.linkName }).first();
+
+        await expect(link, `${testCase.label} (${colorScheme}) nicht gefunden`).toBeVisible();
+
+        const restDecoration = await link.evaluate((el) => window.getComputedStyle(el).textDecorationLine);
+        expect(
+          restDecoration,
+          `${testCase.label} (${colorScheme}): fehlende Unterstreichung im Ruhezustand`
+        ).toContain('underline');
+
+        // Tastaturmodalität aktivieren, damit Chromium :focus-visible anwendet
+        await page.keyboard.press('Tab');
+        await link.focus();
+        await expect(link).toBeFocused();
+
+        const focusStyle = await link.evaluate((el) => {
+          const style = window.getComputedStyle(el);
+          return {
+            matchesFocusVisible: el.matches(':focus-visible'),
+            outlineStyle: style.outlineStyle,
+            outlineWidth: style.outlineWidth,
+          };
+        });
+        expect(
+          focusStyle.matchesFocusVisible,
+          `${testCase.label} (${colorScheme}): :focus-visible inaktiv`
+        ).toBe(true);
+        expect(focusStyle.outlineStyle, `${testCase.label} (${colorScheme}): fehlender Fokusring`).not.toBe(
+          'none'
+        );
+        expect(focusStyle.outlineWidth, `${testCase.label} (${colorScheme}): Fokusringbreite 0px`).not.toBe(
+          '0px'
+        );
+      }
+    });
+  }
+});
+
+const CALCULATOR_SHELL_REFLOW_ROUTES = [
+  '/rechner/spannungsabfall-12v/',
+  '/camper-elektrik/kabelquerschnitt/',
+  '/elektrik-planung/',
+  '/rechner/ladebooster/',
+  '/rechner/batteriekapazitaet/',
+  '/rechner/solaranlage/',
+  '/rechner/wechselrichter/',
+] as const;
+
+test.describe('Reflow bei 320x640 (WCAG 2.2 SC 1.4.10): CalculatorShell & SizingHandoffFooter', () => {
+  for (const route of CALCULATOR_SHELL_REFLOW_ROUTES) {
+    test(`kein horizontaler Überlauf und kein Ausbruch aus CalculatorShell (${route})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'mobile-375',
+        '320x640-Reflow wird einmalig im mobilen Projekt geprüft.'
+      );
+
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto(route);
+      await expect(page.locator('main')).toBeVisible();
+
+      const primaryCta = page
+        .locator('main a[href="/planer/"]')
+        .filter({ hasText: /Für Schaltplan-Kabel vormerken|In den Schaltplan übernehmen/ })
+        .first();
+      await expect(primaryCta).toBeVisible({ timeout: 15_000 });
+
+      const metrics = await primaryCta.evaluate((ctaEl) => {
+        const doc = document.documentElement;
+        const panel = ctaEl.closest('[role="status"]');
+        const shell = panel?.parentElement ?? null;
+        const panelRect = panel?.getBoundingClientRect() ?? null;
+        const shellRect = shell?.getBoundingClientRect() ?? null;
+        const ctaRect = ctaEl.getBoundingClientRect();
+        const arrowRect = ctaEl.querySelector('svg')?.getBoundingClientRect() ?? null;
+
+        return {
+          scrollWidth: doc.scrollWidth,
+          clientWidth: doc.clientWidth,
+          panelRight: panelRect?.right ?? null,
+          shellRight: shellRect?.right ?? null,
+          ctaRight: ctaRect.right,
+          ctaHeight: ctaRect.height,
+          arrowWidth: arrowRect?.width ?? null,
+        };
+      });
+
+      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+      expect(metrics.panelRight).not.toBeNull();
+      expect(metrics.shellRight).not.toBeNull();
+      expect(metrics.panelRight!).toBeLessThanOrEqual(metrics.shellRight! + 0.5);
+      expect(metrics.ctaRight).toBeLessThanOrEqual(metrics.panelRight! + 0.5);
+      expect(metrics.ctaHeight).toBeGreaterThanOrEqual(44);
+      expect(metrics.arrowWidth).not.toBeNull();
+      expect(metrics.arrowWidth!).toBeGreaterThanOrEqual(15.5);
+    });
+  }
 });

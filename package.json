@@ -30,6 +30,7 @@
     "design:pins:check": "python3 scripts/design/buildPinImages.py --check",
     "pinterest:generate-batch": "tsx scripts/pinterest/generateBatch.ts",
     "pinterest:publish": "tsx scripts/pinterest/publish.ts",
+    "pinterest:report": "tsx scripts/pinterest/analyticsReport.ts",
     "perf:lighthouse": "tsx scripts/ci/lighthouseGate.ts",
     "routing:conflict-probe": "tsx scripts/routing/conflictProbe.ts",
     "routing:domain-probe": "tsx scripts/routing/domainProbe.ts",

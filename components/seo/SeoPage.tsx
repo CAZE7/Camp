@@ -28,6 +28,7 @@ import { topicOf } from '@/lib/seo/topics';
 import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
 
 import { breadcrumbsFor } from './breadcrumbsFor';
+import { InlineLink } from './InlineLink';
 import { PinPreviewSection } from './PinPreviewSection';
 import { RichText } from './RichText';
 
@@ -524,7 +525,7 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
     <p className={hasDetails ? 'caption-xs mt-4 text-ink-soft' : 'caption-xs text-ink-soft'}>
       Inhaltlicher Stand: <time dateTime={page.contentRevision}>{page.contentRevision}</time>. Keine fachliche
       Prüfung durch Dritte — Rechenwege, Quellen und Grenzen stehen offen, siehe{' '}
-      <Link href="/ueber-12v-planer/">Über 12V-Planer</Link>.
+      <InlineLink href="/ueber-12v-planer/">Über 12V-Planer</InlineLink>.
     </p>
   );
 
@@ -550,15 +551,9 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
                       {norms.length > 0 && (
                         <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm">
                           {norms.map((norm) => (
-                            <a
-                              key={norm.id}
-                              href={norm.url}
-                              rel="nofollow noopener noreferrer"
-                              target="_blank"
-                              className="underline underline-offset-2 hover:text-ink"
-                            >
+                            <InlineLink key={norm.id} href={norm.url}>
                               {norm.code} ({norm.publisher})
-                            </a>
+                            </InlineLink>
                           ))}
                         </span>
                       )}

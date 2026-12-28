@@ -18,9 +18,13 @@ import {
   formatHardwarePresetManifestLabel,
   formatHardwarePresetStaticDescription,
 } from '../domain/hardwarePresetMetadata';
-import { formatHyphenatedVoltageList } from '../voltageFormat';
+import { SOLAR_REGIONS } from '../solarIrradiance';
+import { formatHyphenatedVoltageList, formatVoltageList } from '../voltageFormat';
 
 const ALL_SYSTEM_HYPHEN_UND = formatHyphenatedVoltageList([...SYSTEM_VOLTAGES, 230], 'und');
+const DC_VOLTAGES_UND = formatVoltageList(SYSTEM_VOLTAGES, 'und');
+const SOLAR_REGION_LABELS = SOLAR_REGIONS.map((region) => region.label).join(', ');
+const SOLAR_REGION_COUNT = SOLAR_REGIONS.length;
 
 export type PlannerCapabilityId =
   | 'interactive-schematic'
@@ -44,7 +48,9 @@ export type PlannerCapabilityId =
   | 'custom-hardware-presets'
   | 'conduit-bundling'
   | 'single-line-mode'
-  | 'powerstation-modeling';
+  | 'powerstation-modeling'
+  | 'dc-voltage-islands'
+  | 'regional-solar-energy-balance';
 
 export interface PlannerCapability {
   /** Stabile Kennung für Paritäts- und Belegprüfungen. */
@@ -219,6 +225,18 @@ export const PLANNER_CAPABILITIES: readonly PlannerCapability[] = [
     staticDescription:
       'Tragbare Powerstations (z. B. EcoFlow, Bluetti, Jackery) im Hybrid-Schaltplan mit Solar-, Alternator-Charger-, Landstrom-, 12-V-Sicherungskasten- und 230-V-Verteilung sowie automatischer AMP-012-12-V-DC-Ausgangsprüfung und IT-Netz-/NET-002-Bewertung modellieren',
     intentKeyword: 'tragbare Powerstations im Hybrid-Setup (EcoFlow, Bluetti, Jackery, AMP-012)',
+  },
+  {
+    id: 'dc-voltage-islands',
+    manifestLabel: `Getrennte DC-Spannungsinseln (${DC_VOLTAGES_UND}) über spannungstrennende Wandler wie Ladebooster auflösen`,
+    staticDescription: `Multi-Voltage-DC-Spannungsinseln (${DC_VOLTAGES_UND}) automatisch über spannungstrennende Wandler (z. B. DC-DC-Ladebooster zwischen 12-V-Starterbatterie und 24-V-/48-V-Aufbaubank) trennen und je Insel für Betriebsstrom, Spannungsfall, Sicherungsauslegung und Inspektor-Anzeige separat bewerten`,
+    intentKeyword: `getrennte DC-Spannungsinseln (${DC_VOLTAGES_UND} über Ladebooster/Wandler)`,
+  },
+  {
+    id: 'regional-solar-energy-balance',
+    manifestLabel: `Regionale Solar-Energiebilanz für ${SOLAR_REGION_COUNT} europäische Reiseregionen (${SOLAR_REGION_LABELS}) mit 12-Monats-Flachdach-Jahresverlauf`,
+    staticDescription: `Regionale Solar-Energiebilanz mit ${SOLAR_REGION_COUNT} europäischen Reiseregionen (${SOLAR_REGION_LABELS}) und 12-Monats-Flachdach-Jahresverlauf (Jan–Dez) inklusive Monatsfixierung und optionaler manueller Ertragsvorgabe direkt im Planer`,
+    intentKeyword: `regionale Solar-Energiebilanz (${SOLAR_REGION_COUNT} europäische Reiseregionen, 12-Monats-Jahresverlauf)`,
   },
 ] as const;
 

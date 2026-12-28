@@ -4,6 +4,7 @@ import type React from 'react';
 import { useCallback, useId, useRef, useState } from 'react';
 import { BadgeCheck, ChevronDown, Info, ShieldAlert, ShieldQuestion, X } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { VerificationSummary } from '../utils/verificationWarnings';
 import { computeChromeAnchoredTop, useClampedPopoverPosition } from './useClampedPopoverPosition';
 
@@ -105,6 +106,10 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
   const katalogRegeln = hasCoverage ? summary.exercised + summary.notApplicable : 0;
   const isPanel = variant === 'panel';
 
+  const chromeStateKey = usePlannerStore(
+    (state) => `${state.readOnlyShare ? '1' : '0'}:${state.plannerMessage ? '1' : '0'}`
+  );
+
   // Dynamische Verankerung unter dem Auslöser und allen sichtbaren Leisten
   // (Werkzeugleiste, ReadOnlyShareBanner, PlannerMessageSlot), analog zu
   // `TemplateMenuButton`. Unter 768 px übernimmt das mobile Blatt-Layout.
@@ -120,15 +125,19 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
       triggerBottom: trigger.getBoundingClientRect().bottom,
       chromeRects,
     });
-    panel.style.setProperty('--planner-verification-top', `${top}px`);
+    const nextTop = `${top}px`;
+    if (panel.style.getPropertyValue('--planner-verification-top') !== nextTop) {
+      panel.style.setProperty('--planner-verification-top', nextTop);
+    }
   }, []);
 
   useClampedPopoverPosition({
     open,
     onPosition: place,
     observeScroll: true,
-    observeMutations: true,
     resizeObserverSelector: VERIFICATION_CHROME_SELECTOR,
+    resizeObserverTargetRef: buttonRef,
+    repositionKey: `${variant}:${chromeStateKey}`,
   });
 
   return (

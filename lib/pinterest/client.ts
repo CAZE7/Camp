@@ -11,14 +11,28 @@ import type {
   BoardPrivacy,
   CreateBoardPayload,
   CreatePinPayload,
+  PinterestAccountAnalytics,
+  PinterestAccountAnalyticsQuery,
+  PinterestAnalyticsMetricType,
+  PinterestAnalyticsQuery,
   PinterestBoard,
+  PinterestDailyMetricPoint,
+  PinterestMetricSummary,
   PinterestPin,
+  PinterestPinAnalytics,
   PinterestTransport,
   UpdateBoardPayload,
 } from './types';
 
 export const PINTEREST_API_V5_BASE_URL = 'https://api.pinterest.com/v5';
 const DEFAULT_TIMEOUT_MS = 20_000;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const DEFAULT_ANALYTICS_METRIC_TYPES: readonly PinterestAnalyticsMetricType[] = [
+  'IMPRESSION',
+  'SAVE',
+  'PIN_CLICK',
+  'OUTBOUND_CLICK',
+];
 
 export interface PinterestV5ClientOptions {
   accessToken: string;
@@ -45,6 +59,118 @@ interface RawPin {
 interface PaginatedResponse<T> {
   items: T[];
   bookmark?: string | null;
+}
+
+type RawMetricMap = Partial<Record<string, number | null>>;
+
+interface RawDailyMetricEntry {
+  date?: string;
+  data_status?: string;
+  metrics?: RawMetricMap | null;
+}
+
+interface RawAnalyticsBucket {
+  daily_metrics?: readonly RawDailyMetricEntry[] | null;
+  summary_metrics?: RawMetricMap | null;
+  lifetime_metrics?: RawMetricMap | null;
+}
+
+interface RawAnalyticsResponse {
+  all?: RawAnalyticsBucket | null;
+  daily_metrics?: readonly RawDailyMetricEntry[] | null;
+  summary_metrics?: RawMetricMap | null;
+  lifetime_metrics?: RawMetricMap | null;
+}
+
+function safeNonNegativeNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+function buildMetricSummaryFromRaw(raw: RawMetricMap | null | undefined): PinterestMetricSummary {
+  const impressions = safeNonNegativeNumber(raw?.IMPRESSION);
+  const saves = safeNonNegativeNumber(raw?.SAVE);
+  const pinClicks = safeNonNegativeNumber(raw?.PIN_CLICK);
+  const outboundClicks = safeNonNegativeNumber(raw?.OUTBOUND_CLICK);
+  return {
+    impressions,
+    saves,
+    pinClicks,
+    outboundClicks,
+    saveRate: impressions > 0 ? saves / impressions : 0,
+    outboundCtr: impressions > 0 ? outboundClicks / impressions : 0,
+  };
+}
+
+function assertValidAnalyticsDateRange(startDate: string, endDate: string): void {
+  if (!ISO_DATE_RE.test(startDate)) {
+    throw new Error(`Invalid analytics startDate "${startDate}". Expected YYYY-MM-DD.`);
+  }
+  if (!ISO_DATE_RE.test(endDate)) {
+    throw new Error(`Invalid analytics endDate "${endDate}". Expected YYYY-MM-DD.`);
+  }
+  if (startDate > endDate) {
+    throw new Error(`Invalid analytics date range: startDate "${startDate}" is after endDate "${endDate}".`);
+  }
+}
+
+function parseAnalyticsBucket(raw: RawAnalyticsResponse): {
+  summary: PinterestMetricSummary;
+  dailyMetrics: readonly PinterestDailyMetricPoint[];
+} {
+  const bucket: RawAnalyticsBucket = raw.all ?? raw;
+  const rawDaily: readonly RawDailyMetricEntry[] = Array.isArray(bucket.daily_metrics)
+    ? (bucket.daily_metrics as readonly RawDailyMetricEntry[])
+    : [];
+  const dailyMetrics: PinterestDailyMetricPoint[] = rawDaily
+    .filter((entry): entry is RawDailyMetricEntry & { date: string } => typeof entry.date === 'string')
+    .map((entry) => ({
+      date: entry.date,
+      ...(typeof entry.data_status === 'string' ? { dataStatus: entry.data_status } : {}),
+      metrics: buildMetricSummaryFromRaw(entry.metrics),
+    }));
+
+  if (bucket.summary_metrics && typeof bucket.summary_metrics === 'object') {
+    return {
+      summary: buildMetricSummaryFromRaw(bucket.summary_metrics),
+      dailyMetrics,
+    };
+  }
+
+  if (dailyMetrics.length > 0) {
+    let impressions = 0;
+    let saves = 0;
+    let pinClicks = 0;
+    let outboundClicks = 0;
+    for (const point of dailyMetrics) {
+      impressions += point.metrics.impressions;
+      saves += point.metrics.saves;
+      pinClicks += point.metrics.pinClicks;
+      outboundClicks += point.metrics.outboundClicks;
+    }
+    return {
+      summary: {
+        impressions,
+        saves,
+        pinClicks,
+        outboundClicks,
+        saveRate: impressions > 0 ? saves / impressions : 0,
+        outboundCtr: impressions > 0 ? outboundClicks / impressions : 0,
+      },
+      dailyMetrics,
+    };
+  }
+
+  if (bucket.lifetime_metrics && typeof bucket.lifetime_metrics === 'object') {
+    return {
+      summary: buildMetricSummaryFromRaw(bucket.lifetime_metrics),
+      dailyMetrics,
+    };
+  }
+
+  return {
+    summary: buildMetricSummaryFromRaw(undefined),
+    dailyMetrics,
+  };
 }
 
 function mapBoard(raw: RawBoard): PinterestBoard {
@@ -170,5 +296,63 @@ export class PinterestV5Client implements PinterestTransport {
       },
     });
     return mapPin(created);
+  }
+
+  async getAccountAnalytics(query: PinterestAccountAnalyticsQuery): Promise<PinterestAccountAnalytics> {
+    assertValidAnalyticsDateRange(query.startDate, query.endDate);
+    const params = new URLSearchParams({
+      start_date: query.startDate,
+      end_date: query.endDate,
+      metric_types: (query.metricTypes && query.metricTypes.length > 0
+        ? query.metricTypes
+        : DEFAULT_ANALYTICS_METRIC_TYPES
+      ).join(','),
+    });
+    if (query.appTypes) params.set('app_types', query.appTypes);
+    if (query.fromClaimedContent) params.set('from_claimed_content', query.fromClaimedContent);
+    if (query.contentType) params.set('content_type', query.contentType);
+    if (query.source) params.set('source', query.source);
+
+    const raw = await this.requestJson<RawAnalyticsResponse>(
+      'GET',
+      `/user_account/analytics?${params.toString()}`
+    );
+    const parsed = parseAnalyticsBucket(raw);
+    return {
+      startDate: query.startDate,
+      endDate: query.endDate,
+      summary: parsed.summary,
+      dailyMetrics: parsed.dailyMetrics,
+    };
+  }
+
+  async getPinAnalytics(pinId: string, query: PinterestAnalyticsQuery): Promise<PinterestPinAnalytics> {
+    const normalizedPinId = pinId.trim();
+    if (!normalizedPinId) {
+      throw new Error('PinterestV5Client.getPinAnalytics requires a non-empty pinId.');
+    }
+    assertValidAnalyticsDateRange(query.startDate, query.endDate);
+    const params = new URLSearchParams({
+      start_date: query.startDate,
+      end_date: query.endDate,
+      metric_types: (query.metricTypes && query.metricTypes.length > 0
+        ? query.metricTypes
+        : DEFAULT_ANALYTICS_METRIC_TYPES
+      ).join(','),
+    });
+    if (query.appTypes) params.set('app_types', query.appTypes);
+
+    const raw = await this.requestJson<RawAnalyticsResponse>(
+      'GET',
+      `/pins/${encodeURIComponent(normalizedPinId)}/analytics?${params.toString()}`
+    );
+    const parsed = parseAnalyticsBucket(raw);
+    return {
+      pinId: normalizedPinId,
+      startDate: query.startDate,
+      endDate: query.endDate,
+      summary: parsed.summary,
+      dailyMetrics: parsed.dailyMetrics,
+    };
   }
 }

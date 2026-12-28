@@ -12,6 +12,7 @@ import { DOMAINS } from '../../lib/domain/plannerDomains';
 import { nodesWithUniqueDesignators } from '../../components/nodes/designatorModel';
 import type { CableEdgeData } from '../../lib/domain/cableEdgeData';
 import { setReadOnlyPersistenceSuppressed } from '../readOnlyPersistenceGuard';
+import { selectPlannerCapabilities } from '../plannerCapabilities';
 import { withHistory } from './graphInternals';
 import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 
@@ -315,9 +316,18 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   setPlanView: (view) =>
     set((state) => {
       if (state.planView === view) return state;
+      const nextCapabilities = selectPlannerCapabilities({
+        readOnlyShare: state.readOnlyShare,
+        viewMode: state.viewMode,
+        planView: view,
+      });
+      const shouldClearAutoWirePreview =
+        state.autoWirePreview !== null &&
+        (!nextCapabilities.canEditDetailTopology || state.viewMode === 'water');
       return {
         planView: view,
         ...(view !== 'circuits' ? { lastCanvasView: view } : {}),
+        ...(shouldClearAutoWirePreview ? { autoWirePreview: null } : {}),
       };
     }),
   // Erst ein Auto-Wire-Lauf erzeugt einen Bericht; `null` heißt „noch nie

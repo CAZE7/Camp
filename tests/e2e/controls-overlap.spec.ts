@@ -201,6 +201,15 @@ test.describe('Tablet-Inspector verankert am Arbeitsbereich', () => {
       await expect(roBanner).toBeVisible();
       await expect(editAsCopyBtn).toBeVisible();
 
+      // Im Nur-Lese-Modus dürfen Bauteilkarten weder `cursor-text` tragen noch
+      // per Doppelklick Inline-Eingabefelder öffnen.
+      const roElectricNodes = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)');
+      await expect(roElectricNodes.first()).toBeVisible();
+      await expect(page.locator('.react-flow__node .cursor-text')).toHaveCount(0);
+      const firstRoLabel = roElectricNodes.first().locator('.font-bold').first();
+      await firstRoLabel.dblclick();
+      await expect(page.locator('.react-flow__node input, .react-flow__node select')).toHaveCount(0);
+
       // Tablet-Inspector im Nur-Lese-Modus über das Ansicht-Menü öffnen.
       if (!(await inspector.isVisible())) {
         await openMenubar(page, 'ansicht');

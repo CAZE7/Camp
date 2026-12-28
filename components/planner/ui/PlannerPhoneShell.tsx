@@ -604,7 +604,7 @@ function PhoneCheckView({
     openAutoFixReview,
     closeAutoFixReview,
     canOpenAutoFixReview,
-    canMutatePlan,
+    canRunAutoFix,
     autoFixContext,
     handleApplyAutoFix,
   } = useAutoFixReview({ warnings, active: true });
@@ -737,12 +737,12 @@ function PhoneCheckView({
         </p>
       )}
       <AutoFixReviewDialog
-        open={autoFixOpen && canMutatePlan}
+        open={autoFixOpen && canRunAutoFix}
         onClose={closeAutoFixReview}
         plan={autoFixContext?.plan ?? null}
         nodes={autoFixContext?.nodes ?? []}
         edges={autoFixContext?.edges ?? []}
-        canMutatePlan={canMutatePlan}
+        canMutatePlan={canRunAutoFix}
         onApply={handleApplyAutoFix}
         returnFocusRef={autoFixTriggerRef}
       />
