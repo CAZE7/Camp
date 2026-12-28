@@ -33,6 +33,8 @@ describe('persistOptions — Speicher-Vertrag', () => {
       ...migratePlannerPersisted({}, PLANNER_STORAGE_VERSION),
       viewMode: 'electric',
       season: 'summer',
+      energyBalanceRegionId: 'southern_europe',
+      energyBalanceMonth: 3,
       vehicleTemplateId: 'sprinter-l3',
       nodes: [],
       edges: [],
@@ -53,6 +55,8 @@ describe('persistOptions — Speicher-Vertrag', () => {
         'backboneGrouping',
         'detailLevel',
         'edges',
+        'energyBalanceMonth',
+        'energyBalanceRegionId',
         'guidedMode',
         'isInspectorOpen',
         'isSidebarOpen',
@@ -64,10 +68,12 @@ describe('persistOptions — Speicher-Vertrag', () => {
         'waterNodes',
       ].sort()
     );
-    // Der gewählte Modus (geführt/Experte) und das Fahrzeugprofil überleben den Reload.
+    // Der gewählte Modus (geführt/Experte), Solar-Szenario und das Fahrzeugprofil überleben den Reload.
     expect(subset.guidedMode).toBe(false);
     expect(subset.detailLevel).toBe('overview');
     expect(subset.vehicleTemplateId).toBe('sprinter-l3');
+    expect(subset.energyBalanceRegionId).toBe('southern_europe');
+    expect(subset.energyBalanceMonth).toBe(3);
   });
 });
 
@@ -88,6 +94,57 @@ describe('migratePlannerPersisted', () => {
       ...persisted,
       nodes: [stampedNode],
       waterNodes: [stampedNode],
+    });
+  });
+
+  it('validiert energyBalanceRegionId und energyBalanceMonth und lässt Altstände ohne diese Felder sauber durch', () => {
+    expect(
+      migratePlannerPersisted(
+        {
+          season: 'winter',
+          energyBalanceRegionId: 'scandinavia',
+          energyBalanceMonth: 1,
+        },
+        PLANNER_STORAGE_VERSION
+      )
+    ).toEqual({
+      season: 'winter',
+      energyBalanceRegionId: 'scandinavia',
+      energyBalanceMonth: 1,
+    });
+
+    expect(
+      migratePlannerPersisted(
+        {
+          season: 'summer',
+          energyBalanceRegionId: 'southern_europe',
+          energyBalanceMonth: null,
+        },
+        PLANNER_STORAGE_VERSION
+      )
+    ).toEqual({
+      season: 'summer',
+      energyBalanceRegionId: 'southern_europe',
+      energyBalanceMonth: null,
+    });
+
+    // Ungültige Werte werden verworfen, sodass Store-Defaults greifen.
+    expect(
+      migratePlannerPersisted(
+        {
+          season: 'summer',
+          energyBalanceRegionId: 'mars',
+          energyBalanceMonth: 13,
+        },
+        PLANNER_STORAGE_VERSION
+      )
+    ).toEqual({
+      season: 'summer',
+    });
+
+    // Legacy-Stand ohne Region/Monat bleibt ohne Fremdfelder gültig.
+    expect(migratePlannerPersisted({ season: 'summer' }, 1)).toEqual({
+      season: 'summer',
     });
   });
 
