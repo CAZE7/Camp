@@ -205,14 +205,22 @@ function assignStableAutoEdgeIds(
 function restorePreviousAutoEdgeData(
   newEdges: readonly CableEdge[],
   existingEdges: readonly CableEdge[]
-): void {
+): Map<string, number> {
   const previousAutoEdgeData = new Map<string, CableEdgeData>();
   for (const e of existingEdges) {
     if (isAutoWiredEdge(e)) previousAutoEdgeData.set(autoEdgeIdentityKey(e), e.data ?? {});
   }
+  const previousFuseSizesByEdgeId = new Map<string, number>();
   for (const edge of newEdges) {
     const previous = previousAutoEdgeData.get(autoEdgeIdentityKey(edge));
     if (!previous || !edge.data) continue;
+    if (
+      typeof previous.fuseSize === 'number' &&
+      Number.isFinite(previous.fuseSize) &&
+      previous.fuseSize > 0
+    ) {
+      previousFuseSizesByEdgeId.set(edge.id, previous.fuseSize);
+    }
     const previousLength = parseQuantity(previous.length, meters);
     if (previousLength !== null) {
       edge.data.length = previousLength;
@@ -251,6 +259,7 @@ function restorePreviousAutoEdgeData(
       edge.data.manufacturerIzA = previous.manufacturerIzA;
     }
   }
+  return previousFuseSizesByEdgeId;
 }
 
 /** Stempelt fehlende `edgeDomain` auf Nutzerkanten anhand der Endpunkte. */
@@ -698,7 +707,7 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
   }
 
   assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
-  restorePreviousAutoEdgeData(newEdges, existingEdges);
+  const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
 
   const allEdges = [...userEdges, ...newEdges];
   const userDcEdges = userEdges.filter((e) => !isAcEdge(e, nodeMap));
@@ -706,7 +715,7 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
   stampUserEdgeDomains(userEdges, nodeMap);
 
   sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap);
-  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges);
+  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges, previousFuseSizesByEdgeId);
   markInfeasibleSizing(allDcEdges, currentNodes, sysVoltage, allEdges);
   applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
   sizeAcEdges(allEdges, currentNodes);
@@ -1748,7 +1757,7 @@ export function performAutoWiring(
   }
 
   assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
-  restorePreviousAutoEdgeData(newEdges, existingEdges);
+  const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
 
   // Nutzer-DC-Kanten mitdimensionieren (thermisch + Spannungsfall, Sicherungen korrigieren)
   const allEdges = [...userEdges, ...newEdges];
@@ -1763,7 +1772,7 @@ export function performAutoWiring(
   stampUserEdgeDomains(userEdges, nodeMap);
 
   sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap);
-  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges); // ELE-005: Insel-BFS
+  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges, previousFuseSizesByEdgeId); // ELE-005: Insel-BFS
   // ELE-002: Nicht ausführbare Dimensionierungen auf JEDER Leitung markieren
   // (auch der Minus-Rückleitung) — der Marker wird von der Live-Validierung
   // gelesen, vorher schrieb ihn niemand sichtbar.
