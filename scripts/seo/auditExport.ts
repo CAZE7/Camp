@@ -19,6 +19,7 @@
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
+import { previewImagesForPage } from '../../app/seoMetadata';
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
 import { hydrateBeispielPage } from '../../components/seo/beispielAusVorlage';
 import { CONTENT_PAGES } from '../../lib/seo/content';
@@ -290,7 +291,9 @@ function main(): void {
         : `${entry.title} | ${SITE_NAME}`
       : undefined;
     const canonical = entry?.canonicalPath ? siteUrl(entry.canonicalPath) : `${BASE}${path}`;
-    const previewImage = entry?.ogImage ?? DEFAULT_PREVIEW_IMAGE;
+    const preview = entry
+      ? previewImagesForPage(entry)
+      : { openGraphImages: [DEFAULT_PREVIEW_IMAGE], twitterImage: DEFAULT_PREVIEW_IMAGE };
     findings.push(
       ...checkPage(page, html, {
         canonical,
@@ -303,10 +306,14 @@ function main(): void {
         expectedDescription: entry?.description,
         expectedSocialTitle: entry?.title,
         expectedSocialDescription: entry?.description,
-        expectedSocialImage: siteUrl(previewImage.path),
-        expectedSocialImageAlt: previewImage.alt,
-        expectedSocialImageWidth: previewImage.width,
-        expectedSocialImageHeight: previewImage.height,
+        expectedOgImages: preview.openGraphImages.map((image) => ({
+          url: siteUrl(image.path),
+          alt: image.alt,
+          width: image.width,
+          height: image.height,
+        })),
+        expectedTwitterImage: siteUrl(preview.twitterImage.path),
+        expectedTwitterImageAlt: preview.twitterImage.alt,
         expectedSocialSiteName: SITE_NAME,
         expectedOgType: entry ? expectedOgTypeFor(entry) : 'website',
         expectedH1: entry?.h1,

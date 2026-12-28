@@ -216,6 +216,9 @@ export function SolaranlageRechner() {
     setYieldOverride(null);
   };
 
+  const selectedEntry =
+    state.kind === 'result' ? state.result.monthlyCoverage[state.result.month - 1] : undefined;
+
   return (
     <CalculatorShell
       inputs={
@@ -412,76 +415,73 @@ export function SolaranlageRechner() {
                   </p>
                 )}
 
-                <div
-                  data-testid="solar-monthly-coverage"
-                  role="group"
-                  aria-label="Monatliche Deckung Januar bis Dezember"
-                  className="relative grid h-24 grid-cols-12 items-end gap-1 pt-3 pb-1"
-                >
+                <div className="max-w-full overflow-x-auto pb-1">
                   <div
-                    style={{ bottom: '49px' }}
-                    className="pointer-events-none absolute right-0 left-0 z-20 flex justify-end border-t border-dashed border-ink-soft/60"
+                    data-testid="solar-monthly-coverage"
+                    role="group"
+                    aria-label="Monatliche Deckung Januar bis Dezember"
+                    className="relative grid h-24 min-w-max grid-cols-[repeat(12,minmax(24px,1fr))] items-end gap-1 px-0.5 pt-3 pb-1"
                   >
-                    <span className="-mt-2 bg-surface-raised px-1 font-mono text-[10px] leading-none text-ink-soft tabular-nums">
-                      100 %
-                    </span>
-                  </div>
-                  {state.result.monthlyCoverage.map((entry) => {
-                    const isSelected = entry.month === state.result.month;
-                    const clampedCoverage = Math.min(1.6, entry.coverageFactor);
-                    const heightPx = Math.max(4, Math.round((clampedCoverage / 1.6) * 56));
-                    const coveragePct = formatFixedDe(entry.coverageFactor * 100, 0);
-                    return (
-                      <button
-                        key={entry.month}
-                        type="button"
-                        data-month={entry.month}
-                        data-status={entry.isSelfSustaining ? 'self_sustaining' : 'deficit'}
-                        data-manual={entry.isManualOverride ? 'true' : undefined}
-                        aria-pressed={isSelected}
-                        aria-label={`${entry.monthLabel}: ${coveragePct} % Deckung, ${formatFixedDe(entry.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag, ${entry.isSelfSustaining ? 'gedeckt' : 'Defizit'}`}
-                        title={`${entry.monthLabel}: ${coveragePct} % Deckung (${formatFixedDe(entry.expectedDailyYieldWh, 0)} Wh/Tag)`}
-                        onClick={() => setMonth(entry.month)}
-                        style={{ minWidth: 0 }}
-                        className="group z-10 flex h-full w-full min-w-0 flex-col items-center justify-end gap-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`h-1.5 w-1.5 shrink-0 ${isSelected ? 'bg-oxide' : 'bg-transparent'}`}
-                        />
-                        <div
-                          style={{ height: `${heightPx}px` }}
-                          className={`w-full rounded-t-[2px] transition-opacity group-hover:opacity-85 ${
-                            entry.isSelfSustaining ? 'bg-moss' : 'bg-signal'
-                          } ${isSelected ? 'ring-2 ring-oxide ring-offset-1 ring-offset-surface-panel' : ''}`}
-                        />
-                        <span
-                          className={`font-mono text-[10px] leading-none ${
-                            isSelected ? 'font-semibold text-oxide' : 'text-ink-soft'
-                          }`}
+                    <div
+                      style={{ bottom: '49px' }}
+                      className="pointer-events-none absolute right-0 left-0 z-20 flex justify-end border-t border-dashed border-ink-soft/60"
+                    >
+                      <span className="-mt-2 bg-surface-raised px-1 font-mono text-[10px] leading-none text-ink-soft tabular-nums">
+                        100 %
+                      </span>
+                    </div>
+                    {state.result.monthlyCoverage.map((entry) => {
+                      const isSelected = entry.month === state.result.month;
+                      const clampedCoverage = Math.min(1.6, entry.coverageFactor);
+                      const heightPx = Math.max(4, Math.round((clampedCoverage / 1.6) * 56));
+                      const coveragePct = formatFixedDe(entry.coverageFactor * 100, 0);
+                      return (
+                        <button
+                          key={entry.month}
+                          type="button"
+                          data-month={entry.month}
+                          data-status={entry.isSelfSustaining ? 'self_sustaining' : 'deficit'}
+                          data-manual={entry.isManualOverride ? 'true' : undefined}
+                          aria-pressed={isSelected}
+                          aria-label={`${entry.monthLabel}: ${coveragePct} % Deckung, ${formatFixedDe(entry.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag, ${entry.isSelfSustaining ? 'gedeckt' : 'Defizit'}`}
+                          title={`${entry.monthLabel}: ${coveragePct} % Deckung (${formatFixedDe(entry.expectedDailyYieldWh, 0)} Wh/Tag)`}
+                          onClick={() => setMonth(entry.month)}
+                          className="group z-10 flex h-full min-h-6 w-full min-w-6! flex-col items-center justify-end gap-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
-                          {entry.monthInitial}
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <span
+                            aria-hidden="true"
+                            className={`h-1.5 w-1.5 shrink-0 ${isSelected ? 'bg-oxide' : 'bg-transparent'}`}
+                          />
+                          <div
+                            style={{ height: `${heightPx}px` }}
+                            className={`w-full rounded-t-[2px] transition-opacity group-hover:opacity-85 ${
+                              entry.isSelfSustaining ? 'bg-moss' : 'bg-signal'
+                            } ${isSelected ? 'ring-2 ring-oxide ring-offset-1 ring-offset-surface-panel' : ''}`}
+                          />
+                          <span
+                            className={`font-mono text-[10px] leading-none ${
+                              isSelected ? 'font-semibold text-oxide' : 'text-ink-soft'
+                            }`}
+                          >
+                            {entry.monthInitial}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {(() => {
-                  const selectedEntry = state.result.monthlyCoverage[state.result.month - 1];
-                  if (!selectedEntry) return null;
-                  return (
-                    <p
-                      data-testid="solar-selected-month-readout"
-                      className="mt-2 border-t border-rule/60 pt-2 font-mono text-xs text-ink tabular-nums"
-                    >
-                      {selectedEntry.monthLabel}
-                      {selectedEntry.isManualOverride ? ' (Manuell)' : ''}:{' '}
-                      {formatFixedDe(selectedEntry.coverageFactor * 100, 0)} % Deckung ·{' '}
-                      {formatFixedDe(selectedEntry.expectedDailyYieldWh, 0)} Wh/Tag
-                    </p>
-                  );
-                })()}
+                {selectedEntry && (
+                  <p
+                    data-testid="solar-selected-month-readout"
+                    className="mt-2 border-t border-rule/60 pt-2 font-mono text-xs text-ink tabular-nums"
+                  >
+                    {selectedEntry.monthLabel}
+                    {selectedEntry.isManualOverride ? ' (Manuell)' : ''}:{' '}
+                    {formatFixedDe(selectedEntry.coverageFactor * 100, 0)} % Deckung ·{' '}
+                    {formatFixedDe(selectedEntry.expectedDailyYieldWh, 0)} Wh/Tag
+                  </p>
+                )}
               </div>
 
               <CalculatorMetricList

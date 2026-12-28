@@ -24,6 +24,8 @@ export interface InlineNodeInputProps {
   type?: 'text' | 'number';
   /** Optionale Überschreibung der CSS-Klassen des `<input>`. */
   className?: string;
+  /** Versteckt das sichtbare Präfix-Span bei `variant="metric"` visuell (`sr-only`), behält aber das native `<label>`. */
+  hideLabel?: boolean;
 }
 
 const TITLE_INPUT_CLASS =
@@ -40,13 +42,14 @@ export function InlineNodeInput({
   unit,
   type = 'text',
   className,
+  hideLabel = false,
 }: InlineNodeInputProps) {
   const inputId = useId();
 
   if (variant === 'metric') {
     return (
       <label htmlFor={inputId} className="flex items-center gap-1">
-        <span>{label}</span>
+        <span className={hideLabel ? 'sr-only' : undefined}>{label}</span>
         <input
           id={inputId}
           autoFocus

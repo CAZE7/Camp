@@ -100,7 +100,9 @@ describe('PinPreviewSection', () => {
     expect(href).not.toBeNull();
     if (!href) return;
     const parsed = new URL(href);
-    expect(parsed.searchParams.get('url')).toBe(`https://12v-planer.de/Camp${SINGLE_PIN.route}`);
+    expect(parsed.searchParams.get('url')).toBe(
+      `https://12v-planer.de/Camp${SINGLE_PIN.route}?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner`
+    );
     expect(parsed.searchParams.get('media')).toBe(`https://12v-planer.de/Camp/pins/${SINGLE_PIN.filename}`);
   });
 

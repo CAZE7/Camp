@@ -118,4 +118,36 @@ describe('SizingHandoffFooter', () => {
     fireEvent.click(button);
     expect(onTransfer).not.toHaveBeenCalled();
   });
+
+  it('erlaubt Zeilenumbruch bei 320 px ohne feste h-11-Höhe und schützt Icons mit shrink-0', () => {
+    render(
+      <SizingHandoffFooter
+        primaryLabel="Für Schaltplan-Kabel vormerken"
+        summary="Übergibt 6,0 mm² auf ein wählbares DC-Kabel im Schaltplan."
+        shareQuery="?currentA=10&lengthM=5"
+        secondaryAction={{ label: 'Auf dem Dach planen', href: '/tools/dach/' }}
+        onTransfer={vi.fn()}
+      />
+    );
+
+    const primaryLink = screen.getByRole('link', { name: 'Für Schaltplan-Kabel vormerken' });
+    const secondaryLink = screen.getByRole('link', { name: 'Auf dem Dach planen' });
+    const copyButton = screen.getByRole('button', { name: 'Link kopieren' });
+
+    for (const control of [primaryLink, secondaryLink, copyButton]) {
+      expect(control).toHaveClass(
+        'whitespace-normal',
+        'h-auto',
+        'min-h-11',
+        'max-w-full',
+        'py-2',
+        'text-left'
+      );
+      expect(control).not.toHaveClass('whitespace-nowrap');
+      expect(control).not.toHaveClass('h-11');
+      const icon = control.querySelector('svg');
+      expect(icon).not.toBeNull();
+      expect(icon).toHaveClass('shrink-0');
+    }
+  });
 });

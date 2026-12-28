@@ -288,7 +288,7 @@ export default function CamperAusbauguide() {
                   {CAMPER_AUSBAUGUIDE_CTA.label} →
                 </Link>
               </div>
-              <PinPreviewSection pins={pinCards} className="mt-10" />
+              <PinPreviewSection pins={pinCards} className="mt-12" />
               <ContentRevisionStamp
                 path="/guides/camper-ausbauguide/"
                 className="mt-8 border-t border-rule pt-4"

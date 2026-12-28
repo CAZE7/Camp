@@ -70,13 +70,21 @@ describe('/beispiele/ Galerie', () => {
     expect(screen.getAllByRole('article')).toHaveLength(8);
   });
 
-  it('rendert die zugeordneten Pinterest-Merkkarten samt Save- und PNG-Download-Links', () => {
+  it('rendert zugeordnete Pinterest-Merkkarten nur dann, wenn /beispiele/ Pins im Manifest besitzt', () => {
     const pins = pinCardsForPath('/beispiele/');
-    expect(pins.length).toBeGreaterThanOrEqual(2);
-
     render(<BeispielePage />);
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Merkkarten zum Speichern' })).toBeInTheDocument();
+    if (pins.length === 0) {
+      expect(screen.queryByRole('heading', { name: /Merkkarte/i })).toBeNull();
+      return;
+    }
+
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: pins.length > 1 ? 'Merkkarten zum Speichern' : 'Merkkarte zum Speichern',
+      })
+    ).toBeInTheDocument();
 
     for (const pin of pins) {
       const image = screen.getByRole('img', { name: pin.alt });

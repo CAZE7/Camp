@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PlannerDashboard, warningDedupeKey } from './PlannerDashboard';
+import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { toPng } from 'html-to-image';
 import { track } from '@/components/analytics/Analytics';
 import { TEMPLATE_KASTENWAGEN } from './templates';
@@ -697,6 +698,50 @@ describe('PlannerDashboard - Mission 3 feedback', () => {
     expect(screen.getByTestId('planner-message-slot').getAttribute('data-empty')).toBe('true');
     expect(screen.queryByTestId('action-feedback')).not.toBeInTheDocument();
     view.unmount();
+  });
+
+  it('blendet den Meldungsplatz bei offenem AccessibleDialog ohne document.body-MutationObserver aus und stellt ihn beim Schließen wieder her', () => {
+    mockPlannerMessage = { type: 'info', message: 'Aktion wartet hinter Dialog.' };
+    const observeSpy = vi.spyOn(MutationObserver.prototype, 'observe');
+
+    try {
+      const { rerender, unmount } = render(
+        <>
+          <PlannerDashboard />
+          <AccessibleDialog open={false} onClose={vi.fn()} title="Inline-Dialog" portalContainer={null}>
+            <p>Inhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      expect(observeSpy).not.toHaveBeenCalledWith(document.body, expect.anything());
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'false');
+      expect(screen.getByTestId('planner-message-slot')).toHaveTextContent('Aktion wartet hinter Dialog.');
+
+      rerender(
+        <>
+          <PlannerDashboard />
+          <AccessibleDialog open onClose={vi.fn()} title="Inline-Dialog" portalContainer={null}>
+            <p>Inhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+
+      rerender(
+        <>
+          <PlannerDashboard />
+          <AccessibleDialog open={false} onClose={vi.fn()} title="Inline-Dialog" portalContainer={null}>
+            <p>Inhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'false');
+      expect(screen.getByTestId('planner-message-slot')).toHaveTextContent('Aktion wartet hinter Dialog.');
+
+      unmount();
+    } finally {
+      observeSpy.mockRestore();
+    }
   });
 });
 

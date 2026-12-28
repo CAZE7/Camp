@@ -876,7 +876,8 @@ function buildFlowNet(
   acIslandWattsOf: (inverterId: string) => AcOutputLoad,
   solarGraph: SolarGraph,
   dcIslands: DcVoltageIslandModel,
-  hasExplicitVoltageOverride: boolean
+  hasExplicitVoltageOverride: boolean,
+  dcdcSideVoltagesCache: Map<string, { vIn: number; vOut: number }>
 ): FlowNet {
   const nodeDcVoltageOf = (nodeId: string, converterSide?: 'input' | 'output'): number | null => {
     if (hasExplicitVoltageOverride) return systemVoltageV;
@@ -1167,12 +1168,17 @@ function buildFlowNet(
           let loadDemand: number | null = null;
           if (supply !== null && !hasSolarFeed) {
             if (type === 'dcdcCharger') {
-              const { vIn, vOut } = resolveDcdcSideVoltages(
-                node.id,
-                index.sortedNodes,
-                index.validEdges,
-                systemVoltageV
-              );
+              let sideVoltages = dcdcSideVoltagesCache.get(node.id);
+              if (!sideVoltages) {
+                sideVoltages = resolveDcdcSideVoltages(
+                  node.id,
+                  index.sortedNodes,
+                  index.validEdges,
+                  systemVoltageV
+                );
+                dcdcSideVoltagesCache.set(node.id, sideVoltages);
+              }
+              const { vIn, vOut } = sideVoltages;
               loadDemand = roundCurrent(
                 calculateBoosterInputCurrent({ outputAmps: supply, efficiency, vIn, vOut })
               );
@@ -1297,6 +1303,9 @@ function buildFlowNet(
     }
   };
 
+  const memberKeyOf = (node: Node): string =>
+    node.type === 'battery' ? (index.stringOfBattery.get(node.id) ?? node.id) : node.id;
+
   for (const edge of index.validEdges) {
     const domain = index.edgeDomain.get(edge.id);
     if (domain === undefined) continue;
@@ -1322,9 +1331,20 @@ function buildFlowNet(
       if (sourcePol === null && targetPol === null) continue; // keine bestimmbare Polarität
     }
 
-    const sourceMember = memberFor(sourceNode, kind);
-    const targetMember = memberFor(targetNode, kind);
-    if (sourceMember.nodeId === targetMember.nodeId) continue; // String-intern o. Selbstschleife
+    const sourceKey = memberKeyOf(sourceNode);
+    const targetKey = memberKeyOf(targetNode);
+    if (sourceKey === targetKey) continue; // String-intern o. Selbstschleife
+
+    let sourceMember = members.get(sourceKey);
+    if (!sourceMember) {
+      sourceMember = memberFor(sourceNode, kind);
+      members.set(sourceKey, sourceMember);
+    }
+    let targetMember = members.get(targetKey);
+    if (!targetMember) {
+      targetMember = memberFor(targetNode, kind);
+      members.set(targetKey, targetMember);
+    }
 
     cables.push({ edgeId: edge.id, from: sourceMember.nodeId, to: targetMember.nodeId });
     endpoints.set(edge.id, { from: sourceMember.nodeId, to: targetMember.nodeId });
@@ -1345,8 +1365,6 @@ function buildFlowNet(
       toHandle: edge.sourceHandle ?? null,
     });
     adjacency.set(targetMember.nodeId, adjB);
-    if (!members.has(sourceMember.nodeId)) members.set(sourceMember.nodeId, sourceMember);
-    if (!members.has(targetMember.nodeId)) members.set(targetMember.nodeId, targetMember);
   }
 
   for (const list of adjacency.values()) list.sort((a, b) => compareIds(a.edgeId, b.edgeId));
@@ -2209,6 +2227,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   const acIslandWattsOf = buildAcIslandWatts(index);
   const solarGraph = buildSolarGraph(index);
   const solarTopology = solarArrayTopologyOf(index.sortedNodes, index.validEdges);
+  const dcdcSideVoltagesCache = new Map<string, { vIn: number; vOut: number }>();
   const plusNet = buildFlowNet(
     index,
     'plus',
@@ -2216,7 +2235,8 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     acIslandWattsOf,
     solarGraph,
     dcIslands,
-    hasExplicitVoltageOverride
+    hasExplicitVoltageOverride,
+    dcdcSideVoltagesCache
   );
   const minusNet = buildFlowNet(
     index,
@@ -2225,7 +2245,8 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     acIslandWattsOf,
     solarGraph,
     dcIslands,
-    hasExplicitVoltageOverride
+    hasExplicitVoltageOverride,
+    dcdcSideVoltagesCache
   );
   const acNet = buildFlowNet(
     index,
@@ -2234,7 +2255,8 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     acIslandWattsOf,
     solarGraph,
     dcIslands,
-    hasExplicitVoltageOverride
+    hasExplicitVoltageOverride,
+    dcdcSideVoltagesCache
   );
   const solarCurrents = buildSolarCableCurrent(index, solarGraph, solarTopology, notes);
 

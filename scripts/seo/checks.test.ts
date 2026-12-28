@@ -175,6 +175,55 @@ describe('checkPage', () => {
     );
     expect(checkPage('f', articleHtml, { ...OPTIONS, expectedOgType: 'article' })).toEqual([]);
   });
+
+  it('prüft mehrere og:image-Einträge deterministisch samt HTTPS/Basis-Pfad und genau einem twitter:image', () => {
+    const multiOgHtml = SAUBERE_SEITE.replace(
+      `<meta property="og:image" content="${ORIGIN}${BASE}/og/seite.png"/>
+<meta property="og:image:alt" content="Vorschaubild"/>
+<meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>`,
+      `<meta property="og:image" content="${ORIGIN}${BASE}/pins/pin-1.png"/>
+<meta property="og:image:width" content="1000"/>
+<meta property="og:image:height" content="1500"/>
+<meta property="og:image:alt" content="Pin-Vorschau"/>
+<meta property="og:image" content="${ORIGIN}${BASE}/og/seite.png"/>
+<meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>
+<meta property="og:image:alt" content="Vorschaubild"/>`
+    );
+
+    const expectedOgImages = [
+      { url: `${ORIGIN}${BASE}/pins/pin-1.png`, alt: 'Pin-Vorschau', width: 1000, height: 1500 },
+      { url: `${ORIGIN}${BASE}/og/seite.png`, alt: 'Vorschaubild', width: 1200, height: 630 },
+    ];
+    const multiOptions = {
+      ...OPTIONS,
+      expectedOgImages,
+      expectedTwitterImage: `${ORIGIN}${BASE}/og/seite.png`,
+      expectedTwitterImageAlt: 'Vorschaubild',
+    };
+
+    expect(checkPage('f', multiOgHtml, multiOptions)).toEqual([]);
+
+    // Falsche Reihenfolge wird erkannt
+    expect(
+      checkPage('f', multiOgHtml, {
+        ...multiOptions,
+        expectedOgImages: [expectedOgImages[1]!, expectedOgImages[0]!],
+      }).map((f) => f.rule)
+    ).toContain('vorschaukarte');
+
+    // Zweites og:image außerhalb des Basis-Pfads wird erkannt
+    const wrongSecondBase = multiOgHtml.replace(`${BASE}/og/seite.png`, '/og/seite.png');
+    expect(checkPage('f', wrongSecondBase, multiOptions).map((f) => f.rule)).toContain('og-bild-pfad');
+
+    // Zweites twitter:image bleibt verboten
+    const duplicateTwitter = multiOgHtml.replace(
+      `<meta name="twitter:image" content="${ORIGIN}${BASE}/og/seite.png"/>`,
+      `<meta name="twitter:image" content="${ORIGIN}${BASE}/pins/pin-1.png"/><meta name="twitter:image" content="${ORIGIN}${BASE}/og/seite.png"/>`
+    );
+    expect(checkPage('f', duplicateTwitter, multiOptions).map((f) => f.rule)).toContain('vorschaukarte');
+  });
 });
 
 describe('checkStructuredData', () => {
