@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlannerMenuId, PlannerMenus } from '../hooks/usePlannerActions';
+import { PLANNER_DISABLED_COPY } from '../../../store/plannerCapabilities';
 import { PlannerMenubar, PlannerPhoneMenu } from './PlannerMenubar';
 
 const DummyIcon = ({ className }: { className?: string }) => <span className={className} />;
@@ -271,6 +272,7 @@ describe('PlannerMenubar', () => {
     const desktopProjects = screen.getByTestId('menubar-projekte');
     expect(desktopProjects).toBeDisabled();
     expect(desktopProjects).toHaveAttribute('aria-disabled', 'true');
+    expect(desktopProjects).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
     fireEvent.click(desktopProjects);
     expect(onOpenProjects).not.toHaveBeenCalled();
 
@@ -278,8 +280,61 @@ describe('PlannerMenubar', () => {
     const phoneProjects = screen.getByTestId('phone-menu-projects');
     expect(phoneProjects).toBeDisabled();
     expect(phoneProjects).toHaveAttribute('aria-disabled', 'true');
+    expect(phoneProjects).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
     fireEvent.click(phoneProjects);
     expect(onOpenProjects).not.toHaveBeenCalled();
+  });
+
+  it('uses an explicit projectsDisabledReason when provided and omits title when Projekte is enabled', () => {
+    const customReason = 'Schreibgeschützt — eigene Kopie erforderlich';
+    const { rerender } = render(
+      <>
+        <PlannerMenubar
+          menus={menus}
+          projectName="Testplan"
+          openMenu={null}
+          onOpenMenu={vi.fn()}
+          onOpenProjects={vi.fn()}
+          projectsDisabled
+          projectsDisabledReason={customReason}
+          status={<span>Gespeichert</span>}
+        />
+        <PlannerPhoneMenu
+          menus={menus}
+          onOpenProjects={vi.fn()}
+          projectsDisabled
+          projectsDisabledReason={customReason}
+        />
+      </>
+    );
+
+    expect(screen.getByTestId('menubar-projekte')).toHaveAttribute('title', customReason);
+    fireEvent.click(screen.getByTestId('phone-menu'));
+    expect(screen.getByTestId('phone-menu-projects')).toHaveAttribute('title', customReason);
+
+    rerender(
+      <>
+        <PlannerMenubar
+          menus={menus}
+          projectName="Testplan"
+          openMenu={null}
+          onOpenMenu={vi.fn()}
+          onOpenProjects={vi.fn()}
+          projectsDisabled={false}
+          projectsDisabledReason={customReason}
+          status={<span>Gespeichert</span>}
+        />
+        <PlannerPhoneMenu
+          menus={menus}
+          onOpenProjects={vi.fn()}
+          projectsDisabled={false}
+          projectsDisabledReason={customReason}
+        />
+      </>
+    );
+
+    expect(screen.getByTestId('menubar-projekte')).not.toHaveAttribute('title');
+    expect(screen.getByTestId('phone-menu-projects')).not.toHaveAttribute('title');
   });
 
   it('omits empty menu groups without rendering dangling separators', () => {
