@@ -1,5 +1,11 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  PLANNER_DISABLED_COPY,
+  resolvePlannerDisabledReasons,
+  type PlannerBusyState,
+  type PlannerDisabledReasons,
+} from '../../../store/plannerCapabilities';
 
 /**
  * Handy-Hülle — Vertrag aus Spezifikation §5–§8.
@@ -121,6 +127,8 @@ vi.mock('../utils/verificationActions', () => ({
 
 // Aktionen der Hülle: dieselben testids, hier als Stubs mit Zähler.
 const actionSpies = vi.hoisted(() => ({
+  busy: null as PlannerBusyState,
+  disabledReasons: undefined as PlannerDisabledReasons | undefined,
   runAutoWire: vi.fn(),
   runLayoutV2: vi.fn().mockResolvedValue({ applied: true }),
   runOptimizeRouting: vi.fn(),
@@ -156,7 +164,6 @@ vi.mock('../hooks/usePlannerActions', async (importOriginal) => {
     usePlannerActions: () => ({
       menus: { datei: [], bearbeiten: [], ansicht: [], werkzeuge: [], planung: [], hilfe: [] },
       overflow: [],
-      busy: null,
       ...actionSpies,
       openWarnings: actionSpies.runCheck,
       openCatalog: vi.fn(),
@@ -193,6 +200,8 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     planState.detailLevel = 'detail';
     planState.season = 'summer';
     planState.focusMode = false;
+    actionSpies.busy = null;
+    actionSpies.disabledReasons = undefined;
     actionSpies.exportDisabled = false;
     actionSpies.autoWireDisabled = false;
     actionSpies.layoutDisabled = false;
@@ -855,7 +864,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(screen.getByRole('button', { name: 'Winter' })).not.toBeDisabled();
   });
 
-  it('Mehr: sperrt in der Stromkreise-Ansicht phone-detail-level mit „Nur im Detailplan“ und behält Sommer/Winter aktiv', () => {
+  it('Mehr: sperrt in der Stromkreise-Ansicht phone-detail-level mit Schaltplan-Hinweis und behält Sommer/Winter aktiv', () => {
     planState.viewMode = 'electric';
     planState.planView = 'circuits';
     actionSpies.autoWireDisabled = true;
@@ -869,7 +878,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     const darstellung = screen.getByRole('region', { name: 'Darstellung' });
     const detailBtn = within(darstellung).getByTestId('phone-detail-level');
     expect(detailBtn).toBeDisabled();
-    expect(detailBtn).toHaveTextContent('Nur im Detailplan');
+    expect(detailBtn).toHaveTextContent(PLANNER_DISABLED_COPY.schematicViewOnlyReason);
     fireEvent.click(detailBtn);
     expect(spies.setDetailLevel).not.toHaveBeenCalled();
 
@@ -1046,6 +1055,78 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       }
 
       unmount();
+    }
+  });
+
+  it('Mehr: zeigt zentrale Sperrhinweise auf Export-Zeilen bei leerem Plan, laufendem Export und Stromkreise-Ansicht sowie normale Untertitel im aktiven Zustand', () => {
+    const exportRows = [
+      { testId: 'action-export-image', enabledHint: 'PNG, für Foren und Doku' },
+      { testId: 'action-export-svg', enabledHint: 'Skalierbarer Schaltplan für Druck & Doku' },
+      { testId: 'action-export-pinterest', enabledHint: 'Hochformat-Karte zum Teilen oder Hochladen' },
+    ];
+
+    // 1. Aktiver Export behält die beschreibenden Untertitel.
+    planState.nodes = [{ id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } }];
+    planState.planView = 'detail';
+    actionSpies.exportDisabled = false;
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId, enabledHint } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).not.toBeDisabled();
+      expect(btn).toHaveTextContent(enabledHint);
+    }
+
+    // 2. Leerer Plan → „Plan ist leer“ über Fallback aus selectPlannerContentCapabilities.
+    planState.nodes = [];
+    actionSpies.exportDisabled = true;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.emptyPlanHint);
+    }
+
+    // 3. Laufender Export → „Läuft gerade“ hat Vorrang vor leerem Plan.
+    actionSpies.busy = 'export';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    }
+
+    // 4. Stromkreise-Ansicht → „Nur im Schaltplan“ auf allen drei Export-Zeilen.
+    actionSpies.busy = null;
+    planState.nodes = [{ id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } }];
+    planState.planView = 'circuits';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.exportCircuitsHint);
+    }
+
+    // 5. Explizit von usePlannerActions gelieferte disabledReasons werden direkt übernommen.
+    planState.planView = 'detail';
+    actionSpies.disabledReasons = resolvePlannerDisabledReasons({
+      viewMode: 'electric',
+      planView: 'detail',
+      hasActiveNodes: false,
+      busy: null,
+    });
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId } of exportRows) {
+      expect(screen.getByTestId(testId)).toHaveTextContent(PLANNER_DISABLED_COPY.emptyPlanHint);
     }
   });
 });
