@@ -61,7 +61,10 @@ const OPEN_FINDINGS: Readonly<Record<string, Readonly<Record<Profile, number>>>>
   camper: { NORM_CORE: 1, CAMP_MODEL: 1, PRACTICE: 1 },
   solar: { NORM_CORE: 7, CAMP_MODEL: 9, PRACTICE: 9 },
   inverter: { NORM_CORE: 12, CAMP_MODEL: 14, PRACTICE: 14 },
-  acdc: { NORM_CORE: 22, CAMP_MODEL: 26, PRACTICE: 28 },
+  // acdc: nach Erweiterung der VDE-Tabelle und MAX_CROSS_SECTION auf 185 mm²
+  // dimensioniert AutoWire den 152-A-Hauptstrang mit 120 mm² und passender Sicherung —
+  // alle 9 AMP-001-Verstöße entfallen.
+  acdc: { NORM_CORE: 16, CAMP_MODEL: 19, PRACTICE: 20 },
   complex: { NORM_CORE: 4, CAMP_MODEL: 4, PRACTICE: 4 },
 };
 
@@ -135,5 +138,85 @@ describe('G6 — kein stilles UNVERIFIABLE → PASS', () => {
     ).length;
     expect(open, 'leerer Plan ohne einen einzigen offenen Befund wäre ein stilles PASS').toBeGreaterThan(0);
     expect(report.verdict).not.toBe('COMPLIANT');
+  });
+
+  it('Powerstation-Überlast-Referenzszenario: AMP-012 fällt niemals still auf PASS zurück', () => {
+    const overloadedNodes = [
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'EcoFlow DELTA 2',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          maxDcOutAmps: 10,
+          continuousPower: 1800,
+          neutralEarthBond: 'never',
+        },
+      },
+      {
+        id: 'load-1',
+        type: 'consumer',
+        position: { x: 250, y: 0 },
+        data: { label: 'Heizlüfter 12V', watts: 300, hours: 1 },
+      },
+    ];
+    const overloadedEdges = [
+      {
+        id: 'e-dc-p',
+        source: 'ps-1',
+        target: 'load-1',
+        sourceHandle: 'dc_out_plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 6, fuseSize: 30, fuseType: 'ato' },
+      },
+      {
+        id: 'e-dc-m',
+        source: 'ps-1',
+        target: 'load-1',
+        sourceHandle: 'dc_out_minus',
+        targetHandle: 'minus',
+        data: { length: 2, crossSection: 6 },
+      },
+    ];
+
+    for (const profile of ['CAMP_MODEL', 'PRACTICE'] as const) {
+      const report = verifyPlan({
+        nodes: overloadedNodes as never,
+        edges: overloadedEdges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      const amp012 = report.events.filter((event) => event.ruleId === 'AMP-012-powerstation-dc-out');
+      expect(amp012.length, `${profile}: AMP-012 Befund fehlt`).toBeGreaterThanOrEqual(1);
+      expect(
+        amp012.some((event) => event.kind === 'VIOLATION'),
+        `${profile}: AMP-012 VIOLATION`
+      ).toBe(true);
+      expect(report.verdict, `${profile}: überlastete Powerstation darf nicht COMPLIANT sein`).toBe(
+        'NON_COMPLIANT'
+      );
+
+      // Fehlende maxDcOutAmps -> UNVERIFIABLE (niemals stilles PASS)
+      const missingLimitNodes = overloadedNodes.map((n) =>
+        n.id === 'ps-1' ? { ...n, data: { ...n.data, maxDcOutAmps: undefined } } : n
+      );
+      const missingReport = verifyPlan({
+        nodes: missingLimitNodes as never,
+        edges: overloadedEdges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      const missingAmp012 = missingReport.events.filter(
+        (event) => event.ruleId === 'AMP-012-powerstation-dc-out'
+      );
+      expect(
+        missingAmp012.some((event) => event.kind === 'UNVERIFIABLE'),
+        `${profile}: fehlende maxDcOutAmps muss UNVERIFIABLE melden`
+      ).toBe(true);
+      expect(missingReport.verdict, `${profile}: fehlende maxDcOutAmps darf nicht COMPLIANT sein`).not.toBe(
+        'COMPLIANT'
+      );
+    }
   });
 });

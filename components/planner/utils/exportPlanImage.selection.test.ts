@@ -73,4 +73,33 @@ describe('exportPlanImage · Auswahl (B-17)', () => {
     expect(usePlannerStore.getState().nodes.map((n) => n.selected)).toEqual([true, false]);
     expect(usePlannerStore.getState().edges.map((e) => e.selected)).toEqual([true]);
   });
+
+  it('löst die Auswahl für den Pinterest-Pin-Export und stellt sie auch bei Fehler wieder her', async () => {
+    const { usePlannerStore } = await import('../../../store/usePlannerStore');
+    const { exportPlanImage } = await import('./exportPlanImage');
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      nodes: [
+        { id: 'a', type: 'battery', position: { x: 0, y: 0 }, data: {}, selected: true },
+        { id: 'b', type: 'battery', position: { x: 300, y: 0 }, data: {}, selected: false },
+      ] as never,
+      edges: [{ id: 'e1', source: 'a', target: 'b', selected: true }] as never,
+    });
+
+    let selectedNodesDuringCapture: boolean[] = [];
+    let selectedEdgesDuringCapture: boolean[] = [];
+    toPngMock.mockImplementationOnce(() => {
+      selectedNodesDuringCapture = usePlannerStore.getState().nodes.map((n) => n.selected === true);
+      selectedEdgesDuringCapture = usePlannerStore.getState().edges.map((e) => e.selected === true);
+      return Promise.reject(new Error('pinterest capture boom'));
+    });
+
+    const result = await exportPlanImage('pinterest');
+
+    expect(result.type).toBe('error');
+    expect(selectedNodesDuringCapture).toEqual([false, false]);
+    expect(selectedEdgesDuringCapture).toEqual([false]);
+    expect(usePlannerStore.getState().nodes.map((n) => n.selected)).toEqual([true, false]);
+    expect(usePlannerStore.getState().edges.map((e) => e.selected)).toEqual([true]);
+  });
 });

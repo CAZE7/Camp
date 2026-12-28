@@ -46,45 +46,55 @@ npm run pinterest:publish -- verify-catalog \
   --tools GET_PROFILE,GET_ACCOUNT_ANALYTICS,LIST_BOARDS,LIST_PINS,GET_TOP_PINS,GET_PIN_ANALYTICS,CREATE_BOARD,UPDATE_BOARD,CREATE_PIN
 ```
 
-## 3. Approval Workflow (Dry-Run -> Human Review -> Publish)
+## 3. Approval Workflow (Generate -> Dry-Run -> Human Review -> Publish)
 
-Every publishing batch is a JSON file containing `boards` and `pins`:
+Every publishing batch is a JSON file containing `boards` and `pins`. All destination URLs must target canonical `https://12v-planer.de` sitemap routes with `utm_source=pinterest&utm_medium=organic&utm_campaign=<board_slug>` (plus a valid `?template=<id>` only on `/planer/`), and all image URLs must reference vertical `1000×1500` assets under `https://12v-planer.de/pins/<filename>.png` listed in `lib/seo/pins.manifest.json`:
 
 ```json
 {
   "boards": [
     {
-      "name": "Camper 12V Elektrik & Schaltpläne",
-      "description": "Schaltpläne, Kabelquerschnitte und Absicherung nach DIN für den Camper-Ausbau.",
+      "name": "12V Schaltplan Vorlagen für Camper & Kastenwagen",
+      "description": "Kostenlose 12V-, 24V- und 48V-Schaltplan-Vorlagen für Kastenwagen, Sprinter, Ducato und Bulli. Direkt im Browser öffnen, anpassen und Querschnitte prüfen — ohne Anmeldung auf 12v-planer.de.",
       "privacy": "PUBLIC"
     }
   ],
   "pins": [
     {
-      "boardName": "Camper 12V Elektrik & Schaltpläne",
-      "title": "12V-Schaltplan für den Camper kostenlos planen",
-      "description": "Bauteile setzen, automatisch verdrahten und Kabelquerschnitt nach DIN berechnen.",
-      "destinationUrl": "https://12v-planer.de/planer/?template=kastenwagen",
-      "imageUrl": "https://12v-planer.de/og/elektrik-planung.png",
-      "altText": "12V-Planer Schaltplan für Camper-Elektrik"
+      "boardName": "12V Schaltplan Vorlagen für Camper & Kastenwagen",
+      "title": "Autark 24 V",
+      "description": "Autark 24 V Camper-Schaltplan: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter — kostenlos im 12V-Planer.",
+      "destinationUrl": "https://12v-planer.de/planer/?template=autark-24v&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen",
+      "imageUrl": "https://12v-planer.de/pins/blueprint-autark-24v.png",
+      "altText": "Schaltplan-Vorlage Autark 24 V: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter"
     }
   ]
 }
 ```
 
+### Step 0: Generate the DACH Launch Batch
+
+Generate (or refresh) the deterministic DACH launch batch from `lib/seo/pins.manifest.json` and `lib/pinterest/dachCatalog.ts`:
+
+```bash
+npm run pinterest:generate-batch
+```
+
+This writes `docs/marketing/pinterest-dach-launch-batch.json` with all 6 DACH boards and all 14 vertical `/pins/*.png` entries (use `--out <path>` for a custom output path or `--check` to verify the checked-in batch is up to date).
+
 ### Step 1: Dry-Run (Zero Writes)
 
-Run the dry-run planner first. It queries `LIST_BOARDS` and `LIST_PINS`, validates every destination URL against canonical `12v-planer.de` routes in `lib/site.ts` and `lib/seo/inventory.ts` (`SITEMAP_ROUTES`), reuses existing boards by normalized name, skips already-published pins, splits pins at `--max-pins`, and prints a deterministic `planDigest` without performing any writes:
+Run the dry-run planner first. It queries `LIST_BOARDS` and `LIST_PINS`, validates every destination URL against canonical `12v-planer.de` routes in `lib/site.ts` and `lib/seo/inventory.ts` (`SITEMAP_ROUTES`), enforces UTM tags, `?template=` allowlists, and manifest-backed `/pins/*.png` assets, reuses existing boards by normalized name, skips already-published pins (normalizing out `utm_*` query parameters), splits pins at `--max-pins`, and prints a deterministic `planDigest` without performing any writes:
 
 ```bash
 PINTEREST_ACCESS_TOKEN="<runtime-token>" \
-  npm run pinterest:publish -- dry-run --batch /tmp/pinterest-batch.json --max-pins 5 --pace-ms 5000
+  npm run pinterest:publish -- dry-run --batch docs/marketing/pinterest-dach-launch-batch.json --max-pins 5 --pace-ms 5000
 ```
 
 For local payload validation without a token, pass `--offline` (and optionally `--snapshot existing.json`):
 
 ```bash
-npm run pinterest:publish -- dry-run --batch /tmp/pinterest-batch.json --offline
+npm run pinterest:publish -- dry-run --batch docs/marketing/pinterest-dach-launch-batch.json --offline
 ```
 
 ### Step 2: Explicit Human Approval & Paced Publish
@@ -94,7 +104,7 @@ After inspecting the dry-run JSON output (proposed boards, canonical destination
 ```bash
 PINTEREST_ACCESS_TOKEN="<runtime-token>" \
   npm run pinterest:publish -- publish \
-  --batch /tmp/pinterest-batch.json \
+  --batch docs/marketing/pinterest-dach-launch-batch.json \
   --approve "<planDigest-from-dry-run>" \
   --approved-by "<your-name>" \
   --max-pins 5 \

@@ -19,9 +19,12 @@ const RoofBackgroundNode = function ({ data }: { data: RoofNodeData }) {
       style={{ width: pxWidth, height: pxHeight, pointerEvents: 'none' }}
     >
       {/* Front Indicator (Windshield) */}
-      <div className="absolute -top-12 left-1/2 flex -translate-x-1/2 flex-col items-center">
-        <div className="h-8 w-32 rounded-t-full border border-rule bg-bone opacity-70" aria-hidden="true" />
-        <span className="kicker mt-1 text-copper">Fahrtrichtung</span>
+      <div
+        data-testid="roof-front-indicator"
+        className="pointer-events-none absolute -top-11 left-1/2 flex -translate-x-1/2 flex-col items-center pb-1"
+      >
+        <div className="h-4 w-24 rounded-t-full border border-rule bg-bone opacity-75" aria-hidden="true" />
+        <span className="kicker mt-1 whitespace-nowrap text-copper">Fahrtrichtung</span>
       </div>
 
       {/* Safe Zone Boundary */}

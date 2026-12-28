@@ -1,5 +1,8 @@
+import type { ComponentType } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { NodeTypes } from '@xyflow/react';
+
+export type ComponentIcon = LucideIcon | ComponentType<{ size?: number | string; className?: string }>;
 
 /**
  * Darstellungs-Komponente eines Bauteils — exakt der Typ, den React Flow in
@@ -85,7 +88,7 @@ export type ComponentSpec = {
   /** Domänen für Filter und Minimap-Farbe. */
   domains: SpecDomain[];
   /** Icon in der Sidebar. */
-  icon: LucideIcon;
+  icon: ComponentIcon;
   /** React-Komponente für die Darstellung im Canvas. */
   node: NodeComponent;
   /** Anschlüsse — für Dokumentation und Validierung. */

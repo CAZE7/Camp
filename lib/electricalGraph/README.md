@@ -61,8 +61,9 @@ Importe erfolgen direkt aus dem jeweiligen Untermodul (`lib/electricalGraph/<mod
 2. **Kein Raten.** Mehrdeutigkeit wird zu einer `question`, nie zu einem Default
    (AGENTS.md Regel M). Insbesondere: zwei gleiche Batterien sind **nicht** automatisch
    parallel.
-3. **Keine zweite Stromquelle.** Ströme kommen weiterhin aus `calculateEdgeCurrent` (DC)
-   bzw. `acCurrentA` (AC); hier leben nur die **Grenzen**.
+3. **Keine zweite Stromquelle.** Ströme kommen aus der einen Topologie-Quelle
+   `getCableCurrents` (`currentFlow.ts`, DC und AC); die übrigen Module definieren nur
+   Topologie und **Grenzen**.
 4. **Keine Normbehauptungen.** Die Klassenfenster (10–18 / 18–36 / 36–72 V) sind eine
    dokumentierte Modellannahme, keine zitierte Norm.
 5. **Keine UI-Importe** (ARCH-001) und keine Mutation der Eingabeknoten.

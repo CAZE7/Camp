@@ -4,6 +4,8 @@ import { renderHook, act } from '@testing-library/react';
 import { usePlannerStore } from './usePlannerStore';
 import { type Node, type Edge } from '@xyflow/react';
 import { collidingNodeIds } from '../components/planner/utils/collision';
+import { deriveBatteryBanks } from '../lib/electricalGraph/batteryBank';
+import { verifyPlan } from '../lib/verify';
 
 // Mock the layout utility so Auto-Layout-Aufrufe im Store deterministisch
 // bleiben (kein echtes Layout im Test). Partieller Mock: `addNode` prüft
@@ -100,23 +102,25 @@ describe('usePlannerStore', () => {
       expect(result.current.viewMode).toBe('water');
     });
 
-    it('keeps a selected component through a view-tab change and React Flow’s empty selection update', () => {
+    it('clears stale selection and handle tap state on a view-tab change', () => {
       const selected = { ...initialNodes[0]!, selected: true };
       usePlannerStore.setState({
         nodes: [selected, ...initialNodes.slice(1)],
         selectedNodes: [selected],
+        selectedEdges: [{ id: 'e1', source: 'battery', target: 'consumer' }],
+        highlightedNodeId: 'battery',
+        highlightedEdgeId: 'e1',
         firstTappedHandle: { nodeId: 'battery', handleId: 'plus', handleType: 'source' },
       });
       const { result } = renderHook(() => usePlannerStore());
 
       act(() => result.current.setViewMode('water'));
       expect(result.current.viewMode).toBe('water');
-      expect(result.current.selectedNodes.map((node) => node.id)).toEqual(['battery']);
-      expect(result.current.nodes.find((node) => node.id === 'battery')?.selected).toBe(true);
+      expect(result.current.selectedNodes).toEqual([]);
+      expect(result.current.selectedEdges).toEqual([]);
+      expect(result.current.highlightedNodeId).toBeNull();
+      expect(result.current.highlightedEdgeId).toBeNull();
       expect(result.current.firstTappedHandle).toBeNull();
-
-      act(() => result.current.onSelectionChange({ nodes: [], edges: [] }));
-      expect(result.current.selectedNodes.map((node) => node.id)).toEqual(['battery']);
     });
 
     it('restores the saved view mode when importing a project', () => {
@@ -134,12 +138,99 @@ describe('usePlannerStore', () => {
       expect(usePlannerStore.getState().season).toBe('winter');
     });
 
-    it('should set season', () => {
+    it('should set season and clear any pinned energyBalanceMonth', () => {
       const { result } = renderHook(() => usePlannerStore());
+      act(() => {
+        result.current.setEnergyBalanceRegionId('southern_europe');
+        result.current.setEnergyBalanceMonth(3);
+      });
+      expect(result.current.energyBalanceMonth).toBe(3);
+
       act(() => {
         result.current.setSeason('winter');
       });
       expect(result.current.season).toBe('winter');
+      expect(result.current.energyBalanceMonth).toBeNull();
+      expect(result.current.energyBalanceRegionId).toBe('southern_europe');
+
+      act(() => {
+        result.current.setEnergyBalanceMonth(10);
+        result.current.setSeason('summer');
+      });
+      expect(result.current.season).toBe('summer');
+      expect(result.current.energyBalanceMonth).toBeNull();
+    });
+
+    it('applies season, energyBalanceRegionId, and energyBalanceMonth from solar sizing handoff', () => {
+      act(() => {
+        usePlannerStore.getState().setSeason('summer');
+        usePlannerStore.getState().setEnergyBalanceRegionId('central_europe');
+        usePlannerStore.getState().setEnergyBalanceMonth(6);
+        usePlannerStore.getState().applySizingHandoff({
+          solar: {
+            recommendedPeakWatts: 400,
+            panelWatts: 200,
+            panelCount: 2,
+            expectedChargeCurrentA: 24,
+            winterDesign: true,
+            regionId: 'scandinavia',
+            month: 1,
+            updatedAt: Date.now(),
+          },
+        });
+      });
+
+      const state = usePlannerStore.getState();
+      expect(state.season).toBe('winter');
+      expect(state.energyBalanceRegionId).toBe('scandinavia');
+      expect(state.energyBalanceMonth).toBe(1);
+    });
+
+    it('preserves and restores energyBalanceRegionId and energyBalanceMonth across read-only share sessions', () => {
+      act(() => {
+        usePlannerStore.getState().setSeason('summer');
+        usePlannerStore.getState().setEnergyBalanceRegionId('alpine');
+        usePlannerStore.getState().setEnergyBalanceMonth(4);
+      });
+
+      act(() => {
+        usePlannerStore.getState().enterReadOnlyShare({
+          viewMode: 'electric',
+          season: 'winter',
+          energyBalanceRegionId: 'southern_europe',
+          energyBalanceMonth: 11,
+          nodes: [],
+          edges: [],
+          waterNodes: [],
+          waterEdges: [],
+        });
+      });
+      expect(usePlannerStore.getState().energyBalanceRegionId).toBe('southern_europe');
+      expect(usePlannerStore.getState().energyBalanceMonth).toBe(11);
+
+      act(() => {
+        usePlannerStore.getState().exitReadOnlyShare();
+      });
+      expect(usePlannerStore.getState().energyBalanceRegionId).toBe('alpine');
+      expect(usePlannerStore.getState().energyBalanceMonth).toBe(4);
+    });
+
+    it('replaces open menu overlay when switching to a different menu key', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      act(() => {
+        result.current.openOverlay({ id: 'menu', key: 'datei' });
+      });
+      expect(result.current.overlay).toEqual({ id: 'menu', key: 'datei' });
+
+      act(() => {
+        result.current.openOverlay({ id: 'menu', key: 'bearbeiten' });
+      });
+      expect(result.current.overlay).toEqual({ id: 'menu', key: 'bearbeiten' });
+
+      act(() => {
+        result.current.closeOverlay('menu');
+      });
+      expect(result.current.overlay).toBeNull();
     });
   });
 
@@ -871,7 +962,7 @@ describe('usePlannerStore', () => {
       expect(result.current.selectedNodes).toHaveLength(1);
       expect(clone.id).not.toBe(battery.id);
       expect(clone.id.startsWith('battery-')).toBe(true);
-      expect(clone.data).toMatchObject({ capacity: 100, chemistry: 'LiFePO4', designator: 'G1.2' });
+      expect(clone.data).toMatchObject({ capacity: 100, chemistry: 'LiFePO4', designator: 'G2' });
       expect(result.current.nodes.find((n) => n.id === 'battery')?.data).toMatchObject({
         designator: 'G1',
       });
@@ -928,8 +1019,8 @@ describe('usePlannerStore', () => {
       expect(secondPaste.position.y % 16).toBe(0);
       expect(collidingNodeIds(firstPaste, result.current.nodes)).toEqual([]);
       expect(collidingNodeIds(secondPaste, result.current.nodes)).toEqual([]);
-      expect(firstPaste.data).toMatchObject({ designator: 'E1.2' });
-      expect(secondPaste.data).toMatchObject({ designator: 'E1.3' });
+      expect(firstPaste.data).toMatchObject({ designator: 'E2' });
+      expect(secondPaste.data).toMatchObject({ designator: 'E3' });
     });
 
     it('isolates electric and water domains for copy, paste, and duplicate', () => {
@@ -998,6 +1089,507 @@ describe('usePlannerStore', () => {
       });
       expect(result.current.nodes).toHaveLength(initialNodes.length + 2);
       expect(result.current.edges[0]).toEqual(lockedEdge);
+    });
+
+    it('strips bank references on duplicated and pasted batteries without triggering member-count-mismatch', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const singleBattery: Node = {
+        id: 'bat-single',
+        type: 'battery',
+        position: { x: 64, y: 64 },
+        data: {
+          label: 'Einzelbatterie',
+          designator: 'G1',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          role: 'house',
+          presetId: 'liontron-12-200',
+          manufacturer: 'Liontron',
+          model: 'LX 200Ah',
+          bankId: 'bank-single',
+          bankTopology: 'single',
+          starterAutoLayoutX: 64,
+          starterAutoLayoutY: 64,
+        },
+      };
+      const spMembers: Node[] = ['sp-1', 'sp-2', 'sp-3', 'sp-4'].map((id, idx) => ({
+        id,
+        type: 'battery',
+        position: { x: 64 + idx * 192, y: 256 },
+        data: {
+          label: `Bank-Zelle ${idx + 1}`,
+          designator: `G1.${idx + 2}`,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          role: 'house',
+          bankId: 'bank-2s2p',
+          bankTopology: 'series-parallel',
+          bankSeries: 2,
+          bankParallel: 2,
+          starterAutoLayoutX: 64 + idx * 192,
+          starterAutoLayoutY: 256,
+        },
+      }));
+
+      act(() => {
+        usePlannerStore.setState({
+          nodes: [singleBattery, ...spMembers],
+          edges: [],
+          selectedNodes: [singleBattery],
+        });
+        result.current.duplicateSelected();
+      });
+
+      const singleClone = result.current.selectedNodes[0]!;
+      expect(singleClone.data).toMatchObject({
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        presetId: 'liontron-12-200',
+        manufacturer: 'Liontron',
+        model: 'LX 200Ah',
+      });
+      expect(singleClone.data.bankId).toBeUndefined();
+      expect(singleClone.data.bankTopology).toBeUndefined();
+      expect(singleClone.data.bankSeries).toBeUndefined();
+      expect(singleClone.data.bankParallel).toBeUndefined();
+      expect(singleClone.data.starterAutoLayoutX).toBeUndefined();
+      expect(singleClone.data.starterAutoLayoutY).toBeUndefined();
+
+      // Copy and paste a member of the series-parallel bank
+      const spMember = result.current.nodes.find((n) => n.id === 'sp-1')!;
+      act(() => {
+        usePlannerStore.setState({ selectedNodes: [spMember] });
+        result.current.copySelected();
+        result.current.pasteClipboard();
+      });
+
+      const spClone = result.current.selectedNodes[0]!;
+      expect(spClone.data).toMatchObject({ capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12 });
+      expect(spClone.data.bankId).toBeUndefined();
+      expect(spClone.data.bankTopology).toBeUndefined();
+      expect(spClone.data.bankSeries).toBeUndefined();
+      expect(spClone.data.bankParallel).toBeUndefined();
+      expect(spClone.data.starterAutoLayoutX).toBeUndefined();
+      expect(spClone.data.starterAutoLayoutY).toBeUndefined();
+
+      const bankModel = deriveBatteryBanks(result.current.nodes);
+      const mismatches = bankModel.questions.filter((q) => q.kind === 'member-count-mismatch');
+      expect(mismatches).toEqual([]);
+      expect(bankModel.banks.find((b) => b.id === 'bank-single')?.topology).toBe('single');
+      expect(bankModel.banks.find((b) => b.id === 'bank-2s2p')?.topology).toBe('series-parallel');
+    });
+
+    it('strips concurrentDevices and acSourceId on duplicated and pasted inverters', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const load230v: Node = {
+        id: 'ac-load-1',
+        type: 'consumer230v',
+        position: { x: 400, y: 128 },
+        data: { label: 'Induktionsfeld', watts: 2000, acSourceId: 'inv-1' },
+      };
+      const inverter: Node = {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 128, y: 128 },
+        data: {
+          label: 'Wechselrichter 1200W',
+          designator: 'U1',
+          continuousPower: 1200,
+          surgePower: 2400,
+          concurrentDevices: ['ac-load-1'],
+          acSourceId: 'shore-1',
+          presetId: 'victron-phoenix-1200',
+          manufacturer: 'Victron Energy',
+          model: 'Phoenix 12/1200',
+          starterAutoLayoutX: 128,
+          starterAutoLayoutY: 128,
+        },
+      };
+
+      act(() => {
+        usePlannerStore.setState({
+          nodes: [inverter, load230v],
+          edges: [],
+          selectedNodes: [inverter],
+        });
+        result.current.duplicateSelected();
+      });
+
+      const duplicated = result.current.selectedNodes[0]!;
+      expect(duplicated.data).toMatchObject({
+        continuousPower: 1200,
+        surgePower: 2400,
+        presetId: 'victron-phoenix-1200',
+        manufacturer: 'Victron Energy',
+        model: 'Phoenix 12/1200',
+      });
+      expect(duplicated.data.concurrentDevices).toBeUndefined();
+      expect(duplicated.data.acSourceId).toBeUndefined();
+      expect(duplicated.data.starterAutoLayoutX).toBeUndefined();
+      expect(duplicated.data.starterAutoLayoutY).toBeUndefined();
+
+      act(() => {
+        usePlannerStore.setState({ selectedNodes: [inverter] });
+        result.current.copySelected();
+        result.current.pasteClipboard();
+      });
+      const pasted = result.current.selectedNodes[0]!;
+      expect(pasted.data.concurrentDevices).toBeUndefined();
+      expect(pasted.data.acSourceId).toBeUndefined();
+      expect(pasted.data.continuousPower).toBe(1200);
+    });
+
+    it('strips assignedEdges on duplicated and pasted conduits so AMP-006-conduit-fill evaluates no aliased edges', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const conduit: Node = {
+        id: 'conduit-1',
+        type: 'conduit',
+        position: { x: 256, y: 256 },
+        data: {
+          label: 'Leerrohr Boden',
+          designator: 'W0',
+          conduitType: 'M20',
+          assignedEdges: ['e-battery-fuse', 'e-fuse-consumer'],
+          starterAutoLayoutX: 256,
+          starterAutoLayoutY: 256,
+        },
+      };
+
+      act(() => {
+        usePlannerStore.setState({
+          nodes: [...initialNodes, conduit],
+          edges: initialEdges,
+          selectedNodes: [conduit],
+        });
+        result.current.duplicateSelected();
+      });
+
+      const duplicated = result.current.selectedNodes[0]!;
+      expect(duplicated.data).toMatchObject({ conduitType: 'M20' });
+      expect(duplicated.data.assignedEdges).toBeUndefined();
+      expect(duplicated.data.starterAutoLayoutX).toBeUndefined();
+      expect(duplicated.data.starterAutoLayoutY).toBeUndefined();
+
+      // Original conduit retains its assignedEdges
+      const original = result.current.nodes.find((n) => n.id === 'conduit-1')!;
+      expect(original.data.assignedEdges).toEqual(['e-battery-fuse', 'e-fuse-consumer']);
+
+      const report = verifyPlan({
+        nodes: result.current.nodes,
+        edges: result.current.edges,
+        options: { profile: 'CAMP_MODEL' },
+      });
+      const cloneConduitEvents = report.events.filter(
+        (event) => event.ruleId === 'AMP-006-conduit-fill' && event.entity.id === duplicated.id
+      );
+      expect(cloneConduitEvents).toHaveLength(1);
+      expect(cloneConduitEvents[0]?.kind).toBe('UNVERIFIABLE');
+      expect(cloneConduitEvents[0]?.message).toContain('keine Kabelzuordnung');
+
+      // Paste also strips assignedEdges
+      act(() => {
+        usePlannerStore.setState({ selectedNodes: [original] });
+        result.current.copySelected();
+        result.current.pasteClipboard();
+      });
+      const pasted = result.current.selectedNodes[0]!;
+      expect(pasted.data.assignedEdges).toBeUndefined();
+      expect(pasted.data.conduitType).toBe('M20');
+    });
+
+    it('strips acSourceId and starter layout anchors on duplicated and pasted consumer230v and acBatteryCharger nodes', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const load230v: Node = {
+        id: 'ac-load-1',
+        type: 'consumer230v',
+        position: { x: 128, y: 128 },
+        data: {
+          label: 'Kaffeemaschine',
+          watts: 1200,
+          acSourceId: 'inv-1',
+          starterAutoLayoutX: 128,
+          starterAutoLayoutY: 128,
+        },
+      };
+      const acCharger: Node = {
+        id: 'ac-chg-1',
+        type: 'acBatteryCharger',
+        position: { x: 320, y: 128 },
+        data: {
+          label: 'Landstromlader',
+          amps: 30,
+          efficiency: 92,
+          acSourceId: 'shore-1',
+          starterAutoLayoutX: 320,
+          starterAutoLayoutY: 128,
+        },
+      };
+
+      act(() => {
+        usePlannerStore.setState({
+          nodes: [load230v, acCharger],
+          edges: [],
+          selectedNodes: [load230v, acCharger],
+        });
+        result.current.duplicateSelected();
+      });
+
+      const dupLoad = result.current.selectedNodes.find((n) => n.type === 'consumer230v')!;
+      const dupCharger = result.current.selectedNodes.find((n) => n.type === 'acBatteryCharger')!;
+      expect(dupLoad.data).toMatchObject({ watts: 1200 });
+      expect(dupLoad.data.acSourceId).toBeUndefined();
+      expect(dupLoad.data.starterAutoLayoutX).toBeUndefined();
+      expect(dupLoad.data.starterAutoLayoutY).toBeUndefined();
+
+      expect(dupCharger.data).toMatchObject({ amps: 30, efficiency: 92 });
+      expect(dupCharger.data.acSourceId).toBeUndefined();
+      expect(dupCharger.data.starterAutoLayoutX).toBeUndefined();
+      expect(dupCharger.data.starterAutoLayoutY).toBeUndefined();
+
+      act(() => {
+        usePlannerStore.setState({ selectedNodes: [load230v, acCharger] });
+        result.current.copySelected();
+        result.current.pasteClipboard();
+      });
+      const pastedLoad = result.current.selectedNodes.find((n) => n.type === 'consumer230v')!;
+      const pastedCharger = result.current.selectedNodes.find((n) => n.type === 'acBatteryCharger')!;
+      expect(pastedLoad.data.acSourceId).toBeUndefined();
+      expect(pastedCharger.data.acSourceId).toBeUndefined();
+    });
+  });
+
+  describe('Designator normalization on add and delete', () => {
+    it('keeps stored designators unique and sequential when deleting G1 and adding a new battery via addNode', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const bat1: Node = {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 64, y: 64 },
+        data: { label: 'Batterie 1', capacity: 100, designator: 'G1' },
+      };
+      const bat2: Node = {
+        id: 'bat-2',
+        type: 'battery',
+        position: { x: 256, y: 64 },
+        data: { label: 'Batterie 2', capacity: 100, designator: 'G1.2' },
+      };
+
+      act(() => {
+        usePlannerStore.setState({ nodes: [bat1, bat2], edges: [], selectedNodes: [bat1] });
+        result.current.deleteSelected();
+      });
+
+      expect(result.current.nodes.map((n) => n.data.designator)).toEqual(['G1']);
+
+      act(() => {
+        result.current.addNode('battery', 'Neue Batterie', { x: 448, y: 64 });
+      });
+
+      const designators = result.current.nodes.map((n) => n.data.designator);
+      expect(designators).toEqual(['G1', 'G2']);
+      expect(new Set(designators).size).toBe(designators.length);
+      expect(result.current.selectedNodes[0]?.data.designator).toBe('G2');
+    });
+
+    it('normalizes remaining designators on onNodesChange remove and avoids collisions on subsequent addNode', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      const bat1: Node = {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 64, y: 64 },
+        data: { label: 'Batterie 1', capacity: 100, designator: 'G1' },
+      };
+      const bat2: Node = {
+        id: 'bat-2',
+        type: 'battery',
+        position: { x: 256, y: 64 },
+        data: { label: 'Batterie 2', capacity: 100, designator: 'G1.2' },
+      };
+
+      act(() => {
+        usePlannerStore.setState({ nodes: [bat1, bat2], edges: [] });
+        result.current.onNodesChange([{ type: 'remove', id: 'bat-1' }]);
+      });
+
+      expect(result.current.nodes.map((n) => n.data.designator)).toEqual(['G1']);
+
+      act(() => {
+        result.current.addNode('battery', 'Neue Batterie', { x: 448, y: 64 });
+      });
+
+      const designators = result.current.nodes.map((n) => n.data.designator);
+      expect(designators).toEqual(['G1', 'G2']);
+      expect(new Set(designators).size).toBe(designators.length);
+    });
+
+    it('normalizes stale peer designators when addNode or applySizingHandoff inserts a new component', () => {
+      const { result } = renderHook(() => usePlannerStore());
+      // Simulate a plan with a stale G1.2 designator before addNode
+      const staleBattery: Node = {
+        id: 'bat-2',
+        type: 'battery',
+        position: { x: 256, y: 64 },
+        data: { label: 'Batterie 2', capacity: 100, designator: 'G1.2' },
+      };
+      act(() => {
+        usePlannerStore.setState({ nodes: [staleBattery], edges: [] });
+        result.current.addNode('battery', 'Batterie 3', { x: 448, y: 64 });
+      });
+      expect(result.current.nodes.map((n) => n.data.designator)).toEqual(['G1', 'G2']);
+
+      // Simulate a plan with a stale E1.2 consumer before applySizingHandoff adds a heater consumer
+      const staleConsumer: Node = {
+        id: 'cons-2',
+        type: 'consumer',
+        position: { x: 256, y: 256 },
+        data: { label: 'Kühlbox', watts: 45, designator: 'E1.2' },
+      };
+      act(() => {
+        usePlannerStore.setState({ nodes: [staleConsumer], edges: [] });
+        result.current.applySizingHandoff({
+          heater: {
+            heaterName: 'Autoterm Air 2D',
+            heaterClassKw: 2,
+            fuelType: 'Diesel',
+            heatLoadW: 1500,
+            electricWatts: 40,
+            updatedAt: 1700000000000,
+          },
+        });
+      });
+
+      const consumerDesignators = result.current.nodes
+        .filter((n) => n.type === 'consumer')
+        .map((n) => n.data.designator);
+      expect(consumerDesignators).toEqual(['E1', 'E2']);
+      expect(new Set(consumerDesignators).size).toBe(consumerDesignators.length);
+    });
+  });
+
+  describe('updateNodeData: undefined-Felder entfernen & Hardware-Modellwechsel mit Undo', () => {
+    it('entfernt als undefined übergebene Schlüssel aus node.data, bewahrt Kanten/Position/Kennung und stellt per Undo exakt wieder her', () => {
+      const wiredBattery: Node = {
+        id: 'bat-wired',
+        type: 'battery',
+        position: { x: 160, y: 220 },
+        data: {
+          label: 'Victron LiFePO4 12,8V 200Ah Smart',
+          designator: 'G1',
+          presetId: 'victron-lifepo4-12-200-smart',
+          manufacturer: 'Victron Energy',
+          model: 'LiFePO4 Battery 12,8V/200Ah Smart',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          role: 'house',
+          hasInternalBms: false,
+          hasExternalBms: true,
+          bmsContinuousDischarge: 400,
+          bmsPeakDischarge: 600,
+          bmsContinuousCharge: 200,
+          peukertExponent: 1.05,
+        },
+      };
+      const wiredEdge: Edge = {
+        id: 'e-bat-fuse-locked',
+        source: 'bat-wired',
+        target: 'fuse-box',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1.25, crossSection: 35, fuseSize: 150, intent: 'locked' },
+      };
+
+      usePlannerStore.setState({
+        nodes: [wiredBattery, initialNodes[1]!],
+        edges: [wiredEdge],
+        historyPast: [],
+        historyFuture: [],
+        canUndo: false,
+        canRedo: false,
+      });
+
+      const revisionBefore = usePlannerStore.getState().electricalRevision;
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('bat-wired', {
+          presetId: 'victron-agm-12-110',
+          manufacturer: 'Victron Energy',
+          model: 'AGM Deep Cycle 12V/110Ah',
+          label: 'Victron AGM Deep Cycle 12V 110Ah',
+          capacity: 110,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          hasInternalBms: false,
+          hasExternalBms: false,
+          bmsContinuousDischarge: undefined,
+          bmsPeakDischarge: undefined,
+          bmsContinuousCharge: undefined,
+          internalResistance: undefined,
+          peukertExponent: 1.25,
+        });
+      });
+
+      const afterSwap = usePlannerStore.getState();
+      const swappedNode = afterSwap.nodes.find((n) => n.id === 'bat-wired')!;
+
+      // Veraltete BMS-Schlüssel vollständig entfernt (nicht als undefined-Eintrag vorhanden)
+      expect('bmsContinuousDischarge' in swappedNode.data).toBe(false);
+      expect('bmsPeakDischarge' in swappedNode.data).toBe(false);
+      expect('bmsContinuousCharge' in swappedNode.data).toBe(false);
+      expect('internalResistance' in swappedNode.data).toBe(false);
+
+      // Neue AGM-Werte übernommen
+      expect(swappedNode.data.presetId).toBe('victron-agm-12-110');
+      expect(swappedNode.data.capacity).toBe(110);
+      expect(swappedNode.data.chemistry).toBe('AGM');
+      expect(swappedNode.data.nominalVoltage).toBe(12);
+
+      // Position, Kennung, Rolle und verbundene (auch fixierte) Kanten bleiben erhalten
+      expect(swappedNode.position).toEqual({ x: 160, y: 220 });
+      expect(swappedNode.data.designator).toBe('G1');
+      expect(swappedNode.data.role).toBe('house');
+      expect(afterSwap.edges).toEqual([wiredEdge]);
+
+      // Genau ein atomarer Undo-Schritt und erhöhte electricalRevision
+      expect(afterSwap.historyPast).toHaveLength(1);
+      expect(afterSwap.electricalRevision).toBe(revisionBefore + 1);
+
+      // Undo stellt alle vorherigen Datenblatt-Felder und Metadaten exakt wieder her
+      act(() => {
+        usePlannerStore.getState().undo();
+      });
+
+      const afterUndo = usePlannerStore.getState();
+      const restoredNode = afterUndo.nodes.find((n) => n.id === 'bat-wired')!;
+      expect(restoredNode.data).toEqual(wiredBattery.data);
+      expect(afterUndo.edges).toEqual([wiredEdge]);
+    });
+
+    it('erzeugt keinen Phantom-Undo-Schritt, wenn ausschließlich bereits fehlende Felder als undefined übergeben werden', () => {
+      usePlannerStore.setState({
+        nodes: [initialNodes[0]!],
+        edges: [],
+        historyPast: [],
+        historyFuture: [],
+        canUndo: false,
+      });
+
+      const revisionBefore = usePlannerStore.getState().electricalRevision;
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('battery', {
+          bmsContinuousDischarge: undefined,
+          presetId: undefined,
+        });
+      });
+
+      const state = usePlannerStore.getState();
+      expect(state.historyPast).toHaveLength(0);
+      expect(state.electricalRevision).toBe(revisionBefore);
     });
   });
 });

@@ -11,17 +11,22 @@ const CONNECTABLE_ELECTRIC_SPECS = BUILTIN_COMPONENT_SPECS.filter(
   (spec) => spec.mode === 'electric' && spec.id !== 'conduit'
 );
 
-describe('ElectricTerminal — unified domain handles across all 16 electric nodes', () => {
-  it('covers all 16 connectable electric components', () => {
-    expect(CONNECTABLE_ELECTRIC_SPECS).toHaveLength(16);
+describe('ElectricTerminal — unified domain handles across all 18 electric nodes', () => {
+  it('covers all 19 connectable electric components', () => {
+    expect(CONNECTABLE_ELECTRIC_SPECS).toHaveLength(19);
   });
 
   it.each(CONNECTABLE_ELECTRIC_SPECS.map((spec) => [spec.id, spec] as const))(
     '%s renders visible pin markings, domain metadata, and preserved handle IDs',
     (nodeType, spec) => {
       const NodeComponent = spec.node;
-      // Busbar with unknown role renders all 4 handles matching builtinComponents.ts
-      const data = nodeType === 'busbar' ? { rating: 250 } : { ...(spec.defaults ?? {}) };
+      // Busbar with unknown role and combi inverter render all declared handles matching builtinComponents.ts
+      const data =
+        nodeType === 'busbar'
+          ? { rating: 250 }
+          : nodeType === 'inverter'
+            ? { ...(spec.defaults ?? {}), hasTransferSwitch: true }
+            : { ...(spec.defaults ?? {}) };
       const { container } = render(
         <ReactFlowProvider>
           <NodeComponent
@@ -221,6 +226,30 @@ describe('ElectricTerminal — unified domain handles across all 16 electric nod
     atsWrapper.append(atsShore, atsInv);
     expect(resolveHandleAccessibleName(atsShore)).toBe('Land – Landstrom 230V');
     expect(resolveHandleAccessibleName(atsInv)).toBe('WR – Wechselrichter 230V');
+
+    const groundWrapper = document.createElement('div');
+    groundWrapper.className = 'react-flow__node react-flow__node-ground';
+    const groundHandle = document.createElement('div');
+    groundHandle.className = 'react-flow__handle target';
+    groundHandle.dataset.handleid = 'minus';
+    groundWrapper.appendChild(groundHandle);
+    expect(resolveHandleAccessibleName(groundHandle)).toBe('GND Masse');
+  });
+
+  it('uses GND and GND Masse (not PE) for ground terminal pins and accessible labels', () => {
+    expect(getTerminalPinLabel('ground', 'minus', 'target')).toBe('GND');
+    expect(getTerminalPinLabel('ground', 'minus', 'source')).toBe('GND');
+    expect(getTerminalAccessibleLabel('ground', 'minus', 'target')).toBe('GND Masse');
+    expect(getTerminalAccessibleLabel('ground', 'minus', 'source')).toBe('GND Masse');
+  });
+
+  it('distinguishes fusedBusbar slot inputs (Eingang) from slot outputs (Abgang)', () => {
+    expect(getTerminalAccessibleLabel('fusedBusbar', 'slot-1-plus', 'target')).toBe('F1 Plus – Eingang');
+    expect(getTerminalAccessibleLabel('fusedBusbar', 'slot-1-minus', 'target')).toBe('F1 Minus – Eingang');
+    expect(getTerminalAccessibleLabel('fusedBusbar', 'slot-1-plus', 'source')).toBe('F1 Plus – Abgang');
+    expect(getTerminalAccessibleLabel('fusedBusbar', 'slot-1-minus', 'source')).toBe('F1 Minus – Abgang');
+    expect(getTerminalPinLabel('fusedBusbar', 'slot-3-plus', 'target')).toBe('F3+');
+    expect(getTerminalPinLabel('fusedBusbar', 'slot-3-minus', 'target')).toBe('F3−');
   });
 
   it('does not reuse var(--wire-ac) in .node-symbol--measure', () => {

@@ -51,6 +51,8 @@ export const PLAN_FIELDS = [
   'waterNodes',
   'waterEdges',
   'season',
+  'energyBalanceRegionId',
+  'energyBalanceMonth',
   'vehicleTemplateId',
 ] as const;
 /**
@@ -91,6 +93,8 @@ function pickPersistedReferences(state: PlannerState): Partial<PlannerState> {
   return {
     viewMode: state.viewMode,
     season: state.season,
+    energyBalanceRegionId: state.energyBalanceRegionId,
+    energyBalanceMonth: state.energyBalanceMonth,
     vehicleTemplateId: state.vehicleTemplateId,
     nodes: state.nodes,
     edges: state.edges,
@@ -220,10 +224,16 @@ function mergeWithRecovery(persisted: unknown, current: PlannerState): PlannerSt
   if (!attempt || persisted === undefined || persisted === null) {
     const stored = persisted as Partial<PlannerState> | undefined;
     const electricalHydrated = stored !== undefined && ('nodes' in stored || 'edges' in stored);
+    const contentHydrated =
+      stored !== undefined &&
+      ('nodes' in stored || 'edges' in stored || 'waterNodes' in stored || 'waterEdges' in stored);
+    const planHydrated = stored !== undefined && PLAN_FIELDS.some((field) => field in stored);
     const merged: PlannerState = {
       ...current,
       ...stored,
       ...(electricalHydrated ? { electricalRevision: current.electricalRevision + 1 } : {}),
+      ...(contentHydrated ? { contentRevision: (current.contentRevision ?? 0) + 1 } : {}),
+      ...(planHydrated ? { saveRevision: (current.saveRevision ?? 0) + 1 } : {}),
     };
     if (electricalHydrated) {
       merged.edges = normalizeLegacyChargerEdges(merged.nodes, merged.edges);
@@ -264,6 +274,12 @@ function mergeWithRecovery(persisted: unknown, current: PlannerState): PlannerSt
   if ('nodes' in stored || 'edges' in stored) {
     merged.edges = normalizeLegacyChargerEdges(merged.nodes, merged.edges);
     merged.electricalRevision = current.electricalRevision + 1;
+  }
+  if ('nodes' in stored || 'edges' in stored || 'waterNodes' in stored || 'waterEdges' in stored) {
+    merged.contentRevision = (current.contentRevision ?? 0) + 1;
+  }
+  if (PLAN_FIELDS.some((field) => field in stored)) {
+    merged.saveRevision = (current.saveRevision ?? 0) + 1;
   }
   return merged;
 }
@@ -365,6 +381,8 @@ export function restorePlannerRecoverySnapshot(entry: PlannerRecoveryEntry): Res
   usePlannerStore.setState((state) => ({
     ...migrated,
     electricalRevision: state.electricalRevision + 1,
+    contentRevision: (state.contentRevision ?? 0) + 1,
+    saveRevision: (state.saveRevision ?? 0) + 1,
   }));
   removePlannerRecoverySnapshot(entry);
   return 'restored';

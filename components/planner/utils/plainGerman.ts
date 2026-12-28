@@ -21,6 +21,7 @@ const PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
     /I_b\s*≤\s*I_n\s*≤\s*I_z/g,
     'Betriebsstrom nicht über dem Nennstrom und Nennstrom nicht über der zulässigen Strombelastbarkeit',
   ],
+  [/I_b\s*≤\s*I_z/g, 'Betriebsstrom nicht über der zulässigen Strombelastbarkeit'],
   [/I_n\s*≤\s*I_z/g, 'Nennstrom höchstens so hoch wie die zulässige Strombelastbarkeit'],
   [/I_n\s*≥/g, 'Nennstrom mindestens'],
   [/In\s*≥/g, 'Nennstrom mindestens'],
@@ -29,6 +30,7 @@ const PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
 
 const RULE_ID = /\b(?:AMP|RCD|VDR|POL|GND|BAT|SOL|STR|DOM|FUSE)-\d{3}[A-Za-z0-9-]*/g;
 const AUTO_RULE_ID = /\bAUTO-[A-Z0-9]+(?:-[A-Z0-9]+)*\b/g;
+const AUDIT_MARKER = /\bAUDIT\s+[A-Z]{2,6}-\d{3}[A-Za-z0-9-]*\b/g;
 
 const AUTO_NODE_TYPE: Readonly<Record<string, string>> = {
   shunt: 'Batteriecomputer',
@@ -83,6 +85,9 @@ export function toPlainGerman(text: string): string {
     .replace(/I_z/g, 'zulässige Strombelastbarkeit')
     .replace(/I_n/g, 'Nennstrom')
     .replace(/I_b/g, 'Betriebsstrom')
+    .replace(/f₁\/f₂/g, 'Temperatur- und Häufungsfaktor')
+    .replace(/\bf₁(?![A-Za-z0-9_])/g, 'Temperaturfaktor')
+    .replace(/\bf₂(?![A-Za-z0-9_])/g, 'Häufungsfaktor')
     .replace(/ul248-classT(?:\s+classT)?/g, 'Class T')
     .replace(/\bclassT\b/g, 'Class T')
     .replace(/im Feld `i2A`/g, 'als Prüfstrom laut Datenblatt')
@@ -90,11 +95,12 @@ export function toPlainGerman(text: string): string {
     .replace(/`i2A`/g, 'Prüfstrom laut Datenblatt')
     .replace(/\bi2A\b/g, 'Prüfstrom laut Datenblatt')
     .replace(/\(\s*Regel\s+[^)]*\)/g, '')
+    .replace(/\(\s*DERATE_FACTOR(?:\s*,\s*AUDIT\s+[A-Z]{2,6}-\d{3}[A-Za-z0-9-]*)?\s*\)/g, '')
+    .replace(/\bDERATE_FACTOR\b/g, '')
+    .replace(AUDIT_MARKER, '')
     .replace(RULE_ID, '')
     .replace(AUTO_RULE_ID, '')
-    .replace(/≤/g, ' höchstens ')
-    .replace(/≥/g, ' mindestens ')
-    .replace(/\(\s*\)/g, '')
+    .replace(/\(\s*,?\s*\)/g, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([,.;:)])/g, '$1')
     .replace(/(\()\s+/g, '$1')

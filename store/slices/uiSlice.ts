@@ -13,6 +13,7 @@ import { nodesWithUniqueDesignators } from '../../components/nodes/designatorMod
 import type { CableEdgeData } from '../../lib/domain/cableEdgeData';
 import { setReadOnlyPersistenceSuppressed } from '../readOnlyPersistenceGuard';
 import { withHistory } from './graphInternals';
+import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 
 function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   if (a === b) return true;
@@ -79,10 +80,28 @@ export type UiSlice = Pick<
   | 'isKabelplanOpen'
   | 'setKabelplanOpen'
   | 'toggleKabelplan'
+  | 'isCanvasSearchOpen'
+  | 'setCanvasSearchOpen'
   | 'systemMessage'
   | 'setSystemMessage'
   | 'season'
   | 'setSeason'
+  | 'energyBalancePresetId'
+  | 'setEnergyBalancePresetId'
+  | 'energyBalanceRegionId'
+  | 'setEnergyBalanceRegionId'
+  | 'energyBalanceMonth'
+  | 'setEnergyBalanceMonth'
+  | 'energyBalanceManualYieldOpen'
+  | 'setEnergyBalanceManualYieldOpen'
+  | 'energyBalanceManualYieldInput'
+  | 'setEnergyBalanceManualYieldInput'
+  | 'energyBalanceDrivingHoursOverride'
+  | 'setEnergyBalanceDrivingHoursOverride'
+  | 'energyBalanceShoreEnabled'
+  | 'setEnergyBalanceShoreEnabled'
+  | 'energyBalanceShoreHoursOverride'
+  | 'setEnergyBalanceShoreHoursOverride'
   | 'vehicleTemplateId'
   | 'setVehicleTemplateId'
   | 'waterWarning'
@@ -112,6 +131,7 @@ export type UiSlice = Pick<
   | 'plannerMode'
   | 'setPlannerMode'
   | 'planView'
+  | 'lastCanvasView'
   | 'setPlanView'
   | 'activeDomains'
   | 'toggleDomain'
@@ -139,7 +159,18 @@ export type UiSlice = Pick<
 export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   viewMode: 'electric',
   setViewMode: (mode) =>
-    set((state) => (state.viewMode === mode ? state : { viewMode: mode, firstTappedHandle: null })),
+    set((state) =>
+      state.viewMode === mode
+        ? state
+        : {
+            viewMode: mode,
+            firstTappedHandle: null,
+            selectedNodes: [],
+            selectedEdges: [],
+            highlightedNodeId: null,
+            highlightedEdgeId: null,
+          }
+    ),
   isSidebarOpen: true,
   setSidebarOpen: (isOpen) => set({ isSidebarOpen: isOpen }),
   toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
@@ -153,6 +184,9 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   isKabelplanOpen: false,
   setKabelplanOpen: (isOpen) => set({ isKabelplanOpen: isOpen }),
   toggleKabelplan: () => set((state) => ({ isKabelplanOpen: !state.isKabelplanOpen })),
+  isCanvasSearchOpen: false,
+  setCanvasSearchOpen: (isOpen) =>
+    set((state) => (state.isCanvasSearchOpen === isOpen ? state : { isCanvasSearchOpen: isOpen })),
   systemMessage: null,
   setSystemMessage: (msg) => set({ systemMessage: msg }),
   plannerErrors: [],
@@ -178,7 +212,43 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
           : state.lockedMutationErrors.filter((error) => !error.edgeIds.includes(edgeId)),
     })),
   season: 'summer',
-  setSeason: (season) => set({ season }),
+  setSeason: (season) => set({ season, energyBalanceMonth: null }),
+  energyBalancePresetId: null,
+  setEnergyBalancePresetId: (presetId) =>
+    set((state) => (state.energyBalancePresetId === presetId ? state : { energyBalancePresetId: presetId })),
+  energyBalanceRegionId: 'central_europe',
+  setEnergyBalanceRegionId: (regionId) =>
+    set((state) => (state.energyBalanceRegionId === regionId ? state : { energyBalanceRegionId: regionId })),
+  energyBalanceMonth: null,
+  setEnergyBalanceMonth: (month) =>
+    set((state) => (state.energyBalanceMonth === month ? state : { energyBalanceMonth: month })),
+  energyBalanceManualYieldOpen: false,
+  setEnergyBalanceManualYieldOpen: (open) =>
+    set((state) => {
+      const next = typeof open === 'function' ? open(state.energyBalanceManualYieldOpen) : open;
+      return state.energyBalanceManualYieldOpen === next ? state : { energyBalanceManualYieldOpen: next };
+    }),
+  energyBalanceManualYieldInput: '',
+  setEnergyBalanceManualYieldInput: (value) =>
+    set((state) =>
+      state.energyBalanceManualYieldInput === value ? state : { energyBalanceManualYieldInput: value }
+    ),
+  energyBalanceDrivingHoursOverride: undefined,
+  setEnergyBalanceDrivingHoursOverride: (hours) =>
+    set((state) =>
+      state.energyBalanceDrivingHoursOverride === hours ? state : { energyBalanceDrivingHoursOverride: hours }
+    ),
+  energyBalanceShoreEnabled: false,
+  setEnergyBalanceShoreEnabled: (enabled) =>
+    set((state) => {
+      const next = typeof enabled === 'function' ? enabled(state.energyBalanceShoreEnabled) : enabled;
+      return state.energyBalanceShoreEnabled === next ? state : { energyBalanceShoreEnabled: next };
+    }),
+  energyBalanceShoreHoursOverride: undefined,
+  setEnergyBalanceShoreHoursOverride: (hours) =>
+    set((state) =>
+      state.energyBalanceShoreHoursOverride === hours ? state : { energyBalanceShoreHoursOverride: hours }
+    ),
   vehicleTemplateId: null,
   setVehicleTemplateId: (vehicleTemplateId) =>
     set((state) => (state.vehicleTemplateId === vehicleTemplateId ? state : { vehicleTemplateId })),
@@ -241,7 +311,15 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   // Darstellungsart des Elektrikplans (Detailplan / Einlinien / Stromkreise).
   // Unabhängig von viewMode und plannerMode; reine Lese-Ableitung (Regel Q).
   planView: 'detail',
-  setPlanView: (view) => set((state) => (state.planView === view ? state : { planView: view })),
+  lastCanvasView: 'detail',
+  setPlanView: (view) =>
+    set((state) => {
+      if (state.planView === view) return state;
+      return {
+        planView: view,
+        ...(view !== 'circuits' ? { lastCanvasView: view } : {}),
+      };
+    }),
   // Erst ein Auto-Wire-Lauf erzeugt einen Bericht; `null` heißt „noch nie
   // gelaufen“ und ist bewusst von „gelaufen, keine Konflikte“ unterscheidbar.
   autoWireReport: null,
@@ -250,7 +328,9 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
   // den der Nutzer nicht ausgelöst hat.
   overlay: null,
   openOverlay: (overlay: PlannerOverlay) =>
-    set((state) => (state.overlay?.id === overlay.id ? state : { overlay })),
+    set((state) =>
+      state.overlay?.id === overlay.id && state.overlay.key === overlay.key ? state : { overlay }
+    ),
   closeOverlay: (id?: PlannerOverlayId) =>
     set((state) => {
       if (!state.overlay) return state;
@@ -274,6 +354,8 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         ? (state.readOnlyShareBackup ?? {
             viewMode: state.viewMode,
             season: state.season,
+            energyBalanceRegionId: state.energyBalanceRegionId,
+            energyBalanceMonth: state.energyBalanceMonth,
             nodes: state.nodes,
             edges: state.edges,
             waterNodes: state.waterNodes,
@@ -287,6 +369,8 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         : {
             viewMode: state.viewMode,
             season: state.season,
+            energyBalanceRegionId: state.energyBalanceRegionId,
+            energyBalanceMonth: state.energyBalanceMonth,
             nodes: state.nodes,
             edges: state.edges,
             waterNodes: state.waterNodes,
@@ -304,9 +388,14 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         readOnlyShareBackup: backup,
         viewMode: plan.viewMode,
         season: plan.season,
+        energyBalanceRegionId: isSolarRegionId(plan.energyBalanceRegionId)
+          ? plan.energyBalanceRegionId
+          : DEFAULT_SOLAR_REGION_ID,
+        energyBalanceMonth: isSolarMonth(plan.energyBalanceMonth) ? plan.energyBalanceMonth : null,
         nodes: nodesWithUniqueDesignators(plan.nodes as PlannerFlowNode[]),
         edges: plan.edges as Edge<CableEdgeData>[],
         electricalRevision: state.electricalRevision + 1,
+        contentRevision: (state.contentRevision ?? 0) + 1,
         waterNodes: nodesWithUniqueDesignators(plan.waterNodes as PlannerFlowNode[]),
         waterEdges: plan.waterEdges as PlannerWaterEdge[],
         selectedNodes: [],
@@ -340,6 +429,8 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         ? {
             viewMode: backup.viewMode,
             season: backup.season,
+            energyBalanceRegionId: backup.energyBalanceRegionId,
+            energyBalanceMonth: backup.energyBalanceMonth,
             nodes: backup.nodes,
             edges: backup.edges,
             waterNodes: backup.waterNodes,
@@ -352,6 +443,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
           }
         : { lockedMutationErrors: [] }),
       electricalRevision: state.electricalRevision + 1,
+      contentRevision: (state.contentRevision ?? 0) + 1,
       selectedNodes: [],
       selectedEdges: [],
       highlightedNodeId: null,
@@ -375,6 +467,8 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
             ...state,
             viewMode: backup.viewMode,
             season: backup.season,
+            energyBalanceRegionId: backup.energyBalanceRegionId,
+            energyBalanceMonth: backup.energyBalanceMonth,
             nodes: backup.nodes,
             edges: backup.edges,
             waterNodes: backup.waterNodes,
@@ -401,12 +495,23 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
           waterNodes: nextWaterNodes,
           waterEdges: nextWaterEdges,
           electricalRevision: state.electricalRevision + 1,
+          contentRevision: (state.contentRevision ?? 0) + 1,
         }),
         readOnlyShare: false,
         readOnlySharePlan: null,
         readOnlyShareBackup: null,
         viewMode: sharedPlan ? sharedPlan.viewMode : state.viewMode,
         season: sharedPlan ? sharedPlan.season : state.season,
+        energyBalanceRegionId: sharedPlan
+          ? isSolarRegionId(sharedPlan.energyBalanceRegionId)
+            ? sharedPlan.energyBalanceRegionId
+            : DEFAULT_SOLAR_REGION_ID
+          : state.energyBalanceRegionId,
+        energyBalanceMonth: sharedPlan
+          ? isSolarMonth(sharedPlan.energyBalanceMonth)
+            ? sharedPlan.energyBalanceMonth
+            : null
+          : state.energyBalanceMonth,
         selectedNodes: [],
         selectedEdges: [],
         highlightedNodeId: null,

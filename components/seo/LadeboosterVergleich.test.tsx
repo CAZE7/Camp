@@ -1,9 +1,17 @@
 import { readFileSync } from 'node:fs';
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LadeboosterVergleich } from './LadeboosterVergleich';
+
+function setUrlSearch(search: string): void {
+  window.history.replaceState(null, '', search ? `/camper-elektrik/ladebooster/${search}` : '/');
+}
+
+afterEach(() => {
+  setUrlSearch('');
+});
 
 describe('LadeboosterVergleich', () => {
   it('rendert Geräte, Tabelle und den Standardfall des Rechners', async () => {
@@ -20,7 +28,7 @@ describe('LadeboosterVergleich', () => {
       expect(screen.getByText('90-A-Klasse', { exact: true })).toBeInTheDocument();
     });
     expect(screen.getByText('79 A · 0,24 C', { exact: true })).toBeInTheDocument();
-    expect(screen.getByText('130 A · 72 %', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText(/130 A · 72 %/)).toBeInTheDocument();
   });
 
   it('filtert die Gerätekarten nach Klasse', () => {
@@ -163,5 +171,66 @@ describe('LadeboosterVergleich — kein globales CSS', () => {
       expect(anchor.rel).toContain('noopener');
       expect(anchor.rel).toContain('noreferrer');
     }
+  });
+});
+
+describe('LadeboosterVergleich — URL-Query-Hydration', () => {
+  it('hydriert gültige Query-Parameter inkl. Dezimalkomma, case-insensitiver Chemie und Auto-Scroll', async () => {
+    setUrlSearch('?batteryAh=200&chemistry=LEAD&driveHours=4&alternatorA=150');
+    const scrollIntoViewMock = vi.fn();
+    const originalDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewMock,
+    });
+
+    try {
+      render(<LadeboosterVergleich />);
+
+      const ahInput = await screen.findByLabelText('Batteriekapazität (Ah)', {}, { timeout: 5000 });
+      expect(ahInput).toHaveValue('200');
+      expect(screen.getByLabelText('Batteriechemie')).toHaveValue('lead');
+      expect(screen.getByLabelText('Gewünschte Fahrzeit (h)')).toHaveValue('4');
+      expect(screen.getByLabelText('Lichtmaschine (A)')).toHaveValue('150');
+
+      expect(screen.getByText('60 A · 0,30 C')).toBeInTheDocument();
+      expect(screen.getByText('60–70-A-Klasse')).toBeInTheDocument();
+      expect(screen.getByText(/87 A · 58 %/)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
+      });
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalDescriptor);
+      } else {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    }
+  });
+
+  it('fällt bei ungültigen oder unbekannten Query-Parametern sicher auf die Formular-Defaults zurück', async () => {
+    setUrlSearch('?batteryAh=abc&chemistry=unknown&driveHours=NaN&alternatorA=');
+    render(<LadeboosterVergleich />);
+
+    const ahInput = await screen.findByLabelText('Batteriekapazität (Ah)', {}, { timeout: 5000 });
+    expect(ahInput).toHaveValue('330');
+    expect(screen.getByLabelText('Batteriechemie')).toHaveValue('lifepo4');
+    expect(screen.getByLabelText('Gewünschte Fahrzeit (h)')).toHaveValue('5');
+    expect(screen.getByLabelText('Lichtmaschine (A)')).toHaveValue('180');
+    expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
+    expect(screen.getByText('79 A · 0,24 C')).toBeInTheDocument();
+    expect(screen.getByText(/130 A · 72 %/)).toBeInTheDocument();
+  });
+
+  it('übernimmt numerische Werte außerhalb der Grenzen, leert veraltete Ausgaben und markiert aria-invalid', async () => {
+    setUrlSearch('?batteryAh=10&chemistry=lifepo4&driveHours=5&alternatorA=180');
+    const { container } = render(<LadeboosterVergleich />);
+
+    const ahInput = await screen.findByLabelText('Batteriekapazität (Ah)', {}, { timeout: 5000 });
+    expect(ahInput).toHaveValue('10');
+    expect(ahInput).toHaveAttribute('aria-invalid', 'true');
+    expect(container.querySelector('#ladebooster-fehler')?.textContent).toContain('50 und 1.200 Ah');
+    expect(screen.queryByText('90-A-Klasse')).not.toBeInTheDocument();
   });
 });

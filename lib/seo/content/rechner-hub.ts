@@ -7,7 +7,105 @@
  * zweite Liste wäre eine zweite Wahrheit.
  */
 
-import type { SeoPageContent } from '../types';
+import type { ContentSection, SeoPageContent } from '../types';
+import { itemListFromSections } from './itemListFromSections';
+
+const RECHNER_HUB_SECTIONS: readonly ContentSection[] = [
+  {
+    id: 'elektrik',
+    heading: 'Elektrik: Kabel, Spannung, Batterie, Solar, Wechselrichter, Ladebooster',
+    body: [
+      'Die sechs elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag, der Wechselrichter-Rechner prüft Dauerleistung, Anlaufspitzen und DC-Eingangsstrom, und der Ladebooster-Rechner bestimmt Ladestrom, Geräteklasse und Lichtmaschinenlast.',
+    ],
+    definitions: [
+      {
+        term: 'Kabelquerschnitt',
+        description:
+          'Wählt den Querschnitt nach Spannungsfall und Strombelastbarkeit und nennt die passende Sicherung. Auf der Themenseite mit Formel, Normreihe und Beispielen.',
+      },
+      {
+        term: 'Spannungsabfall',
+        description:
+          'Bewertet eine vorhandene Leitung in Volt und Prozent — mit Tabelle, wie weit welcher Querschnitt trägt.',
+      },
+      {
+        term: 'Batteriekapazität',
+        description:
+          'Rechnet Tagesbedarf, Autarkietage und Entladetiefe in eine Nennkapazität um — inklusive Peukert-Effekt.',
+      },
+      {
+        term: 'Solaranlage',
+        description:
+          'Ermittelt Modulleistung und Panelanzahl aus Tagesbedarf, Ertrag und Jahreszeit — mit getrennter Winterrechnung.',
+      },
+      {
+        term: 'Wechselrichter',
+        description:
+          'Berechnet Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V.',
+      },
+      {
+        term: 'Ladebooster',
+        description:
+          'Ermittelt Ziel-Ladestrom, passende Geräteklasse (30 bis 120 A) und Lichtmaschinenlast aus Batteriekapazität, Chemie und Fahrzeit.',
+      },
+    ],
+    links: [
+      { href: '/camper-elektrik/kabelquerschnitt/', label: '12V-Kabelquerschnitt berechnen' },
+      { href: '/rechner/spannungsabfall-12v/', label: 'Spannungsabfall-Rechner öffnen' },
+      { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall bei 12 V verstehen' },
+      { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
+      { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
+      { href: '/rechner/wechselrichter/', label: 'Wechselrichter-Größe berechnen' },
+      { href: '/rechner/ladebooster/', label: 'Ladebooster-Größe berechnen' },
+    ],
+  },
+  {
+    id: 'waerme-und-dach',
+    heading: 'Wärme und Dach',
+    definitions: [
+      {
+        term: 'Heizlast',
+        description:
+          'Leitet die nötige Heizleistung aus Fahrzeuggröße, Dämmung und Wunschtemperatur ab und ordnet sie gängigen Heizgeräten zu.',
+      },
+      {
+        term: 'Dachbelegung',
+        description:
+          'Platziert Panels und Dachluken auf der Dachfläche und summiert die Solarleistung — die mechanische Prüfung zur Solarrechnung.',
+      },
+    ],
+    links: [
+      { href: '/tools/heizung/', label: 'Heizlast-Rechner öffnen' },
+      { href: '/tools/dach/', label: 'Dach-Planer öffnen' },
+    ],
+  },
+  {
+    id: 'planer',
+    heading: 'Der Planer rechnet das ganze System',
+    body: [
+      'Einzelrechner beantworten Einzelfragen. Der 12V-Planer verbindet sie: Bauteile setzen, verdrahten lassen — Querschnitt, Sicherung, Spannungsfall und Energiebilanz werden je Leitung geprüft, die Stückliste entsteht aus dem Plan.',
+    ],
+    links: [
+      { href: '/planer/', label: 'Kostenlosen Camper-Schaltplan erstellen' },
+      { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan zeichnen: Aufbau und Prüfung' },
+    ],
+    callout: {
+      tone: 'info',
+      text: 'Alle Rechner laufen im Browser, ohne Anmeldung. Berechnete Werte lassen sich im Planer an den Bauteilen eintragen — dort greifen sie in die Prüfungen ein.',
+    },
+  },
+  {
+    id: 'methodik',
+    heading: 'Woher die Zahlen kommen',
+    body: [
+      'Die Rechner und der Planer benutzen dasselbe Modell: Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Strombelastbarkeiten nach DIN VDE 0298-4 (Verlegeart B2) mit Derating 0,7 als Modellannahme, Entladetiefen und Peukert-Exponenten je Chemie sowie die Solar- und Wechselrichter-Kennwerte der Auslieferung. Wo eine Größe eine Annahme ist, steht sie als Annahme in der Rechnung und als Eingabe im Rechner — nicht im Kleingedruckten.',
+    ],
+    links: [
+      { href: '/ueber-12v-planer/', label: 'Über 12V-Planer: Methodik, Quellen und Grenzen' },
+      { href: '/camper-elektrik/', label: 'Camper-Elektrik planen: der Weg durch das Thema' },
+    ],
+  },
+];
 
 export const RECHNER_HUB_CONTENT: SeoPageContent = {
   path: '/rechner/',
@@ -17,103 +115,18 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
   title: 'Rechner für Camper-Elektrik, Solar und Heizlast',
   absoluteTitle: true,
   description:
-    'Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solar, Wechselrichter, Heizlast und Dach.',
+    'Alle Rechner für den Camper-Ausbau an einer Stelle: Kabelquerschnitt, Spannungsabfall, Batterie, Solar, Wechselrichter, Ladebooster, Heizlast und Dach.',
   h1: 'Rechner für den Camper-Ausbau',
-  lead: 'Sieben Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Wechselrichter-Anlaufspitzen bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.',
+  lead: 'Acht Rechenwerkzeuge für die häufigsten Fragen beim Ausbau — vom Kabelquerschnitt über Ladebooster und Wechselrichter bis zur Heizlast. Jeder Rechner nennt seine Formel, seine Annahmen und die Grenzen seines Modells; die Zahlen sind dieselben, die der 12V-Planer verwendet.',
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
   contentRevision: '2026-10',
-  sections: [
-    {
-      id: 'elektrik',
-      heading: 'Elektrik: Kabel, Spannung, Batterie, Solar, Wechselrichter',
-      body: [
-        'Die fünf elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt aus Strom und Länge, der Spannungsabfall bewertet eine gewählte Leitung, die Batterie folgt aus dem Tagesbedarf, die Solarinsel aus demselben Bedarf und dem Ertrag, und der Wechselrichter-Rechner prüft Dauerleistung, Anlaufspitzen und DC-Eingangsstrom.',
-      ],
-      definitions: [
-        {
-          term: 'Kabelquerschnitt',
-          description:
-            'Wählt den Querschnitt nach Spannungsfall und Strombelastbarkeit und nennt die passende Sicherung. Auf der Themenseite mit Formel, Normreihe und Beispielen.',
-        },
-        {
-          term: 'Spannungsabfall',
-          description:
-            'Bewertet eine vorhandene Leitung in Volt und Prozent — mit Tabelle, wie weit welcher Querschnitt trägt.',
-        },
-        {
-          term: 'Batteriekapazität',
-          description:
-            'Rechnet Tagesbedarf, Autarkietage und Entladetiefe in eine Nennkapazität um — inklusive Peukert-Effekt.',
-        },
-        {
-          term: 'Solaranlage',
-          description:
-            'Ermittelt Modulleistung und Panelanzahl aus Tagesbedarf, Ertrag und Jahreszeit — mit getrennter Winterrechnung.',
-        },
-        {
-          term: 'Wechselrichter',
-          description:
-            'Berechnet Dauerleistung, Anlaufspitze (1× bis 5× je Lastkategorie) und DC-Eingangsstrom für 12 V, 24 V und 48 V.',
-        },
-      ],
-      links: [
-        { href: '/camper-elektrik/kabelquerschnitt/', label: '12V-Kabelquerschnitt berechnen' },
-        { href: '/rechner/spannungsabfall-12v/', label: 'Spannungsabfall-Rechner öffnen' },
-        { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall bei 12 V verstehen' },
-        { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
-        { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
-        { href: '/rechner/wechselrichter/', label: 'Wechselrichter-Größe berechnen' },
-      ],
-    },
-    {
-      id: 'waerme-und-dach',
-      heading: 'Wärme und Dach',
-      definitions: [
-        {
-          term: 'Heizlast',
-          description:
-            'Leitet die nötige Heizleistung aus Fahrzeuggröße, Dämmung und Wunschtemperatur ab und ordnet sie gängigen Heizgeräten zu.',
-        },
-        {
-          term: 'Dachbelegung',
-          description:
-            'Platziert Panels und Dachluken auf der Dachfläche und summiert die Solarleistung — die mechanische Prüfung zur Solarrechnung.',
-        },
-      ],
-      links: [
-        { href: '/tools/heizung/', label: 'Heizlast-Rechner öffnen' },
-        { href: '/tools/dach/', label: 'Dach-Planer öffnen' },
-      ],
-    },
-    {
-      id: 'planer',
-      heading: 'Der Planer rechnet das ganze System',
-      body: [
-        'Einzelrechner beantworten Einzelfragen. Der 12V-Planer verbindet sie: Bauteile setzen, verdrahten lassen — Querschnitt, Sicherung, Spannungsfall und Energiebilanz werden je Leitung geprüft, die Stückliste entsteht aus dem Plan.',
-      ],
-      links: [
-        { href: '/planer/', label: 'Kostenlosen Camper-Schaltplan erstellen' },
-        { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan zeichnen: Aufbau und Prüfung' },
-      ],
-      callout: {
-        tone: 'info',
-        text: 'Alle Rechner laufen im Browser, ohne Anmeldung. Berechnete Werte lassen sich im Planer an den Bauteilen eintragen — dort greifen sie in die Prüfungen ein.',
-      },
-    },
-    {
-      id: 'methodik',
-      heading: 'Woher die Zahlen kommen',
-      body: [
-        'Die Rechner und der Planer benutzen dasselbe Modell: Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C, Strombelastbarkeiten nach DIN VDE 0298-4 (Verlegeart B2) mit Derating 0,7 als Modellannahme, Entladetiefen und Peukert-Exponenten je Chemie sowie die Solar- und Wechselrichter-Kennwerte der Auslieferung. Wo eine Größe eine Annahme ist, steht sie als Annahme in der Rechnung und als Eingabe im Rechner — nicht im Kleingedruckten.',
-      ],
-      links: [
-        { href: '/ueber-12v-planer/', label: 'Über 12V-Planer: Methodik, Quellen und Grenzen' },
-        { href: '/camper-elektrik/', label: 'Camper-Elektrik planen: der Weg durch das Thema' },
-      ],
-    },
-  ],
+  itemList: itemListFromSections(
+    RECHNER_HUB_SECTIONS.filter((section) => section.id === 'elektrik' || section.id === 'waerme-und-dach'),
+    (link) => link.href !== '/camper-elektrik/spannungsabfall/'
+  ),
+  sections: RECHNER_HUB_SECTIONS,
   faq: [
     {
       question: 'Welcher Rechner zuerst?',
@@ -136,6 +149,7 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
     { href: '/rechner/batteriekapazitaet/', label: 'Batteriekapazität berechnen' },
     { href: '/rechner/solaranlage/', label: 'Solaranlage berechnen' },
     { href: '/rechner/wechselrichter/', label: 'Wechselrichter-Größe berechnen' },
+    { href: '/rechner/ladebooster/', label: 'Ladebooster-Größe berechnen' },
     { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt berechnen' },
     { href: '/camper-elektrik/spannungsabfall/', label: 'Spannungsabfall berechnen' },
     { href: '/tools/heizung/', label: 'Heizlast-Rechner' },

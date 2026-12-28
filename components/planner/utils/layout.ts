@@ -24,9 +24,12 @@ export const DEFAULT_NODE_HEIGHT = 120;
  */
 export const NODE_SIZE_BY_TYPE: Record<string, { width: number; height: number }> = {
   battery: { width: 192, height: 146 },
+  powerstation: { width: 256, height: 240 },
   mainSwitch: { width: 192, height: 126 },
   shunt: { width: 192, height: 126 },
   busbar: { width: 192, height: 126 },
+  electroblock: { width: 208, height: 156 },
+  fusedBusbar: { width: 288, height: 460 },
   fuse: { width: 192, height: 126 },
   mpptController: { width: 192, height: 146 },
   dcdcCharger: { width: 192, height: 146 },
@@ -45,6 +48,10 @@ export const NODE_SIZE_BY_TYPE: Record<string, { width: number; height: number }
   pump: { width: 192, height: 54 },
   accumulator: { width: 192, height: 54 },
   preFilter: { width: 192, height: 54 },
+  boiler: { width: 192, height: 54 },
+  mixingValve: { width: 192, height: 54 },
+  drinkingFilter: { width: 192, height: 54 },
+  frostDrain: { width: 192, height: 54 },
   sink: { width: 192, height: 54 },
   shower: { width: 192, height: 54 },
 };
@@ -80,12 +87,19 @@ export const LAYOUT_TYPE_ORDER: Record<string, number> = {
   pump: 15,
 
   battery: 20,
+  powerstation: 20.5,
   mainSwitch: 21,
   shunt: 22,
   busbar: 23,
+  electroblock: 23.5,
+  fusedBusbar: 23.5,
   fuse: 24,
   conduit: 25,
   accumulator: 26,
+  frostDrain: 27,
+  boiler: 28,
+  mixingValve: 29,
+  drinkingFilter: 29,
 
   inverter: 30,
   transferSwitch: 32,

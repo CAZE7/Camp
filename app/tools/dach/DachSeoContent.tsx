@@ -2,6 +2,9 @@ import Link from 'next/link';
 
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
+import { SAFE_MARGIN_ROWS } from '@/lib/seo/staticContent/dach';
 import { vehicleTemplates } from '@/lib/vehicleTemplates';
 
 import { DACH_FAQ } from './dachSeoTexte';
@@ -15,29 +18,6 @@ function formatAreaM2(lengthM: number, widthM: number): string {
   return `${(lengthM * widthM).toFixed(2).replace('.', ',')} m²`;
 }
 
-const SAFE_MARGIN_ROWS = [
-  {
-    edge: 'Vorderkante (Fahrerhaus)',
-    marginCm: SAFE_MARGINS.front,
-    reason: 'Stärkere Dachwölbung am Übergang zur Windschutzscheibe, Windgeräusche und Fahrtwind-Auftrieb.',
-  },
-  {
-    edge: 'Hinterkante (Heck)',
-    marginCm: SAFE_MARGINS.rear,
-    reason: 'Abstand zu Hecktür-Scharnieren, Regenrinne und rückwärtiger Dachkrümmung.',
-  },
-  {
-    edge: 'Linke Seitenkante',
-    marginCm: SAFE_MARGINS.left,
-    reason: 'Freiraum für Dachsicken, Markisenhalter und seitliche Wasserableitung.',
-  },
-  {
-    edge: 'Rechte Seitenkante',
-    marginCm: SAFE_MARGINS.right,
-    reason: 'Freiraum für Markise (Schiebetürseite), Dachreling und Kabeldurchführung.',
-  },
-] as const;
-
 /**
  * Statische, serverseitig gerenderte Fachdokumentation unterhalb des
  * interaktiven Dachplaners auf `/tools/dach/`.
@@ -47,6 +27,8 @@ const SAFE_MARGIN_ROWS = [
  * (identisch zum `FAQPage`-JSON-LD).
  */
 export function DachSeoContent() {
+  const pinCards = pinCardsForPath('/tools/dach/');
+
   return (
     <div className="border-t border-rule bg-paper text-ink">
       <div className="mx-auto w-full max-w-5xl space-y-12 px-5 py-12">
@@ -209,6 +191,8 @@ export function DachSeoContent() {
             <FaqAkkordeon entries={DACH_FAQ} />
           </div>
         </section>
+
+        <PinPreviewSection pins={pinCards} />
 
         <ContentRevisionStamp path="/tools/dach/" className="border-t border-rule pt-4" />
       </div>

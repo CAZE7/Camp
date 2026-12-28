@@ -208,26 +208,30 @@ describe('Architektur: eine Quelle für Abstände und Kosten (ADR 0015)', () => 
    * Der Import-Pfad wird deshalb mitgeprüft: Eine einzelne Anbindung ist
    * wertlos, wenn sie das Modul erwischt, das im Browser nicht lädt.
    */
-  it('elkjs wird an genau einer Stelle und nur gebündelt eingebunden', () => {
+  it('elkjs wird nur im ELK-Runner-Modul (runner + worker) und nur gebündelt eingebunden', () => {
     // Nur echte Ladeanweisungen zaehlen, und nur ausserhalb von Tests: Dieser
     // Test nennt elkjs selbst mehrfach im Prosatext und wuerde sich sonst
     // selbst als Verstoss melden.
     const LOADS_ELKJS = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)['"]elkjs(\/[^'"]*)?['"]/;
-    const importers = SOURCES.filter(
-      (file) => !/\.test\.tsx?$/.test(file) && LOADS_ELKJS.test(read(file))
-    ).map(rel);
+    const importers = SOURCES.filter((file) => !/\.test\.tsx?$/.test(file) && LOADS_ELKJS.test(read(file)))
+      .map(rel)
+      .sort();
 
+    const allowed = ['lib/routing/elk/elk.worker.ts', 'lib/routing/elk/runner.ts'];
     expect(
       importers,
-      'elkjs darf nur von lib/routing/elk/runner.ts geladen werden.\n' +
+      'elkjs darf nur im ELK-Runner-Modul (lib/routing/elk/runner.ts und lib/routing/elk/elk.worker.ts) geladen werden.\n' +
         'Alle anderen Layout-Pfade gehen über layoutWithElk(). Gefunden in:\n  ' +
         importers.join('\n  ')
-    ).toEqual(['lib/routing/elk/runner.ts']);
+    ).toEqual(allowed);
 
-    const runner = read(join(ROOT, 'lib/routing/elk/runner.ts'));
-    expect(runner, "Nur 'elkjs/lib/elk.bundled.js' laedt ohne die Abhaengigkeit 'web-worker'.").toMatch(
-      /['"]elkjs\/lib\/elk\.bundled\.js['"]/
-    );
-    expect(runner).not.toMatch(/(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)['"]elkjs['"]/);
+    for (const file of allowed) {
+      const source = read(join(ROOT, file));
+      expect(
+        source,
+        `${file}: Nur 'elkjs/lib/elk.bundled.js' laedt ohne die Abhaengigkeit 'web-worker'.`
+      ).toMatch(/['"]elkjs\/lib\/elk\.bundled\.js['"]/);
+      expect(source).not.toMatch(/(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)['"]elkjs['"]/);
+    }
   });
 });

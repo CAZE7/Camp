@@ -1,12 +1,15 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
+import { resolveConsumer230vEfficiency } from '../../../lib/domain/converterEfficiency';
+import { resolveFusedBusbarPlusSlotForEdge } from '../../../lib/domain/fusedBusbar';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { getEdgeDomain } from '../../../lib/electrical';
-import { getSystemVoltage, VDE_INVERTER_EFFICIENCY } from '../../../lib/vde-standards';
+import { isHeaterConsumer } from '../../../lib/energyBalance';
+import { getSystemVoltage } from '../../../lib/vde-standards';
 import type { PlannerError } from '../../../lib/planner/plannerError';
-import { nodeLabelOf, safeText } from '../../../lib/safeText';
+import { nodeLabelOf } from '../../../lib/safeText';
 import { compareIds } from '../../../lib/sortOrder';
-import { designatorMapFor } from '../../nodes/designators';
+import { designatorMapFor, resolvedDesignator } from '../../nodes/designators';
 import { traceCircuit } from './circuitTrace';
 import { normalizeDisplayVoltage } from './systemVoltageLabel';
 
@@ -60,6 +63,7 @@ const FUSE_TYPE_LABELS: Record<string, string> = {
   anl: 'ANL',
   mrbf: 'MRBF',
   classT: 'Class T',
+  'ul248-classT': 'Class T',
   mcb: 'LS',
   rcbo: 'FI/LS',
 };
@@ -71,15 +75,93 @@ function formatFuseLabel(fuseSizeA: number | null, fuseType: string | null, acKi
   return suffix ? `${fuseSizeA} A ${suffix}` : `${fuseSizeA} A`;
 }
 
-function isHeaterConsumer(node: Node): boolean {
-  const label = safeText(node.data?.label).toLowerCase();
-  return (
-    node.type === 'heater' || label.includes('heiz') || label.includes('heater') || label.includes('autoterm')
-  );
+interface ResolvedCircuitProtection {
+  nodeId: string;
+  rating: number | null;
+  fuseType: string | null;
+}
+
+/**
+ * Wählt im getracten Stromkreis die Sicherungsquelle (Sicherungsknoten oder
+ * abgesicherter `fusedBusbar`-Slot) mit dem kürzesten Graph-Hop-Abstand zum
+ * Verbraucher (BFS, deterministischer Tie-Breaker über ID).
+ */
+function findClosestCircuitProtection(
+  startNodeId: string,
+  circuitNodeIds: readonly string[],
+  circuitEdgeIds: readonly string[],
+  edges: readonly Edge<CableEdgeData>[],
+  nodeById: ReadonlyMap<string, Node>
+): ResolvedCircuitProtection | undefined {
+  const circuitEdgeSet = new Set(circuitEdgeIds);
+  const adjacency = new Map<string, Array<{ neighborId: string; edge: Edge<CableEdgeData> }>>();
+  for (const edge of edges) {
+    if (!circuitEdgeSet.has(edge.id)) continue;
+    const fromTarget = adjacency.get(edge.target) ?? [];
+    fromTarget.push({ neighborId: edge.source, edge });
+    adjacency.set(edge.target, fromTarget);
+    const fromSource = adjacency.get(edge.source) ?? [];
+    fromSource.push({ neighborId: edge.target, edge });
+    adjacency.set(edge.source, fromSource);
+  }
+  for (const links of adjacency.values()) {
+    links.sort((a, b) => compareIds(a.neighborId, b.neighborId) || compareIds(a.edge.id, b.edge.id));
+  }
+
+  const visited = new Set<string>([startNodeId]);
+  let frontier: string[] = [startNodeId];
+  while (frontier.length > 0) {
+    const nextFrontier: string[] = [];
+    const foundProtections: ResolvedCircuitProtection[] = [];
+    for (const current of frontier) {
+      for (const { neighborId, edge } of adjacency.get(current) ?? []) {
+        const node = nodeById.get(neighborId);
+        const resolvedSlot = resolveFusedBusbarPlusSlotForEdge(
+          edge,
+          nodeById.get(edge.source),
+          nodeById.get(edge.target)
+        );
+        if (resolvedSlot && resolvedSlot.node.id === neighborId) {
+          foundProtections.push({
+            nodeId: resolvedSlot.node.id,
+            rating: resolvedSlot.slot.rating,
+            fuseType: resolvedSlot.slot.fuseType,
+          });
+        }
+        if (visited.has(neighborId)) continue;
+        visited.add(neighborId);
+        if (node?.type === 'fuse') {
+          const rawRating = (node.data as { rating?: unknown } | undefined)?.rating;
+          const rating = typeof rawRating === 'number' && Number.isFinite(rawRating) ? rawRating : null;
+          const rawFuseType = (node.data as { fuseType?: unknown } | undefined)?.fuseType;
+          const fuseType = typeof rawFuseType === 'string' ? rawFuseType : null;
+          foundProtections.push({ nodeId: node.id, rating, fuseType });
+        }
+        nextFrontier.push(neighborId);
+      }
+    }
+    if (foundProtections.length > 0) {
+      foundProtections.sort((a, b) => compareIds(a.nodeId, b.nodeId));
+      return foundProtections[0];
+    }
+    frontier = nextFrontier;
+  }
+
+  const fallbackFuse = circuitNodeIds.map((id) => nodeById.get(id)).find((node) => node?.type === 'fuse');
+  if (!fallbackFuse) return undefined;
+  const rawRating = (fallbackFuse.data as { rating?: unknown } | undefined)?.rating;
+  const rawFuseType = (fallbackFuse.data as { fuseType?: unknown } | undefined)?.fuseType;
+  return {
+    nodeId: fallbackFuse.id,
+    rating: typeof rawRating === 'number' && Number.isFinite(rawRating) ? rawRating : null,
+    fuseType: typeof rawFuseType === 'string' ? rawFuseType : null,
+  };
 }
 
 function computeDailyAh(
   node: Node,
+  nodes: readonly Node[],
+  edges: readonly Edge[],
   sysVoltage: number,
   season: 'summer' | 'winter'
 ): { watts: number; hoursPerDay: number; dailyAh: number } {
@@ -90,7 +172,8 @@ function computeDailyAh(
     return { watts, hoursPerDay, dailyAh: 0 };
   }
   if (node.type === 'consumer230v') {
-    const ah = ((watts / sysVoltage) * hoursPerDay) / Number(VDE_INVERTER_EFFICIENCY);
+    const inverterEff = resolveConsumer230vEfficiency(node, nodes, edges).fraction;
+    const ah = ((watts / sysVoltage) * hoursPerDay) / inverterEff;
     return { watts, hoursPerDay, dailyAh: Math.round(ah * 100) / 100 };
   }
   let ah = (watts / sysVoltage) * hoursPerDay;
@@ -127,7 +210,7 @@ function resolveCircuitStatus(
   if (!hasFeedEdge) {
     return { status: 'warning', statusMessage: 'Nicht angeschlossen' };
   }
-  if (domain === 'DC_12V' && (fuseSizeA === null || fuseSizeA <= 0)) {
+  if ((domain === 'DC_12V' || domain === 'AC_230V') && (fuseSizeA === null || fuseSizeA <= 0)) {
     return { status: 'warning', statusMessage: 'Keine Sicherung eingetragen' };
   }
   return { status: 'ok', statusMessage: 'OK' };
@@ -173,22 +256,33 @@ export function deriveCircuitTable(
         : (refEdge?.data?.edgeDomain ??
           getEdgeDomain(sourceType, targetType, refEdge?.sourceHandle, refEdge?.targetHandle));
 
-    // Sicherungsdaten aus der primären Zuleitung oder vorgelagertem Sicherungskasten.
+    // Sicherungsdaten aus fusedBusbar-Slot (Single Source of Truth), primärer Zuleitung oder vorgelagertem Sicherungskasten.
+    const refSlot = refEdge
+      ? resolveFusedBusbarPlusSlotForEdge(refEdge, nodeById.get(refEdge.source), nodeById.get(refEdge.target))
+      : null;
     const refFuse =
-      typeof refEdge?.data?.fuseSize === 'number' && Number.isFinite(refEdge.data.fuseSize)
+      refSlot?.slot.rating ??
+      (typeof refEdge?.data?.fuseSize === 'number' &&
+      Number.isFinite(refEdge.data.fuseSize) &&
+      refEdge.data.fuseSize > 0
         ? refEdge.data.fuseSize
-        : null;
-    const fuseNode = circuitNodeIds.map((id) => nodeById.get(id)).find((node) => node?.type === 'fuse');
-    const fuseNodeRating =
-      typeof (fuseNode?.data as { rating?: unknown } | undefined)?.rating === 'number'
-        ? Number((fuseNode?.data as { rating?: number }).rating)
-        : null;
-    const fuseSizeA = refFuse ?? fuseNodeRating;
-    const fuseType =
-      (typeof refEdge?.data?.fuseType === 'string' ? refEdge.data.fuseType : null) ??
-      (typeof (fuseNode?.data as { fuseType?: unknown } | undefined)?.fuseType === 'string'
-        ? String((fuseNode?.data as { fuseType?: string }).fuseType)
         : null);
+    const protection = findClosestCircuitProtection(
+      consumer.id,
+      circuitNodeIds,
+      circuitEdgeIds,
+      edges,
+      nodeById
+    );
+    const fuseSizeA = refFuse ?? protection?.rating ?? null;
+    const fuseType =
+      (refSlot
+        ? refSlot.slot.fuseType
+        : typeof refEdge?.data?.fuseType === 'string'
+          ? refEdge.data.fuseType
+          : null) ??
+      protection?.fuseType ??
+      null;
     const acKind = refEdge?.data?.acProtection?.kind ?? null;
 
     // Adernzahl: AC = 3 (L/N/PE), DC = 2 (+/−) sobald Hin- und Rückleiter oder DC-Kreis.
@@ -208,7 +302,13 @@ export function deriveCircuitTable(
 
     const currentA = refEdge ? (currentModel.byEdgeId.get(refEdge.id)?.operatingCurrent ?? null) : null;
 
-    const { watts, hoursPerDay, dailyAh } = computeDailyAh(consumer, sysVoltage, season);
+    const { watts, hoursPerDay, dailyAh } = computeDailyAh(
+      consumer,
+      nodes as Node[],
+      edges as Edge[],
+      sysVoltage,
+      season
+    );
 
     // Status anhand der direkten Kanten + Verbraucher-Knoten (nicht des gesamten
     // Upstream-Hauptstrangs, damit ein Batterie-Hinweis nicht alle Kreise rot färbt).
@@ -226,12 +326,14 @@ export function deriveCircuitTable(
       id: consumer.id,
       consumerNodeId: consumer.id,
       consumerLabel: nodeLabelOf(consumer, 'Verbraucher'),
-      designator: designators.get(consumer.id) ?? '',
+      designator:
+        resolvedDesignator(designators, consumer.id, consumer.data as { designator?: unknown } | undefined) ??
+        '',
       domain,
       fuseSizeA,
       fuseType,
       fuseLabel: formatFuseLabel(fuseSizeA, fuseType, acKind),
-      fuseNodeId: fuseNode?.id ?? null,
+      fuseNodeId: protection?.nodeId ?? null,
       primaryEdgeId: refEdge?.id ?? null,
       circuitNodeIds,
       circuitEdgeIds,
@@ -325,8 +427,8 @@ export function getCircuitTableComputeCount(): number {
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   const raw = value === null || value === undefined ? '' : String(value);
-  // Neutralize spreadsheet formula injection (=, +, -, @ at start).
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  // Neutralize spreadsheet formula injection (=, +, -, @, \t, \r at start).
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n;]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }

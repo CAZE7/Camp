@@ -1,11 +1,20 @@
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
-import type { PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
+import { readFusedBusbarSlots } from '../../../lib/domain/fusedBusbar';
+import { formatWireId } from '../../../lib/domain/terminals';
+import { FUSE_TYPE_LABELS, isFuseType } from '../../../lib/shortCircuit';
+import type { PlanView, PlannerFlowNode, PlannerWaterEdge } from '../../../store/slices/types';
+import type { SingleLineProjection } from './singleLineProjection';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
+import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorModel';
 import { labelOfType } from '../../registry';
 
 /** Window CustomEvent name used to open or re-focus the canvas search bar. */
 export const OPEN_CANVAS_SEARCH_EVENT = 'planner-open-canvas-search';
+/** Window CustomEvent name used to close the canvas search bar (e.g. from global Escape). */
+export const CLOSE_CANVAS_SEARCH_EVENT = 'planner-close-canvas-search';
+/** Window CustomEvent name dispatched when the canvas search bar opens or closes. */
+export const CANVAS_SEARCH_STATE_EVENT = 'planner-canvas-search-state';
 
 export interface CanvasSearchMatch {
   id: string;
@@ -14,10 +23,14 @@ export interface CanvasSearchMatch {
   title: string;
   subtitle: string;
   typeLabel: string;
+  /** Kurzer deutscher Ansichtshinweis im Einlinienplan (z. B. „Detailplan“ oder „Gebündelt“). */
+  viewHint?: string;
 }
 
 export interface CanvasSearchSource {
   viewMode: 'electric' | 'water';
+  planView?: PlanView;
+  singleLineProjection?: SingleLineProjection | null;
   nodes: readonly PlannerFlowNode[];
   edges: readonly Edge<CableEdgeData>[];
   waterNodes: readonly PlannerFlowNode[];
@@ -30,8 +43,9 @@ const DOMAIN_LABELS: Record<NonNullable<CableEdgeData['edgeDomain']>, string> = 
   Solar: 'Solar',
 };
 
-const PIPE_TYPE_LABELS: Record<'fresh' | 'gray', string> = {
+const PIPE_TYPE_LABELS: Record<'fresh' | 'hot' | 'gray', string> = {
   fresh: 'Frischwasser',
+  hot: 'Warmwasser',
   gray: 'Grauwasser',
 };
 
@@ -61,13 +75,22 @@ function buildNodeSubtitle(node: PlannerFlowNode, typeLabel: string): string {
   const parts: string[] = [];
   if (typeLabel) parts.push(typeLabel);
 
+  const amps = readNumber(data?.amps);
+  const rating = readNumber(data?.rating);
+  const transferSwitchAmps = readNumber(data?.transferSwitchAmps);
+  const chargerAmps = readNumber(data?.chargerAmps);
   const watts = readNumber(data?.watts);
   const capacity = readNumber(data?.capacity);
   const continuousPower = readNumber(data?.continuousPower);
-  const maxChargeCurrent = readNumber(data?.maxChargeCurrent);
 
-  if (maxChargeCurrent !== undefined && maxChargeCurrent > 0) {
-    parts.push(`${formatNumberDe(maxChargeCurrent)} A`);
+  const primaryAmps =
+    (amps !== undefined && amps > 0 ? amps : undefined) ??
+    (rating !== undefined && rating > 0 ? rating : undefined) ??
+    (transferSwitchAmps !== undefined && transferSwitchAmps > 0 ? transferSwitchAmps : undefined) ??
+    (chargerAmps !== undefined && chargerAmps > 0 ? chargerAmps : undefined);
+
+  if (primaryAmps !== undefined) {
+    parts.push(`${formatNumberDe(primaryAmps)} A`);
   } else if (capacity !== undefined && capacity > 0) {
     parts.push(`${formatNumberDe(capacity)} Ah`);
   } else if (continuousPower !== undefined && continuousPower > 0) {
@@ -139,6 +162,8 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
   if (!needle) return [];
 
   const isWater = source.viewMode === 'water';
+  const activeSingleLineProjection =
+    !isWater && source.planView === 'single-line' ? (source.singleLineProjection ?? null) : null;
   const activeNodes = (isWater ? source.waterNodes : source.nodes).filter(
     (node) => !isPresentationOnlyNode(node)
   );
@@ -146,6 +171,7 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
   for (const node of activeNodes) {
     nodeById.set(node.id, node);
   }
+  const designators = designatorMapFor(activeNodes);
 
   const ranked: Array<{ rank: number; order: number; match: CanvasSearchMatch }> = [];
   let order = 0;
@@ -153,13 +179,44 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
   for (const node of activeNodes) {
     const data = node.data as Record<string, unknown> | undefined;
     const label = readString(data?.label);
-    const designator = readString(data?.designator);
+    const designator = resolvedDesignator(designators, node.id, data) ?? '';
     const manufacturer = readString(data?.manufacturer);
     const model = readString(data?.model);
+    const presetId = readString(data?.presetId);
+    const bankId = readString(data?.bankId);
+    const fuseType = readString(data?.fuseType);
+    const fuseTypeLabel = isFuseType(fuseType) ? FUSE_TYPE_LABELS[fuseType] : '';
+    const rcdType = readString(data?.rcdType);
+    const controlSignal = readString(data?.controlSignal);
+    const eblModel = readString(data?.eblModel);
+    const slotSearchTerms =
+      node.type === 'fusedBusbar'
+        ? readFusedBusbarSlots(data).flatMap((slot) => [
+            slot.label,
+            slot.fuseType ?? '',
+            slot.fuseType ? FUSE_TYPE_LABELS[slot.fuseType] : '',
+          ])
+        : [];
     const nodeType = readString(node.type);
     const typeLabel = labelOfType(node.type, nodeType || 'Bauteil');
 
-    const haystack = [label, designator, manufacturer, model, nodeType, typeLabel]
+    const haystack = [
+      label,
+      designator,
+      manufacturer,
+      model,
+      eblModel,
+      presetId,
+      bankId,
+      fuseType,
+      fuseTypeLabel,
+      ...slotSearchTerms,
+      rcdType,
+      rcdType ? `typ ${rcdType}` : '',
+      controlSignal,
+      nodeType,
+      typeLabel,
+    ]
       .filter(Boolean)
       .join(' ')
       .toLowerCase();
@@ -174,6 +231,7 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
     else if (lowerLabel.startsWith(needle)) rank = 2;
 
     const title = label || typeLabel;
+    const viewHint = activeSingleLineProjection?.hiddenNodeIds.has(node.id) ? 'Detailplan' : undefined;
     ranked.push({
       rank,
       order: order++,
@@ -184,6 +242,7 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
         title,
         subtitle: buildNodeSubtitle(node, typeLabel),
         typeLabel,
+        ...(viewHint ? { viewHint } : {}),
       },
     });
   }
@@ -194,12 +253,12 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
       const targetNode = nodeById.get(edge.target);
       const sourceLabel = sourceNode ? nodeDisplayLabel(sourceNode) : edge.source;
       const targetLabel = targetNode ? nodeDisplayLabel(targetNode) : edge.target;
-      const sourceDesignator = readString(
-        (sourceNode?.data as Record<string, unknown> | undefined)?.designator
-      );
-      const targetDesignator = readString(
-        (targetNode?.data as Record<string, unknown> | undefined)?.designator
-      );
+      const sourceDesignator = sourceNode
+        ? (resolvedDesignator(designators, sourceNode.id, sourceNode.data) ?? '')
+        : '';
+      const targetDesignator = targetNode
+        ? (resolvedDesignator(designators, targetNode.id, targetNode.data) ?? '')
+        : '';
       const pipeType = edge.data?.pipeType;
       const pipeTypeLabel = pipeType ? PIPE_TYPE_LABELS[pipeType] : '';
       const length = readNumber(edge.data?.length);
@@ -233,13 +292,22 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
       });
     }
   } else {
-    for (const edge of source.edges) {
+    for (let index = 0; index < source.edges.length; index++) {
+      const edge = source.edges[index];
+      if (!edge) continue;
+      const wireId = formatWireId(index);
       const sourceNode = nodeById.get(edge.source);
       const targetNode = nodeById.get(edge.target);
       const sourceData = sourceNode?.data as Record<string, unknown> | undefined;
       const targetData = targetNode?.data as Record<string, unknown> | undefined;
       const sourceLabel = sourceNode ? nodeDisplayLabel(sourceNode) : edge.source;
       const targetLabel = targetNode ? nodeDisplayLabel(targetNode) : edge.target;
+      const sourceDesignator = sourceNode
+        ? (resolvedDesignator(designators, sourceNode.id, sourceData) ?? '')
+        : '';
+      const targetDesignator = targetNode
+        ? (resolvedDesignator(designators, targetNode.id, targetData) ?? '')
+        : '';
 
       const data = edge.data;
       const fuseSize = readNumber(data?.fuseSize);
@@ -249,6 +317,7 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
       const domainLabel = data?.edgeDomain ? DOMAIN_LABELS[data.edgeDomain] : '';
 
       const haystack = [
+        wireId,
         fuseSize !== undefined ? `${fuseSize} ${fuseSize}a ${fuseSize} a` : '',
         fuseType,
         crossSection !== undefined
@@ -258,8 +327,8 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
         domainLabel,
         sourceLabel,
         targetLabel,
-        readString(sourceData?.designator),
-        readString(targetData?.designator),
+        sourceDesignator,
+        targetDesignator,
         readString(sourceData?.manufacturer),
         readString(sourceData?.model),
         readString(targetData?.manufacturer),
@@ -272,15 +341,32 @@ export function searchCanvasElements(query: string, source: CanvasSearchSource):
 
       if (!haystack.includes(needle)) continue;
 
+      const lowerWireId = wireId.toLowerCase();
+      const edgeRank = lowerWireId === needle || lowerWireId.startsWith(needle) ? 4 : 5;
+      let viewHint: string | undefined;
+      if (activeSingleLineProjection) {
+        const primaryId = activeSingleLineProjection.edgeIdToPrimaryId.get(edge.id);
+        if (primaryId !== undefined && primaryId !== edge.id) {
+          viewHint = 'Gebündelt';
+        } else if (
+          activeSingleLineProjection.hiddenNodeIds.has(edge.source) ||
+          activeSingleLineProjection.hiddenNodeIds.has(edge.target)
+        ) {
+          viewHint = 'Detailplan';
+        }
+      }
+
       ranked.push({
-        rank: 4,
+        rank: edgeRank,
         order: order++,
         match: {
           id: edge.id,
           elementType: 'edge',
+          designator: wireId,
           title: `${sourceLabel} → ${targetLabel}`,
           subtitle: buildElectricEdgeSubtitle(data),
           typeLabel: 'Kabel',
+          ...(viewHint ? { viewHint } : {}),
         },
       });
     }

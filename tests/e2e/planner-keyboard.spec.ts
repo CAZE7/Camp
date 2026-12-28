@@ -36,7 +36,9 @@ async function focusSearchByTab(page: Page): Promise<void> {
 
 async function focusSearchWithShiftTab(page: Page): Promise<void> {
   const search = page.getByTestId('sidebar-search');
-  for (let index = 0; index < 8; index += 1) {
+  const brandFilterCount = await page.getByTestId('sidebar-brand-filters').getByRole('button').count();
+  const maxSteps = Math.max(20, brandFilterCount + 6);
+  for (let index = 0; index < maxSteps; index += 1) {
     if (await search.evaluate((element) => element === document.activeElement)) return;
     await page.keyboard.press('Shift+Tab');
   }
@@ -192,6 +194,9 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     await expect(closeHelp).toBeFocused();
     await expect(help).toContainText('Verbindung beginnen oder abschließen');
     await expect(help).toContainText('Ausgewähltes Bauteil verschieben');
+    const shortcutList = help.getByRole('region', { name: 'Liste der Tastaturkürzel' });
+    await page.keyboard.press('Tab');
+    await expect(shortcutList).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(closeHelp).toBeFocused();
     await page.keyboard.press('Escape');
@@ -213,5 +218,95 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     await expect(removableBusbar).toHaveCount(0);
     await expect(page.locator(NODE_SELECTOR)).toHaveCount(2);
     await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+  });
+
+  test('Stromkreise- und Einlinien-Ansicht sperren Element-Bearbeitung im Menü und per Tastatur', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Die Ansichts-Sperre wird einmal im Desktop-Projekt geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+
+    // Load the Wochenend template from the onboarding wizard.
+    await page.getByRole('button', { name: /Feste Vorlagen ansehen/i }).click();
+    await page
+      .getByRole('button', { name: /Wochenend/i })
+      .first()
+      .click();
+    await expect.poll(() => page.locator(NODE_SELECTOR).count()).toBeGreaterThan(2);
+    const initialNodeCount = await page.locator(NODE_SELECTOR).count();
+
+    // Switch to Stromkreise view and click a consumer row (which traces & selects the upstream circuit).
+    await page.getByTestId('plan-view-circuits').click();
+    await expect(page.getByTestId('circuit-table-view')).toBeVisible();
+    const firstCircuitRow = page.locator('[data-testid^="circuit-row-"]').first();
+    await expect(firstCircuitRow).toBeVisible();
+    await firstCircuitRow.click();
+
+    // Inspector must not expose multi-selection duplicate/delete buttons in Stromkreise.
+    await expect(page.getByTestId('inspector-multi-duplicate')).toHaveCount(0);
+    await expect(page.getByTestId('inspector-multi-delete')).toHaveCount(0);
+
+    // Open Bearbeiten menu and verify all four element edit commands are disabled with German Detailplan hint.
+    await page.getByTestId('menubar-bearbeiten').click();
+    const editMenu = page.locator('.cad-menu[role="menu"]');
+    await expect(editMenu).toBeVisible();
+
+    for (const label of ['Duplizieren', 'Kopieren', 'Einfügen', 'Auswahl löschen']) {
+      const item = editMenu.getByRole('menuitem', { name: new RegExp(label) });
+      await expect(item).toBeDisabled();
+      await expect(item).toContainText('Nur im Detailplan');
+      await expect(item).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
+    }
+
+    // Close menu and verify keyboard shortcuts perform no mutation and open no confirmation dialog.
+    await page.keyboard.press('Escape');
+    await expect(editMenu).toBeHidden();
+
+    const confirmation = page.getByRole('dialog', { name: 'Bitte bestätigen' });
+    for (const shortcut of ['Delete', 'Backspace', 'Control+d', 'Control+c', 'Control+v']) {
+      await page.keyboard.press(shortcut);
+      await expect(confirmation).toBeHidden();
+    }
+
+    // Switch to Einlinien view and verify shortcuts and Bearbeiten menu stay locked.
+    await page.getByTestId('plan-view-single-line').click();
+    await expect(page.getByTestId('circuit-table-view')).toBeHidden();
+    for (const shortcut of ['Delete', 'Backspace', 'Control+d', 'Control+c', 'Control+v']) {
+      await page.keyboard.press(shortcut);
+      await expect(confirmation).toBeHidden();
+    }
+
+    await page.getByTestId('menubar-bearbeiten').click();
+    await expect(editMenu).toBeVisible();
+    for (const label of ['Duplizieren', 'Kopieren', 'Einfügen', 'Auswahl löschen']) {
+      const item = editMenu.getByRole('menuitem', { name: new RegExp(label) });
+      await expect(item).toBeDisabled();
+      await expect(item).toContainText('Nur im Detailplan');
+    }
+    await page.keyboard.press('Escape');
+
+    // Switch back to Detailplan: node count is intact and editing is restored.
+    await page.getByTestId('plan-view-detail').click();
+    await expect.poll(() => page.locator(NODE_SELECTOR).count()).toBe(initialNodeCount);
+
+    await page.locator(NODE_SELECTOR).first().click();
+    await page.getByTestId('menubar-bearbeiten').click();
+    await expect(editMenu.getByRole('menuitem', { name: /Duplizieren/ })).toBeEnabled();
+    await expect(editMenu.getByRole('menuitem', { name: /Kopieren/ })).toBeEnabled();
+    await expect(editMenu.getByRole('menuitem', { name: /Auswahl löschen/ })).toBeEnabled();
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.press('Delete');
+    await expect(confirmation).toBeVisible();
+    await confirmation.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(confirmation).toBeHidden();
   });
 });

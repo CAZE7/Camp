@@ -23,10 +23,11 @@ import { siteUrl } from '@/lib/site';
 import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
 import { collectPageNormCitations, resolveNormCitations } from '@/lib/seo/normCatalog';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
+import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
 import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
 
-import { breadcrumbsFor } from './Breadcrumbs';
+import { breadcrumbsFor } from './breadcrumbsFor';
 import { PinPreviewSection } from './PinPreviewSection';
 import { RichText } from './RichText';
 
@@ -51,12 +52,15 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
 
   const faqEntries = page.faq ?? [];
   const collection = page.collection ?? [];
-  const collectionId = collection.length > 0 ? pageNodeId(page.path, 'itemlist') : undefined;
-  const articleId = collectionId ? undefined : pageNodeId(page.path, 'article');
-  const topicLabel = topicOf(page.topicId).label;
+  const isCollection = collection.length > 0;
+  const itemListEntries = isCollection ? collection : (page.itemList ?? []);
+  const itemListId = itemListEntries.length > 0 ? pageNodeId(page.path, 'itemlist') : undefined;
+  const articleId = isCollection ? undefined : pageNodeId(page.path, 'article');
+  const topic = topicOf(page.topicId);
   const appCapabilities = calculatorId
     ? (pageByPath(page.path)?.webApplication ?? webApplicationForCalculator(calculatorId))
     : undefined;
+  const deepLink = toolDeepLinkByPath(page.path);
   // Dieselbe Liste wie die Bild-Sitemap. Mit leerer Liste bleibt der Graph
   // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
   const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
@@ -65,6 +69,8 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
     bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
   const articleCitations = collectPageNormCitations(page.sources);
 
+  const hasExtraWebApplication = extraNodes.some((node) => node['@type'] === 'WebApplication');
+
   return jsonLdGraph([
     webPageNode({
       path: page.path,
@@ -72,14 +78,18 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       description: page.description,
       dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
-      type: collectionId ? 'CollectionPage' : 'WebPage',
-      mainEntityId: collectionId ?? (hasCalculator ? pageNodeId(page.path, 'webapplication') : articleId),
+      type: isCollection ? 'CollectionPage' : 'WebPage',
+      mainEntityId: isCollection
+        ? itemListId
+        : hasCalculator || hasExtraWebApplication
+          ? pageNodeId(page.path, 'webapplication')
+          : articleId,
       ...(bildKnoten.length > 0 ? { images: bildKnoten } : {}),
       hasPartIds: [
         ...(articleId ? [articleId] : []),
         ...(faqEntries.length > 0 ? [pageNodeId(page.path, 'faq')] : []),
         pageNodeId(page.path, 'breadcrumb'),
-        ...(collectionId || extraNodes.some((node) => node['@type'] === 'ItemList')
+        ...(itemListId || extraNodes.some((node) => node['@type'] === 'ItemList')
           ? [pageNodeId(page.path, 'itemlist')]
           : []),
       ],
@@ -94,7 +104,7 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
             datePublished: page.contentRevision,
             dateModified: page.contentRevision,
             image: articleImage,
-            about: topicLabel,
+            about: topic,
             pageId,
             ...(articleCitations.length > 0 ? { citations: articleCitations } : {}),
           }),
@@ -115,18 +125,26 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
                     ? 'Spannungsfall'
                     : calculatorId === 'wechselrichter'
                       ? 'Wechselrichterauslegung'
-                      : 'Leitungsbemessung',
+                      : calculatorId === 'ladebooster'
+                        ? 'Ladestromauslegung'
+                        : 'Leitungsbemessung',
+            pageId,
+            dateModified: page.contentRevision,
+            screenshot: articleImage,
             ...(appCapabilities
               ? {
                   features: appCapabilities.features,
                   browserRequirements: appCapabilities.browserRequirements,
                 }
               : {}),
+            ...(deepLink ? { potentialAction: potentialActionInputForTool(deepLink) } : {}),
           }),
         ]
       : []),
     ...(faqEntries.length > 0 ? [faqNode({ path: page.path, entries: faqEntries, pageId })] : []),
-    ...(collectionId ? [collectionItemListNode({ path: page.path, name: page.h1, items: collection })] : []),
+    ...(itemListId
+      ? [collectionItemListNode({ path: page.path, name: page.h1, items: itemListEntries })]
+      : []),
     ...extraNodes,
   ]);
 }
@@ -463,18 +481,32 @@ function Section({ section }: { section: ContentSection }) {
 
       {section.links && section.links.length > 0 && (
         <ul className="prose-measure mt-4 space-y-2">
-          {section.links.map((link) => (
-            <li key={link.href} className="border-t border-rule pt-2">
-              <Link href={link.href} className="font-medium text-ink underline-offset-2 hover:underline">
-                {link.label}
-              </Link>
-              {link.description && (
-                <span className="ml-2 text-base text-ink-soft">
-                  <RichText text={link.description} />
-                </span>
-              )}
-            </li>
-          ))}
+          {section.links.map((link) =>
+            link.variant === 'primary' ? (
+              <li key={link.href} className="pt-1">
+                <Link href={link.href} className={buttonVariants({ variant: 'default' })}>
+                  {link.label}
+                  <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
+                </Link>
+                {link.description && (
+                  <p className="mt-2 text-base text-ink-soft">
+                    <RichText text={link.description} />
+                  </p>
+                )}
+              </li>
+            ) : (
+              <li key={link.href} className="border-t border-rule pt-2">
+                <Link href={link.href} className="font-medium text-ink underline-offset-2 hover:underline">
+                  {link.label}
+                </Link>
+                {link.description && (
+                  <span className="ml-2 text-base text-ink-soft">
+                    <RichText text={link.description} />
+                  </span>
+                )}
+              </li>
+            )
+          )}
         </ul>
       )}
     </section>

@@ -7,21 +7,34 @@
  * `lib/seo/llms.ts`.
  */
 
+import { formatCrossSectionRange } from '../../ampacityFormat';
+import { SYSTEM_VOLTAGES } from '../../cableSizing';
+import {
+  formatAllowedVoltageDropList,
+  formatHyphenatedVoltageList,
+  formatVoltageList,
+} from '../../voltageFormat';
+import { PLANNER_CAPABILITY_STATIC_DESCRIPTIONS } from '../plannerCapabilities';
 import type { ContentLink, ContentSection, FaqEntry, RichText } from '../types';
+
+const DC_HYPHEN_UND = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'und');
+const DC_VOLTAGES_ODER = formatVoltageList(SYSTEM_VOLTAGES, 'oder');
+const ALLOWED_VOLTAGE_DROPS = formatAllowedVoltageDropList(SYSTEM_VOLTAGES);
+const CROSS_SECTION_RANGE = formatCrossSectionRange();
 
 /** So funktioniert der Planer — die drei Schritte unter der Zeichenfläche. */
 export const PLANER_SCHRITTE: readonly { titel: string; text: string }[] = [
   {
-    titel: 'Bauteile auf die Zeichenfläche ziehen',
-    text: 'LiFePO4- oder AGM-Batterie, Ladebooster, MPPT-Solarregler, Wechselrichter, Sicherungskasten und Verbraucher aus dem Bauteilkatalog auf die Fläche ziehen und beschriften — Kapazität, Leistung und Ladeleistung lassen sich an jedem Bauteil direkt ändern.',
+    titel: 'Bauteile, Batteriebänke, Powerstations oder Wassermodus anlegen',
+    text: 'LiFePO4-, AGM- oder Gel-Batterien (auch als Einzel-, Reihen-, Parallel- oder Reihen-Parallel-Bank), tragbare Powerstations (z. B. im Hybrid-Setup mit Solar, Alternator-Charger und 12-V-Verteilung), Ladebooster, MPPT-Solarregler, Wechselrichter, Sicherungskasten und Verbraucher aus dem Bauteilkatalog auf die Fläche ziehen — oder in den Wassermodus mit Frischwasser-, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter wechseln.',
   },
   {
-    titel: 'Verkabeln und automatisch berechnen lassen',
-    text: 'Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten fachgerecht und berechnet für jede Leitung Kabelquerschnitt und Sicherung — aus Strombelastbarkeit und Spannungsabfall, nicht aus Schätzwerten.',
+    titel: 'Verkabeln, Kabelplan pflegen und live prüfen',
+    text: 'Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten, berücksichtigt gemeinsame Karosseriemasse-Rückleiterpfade, blockiert unverriegelte 230-V-Doppeleinspeisungen (AC-Backfeed-Wächter) und berechnet für jede Leitung Querschnitt und Sicherung. Im synchronisierten Kabelplan-Drawer filterst, sortierst und bearbeitest du Leitungslängen direkt.',
   },
   {
-    titel: 'Stückliste und Schaltplan exportieren',
-    text: 'Stückliste mit Bauteilen, Leitungslängen, Querschnitten und Sicherungen öffnen, den Schaltplan als PNG-Bild für Foren und Gruppen exportieren oder den ganzen Plan als Link teilen — ohne Konto, der Plan bleibt lokal im Browser.',
+    titel: 'Stückliste, Kabelschuh-Liste und Druckpaket exportieren',
+    text: 'Stückliste mit endbezogener Kabelschuh-Liste öffnen, strukturierte Daten als JSON, CSV oder Foren-Markdown exportieren, das Werkstatt-Druckpaket mit Schaltplan, Punkt-zu-Punkt-Kabelplan-Tabelle und beidseitigen Kabelmarkern zum Ausschneiden als PDF drucken oder den Plan als PNG und Link teilen — ohne Konto, lokal im Browser.',
   },
 ];
 
@@ -34,31 +47,20 @@ export const PLANER_PRUEFUNG = {
   id: 'tuv-plan',
   heading: '12 V und 230 V im Plan: Unterlagen für den Prüfer',
   paragraphs: [
-    'Du zeichnest die 12-V-Anlage und die 230-V-Seite im selben Plan. Landstrom, Wechselrichter und 230-V-Verbraucher sind eigene Bauteile. Am Landstrom steht, ob ein FI mit 30 mA vorhanden ist. Am Wechselrichter trägst du denselben FI am 230-V-Ausgang ein und, wenn du ihn kennst, den Fehlerstromtyp.',
-    'Querschnitt und Sicherung jeder 12-V-Leitung kommen aus dem Modell: Strombelastbarkeit nach DIN VDE 0298-4 mit dem Faktor 0,7 und Spannungsfall mit 3 % der Nennspannung. Die Stückliste nennt Bauteile, Querschnitte, Sicherungen und die 230-V-Mantelleitung.',
-    'Den Druckbericht öffnest du aus der Stückliste. Er enthält den Schaltplan ohne das Foren-Wasserzeichen, die Stückliste und die Prüfbefunde. Im Druckdialog des Browsers speicherst du ihn als PDF. „Plan als Bild exportieren“ schreibt ein PNG mit dem Hinweis „Erstellt mit 12v-planer.de“. Einen SVG-Export gibt es nicht.',
+    'Du zeichnest die 12-V-, 24-V- oder 48-V-Anlage (inklusive Einzel-, Reihen-, Parallel- und Reihen-Parallel-Batteriebänken sowie gemeinsamer Karosseriemasse-Leitung) und die 230-V-Seite im selben Plan. Landstrom, Wechselrichter, automatische Netzvorrangschaltung (ATS) und 230-V-Verbraucher sind eigene Bauteile; ein AC-Rückspeisungsschutz (Backfeed-Wächter) verhindert und meldet unverriegelte Doppeleinspeisungen.',
+    'Querschnitt und Sicherung jeder DC-Leitung kommen aus dem Modell: Strombelastbarkeit nach DIN VDE 0298-4 mit dem Faktor 0,7 und Spannungsfall mit 3 % der Nennspannung. Stückliste, Kabelplan-Drawer und Exporte (JSON, CSV, Foren-Markdown) führen Bauteile, Querschnitte, Sicherungen, 230-V-Mantelleitungen und die endbezogene Kabelschuh-Liste aus derselben Quelle.',
+    'Das Werkstatt-Druckpaket (Druckbericht) öffnest du aus der Stückliste oder dem Kabelplan-Drawer. Es enthält den Schaltplan ohne das Foren-Wasserzeichen, die Stückliste, die Punkt-zu-Punkt-Kabelplan-Tabelle, beidseitige Kabelmarker zum Ausschneiden und die Prüfbefunde. Im Druckdialog des Browsers speicherst du es als PDF. „Plan als Bild exportieren“ schreibt ein PNG mit dem Hinweis „Erstellt mit 12v-planer.de“. Einen SVG-Export gibt es nicht.',
     'Die 230-V-Anlage nach DIN VDE 0100-721 führt und nimmt eine Elektrofachkraft ab. Der Planer ist Planung und Dokumentation. Er ersetzt diese Abnahme nicht.',
   ],
   points: [
     'Landstrom: Anschlusswert in Ampere, Netzform und FI 30 mA, ja oder nein.',
-    'Wechselrichter: Dauerleistung und FI am 230-V-Ausgang.',
+    'Wechselrichter & ATS: Dauerleistung, FI am 230-V-Ausgang und Schutz gegen unverriegelte Rückspeisung (AC-Backfeed-Wächter).',
     '230-V-Leitung: Leitungsschutzschalter oder FI/LS, wenn du sie im Plan angibst. Was fehlt, bleibt im Prüfbericht offen.',
-    '12 V: Querschnitt und Sicherung aus demselben Modell wie die Kabelquerschnitt-Tabelle.',
+    'DC-Kreise & Werkstattpaket: Querschnitt, Sicherung, gemeinsame Karosseriemasse, Punkt-zu-Punkt-Kabelplan, Kabelschuh-Liste und beidseitige Kabelmarker aus demselben Modell.',
   ],
 } as const;
 
-export const PLANER_FUNKTIONEN: readonly string[] = [
-  '12V- und 24V-Schaltplan online zeichnen — kostenlos und ohne Anmeldung',
-  'Kabelquerschnitt berechnen aus Spannungsabfall und Strombelastbarkeit (DIN VDE 0298-4)',
-  'Sicherungen dimensionieren: Die Sicherung folgt der Leitung, nie umgekehrt',
-  'LiFePO4-, AGM- und Gel-Batterien mit Entladetiefe und Energiebilanz planen',
-  'Ladebooster statt Trennrelais: geregelte Ladung der Bordbatterie während der Fahrt',
-  'Solaranlage mit MPPT-Regler, Modulleistung und Ertragsabschätzung einbinden',
-  'Wechselrichter und 230V-Kreis mit FI/RCD-Schutz planen',
-  'Massepunkte, Sicherungskasten und Sammelschiene (Busbar, Prinzip Lynx Distributor) strukturieren',
-  'Stückliste mit Kabelquerschnitten, Sicherungen und Leitungslängen erzeugen',
-  'Schaltplan als PNG-Bild mit Wasserzeichen und als Link (#plan=) teilen',
-];
+export const PLANER_FUNKTIONEN: readonly string[] = PLANNER_CAPABILITY_STATIC_DESCRIPTIONS;
 
 /** Die vier Wissensseiten, die zu den Fragen unter der Zeichenfläche passen. */
 export const PLANER_WISSENSLINKS: readonly ContentLink[] = [
@@ -102,8 +104,7 @@ export const PLANER_FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Wie berechnet der Planer den Kabelquerschnitt?',
-    answer:
-      'Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (0,36 V bei 12 V, 0,72 V bei 24 V). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von 1,5 bis 70 mm². Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.',
+    answer: `Für jede Leitung aus zwei Grenzen und nimmt die strengere: der Strombelastbarkeit nach DIN VDE 0298-4 (im Modell mit 70 % Derating) und dem Spannungsabfall mit 3 % der Nennspannung als Zielmarke (${ALLOWED_VOLTAGE_DROPS}). Gerechnet wird mit A = (2 · L · I) / (κ · ΔU) und κ = 58 m/(Ω·mm²) für Kupfer; das Ergebnis ist immer die nächste Normgröße von ${CROSS_SECTION_RANGE}. Lange Leitungen zu Kühlschrank oder Wechselrichter werden dadurch sichtbar dicker als kurze — genau das übersieht eine reine Zeichenfläche.`,
   },
   {
     question: 'Trennrelais oder Ladebooster — was gehört in den Schaltplan?',
@@ -117,8 +118,7 @@ export const PLANER_FAQ: readonly FaqEntry[] = [
   },
   {
     question: 'Für welche Fahrzeuge und Spannungen passt der Planer?',
-    answer:
-      'Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit 12 V oder 24 V — also für die Bordnetzspannungen, mit denen im Fahrzeug tatsächlich gearbeitet wird. Der Planer kennt Bauteile und Rechenregeln, keine Fahrzeugdaten: Du gibst an, was du einbaust (Batteriekapazität, Ladeleistung, Verbraucher) und wo die Leitung liegt (Länge), nicht das Fahrzeugmodell. Fahrzeugspezifische Details wie Steckerbelegungen, D+-Signal oder Anschlussorte sind deshalb nicht Teil des Planers — dafür gilt die Werkstattliteratur des Herstellers.',
+    answer: `Für Kastenwagen, Wohnmobile, Busse und Selbstausbauten mit ${DC_VOLTAGES_ODER} — also für die Bordnetzspannungen, mit denen im Fahrzeug tatsächlich gearbeitet wird. Der Planer kennt Bauteile und Rechenregeln, keine Fahrzeugdaten: Du gibst an, was du einbaust (Batteriekapazität, Ladeleistung, Verbraucher) und wo die Leitung liegt (Länge), nicht das Fahrzeugmodell. Fahrzeugspezifische Details wie Steckerbelegungen, D+-Signal oder Anschlussorte sind deshalb nicht Teil des Planers — dafür gilt die Werkstattliteratur des Herstellers.`,
   },
   {
     question: 'Bleibt mein Schaltplan privat, und was kostet der Planer?',
@@ -172,7 +172,7 @@ export function planerLlmsContent(): {
   ];
 
   return {
-    lead: 'Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette 12V- und 24V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.',
+    lead: `Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die komplette ${DC_HYPHEN_UND}Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die [Kabelquerschnitt-Tabelle 12 V](/camper-elektrik/kabelquerschnitt/) listet die Normgröße nach Ampere und Länge. Ohne Konto, ohne Installation, ohne Download — der Plan bleibt lokal in deinem Browser.`,
     sections,
     faq: PLANER_FAQ,
     related,

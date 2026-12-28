@@ -4,10 +4,10 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 70,
+          "crossSection": 120,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseSize": 100,
+          "fuseSize": 160,
           "fuseType": "mrbf",
           "fuseWarning": false,
           "length": 0.2,
@@ -38,7 +38,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 70,
+          "crossSection": 120,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -74,7 +74,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "mrbf",
           "fuseWarning": false,
           "length": 1,
           "lengthIsAssumption": true
@@ -92,7 +91,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "mrbf",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -173,6 +171,7 @@
       {
         "data": {
           "label": "Plus-Schiene",
+          "rating": 250,
           "role": "positive"
         },
         "id": "auto:0:plus-schiene",
@@ -185,6 +184,7 @@
       {
         "data": {
           "label": "Minus-Schiene",
+          "rating": 250,
           "role": "negative"
         },
         "id": "auto:1:minus-schiene",
@@ -208,7 +208,8 @@
       },
       {
         "data": {
-          "label": "Smart Shunt"
+          "label": "Smart Shunt",
+          "rating": 500
         },
         "id": "auto:3:smart-shunt",
         "position": {
@@ -283,14 +284,14 @@
   },
   "electrical": {
     "cumulativeDrops": {
-      "auto:0:plus-schiene": 0.02,
+      "auto:0:plus-schiene": 0.011,
       "auto:1:minus-schiene": 0.034,
-      "auto:2:12v-sicherungskasten": 0.058,
+      "auto:2:12v-sicherungskasten": 0.05,
       "auto:3:smart-shunt": 0.01,
-      "auto:4:batterie-hauptschalter": 0.01,
+      "auto:4:batterie-hauptschalter": 0.006,
       "battery-1": 0,
       "cons-230v": 0,
-      "cons-light": 0.173,
+      "cons-light": 0.165,
       "inverter-1": 0.083
     },
     "edgeCurrents": {

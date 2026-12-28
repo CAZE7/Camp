@@ -391,7 +391,8 @@ describe('WarningCenter — gemeinsamer Prüf-Einstieg mit Kabeltrassen', () => 
     const section = screen.getByTestId('routing-status-invalid');
     expect(section).toHaveTextContent('Kabeltrassen');
     expect(section).toHaveTextContent('Routing nicht verifiziert: 1 Regelverletzung');
-    expect(section).toHaveTextContent('I1 Bauteil-Kollisionen: 1');
+    expect(section).toHaveTextContent('Bauteil-Kollisionen: 1');
+    expect(section.textContent).not.toMatch(/\bI[123]\b/);
   });
 
   it('zeigt den Einstieg auch ohne Planungsbefunde, wenn die Trassen Befunde haben', () => {

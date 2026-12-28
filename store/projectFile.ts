@@ -34,8 +34,17 @@
  *    leer. Jede künftige Schemaänderung ergänzt hier einen Schritt `n → n+1`.
  */
 import type { Edge, Node } from '@xyflow/react';
+import { sanitizeCustomPresetList, type CustomHardwarePreset } from '../lib/domain/customPresets';
+import { normalizeElectroblockNodeData } from '../lib/domain/electroblock';
 import { sanitizeEdgeDataBySchema } from '../lib/edgeSchema';
 import { isKnownNodeType, sanitizeNodeDataBySchema } from '../lib/nodeSchema';
+import {
+  DEFAULT_SOLAR_REGION_ID,
+  isSolarMonth,
+  isSolarRegionId,
+  type SolarMonth,
+  type SolarRegionId,
+} from '../lib/solarIrradiance';
 import {
   isEdgeShape,
   isNodeShape,
@@ -55,10 +64,14 @@ export type PlannerSeason = 'summer' | 'winter';
 export interface PlannerProjectContent {
   viewMode: PlannerViewMode;
   season: PlannerSeason;
+  energyBalanceRegionId?: SolarRegionId;
+  energyBalanceMonth?: SolarMonth | null;
   nodes: Node[];
   edges: Edge[];
   waterNodes: Node[];
   waterEdges: Edge[];
+  /** Im Plan verwendete eigene Hardware-Modelle (optional, abwärtskompatibel). */
+  customPresets?: CustomHardwarePreset[];
 }
 
 export type ProjectParseResult =
@@ -121,6 +134,10 @@ export function sanitizePlannerProjectContent(raw: unknown): PlannerProjectConte
   return {
     viewMode: migrated.viewMode === 'water' ? 'water' : 'electric',
     season: migrated.season === 'winter' ? 'winter' : 'summer',
+    ...(migrated.energyBalanceRegionId !== undefined
+      ? { energyBalanceRegionId: migrated.energyBalanceRegionId }
+      : {}),
+    ...(migrated.energyBalanceMonth !== undefined ? { energyBalanceMonth: migrated.energyBalanceMonth } : {}),
     nodes: electric.keptNodes,
     edges: electric.keptEdges,
     waterNodes: water.keptNodes,
@@ -133,6 +150,16 @@ export function serializePlannerProject(
   content: PlannerProjectContent,
   savedAt: string = new Date().toISOString()
 ): string {
+  const sanitizedCustomPresets =
+    content.customPresets && content.customPresets.length > 0
+      ? sanitizeCustomPresetList(content.customPresets).presets
+      : [];
+  const serializedRegionId =
+    isSolarRegionId(content.energyBalanceRegionId) &&
+    content.energyBalanceRegionId !== DEFAULT_SOLAR_REGION_ID
+      ? content.energyBalanceRegionId
+      : undefined;
+  const serializedMonth = isSolarMonth(content.energyBalanceMonth) ? content.energyBalanceMonth : undefined;
   const document = {
     format: PROJECT_FILE_FORMAT,
     formatVersion: PROJECT_FILE_VERSION,
@@ -140,10 +167,13 @@ export function serializePlannerProject(
     plan: {
       viewMode: content.viewMode,
       season: content.season,
+      ...(serializedRegionId !== undefined ? { energyBalanceRegionId: serializedRegionId } : {}),
+      ...(serializedMonth !== undefined ? { energyBalanceMonth: serializedMonth } : {}),
       nodes: content.nodes.map(stripNodeMeasurement),
       edges: content.edges,
       waterNodes: content.waterNodes.map(stripNodeMeasurement),
       waterEdges: content.waterEdges,
+      ...(sanitizedCustomPresets.length > 0 ? { customPresets: sanitizedCustomPresets } : {}),
     },
   };
   return `${JSON.stringify(document, null, 2)}\n`;
@@ -322,7 +352,8 @@ export function parsePlannerProject(text: string): ProjectParseResult {
 
   const sanitizeNode = (node: Node): Node => {
     const raw = (node.data ?? {}) as Record<string, unknown>;
-    const { data, removedFields } = sanitizeNodeDataBySchema(node.type, raw);
+    const normalized = normalizeElectroblockNodeData(node.type, raw);
+    const { data, removedFields } = sanitizeNodeDataBySchema(node.type, normalized);
     if (removedFields.length > 0) {
       warnings.push(`Knoten „${node.id}“: ungültige Werte in ${removedFields.join(', ')} wurden verworfen.`);
     }
@@ -339,6 +370,29 @@ export function parsePlannerProject(text: string): ProjectParseResult {
 
   const electricFiltered = filterKnownNodes(nodes as Node[], edges as Edge[], 'Knoten');
   const waterFiltered = filterKnownNodes(wNodes as Node[], wEdges as Edge[], 'Wasser-Knoten');
+  const customPresetsResult =
+    p.customPresets !== undefined ? sanitizeCustomPresetList(p.customPresets) : null;
+  if (customPresetsResult && customPresetsResult.droppedCount > 0) {
+    warnings.push(
+      `${customPresetsResult.droppedCount} ungültige(s) eigenes Modell(e) in der Projektdatei wurden verworfen.`
+    );
+  }
+  let parsedRegionId: SolarRegionId | undefined;
+  if (p.energyBalanceRegionId !== undefined) {
+    if (isSolarRegionId(p.energyBalanceRegionId)) {
+      parsedRegionId = p.energyBalanceRegionId;
+    } else {
+      warnings.push('Ungültige Reiseregion in der Projektdatei wurde verworfen.');
+    }
+  }
+  let parsedMonth: SolarMonth | undefined;
+  if (p.energyBalanceMonth !== undefined && p.energyBalanceMonth !== null) {
+    if (isSolarMonth(p.energyBalanceMonth)) {
+      parsedMonth = p.energyBalanceMonth;
+    } else {
+      warnings.push('Ungültiger Monat in der Projektdatei wurde verworfen.');
+    }
+  }
 
   return {
     ok: true,
@@ -346,10 +400,15 @@ export function parsePlannerProject(text: string): ProjectParseResult {
     plan: {
       viewMode: p.viewMode as PlannerViewMode,
       season: p.season as PlannerSeason,
+      ...(parsedRegionId !== undefined ? { energyBalanceRegionId: parsedRegionId } : {}),
+      ...(parsedMonth !== undefined ? { energyBalanceMonth: parsedMonth } : {}),
       nodes: electricFiltered.keptNodes.map(sanitizeNode),
       edges: electricFiltered.keptEdges.map(sanitizeEdge),
       waterNodes: waterFiltered.keptNodes.map(sanitizeNode),
       waterEdges: waterFiltered.keptEdges.map(sanitizeEdge),
+      ...(customPresetsResult && customPresetsResult.presets.length > 0
+        ? { customPresets: customPresetsResult.presets }
+        : {}),
     },
   };
 }

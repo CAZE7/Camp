@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildConductionGraph } from './graph';
+import { buildConductionGraph, portKey } from './graph';
 import {
   fixtureEdge,
   fixtureNode,
@@ -10,7 +10,7 @@ import {
   withEdge,
   type FixturePlan,
 } from './planFixtures';
-import { runPass1, runPass2 } from './topology';
+import { buildPortGraph, runPass1, runPass2, sortedCablesAt } from './topology';
 import type { CheckResult, RuleId } from './types';
 
 function runPlan(plan: FixturePlan): { pass1: CheckResult[]; pass2: CheckResult[]; all: CheckResult[] } {
@@ -408,6 +408,166 @@ describe('lib/verify/topology — Serien- und Reihe-Parallel-Batteriebänke', ()
     expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
   });
 
+  it('erkennt eine geschlossene 2S-Reihenschleife mit Inline-Sicherungen als CRITICAL_SAFETY', () => {
+    const plan: FixturePlan = {
+      nodes: [seriesBattery('b1'), seriesBattery('b2')],
+      edges: [
+        fixtureEdge('e-12', 'b1', 'plus', 'b2', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-21', 'b2', 'plus', 'b1', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+      ],
+    };
+    const { pass2 } = runPlan(plan);
+    const topo = checkFor(pass2, 'TOPO-001-short-path');
+    expect(topo.status).toBe('FAIL');
+    expect(topo.events).toHaveLength(1);
+    expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+  });
+
+  it('erkennt eine geschlossene 2S-Reihenschleife über einen Sicherungsknoten (PROTECTION) als CRITICAL_SAFETY', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('fuse1', 'fuse', { label: 'Sicherung', rating: 100, fuseType: 'mrbf' }),
+      ],
+      edges: [
+        fixtureEdge('e-12', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-2f', 'b2', 'plus', 'fuse1', 'plus', { crossSection: 35, length: 0.2 }),
+        fixtureEdge('e-f1', 'fuse1', 'plus', 'b1', 'minus', { crossSection: 35, length: 0.2 }),
+      ],
+    };
+    const { pass2 } = runPlan(plan);
+    const topo = checkFor(pass2, 'TOPO-001-short-path');
+    expect(topo.status).toBe('FAIL');
+    expect(topo.events).toHaveLength(1);
+    expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(topo.events[0]?.counterexample?.join(' ')).toContain('Sicherung');
+  });
+
+  it('erkennt eine geschlossene 2S-Reihenschleife über einen Shunt-Knoten (MEASUREMENT) als CRITICAL_SAFETY', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('shunt1', 'shunt', { label: 'Mess-Shunt', rating: 500 }),
+      ],
+      edges: [
+        fixtureEdge('e-12', 'b1', 'plus', 'b2', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-2s', 'b2', 'plus', 'shunt1', 'minus', { crossSection: 35, length: 0.2 }),
+        fixtureEdge('e-s1', 'shunt1', 'minus', 'b1', 'minus', { crossSection: 35, length: 0.2 }),
+      ],
+    };
+    const { pass2 } = runPlan(plan);
+    const topo = checkFor(pass2, 'TOPO-001-short-path');
+    expect(topo.status).toBe('FAIL');
+    expect(topo.events).toHaveLength(1);
+    expect(topo.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(topo.events[0]?.counterexample?.join(' ')).toContain('Mess-Shunt');
+  });
+
+  it('akzeptiert eine offene, abgesicherte 2S1P- und 2S2P-Bank mit Sicherungs- und Shunt-Knoten', () => {
+    const plan2s1p: FixturePlan = {
+      nodes: [
+        seriesBattery('b1'),
+        seriesBattery('b2'),
+        fixtureNode('fuse1', 'fuse', { label: 'Hauptsicherung', rating: 100, fuseType: 'mrbf' }),
+        fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+        fixtureNode('load1', 'consumer', { label: '24V-Verbraucher', watts: 100 }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'b1', 'plus', 'b2', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-b2-fuse', 'b2', 'plus', 'fuse1', 'plus', {
+          crossSection: 16,
+          length: 0.2,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-fuse-load', 'fuse1', 'plus', 'load1', 'plus', { crossSection: 16, length: 1 }),
+        fixtureEdge('e-b1-shunt', 'b1', 'minus', 'shunt1', 'minus', { crossSection: 16, length: 0.3 }),
+        fixtureEdge('e-shunt-load', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    const res2s1p = runPlan(plan2s1p).pass2;
+    expect(checkFor(res2s1p, 'DOM-001-polarity-cross').events).toEqual([]);
+    expect(checkFor(res2s1p, 'DOM-002-positive-to-reference').events).toEqual([]);
+    expect(checkFor(res2s1p, 'TOPO-001-short-path').events).toEqual([]);
+
+    const spProps = {
+      bankId: 'bank-2s2p-fused',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const plan2s2p: FixturePlan = {
+      nodes: [
+        seriesBattery('b1', spProps),
+        seriesBattery('b2', spProps),
+        seriesBattery('b3', spProps),
+        seriesBattery('b4', spProps),
+        fixtureNode('fuse1', 'fuse', { label: 'Hauptsicherung', rating: 150, fuseType: 'mrbf' }),
+        fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+        fixtureNode('load1', 'consumer', { label: '24V-Last', watts: 120 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'b1', 'plus', 'b2', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-s2', 'b3', 'plus', 'b4', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-p-plus', 'b2', 'plus', 'b4', 'plus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 150,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-p-minus', 'b1', 'minus', 'b3', 'minus', { crossSection: 35, length: 0.3 }),
+        fixtureEdge('e-b4-fuse', 'b4', 'plus', 'fuse1', 'plus', {
+          crossSection: 16,
+          length: 0.2,
+          fuseSize: 150,
+          fuseType: 'mrbf',
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-fuse-load', 'fuse1', 'plus', 'load1', 'plus', { crossSection: 16, length: 1 }),
+        fixtureEdge('e-b3-shunt', 'b3', 'minus', 'shunt1', 'minus', { crossSection: 16, length: 0.3 }),
+        fixtureEdge('e-shunt-load', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+    const res2s2p = runPlan(plan2s2p).pass2;
+    expect(checkFor(res2s2p, 'DOM-001-polarity-cross').events).toEqual([]);
+    expect(checkFor(res2s2p, 'DOM-002-positive-to-reference').events).toEqual([]);
+    expect(checkFor(res2s2p, 'TOPO-001-short-path').events).toEqual([]);
+  });
+
   it('lehnt eine Serienbrücke mit gemischter Zellchemie (LiFePO4 ↔ AGM) als CRITICAL_SAFETY ab', () => {
     const plan: FixturePlan = {
       nodes: [
@@ -625,6 +785,118 @@ describe('lib/verify/topology — Masseschleifen (TOPO-004)', () => {
     const check = checkFor(runPlan(plan).pass2, 'TOPO-004-ground-loop');
     expect(check.events).toEqual([]);
   });
+
+  it('erkennt eine Zweipunkt-Karosserie-Masseschleife im VEHICLE-Kontext auch ohne explizite Leitung zwischen gnd1 und gnd2', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('bus1', 'busbar', { label: 'Minusschiene', role: 'negative' }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse 1' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse 2' }),
+      ],
+      edges: [
+        fixtureEdge('e-bus', 'bat1', 'minus', 'bus1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-bond-a', 'bus1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 1 }),
+        fixtureEdge('e-bond-b', 'bus1', 'minus', 'gnd2', 'minus', { crossSection: 16, length: 1.5 }),
+      ],
+    };
+
+    const vehicleCheck = checkFor(runPlan(plan).pass2, 'TOPO-004-ground-loop');
+    expect(vehicleCheck.status).toBe('FAIL');
+    expect(vehicleCheck.events).toHaveLength(1);
+    const cycle = vehicleCheck.events[0]?.counterexample ?? [];
+    expect(cycle).toContain('Fahrzeugkarosserie (Masse)');
+    expect(cycle).toContain('Masse 1');
+    expect(cycle).toContain('Masse 2');
+    expect(new Set(cycle).size).toBe(cycle.length);
+
+    // Außerhalb des VEHICLE-Kontexts (STATIONARY / MARINE) gibt es keine
+    // leitende Fahrzeugkarosserie zwischen getrennten Massepunkten.
+    for (const context of ['STATIONARY', 'MARINE'] as const) {
+      const nonVehicleGraph = buildConductionGraph(plan.nodes, plan.edges, { context });
+      const nonVehicleCheck = checkFor(runPass2(nonVehicleGraph), 'TOPO-004-ground-loop');
+      expect(nonVehicleCheck.status, context).toBe('PASS');
+      expect(nonVehicleCheck.events, context).toEqual([]);
+    }
+  });
+
+  it('akzeptiert einen gültigen Dreipunkt-Karosserierückleiter ohne geschlossenen Zyklus im VEHICLE-Kontext', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+        fixtureNode('load2', 'consumer', { label: 'Licht', watts: 20, hours: 3 }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse Batterie' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse Kühlbox' }),
+        fixtureNode('gnd3', 'ground', { label: 'Masse Licht' }),
+      ],
+      edges: [
+        fixtureEdge('e-plus-1', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-plus-2', 'bat1', 'plus', 'load2', 'plus', {
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-bat-gnd', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-load1-gnd', 'load1', 'minus', 'gnd2', 'minus', { crossSection: 4, length: 1 }),
+        fixtureEdge('e-load2-gnd', 'load2', 'minus', 'gnd3', 'minus', { crossSection: 2.5, length: 1 }),
+      ],
+    };
+
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'TOPO-004-ground-loop').status).toBe('PASS');
+    expect(checkFor(pass2, 'TOPO-004-ground-loop').events).toEqual([]);
+    expect(checkFor(pass2, 'TOPO-006-dc-return-path').status).toBe('PASS');
+    expect(checkFor(pass2, 'TOPO-006-dc-return-path').events).toEqual([]);
+  });
+
+  it('behandelt Plus-auf-Masse bei zwei Massepunkten nicht als Masseschleife (DOM-002 bleibt zuständig)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('bus1', 'busbar', { label: 'Minusschiene', role: 'negative' }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse 1' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse 2' }),
+      ],
+      edges: [
+        fixtureEdge('e-bus', 'bat1', 'minus', 'bus1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-bond-a', 'bus1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 1 }),
+        fixtureEdge('e-pos-gnd', 'bat1', 'plus', 'gnd2', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    };
+
+    const { pass2 } = runPlan(plan);
+    expect(checkFor(pass2, 'DOM-002-positive-to-reference').status).toBe('FAIL');
+    expect(checkFor(pass2, 'TOPO-004-ground-loop').status).toBe('PASS');
+    expect(checkFor(pass2, 'TOPO-004-ground-loop').events).toEqual([]);
+  });
+
+  it('kollabiert parallele Bondleitungen zwischen demselben Knotenpaar ohne Fehlalarm', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('bus1', 'busbar', { label: 'Minusschiene', role: 'negative' }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse 1' }),
+      ],
+      edges: [
+        fixtureEdge('e-bus', 'bat1', 'minus', 'bus1', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-bond-1', 'bus1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.8 }),
+        fixtureEdge('e-bond-2', 'bus1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.8 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-004-ground-loop');
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
 });
 
 describe('lib/verify/topology — Fluidik-Brücke (TOPO-005)', () => {
@@ -761,6 +1033,173 @@ describe('lib/verify/topology — DC-Rückpfad (TOPO-006)', () => {
     expect(check.status).toBe('PASS');
     expect(check.events).toEqual([]);
   });
+
+  it('meldet eine isolierte 24-V-Aufbaubatterie als FAIL, wenn die Last nur über Karosseriemasse zur 12-V-Startbatterie zurückführt', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('house', 'battery', {
+          label: '24V Aufbaubatterie',
+          role: 'house',
+          nominalVoltage: 25.6,
+          capacity: 200,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('starter', 'battery', {
+          label: '12V Startbatterie',
+          role: 'starter',
+          nominalVoltage: 12.6,
+          capacity: 90,
+          chemistry: 'AGM',
+        }),
+        fixtureNode('load1', 'consumer', { label: '24V Kühlbox', watts: 60, hours: 4 }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse Verbraucher' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse Starter' }),
+      ],
+      edges: [
+        fixtureEdge('e-house-plus', 'house', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 2,
+          fuseSize: 15,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-gnd', 'load1', 'minus', 'gnd1', 'minus', { crossSection: 4, length: 1 }),
+        fixtureEdge('e-starter-gnd', 'starter', 'minus', 'gnd2', 'minus', { crossSection: 16, length: 0.5 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(check.status).toBe('FAIL');
+    expect(check.evaluatedEntities).toBe(1);
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.entity.id).toBe('load1');
+    expect(check.events[0]?.message).toContain('24V Aufbaubatterie');
+    expect(check.events[0]?.counterexample?.join(' ')).toContain('24V Aufbaubatterie');
+  });
+
+  it('akzeptiert Rückpfad zu einer Geschwisterbatterie innerhalb derselben deklarierten Serien-Batteriebank', () => {
+    const bankProps = {
+      bankId: 'bank-house-24v',
+      bankTopology: 'series',
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      capacity: 100,
+      role: 'house',
+    };
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Aufbaubatterie 1', ...bankProps }),
+        fixtureNode('bat2', 'battery', { label: 'Aufbaubatterie 2', ...bankProps }),
+        fixtureNode('load1', 'consumer', { label: '24V Verbraucher', watts: 120, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'bat1', 'plus', 'bat2', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-plus', 'bat2', 'plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 6, length: 1.5 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(check.status).toBe('PASS');
+    expect(check.evaluatedEntities).toBe(1);
+    expect(check.events).toEqual([]);
+  });
+
+  it('akzeptiert Rückpfad zu einer Geschwisterbatterie innerhalb derselben deklarierten Parallel-Batteriebank', () => {
+    const bankProps = {
+      bankId: 'bank-house-par',
+      bankTopology: 'parallel',
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      capacity: 100,
+      role: 'house',
+    };
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Aufbaubatterie 1', ...bankProps }),
+        fixtureNode('bat2', 'battery', { label: 'Aufbaubatterie 2', ...bankProps }),
+        fixtureNode('load1', 'consumer', { label: '12V Verbraucher', watts: 60, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-plus', 'bat2', 'plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 6, length: 1.5 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(check.status).toBe('PASS');
+    expect(check.evaluatedEntities).toBe(1);
+    expect(check.events).toEqual([]);
+  });
+
+  it('nennt bei fehlendem Rückpfad zu einer deklarierten Batteriebank die versorgende Bank in Meldung und Gegenbeispiel', () => {
+    const bankProps = {
+      bankId: 'bank-house-24v',
+      bankTopology: 'series',
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      capacity: 100,
+      role: 'house',
+    };
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Aufbaubatterie 1', ...bankProps }),
+        fixtureNode('bat2', 'battery', { label: 'Aufbaubatterie 2', ...bankProps }),
+        fixtureNode('starter', 'battery', {
+          label: '12V Startbatterie',
+          role: 'starter',
+          nominalVoltage: 12.6,
+          capacity: 90,
+          chemistry: 'AGM',
+        }),
+        fixtureNode('load1', 'consumer', { label: '24V Verbraucher', watts: 120, hours: 2 }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse Verbraucher' }),
+        fixtureNode('gnd2', 'ground', { label: 'Masse Starter' }),
+      ],
+      edges: [
+        fixtureEdge('e-series', 'bat1', 'plus', 'bat2', 'minus', {
+          crossSection: 35,
+          length: 0.3,
+          fuseSize: 100,
+          fuseType: 'mrbf',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-plus', 'bat2', 'plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1.5,
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset: 0.15,
+        }),
+        fixtureEdge('e-load-gnd', 'load1', 'minus', 'gnd1', 'minus', { crossSection: 6, length: 1 }),
+        fixtureEdge('e-starter-gnd', 'starter', 'minus', 'gnd2', 'minus', { crossSection: 16, length: 0.5 }),
+      ],
+    };
+
+    const check = checkFor(runPlan(plan).pass2, 'TOPO-006-dc-return-path');
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.message).toContain('bank-house-24v');
+    expect(check.events[0]?.counterexample?.join(' ')).toContain('bank-house-24v');
+  });
 });
 
 describe('lib/verify/topology — Port-Graph-Invarianten', () => {
@@ -790,5 +1229,255 @@ describe('lib/verify/topology — Port-Graph-Invarianten', () => {
     const plan = withEdge(healthyDcPlan(), 'e-fuse-load', { crossSection: undefined });
     const graph = buildConductionGraph(plan.nodes, plan.edges);
     expect(graph.cableById.get('e-fuse-load')?.crossSectionMm2).toBeNull();
+  });
+
+  it('trennt ac_shore_in und ac_inv_in im Port-Graph bei verriegelter transferSwitch, koppelt aber beide auf ac_out', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-inv', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-out', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const graph = buildConductionGraph(plan.nodes, plan.edges);
+    const portGraph = buildPortGraph(graph);
+    const shoreIn = portKey('ats1', 'ac_shore_in', 'target');
+    const invIn = portKey('ats1', 'ac_inv_in', 'target');
+    const acOut = portKey('ats1', 'ac_out', 'source');
+
+    const seriesNeighbors = (key: string): string[] =>
+      (portGraph.adjacency.get(key) ?? []).filter((e) => e.kind === 'series').map((e) => e.to);
+
+    expect(seriesNeighbors(shoreIn)).toEqual([acOut]);
+    expect(seriesNeighbors(invIn)).toEqual([acOut]);
+    expect(seriesNeighbors(acOut).sort()).toEqual([invIn, shoreIn].sort());
+  });
+
+  it('behält bei nicht verriegelter oder unbestimmter transferSwitch die konservative Kopplung bei', () => {
+    for (const atsData of [
+      { label: 'ATS offen', transferSwitchAmps: 16, interlocked: false },
+      { label: 'ATS unbekannt', transferSwitchAmps: 16 },
+    ]) {
+      const plan: FixturePlan = {
+        nodes: [
+          fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+          fixtureNode('inv1', 'inverter', { label: 'Wechselrichter', continuousPower: 1500 }),
+          fixtureNode('ats1', 'transferSwitch', atsData),
+          fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+        ],
+        edges: [
+          fixtureEdge('e-shore', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+          fixtureEdge('e-inv', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+          fixtureEdge('e-out', 'ats1', 'ac_out', 'load1', 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+        ],
+      };
+      const graph = buildConductionGraph(plan.nodes, plan.edges);
+      const portGraph = buildPortGraph(graph);
+      const shoreIn = portKey('ats1', 'ac_shore_in', 'target');
+      const invIn = portKey('ats1', 'ac_inv_in', 'target');
+
+      const shoreSeries = (portGraph.adjacency.get(shoreIn) ?? [])
+        .filter((e) => e.kind === 'series')
+        .map((e) => e.to);
+      expect(shoreSeries).toContain(invIn);
+    }
+  });
+});
+
+describe('lib/verify/topology — 24V/48V-Reihenbänke, Dual-Ground-Shunt-Bypass & 48V mit 32V-Sicherungen', () => {
+  it('akzeptiert gültige 24-V- (2s) und 48-V-Reihenbatteriebänke (4s) ohne Topologie-Fehler', () => {
+    const makeSeriesBank = (count: 2 | 4): FixturePlan => {
+      const batteries = Array.from({ length: count }, (_, idx) =>
+        fixtureNode(`b${idx + 1}`, 'battery', {
+          label: `Block ${idx + 1}`,
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: `bank-${count}s`,
+          bankTopology: 'series',
+          bankSeries: count,
+          bankParallel: 1,
+        })
+      );
+      const seriesLinks = Array.from({ length: count - 1 }, (_, idx) =>
+        fixtureEdge(`e-link-${idx + 1}`, `b${idx + 1}`, 'plus', `b${idx + 2}`, 'minus', {
+          crossSection: 35,
+          length: 0.3,
+        })
+      );
+      return {
+        nodes: [
+          ...batteries,
+          fixtureNode('shunt1', 'shunt', { label: 'SmartShunt' }),
+          fixtureNode('load1', 'consumer', { label: 'Verbraucher', watts: 120, hours: 2 }),
+        ],
+        edges: [
+          ...seriesLinks,
+          fixtureEdge('e-plus', `b${count}`, 'plus', 'load1', 'plus', {
+            crossSection: 6,
+            length: 1,
+            fuseSize: 20,
+            fuseType: count === 4 ? 'classT' : 'mrbf',
+          }),
+          fixtureEdge('e-bat-shunt', 'b1', 'minus', 'shunt1', 'minus', { crossSection: 35, length: 0.3 }),
+          fixtureEdge('e-shunt-load', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 6, length: 1 }),
+        ],
+      };
+    };
+
+    for (const count of [2, 4] as const) {
+      const plan = makeSeriesBank(count);
+      const graph = buildConductionGraph(plan.nodes, plan.edges);
+      const { pass2 } = runPlan(plan);
+      expect(graph.systemVoltageV).toBeCloseTo(count * 12.8, 1);
+      expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('PASS');
+      expect(checkFor(pass2, 'TOPO-002-shunt-direct-bypass').status).toBe('PASS');
+      expect(checkFor(pass2, 'TOPO-003-shunt-cut').status).toBe('PASS');
+      expect(checkFor(pass2, 'TOPO-006-dc-return-path').status).toBe('PASS');
+    }
+  });
+
+  it('erkennt Dual-Ground-Shunt-Bypass über zwei Fahrzeugmasse-Knoten', () => {
+    const bypassPlan: FixturePlan = {
+      nodes: [
+        houseBattery(),
+        fixtureNode('shunt1', 'shunt', { label: 'SmartShunt' }),
+        fixtureNode('gnd-bat', 'ground', { label: 'Masse Batterie' }),
+        fixtureNode('gnd-load', 'ground', { label: 'Masse Verbraucher' }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-plus', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 4,
+          length: 1,
+          fuseSize: 15,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 16, length: 0.3 }),
+        // Batterie-Minus direkt an Fahrzeugmasse UND Last-Minus an Fahrzeugmasse -> umgeht den Shunt
+        fixtureEdge('e-bat-gnd', 'bat1', 'minus', 'gnd-bat', 'minus', { crossSection: 16, length: 0.5 }),
+        fixtureEdge('e-load-gnd', 'load1', 'minus', 'gnd-load', 'minus', { crossSection: 4, length: 1 }),
+      ],
+    };
+    const { pass2 } = runPlan(bypassPlan);
+    const shuntCheck = checkFor(pass2, 'TOPO-003-shunt-cut');
+    expect(shuntCheck.status).toBe('FAIL');
+    expect(shuntCheck.events.length).toBeGreaterThan(0);
+  });
+
+  it('meldet 48-V-System mit 32-V-bewerteten ATO/MIDI/MEGA-Sicherungen in der Gesamtprüfung', () => {
+    const plan48v: FixturePlan = {
+      nodes: [
+        fixtureNode('bat48', 'battery', {
+          label: '48V LiFePO4',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 51.2,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'DC-Last', watts: 200, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-plus', 'bat48', 'plus', 'load1', 'plus', {
+          crossSection: 6,
+          length: 1,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-minus', 'bat48', 'minus', 'load1', 'minus', { crossSection: 6, length: 1 }),
+      ],
+    };
+    const graph = buildConductionGraph(plan48v.nodes, plan48v.edges);
+    const { pass2 } = runPlan(plan48v);
+    expect(graph.systemVoltageV).toBeCloseTo(51.2, 1);
+    expect(checkFor(pass2, 'TOPO-001-short-path').status).toBe('PASS');
+    expect(checkFor(pass2, 'TOPO-006-dc-return-path').status).toBe('PASS');
+  });
+
+  it('TOPO-007 & TOPO-008: mehrfache Booster/Wechselrichter und sortedCablesAt deterministisch', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('ebl1', 'electroblock', {
+          label: 'EBL 99',
+          hasInternalTrennrelais: true,
+          trennrelaisDisabled: false,
+          trennrelaisMode: 'active',
+          hasInternalShunt: true,
+          shuntRouting: 'internal',
+        }),
+        fixtureNode('dcdc-b', 'dcdcCharger', { label: 'Booster B', rating: 30 }),
+        fixtureNode('dcdc-a', 'dcdcCharger', { label: 'Booster A', rating: 50 }),
+        fixtureNode('inv-b', 'inverter', { label: 'Inverter B', watts: 1200 }),
+        fixtureNode('inv-a', 'inverter', { label: 'Inverter A', watts: 2000 }),
+      ],
+      edges: [
+        fixtureEdge('e-z', 'ebl1', 'plus', 'inv-b', 'plus', { crossSection: 16, length: 1 }),
+        fixtureEdge('e-a', 'ebl1', 'plus', 'inv-a', 'plus', { crossSection: 16, length: 1 }),
+      ],
+    };
+
+    const graph = buildConductionGraph(plan.nodes, plan.edges);
+    expect(sortedCablesAt(graph, 'ebl1').map((c) => c.edgeId)).toEqual(['e-a', 'e-z']);
+
+    const { pass2 } = runPlan(plan);
+    const topo007 = checkFor(pass2, 'TOPO-007-ebl-trennrelais-loop');
+    expect(topo007.status).toBe('FAIL');
+    expect(topo007.events[0]?.message).toContain('Booster A, Booster B');
+
+    const topo008 = checkFor(pass2, 'TOPO-008-ebl-internal-shunt-conflict');
+    expect(topo008.status).toBe('FAIL');
+    expect(topo008.events[0]?.message).toContain('Inverter A, Inverter B');
+
+    // EBL ohne Booster + mit externem Shunt -> TOPO-007 PASS, TOPO-008 FAIL wegen externem Shunt
+    const shuntConflictPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('ebl1', 'electroblock', {
+          label: 'EBL 99',
+          hasInternalTrennrelais: true,
+          trennrelaisDisabled: true,
+          trennrelaisMode: 'disabled',
+          hasInternalShunt: true,
+          shuntRouting: 'internal',
+        }),
+        fixtureNode('sh1', 'shunt', { label: 'SmartShunt', rating: 500 }),
+      ],
+      edges: [],
+    };
+    const { pass2: pass2Shunt } = runPlan(shuntConflictPlan);
+    expect(checkFor(pass2Shunt, 'TOPO-007-ebl-trennrelais-loop').status).toBe('PASS');
+    const shuntConflict = checkFor(pass2Shunt, 'TOPO-008-ebl-internal-shunt-conflict');
+    expect(shuntConflict.status).toBe('FAIL');
+    expect(shuntConflict.events[0]?.message).toContain('externer Batteriemonitor');
   });
 });

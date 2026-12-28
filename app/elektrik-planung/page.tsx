@@ -12,10 +12,12 @@ import {
   PAGE_LEAD,
 } from '@/components/elektrik/electricContent';
 import { buildElektrikPlanungJsonLd, serializeJsonLd } from '@/components/elektrik/structuredData';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import { metadataForPage } from '@/app/seoMetadata';
 import { PageShell } from '@/components/brand/PageShell';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
+import { formatCrossSectionRange } from '@/lib/ampacityFormat';
 import {
   FUSE_MAX_UNPROTECTED_LENGTH_M,
   FUSE_MAP,
@@ -24,6 +26,7 @@ import {
   designAmpacity,
 } from '@/lib/electrical';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '@/lib/materials';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { VDE_BATTERY_DOD } from '@/lib/vde-standards';
 
 /**
@@ -49,6 +52,7 @@ export const metadata: Metadata = metadataForPage('/elektrik-planung/');
 
 export default function ElektrikPlanung() {
   const jsonLd = buildElektrikPlanungJsonLd();
+  const pinCards = pinCardsForPath('/elektrik-planung/');
 
   return (
     <PageShell variant="article" mainClassName="container-page">
@@ -74,12 +78,12 @@ export default function ElektrikPlanung() {
           </h1>
           <p className="mt-4 max-w-3xl text-md leading-relaxed text-ink-soft">{PAGE_LEAD}</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button asChild size="lg">
-              <Link href="#rechner">Zum Rechner</Link>
-            </Button>
-            <Button asChild size="lg" variant="outline">
-              <Link href="/planer/">Schaltplan zeichnen</Link>
-            </Button>
+            <Link href="#rechner" className={buttonVariants({ size: 'lg' })}>
+              Zum Rechner
+            </Link>
+            <Link href="/planer/" className={buttonVariants({ size: 'lg', variant: 'outline' })}>
+              Schaltplan zeichnen
+            </Link>
           </div>
           <ul className="mt-8 grid gap-x-8 gap-y-2 text-base text-ink-soft md:grid-cols-2">
             {APPLICATION_FEATURES.map((feature) => (
@@ -96,8 +100,8 @@ export default function ElektrikPlanung() {
           </h2>
           <p className="mt-2 max-w-3xl text-md text-ink-soft">
             Der Rechner dimensioniert eine 12-V-Leitung nach Spannungsfall und Strombelastbarkeit und nennt
-            die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe 1,5
-            bis 70 mm².
+            die Sicherung, die am Batteriepol sitzt. Das Ergebnis ist immer eine Normgröße aus der Reihe{' '}
+            {formatCrossSectionRange()}.
           </p>
           <div className="mt-6">
             <KabelquerschnittRechner />
@@ -446,6 +450,8 @@ export default function ElektrikPlanung() {
             </ul>
           </nav>
         </section>
+
+        <PinPreviewSection pins={pinCards} />
 
         <ContentRevisionStamp path="/elektrik-planung/" className="border-t border-rule pt-4" />
       </div>

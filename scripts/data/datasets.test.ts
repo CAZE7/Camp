@@ -4,8 +4,33 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { MAX_MODELED_DESIGN_CURRENT_A } from '../../lib/ampacityFormat';
+import { performAutoWiring } from '../../lib/autoWire';
 import { DEFAULT_CHARGE_WINDOW_HOURS } from '../../lib/batterySizing';
-import { SYSTEM_VOLTAGES, sizeCable } from '../../lib/cableSizing';
+import { MAX_STANDARD_CROSS_SECTION_MM2, SYSTEM_VOLTAGES, sizeCable } from '../../lib/cableSizing';
+import {
+  analyzeConduitAssignments,
+  countDistinctConduitCircuits,
+  estimateConduitLength,
+} from '../../lib/conduitAssignments';
+import { evaluateConnection } from '../../lib/connectionRules';
+import { CUSTOM_PRESET_NODE_TYPES, createCustomPreset } from '../../lib/domain/customPresets';
+import { FUSED_BUSBAR_SLOTS, readFusedBusbarSlots } from '../../lib/domain/fusedBusbar';
+import {
+  HARDWARE_PRESET_MANUFACTURERS,
+  HARDWARE_PRESET_MANUFACTURER_ALIASES,
+  HARDWARE_PRESET_NODE_TYPES,
+  HARDWARE_PRESET_NODE_TYPE_LABELS,
+} from '../../lib/domain/hardwarePresetMetadata';
+import {
+  DEFAULT_EBL_RETROFIT_CONFIG,
+  EBL_BOOSTER_OPTIONS,
+  EBL_CAPACITY_OPTIONS,
+  EBL_INVERTER_OPTIONS,
+  EBL_MODELS,
+  EBL_SOLAR_OPTIONS,
+  buildEblRetrofitPlan,
+} from '../../lib/eblRetrofit';
 import {
   DERATE_FACTOR,
   FUSE_MAP,
@@ -13,11 +38,20 @@ import {
   VDE_AMPACITY,
   VDE_GROUP_FACTORS,
   VDE_SIZES,
+  selectFuseSize,
 } from '../../lib/electrical';
+import {
+  findAcBackfeedFindings,
+  isCombiTransferInverter,
+  isInterlockedTransferSwitch,
+} from '../../lib/electricalGraph/acSystem';
+import { DECLARABLE_BANK_TOPOLOGIES, deriveBatteryBanks } from '../../lib/electricalGraph/batteryBank';
 import { HEATER_CATALOG } from '../../lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
+import { pageByPath } from '../../lib/seo/inventory';
+import { webApplicationNode } from '../../lib/seo/jsonLd';
 import {
   ATTRIBUTE,
   EINSATZFAELLE,
@@ -26,6 +60,12 @@ import {
   PREISSTAND,
   PREIS_MAX_ALTER_TAGE,
 } from '../../lib/seo/ladeboosterGeraete';
+import { generatePageMarkdownFiles } from '../../lib/seo/llms';
+import {
+  PLANNER_CAPABILITIES,
+  PLANNER_CAPABILITY_MANIFEST_FEATURES,
+  type PlannerCapabilityId,
+} from '../../lib/seo/plannerCapabilities';
 import { SITE_ORIGIN } from '../../lib/site';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY } from '../../lib/solarSizing';
 import {
@@ -35,7 +75,54 @@ import {
   VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
-import { PLANNER_TEMPLATES, TEMPLATES_DICT } from '../../components/planner/templates';
+import { checkPowerstationDcOutAmpacity } from '../../lib/verify/ampacity';
+import { buildConductionGraph } from '../../lib/verify/graph';
+import { RULE_MATRIX } from '../../lib/verify/rules';
+import { buildPortGraph } from '../../lib/verify/topology';
+import { verifyWaterPlan } from '../../lib/water/verifyWater';
+import { SINGLE_LINE_PLANNER_CAPABILITIES } from '../../store/plannerCapabilities';
+import {
+  FINDING_KINDS,
+  INSTALLATION_CONTEXTS,
+  PROVENANCES,
+  SEVERITY_ORDER,
+  VERIFICATION_PROFILES,
+} from '../../lib/verify/types';
+import {
+  BOILER_HEAT_SOURCES,
+  MAX_PRESSURE_PIPE_VELOCITY_MPS,
+  MIN_GRAY_DRAIN_DIAMETER_MM,
+  MIN_GRAY_TO_FRESH_RATIO,
+  WATER_PIPE_INNER_DIAMETERS,
+  WATER_PIPE_TYPES,
+  WATER_PRESSURE_DIAMETER_THRESHOLDS,
+  WATER_RULE_CATEGORIES,
+  WATER_RULE_MATRIX,
+  WATER_RULE_SEVERITIES,
+  recommendedPressureDiameterMm,
+} from '../../lib/water';
+import PowerstationNode from '../../components/nodes/PowerstationNode';
+import WaterNode from '../../components/nodes/WaterNode';
+import { FlowCanvas } from '../../components/planner/FlowCanvas';
+import { useLiveValidation } from '../../components/planner/hooks/useLiveValidation';
+import {
+  PLANNER_TEMPLATES,
+  TEMPLATE_POWERSTATION_HYBRID,
+  TEMPLATES_DICT,
+} from '../../components/planner/templates';
+import { KabelplanDrawer } from '../../components/planner/ui/KabelplanDrawer';
+import {
+  type BomCableLugEntry,
+  bomToCsv,
+  bomToForumMarkdown,
+  bomToJson,
+  buildBom,
+  buildCableSchedule,
+} from '../../components/planner/utils/bom';
+import { exportPlanImage } from '../../components/planner/utils/exportPlanImage';
+import { buildPrintReportHtml } from '../../components/planner/utils/printReport';
+import { CABLE_SIZING_BOUNDS } from '../../components/rechner/inputBounds';
+import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
   DATA_FILE_NAMES,
   DATA_SCHEMA_VERSION,
@@ -44,9 +131,13 @@ import {
   buildBatterySolarConstantsDataset,
   buildCableSizingTablesDataset,
   buildCapabilitiesDataset,
+  buildEblRetrofitCatalogDataset,
+  buildHardwarePresetsDataset,
   buildHeaterCatalogDataset,
   buildLadeboosterCatalogDataset,
   buildTemplatesDataset,
+  buildVerificationRulesDataset,
+  buildWaterRulesDataset,
   validateExportedDatasets,
 } from './datasets';
 
@@ -78,8 +169,9 @@ afterEach(() => {
 });
 
 describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
-  it('erzeugt alle sechs Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
+  it('erzeugt alle zehn Datensätze mit Schema-Version, Build-ID, Disclaimer und Modellgrenzen', () => {
     const datasets = buildAllDatasets('abc1234');
+    expect(DATA_FILE_NAMES).toHaveLength(10);
     expect(Object.keys(datasets).sort()).toEqual([...DATA_FILE_NAMES].sort());
 
     for (const fileName of DATA_FILE_NAMES) {
@@ -103,10 +195,19 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
         'battery-sizing',
         'solar-sizing',
         'inverter-sizing',
+        'ladebooster-sizing',
         'heat-load',
       ])
     );
-    for (const id of ['cable-sizing', 'voltage-drop', 'battery-sizing', 'solar-sizing', 'inverter-sizing']) {
+    for (const id of [
+      'cable-sizing',
+      'voltage-drop',
+      'battery-sizing',
+      'solar-sizing',
+      'inverter-sizing',
+      'ladebooster-sizing',
+      'heat-load',
+    ]) {
       const calc = cap.calculators.find((entry) => entry.id === id);
       expect(calc, `Rechner ${id} fehlt`).toBeDefined();
       const deepLink = (
@@ -120,10 +221,174 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(cap.tools.map((tool) => tool.pagePath)).toEqual(['/planer/', '/tools/dach/']);
     for (const tool of cap.tools) {
       expect(tool.pageUrl).toContain(tool.pagePath);
+      expect(tool.deepLink.template).toContain(tool.pagePath);
+      expect(tool.deepLink.exampleUrl).toContain(tool.pagePath);
+      expect(tool.deepLink.queryParams.length).toBeGreaterThan(0);
       expect(tool.description.length).toBeGreaterThan(0);
       expect(tool.features.length).toBeGreaterThan(0);
       expect(tool.datasets.length).toBeGreaterThan(0);
     }
+
+    const cableSizingCalc = cap.calculators.find((entry) => entry.id === 'cable-sizing');
+    expect(cableSizingCalc).toBeDefined();
+    const cableCurrentInput = cableSizingCalc?.inputs.find((input) => input.name === 'currentA');
+    const cableLengthInput = cableSizingCalc?.inputs.find((input) => input.name === 'lengthM');
+    expect(cableCurrentInput && 'bounds' in cableCurrentInput ? cableCurrentInput.bounds : undefined).toEqual(
+      CABLE_SIZING_BOUNDS.currentA
+    );
+    expect(cableLengthInput && 'bounds' in cableLengthInput ? cableLengthInput.bounds : undefined).toEqual(
+      CABLE_SIZING_BOUNDS.lengthM
+    );
+
+    const inverterCalc = cap.calculators.find((entry) => entry.id === 'inverter-sizing');
+    expect(inverterCalc).toBeDefined();
+    expect(inverterCalc?.deepLink.queryParams).toContain('loads[0].name');
+    const inverterLoadNameInput = inverterCalc?.inputs.find((input) => input.name === 'loads[].name');
+    expect(inverterLoadNameInput).toMatchObject({
+      name: 'loads[].name',
+      type: 'string',
+      required: false,
+      urlParam: true,
+      maxLength: 60,
+    });
+    const inverterEfficiencyInput = inverterCalc?.inputs.find((input) => input.name === 'efficiency');
+    expect(inverterEfficiencyInput).toMatchObject({ name: 'efficiency', urlParam: false });
+
+    const batteryCalc = cap.calculators.find((entry) => entry.id === 'battery-sizing');
+    const chargeWindowInput = batteryCalc?.inputs.find((input) => input.name === 'chargeWindowHours');
+    expect(chargeWindowInput).toMatchObject({ name: 'chargeWindowHours', urlParam: false });
+
+    const allCeilingLimits = [...cap.modelLimits, ...(cableSizingCalc?.modelLimits ?? [])].join('\n');
+    expect(allCeilingLimits).toContain(`${MAX_STANDARD_CROSS_SECTION_MM2} mm²`);
+    expect(allCeilingLimits).toContain(String(MAX_MODELED_DESIGN_CURRENT_A));
+    expect(allCeilingLimits).not.toMatch(/70\s*mm²|120[.,]4\s*A/);
+    expect(
+      cableSizingCalc?.modelLimits.every((line) => line.includes(`${MAX_STANDARD_CROSS_SECTION_MM2} mm²`))
+    ).toBe(true);
+    expect(cableSizingCalc?.modelLimits.every((line) => !/70\s*mm²|120[.,]4\s*A/.test(line))).toBe(true);
+    const wiringPlanner = cap.tools.find((tool) => tool.id === 'wiring-planner') as
+      | ((typeof cap.tools)[number] & {
+          verification?: {
+            totalRules: number;
+            passes: Array<{ pass: number; name: string; ruleCount: number }>;
+            datasetPath: string;
+            datasetUrl: string;
+          };
+        })
+      | undefined;
+    expect(wiringPlanner).toBeDefined();
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/verification-rules.json')).toBe(true);
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/hardware-presets.json')).toBe(true);
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/water-rules.json')).toBe(true);
+    expect(wiringPlanner!.datasets.some((ds) => ds.path === '/data/ebl-retrofit-catalog.json')).toBe(true);
+    expect(wiringPlanner!.verification?.totalRules).toBe(RULE_MATRIX.length);
+    expect(wiringPlanner!.verification?.passes).toHaveLength(5);
+    expect(wiringPlanner!.verification?.passes.reduce((sum, entry) => sum + entry.ruleCount, 0)).toBe(
+      RULE_MATRIX.length
+    );
+    expect(wiringPlanner!.verification?.datasetPath).toBe('/data/verification-rules.json');
+    expect(
+      wiringPlanner!.features.some((feature) =>
+        feature.includes(`${RULE_MATRIX.length} deterministischen Prüfregeln`)
+      )
+    ).toBe(true);
+    expect(wiringPlanner!.features.some((feature) => feature.includes('Victron Energy'))).toBe(true);
+  });
+
+  it('hält capabilities.json, /planer/ WebApplication.featureList und PLANNER_CAPABILITIES exakt synchron', () => {
+    const cap = buildCapabilitiesDataset('abc1234');
+    const plannerTool = cap.tools.find((tool) => tool.id === 'wiring-planner');
+    const plannerPage = pageByPath('/planer/');
+
+    expect(plannerTool).toBeDefined();
+    expect(plannerPage?.webApplication).toBeDefined();
+    expect(PLANNER_CAPABILITIES).toHaveLength(22);
+    expect(new Set(PLANNER_CAPABILITIES.map((entry) => entry.id)).size).toBe(PLANNER_CAPABILITIES.length);
+
+    expect(plannerTool!.features).toHaveLength(PLANNER_CAPABILITY_MANIFEST_FEATURES.length);
+    for (const [index, manifestFeature] of PLANNER_CAPABILITY_MANIFEST_FEATURES.entries()) {
+      const exportedFeature = plannerTool!.features[index];
+      if (manifestFeature.startsWith('Live-Prüfung')) {
+        expect(exportedFeature).toContain(`${RULE_MATRIX.length} deterministischen Prüfregeln`);
+      } else {
+        expect(exportedFeature).toBe(manifestFeature);
+      }
+    }
+
+    const jsonLdNode = webApplicationNode({
+      path: plannerPage!.path,
+      name: plannerPage!.h1,
+      description: plannerPage!.description,
+      subCategory: 'Camper-Elektrik',
+      features: plannerPage!.webApplication!.features,
+      browserRequirements: plannerPage!.webApplication!.browserRequirements,
+    });
+    expect(jsonLdNode.featureList).toEqual([...PLANNER_CAPABILITY_MANIFEST_FEATURES]);
+
+    const presetsDatasetMeta = cap.datasets.find((ds) => ds.file === 'hardware-presets.json');
+    expect(presetsDatasetMeta).toBeDefined();
+    const hardwareFeature = plannerTool!.features.find((feature) => feature.includes('Hardware-Presets'));
+    expect(hardwareFeature).toBeDefined();
+    for (const manufacturer of HARDWARE_PRESET_MANUFACTURERS) {
+      expect(hardwareFeature, `Hersteller ${manufacturer} fehlt in capabilities.json features`).toContain(
+        manufacturer
+      );
+      expect(
+        presetsDatasetMeta!.description,
+        `Hersteller ${manufacturer} fehlt in capabilities.json datasets[hardware-presets.json]`
+      ).toContain(manufacturer);
+    }
+    for (const nodeType of HARDWARE_PRESET_NODE_TYPES) {
+      expect(
+        presetsDatasetMeta!.description,
+        `Kategorie ${HARDWARE_PRESET_NODE_TYPE_LABELS[nodeType]} fehlt in capabilities.json datasets[hardware-presets.json]`
+      ).toContain(HARDWARE_PRESET_NODE_TYPE_LABELS[nodeType]);
+    }
+  });
+
+  it('belegt jede katalogisierte Planer-Fähigkeit mit existierenden Implementierungssymbolen', () => {
+    const sampleLugEntry: BomCableLugEntry = {
+      crossSection: '6',
+      label: 'Rohrkabelschuh 6 mm²',
+      count: 2,
+    };
+    const backingSymbols: Record<PlannerCapabilityId, readonly unknown[]> = {
+      'interactive-schematic': [FlowCanvas],
+      'hardware-presets': [HARDWARE_PRESETS, HARDWARE_PRESET_MANUFACTURERS],
+      'combi-inverter-ats': [isCombiTransferInverter, isInterlockedTransferSwitch],
+      'auto-wiring': [performAutoWiring],
+      'cable-fuse-sizing': [sizeCable, selectFuseSize],
+      'live-validation': [useLiveValidation],
+      'bom-summary': [buildBom],
+      'png-export-local-save': [exportPlanImage],
+      'kabelplan-drawer': [KabelplanDrawer],
+      'cable-lug-schedule': [buildCableSchedule, sampleLugEntry],
+      'workshop-print-packet': [buildPrintReportHtml],
+      'structured-bom-exports': [bomToJson, bomToCsv, bomToForumMarkdown],
+      'battery-bank-topologies': [DECLARABLE_BANK_TOPOLOGIES, deriveBatteryBanks],
+      'ac-backfeed-guard': [evaluateConnection, findAcBackfeedFindings],
+      'shared-chassis-conduction': [buildConductionGraph, buildPortGraph],
+      'water-system-planning': [WaterNode, verifyWaterPlan],
+      'ebl-retrofit-wizard': [EBL_MODELS, buildEblRetrofitPlan],
+      'fused-busbar-distribution': [FUSED_BUSBAR_SLOTS, readFusedBusbarSlots],
+      'custom-hardware-presets': [CUSTOM_PRESET_NODE_TYPES, createCustomPreset],
+      'conduit-bundling': [analyzeConduitAssignments, countDistinctConduitCircuits, estimateConduitLength],
+      'single-line-mode': [SINGLE_LINE_PLANNER_CAPABILITIES],
+      'powerstation-modeling': [
+        PowerstationNode,
+        TEMPLATE_POWERSTATION_HYBRID,
+        checkPowerstationDcOutAmpacity,
+      ],
+    };
+
+    for (const capability of PLANNER_CAPABILITIES) {
+      const symbols = backingSymbols[capability.id];
+      expect(symbols.length, `Keine Belegsymbole für ${capability.id}`).toBeGreaterThan(0);
+      for (const symbol of symbols) {
+        expect(symbol, `Fehlendes Belegsymbol für ${capability.id}`).toBeDefined();
+      }
+    }
+    expect(DECLARABLE_BANK_TOPOLOGIES).toEqual(['single', 'series', 'parallel', 'series-parallel']);
   });
 
   it('cable-sizing-tables.json stimmt exakt mit lib/electrical.ts, lib/materials.ts und sizeCable() überein', () => {
@@ -232,16 +497,266 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(edgesWithI2A).toBeGreaterThanOrEqual(6);
     expect(edgesWithDomain).toBeGreaterThanOrEqual(5);
     expect(edgesWithAcProtection).toBeGreaterThanOrEqual(3);
+
+    const eblTemplate = dataset.templates.find((t) => t.id === 'ebl-retrofit');
+    expect(eblTemplate).toBeDefined();
+    const eblNode = (eblTemplate?.nodes as Array<Record<string, unknown>>).find(
+      (n) => n.type === 'electroblock'
+    );
+    expect(eblNode).toBeDefined();
+    expect(eblNode?.eblModel).toBe('schaudt-ebl-99');
+    expect(eblNode?.manufacturer).toBe('Schaudt / Lippert');
+    expect(eblNode?.model).toBe('EBL 99');
+    expect(eblNode?.hasInternalTrennrelais).toBe(true);
+    expect(eblNode?.trennrelaisMode).toBe('disabled');
+    expect(eblNode?.hasInternalShunt).toBe(true);
+    expect(eblNode?.shuntRouting).toBe('external');
+
+    const psTemplate = dataset.templates.find((t) => t.id === 'powerstation-hybrid');
+    expect(psTemplate).toBeDefined();
+    const psNode = (psTemplate?.nodes as Array<Record<string, unknown>>).find((n) => n.id === 'ps-1');
+    expect(psNode).toBeDefined();
+    expect(psNode?.capacityWh).toBe(2048);
+    expect(psNode?.maxDcInAmps).toBe(60);
+    expect(psNode?.maxDcOutAmps).toBe(30);
   });
 
-  it('public/llms.txt und public/llms-full.txt verlinken alle sechs JSON-Datensätze mit absoluten 12v-planer.de-URLs', () => {
+  it('Drift-Schutz: summarizeNodeData streicht keine numerischen Elektro-Kennwerte aus TEMPLATES_DICT', () => {
+    const dataset = buildTemplatesDataset('abc1234');
+    const stripped: string[] = [];
+
+    for (const template of dataset.templates) {
+      const liveGraph = TEMPLATES_DICT[template.id];
+      expect(liveGraph).toBeDefined();
+      const exportedById = new Map(
+        (template.nodes as Array<Record<string, unknown>>).map((node) => [String(node.id), node])
+      );
+
+      for (const liveNode of liveGraph!.nodes) {
+        const liveData = liveNode.data as Record<string, unknown> | undefined;
+        if (!liveData) continue;
+        const exportedNode = exportedById.get(liveNode.id);
+        expect(exportedNode, `Knoten ${template.id}/${liveNode.id} fehlt in templates.json`).toBeDefined();
+
+        for (const [key, value] of Object.entries(liveData)) {
+          if (typeof value !== 'number') continue;
+          if (exportedNode?.[key] !== value) {
+            stripped.push(`${template.id}.${liveNode.id}.${key}=${value}`);
+          }
+        }
+      }
+    }
+
+    expect(stripped, 'Numerische Elektro-Kennwerte wurden in summarizeNodeData gestrichen').toEqual([]);
+  });
+
+  it('Drift-Schutz: jede AMP-*-Regel-ID aus useLiveValidation.ts ist in RULE_MATRIX registriert', () => {
+    const liveValidationSource = readFileSync(
+      join(process.cwd(), 'components', 'planner', 'hooks', 'useLiveValidation.ts'),
+      'utf8'
+    );
+    const registeredRuleIds = new Set<string>(RULE_MATRIX.map((spec) => spec.id));
+    const emittedAmpRuleIds = new Set<string>();
+
+    for (const match of liveValidationSource.matchAll(/ruleId:\s*['"](AMP-\d{3}-[a-z0-9-]+)['"]/g)) {
+      if (match[1]) emittedAmpRuleIds.add(match[1]);
+    }
+
+    expect(emittedAmpRuleIds.size).toBeGreaterThan(0);
+
+    const unregistered: string[] = [];
+    for (const emittedId of [...emittedAmpRuleIds].sort()) {
+      // Dokumentierter Live-Fallback-Suffix `-unknown` für fehlende Eingabedaten (Regel M)
+      const canonicalId = emittedId.endsWith('-unknown') ? emittedId.slice(0, -'-unknown'.length) : emittedId;
+      if (!registeredRuleIds.has(canonicalId)) {
+        unregistered.push(emittedId);
+      }
+    }
+
+    expect(unregistered, 'AMP-*-Regel-IDs in useLiveValidation.ts fehlen in RULE_MATRIX').toEqual([]);
+  });
+
+  it('verification-rules.json stimmt exakt mit RULE_MATRIX überein und erhält clause: null', () => {
+    const dataset = buildVerificationRulesDataset('abc1234');
+    expect(dataset.dataset).toBe('verification-rules');
+    expect(dataset.summary.totalRules).toBe(40);
+    expect(dataset.summary.totalRules).toBe(RULE_MATRIX.length);
+    expect(dataset.rules).toHaveLength(RULE_MATRIX.length);
+    expect(dataset.passes).toHaveLength(5);
+    expect(dataset.enums).toEqual({
+      severities: [...SEVERITY_ORDER],
+      findingKinds: [...FINDING_KINDS],
+      provenances: [...PROVENANCES],
+      profiles: [...VERIFICATION_PROFILES],
+      contexts: [...INSTALLATION_CONTEXTS],
+    });
+
+    const sumValues = (record: Record<string, number>) =>
+      Object.values(record).reduce((sum, count) => sum + count, 0);
+    expect(sumValues(dataset.summary.byPass)).toBe(RULE_MATRIX.length);
+    expect(sumValues(dataset.summary.byGroup)).toBe(RULE_MATRIX.length);
+    expect(sumValues(dataset.summary.bySeverity)).toBe(RULE_MATRIX.length);
+    expect(sumValues(dataset.summary.byProvenance)).toBe(RULE_MATRIX.length);
+
+    for (const [index, spec] of RULE_MATRIX.entries()) {
+      const exported = dataset.rules[index];
+      expect(exported).toBeDefined();
+      expect(exported).toEqual({
+        id: spec.id,
+        pass: spec.pass,
+        title: spec.title,
+        requirement: spec.requirement,
+        standard: spec.standard,
+        clause: spec.clause,
+        provenance: spec.provenance,
+        testProvenance: spec.testProvenance,
+        formalTest: spec.formalTest,
+        abortCriterion: spec.abortCriterion,
+        severity: spec.severity,
+        defaultKind: spec.defaultKind,
+        profile: spec.profile,
+        contexts: [...spec.contexts],
+        ...(spec.limitation !== undefined ? { limitation: spec.limitation } : {}),
+      });
+    }
+
+    const parsed = JSON.parse(JSON.stringify(dataset)) as {
+      rules: Array<{ id: string; clause: string | null }>;
+    };
+    const nullClauseRules = RULE_MATRIX.filter((spec) => spec.clause === null);
+    expect(nullClauseRules.length).toBeGreaterThan(0);
+    for (const spec of nullClauseRules) {
+      const entry = parsed.rules.find((item) => item.id === spec.id);
+      expect(entry?.clause).toBeNull();
+    }
+    const backfeedRule = parsed.rules.find((item) => item.id === 'NET-004-ac-backfeed');
+    expect(backfeedRule).toBeDefined();
+    expect(backfeedRule?.clause).toBeNull();
+
+    const amp012Rule = dataset.rules.find((item) => item.id === 'AMP-012-powerstation-dc-out');
+    expect(amp012Rule).toBeDefined();
+    expect(amp012Rule?.pass).toBe(3);
+    expect(amp012Rule?.provenance).toBe('MODEL_ASSUMPTION');
+    expect(amp012Rule?.limitation).toBeTruthy();
+  });
+
+  it('hardware-presets.json stimmt exakt mit components/registry/hardwarePresets.ts überein', () => {
+    const dataset = buildHardwarePresetsDataset('abc1234');
+    const expectedByMode: Record<string, number> = {};
+    const expectedByManufacturer: Record<string, number> = {};
+    const expectedByNodeType: Record<string, number> = {};
+    for (const preset of HARDWARE_PRESETS) {
+      expectedByMode[preset.mode] = (expectedByMode[preset.mode] ?? 0) + 1;
+      expectedByManufacturer[preset.manufacturer] = (expectedByManufacturer[preset.manufacturer] ?? 0) + 1;
+      expectedByNodeType[preset.type] = (expectedByNodeType[preset.type] ?? 0) + 1;
+    }
+
+    expect(dataset.dataset).toBe('hardware-presets');
+    expect(dataset.pagePath).toBe('/planer/');
+    expect(dataset.summary.totalCount).toBe(HARDWARE_PRESETS.length);
+    expect(dataset.summary.totalCount).toBe(105);
+    expect(dataset.summary.byMode).toEqual(expectedByMode);
+    expect(dataset.summary.byManufacturer).toEqual(expectedByManufacturer);
+    expect(Object.keys(dataset.summary.byManufacturer).sort()).toEqual(
+      [...HARDWARE_PRESET_MANUFACTURERS].sort()
+    );
+    for (const alias of Object.keys(HARDWARE_PRESET_MANUFACTURER_ALIASES)) {
+      expect(dataset.summary.byManufacturer[alias]).toBeUndefined();
+    }
+    expect(dataset.summary.byNodeType).toEqual(expectedByNodeType);
+    expect(Object.keys(dataset.summary.byNodeType).sort()).toEqual([...HARDWARE_PRESET_NODE_TYPES].sort());
+    expect(dataset.summary.byNodeType.electroblock).toBe(6);
+    expect(dataset.presets).toHaveLength(HARDWARE_PRESETS.length);
+    expect(new Set(dataset.presets.map((preset) => preset.label)).size).toBe(dataset.presets.length);
+
+    for (const [index, live] of HARDWARE_PRESETS.entries()) {
+      const exported = dataset.presets[index]!;
+      expect(exported.id).toBe(live.id);
+      expect(exported.type).toBe(live.type);
+      expect(exported.mode).toBe(live.mode);
+      expect(exported.label).toBe(live.label);
+      expect(exported.manufacturer).toBe(live.manufacturer);
+      expect(exported.model).toBe(live.model);
+      expect(exported.category).toBe(live.category);
+      expect(exported.description).toBe(live.description);
+      expect(exported.specsSummary).toBe(live.specsSummary);
+      expect(exported.supportedVoltages).toEqual(live.supportedVoltages ? [...live.supportedVoltages] : null);
+      expect(exported.data).toEqual(live.data);
+    }
+  });
+
+  it('water-rules.json stimmt exakt mit lib/water/ überein und exportiert alle 12 Hydraulikregeln und Konstanten', () => {
+    const dataset = buildWaterRulesDataset('abc1234');
+    expect(dataset.dataset).toBe('water-rules');
+    expect(dataset.summary.totalRules).toBe(12);
+    expect(dataset.rules).toHaveLength(WATER_RULE_MATRIX.length);
+    expect(dataset.constants.WATER_PIPE_TYPES).toEqual([...WATER_PIPE_TYPES]);
+    expect(dataset.constants.WATER_PIPE_INNER_DIAMETERS).toEqual([...WATER_PIPE_INNER_DIAMETERS]);
+    expect(dataset.constants.BOILER_HEAT_SOURCES).toEqual([...BOILER_HEAT_SOURCES]);
+    expect(dataset.constants.MIN_GRAY_TO_FRESH_RATIO).toBe(MIN_GRAY_TO_FRESH_RATIO);
+    expect(dataset.constants.MIN_GRAY_DRAIN_DIAMETER_MM).toBe(MIN_GRAY_DRAIN_DIAMETER_MM);
+    expect(dataset.constants.MAX_PRESSURE_PIPE_VELOCITY_MPS).toBe(MAX_PRESSURE_PIPE_VELOCITY_MPS);
+    expect(dataset.pressurePipeSizing.thresholds).toEqual([...WATER_PRESSURE_DIAMETER_THRESHOLDS]);
+    for (const sample of dataset.pressurePipeSizing.sampleRecommendations) {
+      expect(sample.minInnerDiameterMm).toBe(recommendedPressureDiameterMm(sample.flowRateLpm));
+    }
+    expect(dataset.energyBalanceSync.formulas.boilerElectric230v).toContain('VDE_INVERTER_EFFICIENCY');
+    expect(dataset.enums).toEqual({
+      severities: [...WATER_RULE_SEVERITIES],
+      categories: [...WATER_RULE_CATEGORIES],
+    });
+    expect(dataset.rules.map((r) => r.id)).toEqual(WATER_RULE_MATRIX.map((r) => r.id));
+  });
+
+  it('ebl-retrofit-catalog.json stimmt exakt mit lib/eblRetrofit.ts überein und enthält alle 6 OEM-Modelle', () => {
+    const dataset = buildEblRetrofitCatalogDataset('abc1234');
+    expect(dataset.dataset).toBe('ebl-retrofit-catalog');
+    expect(dataset.summary.totalModels).toBe(6);
+    expect(dataset.models).toEqual([...EBL_MODELS]);
+    expect(dataset.options.EBL_CAPACITY_OPTIONS).toEqual([...EBL_CAPACITY_OPTIONS]);
+    expect(dataset.options.EBL_BOOSTER_OPTIONS).toEqual([...EBL_BOOSTER_OPTIONS]);
+    expect(dataset.options.EBL_SOLAR_OPTIONS).toEqual([...EBL_SOLAR_OPTIONS]);
+    expect(dataset.options.EBL_INVERTER_OPTIONS).toEqual([...EBL_INVERTER_OPTIONS]);
+    expect(dataset.defaultConfig).toEqual(DEFAULT_EBL_RETROFIT_CONFIG);
+    expect(dataset.oemManualDisclaimer).toContain('Herstellerhandbuch');
+    expect(dataset.plannerTemplateId).toBe('ebl-retrofit');
+  });
+
+  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 22 PLANNER_CAPABILITIES', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
+    const planerMdFile = generatePageMarkdownFiles().find((entry) => entry.markdownPath === '/planer.md');
+    expect(planerMdFile).toBeDefined();
+    const planerMd = planerMdFile!.content;
     expect(llms).toContain(PLANNING_AID_DISCLAIMER);
     expect(llmsFull).toContain(PLANNING_AID_DISCLAIMER);
     for (const fileName of DATA_FILE_NAMES) {
       expect(llms).toContain(`https://12v-planer.de/data/${fileName}`);
       expect(llmsFull).toContain(`https://12v-planer.de/data/${fileName}`);
+    }
+    for (const manufacturer of HARDWARE_PRESET_MANUFACTURERS) {
+      expect(llms, `Hersteller ${manufacturer} fehlt in public/llms.txt`).toContain(manufacturer);
+      expect(llmsFull, `Hersteller ${manufacturer} fehlt in public/llms-full.txt`).toContain(manufacturer);
+      expect(planerMd, `Hersteller ${manufacturer} fehlt in public/planer.md`).toContain(manufacturer);
+    }
+    for (const nodeType of HARDWARE_PRESET_NODE_TYPES) {
+      const label = HARDWARE_PRESET_NODE_TYPE_LABELS[nodeType];
+      expect(llms, `Kategorie ${label} fehlt in public/llms.txt`).toContain(label);
+      expect(llmsFull, `Kategorie ${label} fehlt in public/llms-full.txt`).toContain(label);
+      expect(planerMd, `Kategorie ${label} fehlt in public/planer.md`).toContain(label);
+    }
+    for (const capability of PLANNER_CAPABILITIES) {
+      expect(planerMd, `Fähigkeit ${capability.id} fehlt in public/planer.md`).toContain(
+        capability.staticDescription
+      );
+      expect(llmsFull, `Fähigkeit ${capability.id} fehlt in public/llms-full.txt`).toContain(
+        capability.staticDescription
+      );
+      if (capability.intentKeyword) {
+        expect(llms, `Intent-Stichwort ${capability.id} fehlt in public/llms.txt`).toContain(
+          capability.intentKeyword
+        );
+      }
     }
   });
 });
@@ -281,6 +796,21 @@ describe('validateExportedDatasets — Export-Audit & Drift-Erkennung', () => {
     expect(findings.some((f) => f.severity === 'fehler' && f.rule === 'data-drift')).toBe(true);
   });
 
+  it('meldet einen Fehler bei Drift in hardware-presets.json gegenüber HARDWARE_PRESETS', () => {
+    const outDir = createExportFixture('deadbee');
+    const filePath = join(outDir, 'data', 'hardware-presets.json');
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as {
+      presets: Array<{ label: string }>;
+    };
+    parsed.presets[0]!.label = 'Veraltetes Preset';
+    writeFileSync(filePath, JSON.stringify(parsed, null, 2), 'utf8');
+
+    const findings = validateExportedDatasets(outDir);
+    expect(
+      findings.some((f) => f.severity === 'fehler' && f.rule === 'data-drift' && f.file === filePath)
+    ).toBe(true);
+  });
+
   it('meldet einen Fehler, wenn llms.txt oder llms-full.txt einen Datensatz nicht verlinkt', () => {
     const outDir = createExportFixture('deadbee');
     writeFileSync(join(outDir, 'llms.txt'), '# 12V-Planer\nOhne Datensatz-Links.\n', 'utf8');
@@ -290,6 +820,22 @@ describe('validateExportedDatasets — Export-Audit & Drift-Erkennung', () => {
     expect(findings.filter((f) => f.rule === 'llms-data-link-fehlt').length).toBe(DATA_FILE_NAMES.length);
     expect(findings.filter((f) => f.rule === 'llms-full-data-link-fehlt').length).toBe(
       DATA_FILE_NAMES.length
+    );
+    expect(findings.filter((f) => f.rule === 'llms-deep-link-fehlt').length).toBe(9);
+  });
+
+  it('meldet einen Fehler, wenn capabilities.json ein Werkzeug-deepLink weglässt', () => {
+    const outDir = createExportFixture('deadbee');
+    const filePath = join(outDir, 'data', 'capabilities.json');
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as {
+      tools: Array<Record<string, unknown>>;
+    };
+    delete parsed.tools[0]?.['deepLink'];
+    writeFileSync(filePath, JSON.stringify(parsed, null, 2), 'utf8');
+
+    const findings = validateExportedDatasets(outDir);
+    expect(findings.some((f) => f.severity === 'fehler' && f.rule === 'deep-link-capabilities-drift')).toBe(
+      true
     );
   });
 });

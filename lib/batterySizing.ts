@@ -86,7 +86,7 @@ export type BatterySizingResult = {
 export const DEFAULT_CHARGE_WINDOW_HOURS = 5;
 
 /** Übliche Baugrößen-Raster für Aufbaubatterien (Ah). */
-const CAPACITY_STEP_AH = 5;
+export const CAPACITY_STEP_AH = 5;
 
 /**
  * Bemessung der Aufbaubatterie.

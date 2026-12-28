@@ -268,8 +268,9 @@ for (const viewport of [
       });
       expect(overviewHit).toBe(true);
 
-      // Zoom liegt in derselben Zone; die React-Flow-`Controls` gibt es in der
-      // Handy-Hülle nicht mehr (eine Bedienung, ein Ort).
+      // Zoom liegt im Klappblatt der Werkzeugzone; die React-Flow-`Controls` gibt
+      // es in der Handy-Hülle nicht mehr (eine Bedienung, ein Ort).
+      const openedForZoom = await openPhoneControlsSheet(page);
       const zoomIn = page.getByTestId('phone-zoom-in');
       await expect(zoomIn).toBeVisible();
       await expect(page.locator('.react-flow__controls-zoomin')).toBeHidden();
@@ -281,6 +282,7 @@ for (const viewport of [
         return element.contains(top);
       });
       expect(hit).toBe(true);
+      if (openedForZoom) await closePhoneControlsSheet(page);
 
       // Statuszeile entfällt in der Hülle (Spec §5.2: der Fuß trägt die
       // Prüfzahl) — sie ist gar nicht mehr im DOM.
@@ -296,11 +298,15 @@ for (const viewport of [
       const traceBox = await boxOf(trace);
       expect(traceBox.height).toBeLessThanOrEqual(72);
       expect(boxesOverlap(traceBox, await boxOf(overview))).toBe(false);
-      expect(boxesOverlap(traceBox, await boxOf(zoomIn))).toBe(false);
     });
 
     test('Modus-Wörter bleiben ganz und liegen nicht übereinander', async ({ page }) => {
       await openFreshExample(page);
+      const openedForMode =
+        (await page
+          .getByTestId('phone-controls-toggle')
+          .isVisible()
+          .catch(() => false)) && (await openPhoneControlsSheet(page));
       const ids = ['planner-mode-planung', 'planner-mode-physisch', 'planner-mode-pruefung'] as const;
       const boxes = [];
       const labelClass =
@@ -327,11 +333,6 @@ for (const viewport of [
         await expect(page.locator('.planner-mode-switch-panel')).toHaveCount(0);
         const group = page.getByTestId('phone-canvas-toolbar').getByRole('group', { name: 'Arbeitsmodus' });
         const groupBox = await boxOf(group);
-        // Die Modusgruppe steht in der Werkzeugzone. Im flachen Querformat ist
-        // die Zone EINE waagerecht scrollbare Zeile (Spec §6.2, AT-13): Ein
-        // Ziel darf außerhalb des ersten Blickfelds liegen, muss aber durch
-        // Scrollen der Zone erreichbar sein. Im Hochformat stehen die beiden
-        // Zeilen untereinander und passen ganz ins Bild.
         const zone = await boxOf(page.getByTestId('phone-canvas-toolbar'));
         const flatLandscape = viewport.height <= 500 && viewport.width > viewport.height;
         const scrolls = await page
@@ -341,8 +342,6 @@ for (const viewport of [
           expect(groupBox.x + groupBox.width).toBeLessThanOrEqual(viewport.width + 1);
         }
         expect(groupBox.y + groupBox.height).toBeLessThanOrEqual(zone.y + zone.height + 1);
-        // Nach dem Scrollen ist die Gruppe ganz im Bild und wird nicht
-        // verdeckt (AT-13: „jedes Ziel nach dem Scrollen treffbar“).
         await group.scrollIntoViewIfNeeded();
         const scrolledBox = await boxOf(group);
         expect(scrolledBox.x).toBeGreaterThanOrEqual(-1);
@@ -353,6 +352,7 @@ for (const viewport of [
         const ansichtBox = await boxOf(ansicht);
         for (const box of boxes) expect(boxesOverlap(box!, ansichtBox)).toBe(false);
       }
+      if (openedForMode) await closePhoneControlsSheet(page);
     });
 
     test('„Automatisch verbinden“ liegt in „Mehr“ frei und ungeschnitten', async ({ page }) => {
@@ -393,8 +393,9 @@ for (const viewport of [
 
     test('zweiter Zoom-Tipp vergrößert, die Karte lässt sich am Körper ziehen', async ({ page }) => {
       await openFreshExample(page);
-      // Handy-Hülle: Zoom steht in der Werkzeugzone (Spec §6.2); die
+      // Handy-Hülle: Zoom steht im Klappblatt der Werkzeugzone (Spec §6.2); die
       // React-Flow-`Controls` werden dort nicht gerendert.
+      const openedForZoom = await openPhoneControlsSheet(page);
       const zoomIn = page.getByTestId('phone-zoom-in');
       // Ausgangswert erst nach dem Einschwingen messen. Der Einstieg startet
       // automatische Einpässe mit 400 ms Animation. Ein Wert mitten in dieser
@@ -408,6 +409,7 @@ for (const viewport of [
       const afterFirst = await settleZoom(page);
       await zoomIn.click();
       await expect.poll(() => exactZoom(page)).toBeGreaterThan(afterFirst);
+      if (openedForZoom) await closePhoneControlsSheet(page);
 
       const nodes = page.locator('.react-flow__node:not(.planner-backbone-group-node)');
       const nodeCount = await nodes.count();
@@ -482,12 +484,20 @@ for (const viewport of [
       expect(scrollHeight).toBeGreaterThan(120);
       const sideways = await scrollBody.evaluate((element) => element.scrollWidth - element.clientWidth);
       expect(sideways).toBeLessThanOrEqual(1);
-      for (const name of [/CSV exportieren/, /Druckbericht/, /Forum-Zusammenfassung kopieren/]) {
+      for (const name of [/Exportieren/, /Druckbericht/]) {
         const action = bom.getByRole('button', { name });
         const mark = action.locator('svg');
         await expect(mark).toBeVisible();
         expect((await boxOf(mark)).width).toBeGreaterThan(10);
       }
+      await bom.getByTestId('bom-export-menu-trigger').click();
+      for (const testId of ['bom-export-csv', 'bom-copy-markdown']) {
+        const item = bom.getByTestId(testId);
+        const mark = item.locator('svg');
+        await expect(mark).toBeVisible();
+        expect((await boxOf(mark)).width).toBeGreaterThan(10);
+      }
+      await bom.getByTestId('bom-export-menu-trigger').click();
       await bom.getByRole('button', { name: 'Dialog schließen' }).click();
 
       // Nach dem Bericht steht die Ansicht „Mehr“ wieder da (das Blatt war
@@ -532,12 +542,15 @@ for (const viewport of [
       const canvas = await boxOf(page.getByTestId('planner-canvas-column'));
       expect(canvas.height).toBeGreaterThan(150);
 
-      // Werkzeugzone: Erklärung und Darstellung liegen IM Fluss, nicht darüber.
-      const caption = page.getByTestId('planner-mode-caption');
-      await expect(caption).toBeVisible();
-      const displayToggle = page.getByTestId('phone-display-toggle');
-      await expect(displayToggle).toBeVisible();
-      expect(boxesOverlap(await boxOf(caption), await boxOf(displayToggle))).toBe(false);
+      // Werkzeugzone: Das Klappblatt mit Erklärung und Darstellung liegt IM
+      // Fluss, nicht darüber.
+      const sheetToggle = (await page
+        .getByTestId('phone-controls-toggle')
+        .isVisible()
+        .catch(() => false))
+        ? page.getByTestId('phone-controls-toggle')
+        : page.getByTestId('phone-display-toggle');
+      await expect(sheetToggle).toBeVisible();
       await expect(page.getByTestId('canvas-display-options')).toHaveCount(0);
 
       // Aufklappen vergrößert die Zone und verkleinert die Fläche — sie
@@ -546,30 +559,35 @@ for (const viewport of [
       // behält ihre Höhe, während die Fläche darin schrumpft.
       const surface = () => boxOf(page.getByTestId('planner-canvas-surface'));
       const surfaceBefore = await surface();
-      await displayToggle.click();
+      await sheetToggle.click();
+      await expect(page.getByTestId('phone-controls-sheet')).toBeVisible();
+      await expect(page.getByTestId('planner-mode-caption')).toBeVisible();
       await expect(page.getByTestId('phone-display-options')).toBeVisible();
+      expect(
+        boxesOverlap(await boxOf(page.getByTestId('planner-mode-caption')), await boxOf(sheetToggle))
+      ).toBe(false);
       const surfaceWithPanel = await surface();
-      const zone = page.getByTestId('phone-canvas-toolbar');
-      const zoneBox = await boxOf(zone);
+      const sheet = page.getByTestId('phone-controls-sheet');
+      const sheetBox = await boxOf(sheet);
       // Zwei zulässige Ausgänge, beide „im Fluss“ (Spec §6.2):
       //  · es ist Platz → die Zone wächst und die Fläche schrumpft;
-      //  · die Zone ist am Höhendeckel (flaches Querformat) → der Rest
-      //    scrollt IN der Zone, die Fläche bleibt nutzbar.
+      //  · das Blatt ist am Höhendeckel (≤ 45dvh) → der Rest scrollt IM Blatt,
+      //    die Fläche bleibt nutzbar.
       const grewAndPushed = surfaceWithPanel.height < surfaceBefore.height;
       const cappedAndScrolls =
-        zoneBox.height <= Math.round(viewport.height / 3) + 2 &&
-        (await zone.evaluate((element) => element.scrollHeight > element.clientHeight + 1)) &&
+        sheetBox.height <= Math.round(viewport.height * 0.45) + 4 &&
+        (await sheet.evaluate((element) => element.scrollHeight > element.clientHeight + 1)) &&
         surfaceWithPanel.height > 0;
       expect(
         grewAndPushed || cappedAndScrolls,
-        `Zone ${zoneBox.height} px, Fläche ${surfaceWithPanel.height} px`
+        `Blatt ${sheetBox.height} px, Fläche ${surfaceWithPanel.height} px`
       ).toBe(true);
       // Kein `fixed`-Popover: Der Bereich liegt innerhalb der Zone.
       const optionsInsideZone = await page
         .getByTestId('phone-display-options')
         .evaluate((element) => element.closest('[data-testid="phone-canvas-toolbar"]') !== null);
       expect(optionsInsideZone).toBe(true);
-      await displayToggle.click();
+      await sheetToggle.click();
       await expect(page.getByTestId('phone-display-options')).toHaveCount(0);
 
       // Hilfe: bestehendes Experten-Panel als eigene Ebene über der Ansicht.
@@ -661,6 +679,27 @@ for (const viewport of [
   });
 }
 
+async function openPhoneControlsSheet(page: Page): Promise<boolean> {
+  const sheet = page.getByTestId('phone-controls-sheet');
+  if (await sheet.isVisible().catch(() => false)) return false;
+  for (const id of ['phone-controls-toggle', 'phone-display-toggle'] as const) {
+    const toggle = page.getByTestId(id);
+    if (await toggle.isVisible().catch(() => false)) {
+      await toggle.click();
+      await expect(sheet).toBeVisible();
+      return true;
+    }
+  }
+  return false;
+}
+
+async function closePhoneControlsSheet(page: Page): Promise<void> {
+  const sheet = page.getByTestId('phone-controls-sheet');
+  if (!(await sheet.isVisible().catch(() => false))) return;
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+}
+
 async function expectMessageClearsControls(page: Page): Promise<void> {
   const slot = page.getByTestId('planner-message-slot');
   // Der Beispielplan kann aus dem Speicher zurückkommen, ohne die Meldung
@@ -689,6 +728,7 @@ async function expectMessageClearsControls(page: Page): Promise<void> {
     'planner-mode-physisch',
     'planner-mode-pruefung',
     'planner-mode-caption',
+    'phone-controls-toggle',
     'phone-display-toggle',
     'planner-bottom-nav',
   ]) {
@@ -696,6 +736,11 @@ async function expectMessageClearsControls(page: Page): Promise<void> {
     if ((await control.count()) === 0 || !(await control.isVisible())) continue;
     expect(boxesOverlap(slotBox, await boxOf(control)), id).toBe(false);
   }
+  const openedForMode =
+    !(await page
+      .getByTestId('planner-mode-physisch')
+      .isVisible()
+      .catch(() => false)) && (await openPhoneControlsSheet(page));
   const mode = page.getByTestId('planner-mode-physisch');
   const hit = await mode.evaluate((element) => {
     const rect = element.getBoundingClientRect();
@@ -704,7 +749,13 @@ async function expectMessageClearsControls(page: Page): Promise<void> {
   });
   expect(hit).toBe(true);
   await mode.click();
+  const openedForCaption =
+    !(await page
+      .getByTestId('planner-mode-caption')
+      .isVisible()
+      .catch(() => false)) && (await openPhoneControlsSheet(page));
   await expect(page.getByTestId('planner-mode-caption')).toContainText('Physisch');
+  if (openedForMode || openedForCaption) await closePhoneControlsSheet(page);
 }
 
 test.describe('Assistent im kurzen Fenster', () => {
@@ -776,8 +827,104 @@ test.describe('Bauteil aus der Bibliothek im Querformat', () => {
     expect(boxesOverlap(slotBox, await boxOf(toolbar))).toBe(false);
     const nav = page.getByTestId('planner-bottom-nav');
     expect(boxesOverlap(slotBox, await boxOf(nav))).toBe(false);
-    for (const id of ['phone-zoom-in', 'phone-zoom-out', 'mobile-undo', 'mobile-overview']) {
+    for (const id of ['mobile-undo', 'mobile-overview', 'phone-open-detail', 'phone-display-toggle']) {
       expect(boxesOverlap(slotBox, await boxOf(page.getByTestId(id))), id).toBe(false);
+    }
+  });
+});
+
+test.describe('Kompakte Handy-Werkzeugleiste & Klappblatt', () => {
+  test.beforeEach(({ browserName: _browserName }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-375', 'einmal, im Projekt mobile-375');
+  });
+
+  test('360×640 Hochformat: Toolbar ≤ 60 px, Canvas ≥ 380 px und Klappblatt schließt sauber', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openFreshExample(page);
+    // Nach dem ersten Laden kehrt der gespeicherte Plan ohne einmalige
+    // Einstiegsmeldung zurück — das ist der reguläre Bearbeitungszustand.
+    await page.reload();
+    await page.getByTestId('nav-tab-schaltplan').click();
+    await expect(page.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+
+    const toolbar = page.getByTestId('phone-canvas-toolbar');
+    const toolbarBox = await boxOf(toolbar);
+    expect(toolbarBox.height).toBeLessThanOrEqual(60);
+    await expect(toolbar).toHaveAttribute('data-overflow-right', 'false');
+
+    const canvasBox = await boxOf(page.locator('.react-flow'));
+    expect(canvasBox.height).toBeGreaterThanOrEqual(380);
+
+    const toggle = page.getByTestId('phone-controls-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toContainText('Plan · Detail');
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const sheet = page.getByTestId('phone-controls-sheet');
+    await expect(sheet).toBeVisible();
+    await page.getByTestId('planner-mode-physisch').click();
+    await page.getByTestId('plan-view-single-line').click();
+    await expect(toggle).toContainText('Lage · 1-Linie');
+
+    // Tippen außerhalb schließt das Blatt.
+    await page.locator('.react-flow').click({ position: { x: 20, y: 20 }, force: true });
+    await expect(sheet).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    // Escape schließt das Blatt.
+    await toggle.click();
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+
+    // Tab-Wechsel in der Fußleiste schließt das Blatt.
+    await toggle.click();
+    await expect(sheet).toBeVisible();
+    await page.getByTestId('nav-tab-bauteile').click();
+    await page.getByTestId('nav-tab-schaltplan').click();
+    await expect(page.getByTestId('phone-controls-sheet')).toHaveCount(0);
+  });
+
+  test('390×844 Hochformat: Toolbar ≤ 60 px und Canvas ≥ 580 px', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openFreshExample(page);
+    await page.reload();
+    await page.getByTestId('nav-tab-schaltplan').click();
+    await expect(page.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+
+    const toolbar = page.getByTestId('phone-canvas-toolbar');
+    const toolbarBox = await boxOf(toolbar);
+    expect(toolbarBox.height).toBeLessThanOrEqual(60);
+    await expect(toolbar).toHaveAttribute('data-overflow-right', 'false');
+
+    const canvasBox = await boxOf(page.locator('.react-flow'));
+    expect(canvasBox.height).toBeGreaterThanOrEqual(580);
+  });
+
+  test('844×390 Querformat: kein Overflow, alle Modus- und Planansichts-Knöpfe sichtbar', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openFreshExample(page);
+
+    const toolbar = page.getByTestId('phone-canvas-toolbar');
+    await expect(toolbar).toHaveAttribute('data-overflow-right', 'false');
+    const overflow = await toolbar.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    for (const id of [
+      'planner-mode-pruefung',
+      'plan-view-detail',
+      'plan-view-single-line',
+      'plan-view-circuits',
+      'phone-display-toggle',
+    ]) {
+      const btn = page.getByTestId(id);
+      await expect(btn, id).toBeVisible();
+      expect(insideViewport(await boxOf(btn), { width: 844, height: 390 }), id).toBe(true);
     }
   });
 });
@@ -876,7 +1023,7 @@ test.describe('Auto-verbinden abbrechen', () => {
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     const text = await dialog.innerText();
     expect(text).not.toMatch(/AUTO-[A-Z0-9-]+|%20|auto-node:|ul248-classT|\bi2A\b/);
-    await dialog.getByRole('button', { name: 'Vorschlag verwerfen' }).click();
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
     await expect(dialog).toBeHidden();
     // Zurück in die Prüfansicht: dieselbe Zahl wie vor dem Abbruch.
     await page.getByTestId('nav-tab-pruefung').click();

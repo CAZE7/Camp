@@ -20,9 +20,20 @@
 
 import { JSDOM } from 'jsdom';
 
+import { formatMaxCrossSectionLabel, formatMaxDesignCurrentLabel } from '../../lib/ampacityFormat';
+import { MAX_STANDARD_CROSS_SECTION_MM2, SYSTEM_VOLTAGES } from '../../lib/cableSizing';
+import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import { isNormalizedContentRevision } from '../../lib/seo/contentRevision';
-import { NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
-import type { CalculatorId } from '../../lib/seo/types';
+import { LICENSE_ALLOWED_ORIGINS } from '../../lib/seo/datasetMeta';
+import {
+  CALCULATOR_DEEP_LINKS,
+  LLMS_FULL_FLAGSHIP_MAX_START_RATIO,
+  LLMS_INTENT_ROUTING_HEADING,
+  LLMS_STATIC_TOOLS_HEADING,
+  LLMS_TOPIC_BUNDLE_MAX_BYTES,
+} from '../../lib/seo/llms';
+import { findUnlinkedSourceNorms, NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
+import type { CalculatorId, PageKind, SeoPageContent } from '../../lib/seo/types';
 import { DEPRECATED_SITE_HOSTS, SITE_HOST } from '../../lib/site';
 
 /** Kleinste und größte übliche Länge einer Beschreibung in Ergebnislisten. */
@@ -254,6 +265,7 @@ export const CALCULATOR_BUNDLE_MARKERS: readonly { id: CalculatorId; markers: re
   { id: 'batteriekapazitaet', markers: ['batterie-energie', 'batterie-tage'] },
   { id: 'solaranlage', markers: ['solar-energie', 'solar-ertrag'] },
   { id: 'wechselrichter', markers: ['wechselrichter-spannung', 'wechselrichter-geraet-hinzufuegen'] },
+  { id: 'ladebooster', markers: ['ladebooster-kapazitaet', 'ladebooster-fahrzeit'] },
 ];
 
 /** Rechnerkomponenten, deren Code im initial geladenen Skriptbestand vorkommt. */
@@ -526,6 +538,10 @@ export function checkStructuredData(
     expectedDateModified?: string;
     forbidDateModified?: boolean;
     expectedDatasetUrls?: readonly string[];
+    expectedItemListCount?: number;
+    expectedSoftwareHelpUrls?: readonly string[];
+    expectedPotentialActionUrlTemplate?: string;
+    forbidPotentialAction?: boolean;
   }
 ): Finding[] {
   const findings: Finding[] = [];
@@ -580,6 +596,17 @@ export function checkStructuredData(
   const sharedSiteTypes = new Set(['WebSite', 'Organization', 'Person', 'DataCatalog']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
   const citationAllowedOrigins = new Set([options.origin, ...NORM_PUBLISHER_ORIGINS]);
+  const licenseAllowedOrigins = new Set([options.origin, ...LICENSE_ALLOWED_ORIGINS]);
+  const nodeTypesOf = (record: Record<string, unknown>): string[] => {
+    const raw = record['@type'];
+    return Array.isArray(raw)
+      ? raw.map((entry) => (typeof entry === 'string' ? entry : ''))
+      : typeof raw === 'string'
+        ? [raw]
+        : [];
+  };
+  const isLicenseAllowed = (parentTypes: readonly string[], propKey: string): boolean =>
+    propKey === 'license' && (parentTypes.includes('DataCatalog') || parentTypes.includes('Dataset'));
   for (const [index, types] of nodeTypes.entries()) {
     if (types.length === 0) add('fehler', 'json-ld', `Knoten ${index + 1} ohne @type.`);
 
@@ -686,22 +713,30 @@ export function checkStructuredData(
         continue;
       }
       const allowNormOrigins = key === 'citation' && types.includes('TechArticle');
-      const visit = (item: unknown): void => {
+      const visit = (item: unknown, allowLicenseOrigin: boolean): void => {
         if (typeof item === 'string' && /^https?:\/\//i.test(item)) {
           try {
             const origin = new URL(item).origin;
-            const allowed = allowNormOrigins ? citationAllowedOrigins.has(origin) : origin === options.origin;
+            const allowed = allowNormOrigins
+              ? citationAllowedOrigins.has(origin)
+              : allowLicenseOrigin
+                ? licenseAllowedOrigins.has(origin)
+                : origin === options.origin;
             if (!allowed) add('fehler', 'json-ld-adresse', `${types[0] ?? 'Knoten'}: fremde Adresse ${item}`);
           } catch {
             add('fehler', 'json-ld-adresse', `${types[0] ?? 'Knoten'}: ungültige Adresse ${item}`);
           }
         } else if (Array.isArray(item)) {
-          item.forEach(visit);
+          item.forEach((entry) => visit(entry, allowLicenseOrigin));
         } else if (item && typeof item === 'object') {
-          Object.values(item as Record<string, unknown>).forEach(visit);
+          const record = item as Record<string, unknown>;
+          const nestedTypes = nodeTypesOf(record);
+          for (const [nestedKey, nestedValue] of Object.entries(record)) {
+            visit(nestedValue, isLicenseAllowed(nestedTypes, nestedKey));
+          }
         }
       };
-      visit(value);
+      visit(value, isLicenseAllowed(types, key));
     }
   }
 
@@ -770,19 +805,45 @@ export function checkStructuredData(
     }
   }
 
+  if (options.expectedItemListCount !== undefined) {
+    const itemLists = nodes.filter((node) => node['@type'] === 'ItemList');
+    if (itemLists.length === 0) {
+      add(
+        'fehler',
+        'json-ld-itemlist-anzahl',
+        `Kein ItemList-Knoten im JSON-LD gefunden (erwartet: ${options.expectedItemListCount} Einträge).`
+      );
+    }
+    for (const node of itemLists) {
+      const numberOfItems = node['numberOfItems'];
+      const elements = Array.isArray(node['itemListElement']) ? node['itemListElement'] : [];
+      if (
+        numberOfItems !== options.expectedItemListCount ||
+        elements.length !== options.expectedItemListCount
+      ) {
+        add(
+          'fehler',
+          'json-ld-itemlist-anzahl',
+          `ItemList nennt numberOfItems=${String(numberOfItems)} und ${elements.length} Einträge (erwartet: ${options.expectedItemListCount}).`
+        );
+      }
+    }
+  }
+
+  const hasNonEmptyString = (val: unknown): val is string => typeof val === 'string' && val.trim().length > 0;
+  const hasNonEmptyList = (val: unknown): boolean =>
+    Array.isArray(val) &&
+    val.length > 0 &&
+    val.every((item) =>
+      typeof item === 'string'
+        ? item.trim().length > 0
+        : Boolean(
+            item && typeof item === 'object' && hasNonEmptyString((item as Record<string, unknown>)['name'])
+          )
+    );
+
   const organizations = nodes.filter((node) => node['@type'] === 'Organization');
   for (const node of organizations) {
-    const hasNonEmptyString = (val: unknown): boolean => typeof val === 'string' && val.trim().length > 0;
-    const hasNonEmptyList = (val: unknown): boolean =>
-      Array.isArray(val) &&
-      val.length > 0 &&
-      val.every((item) =>
-        typeof item === 'string'
-          ? item.trim().length > 0
-          : Boolean(
-              item && typeof item === 'object' && hasNonEmptyString((item as Record<string, unknown>)['name'])
-            )
-      );
     if (!hasNonEmptyString(node['knowsLanguage']) && !hasNonEmptyList(node['knowsLanguage']))
       add('fehler', 'json-ld-organisation', 'Organization ohne knowsLanguage.');
     if (!hasNonEmptyString(node['description']))
@@ -791,6 +852,65 @@ export function checkStructuredData(
       add('fehler', 'json-ld-organisation', 'Organization ohne nicht-leeres knowsAbout.');
     if (!hasNonEmptyString(node['areaServed']) && !hasNonEmptyList(node['areaServed']))
       add('fehler', 'json-ld-organisation', 'Organization ohne areaServed.');
+    if (!hasNonEmptyString(node['email'])) add('fehler', 'json-ld-organisation', 'Organization ohne email.');
+    if (!hasNonEmptyString(node['publishingPrinciples']))
+      add('fehler', 'json-ld-organisation', 'Organization ohne publishingPrinciples.');
+    if (!hasNonEmptyString(node['correctionsPolicy']))
+      add('fehler', 'json-ld-organisation', 'Organization ohne correctionsPolicy.');
+
+    const rawContact = node['contactPoint'];
+    const contact =
+      rawContact && typeof rawContact === 'object' && !Array.isArray(rawContact)
+        ? (rawContact as Record<string, unknown>)
+        : undefined;
+    if (
+      !contact ||
+      contact['@type'] !== 'ContactPoint' ||
+      !hasNonEmptyString(contact['contactType']) ||
+      !hasNonEmptyString(contact['email']) ||
+      !hasNonEmptyString(contact['url'])
+    ) {
+      add(
+        'fehler',
+        'json-ld-organisation',
+        'Organization ohne vollständiges contactPoint (ContactPoint mit contactType, email, url).'
+      );
+    }
+
+    const rawAddress = node['address'];
+    const address =
+      rawAddress && typeof rawAddress === 'object' && !Array.isArray(rawAddress)
+        ? (rawAddress as Record<string, unknown>)
+        : undefined;
+    if (
+      !address ||
+      address['@type'] !== 'PostalAddress' ||
+      !hasNonEmptyString(address['postalCode']) ||
+      !hasNonEmptyString(address['addressLocality']) ||
+      !hasNonEmptyString(address['addressCountry'])
+    ) {
+      add(
+        'fehler',
+        'json-ld-organisation',
+        'Organization ohne vollständige Ortsebene-Adresse (PostalAddress mit postalCode, addressLocality, addressCountry).'
+      );
+    } else if ('streetAddress' in address && address['streetAddress'] !== undefined) {
+      add(
+        'fehler',
+        'json-ld-organisation',
+        'Organization.address darf keine streetAddress tragen (nur Ortsebene).'
+      );
+    }
+  }
+
+  const persons = nodes.filter((node) => node['@type'] === 'Person');
+  for (const node of persons) {
+    if (!hasNonEmptyString(node['jobTitle'])) add('fehler', 'json-ld-person', 'Person ohne jobTitle.');
+    if (!hasNonEmptyString(node['description'])) add('fehler', 'json-ld-person', 'Person ohne description.');
+    if (!hasNonEmptyString(node['knowsLanguage']) && !hasNonEmptyList(node['knowsLanguage']))
+      add('fehler', 'json-ld-person', 'Person ohne knowsLanguage.');
+    if (!hasNonEmptyList(node['knowsAbout']))
+      add('fehler', 'json-ld-person', 'Person ohne nicht-leeres knowsAbout.');
   }
 
   const dataCatalogs = nodes.filter((node) => node['@type'] === 'DataCatalog');
@@ -800,11 +920,15 @@ export function checkStructuredData(
   for (const node of dataCatalogs) {
     const isNonEmptyString = (val: unknown): val is string =>
       typeof val === 'string' && val.trim().length > 0;
-    for (const field of ['name', 'description', 'url', 'inLanguage']) {
+    const isNonEmptyStringArray = (val: unknown): val is string[] =>
+      Array.isArray(val) && val.length > 0 && val.every((item) => isNonEmptyString(item));
+    for (const field of ['name', 'description', 'url', 'inLanguage', 'license']) {
       if (!isNonEmptyString(node[field])) {
         add('fehler', 'json-ld-datacatalog', `DataCatalog ohne ${field}.`);
       }
     }
+    const catalogId = isNonEmptyString(node['@id']) ? node['@id'] : undefined;
+    const catalogDescription = isNonEmptyString(node['description']) ? node['description'] : '';
     const datasets = Array.isArray(node['dataset']) ? node['dataset'] : [];
     if (datasets.length === 0) {
       add('fehler', 'json-ld-datacatalog', 'DataCatalog ohne dataset-Einträge.');
@@ -820,10 +944,35 @@ export function checkStructuredData(
       if (dataset['@type'] !== 'Dataset') {
         add('fehler', 'json-ld-datacatalog', `DataCatalog.dataset[${index}] hat nicht @type="Dataset".`);
       }
-      for (const field of ['name', 'description', 'url']) {
+      for (const field of ['name', 'description', 'url', 'license', 'version']) {
         if (!isNonEmptyString(dataset[field])) {
           add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne ${field}.`);
         }
+      }
+      if (!isNonEmptyStringArray(dataset['variableMeasured'])) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne nicht-leeres variableMeasured.`);
+      }
+      if (!isNonEmptyString(dataset['measurementTechnique'])) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne measurementTechnique.`);
+      }
+      if (!isNonEmptyStringArray(dataset['keywords'])) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne nicht-leeres keywords.`);
+      }
+      const includedIn = dataset['includedInDataCatalog'];
+      const includedInId =
+        includedIn && typeof includedIn === 'object' && !Array.isArray(includedIn)
+          ? (includedIn as Record<string, unknown>)['@id']
+          : undefined;
+      if (!isNonEmptyString(includedInId) || (catalogId && includedInId !== catalogId)) {
+        add('fehler', 'json-ld-datacatalog', `Dataset[${index}] ohne gültiges includedInDataCatalog.`);
+      }
+      const datasetDateModified = dataset['dateModified'];
+      if (typeof datasetDateModified !== 'string' || !isNormalizedContentRevision(datasetDateModified)) {
+        add(
+          'fehler',
+          'json-ld-datacatalog',
+          `Dataset[${index}] ohne gültiges dateModified (erwartet YYYY-MM-DD).`
+        );
       }
       const rawDistribution = dataset['distribution'];
       const distributions = Array.isArray(rawDistribution)
@@ -871,15 +1020,49 @@ export function checkStructuredData(
             `DataCatalog enthält keine DataDownload-Distribution für ${expectedUrl}.`
           );
         }
+        const fileName = expectedUrl.split('/').pop();
+        if (fileName && catalogDescription !== '' && !catalogDescription.includes(fileName)) {
+          add(
+            'fehler',
+            'json-ld-datacatalog',
+            `DataCatalog.description nennt Datensatz "${fileName}" nicht.`
+          );
+        }
       }
     }
   }
 
   const applications = nodes.filter((node) => node['@type'] === 'WebApplication');
   for (const node of applications) {
-    for (const field of ['name', 'applicationCategory', 'operatingSystem', 'url']) {
-      if (!node[field]) add('fehler', 'json-ld-pflichtfeld', `WebApplication ohne ${field}.`);
+    for (const field of [
+      'name',
+      'applicationCategory',
+      'operatingSystem',
+      'url',
+      'publisher',
+      'author',
+      'isPartOf',
+      'mainEntityOfPage',
+    ]) {
+      const value = node[field];
+      const missing =
+        value === undefined || value === null || (typeof value === 'string' && value.trim().length === 0);
+      if (missing) add('fehler', 'json-ld-pflichtfeld', `WebApplication ohne ${field}.`);
     }
+    const screenshot = node['screenshot'];
+    const hasValidScreenshot =
+      (typeof screenshot === 'string' && screenshot.trim().length > 0) ||
+      (Array.isArray(screenshot) &&
+        screenshot.length > 0 &&
+        screenshot.every(
+          (item) =>
+            item !== null &&
+            typeof item === 'object' &&
+            !Array.isArray(item) &&
+            typeof (item as Record<string, unknown>)['url'] === 'string' &&
+            ((item as Record<string, unknown>)['url'] as string).trim().length > 0
+        ));
+    if (!hasValidScreenshot) add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne screenshot.');
     const features = node['featureList'];
     const hasValidFeatureList =
       Array.isArray(features) &&
@@ -889,7 +1072,58 @@ export function checkStructuredData(
       add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne nicht-leeres featureList.');
     if (typeof node['browserRequirements'] !== 'string' || node['browserRequirements'].trim().length === 0)
       add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne browserRequirements.');
+    if (typeof node['softwareVersion'] !== 'string' || node['softwareVersion'].trim().length === 0)
+      add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne softwareVersion.');
+    const rawSoftwareHelp = node['softwareHelp'];
+    const softwareHelpList = Array.isArray(rawSoftwareHelp)
+      ? rawSoftwareHelp
+      : rawSoftwareHelp && typeof rawSoftwareHelp === 'object'
+        ? [rawSoftwareHelp]
+        : [];
+    const hasValidSoftwareHelp =
+      softwareHelpList.length > 0 &&
+      softwareHelpList.every(
+        (entry) =>
+          entry !== null &&
+          typeof entry === 'object' &&
+          !Array.isArray(entry) &&
+          (entry as Record<string, unknown>)['@type'] === 'CreativeWork' &&
+          typeof (entry as Record<string, unknown>)['name'] === 'string' &&
+          ((entry as Record<string, unknown>)['name'] as string).trim().length > 0 &&
+          typeof (entry as Record<string, unknown>)['url'] === 'string' &&
+          ((entry as Record<string, unknown>)['url'] as string).trim().length > 0
+      );
+    if (!hasValidSoftwareHelp) {
+      add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne gültiges softwareHelp.');
+    } else if (options.expectedSoftwareHelpUrls) {
+      const helpUrls = new Set(
+        softwareHelpList.map((entry) => (entry as Record<string, unknown>)['url'] as string)
+      );
+      for (const expectedHelpUrl of options.expectedSoftwareHelpUrls) {
+        if (!helpUrls.has(expectedHelpUrl)) {
+          add(
+            'fehler',
+            'json-ld-pflichtfeld',
+            `WebApplication.softwareHelp fehlt Verweis auf ${expectedHelpUrl}.`
+          );
+        }
+      }
+    }
     if (!node['offers']) add('hinweis', 'json-ld-angebot', 'WebApplication ohne offers (Preisangabe).');
+    if (options.expectedDateModified) {
+      const actual = node['dateModified'];
+      if (
+        typeof actual !== 'string' ||
+        !isNormalizedContentRevision(actual) ||
+        actual !== options.expectedDateModified
+      ) {
+        add(
+          'fehler',
+          'json-ld-date-modified',
+          `WebApplication.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
+    }
     if (options.expectedCanonical && node['url'] !== options.expectedCanonical)
       add(
         'fehler',
@@ -904,6 +1138,75 @@ export function checkStructuredData(
         'json-ld-beschreibung',
         'WebApplication.description weicht von der Inventar-Beschreibung ab.'
       );
+    if (options.forbidPotentialAction && node['potentialAction'] !== undefined) {
+      add(
+        'fehler',
+        'json-ld-potential-action-verboten',
+        'Sekundäre WebApplication-Seite darf kein potentialAction ausgeben.'
+      );
+    }
+    if (options.expectedPotentialActionUrlTemplate) {
+      const action = node['potentialAction'];
+      if (!action || typeof action !== 'object' || Array.isArray(action)) {
+        add(
+          'fehler',
+          'json-ld-potential-action',
+          `WebApplication ohne potentialAction (erwartet urlTemplate "${options.expectedPotentialActionUrlTemplate}").`
+        );
+      } else {
+        const actionRecord = action as Record<string, unknown>;
+        if (actionRecord['@type'] !== 'UseAction') {
+          add(
+            'fehler',
+            'json-ld-potential-action',
+            'WebApplication.potentialAction muss @type="UseAction" tragen.'
+          );
+        }
+        const target = actionRecord['target'];
+        if (!target || typeof target !== 'object' || Array.isArray(target)) {
+          add(
+            'fehler',
+            'json-ld-potential-action',
+            'WebApplication.potentialAction ohne target (EntryPoint).'
+          );
+        } else {
+          const targetRecord = target as Record<string, unknown>;
+          if (targetRecord['@type'] !== 'EntryPoint') {
+            add(
+              'fehler',
+              'json-ld-potential-action',
+              'WebApplication.potentialAction.target muss @type="EntryPoint" tragen.'
+            );
+          }
+          if (targetRecord['urlTemplate'] !== options.expectedPotentialActionUrlTemplate) {
+            add(
+              'fehler',
+              'json-ld-potential-action',
+              `WebApplication.potentialAction.target.urlTemplate ist "${typeof targetRecord['urlTemplate'] === 'string' ? targetRecord['urlTemplate'] : ''}" (erwartet: "${options.expectedPotentialActionUrlTemplate}").`
+            );
+          }
+          if (targetRecord['httpMethod'] !== 'GET') {
+            add(
+              'fehler',
+              'json-ld-potential-action',
+              'WebApplication.potentialAction.target muss httpMethod="GET" tragen.'
+            );
+          }
+          const platforms = targetRecord['actionPlatform'];
+          const hasValidPlatforms =
+            Array.isArray(platforms) &&
+            platforms.length > 0 &&
+            platforms.every((item) => typeof item === 'string' && item.trim().length > 0);
+          if (!hasValidPlatforms) {
+            add(
+              'fehler',
+              'json-ld-potential-action',
+              'WebApplication.potentialAction.target ohne nicht-leeres actionPlatform.'
+            );
+          }
+        }
+      }
+    }
   }
 
   const techArticles = nodes.filter((node) => node['@type'] === 'TechArticle');
@@ -921,6 +1224,55 @@ export function checkStructuredData(
       const missing =
         value === undefined || value === null || (typeof value === 'string' && value.trim().length === 0);
       if (missing) add('fehler', 'json-ld-pflichtfeld', `TechArticle ohne ${field}.`);
+    }
+    const isNonEmptyText = (val: unknown): val is string => typeof val === 'string' && val.trim().length > 0;
+    const validateTermSet = (val: unknown, label: string): void => {
+      if (!val || typeof val !== 'object' || Array.isArray(val)) {
+        add('fehler', 'json-ld-pflichtfeld', `${label} muss ein DefinedTermSet-Objekt sein.`);
+        return;
+      }
+      const record = val as Record<string, unknown>;
+      if (
+        record['@type'] !== 'DefinedTermSet' ||
+        !isNonEmptyText(record['@id']) ||
+        !isNonEmptyText(record['name']) ||
+        !isNonEmptyText(record['description'])
+      ) {
+        add(
+          'fehler',
+          'json-ld-pflichtfeld',
+          `${label} benötigt @type="DefinedTermSet", @id, name und description.`
+        );
+      }
+      if (record['isPartOf'] !== undefined) {
+        validateTermSet(record['isPartOf'], `${label}.isPartOf`);
+      }
+    };
+    const about = node['about'];
+    if (!about || typeof about !== 'object' || Array.isArray(about)) {
+      add(
+        'fehler',
+        'json-ld-pflichtfeld',
+        'TechArticle ohne strukturiertes about-Objekt (DefinedTerm oder Thing).'
+      );
+    } else {
+      const aboutRecord = about as Record<string, unknown>;
+      const aboutType = aboutRecord['@type'];
+      if (
+        (aboutType !== 'DefinedTerm' && aboutType !== 'Thing') ||
+        !isNonEmptyText(aboutRecord['@id']) ||
+        !isNonEmptyText(aboutRecord['name']) ||
+        !isNonEmptyText(aboutRecord['description'])
+      ) {
+        add(
+          'fehler',
+          'json-ld-pflichtfeld',
+          'TechArticle.about benötigt @type ("DefinedTerm" oder "Thing"), @id, name und description.'
+        );
+      }
+      if (aboutRecord['inDefinedTermSet'] !== undefined) {
+        validateTermSet(aboutRecord['inDefinedTermSet'], 'TechArticle.about.inDefinedTermSet');
+      }
     }
     if (options.expectedDateModified) {
       const actual = node['dateModified'];
@@ -1122,6 +1474,39 @@ export function checkStructuredData(
           );
         }
       });
+    }
+
+    const expectedPageUrl = options.expectedCanonical ? new URL(options.expectedCanonical) : undefined;
+    const itemListNodes = nodes.filter((node) => node['@type'] === 'ItemList');
+    for (const node of itemListNodes) {
+      const elements = Array.isArray(node['itemListElement'])
+        ? (node['itemListElement'] as Array<Record<string, unknown>>)
+        : [];
+      for (const listItem of elements) {
+        const product = listItem?.['item'];
+        if (!product || typeof product !== 'object' || Array.isArray(product)) continue;
+        const productRecord = product as Record<string, unknown>;
+        if (productRecord['@type'] !== 'Product' || typeof productRecord['@id'] !== 'string') continue;
+        let parsed: URL;
+        try {
+          parsed = new URL(productRecord['@id']);
+        } catch {
+          continue;
+        }
+        if (parsed.hash.length <= 1) continue;
+        const isSamePage = expectedPageUrl
+          ? parsed.origin === expectedPageUrl.origin && parsed.pathname === expectedPageUrl.pathname
+          : parsed.origin === options.origin;
+        if (!isSamePage) continue;
+        const fragmentId = decodeURIComponent(parsed.hash.slice(1));
+        if (!dom.window.document.getElementById(fragmentId)) {
+          add(
+            'fehler',
+            'json-ld-itemlist-anker',
+            `ItemList-Produkt ${productRecord['@id']} verweist auf fehlenden DOM-Anker #${fragmentId}.`
+          );
+        }
+      }
     }
   } finally {
     dom.window.close();
@@ -1414,6 +1799,199 @@ export function checkLlmsArtifact(
   return findings;
 }
 
+/**
+ * Prüft für `out/llms-full.txt`, dass KI-Intent-Routing und
+ * `# Statische Seiten und Werkzeuge` vor dem ersten `CONTENT_PAGES`-Eintrag
+ * stehen und die Flaggschiff-Werkzeuge innerhalb der ersten 20 % der Dateigröße
+ * beginnen.
+ */
+export function checkLlmsFullPriorityOrder(
+  file: string,
+  content: string,
+  firstContentMarker: string,
+  maxFlagshipStartRatio: number = LLMS_FULL_FLAGSHIP_MAX_START_RATIO
+): Finding[] {
+  const findings: Finding[] = [];
+  const totalBytes = Buffer.byteLength(content, 'utf8');
+  const intentIndex = content.indexOf(LLMS_INTENT_ROUTING_HEADING);
+  const staticIndex = content.indexOf(LLMS_STATIC_TOOLS_HEADING);
+  const firstContentIndex = content.indexOf(firstContentMarker);
+
+  if (intentIndex === -1) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `Intent-Routing-Abschnitt "${LLMS_INTENT_ROUTING_HEADING}" fehlt in ${file}.`,
+    });
+  }
+  if (staticIndex === -1) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `Flaggschiff-Abschnitt "${LLMS_STATIC_TOOLS_HEADING}" fehlt in ${file}.`,
+    });
+  }
+  if (firstContentIndex === -1) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `Erster CONTENT_PAGES-Eintrag (${firstContentMarker}) fehlt in ${file}.`,
+    });
+  }
+
+  if (intentIndex !== -1 && staticIndex !== -1 && intentIndex >= staticIndex) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `Intent-Routing muss in ${file} vor "${LLMS_STATIC_TOOLS_HEADING}" stehen.`,
+    });
+  }
+  if (staticIndex !== -1 && firstContentIndex !== -1 && staticIndex >= firstContentIndex) {
+    findings.push({
+      severity: 'fehler',
+      file,
+      rule: 'llms-full-reihenfolge',
+      message: `"${LLMS_STATIC_TOOLS_HEADING}" muss in ${file} vor dem ersten CONTENT_PAGES-Eintrag stehen.`,
+    });
+  }
+  if (staticIndex !== -1 && totalBytes > 0) {
+    const staticStartBytes = Buffer.byteLength(content.slice(0, staticIndex), 'utf8');
+    const ratio = staticStartBytes / totalBytes;
+    if (ratio > maxFlagshipStartRatio) {
+      findings.push({
+        severity: 'fehler',
+        file,
+        rule: 'llms-full-flaggschiff-position',
+        message: `"${LLMS_STATIC_TOOLS_HEADING}" beginnt erst bei ${(ratio * 100).toFixed(1)} % von ${file} (Limit: ${(maxFlagshipStartRatio * 100).toFixed(0)} %).`,
+      });
+    }
+  }
+
+  return findings;
+}
+
+/**
+ * Prüft das Byte-Budget für ein themenspezifisches `llms-*.txt`-Paket
+ * (Standard: 250.000 Bytes ≈ < 75.000 deutsche Tokens).
+ */
+export function checkLlmsBundleSizeBudget(
+  file: string,
+  content: string,
+  maxBytes: number = LLMS_TOPIC_BUNDLE_MAX_BYTES
+): Finding[] {
+  const bytes = Buffer.byteLength(content, 'utf8');
+  if (bytes <= maxBytes) return [];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'llms-bundle-groesse',
+      message: `${file} umfasst ${bytes} Bytes und überschreitet das Themenpaket-Budget von ${maxBytes} Bytes.`,
+    },
+  ];
+}
+
+/** Seitenarten, deren statische `.md`-Exporte über den Metadaten-Block hinaus strukturierte Abschnitte (`##`/`###`) tragen müssen. */
+export const MARKDOWN_NON_STUB_KINDS: readonly PageKind[] = ['start', 'pillar'];
+
+/**
+ * Prüft, dass kanonische `start`- und `pillar`-Markdown-Exporte keine bloßen
+ * Metadaten-Stubs sind, sondern mindestens eine strukturierte `##`- oder
+ * `###`-Abschnittsüberschrift enthalten. Rechtliche Seiten (`rechtliches`)
+ * werden bewusst nicht beanstandet.
+ */
+export function checkMarkdownNonStub(
+  file: string,
+  markdown: string,
+  routePath: string,
+  kind: PageKind
+): Finding[] {
+  if (!MARKDOWN_NON_STUB_KINDS.includes(kind)) return [];
+  if (/^(?:##|###)\s+\S/m.test(markdown)) return [];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'markdown-stub',
+      message: `Statische Markdown-Datei für ${kind}-Route ${routePath} enthält nur Metadaten ohne strukturierte ##/###-Abschnitte. Inhalte in CONTENT_PAGES oder lib/seo/staticContent/index.ts registrieren.`,
+    },
+  ];
+}
+
+const UNEXPANDED_TEMPLATE_TOKEN_RE = /\{\{[^{}\r\n]+\}\}/g;
+const MARKDOWN_TABLE_ROW_RE = /^\s*\|.+\|\s*$/;
+const MARKDOWN_TABLE_SEPARATOR_RE = /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/;
+const MARKDOWN_FENCE_RE = /^\s*(?:```|~~~)/;
+
+/**
+ * Erkennt unersetzte Template-Platzhalter wie `{{tagesWh}}` in exportierten
+ * LLMs- oder Markdown-Dateien. Einfache URL-Parameter-Platzhalter (`{template}`)
+ * bleiben unberührt.
+ */
+export function checkUnexpandedTemplateTokens(file: string, content: string): Finding[] {
+  const matches = content.match(UNEXPANDED_TEMPLATE_TOKEN_RE);
+  if (!matches || matches.length === 0) return [];
+  const uniqueTokens = [...new Set(matches)];
+  return [
+    {
+      severity: 'fehler',
+      file,
+      rule: 'llms-platzhalter',
+      message: `${file} enthält unersetzte Template-Platzhalter: ${uniqueTokens.join(', ')}.`,
+    },
+  ];
+}
+
+/**
+ * Erkennt reine Kopfzeilen-Markdown-Tabellen ohne Datenzeilen (Header-Zeile +
+ * Trennzeile ohne unmittelbar folgende Datenzeile). Fenced-Codeblöcke werden
+ * ignoriert.
+ */
+export function checkEmptyMarkdownTables(file: string, content: string): Finding[] {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const findings: Finding[] = [];
+  let inFence = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (MARKDOWN_FENCE_RE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+
+    const nextLine = lines[i + 1];
+    if (
+      nextLine !== undefined &&
+      MARKDOWN_TABLE_ROW_RE.test(line) &&
+      !MARKDOWN_TABLE_SEPARATOR_RE.test(line) &&
+      MARKDOWN_TABLE_SEPARATOR_RE.test(nextLine)
+    ) {
+      const dataLine = lines[i + 2];
+      const hasDataRow =
+        dataLine !== undefined &&
+        MARKDOWN_TABLE_ROW_RE.test(dataLine) &&
+        !MARKDOWN_TABLE_SEPARATOR_RE.test(dataLine);
+      if (!hasDataRow) {
+        findings.push({
+          severity: 'fehler',
+          file,
+          rule: 'markdown-tabelle-leer',
+          message: `${file} (Zeile ${i + 1}) enthält eine Markdown-Tabelle ohne Datenzeilen: ${line.trim()}`,
+        });
+      }
+      // Trennzeile überspringen, damit sie nicht erneut als Kopfzeile geprüft wird.
+      i += 1;
+    }
+  }
+
+  return findings;
+}
+
 /** Alle `<link rel="preload" as="font" href="...">`-Adressen einer HTML-Seite. */
 export function fontPreloadHrefs(html: string): string[] {
   return [...html.matchAll(/<link\b[^>]*>/gi)]
@@ -1494,6 +2072,146 @@ export function checkFontAssets(
 /** Roh-Redaktionsmarker, die in keiner ausgelieferten HTML-Datei oder Meta-Angabe vorkommen dürfen. */
 export const FORBIDDEN_EDITORIAL_MARKERS = ['[Erfahrung]', '[PRÜFEN]'] as const;
 
+const STALE_12V_24V_ONLY_PATTERNS: readonly RegExp[] = [
+  /\b12\s*-?\s*V-?\s+(?:und|oder)\s+24\s*-?\s*V(?![^.\n]{0,20}\b48\s*-?\s*V)/gi,
+  /\b12\s*V\s*\/\s*24\s*V(?!\s*\/\s*48\s*V)/gi,
+];
+
+const STALE_THREE_TEMPLATE_PATTERNS: readonly RegExp[] = [
+  /\b(?:drei|3)\s+(?:Vorlagen|Ausbaustufen|Beispiele|echte\s+Camper-Schaltplan-Beispiele|vollständig\s+verkabelte\s+Camper-Schaltpläne)\b/gi,
+];
+
+/**
+ * Veraltete Obergrenzen-Aussagen für das alte 70-mm²-/120,4-A-Modell.
+ * Bewusst schmal formuliert, damit sachlich korrekte Aussagen über einen
+ * einzelnen 70-mm²-Leiter (z. B. „70 mm² (Design-Belastbarkeit 120,4 A)“
+ * oder Tabellenzeilen für 70,0 mm²) niemals fehlschlagen.
+ */
+const STALE_70MM2_CEILING_PATTERNS: readonly RegExp[] = [
+  /\b1[,.]5\s*(?:bis|–|-)\s*70(?:[,.]0)?\s*mm²/gi,
+  /\b(?:Normreihe|Tabellenreihe|Belastbarkeitsreihe|Reihe|Leitung)\s+(?:bis|endet\s+bei)\s+70(?:[,.]0)?\s*mm²/gi,
+  /\b(?:Oberhalb\s+von|Über|Mehr\s+als)\s+70(?:[,.]0)?\s*mm²/gi,
+  /(?:^|[\s(])(?:>|&gt;)\s*70(?:[,.]0)?\s*mm²/gi,
+  /\b(?:Design-Grenze|Modellgrenze|Modellstufe|Obergrenze)\s*(?:von|ist|\()?\s*70(?:[,.]0)?\s*mm²/gi,
+  /\b50\s*[·/,]\s*70(?:[,.]0)?\s*mm²(?!\s*[·/,]\s*95)/gi,
+  /\b(?:Oberhalb\s+von|Modellgrenze|Design-Grenze)[^.\n]{0,60}120[,.]4\s*A\b/gi,
+  /\b70(?:[,.]0)?\s*mm²\s*(?:oder|\/)\s*120[,.]4\s*A\b/gi,
+];
+
+/**
+ * Veraltete Anzahl-Angaben für das alte 5-Rechner-Modell (vor dem Ladebooster-Rechner).
+ * Bewusst schmal auf den Rechner-Kontext beschränkt, damit legitime Nennungen
+ * von „5 Passes“ (Prüfregeln) oder anderen Fünfer-Gruppen niemals fehlschlagen.
+ */
+const STALE_FIVE_CALCULATOR_PATTERNS: readonly RegExp[] = [
+  /\b(?:alle\s+)?(?:fünf|5)\s+(?:eigenständige[n]?\s+)?(?:Elektro-)?Rechner(?:n)?\b/gi,
+];
+
+/**
+ * Prüft HTML- oder Markdown-/llms-Artefakte auf veraltete Fähigkeitsangaben,
+ * die den kanonischen `SYSTEM_VOLTAGES` (`lib/cableSizing.ts`),
+ * `PLANNER_TEMPLATES` (`lib/planner/templateCatalog.ts`),
+ * `CALCULATOR_DEEP_LINKS` (`lib/seo/llms.ts`) oder der modellierten
+ * Querschnitts-/Stromobergrenze (`MAX_STANDARD_CROSS_SECTION_MM2`) widersprechen.
+ */
+export function checkCapabilityParity(
+  file: string,
+  content: string,
+  options: {
+    checkStaleVoltages?: boolean;
+    checkStaleTemplates?: boolean;
+    checkStaleAmpacityCeiling?: boolean;
+    checkStaleCalculators?: boolean;
+  } = {}
+): Finding[] {
+  const {
+    checkStaleVoltages = true,
+    checkStaleTemplates = true,
+    checkStaleAmpacityCeiling = true,
+    checkStaleCalculators = true,
+  } = options;
+  const findings: Finding[] = [];
+
+  if (checkStaleVoltages && SYSTEM_VOLTAGES.length > 2) {
+    const matched = new Set<string>();
+    for (const pattern of STALE_12V_24V_ONLY_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-voltage-parity',
+            message: `Veraltete Spannungsangabe "${snippet}" ohne 48 V gefunden (kanonisch: ${SYSTEM_VOLTAGES.join('/')} V).`,
+          });
+        }
+      }
+    }
+  }
+
+  if (checkStaleTemplates && PLANNER_TEMPLATES.length !== 3) {
+    const matched = new Set<string>();
+    for (const pattern of STALE_THREE_TEMPLATE_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-template-parity',
+            message: `Veraltete Vorlagen-Anzahl "${snippet}" gefunden (kanonisch: ${PLANNER_TEMPLATES.length} Vorlagen).`,
+          });
+        }
+      }
+    }
+  }
+
+  if (checkStaleAmpacityCeiling && MAX_STANDARD_CROSS_SECTION_MM2 > 70) {
+    const matched = new Set<string>();
+    const canonicalCeiling = `${formatMaxCrossSectionLabel()} / ${formatMaxDesignCurrentLabel()}`;
+    for (const pattern of STALE_70MM2_CEILING_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-ampacity-ceiling-parity',
+            message: `Veraltete Querschnitts-/Strom-Obergrenze "${snippet}" gefunden (kanonisch: bis ${canonicalCeiling}).`,
+          });
+        }
+      }
+    }
+  }
+
+  if (checkStaleCalculators && CALCULATOR_DEEP_LINKS.length > 5) {
+    const matched = new Set<string>();
+    for (const pattern of STALE_FIVE_CALCULATOR_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const hit of content.matchAll(pattern)) {
+        const snippet = hit[0].trim();
+        if (!matched.has(snippet.toLowerCase())) {
+          matched.add(snippet.toLowerCase());
+          findings.push({
+            severity: 'fehler',
+            file,
+            rule: 'capability-calculator-parity',
+            message: `Veraltete Rechner-Anzahl "${snippet}" gefunden (kanonisch: ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner).`,
+          });
+        }
+      }
+    }
+  }
+
+  return findings;
+}
+
 /**
  * Prüft, dass keine rohen Redaktionsmarker (`[Erfahrung]`, `[PRÜFEN]`) im
  * ausgelieferten HTML oder in Meta-Tags landen.
@@ -1508,6 +2226,27 @@ export function checkEditorialMarkers(file: string, html: string): Finding[] {
         file,
         rule: 'redaktionsmarker',
         message: `Roher Redaktionsmarker "${marker}" im ausgelieferten HTML oder in Meta-Tags gefunden.`,
+      });
+    }
+  }
+  return findings;
+}
+
+/**
+ * Prüft alle `sources`-Einträge der Inhaltsseiten auf Nennungen aktiver
+ * Normen aus `NORM_CATALOG`, denen die zugehörige `normId` fehlt.
+ */
+export function checkUnlinkedSourceNorms(
+  pages: readonly Pick<SeoPageContent, 'path' | 'sources'>[]
+): Finding[] {
+  const findings: Finding[] = [];
+  for (const page of pages) {
+    for (const unlinked of findUnlinkedSourceNorms(page.sources)) {
+      findings.push({
+        severity: 'fehler',
+        file: page.path,
+        rule: 'norm-citation-fehlt',
+        message: `Quelle "${unlinked.sourceLabel}" nennt katalogisierte Norm "${unlinked.missingNormId}" ohne normId.`,
       });
     }
   }

@@ -241,6 +241,45 @@ gestrichelte Umrandung in Oxid — dieselbe Farbe, die der Engstellen-Halo bis
 heute drei Stellen: Backbone-Umrandung, Routing-Halo (`--error`) und Selektions-
 Glow. Welche gemeint ist, ergibt sich aus dem Bild allein nicht.
 
+**Durchgeführter Refresh (2026-12-27, nach PR #909)** — PR #909 (`21479da9`)
+hat `/tools/heizung/` auf ein zweispaltiges Desktop-Layout mit sticky
+Ergebnis-Leiste (und kompakter Ergebnis-Leiste auf Tablet/Mobil) umgestellt,
+ohne die Pixel-Baselines nachzuziehen (5–9 % Diff gegen die 2-%-Schwelle).
+Aktualisiert wurden ausschließlich die acht Linux-Aufnahmen
+`route-heizung-{light,dark}-{desktop-1440,tablet-768,mobile-375,touch-pixel5}-linux.png`
+in `tests/e2e/visual.spec.ts-snapshots/`; alle übrigen 40 Routen-Bilder und
+die DE-Pixel-Baselines blieben unverändert.
+
+**Durchgeführter Refresh (2026-12-27, nach PR #928)** — PR #928 (`b26e9c16`)
+hat `@base-ui/react/select` auf `/tools/dach/` und `/tools/heizung/` durch
+`NativeSelect` (`min-h-11`) ersetzt, was sechs Linux-Aufnahmen über die
+2-%-Schwelle verschob (4–5 % Diff, visuell ohne Clipping/Überlappung geprüft).
+Aktualisiert wurden ausschließlich die sechs betroffenen Linux-Aufnahmen
+`route-heizung-{light,dark}-tablet-768-linux.png` sowie
+`route-dach-{light,dark}-{mobile-375,touch-pixel5}-linux.png` in
+`tests/e2e/visual.spec.ts-snapshots/`; alle übrigen Routen-Bilder und die
+DE-Pixel-Baselines blieben unverändert.
+
+**Durchgeführter Refresh (2026-12-27, nach PR #946 & PR #952)** — Zwei
+beabsichtigte Mobile-Layout-Änderungen verschoben jeweils vier mobile
+Linux-Aufnahmen über die 2-%-Schwelle:
+
+- PR #946 (`9a277573`) hat auf `/` (`app/page.tsx`) das doppelte mobile
+  Bottom-Padding von `pb-24` auf `pb-8` reduziert (`-64 px` exakt:
+  `5600 → 5536 px` auf `mobile-375`, `5560 → 5496 px` auf `touch-pixel5`) und
+  die 5-Tab-`MobileBottomNav` eingeführt.
+- PR #952 hat den Sticky-Header im `OnboardingWizard` auf `/planer/` unterhalb
+  von `sm` gestapelt (`flex-col ... sm:flex-row`, `min-h-11` Touch-Ziele),
+  sodass alle drei Schritte (`Fahrzeug`, `Quellen`, `Vorschau`) ohne
+  Abschneiden sichtbar sind und `EBL-Umrüstung planen` darunter liegt
+  (7 % Diff; Primär-CTA bleibt oberhalb der Falz, kein Clipping).
+
+Aktualisiert wurden ausschließlich die acht betroffenen Linux-Aufnahmen
+`route-start-{light,dark}-{mobile-375,touch-pixel5}-linux.png` sowie
+`route-planung-{light,dark}-{mobile-375,touch-pixel5}-linux.png` in
+`tests/e2e/visual.spec.ts-snapshots/`; alle übrigen 40 Routen-Bilder (inkl.
+Desktop und Tablet) sowie die DE-Pixel-Baselines blieben unverändert.
+
 ## 5. Lokale Nicht-Pixel-Gates
 
 Auch ohne Playwright-Browser schützen diese schnellen Checks die Baseline:

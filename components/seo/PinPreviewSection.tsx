@@ -1,6 +1,10 @@
+import { Bookmark, Download } from 'lucide-react';
+
 import { PinImage } from '@/components/brand/ContentImage';
-import { PIN_HEIGHT, PIN_WIDTH, type PinCard } from '@/lib/seo/pinCards';
+import { buttonVariants } from '@/components/ui/button';
+import { buildPinterestSaveUrl, PIN_HEIGHT, PIN_WIDTH, type PinCard } from '@/lib/seo/pinCards';
 import { SITE_BASE_PATH } from '@/lib/site';
+import { cn } from '@/lib/utils';
 
 /**
  * Zeigt eine oder mehrere generierte 1000×1500-Merkkarten (`public/pins/`) als
@@ -9,31 +13,61 @@ import { SITE_BASE_PATH } from '@/lib/site';
  *
  * Explizite Maße (`width`/`height`) und `loading="lazy"` verhindern
  * Layout-Shift und halten den Erstaufbau schlank; `data-pin-description`
- * liefert Pinterest-Browser-Erweiterungen direkt die passende Beschreibung.
+ * liefert Pinterest-Browser-Erweiterungen direkt die passende Beschreibung,
+ * und die beiden Aktionslinks ermöglichen cookiefreies Merken auf Pinterest
+ * (ohne externes `pinit.js`) sowie den direkten PNG-Download.
  */
-export function PinPreviewSection({ pins }: { pins: readonly PinCard[] }) {
+export function PinPreviewSection({ pins, className }: { pins: readonly PinCard[]; className?: string }) {
   if (pins.length === 0) return null;
 
   const isMulti = pins.length > 1;
   const heading = isMulti ? 'Merkkarten zum Speichern' : 'Merkkarte zum Speichern';
 
   return (
-    <section aria-labelledby="merkkarte-titel" className="scroll-mt-20">
+    <section aria-labelledby="merkkarte-titel" className={cn('scroll-mt-20', className)}>
       <h2 id="merkkarte-titel" className="h2 border-b border-rule pb-3">
         {heading}
       </h2>
       <div className={isMulti ? 'mt-5 grid gap-6 sm:grid-cols-2 lg:max-w-2xl' : 'mt-5 max-w-xs'}>
-        {pins.map((pin) => (
-          <PinImage
-            key={pin.id}
-            src={`${SITE_BASE_PATH}/pins/${pin.filename}`}
-            alt={pin.alt}
-            width={PIN_WIDTH}
-            height={PIN_HEIGHT}
-            caption={pin.caption}
-            pinDescription={pin.pinDescription}
-          />
-        ))}
+        {pins.map((pin) => {
+          const pinSrc = `${SITE_BASE_PATH}/pins/${pin.filename}`;
+          const pinterestUrl = buildPinterestSaveUrl(pin);
+
+          return (
+            <PinImage
+              key={pin.id}
+              src={pinSrc}
+              alt={pin.alt}
+              width={PIN_WIDTH}
+              height={PIN_HEIGHT}
+              caption={pin.caption}
+              pinDescription={pin.pinDescription}
+              actions={
+                <>
+                  <a
+                    href={pinterestUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Auf Pinterest merken: ${pin.title}`}
+                    className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'flex-1 gap-1.5')}
+                  >
+                    <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    Auf Pinterest merken
+                  </a>
+                  <a
+                    href={pinSrc}
+                    download={pin.filename}
+                    aria-label={`PNG herunterladen: ${pin.title}`}
+                    className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'flex-1 gap-1.5')}
+                  >
+                    <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    PNG herunterladen
+                  </a>
+                </>
+              }
+            />
+          );
+        })}
       </div>
     </section>
   );

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import { buildMainRulesetPayload, REQUIRED_STATUS_CHECK_CONTEXTS } from '../maintenance/syncMainRuleset';
+
 /**
  * Doku-Integrität: Der ADR-Index darf nicht auseinanderlaufen.
  *
@@ -217,5 +219,60 @@ describe('Lighthouse-Gate — Befund dokumentiert, Budget unverändert', () => {
     // 90 ist die Zusage aus M11-5; sie wurde trotz roter Läufe nicht gesenkt.
     expect(gate).toMatch(/'\/camper-elektrik\/ladebooster\/':\s*\{[\s\S]{0,900}?performance: 90,/);
     expect(gate).toContain('TEST-005');
+  });
+});
+
+describe('docs/CI.md — Repository Ruleset & Merge Queue auf main', () => {
+  const ciDoc = readFileSync(join(REPO_ROOT, 'docs', 'CI.md'), 'utf8');
+
+  it('referenziert den abgelösten Feature-Branch nicht mehr als aktiven Ziel-Branch', () => {
+    expect(ciDoc).not.toContain('feature/react-flow-cable-editor-7322653268250495059');
+    expect(ciDoc).not.toContain('feature%2Freact-flow-cable-editor-7322653268250495059');
+  });
+
+  it('dokumentiert das admin-inklusive Repository-Ruleset mit Merge Queue und exakten Check-Namen für main', () => {
+    expect(ciDoc).toContain('repos/CAZE7/Camp/rulesets');
+    expect(ciDoc).toContain('~DEFAULT_BRANCH');
+    expect(ciDoc).toContain('"bypass_actors": []');
+    expect(ciDoc).toContain('"merge_queue"');
+    expect(ciDoc).toContain('"grouping_strategy": "ALLGREEN"');
+    expect(ciDoc).toContain('"merge_method": "SQUASH"');
+    expect(ciDoc).not.toContain('"merge_method": "MERGE"');
+    expect(ciDoc).toContain('"strict_required_status_checks_policy": true');
+    for (const context of REQUIRED_STATUS_CHECK_CONTEXTS) {
+      expect(ciDoc, `docs/CI.md nennt Pflicht-Check "${context}" nicht`).toContain(context);
+    }
+    expect(ciDoc).toContain('Quality Gate / Typecheck, Tests & Build');
+    expect(ciDoc).toContain('Quality Gate / End-to-End (Playwright)');
+    expect(ciDoc).toContain('Quality Gate / Workflow & Shell Lint');
+    expect(ciDoc).toContain('Quality Gate / Requirements-Matrix Konsistenzcheck');
+    expect(ciDoc).toContain('CodeQL (javascript-typescript)');
+    expect(ciDoc).toContain('CodeQL (actions)');
+    expect(ciDoc).toContain('Quality Gate / Visuelles Gate (Pixel & Lighthouse)');
+    expect(ciDoc).toContain('run-visual: false');
+    expect(ciDoc).toContain('TEST-005');
+    expect(ciDoc).toContain('merge_group');
+  });
+
+  it('hält SQUASH-Parität zwischen docs/CI.md, auto-merge-stitch.yml und syncMainRuleset.ts ein', () => {
+    const autoMergeWorkflow = readFileSync(
+      join(REPO_ROOT, '.github', 'workflows', 'auto-merge-stitch.yml'),
+      'utf8'
+    );
+    expect(autoMergeWorkflow).toContain('--squash');
+
+    const payloadMatch = ciDoc.match(/--input - <<'EOF'\n([\s\S]*?)\nEOF/);
+    expect(payloadMatch, 'Ruleset-JSON-Block in docs/CI.md nicht gefunden').not.toBeNull();
+    const docPayload = JSON.parse(payloadMatch![1]!) as unknown;
+    expect(docPayload).toEqual(buildMainRulesetPayload());
+  });
+
+  it('dokumentiert den lokalen Ruleset-Drift-Check in docs/CI.md und AGENTS.md', () => {
+    expect(ciDoc).toContain('npm run maintenance:sync-main-ruleset -- --dry-run');
+    expect(ciDoc).toContain('npm run maintenance:sync-main-ruleset -- --execute');
+    expect(agents).toContain('npm run maintenance:sync-main-ruleset -- --dry-run');
+    expect(agents).toContain(
+      'npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts scripts/maintenance/syncMainRuleset.test.ts'
+    );
   });
 });

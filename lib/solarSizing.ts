@@ -9,29 +9,38 @@
  * `lib/cableSizing.ts` (Bemessung).
  *
  * Verwendete Modellgrößen (nichts erfunden):
- *   - Winterertrag 35 % des Sommerertrags → `VDE_SOLAR_WINTER_REDUCTION`
+ *   - Regionale 12-Monats-Flachdachkurven → `lib/solarIrradiance.ts`
+ *     (Mitteleuropa Juni 4,20 kWh/kWp/Tag, Dezember 0,63 kWh/kWp/Tag = 15 %)
  *   - Ladezeit-Aufschlag (CC/CV, Wärme)   → `VDE_CHARGE_DERATING_FACTOR`
  *   - MPP-Spannung 18 V je 12-V-Modul     → `VDE_SOLAR_VMP_VOLTAGE`
- *
- * Der spezifische Jahresertrag (kWh je kWp) ist KEINE Projektkonstante: Er
- * hängt von Standort, Ausrichtung und Verschattung ab und ist deshalb ein
- * sichtbarer Eingabewert mit dokumentiertem Standard.
+ *   - Batterieseitige Nennspannung 12,8 V → `DEFAULT_SYSTEM_VOLTAGE`
+ *   - MPPT-Reglerwirkungsgrad 95 %        → `DEFAULT_MPPT_EFFICIENCY`
  */
 
+import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
 import {
-  VDE_CHARGE_DERATING_FACTOR,
-  VDE_SOLAR_VMP_VOLTAGE,
-  VDE_SOLAR_WINTER_REDUCTION,
-} from './vde-standards';
+  DEFAULT_SOLAR_REGION_ID,
+  DEFAULT_SUMMER_MONTH,
+  DEFAULT_WINTER_MONTH,
+  getMonthlyFlatRoofYield,
+  getSolarRegion,
+  MONTH_INITIALS_DE,
+  MONTH_LABELS_DE,
+  MONTH_SHORT_LABELS_DE,
+  REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY,
+  SOLAR_MONTHS,
+  type SolarMonth,
+  type SolarRegionId,
+} from './solarIrradiance';
+import { DEFAULT_SYSTEM_VOLTAGE, VDE_CHARGE_DERATING_FACTOR, VDE_SOLAR_VMP_VOLTAGE } from './vde-standards';
+
+export { DEFAULT_MPPT_EFFICIENCY };
 
 /**
- * Spezifischer Ertrag im Standardfall in kWh je kWp und Tag — entspricht rund
- * 1 100 kWh/kWp im Jahr, dem unteren Rand guter mitteleuropäischer
- * Dachflächen (Dach, Süd, ohne Verschattung, 12-V-Module mit Laderegler).
- * Der Wert ist ein Eingabestandard, keine Messung: Wer einen schlechteren
- * Einbauort hat, setzt ihn im Rechner herunter.
+ * Spezifischer Sommer-Referenzertrag für Flachdach in Mitteleuropa (Juni)
+ * in kWh je kWp und Tag — identisch zum 12V-Planer (`lib/solarIrradiance.ts`).
  */
-export const DEFAULT_YIELD_KWH_PER_KWP_DAY = 3.0;
+export const DEFAULT_YIELD_KWH_PER_KWP_DAY = REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY;
 
 /** Bezugsleistung, auf die der spezifische Ertrag normiert ist. */
 export const KWP_REFERENCE_WATTS = 1000;
@@ -39,27 +48,71 @@ export const KWP_REFERENCE_WATTS = 1000;
 export type SolarSizingInput = {
   /** Täglicher Energiebedarf in Wattstunden. */
   dailyEnergyWh: number;
-  /** Spezifischer Ertrag in kWh je kWp und Tag. */
+  /**
+   * Optionaler manueller Tagesertrag in kWh je kWp und Tag.
+   * Überschreibt die regionale Monatskurve vollständig (`isManualYield = true`).
+   */
   yieldKwhPerKwpDay?: number;
+  /** Europäische Reiseregion (Standard: `'central_europe'`). */
+  regionId?: SolarRegionId;
+  /** Zielmonat 1–12 (Standard: 12 bei `winterDesign: true`, sonst 6 = Juni). */
+  month?: SolarMonth;
   /** Systemspannung in Volt (12, 24 oder 48). */
   systemVoltageV: number;
   /** Modulleistung eines Panels in Watt peak. */
   panelWatts?: number;
   /**
-   * true = den Winterfall auslegen (35 % des Ertrags nach
-   * `VDE_SOLAR_WINTER_REDUCTION`), sonst den Sommerfall.
+   * Legacy-Schalter für Abwärtskompatibilität: `true` wählt Dezember (Monat 12)
+   * der gewählten Region (Standard Mitteleuropa = 0,63 kWh/kWp/Tag), sofern
+   * weder `month` noch ein manueller `yieldKwhPerKwpDay` gesetzt sind.
    */
   winterDesign?: boolean;
   /** Verschattungs- oder Ausrichtungsabschlag in Prozent (0…70). */
   deratePercent?: number;
+  /** MPPT-Wirkungsgrad als Bruch (0 < η ≤ 1, Standard: `DEFAULT_MPPT_EFFICIENCY` = 0,95). */
+  mpptEfficiency?: number;
+};
+
+export type SolarMonthlyCoverage = {
+  month: SolarMonth;
+  monthLabel: string;
+  monthShortLabel: string;
+  monthInitial: string;
+  /** Regionaler Flachdach-Grundertrag (kWh/kWp/Tag) vor Verschattungsabschlag. */
+  baseYieldKwhPerKwpDay: number;
+  /** Effektiver Tagesertrag (kWh/kWp/Tag) nach Verschattungsabschlag. */
+  effectiveYieldKwhPerKwpDay: number;
+  /** Erwarteter Tagesertrag der empfohlenen Modulleistung in Wh. */
+  expectedDailyYieldWh: number;
+  /** Deckungsfaktor gegen den Design-Bedarf (`dailyEnergyWh * 1,15`). */
+  coverageFactor: number;
+  /** true, wenn der empfohlene Generator den Design-Bedarf im Monat voll deckt. */
+  isSelfSustaining: boolean;
+  /** true, wenn dieser Monat den manuellen Ertrag statt der regionalen Flachdachkurve nutzt. */
+  isManualOverride: boolean;
 };
 
 export type SolarSizingResult = {
   /** Tagesbedarf in Wh, mit dem gerechnet wurde. */
   dailyEnergyWh: number;
-  /** Angesetzter spezifischer Ertrag (kWh/kWp/Tag) nach Jahreszeit-Abschlag. */
+  /** Aktive europäische Reiseregion. */
+  regionId: SolarRegionId;
+  /** Deutscher Name der aktiven Region. */
+  regionLabel: string;
+  /** Breitengrad-Angabe der aktiven Region (z. B. „48°N“). */
+  regionLatitudeLabel: string;
+  /** Aktiver Zielmonat (1–12). */
+  month: SolarMonth;
+  /** Deutscher Monatsname (z. B. „Dezember“). */
+  monthLabel: string;
+  /** true, wenn der Ertrag manuell überschrieben wurde. */
+  isManualYield: boolean;
+  /** Angesetzter spezifischer Ertrag (kWh/kWp/Tag) nach Abschlag. */
   effectiveYieldKwhPerKwpDay: number;
-  /** Wahrer Jahreszeit-Abschlag (1 = Sommer, 0,35 = Winter). */
+  /**
+   * Relativer Ertragsfaktor bezogen auf den Mitteleuropa-Sommerreferenzwert
+   * (4,20 kWh/kWp/Tag; Mitteleuropa Dezember = 0,15).
+   */
   seasonFactor: number;
   /** Notwendige Modulleistung in Watt peak (ungerundet). */
   requiredPeakWatts: number;
@@ -73,19 +126,23 @@ export type SolarSizingResult = {
   systemVoltageV: number;
   /** Skalierte MPP-Bezugsspannung für die gewählte Systemspannung (V). */
   effectiveMppVoltageV: number;
-  /** Rechnerisch erwarteter Ladestrom bei MPP-Spannung (A). */
+  /** Batterieseitige Nennspannung für die MPPT-Ladestromberechnung (12,8 / 25,6 / 51,2 V). */
+  effectiveChargeVoltageV: number;
+  /** Rechnerisch erwarteter MPPT-Ladestrom auf der Batterieseite (A). */
   expectedChargeCurrentA: number;
   /**
    * Faktor, um den der Tagesbedarf im gewählten Fall gedeckt ist (> 1 =
    * Überdeckung, < 1 = Unterdeckung). Bezug ist der DESIGN-Bedarf inklusive
-   * Ladezeit-Aufschlag (1,15) — sonst zeigte die Anzeige 120 % Deckung,
-   * obwohl die Empfehlung nur 4 % Reserve über dem tatsächlichen Ladebedarf hat.
+   * Ladezeit-Aufschlag (1,15).
    */
   coverageFactor: number;
+  /** 12-Monats-Deckungsübersicht (Jan–Dez) der empfohlenen Modulleistung in der aktiven Region. */
+  monthlyCoverage: readonly SolarMonthlyCoverage[];
 };
 
 /**
- * Bemessung der Solarinsel.
+ * Bemessung der Solarinsel auf Basis der regionalen Flachdach-Monatskurven
+ * oder eines expliziten manuellen Ertragswerts.
  *
  * Rechenweg:
  *   Ertrag_je_1000_Wp = Ertrag_kWh/kWp/Tag · 1000 Wh/kWh · (1 − Abschlag)
@@ -96,23 +153,37 @@ export type SolarSizingResult = {
 export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
   const {
     dailyEnergyWh,
-    yieldKwhPerKwpDay = DEFAULT_YIELD_KWH_PER_KWP_DAY,
+    yieldKwhPerKwpDay,
+    regionId = DEFAULT_SOLAR_REGION_ID,
+    month,
     systemVoltageV,
     panelWatts = 100,
     winterDesign = false,
     deratePercent = 0,
+    mpptEfficiency = DEFAULT_MPPT_EFFICIENCY,
   } = input;
 
+  const resolvedRegion = getSolarRegion(regionId);
+  const resolvedMonth: SolarMonth = month ?? (winterDesign ? DEFAULT_WINTER_MONTH : DEFAULT_SUMMER_MONTH);
+  const isManualYield = yieldKwhPerKwpDay !== undefined;
+  const baseYieldKwhPerKwpDay = isManualYield
+    ? yieldKwhPerKwpDay
+    : getMonthlyFlatRoofYield(resolvedRegion.id, resolvedMonth);
+
   assertPositive('Tagesbedarf', dailyEnergyWh);
-  assertPositive('Spezifischer Ertrag', yieldKwhPerKwpDay);
+  assertPositive('Spezifischer Ertrag', baseYieldKwhPerKwpDay);
   assertPositive('Systemspannung', systemVoltageV);
   assertPositive('Modulleistung', panelWatts);
   if (!(deratePercent >= 0 && deratePercent <= 70)) {
     throw new RangeError(`Abschlag muss zwischen 0 und 70 % liegen, war ${deratePercent}`);
   }
+  if (!Number.isFinite(mpptEfficiency) || mpptEfficiency <= 0 || mpptEfficiency > 1) {
+    throw new RangeError(`MPPT-Wirkungsgrad muss zwischen 0 und 1 liegen, war ${mpptEfficiency}`);
+  }
 
-  const seasonFactor = winterDesign ? VDE_SOLAR_WINTER_REDUCTION : 1;
-  const effectiveYieldKwhPerKwpDay = yieldKwhPerKwpDay * seasonFactor * (1 - deratePercent / 100);
+  const derateFactor = 1 - deratePercent / 100;
+  const seasonFactor = baseYieldKwhPerKwpDay / REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY;
+  const effectiveYieldKwhPerKwpDay = baseYieldKwhPerKwpDay * derateFactor;
   if (effectiveYieldKwhPerKwpDay <= 0) {
     throw new RangeError('Der angesetzte Ertrag ist nach Abschlag 0 — Auslegung unmöglich');
   }
@@ -125,17 +196,44 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
   const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));
   const recommendedPeakWatts = panelCount * panelWatts;
 
-  // Ladestrom: Leistung / skalierte MPP-Spannung. Bei 12 V gilt die
-  // Modell-MPP-Spannung (18 V); bei 24 V bzw. 48 V verdoppelt bzw.
-  // vervierfacht sich die String-MPP-Spannung (36 V / 72 V) und der Strom
-  // sinkt entsprechend.
+  // Batterieseitiger MPPT-Ladestrom: I_bat = (P_PV · η_MPPT) / U_bat.
   const effectiveMppVoltageV = VDE_SOLAR_VMP_VOLTAGE * (systemVoltageV / 12);
-  const expectedChargeCurrentA = recommendedPeakWatts / effectiveMppVoltageV;
+  const effectiveChargeVoltageV = DEFAULT_SYSTEM_VOLTAGE * (systemVoltageV / 12);
+  const expectedChargeCurrentA = (recommendedPeakWatts * mpptEfficiency) / effectiveChargeVoltageV;
 
+  const designDemandWh = dailyEnergyWh * VDE_CHARGE_DERATING_FACTOR;
   const expectedYieldWh = (recommendedPeakWatts / KWP_REFERENCE_WATTS) * yieldWhPerKwpDay;
+
+  const monthlyCoverage: SolarMonthlyCoverage[] = SOLAR_MONTHS.map((m) => {
+    const isManualOverride = isManualYield && m === resolvedMonth;
+    const mBaseYield = isManualOverride
+      ? baseYieldKwhPerKwpDay
+      : getMonthlyFlatRoofYield(resolvedRegion.id, m);
+    const mEffectiveYield = mBaseYield * derateFactor;
+    const mExpectedWh = (recommendedPeakWatts / KWP_REFERENCE_WATTS) * mEffectiveYield * 1000;
+    const mCoverageFactor = mExpectedWh / designDemandWh;
+    return {
+      month: m,
+      monthLabel: MONTH_LABELS_DE[m],
+      monthShortLabel: MONTH_SHORT_LABELS_DE[m],
+      monthInitial: MONTH_INITIALS_DE[m],
+      baseYieldKwhPerKwpDay: mBaseYield,
+      effectiveYieldKwhPerKwpDay: mEffectiveYield,
+      expectedDailyYieldWh: mExpectedWh,
+      coverageFactor: mCoverageFactor,
+      isSelfSustaining: mCoverageFactor >= 1 - 1e-9,
+      isManualOverride,
+    };
+  });
 
   return {
     dailyEnergyWh,
+    regionId: resolvedRegion.id,
+    regionLabel: resolvedRegion.label,
+    regionLatitudeLabel: resolvedRegion.latitudeLabel,
+    month: resolvedMonth,
+    monthLabel: MONTH_LABELS_DE[resolvedMonth],
+    isManualYield,
     effectiveYieldKwhPerKwpDay,
     seasonFactor,
     requiredPeakWatts,
@@ -144,10 +242,10 @@ export function sizeSolarArray(input: SolarSizingInput): SolarSizingResult {
     panelWatts,
     systemVoltageV,
     effectiveMppVoltageV,
+    effectiveChargeVoltageV,
     expectedChargeCurrentA,
-    // Deckung gegen den Design-Bedarf (inkl. 1,15 Ladezeit-Aufschlag), damit
-    // die Anzeige nicht mehr Deckung suggeriert, als die Empfehlung liefert.
-    coverageFactor: expectedYieldWh / (dailyEnergyWh * VDE_CHARGE_DERATING_FACTOR),
+    coverageFactor: expectedYieldWh / designDemandWh,
+    monthlyCoverage,
   };
 }
 

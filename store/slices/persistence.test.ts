@@ -33,6 +33,8 @@ describe('persistOptions — Speicher-Vertrag', () => {
       ...migratePlannerPersisted({}, PLANNER_STORAGE_VERSION),
       viewMode: 'electric',
       season: 'summer',
+      energyBalanceRegionId: 'southern_europe',
+      energyBalanceMonth: 3,
       vehicleTemplateId: 'sprinter-l3',
       nodes: [],
       edges: [],
@@ -53,6 +55,8 @@ describe('persistOptions — Speicher-Vertrag', () => {
         'backboneGrouping',
         'detailLevel',
         'edges',
+        'energyBalanceMonth',
+        'energyBalanceRegionId',
         'guidedMode',
         'isInspectorOpen',
         'isSidebarOpen',
@@ -64,10 +68,12 @@ describe('persistOptions — Speicher-Vertrag', () => {
         'waterNodes',
       ].sort()
     );
-    // Der gewählte Modus (geführt/Experte) und das Fahrzeugprofil überleben den Reload.
+    // Der gewählte Modus (geführt/Experte), Solar-Szenario und das Fahrzeugprofil überleben den Reload.
     expect(subset.guidedMode).toBe(false);
     expect(subset.detailLevel).toBe('overview');
     expect(subset.vehicleTemplateId).toBe('sprinter-l3');
+    expect(subset.energyBalanceRegionId).toBe('southern_europe');
+    expect(subset.energyBalanceMonth).toBe(3);
   });
 });
 
@@ -88,6 +94,57 @@ describe('migratePlannerPersisted', () => {
       ...persisted,
       nodes: [stampedNode],
       waterNodes: [stampedNode],
+    });
+  });
+
+  it('validiert energyBalanceRegionId und energyBalanceMonth und lässt Altstände ohne diese Felder sauber durch', () => {
+    expect(
+      migratePlannerPersisted(
+        {
+          season: 'winter',
+          energyBalanceRegionId: 'scandinavia',
+          energyBalanceMonth: 1,
+        },
+        PLANNER_STORAGE_VERSION
+      )
+    ).toEqual({
+      season: 'winter',
+      energyBalanceRegionId: 'scandinavia',
+      energyBalanceMonth: 1,
+    });
+
+    expect(
+      migratePlannerPersisted(
+        {
+          season: 'summer',
+          energyBalanceRegionId: 'southern_europe',
+          energyBalanceMonth: null,
+        },
+        PLANNER_STORAGE_VERSION
+      )
+    ).toEqual({
+      season: 'summer',
+      energyBalanceRegionId: 'southern_europe',
+      energyBalanceMonth: null,
+    });
+
+    // Ungültige Werte werden verworfen, sodass Store-Defaults greifen.
+    expect(
+      migratePlannerPersisted(
+        {
+          season: 'summer',
+          energyBalanceRegionId: 'mars',
+          energyBalanceMonth: 13,
+        },
+        PLANNER_STORAGE_VERSION
+      )
+    ).toEqual({
+      season: 'summer',
+    });
+
+    // Legacy-Stand ohne Region/Monat bleibt ohne Fremdfelder gültig.
+    expect(migratePlannerPersisted({ season: 'summer' }, 1)).toEqual({
+      season: 'summer',
     });
   });
 
@@ -223,7 +280,7 @@ describe('migratePlannerPersisted', () => {
     expect(ok?.data).toEqual({ label: 'Aufbau', capacity: 100, chemistry: 'AGM', designator: 'G1' });
     // Falsch getippte BEKANNTE Felder fliegen raus (Leseschicht fällt auf
     // dokumentierte Defaults), unbekannte bleiben:
-    expect(muell?.data).toEqual({ label: 'Alt', designator: 'G1.2' });
+    expect(muell?.data).toEqual({ label: 'Alt', designator: 'G2' });
   });
 
   it('DOM-004: Schema-Validierung entfernt falsch getippte bekannte Kantenfelder', () => {
@@ -443,5 +500,58 @@ describe('Messwerte sind kein Planinhalt', () => {
     const dcOut = migrated.edges?.find((edge) => edge.id === 'e-dc-out');
     expect(legacyAc?.targetHandle).toBe('ac_in');
     expect(dcOut?.targetHandle).toBe('plus');
+  });
+
+  it('migriert Legacy-Elektroblock-Enums (bypassed / ebl_internal) vor Schema-Sanitizing und erhält kanonische Werte beim Round-Trip', () => {
+    const migrated = migratePlannerPersisted(
+      {
+        nodes: [
+          {
+            id: 'ebl-1',
+            type: 'electroblock',
+            position: { x: 100, y: 100 },
+            data: {
+              label: 'Schaudt EBL 99',
+              eblModel: 'schaudt-ebl-99',
+              amps: 18,
+              efficiency: 88,
+              hasInternalTrennrelais: true,
+              trennrelaisMode: 'bypassed',
+              trennrelaisDisabled: true,
+              hasInternalShunt: true,
+              shuntRouting: 'ebl_internal',
+            },
+          },
+          {
+            id: 'ebl-bad',
+            type: 'electroblock',
+            position: { x: 400, y: 100 },
+            data: {
+              label: 'Defektes EBL',
+              trennrelaisMode: 'kaputt',
+              shuntRouting: 'unbekannt',
+            },
+          },
+        ],
+        edges: [],
+      },
+      PLANNER_STORAGE_VERSION
+    );
+
+    const ebl = migrated.nodes?.find((n) => n.id === 'ebl-1');
+    expect(ebl?.data.trennrelaisMode).toBe('booster-loop');
+    expect(ebl?.data.shuntRouting).toBe('internal');
+    expect(ebl?.data.efficiency).toBe(88);
+
+    // Round-Trip mit bereits kanonischen Werten bleibt verlustfrei
+    const roundTripped = migratePlannerPersisted(migrated, PLANNER_STORAGE_VERSION);
+    const eblAfterReload = roundTripped.nodes?.find((n) => n.id === 'ebl-1');
+    expect(eblAfterReload?.data.trennrelaisMode).toBe('booster-loop');
+    expect(eblAfterReload?.data.shuntRouting).toBe('internal');
+
+    // Echte ungültige Werte werden weiterhin gemäß Regel N verworfen
+    const badEbl = migrated.nodes?.find((n) => n.id === 'ebl-bad');
+    expect(badEbl?.data).not.toHaveProperty('trennrelaisMode');
+    expect(badEbl?.data).not.toHaveProperty('shuntRouting');
   });
 });

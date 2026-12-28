@@ -50,12 +50,14 @@ interface PlanSnapshot {
 const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   simple: {
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'eaaaf6a24221a02b',
-    decisionRatio: 0.8,
-    coverage: { passed: 15, failed: 1, unprovable: 4, notApplicable: 15 },
+    certificateHash: '5d114c89e0ca933a',
+    decisionRatio: 0.8181818181818182,
+    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 2,
+      // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/7,5-A-Zweige erhalten
+      // keine nicht existierende ANL-Bauform mehr (ehrlich UNVERIFIABLE: 2 → 7).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 7,
       'AMP-005-selectivity|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
@@ -63,36 +65,44 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   camper: {
     verdict: 'INCOMPLETE',
-    certificateHash: '2432eb6d324d9892',
-    decisionRatio: 0.9545454545454546,
-    coverage: { passed: 21, failed: 0, unprovable: 1, notApplicable: 13 },
+    certificateHash: 'c91cb090dbb9d5bd',
+    decisionRatio: 0.9583333333333334,
+    coverage: { passed: 23, failed: 0, unprovable: 1, notApplicable: 16 },
     eventCounts: {
       'AMP-005-selectivity|UNVERIFIABLE': 1,
     },
   },
   solar: {
+    // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen (MPPT-Eingang);
+    // Verdikt, Abdeckung und Befunde bleiben unverändert, nur evaluatedEntities steigt.
     verdict: 'NON_COMPLIANT',
-    certificateHash: '34e18cb4eac4df89',
-    decisionRatio: 0.8,
-    coverage: { passed: 15, failed: 1, unprovable: 4, notApplicable: 15 },
+    certificateHash: '737393d8a5e53dc7',
+    decisionRatio: 0.8181818181818182,
+    coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
-      'AMP-005-selectivity|UNVERIFIABLE': 1,
+      // Katalog-Nennstromgrenzen & PV-Kalt-Voc in applyFuseTypes: 5/15/25-A-Kanten
+      // erhalten keine nicht existierende ANL-Bauform mehr (UNVERIFIABLE: 1 → 6).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 6,
+      'AMP-005-selectivity|UNVERIFIABLE': 2,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
   },
   inverter: {
+    // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) kann AutoWire
+    // die Hauptsicherung selektiv über 100 A anheben (AMP-005|VIOLATION 1 → 0).
+    // VDR-001/VDR-002 prüfen jetzt auch den DC-Eingang des Wechselrichters.
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'd027aebc8bebc945',
-    decisionRatio: 0.7916666666666666,
-    coverage: { passed: 17, failed: 2, unprovable: 5, notApplicable: 11 },
+    certificateHash: '31fda3b8a6c73167',
+    decisionRatio: 0.7692307692307693,
+    coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 14 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
+      // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-Zweige erhalten keine
+      // nicht existierende MRBF-Bauform mehr (UNVERIFIABLE: 1 → 3).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 3,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
-      'AMP-005-selectivity|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 1,
@@ -100,31 +110,36 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   acdc: {
+    // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) trägt der
+    // 152-A-Hauptstrang 120 mm² mit passender Sicherung (AMP-001|VIOLATION 9 → 0).
+    // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen.
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'b73d96b206ab8b53',
-    decisionRatio: 0.7037037037037037,
-    coverage: { passed: 15, failed: 4, unprovable: 8, notApplicable: 8 },
+    certificateHash: 'e5e40eaae29846ad',
+    decisionRatio: 0.75,
+    coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 12 },
     eventCounts: {
-      'AMP-001-ib-in-iz|VIOLATION': 9,
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 1,
+      // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/25-A-Zweige erhalten
+      // keine nicht existierende MRBF-Bauform mehr (UNVERIFIABLE: 1 → 4).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 4,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|VIOLATION': 1,
       'NET-001-pen-forbidden|UNVERIFIABLE': 1,
-      'NET-002-island-fault-loop|UNVERIFIABLE': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 2,
-      'RCD-004-two-pole-switching|UNVERIFIABLE': 2,
+      'RCD-004-two-pole-switching|UNVERIFIABLE': 1,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
     },
   },
   complex: {
+    // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen;
+    // Verdikt, Abdeckung und Befunde bleiben unverändert.
     verdict: 'INCOMPLETE',
-    certificateHash: 'f1d3dd3eadae27d5',
-    decisionRatio: 0.8928571428571429,
-    coverage: { passed: 25, failed: 0, unprovable: 3, notApplicable: 7 },
+    certificateHash: '22fba73e86da67bd',
+    decisionRatio: 0.9,
+    coverage: { passed: 27, failed: 0, unprovable: 3, notApplicable: 10 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 2,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
