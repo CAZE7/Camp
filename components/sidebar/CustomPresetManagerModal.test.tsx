@@ -299,4 +299,91 @@ describe('CustomPresetManagerModal', () => {
       expect(slotInput).toHaveAttribute('max', '10000');
     }
   });
+
+  it('moves focus to the adjacent remaining option with tabIndex="0" when deleting one of multiple presets', async () => {
+    render(
+      <>
+        <CustomPresetManagerModal open onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    for (const label of ['Alpha 100Ah', 'Beta 200Ah', 'Gamma 300Ah']) {
+      fireEvent.click(screen.getByTestId('custom-preset-new'));
+      fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: label } });
+      fireEvent.click(screen.getByTestId('custom-preset-save'));
+    }
+
+    const listbox = screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+    const betaOption = within(listbox).getByRole('option', { name: /Beta 200Ah/ });
+    fireEvent.click(betaOption);
+
+    const deleteBtn = screen.getByTestId('custom-preset-delete');
+    act(() => {
+      deleteBtn.focus();
+    });
+    fireEvent.click(deleteBtn);
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Bitte bestätigen' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      const remainingListbox = screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+      const gammaOption = within(remainingListbox).getByRole('option', { name: /Gamma 300Ah/ });
+      expect(gammaOption).toHaveFocus();
+      expect(gammaOption).toHaveAttribute('tabindex', '0');
+    });
+  });
+
+  it('moves focus to the "Neues Modell" button when deleting the last remaining preset', async () => {
+    render(
+      <>
+        <CustomPresetManagerModal open onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Einziges Modell' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const deleteBtn = screen.getByTestId('custom-preset-delete');
+    act(() => {
+      deleteBtn.focus();
+    });
+    fireEvent.click(deleteBtn);
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Bitte bestätigen' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('custom-preset-new')).toHaveFocus();
+    });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('returns focus to the delete button when delete confirmation is cancelled', async () => {
+    render(
+      <>
+        <CustomPresetManagerModal open onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Bleibt bestehen' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const deleteBtn = screen.getByTestId('custom-preset-delete');
+    act(() => {
+      deleteBtn.focus();
+    });
+    fireEvent.click(deleteBtn);
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Bitte bestätigen' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Abbrechen' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Bitte bestätigen' })).not.toBeInTheDocument();
+      expect(deleteBtn).toHaveFocus();
+    });
+  });
 });

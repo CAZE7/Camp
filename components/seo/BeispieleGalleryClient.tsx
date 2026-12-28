@@ -8,6 +8,8 @@ import { FilterStatusLiveRegion } from '@/components/ui/FilterStatusLiveRegion';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
+import { InlineLink } from './InlineLink';
+
 export type BeispieleFilterId = 'all' | '12v' | '24v' | '48v' | '230v' | 'ebl' | 'powerstation';
 
 export type BeispieleCardLink = {
@@ -125,12 +127,9 @@ export function BeispieleGalleryClient({ items }: { items: readonly BeispieleCar
                   {item.guideLinks.map((guide, idx) => (
                     <span key={guide.href}>
                       {idx > 0 && ' · '}
-                      <Link
-                        href={guide.href}
-                        className="font-medium text-copper underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
-                      >
+                      <InlineLink href={guide.href} variant="accent" className="font-medium">
                         {guide.label}
-                      </Link>
+                      </InlineLink>
                     </span>
                   ))}
                 </p>
