@@ -1537,4 +1537,88 @@ describe('CableEdge — 2s Solar-String und 48V ohne falsche Fehler', () => {
       usePlannerStore.setState({ readOnlyShare: false });
     });
   });
+
+  it('bewertet eine 12-V-Starterleitung (6 m, 16 mm², 71,11 A) im 51,2-V-Aufbauplan mit 7,66 % Spannungsfall und 50 mm² Empfehlung', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter-bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Starterbatterie', nominalVoltage: 12, chemistry: 'AGM', role: 'starter' },
+      },
+      {
+        id: 'dcdc-1',
+        type: 'dcdcCharger',
+        position: { x: 250, y: 0 },
+        data: { label: 'Ladebooster 12/48-15', amps: 15, efficiency: 0.9 },
+      },
+      {
+        id: 'house-bat',
+        type: 'battery',
+        position: { x: 500, y: 0 },
+        data: { label: '48V Aufbaubank', nominalVoltage: 51.2, chemistry: 'LiFePO4', role: 'house' },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-starter-boost',
+        source: 'starter-bat',
+        target: 'dcdc-1',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: {
+          length: 6,
+          crossSection: 16,
+          fuseSize: 80,
+          fuseOffset: 0.15,
+          edgeDomain: 'DC_12V',
+        },
+      },
+      {
+        id: 'e-boost-house',
+        source: 'dcdc-1',
+        target: 'house-bat',
+        sourceHandle: 'dc_out_plus',
+        targetHandle: 'plus',
+        data: {
+          length: 2,
+          crossSection: 16,
+          fuseSize: 30,
+          fuseOffset: 0.15,
+          edgeDomain: 'DC_12V',
+        },
+      },
+    ];
+
+    usePlannerStore.setState({ nodes, edges, electricalRevision: 10 });
+    mockReactFlow({
+      getNode: vi.fn((nodeId: string) => nodes.find((n) => n.id === nodeId)),
+      getNodes: vi.fn(() => nodes),
+      screenToFlowPosition: vi.fn((p: { x: number; y: number }) => p),
+    });
+
+    const { container, getByTestId } = renderEdge(
+      <CableEdge
+        id="e-starter-boost"
+        source="starter-bat"
+        target="dcdc-1"
+        sourceX={100}
+        sourceY={40}
+        targetX={250}
+        targetY={40}
+        sourcePosition={Position.Right}
+        targetPosition={Position.Left}
+        sourceHandle="plus"
+        targetHandle="dc_in_plus"
+        data={edges[0]!.data}
+        selected={true}
+      />
+    );
+
+    // 7,66 % Spannungsfall auf 12-V-Insel (> 3 %) -> Fehler-Strichmuster und 50-mm²-Empfehlung
+    const baseEdge = getByTestId('base-edge');
+    expect(baseEdge.getAttribute('style') ?? '').toContain('8 6');
+    expect(container.innerHTML).toContain('50 mm²');
+    expect(container.textContent).toContain('7,7% > 3%');
+  });
 });

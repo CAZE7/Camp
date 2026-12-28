@@ -28,6 +28,7 @@ import { getBaseBatteryVoltage } from '../../../lib/vde-standards';
 // V2: Bauteilgrenzen und Strombudget kommen aus der elektrischen Ebene —
 // eine Tabelle statt verstreuter `node.type ===`-Zweige.
 import { deriveBatteryBanks } from '../../../lib/electricalGraph/batteryBank';
+import type { DcVoltageIsland } from '../../../lib/electricalGraph/dcVoltageIslands';
 import { componentCurrentLimit, resolveComponentConstraints } from '../../../lib/electricalGraph/constraints';
 import { computeCurrentBudget, evaluateLoadFeasibility } from '../../../lib/electricalGraph/currentBudget';
 import { classifySystemVoltage } from '../../../lib/electricalGraph/powerSystem';
@@ -462,6 +463,23 @@ export function useLiveValidation(
     // erratene Verschaltung. Deklarierte Zählfehler müssen deshalb schon vor
     // Auto-Wire im Prüfzentrum sichtbar sein.
     const bankModel = deriveBatteryBanks(nodes, getBaseBatteryVoltage(nodes));
+    const dcVoltageIslands = currentModel.dcVoltageIslands;
+    const resolveIslandVoltage = (island: DcVoltageIsland | undefined): number | undefined => {
+      if (!island) return undefined;
+      if (island.status === 'voltage-conflict' || island.status === 'unassigned-bank-topology') {
+        return undefined;
+      }
+      const v = island.nominalVoltageV;
+      return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
+    };
+    const resolveMpptBatteryVoltage = (nodeId: string): number | undefined => {
+      const islandId =
+        dcVoltageIslands.islandIdByNodeId.get(nodeId) ?? dcVoltageIslands.converterOutputIslandId.get(nodeId);
+      if (islandId !== undefined) {
+        return resolveIslandVoltage(dcVoltageIslands.islandById.get(islandId));
+      }
+      return sysVoltage;
+    };
 
     const actionableBankQuestions = bankModel.questions.filter(
       (question) =>
@@ -775,31 +793,34 @@ export function useLiveValidation(
         typeof rawOffset === 'number' && Number.isFinite(rawOffset) && rawOffset >= 0
           ? rawOffset
           : Number(SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET);
-      const requiredStartupV = sysVoltage + startupOffset;
-      if (!isPowerstation && mpptArray.operatingVmp < requiredStartupV) {
-        warnings.push({
-          id: `solar-startup-voltage-${mppt.id}`,
-          category: 'topology',
-          type: 'warning',
-          title: 'Solarspannung reicht nicht für MPPT-Ladestart',
-          focusId: mppt.id,
-          focusType: 'node',
-          ruleId: 'ELE-007-startup-voltage',
-          measuredValue: `Vmp ≈ ${mpptArray.operatingVmp.toFixed(1)} V (${mpptArray.notation})`,
-          expectedValue: `≥ ${requiredStartupV.toFixed(1)} V (Vbat + ${startupOffset} V)`,
-          unit: 'V',
-          source: `MPPT-Startbedingung: Vmp ≥ Vbat + ${startupOffset} V (Victron MPPT-Dimensionierung)`,
-          message: `Warnung: Die String-Betriebsspannung am Laderegler „${nodeLabel(
-            mppt,
-            'MPPT'
-          )}“ liegt bei ≈ ${mpptArray.operatingVmp.toFixed(
-            1
-          )} V (${mpptArray.notation}), für die ${sysVoltage.toFixed(
-            1
-          )}-V-Batteriebank werden zum Ladestart aber mindestens ${requiredStartupV.toFixed(
-            1
-          )} V (Vbat + ${startupOffset} V) benötigt. Der MPPT kann nicht laden — Solarmodule in Serie schalten (z. B. 2s für 24 V oder 3s für 48 V).`,
-        });
+      const mpptBatteryVoltage = resolveMpptBatteryVoltage(mppt.id);
+      if (!isPowerstation && mpptBatteryVoltage !== undefined) {
+        const requiredStartupV = mpptBatteryVoltage + startupOffset;
+        if (mpptArray.operatingVmp < requiredStartupV) {
+          warnings.push({
+            id: `solar-startup-voltage-${mppt.id}`,
+            category: 'topology',
+            type: 'warning',
+            title: 'Solarspannung reicht nicht für MPPT-Ladestart',
+            focusId: mppt.id,
+            focusType: 'node',
+            ruleId: 'ELE-007-startup-voltage',
+            measuredValue: `Vmp ≈ ${mpptArray.operatingVmp.toFixed(1)} V (${mpptArray.notation})`,
+            expectedValue: `≥ ${requiredStartupV.toFixed(1)} V (Vbat + ${startupOffset} V)`,
+            unit: 'V',
+            source: `MPPT-Startbedingung: Vmp ≥ Vbat + ${startupOffset} V (Victron MPPT-Dimensionierung)`,
+            message: `Warnung: Die String-Betriebsspannung am Laderegler „${nodeLabel(
+              mppt,
+              'MPPT'
+            )}“ liegt bei ≈ ${mpptArray.operatingVmp.toFixed(
+              1
+            )} V (${mpptArray.notation}), für die ${mpptBatteryVoltage.toFixed(
+              1
+            )}-V-Batteriebank werden zum Ladestart aber mindestens ${requiredStartupV.toFixed(
+              1
+            )} V (Vbat + ${startupOffset} V) benötigt. Der MPPT kann nicht laden — Solarmodule in Serie schalten (z. B. 2s für 24 V oder 3s für 48 V).`,
+          });
+        }
       }
 
       // 4) Parallele Strings mit ungleicher Serienlänge oder Spannung
@@ -870,8 +891,10 @@ export function useLiveValidation(
         const chargerArray = solarTopology.byMpptId.get(charger.id);
         if (!chargerArray || chargerArray.strings.length === 0) continue;
         checkedAnyConnectedCharger = true;
+        const chargerBatteryVoltage = resolveMpptBatteryVoltage(charger.id);
+        if (chargerBatteryVoltage === undefined) continue;
         const connectedWatts = Number(chargerArray.totalWatts);
-        const chargerCapacity = (Number(charger.data.amps) || 0) * sysVoltage;
+        const chargerCapacity = (Number(charger.data.amps) || 0) * chargerBatteryVoltage;
         if (connectedWatts > chargerCapacity) {
           warnings.push({
             id: chargers.length === 1 ? 'solar-overload' : `solar-overload-${charger.id}`,

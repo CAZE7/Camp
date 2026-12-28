@@ -13,6 +13,7 @@ import { clearCableRoutes, publishCableRoutes } from './utils/cableRouteStore';
 import type { PathResult } from './utils/pathfinding';
 import { crossingSegmentsNear } from './utils/routingCache';
 import * as currentFlow from '../../lib/electricalGraph/currentFlow';
+import * as dcVoltageIslands from '../../lib/electricalGraph/dcVoltageIslands';
 import * as vdeStandards from '../../lib/vde-standards';
 import * as terminals from '../../lib/domain/terminals';
 import { assessCableSelection } from '../../lib/electrical';
@@ -571,6 +572,7 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
     });
 
     const getCableCurrentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+    const resolveDcVoltageIslandsSpy = vi.spyOn(dcVoltageIslands, 'resolveDcVoltageIslands');
     const getSystemVoltageSpy = vi.spyOn(vdeStandards, 'getSystemVoltage');
     const formatWireIdSpy = vi.spyOn(terminals, 'formatWireId');
 
@@ -599,6 +601,7 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
 
     // Clear counts after initial mount and run 20 position-only drag frames.
     getCableCurrentsSpy.mockClear();
+    resolveDcVoltageIslandsSpy.mockClear();
     getSystemVoltageSpy.mockClear();
     formatWireIdSpy.mockClear();
     profilerCounts.clear();
@@ -618,6 +621,7 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
     }
 
     expect(getCableCurrentsSpy).toHaveBeenCalledTimes(0);
+    expect(resolveDcVoltageIslandsSpy).toHaveBeenCalledTimes(0);
     expect(getSystemVoltageSpy).toHaveBeenCalledTimes(0);
     expect(formatWireIdSpy).toHaveBeenCalledTimes(0);
 
@@ -658,6 +662,7 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
     expect(container.textContent).toContain('-W05');
 
     getCableCurrentsSpy.mockRestore();
+    resolveDcVoltageIslandsSpy.mockRestore();
     getSystemVoltageSpy.mockRestore();
     formatWireIdSpy.mockRestore();
   });
