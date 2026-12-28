@@ -1,4 +1,12 @@
-export { buildDachPublishBatch, DEFAULT_DACH_BATCH_PATH, serializePublishBatch } from './batchGenerator';
+export {
+  buildDachPublishBatch,
+  DEFAULT_DACH_BATCH_PATH,
+  DEFAULT_DACH_CSV_PATH,
+  escapeCsvField,
+  PINTEREST_BULK_CSV_HEADERS,
+  serializePublishBatch,
+  serializePublishBatchCsv,
+} from './batchGenerator';
 export { PINTEREST_API_V5_BASE_URL, PinterestV5Client } from './client';
 export {
   DACH_BOARDS,

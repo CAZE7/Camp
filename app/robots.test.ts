@@ -47,6 +47,7 @@ describe('robots', () => {
     }
     expect(robotsAllows('/.well-known/llms.txt')).toBe(true);
     expect(robotsAllows('/rss.xml')).toBe(true);
+    expect(robotsAllows('/pins/rss.xml')).toBe(true);
     expect(robotsAllows('/robots.txt')).toBe(true);
     expect(robotsAllows(INDEXNOW_KEY_PATH)).toBe(true);
     expect(robotsAllows('/sitemap.xml')).toBe(true);
@@ -72,6 +73,7 @@ describe('robots', () => {
         ...LLMS_TOPIC_BUNDLE_PATHS,
         '/.well-known/llms.txt',
         '/rss.xml',
+        '/pins/rss.xml',
         '/index.md',
         '/camper-elektrik/kabelquerschnitt.md',
         '/robots.txt',

@@ -89,6 +89,16 @@ describe('Powerstation composite node — presets, template, safety checks & ene
 
     const net003 = report.events.filter((e) => e.ruleId === 'NET-003-ac-model-scope');
     expect(net003.length).toBeGreaterThan(0);
+    expect(report.events.filter((e) => e.ruleId === 'VDR-002-voltage-drop-path')).toEqual([]);
+    expect(report.events.filter((e) => e.ruleId === 'PWR-001-energy-balance')).toEqual([]);
+    expect(
+      report.events.some(
+        (e) =>
+          e.ruleId === 'RCD-005-loop-impedance' &&
+          e.kind === 'UNVERIFIABLE' &&
+          e.message.includes('inverter-limited')
+      )
+    ).toBe(true);
 
     const { result } = renderHook(() =>
       useLiveValidation(TEMPLATE_POWERSTATION_HYBRID.nodes, TEMPLATE_POWERSTATION_HYBRID.edges, report)
