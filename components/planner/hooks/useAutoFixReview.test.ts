@@ -175,4 +175,36 @@ describe('useAutoFixReview', () => {
     act(() => result.current.closeAutoFixReview());
     expect(result.current.autoFixOpen).toBe(false);
   });
+
+  it('sperrt Auto-Fix in Einlinien- und Stromkreise-Ansicht und schließt einen offenen Dialog beim Ansichts-Wechsel', () => {
+    const spy = vi.spyOn(autoFixPlanModule, 'computeAutoFixPlan');
+    const { nodes, edges } = buildFixableFixture();
+    const warnings = verificationWarnings(verificationReportFor(nodes, edges));
+
+    for (const planView of ['circuits', 'single-line'] as const) {
+      usePlannerStore.setState({ viewMode: 'electric', planView, readOnlyShare: false });
+      const hook = renderHook(() => useAutoFixReview({ warnings, active: true }));
+      expect(hook.result.current.canRunAutoFix).toBe(false);
+      expect(hook.result.current.canOpenAutoFixReview).toBe(false);
+      expect(hook.result.current.autoFixContext).toBeNull();
+      act(() => hook.result.current.openAutoFixReview());
+      expect(hook.result.current.autoFixOpen).toBe(false);
+      hook.unmount();
+    }
+    expect(spy).not.toHaveBeenCalled();
+
+    // Im Detailplan öffnen, dann in Stromkreise wechseln -> Dialog schließt automatisch
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', readOnlyShare: false });
+    const { result } = renderHook(() => useAutoFixReview({ warnings, active: true }));
+    expect(result.current.canOpenAutoFixReview).toBe(true);
+    act(() => result.current.openAutoFixReview());
+    expect(result.current.autoFixOpen).toBe(true);
+
+    act(() => {
+      usePlannerStore.getState().setPlanView('circuits');
+    });
+    expect(result.current.canRunAutoFix).toBe(false);
+    expect(result.current.autoFixOpen).toBe(false);
+    expect(result.current.canOpenAutoFixReview).toBe(false);
+  });
 });

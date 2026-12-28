@@ -565,7 +565,7 @@ export function FusedBusbarInspector({
           <InspectorNumberField
             id={`${node.id}-rating`}
             label="Sammelschienen-Dauerstrom (A)"
-            help="Maximaler Gesamtstrom der internen Kupferschienen (z. B. 1000 A beim Lynx Distributor, 200 A beim SafetyHub 150). Wird durch AMP-010 geprüft."
+            help="Maximaler Gesamtstrom der internen Kupferschienen (z. B. 1000 A beim Lynx Distributor, 200 A beim SafetyHub 150). Die Prüfung warnt bei Überschreitung."
             isFloat
             min="1"
             max={getNumericFieldBounds('fusedBusbar', 'rating')?.max}
@@ -1806,7 +1806,7 @@ export function InverterInspector({
           <InspectorField
             controlId={`${node.id}-neutralEarthBond`}
             label="N-PE-Erdungsschlüssel im Inselbetrieb (Datenblatt)"
-            help="Bei ≥ 2 Verbrauchern am Wechselrichter erforderlich, um den Fehlerschutz (FI-Auslösung, NET-002) nachzuweisen."
+            help="Bei ≥ 2 Verbrauchern am Wechselrichter erforderlich, um den Fehlerschutz (FI-Auslösung im Inselbetrieb) nachzuweisen."
           >
             {(fieldProps) => (
               <select

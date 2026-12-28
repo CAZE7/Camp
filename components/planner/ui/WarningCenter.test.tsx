@@ -584,3 +584,117 @@ describe('WarningCenter — Portal & Desktop-Inspector-Offset', () => {
     expect(trigger).toHaveFocus();
   });
 });
+
+describe('WarningCenter — Klartext-Titel & AutoFix-Fokus-Rückgabe', () => {
+  afterEach(() => {
+    cleanup();
+    usePlannerStore.setState({
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+      viewMode: 'electric',
+      planView: 'detail',
+      readOnlyShare: false,
+      electricalRevision: 1,
+    });
+  });
+
+  it('formatiert Einzeltitel und unbetitelte Gruppenmeldungen über toPlainGerman', () => {
+    openPanel([
+      warning({
+        id: 'single-tech-title',
+        title: 'Regel AMP-001 verletzt: I_b > I_z',
+        message: 'Betriebsstrom überschreitet die Belastbarkeit.',
+      }),
+      warning({
+        id: 'group-untitled-1',
+        type: 'info',
+        status: 'incomplete',
+        ruleId: 'AMP-002-i2-coord',
+        title: undefined,
+        message: 'AMP-002: I_2-Prüfstrom für Sicherung 1 fehlt',
+      }),
+      warning({
+        id: 'group-untitled-2',
+        type: 'info',
+        status: 'incomplete',
+        ruleId: 'AMP-002-i2-coord',
+        title: undefined,
+        message: 'AMP-002: I_2-Prüfstrom für Sicherung 2 fehlt',
+      }),
+    ]);
+
+    const dialogText = screen.getByRole('dialog', { name: 'Planungsprüfung' }).textContent ?? '';
+    expect(dialogText).not.toMatch(/AMP-\d{3}|I_b|I_z|I_2/);
+  });
+
+  it('blendet den AutoFix-Einstieg in der Stromkreise-Ansicht aus und gibt Fokus nach dem Schließen des AutoFix-Dialogs zurück', async () => {
+    const { fixtureEdge, fixtureNode, houseBattery } = await import('../../../lib/verify/planFixtures');
+    const { verificationReportFor, verificationWarnings } = await import('../utils/verificationWarnings');
+
+    const nodes = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('bus1', 'busbar', { label: 'Verteiler', role: 'plus', rating: 250 }),
+      fixtureNode('load1', 'consumer', { label: 'Standheizung', watts: 240, hours: 2 }),
+      fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ] as unknown as ReturnType<typeof usePlannerStore.getState>['nodes'];
+    const edges = [
+      fixtureEdge('e-bat-bus', 'bat1', 'plus', 'bus1', 'plus', {
+        crossSection: 16,
+        length: 2,
+        fuseSize: 40,
+        fuseType: 'ato',
+        fuseOffset: 0.45,
+      }),
+      fixtureEdge('e-bus-load1', 'bus1', 'plus', 'load1', 'plus', {
+        crossSection: 1.5,
+        length: 2,
+        fuseSize: 15,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 16, length: 0.5 }),
+      fixtureEdge('e-shunt-load1', 'shunt1', 'minus', 'load1', 'minus', { crossSection: 10, length: 3 }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ] as unknown as ReturnType<typeof usePlannerStore.getState>['edges'];
+
+    const warnings = verificationWarnings(verificationReportFor(nodes, edges));
+
+    // In der Stromkreise-Ansicht darf der AutoFix-Knopf nicht erscheinen
+    usePlannerStore.setState({
+      nodes,
+      edges,
+      viewMode: 'electric',
+      planView: 'circuits',
+      readOnlyShare: false,
+      electricalRevision: 1,
+    });
+    const { rerender } = render(<WarningCenter warnings={warnings} />);
+    fireEvent.click(screen.getByRole('button', { name: /Planungsprüfung öffnen/ }));
+    expect(screen.queryByTestId('open-auto-fix-review')).toBeNull();
+
+    // Im Detailplan öffnen -> Escape gibt Fokus an den Trigger zurück
+    act(() => {
+      usePlannerStore.getState().setPlanView('detail');
+    });
+    const openAutoFixBtn = screen.getByTestId('open-auto-fix-review');
+    fireEvent.click(openAutoFixBtn);
+    expect(screen.getByTestId('auto-fix-review-dialog')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('auto-fix-review-dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: /Planungsprüfung öffnen/ })).toHaveFocus();
+
+    // Erneut öffnen, alle Warnungen leeren (z. B. nach Übernahme) -> Fokus landet auf dem Status-Chip statt auf document.body
+    fireEvent.click(screen.getByRole('button', { name: /Planungsprüfung öffnen/ }));
+    fireEvent.click(screen.getByTestId('open-auto-fix-review'));
+    expect(screen.getByTestId('auto-fix-review-dialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('auto-fix-apply-btn'));
+    rerender(<WarningCenter warnings={[]} />);
+
+    expect(screen.queryByTestId('auto-fix-review-dialog')).toBeNull();
+    expect(screen.getByText('Keine Hinweise')).toHaveFocus();
+  });
+});

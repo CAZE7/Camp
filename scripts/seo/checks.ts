@@ -1874,25 +1874,43 @@ export function checkLlmsFullPriorityOrder(
   return findings;
 }
 
+/** Warnschwelle (90 %) für das Byte-Budget themenspezifischer `llms-*.txt`-Pakete. */
+export const LLMS_TOPIC_BUNDLE_WARN_RATIO = 0.9;
+
 /**
  * Prüft das Byte-Budget für ein themenspezifisches `llms-*.txt`-Paket
- * (Standard: 250.000 Bytes ≈ < 75.000 deutsche Tokens).
+ * (Standard: 250.000 Bytes ≈ < 75.000 deutsche Tokens; Hinweis ab > 90 %).
  */
 export function checkLlmsBundleSizeBudget(
   file: string,
   content: string,
-  maxBytes: number = LLMS_TOPIC_BUNDLE_MAX_BYTES
+  maxBytes: number = LLMS_TOPIC_BUNDLE_MAX_BYTES,
+  warnRatio: number = LLMS_TOPIC_BUNDLE_WARN_RATIO
 ): Finding[] {
   const bytes = Buffer.byteLength(content, 'utf8');
-  if (bytes <= maxBytes) return [];
-  return [
-    {
-      severity: 'fehler',
-      file,
-      rule: 'llms-bundle-groesse',
-      message: `${file} umfasst ${bytes} Bytes und überschreitet das Themenpaket-Budget von ${maxBytes} Bytes.`,
-    },
-  ];
+  if (bytes > maxBytes) {
+    return [
+      {
+        severity: 'fehler',
+        file,
+        rule: 'llms-bundle-groesse',
+        message: `${file} umfasst ${bytes} Bytes und überschreitet das Themenpaket-Budget von ${maxBytes} Bytes.`,
+      },
+    ];
+  }
+  const warnBytes = Math.floor(maxBytes * warnRatio);
+  if (bytes > warnBytes) {
+    const percent = ((bytes / maxBytes) * 100).toFixed(1);
+    return [
+      {
+        severity: 'hinweis',
+        file,
+        rule: 'llms-bundle-groesse-warnung',
+        message: `${file} umfasst ${bytes} Bytes (${percent} % des Themenpaket-Budgets von ${maxBytes} Bytes; Warnschwelle ${(warnRatio * 100).toFixed(0)} %).`,
+      },
+    ];
+  }
+  return [];
 }
 
 /** Seitenarten, deren statische `.md`-Exporte über den Metadaten-Block hinaus strukturierte Abschnitte (`##`/`###`) tragen müssen. */

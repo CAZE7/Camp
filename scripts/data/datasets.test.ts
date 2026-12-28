@@ -46,6 +46,10 @@ import {
   isInterlockedTransferSwitch,
 } from '../../lib/electricalGraph/acSystem';
 import { DECLARABLE_BANK_TOPOLOGIES, deriveBatteryBanks } from '../../lib/electricalGraph/batteryBank';
+import {
+  DC_ISOLATING_CONVERTER_TYPES,
+  resolveDcVoltageIslands,
+} from '../../lib/electricalGraph/dcVoltageIslands';
 import { HEATER_CATALOG } from '../../lib/heaterCatalog';
 import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
@@ -331,7 +335,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
     expect(plannerTool).toBeDefined();
     expect(plannerPage?.webApplication).toBeDefined();
-    expect(PLANNER_CAPABILITIES).toHaveLength(22);
+    expect(PLANNER_CAPABILITIES).toHaveLength(24);
     expect(new Set(PLANNER_CAPABILITIES.map((entry) => entry.id)).size).toBe(PLANNER_CAPABILITIES.length);
 
     expect(plannerTool!.features).toHaveLength(PLANNER_CAPABILITY_MANIFEST_FEATURES.length);
@@ -408,6 +412,8 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
         TEMPLATE_POWERSTATION_HYBRID,
         checkPowerstationDcOutAmpacity,
       ],
+      'dc-voltage-islands': [DC_ISOLATING_CONVERTER_TYPES, resolveDcVoltageIslands],
+      'regional-solar-energy-balance': [SOLAR_REGIONS, SOLAR_REGION_IDS],
     };
 
     for (const capability of PLANNER_CAPABILITIES) {
@@ -766,7 +772,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.plannerTemplateId).toBe('ebl-retrofit');
   });
 
-  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 22 PLANNER_CAPABILITIES', () => {
+  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 24 PLANNER_CAPABILITIES', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
     const planerMdFile = generatePageMarkdownFiles().find((entry) => entry.markdownPath === '/planer.md');

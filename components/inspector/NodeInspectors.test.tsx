@@ -2988,3 +2988,46 @@ describe('ConduitInspector — per-edge DC voltage island badges', () => {
     expect(screen.queryByText(/DC (12|24|48)V/i)).not.toBeInTheDocument();
   });
 });
+
+describe('NodeInspectors — Klartext-Vertrag für Feldhinweise', () => {
+  const INTERNAL_RULE_ID_PATTERN = /\b[A-Z]{2,5}-\d{3}\b/;
+
+  it('enthält keine internen Regel-IDs in .insp-field__help von FusedBusbarInspector und InverterInspector', () => {
+    const fusedBusbarNode: InspectorNode<'fusedBusbar'> = {
+      id: 'fbus-plain',
+      type: 'fusedBusbar',
+      position: { x: 0, y: 0 },
+      data: { label: 'Sicherungsverteiler', rating: 1000 },
+    };
+    const inverterNode: InspectorNode<'inverter'> = {
+      id: 'inv-plain',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'Wechselrichter', continuousPower: 1600, hasRcd: true },
+    };
+
+    const { container, rerender } = render(
+      <FusedBusbarInspector node={fusedBusbarNode} onUpdateNodeData={vi.fn()} />
+    );
+
+    const busbarHelps = Array.from(container.querySelectorAll('.insp-field__help')).map(
+      (el) => el.textContent ?? ''
+    );
+    expect(busbarHelps.length).toBeGreaterThan(0);
+    for (const helpText of busbarHelps) {
+      expect(helpText).not.toMatch(INTERNAL_RULE_ID_PATTERN);
+    }
+    expect(busbarHelps.some((text) => text.includes('Die Prüfung warnt bei Überschreitung.'))).toBe(true);
+
+    rerender(<InverterInspector node={inverterNode} onUpdateNodeData={vi.fn()} />);
+
+    const inverterHelps = Array.from(container.querySelectorAll('.insp-field__help')).map(
+      (el) => el.textContent ?? ''
+    );
+    expect(inverterHelps.length).toBeGreaterThan(0);
+    for (const helpText of inverterHelps) {
+      expect(helpText).not.toMatch(INTERNAL_RULE_ID_PATTERN);
+    }
+    expect(inverterHelps.some((text) => text.includes('(FI-Auslösung im Inselbetrieb)'))).toBe(true);
+  });
+});

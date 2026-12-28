@@ -1,4 +1,5 @@
 import { PLANNER_SNAP_GRID } from '../../planner/grid';
+import { snapToGrid as snapCoordToGrid } from '../../../lib/planner/grid';
 import { EPS, simplifyWaypoints, type Point } from '../../../lib/routing/geometry';
 
 export type SegmentOrientation = 'horizontal' | 'vertical';
@@ -19,9 +20,7 @@ const samePoint = (a: Point, b: Point): boolean => Math.abs(a.x - b.x) <= EPS &&
  * Snaps a flow-space coordinate to the planner grid step (default 16 px).
  */
 export function snapToGrid(value: number, step: number): number {
-  if (!Number.isFinite(value)) return 0;
-  if (!Number.isFinite(step) || step <= 0) return value;
-  return Math.round(value / step) * step;
+  return snapCoordToGrid(value, step);
 }
 
 /**
