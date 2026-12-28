@@ -476,4 +476,206 @@ describe('lib/alternator — resolveDcdcSideVoltages mit Serien-Batteriebänken 
     // Ohne Kanten greift der Starter-/Aufbau-Fallback ebenfalls auf die 2s2p-Bankspannung zurück
     expect(resolveDcdcSideVoltages('dcdc', nodes, [], 25.6)).toEqual({ vIn: 12, vOut: 25.6 });
   });
+
+  it('stoppt an Entkopplungswandlern und behält gemischte Batterie-Chemien bei Serienbänken exakt bei', () => {
+    const nodes: Node[] = [
+      { id: 'starter', type: 'battery', position: pos, data: { role: 'starter', chemistry: 'AGM' } },
+      { id: 'dcdc-main', type: 'dcdcCharger', position: pos, data: { amps: 30, efficiency: 90 } },
+      { id: 'bus-out', type: 'busbar', position: pos, data: { role: 'positive' } },
+      // Zweiter DC-DC-Wandler hinter der Sammelschiene darf die BFS-Suche nicht weiterleiten
+      { id: 'dcdc-decoupled', type: 'dcdcCharger', position: pos, data: { amps: 20, efficiency: 90 } },
+      {
+        id: 'isolated-48v',
+        type: 'battery',
+        position: pos,
+        data: { role: 'house', chemistry: 'LiFePO4', nominalVoltage: 51.2 },
+      },
+      // 2s-Aufbaubank ohne explizite nominalVoltage (LiFePO4 → 12,8 V × 2 = 25,6 V)
+      {
+        id: 'h1',
+        type: 'battery',
+        position: pos,
+        data: {
+          role: 'house',
+          chemistry: 'LiFePO4',
+          bankId: 'house-2s',
+          bankTopology: 'series',
+          bankSeries: 2,
+        },
+      },
+      {
+        id: 'h2',
+        type: 'battery',
+        position: pos,
+        data: {
+          role: 'house',
+          chemistry: 'LiFePO4',
+          bankId: 'house-2s',
+          bankTopology: 'series',
+          bankSeries: 2,
+        },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-in',
+        source: 'starter',
+        sourceHandle: 'plus',
+        target: 'dcdc-main',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-out-bus',
+        source: 'dcdc-main',
+        sourceHandle: 'plus',
+        target: 'bus-out',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-bus-decoupled',
+        source: 'bus-out',
+        sourceHandle: 'plus',
+        target: 'dcdc-decoupled',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-decoupled-48v',
+        source: 'dcdc-decoupled',
+        sourceHandle: 'plus',
+        target: 'isolated-48v',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-bus-h1',
+        source: 'bus-out',
+        sourceHandle: 'plus',
+        target: 'h1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    expect(resolveDcdcSideVoltages('dcdc-main', nodes, edges, 12.8)).toEqual({
+      vIn: 12.0,
+      vOut: 25.6,
+    });
+  });
+
+  it('skaliert bei großen Multi-Ladebooster-Graphen ohne quadratischen BFS-Kanten-Scan', () => {
+    const buildTiledGraph = (tiles: number): { nodes: Node[]; edges: Edge[]; chargerIds: string[] } => {
+      const nodes: Node[] = [];
+      const edges: Edge[] = [];
+      const chargerIds: string[] = [];
+
+      for (let i = 0; i < tiles; i++) {
+        const p = `t${i}-`;
+        chargerIds.push(`${p}dcdc`);
+        nodes.push(
+          { id: `${p}starter`, type: 'battery', position: pos, data: { role: 'starter', chemistry: 'AGM' } },
+          { id: `${p}fuse-in`, type: 'fuse', position: pos, data: { label: 'Sicherung' } },
+          { id: `${p}dcdc`, type: 'dcdcCharger', position: pos, data: { amps: 30, efficiency: 90 } },
+          { id: `${p}bus-p`, type: 'busbar', position: pos, data: { role: 'positive' } },
+          { id: `${p}bus-m`, type: 'busbar', position: pos, data: { role: 'negative' } },
+          {
+            id: `${p}h1`,
+            type: 'battery',
+            position: pos,
+            data: {
+              role: 'house',
+              chemistry: 'LiFePO4',
+              nominalVoltage: 12.8,
+              bankId: `${p}bank`,
+              bankTopology: 'series',
+              bankSeries: 2,
+            },
+          },
+          {
+            id: `${p}h2`,
+            type: 'battery',
+            position: pos,
+            data: {
+              role: 'house',
+              chemistry: 'LiFePO4',
+              nominalVoltage: 12.8,
+              bankId: `${p}bank`,
+              bankTopology: 'series',
+              bankSeries: 2,
+            },
+          }
+        );
+        edges.push(
+          {
+            id: `${p}e1`,
+            source: `${p}starter`,
+            sourceHandle: 'plus',
+            target: `${p}fuse-in`,
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: `${p}e2`,
+            source: `${p}fuse-in`,
+            sourceHandle: 'plus',
+            target: `${p}dcdc`,
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: `${p}e3`,
+            source: `${p}dcdc`,
+            sourceHandle: 'plus',
+            target: `${p}bus-p`,
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: `${p}e4`,
+            source: `${p}bus-p`,
+            sourceHandle: 'plus',
+            target: `${p}h1`,
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: `${p}e5`,
+            source: `${p}h1`,
+            sourceHandle: 'plus',
+            target: `${p}h2`,
+            targetHandle: 'minus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: `${p}e6`,
+            source: `${p}starter`,
+            sourceHandle: 'minus',
+            target: `${p}bus-m`,
+            targetHandle: 'minus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+          {
+            id: `${p}e7`,
+            source: `${p}dcdc`,
+            sourceHandle: 'minus',
+            target: `${p}bus-m`,
+            targetHandle: 'minus',
+            data: { edgeDomain: 'DC_12V' },
+          }
+        );
+      }
+
+      return { nodes, edges, chargerIds };
+    };
+
+    const large = buildTiledGraph(20);
+    for (const chargerId of large.chargerIds) {
+      expect(resolveDcdcSideVoltages(chargerId, large.nodes, large.edges, 25.6)).toEqual({
+        vIn: 12.0,
+        vOut: 25.6,
+      });
+    }
+  });
 });

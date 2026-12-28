@@ -15,7 +15,7 @@ import {
   DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
   normalizeEfficiencyFraction,
 } from './domain/converterEfficiency';
-import { deriveBatteryBanks } from './electricalGraph/batteryBank';
+import { deriveBatteryBanks, type BatteryBank, type BatteryBankModel } from './electricalGraph/batteryBank';
 import { STANDARD_FUSE_SIZES } from './electrical';
 import { normalizeBatteryChemistry } from './peukert';
 import { toNumber, volts } from './units';
@@ -242,23 +242,54 @@ export function resolveDcdcSideVoltages(
   const isPositiveOrUnspecifiedDcEdge = (edge: Edge): boolean =>
     isDcEdge(edge) && !isNegativeHandle(edge.sourceHandle) && !isNegativeHandle(edge.targetHandle);
 
-  const findSideBatteries = (side: 'input' | 'output'): Node[] => {
-    const found: Node[] = [];
-    if (edges && edges.length > 0) {
-      const visited = new Set<string>([chargerId]);
-      const queue: string[] = [];
-      for (const edge of edges) {
-        if (!isPositiveOrUnspecifiedDcEdge(edge)) continue;
-        if (side === 'input' && edge.target === chargerId && !visited.has(edge.source)) {
-          visited.add(edge.source);
-          queue.push(edge.source);
-        } else if (side === 'output' && edge.source === chargerId && !visited.has(edge.target)) {
-          visited.add(edge.target);
-          queue.push(edge.target);
+  const inputSeeds: string[] = [];
+  const outputSeeds: string[] = [];
+  const adjacency = new Map<string, string[]>();
+
+  if (edges && edges.length > 0) {
+    for (const edge of edges) {
+      if (!isPositiveOrUnspecifiedDcEdge(edge)) continue;
+      if (edge.target === chargerId) inputSeeds.push(edge.source);
+      if (edge.source === chargerId) outputSeeds.push(edge.target);
+
+      const fromNeighbors = adjacency.get(edge.source);
+      if (fromNeighbors) {
+        fromNeighbors.push(edge.target);
+      } else {
+        adjacency.set(edge.source, [edge.target]);
+      }
+
+      if (edge.target !== edge.source) {
+        const toNeighbors = adjacency.get(edge.target);
+        if (toNeighbors) {
+          toNeighbors.push(edge.source);
+        } else {
+          adjacency.set(edge.target, [edge.source]);
         }
       }
-      while (queue.length > 0) {
-        const currentId = queue.shift();
+    }
+  }
+
+  let allBatteries: Node[] | null = null;
+  const getAllBatteries = (): Node[] => {
+    allBatteries ??= nodes.filter((n) => n.type === 'battery');
+    return allBatteries;
+  };
+
+  const findSideBatteries = (side: 'input' | 'output'): Node[] => {
+    const found: Node[] = [];
+    const seeds = side === 'input' ? inputSeeds : outputSeeds;
+    if (seeds.length > 0) {
+      const visited = new Set<string>([chargerId]);
+      const queue: string[] = [];
+      for (const seed of seeds) {
+        if (visited.has(seed)) continue;
+        visited.add(seed);
+        queue.push(seed);
+      }
+      let head = 0;
+      while (head < queue.length) {
+        const currentId = queue[head++];
         if (currentId === undefined) break;
         const current = nodeById.get(currentId);
         if (!current) continue;
@@ -267,18 +298,17 @@ export function resolveDcdcSideVoltages(
           continue;
         }
         if (DECOUPLING_CONVERTER_TYPES.has(current.type ?? '')) continue;
-        for (const edge of edges) {
-          if (!isPositiveOrUnspecifiedDcEdge(edge)) continue;
-          const otherId =
-            edge.source === currentId ? edge.target : edge.target === currentId ? edge.source : null;
-          if (otherId === null || visited.has(otherId)) continue;
+        const neighbors = adjacency.get(currentId);
+        if (!neighbors) continue;
+        for (const otherId of neighbors) {
+          if (visited.has(otherId)) continue;
           visited.add(otherId);
           queue.push(otherId);
         }
       }
     }
     if (found.length > 0) return found;
-    const batteries = nodes.filter((n) => n.type === 'battery');
+    const batteries = getAllBatteries();
     return side === 'input'
       ? batteries.filter(isStarterBattery)
       : batteries.filter((b) => !isStarterBattery(b));
@@ -290,12 +320,24 @@ export function resolveDcdcSideVoltages(
     return topology === 'series' || topology === 'series-parallel';
   });
 
+  const bankCacheByFallbackVoltage = new Map<
+    number,
+    { model: BatteryBankModel; bankById: Map<string, BatteryBank> }
+  >();
+
   const bankVoltageOf = (battery: Node): number | null => {
     if (!hasSeriesDeclaration) return null;
-    const bankModel = deriveBatteryBanks(nodes, volts(chemistryDefaultVoltageOf(battery)));
-    const bankId = bankModel.bankOfBattery.get(battery.id);
+    const fallbackV = chemistryDefaultVoltageOf(battery);
+    let cached = bankCacheByFallbackVoltage.get(fallbackV);
+    if (!cached) {
+      const model = deriveBatteryBanks(nodes, volts(fallbackV));
+      const bankById = new Map(model.banks.map((candidate) => [candidate.id, candidate]));
+      cached = { model, bankById };
+      bankCacheByFallbackVoltage.set(fallbackV, cached);
+    }
+    const bankId = cached.model.bankOfBattery.get(battery.id);
     if (!bankId) return null;
-    const bank = bankModel.banks.find((candidate) => candidate.id === bankId);
+    const bank = cached.bankById.get(bankId);
     if (!bank || !bank.declared) return null;
     if (bank.topology !== 'series' && bank.topology !== 'series-parallel') return null;
     return toNumber(bank.nominalVoltage);
