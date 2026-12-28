@@ -5,6 +5,7 @@ import { AlertTriangle, Check, ChevronDown, X } from 'lucide-react';
 import type { Edge } from '@xyflow/react';
 import { formatFixedDe } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/NativeSelect';
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
 import { formatHeaterVoltageLabel } from '@/lib/heaterCatalog';
 import {
@@ -520,16 +521,17 @@ export function SizingHandoffBar({
                 </div>
 
                 {eligibleCableEdges.length > 0 ? (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
                     <label htmlFor="sizing-handoff-target-cable" className="text-ink-soft">
                       Zielkabel:
                     </label>
-                    <select
+                    <NativeSelect
                       id="sizing-handoff-target-cable"
                       data-testid="sizing-handoff-target-cable"
                       value={selectedTargetEdgeId}
                       onChange={(e) => setUserPickedEdgeId(e.target.value)}
-                      className="h-7 border border-rule-strong bg-paper px-2 font-mono text-[11px] font-medium text-ink focus:border-copper focus:outline-none"
+                      wrapperClassName="w-auto min-w-[12rem] max-w-full"
+                      className="border-rule-strong bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
                     >
                       {eligibleCableEdges.map((edge) => (
                         <option key={edge.id} value={edge.id}>
@@ -537,7 +539,7 @@ export function SizingHandoffBar({
                         </option>
                       ))}
                       <option value="">Nur als Hinweis merken</option>
-                    </select>
+                    </NativeSelect>
                   </div>
                 ) : (
                   <span
@@ -677,16 +679,17 @@ export function SizingHandoffBar({
           </div>
 
           {eligibleCableEdges.length > 0 ? (
-            <div className="flex items-center gap-1.5">
+            <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
               <label htmlFor="sizing-handoff-target-cable" className="text-ink-soft">
                 Zielkabel:
               </label>
-              <select
+              <NativeSelect
                 id="sizing-handoff-target-cable"
                 data-testid="sizing-handoff-target-cable"
                 value={selectedTargetEdgeId}
                 onChange={(e) => setUserPickedEdgeId(e.target.value)}
-                className="h-7 border border-rule-strong bg-paper px-2 font-mono text-[11px] font-medium text-ink focus:border-copper focus:outline-none"
+                wrapperClassName="w-auto min-w-[12rem] max-w-full"
+                className="border-rule-strong bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
               >
                 {eligibleCableEdges.map((edge) => (
                   <option key={edge.id} value={edge.id}>
@@ -694,7 +697,7 @@ export function SizingHandoffBar({
                   </option>
                 ))}
                 <option value="">Nur als Hinweis merken</option>
-              </select>
+              </NativeSelect>
             </div>
           ) : (
             <span

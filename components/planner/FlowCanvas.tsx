@@ -1793,7 +1793,8 @@ export function FlowCanvas() {
         ) : (
           <div
             ref={canvasWrapperRef}
-            className="de-canvas relative h-full w-full flex-1"
+            tabIndex={-1}
+            className="de-canvas relative h-full w-full flex-1 focus-visible:outline-offset-[-2px]"
             data-planner-mode={plannerMode}
             data-plan-view={viewMode === 'electric' ? planView : 'water'}
           >
