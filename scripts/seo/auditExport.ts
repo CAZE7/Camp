@@ -32,7 +32,7 @@ import {
   LLMS_TOPIC_BUNDLE_PATHS,
   markdownPathForRoute,
 } from '../../lib/seo/llms';
-import { generateRssXml } from '../../lib/seo/rss';
+import { escapeXml, generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { homeCollectionItems } from '../../lib/seo/staticContent/home';
 import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
@@ -688,6 +688,60 @@ function main(): void {
         file: rssFile,
         rule: 'rss-drift',
         message: `${rssFile} weicht vom deterministischen RSS-Generator ab. Mit "npm run seo:llms" neu erzeugen.`,
+      });
+    }
+
+    const rssItemLinks = new Set(
+      [...actualRss.matchAll(/<item>([\s\S]*?)<\/item>/g)]
+        .map((match) => /<link>([^<]+)<\/link>/.exec(match[1]!)?.[1])
+        .filter((link): link is string => link !== undefined)
+    );
+
+    const eligibleSitemapRoutes = SITEMAP_ROUTES.filter(
+      (route) => !EXCLUDED_INTERNAL_ROUTE_PREFIXES.some((prefix) => route.path.startsWith(prefix))
+    );
+    for (const route of eligibleSitemapRoutes) {
+      const entry = pageByPath(route.path);
+      const itemUrl = escapeXml(siteUrl(route.path, SITE_BASE_PATH));
+      const isForbidden = route.path === '/' || entry?.kind === 'start' || entry?.kind === 'rechtliches';
+      if (isForbidden) {
+        if (rssItemLinks.has(itemUrl)) {
+          findings.push({
+            severity: 'fehler',
+            file: rssFile,
+            rule: 'rss-verbotene-route',
+            message: `${route.path} darf nicht als <item> in ${rssFile} erscheinen.`,
+          });
+        }
+      } else if (!rssItemLinks.has(itemUrl)) {
+        findings.push({
+          severity: 'fehler',
+          file: rssFile,
+          rule: 'rss-abdeckung',
+          message: `Kanonische Sitemap-Route ${route.path} fehlt als <item> in ${rssFile}.`,
+        });
+      }
+    }
+    process.stdout.write(`rss: ${rssItemLinks.size} Einträge geprüft.\n`);
+  }
+
+  const pinsRssFile = join(OUT, 'pins', 'rss.xml');
+  const expectedPinsRssXml = generatePinsRssXml(SITE_BASE_PATH);
+  if (!existsSync(pinsRssFile)) {
+    findings.push({
+      severity: 'fehler',
+      file: pinsRssFile,
+      rule: 'pins-rss-fehlt',
+      message: `${pinsRssFile} fehlt im Export.`,
+    });
+  } else {
+    const actualPinsRss = readFileSync(pinsRssFile, 'utf8');
+    if (Buffer.compare(Buffer.from(actualPinsRss, 'utf8'), Buffer.from(expectedPinsRssXml, 'utf8')) !== 0) {
+      findings.push({
+        severity: 'fehler',
+        file: pinsRssFile,
+        rule: 'pins-rss-drift',
+        message: `${pinsRssFile} weicht vom deterministischen Pinterest-RSS-Generator ab. Mit "npm run seo:llms" neu erzeugen.`,
       });
     }
   }

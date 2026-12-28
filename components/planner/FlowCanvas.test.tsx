@@ -1429,6 +1429,97 @@ describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
       matchMediaSpy.mockRestore();
     }
   });
+
+  it('blendet den Elektrik-Leerzustand in der Stromkreise-Ansicht aus und zeigt ihn in Detailplan und Einlinien', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const origGetState = usePlannerStore.getState;
+    const baseEmptyElectric = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      nodes: [],
+      edges: [],
+      plannerMode: 'planung',
+      setPlanView: vi.fn(),
+      setPlannerMode: vi.fn(),
+      focusElement: vi.fn(),
+      electricalRevision: 1,
+      plannerErrors: [],
+    };
+
+    try {
+      // 1. Leerer Plan in Stromkreise-Ansicht (bearbeitbar): nur Tabellen-Leerzustand, kein Canvas-EmptyState
+      const circuitsEditable = {
+        ...baseEmptyElectric,
+        planView: 'circuits',
+        readOnlyShare: false,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(circuitsEditable));
+      usePlannerStore.getState = () => circuitsEditable;
+      const { rerender } = render(<FlowCanvas />);
+
+      expect(screen.getByTestId('circuit-table-empty')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Fang mit deiner Batterie an' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Batterie hinzufügen' })).not.toBeInTheDocument();
+
+      // 2. Leerer Plan in Stromkreise-Ansicht (schreibgeschützt): ebenfalls kein Canvas-EmptyState
+      const circuitsReadOnly = {
+        ...baseEmptyElectric,
+        planView: 'circuits',
+        readOnlyShare: true,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(circuitsReadOnly));
+      usePlannerStore.getState = () => circuitsReadOnly;
+      rerender(<FlowCanvas />);
+
+      expect(screen.getByTestId('circuit-table-empty')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: 'Keine Bauteile im geteilten Plan' })
+      ).not.toBeInTheDocument();
+
+      // 3. Wechsel zurück zu Detailplan: Elektrik-EmptyState erscheint sofort
+      const detailEditable = {
+        ...baseEmptyElectric,
+        planView: 'detail',
+        readOnlyShare: false,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(detailEditable));
+      usePlannerStore.getState = () => detailEditable;
+      rerender(<FlowCanvas />);
+
+      expect(screen.queryByTestId('circuit-table-empty')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Batterie hinzufügen' })).toBeInTheDocument();
+
+      // 4. Wechsel zu Einlinien: Elektrik-EmptyState bleibt sichtbar
+      const singleLineEditable = {
+        ...baseEmptyElectric,
+        planView: 'single-line',
+        readOnlyShare: false,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(singleLineEditable));
+      usePlannerStore.getState = () => singleLineEditable;
+      rerender(<FlowCanvas />);
+
+      expect(screen.queryByTestId('circuit-table-empty')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Batterie hinzufügen' })).toBeInTheDocument();
+
+      // 5. Schreibgeschützter leerer Detailplan zeigt weiterhin den Read-Only-EmptyState
+      const detailReadOnly = {
+        ...baseEmptyElectric,
+        planView: 'detail',
+        readOnlyShare: true,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(detailReadOnly));
+      usePlannerStore.getState = () => detailReadOnly;
+      rerender(<FlowCanvas />);
+
+      expect(screen.getByRole('heading', { name: 'Keine Bauteile im geteilten Plan' })).toBeInTheDocument();
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
 });
 
 describe('FlowCanvas — Verzögerter Fokus (Jump-to-Canvas aus Stromkreise-Ansicht)', () => {

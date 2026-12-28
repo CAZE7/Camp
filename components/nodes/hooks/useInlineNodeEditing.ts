@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { parseDecimalString } from '../../../lib/units';
 import type { NodeDataPatch } from '../types';
@@ -74,6 +74,17 @@ export function useInlineNodeEditing<K extends string = string>(
   const updateNodeData = usePlannerStore((state) => state.updateNodeData);
   const [editingField, setEditingField] = useState<K | null>(null);
   const [tempValue, setTempValue] = useState<string>('');
+  const pendingFocusTargetRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (editingField !== null) return;
+    const target = pendingFocusTargetRef.current;
+    if (!target) return;
+    pendingFocusTargetRef.current = null;
+    if (target.isConnected) {
+      target.focus({ preventScroll: true });
+    }
+  }, [editingField]);
 
   const textFields = options.textFields ?? DEFAULT_TEXT_FIELDS;
   const zeroAllowedFields = options.zeroAllowedFields ?? DEFAULT_ZERO_ALLOWED_FIELDS;
@@ -81,6 +92,7 @@ export function useInlineNodeEditing<K extends string = string>(
   const maxValues = options.maxValues ? { ...DEFAULT_MAX_VALUES, ...options.maxValues } : DEFAULT_MAX_VALUES;
 
   const handleDoubleClick = useCallback((field: K, currentValue: string | number | undefined) => {
+    pendingFocusTargetRef.current = null;
     setEditingField(field);
     setTempValue(String(currentValue ?? ''));
   }, []);
@@ -131,6 +143,13 @@ export function useInlineNodeEditing<K extends string = string>(
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
+      if (event.key === 'Enter' || event.key === 'Escape') {
+        const nodeWrapper =
+          event.currentTarget instanceof Element
+            ? event.currentTarget.closest<HTMLElement>('.react-flow__node')
+            : null;
+        pendingFocusTargetRef.current = nodeWrapper;
+      }
       if (event.key === 'Enter') {
         handleBlur();
       } else if (event.key === 'Escape') {

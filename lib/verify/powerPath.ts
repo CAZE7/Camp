@@ -27,6 +27,8 @@ import type { PassContext } from './context';
 import { auditEvent, checkOrNotApplicable, passedCheck } from './events';
 import { behaviorOf, labelOfNode } from './graph';
 import { summarizeHouseBankCapacity } from '../electricalGraph/houseBankCapacity';
+import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from '../peukert';
+import { VDE_BATTERY_DOD, VDE_DOD_REFERENCE } from '../vde-standards';
 import {
   copperResistivityAt,
   voltageDropBudgetPercent,
@@ -276,8 +278,9 @@ export function selectSegmentSources(
         primarySources.add(port.key);
       } else if (
         component?.behavior.kind === 'CONVERTER' &&
-        component.behavior.outputDomain === 'DC_ELV' &&
-        port.role === 'source'
+        port.role === 'source' &&
+        (component.behavior.outputDomain === 'DC_ELV' ||
+          (component.behavior.dcOutputSource === true && port.handleId === 'dc_out_plus'))
       ) {
         converterSources.add(port.key);
       }
@@ -504,7 +507,13 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     )
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
 
-  if (houseBatteries.length === 0) {
+  const powerstations = [...context.graph.components.values()]
+    .filter(
+      (component) => component.behavior.kind === 'CONVERTER' && component.behavior.dcOutputSource === true
+    )
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+
+  if (houseBatteries.length === 0 && powerstations.length === 0) {
     const hasLoads = [...context.graph.components.values()].some(
       (component) => component.behavior.kind === 'LOAD'
     );
@@ -526,22 +535,68 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     );
   }
 
+  const nodeById = new Map(context.nodes.map((node) => [node.id, node]));
+  const validPowerstations: Array<{ nominalAh: number; dod: number; exponentK: number }> = [];
+  let hasMissingPowerstationData = false;
+
+  for (const ps of powerstations) {
+    const psNode = nodeById.get(ps.nodeId);
+    const data = psNode?.data as Record<string, unknown> | undefined;
+    const capacityWh = ps.behavior.kind === 'CONVERTER' ? (ps.behavior.capacityWh ?? null) : null;
+    const chemistry = normalizeBatteryChemistry(data?.chemistry);
+    const missingCapacity = capacityWh === null || !(capacityWh > 0);
+    const missingChemistry = chemistry === null;
+    if (missingCapacity || missingChemistry) {
+      hasMissingPowerstationData = true;
+      const missingField =
+        missingCapacity && missingChemistry
+          ? 'Kapazität (capacityWh) und Chemie (chemistry)'
+          : missingCapacity
+            ? 'Kapazität (capacityWh)'
+            : 'Chemie (chemistry)';
+      events.push(
+        auditEvent({
+          ruleId,
+          entity: { kind: 'node', id: ps.nodeId },
+          kind: 'UNVERIFIABLE',
+          message: `Powerstation „${labelOfNode(context.graph, ps.nodeId)}“: ${missingField} fehlt oder ist ungültig — die nutzbare Speicherkapazität ist nicht bestimmbar.`,
+          autoFixRemedy:
+            'Speicherkapazität in Wh (capacityWh) und Zellchemie (z. B. LiFePO4) im Powerstation-Inspektor eintragen.',
+        })
+      );
+      continue;
+    }
+    const dod = VDE_BATTERY_DOD[chemistry] ?? VDE_DOD_REFERENCE;
+    const nominalAh = capacityWh / context.graph.systemVoltageV;
+    const exponentK = peukertExponentOf(data);
+    validPowerstations.push({ nominalAh, dod, exponentK });
+  }
+
+  const psNominalAh = validPowerstations.reduce((sum, entry) => sum + entry.nominalAh, 0);
+  const psWeightedDodSum = validPowerstations.reduce((sum, entry) => sum + entry.nominalAh * entry.dod, 0);
+  const psMaxPeukertExponent = validPowerstations.reduce(
+    (max, entry) => (entry.exponentK > max ? entry.exponentK : max),
+    1
+  );
+
   const initialBankSummary = summarizeHouseBankCapacity(context.nodes, {
     bankModel: context.graph.batteryBanks,
   });
 
-  if (initialBankSummary.houseBankCount === 0 || initialBankSummary.nominalCapacityAh <= 0) {
-    events.push(
-      auditEvent({
-        ruleId,
-        entity: { kind: 'system', id: 'energy' },
-        kind: 'UNVERIFIABLE',
-        message:
-          'Energiebilanz: keine Aufbaubatterie mit Kapazität (Ah) — die nutzbare Kapazität ist nicht bestimmbar.',
-        autoFixRemedy:
-          'Kapazität (Ah) und Chemie der Aufbaubatterie eintragen; ohne diese Angaben ist der Tagesbedarf nicht gegen die Batterie zu prüfen.',
-      })
-    );
+  if (initialBankSummary.nominalCapacityAh + psNominalAh <= 0) {
+    if (!hasMissingPowerstationData) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity: { kind: 'system', id: 'energy' },
+          kind: 'UNVERIFIABLE',
+          message:
+            'Energiebilanz: keine Aufbaubatterie mit Kapazität (Ah) — die nutzbare Kapazität ist nicht bestimmbar.',
+          autoFixRemedy:
+            'Kapazität (Ah) und Chemie der Aufbaubatterie eintragen; ohne diese Angaben ist der Tagesbedarf nicht gegen die Batterie zu prüfen.',
+        })
+      );
+    }
     return checkOrNotApplicable(ruleId, events, evaluated);
   }
 
@@ -594,10 +649,23 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     bankModel: context.graph.batteryBanks,
     averageSystemCurrentA: referenceCurrentA,
   });
-  const capacityAh = bankSummary.nominalCapacityAh;
-  const usableAh = bankSummary.usableCapacityAh;
-  const dod = bankSummary.effectiveDod;
-  const exponentK = bankSummary.maxPeukertExponent;
+  const storageParallelUnits = Math.max(1, bankSummary.totalParallelStrings + validPowerstations.length);
+  const psPerUnitCurrentA = referenceCurrentA / storageParallelUnits;
+  const psUsableAh = validPowerstations.reduce(
+    (sum, entry) =>
+      sum + usableCapacityWithPeukertAh(entry.nominalAh, entry.dod, psPerUnitCurrentA, entry.exponentK),
+    0
+  );
+  const capacityAh = bankSummary.nominalCapacityAh + psNominalAh;
+  const usableAh = bankSummary.usableCapacityAh + psUsableAh;
+  const dod =
+    capacityAh > 0
+      ? (bankSummary.nominalCapacityAh * bankSummary.effectiveDod + psWeightedDodSum) / capacityAh
+      : VDE_DOD_REFERENCE;
+  const exponentK = Math.max(
+    bankSummary.houseBankCount > 0 ? bankSummary.maxPeukertExponent : 1,
+    psMaxPeukertExponent
+  );
   if (usableAh + 1e-9 < loadAh) {
     events.push(
       auditEvent({

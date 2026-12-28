@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { AutoWireReviewModal } from './AutoWireReviewModal';
 
@@ -29,6 +29,8 @@ describe('AutoWireReviewModal', () => {
       historyFuture: [],
       canUndo: false,
       canRedo: false,
+      readOnlyShare: false,
+      viewMode: 'electric',
       autoWirePreview: cleanPreview,
     });
   });
@@ -361,12 +363,37 @@ describe('AutoWireReviewModal — Änderungen je Leitung', () => {
         { id: 'e-1', source: 'bat', target: 'inv', data: {} },
         { id: 'e-2', source: 'bat', target: 'inv', data: {} },
       ] as never,
+      autoWirePreview: cleanPreview,
     });
     render(<AutoWireReviewModal />);
+    expect(screen.getByTestId('autowire-stale-notice')).toHaveTextContent(
+      /Der Plan hat sich seit der Vorschau geändert/
+    );
     expect(screen.getByTestId('autowire-edge-diff')).toHaveTextContent(
       /Vorher-Werte sind nicht mehr eindeutig/
     );
     expect(screen.queryByTestId('autowire-edge-row')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Der Vorschlag enthält keine Konflikte/)).not.toBeInTheDocument();
+
+    const applyButton = screen.getByRole('button', { name: 'Vorschlag anwenden' });
+    expect(applyButton).toBeDisabled();
+
+    const footer = screen.getByTestId('autowire-review-footer');
+    expect(footer).toHaveTextContent(
+      'Der Plan hat sich geändert — bitte Vorschlag verwerfen und neu berechnen'
+    );
+    expect(footer).not.toHaveTextContent('Keine Änderungen zu übernehmen');
+
+    // Auch nach dem Einklappen der Diff-Sektion bleibt der Hinweis auf die veraltete Vorschau sichtbar.
+    const diffToggle = screen.getByRole('button', { name: /Änderungen je Leitung/ });
+    expect(diffToggle).toHaveTextContent('Vorschau veraltet');
+    fireEvent.click(diffToggle);
+    expect(screen.getByTestId('autowire-edge-diff')).toHaveAttribute('hidden');
+    expect(screen.getByTestId('autowire-stale-notice')).toBeVisible();
+
+    const visibleText = screen.getByRole('dialog').textContent ?? '';
+    expect(visibleText).not.toMatch(/AUTO-[A-Z0-9-]+|%20|auto-node:|ul248-classT|\bi2A\b/);
+    expect(visibleText).not.toMatch(/e-auto-|Auto-Wire|Domäne|\(\(/);
   });
 
   it('lässt die Liste einklappen und wieder öffnen', () => {
@@ -425,5 +452,80 @@ describe('AutoWireReviewModal — Änderungen je Leitung', () => {
     for (const dd of values) {
       expect(dd).not.toHaveAttribute('aria-label');
     }
+  });
+});
+
+describe('AutoWireReviewModal — Modus- und Schreibschutz-Sperren', () => {
+  const originalApply = usePlannerStore.getState().applyAutoWirePreview;
+
+  beforeEach(() => {
+    usePlannerStore.setState({
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+      readOnlyShare: false,
+      viewMode: 'electric',
+      autoWirePreview: cleanPreview,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    usePlannerStore.setState({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      applyAutoWirePreview: originalApply,
+    });
+  });
+
+  it('sperrt Übernehmen in der schreibgeschützten Ansicht mit Klartext-Begründung', () => {
+    const applySpy = vi.fn();
+    usePlannerStore.setState({
+      readOnlyShare: true,
+      applyAutoWirePreview: applySpy,
+    });
+    render(<AutoWireReviewModal />);
+
+    const applyButton = screen.getByRole('button', { name: 'Vorschlag anwenden' });
+    expect(applyButton).toBeDisabled();
+    fireEvent.click(applyButton);
+    expect(applySpy).not.toHaveBeenCalled();
+
+    const footer = screen.getByTestId('autowire-review-footer');
+    expect(footer).toHaveTextContent(
+      'Schreibgeschützte Ansicht — Änderungen können hier nicht übernommen werden'
+    );
+
+    const visibleText = screen.getByRole('dialog').textContent ?? '';
+    expect(visibleText).not.toMatch(/AUTO-[A-Z0-9-]+|%20|auto-node:|ul248-classT|\bi2A\b/);
+    expect(visibleText).not.toMatch(/e-auto-|Auto-Wire|Domäne|\(\(/);
+  });
+
+  it('sperrt Übernehmen im Wasserplan mit Klartext-Begründung', () => {
+    const applySpy = vi.fn();
+    usePlannerStore.setState({
+      viewMode: 'water',
+      applyAutoWirePreview: applySpy,
+    });
+    render(<AutoWireReviewModal />);
+
+    const applyButton = screen.getByRole('button', { name: 'Vorschlag anwenden' });
+    expect(applyButton).toBeDisabled();
+    fireEvent.click(applyButton);
+    expect(applySpy).not.toHaveBeenCalled();
+
+    const footer = screen.getByTestId('autowire-review-footer');
+    expect(footer).toHaveTextContent(
+      'Nur im Elektrikplan verfügbar — zum Übernehmen in den Elektrikplan wechseln'
+    );
+
+    const visibleText = screen.getByRole('dialog').textContent ?? '';
+    expect(visibleText).not.toMatch(/AUTO-[A-Z0-9-]+|%20|auto-node:|ul248-classT|\bi2A\b/);
+    expect(visibleText).not.toMatch(/e-auto-|Auto-Wire|Domäne|\(\(/);
   });
 });

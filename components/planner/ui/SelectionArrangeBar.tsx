@@ -1,6 +1,6 @@
 'use client';
 
-import type { ComponentType } from 'react';
+import { useMemo, type ComponentType } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -12,6 +12,7 @@ import {
   AlignVerticalSpaceAround,
 } from 'lucide-react';
 import type { AlignMode, DistributeMode } from '../../../lib/planner/alignDistribute';
+import { useRovingFocus } from '../../ui/useRovingFocus';
 
 export interface AlignActionDefinition {
   mode: AlignMode;
@@ -101,9 +102,22 @@ export interface SelectionArrangeBarProps {
 }
 
 export function SelectionArrangeBar({ selectedCount, onAlign, onDistribute }: SelectionArrangeBarProps) {
+  const canDistribute = selectedCount >= 3;
+  const rovingItems = useMemo(
+    () => [
+      ...ALIGN_ACTIONS.map(() => ({ disabled: false })),
+      ...DISTRIBUTE_ACTIONS.map(() => ({ disabled: !canDistribute })),
+    ],
+    [canDistribute]
+  );
+  const { getTabIndex, getItemRef, handleFocus, handleKeyDown } = useRovingFocus({
+    items: rovingItems,
+    orientation: 'horizontal',
+  });
+
   if (selectedCount < 2) return null;
 
-  const canDistribute = selectedCount >= 3;
+  const distributeOffset = ALIGN_ACTIONS.length;
 
   return (
     <div
@@ -122,13 +136,17 @@ export function SelectionArrangeBar({ selectedCount, onAlign, onDistribute }: Se
       <div className="h-4 w-px bg-border" aria-hidden="true" />
 
       <div className="flex items-center gap-0.5" role="group" aria-label="Ausrichten">
-        {ALIGN_ACTIONS.map(({ mode, label, testId, icon: Icon }) => (
+        {ALIGN_ACTIONS.map(({ mode, label, testId, icon: Icon }, index) => (
           <button
             key={mode}
+            ref={getItemRef(index)}
             type="button"
+            tabIndex={getTabIndex(index)}
             data-testid={testId}
             title={label}
             aria-label={label}
+            onFocus={() => handleFocus(index)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
             onClick={() => onAlign(mode)}
             className="inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
@@ -140,20 +158,27 @@ export function SelectionArrangeBar({ selectedCount, onAlign, onDistribute }: Se
       <div className="h-4 w-px bg-border" aria-hidden="true" />
 
       <div className="flex items-center gap-0.5" role="group" aria-label="Verteilen">
-        {DISTRIBUTE_ACTIONS.map(({ mode, label, testId, icon: Icon }) => (
-          <button
-            key={mode}
-            type="button"
-            data-testid={testId}
-            title={canDistribute ? label : `${label} (mind. 3 Bauteile auswählen)`}
-            aria-label={label}
-            disabled={!canDistribute}
-            onClick={() => onDistribute(mode)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-transparent disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
-          >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-          </button>
-        ))}
+        {DISTRIBUTE_ACTIONS.map(({ mode, label, testId, icon: Icon }, offset) => {
+          const index = distributeOffset + offset;
+          return (
+            <button
+              key={mode}
+              ref={getItemRef(index)}
+              type="button"
+              tabIndex={getTabIndex(index)}
+              data-testid={testId}
+              title={canDistribute ? label : `${label} (mind. 3 Bauteile auswählen)`}
+              aria-label={label}
+              disabled={!canDistribute}
+              onFocus={() => handleFocus(index)}
+              onKeyDown={(event) => handleKeyDown(event, index)}
+              onClick={() => onDistribute(mode)}
+              className="inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-transparent disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+            </button>
+          );
+        })}
       </div>
     </div>
   );
