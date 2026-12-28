@@ -184,4 +184,15 @@ describe('CustomPresetManagerModal', () => {
     expect(list).toHaveTextContent('Meine DELTA Pro');
     expect(list).toHaveTextContent('3600 Wh · LiFePO4 · 3600 W AC');
   });
+
+  it('derives max="10000" from NODE_DATA_SCHEMA for fusedBusbar slot rating inputs', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'fusedBusbar' } });
+
+    for (const slotNum of [1, 2, 3, 4]) {
+      const slotInput = screen.getByLabelText(`Abgang F${slotNum} Strom in A`);
+      expect(slotInput).toHaveAttribute('max', '10000');
+    }
+  });
 });
