@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Position } from '@xyflow/react';
 import { type MainSwitchNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { ElectricTerminal } from './ElectricTerminal';
@@ -31,11 +32,11 @@ const MainSwitchNode = function ({
     >
       <NodeSymbol kind="mainSwitch" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Batterie-Hauptschalter Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
@@ -50,19 +51,15 @@ const MainSwitchNode = function ({
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         {editingField === 'rating' ? (
-          <div className="flex items-center gap-1">
-            <span>Dauerstrom:</span>
-            <input
-              autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>A</span>
-          </div>
+          <InlineNodeInput
+            variant="metric"
+            label="Dauerstrom:"
+            unit="A"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
         ) : (
           <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}>
             {shownSwitchRating(data.rating) !== null

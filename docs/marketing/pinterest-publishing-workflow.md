@@ -80,7 +80,51 @@ Generate (or refresh) the deterministic DACH launch batch from `lib/seo/pins.man
 npm run pinterest:generate-batch
 ```
 
-This writes `docs/marketing/pinterest-dach-launch-batch.json` with all 6 DACH boards and all 14 vertical `/pins/*.png` entries (use `--out <path>` for a custom output path or `--check` to verify the checked-in batch is up to date).
+This writes `docs/marketing/pinterest-dach-launch-batch.json` with all 6 DACH boards and all 30 vertical `/pins/*.png` entries (use `--out <path>` for a custom output path or `--check` to verify the checked-in batch is up to date).
+
+---
+
+## 4. Zero-API Publishing: Bulk Create CSV & RSS Auto-Publish
+
+When Pinterest API v5 Standard Access write approval is pending (or when only read-only `composio:PINTEREST` tools are available), use the two built-in zero-API distribution paths below. Both emit the exact same validated 30 pins, 1000×1500 `/pins/*.png` assets, and UTM-tagged `https://12v-planer.de/...` destination URLs as the API batch.
+
+### 4.1 Immediate Launch via Pinterest Business Hub Bulk Create CSV
+
+1. **Generate (or verify) the deterministic Bulk Create CSV** from `lib/seo/pins.manifest.json` and `lib/pinterest/dachCatalog.ts`:
+
+   ```bash
+   # Generate or refresh docs/marketing/pinterest-dach-launch-batch.csv
+   npm run pinterest:generate-batch -- --csv
+
+   # Verify byte-identical parity (CI / pre-upload drift check)
+   npm run pinterest:generate-batch -- --csv --check
+   ```
+
+   Optional flags: `--out <path>` writes to a custom location and `--stdout` prints the RFC 4180 CSV to standard output.
+
+2. **Confirm the CSV columns**: The generated file uses the Pinterest Business Hub Bulk Create Pins header (`Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords`) with 30 validated rows across the 6 German DACH boards. `Thumbnail`, `Publish date`, and `Keywords` are intentionally left blank for static PNG immediate publishing.
+3. **Create the 6 German boards in Pinterest Business Hub** (if not already present) using the exact board names from `lib/pinterest/dachCatalog.ts` / `docs/marketing/pinterest-dach-launch-batch.json`.
+4. **Upload in Pinterest Business Hub**:
+   - Sign in to the Business account (`1126181587978405923`, `@elektroplanercamper`) and open **Business Hub -> Create -> Bulk create Pins** (or **Create Pin -> Create multiple Pins via CSV**).
+   - Upload `docs/marketing/pinterest-dach-launch-batch.csv`.
+   - Confirm Pinterest maps all 30 rows to their target boards with titles, descriptions, `1000×1500` PNG media URLs, and UTM-tagged destination links (`utm_source=pinterest&utm_medium=organic&utm_campaign=<board_slug>`).
+   - Submit the batch to publish all 30 pins immediately.
+
+### 4.2 Ongoing Automation via Pinterest RSS Auto-Publish (`/pins/rss.xml`)
+
+1. **How `/pins/rss.xml` is built and verified**:
+   - `npm run build` runs `scripts/seo/generateLlms.ts`, which writes `public/pins/rss.xml` (copied into `out/pins/rss.xml`) using `generatePinsRssXml()` from `lib/seo/rss.ts`.
+   - Each `<item>` contains `<title>`, XML-escaped UTM-tagged `<link>`, deterministic `<guid isPermaLink="false">`, `<description>`, board `<category>`, deterministic `<pubDate>` derived from `normalizeContentRevision`, `<enclosure type="image/png" />`, and `<media:content medium="image" type="image/png" width="1000" height="1500" />`.
+   - `lib/seo/robotsPolicy.ts` explicitly allows `/pins/rss.xml`, and `scripts/seo/auditExport.ts` fails the build if `out/pins/rss.xml` is missing or drifts from `generatePinsRssXml(SITE_BASE_PATH)`.
+   - The canonical blog/guide feed at `/rss.xml` remains unchanged for existing RSS subscribers.
+2. **Configure RSS Auto-Publish in Pinterest**:
+   - Confirm `12v-planer.de` is claimed under **Settings -> Claimed external accounts** in Pinterest Business Hub.
+   - Open **Settings -> Bulk create Pins / Auto-publish from RSS** and add the feed URL:
+     - `https://12v-planer.de/pins/rss.xml`
+   - Select the default fallback board (individual items already include their board name in `<category>`).
+   - Save the feed connection. Pinterest polls `/pins/rss.xml` automatically after each static site deployment and creates new pins whenever new entries are added to `lib/seo/pins.manifest.json`.
+
+---
 
 ### Step 1: Dry-Run (Zero Writes)
 

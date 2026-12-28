@@ -23,7 +23,12 @@ import {
 } from 'lucide-react';
 import type { PlannerBusy, PlannerMenuGroup } from '../hooks/usePlannerActions';
 import type { PlannerMenuId } from '../hooks/usePlannerActions';
-import { getDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import {
+  getDomainCapabilities,
+  resolvePlannerDisabledReasons,
+  selectPlannerCapabilities,
+  type PlannerDisabledReasons,
+} from '../../../store/plannerCapabilities';
 import type { PlanView } from '../../../store/slices/types';
 import { focusFirstMenuItem, handleMenuKeyDown } from './menuKeyboard';
 import { PlannerDomainTablist } from './PlannerDomainTablist';
@@ -68,6 +73,8 @@ export interface PlannerToolbarProps {
   onOpenEblWizard?: () => void;
   /** Schreibgeschützte Ansicht (`#plan=...&view=ro`): sperrt verändernde Werkzeuge. */
   readOnly?: boolean;
+  /** Aufgelöste deutsche Sperrbegründungen aus dem gemeinsamen Fähigkeitsvertrag. */
+  disabledReasons?: PlannerDisabledReasons;
   viewMode: 'electric' | 'water';
   onSelectViewMode: (mode: 'electric' | 'water') => void;
   /** ID des zugehörigen `role="tabpanel"`-Containers der Zeichenfläche. */
@@ -92,9 +99,20 @@ export interface PlannerToolbarProps {
   leading?: React.ReactNode;
 }
 
+function formatDisabledAriaLabel(baseLabel: string, reason: string): string {
+  if (reason.startsWith('Nur im Elektrikplan')) {
+    return `${baseLabel} — nur im Elektrikplan verfügbar`;
+  }
+  if (reason === 'Nur im Detailplan verfügbar') {
+    return `${baseLabel} — nur im Detailplan verfügbar`;
+  }
+  return `${baseLabel} — ${reason}`;
+}
+
 function ToolButton({
   label,
   hint,
+  tooltip: customTooltip,
   icon: Icon,
   iconClassName,
   onClick,
@@ -107,6 +125,7 @@ function ToolButton({
 }: {
   label: string;
   hint?: string;
+  tooltip?: string;
   icon: React.ComponentType<{ className?: string }>;
   iconClassName?: string;
   onClick: () => void;
@@ -117,6 +136,7 @@ function ToolButton({
   showLabel?: boolean;
   className?: string;
 }) {
+  const resolvedTooltip = customTooltip ?? (hint ? `${label} (${hint})` : label);
   return (
     <button
       type="button"
@@ -125,8 +145,8 @@ function ToolButton({
       disabled={disabled}
       aria-label={label}
       aria-pressed={active}
-      data-tooltip={hint ? `${label} (${hint})` : label}
-      title={hint ? `${label} (${hint})` : label}
+      data-tooltip={resolvedTooltip}
+      title={resolvedTooltip}
       className={`cad-btn tool-btn ${active ? 'cad-btn--active' : ''} ${showLabel ? 'tool-btn--labeled' : ''} ${className}`}
     >
       <Icon
@@ -185,12 +205,12 @@ function TemplateMenuButton({
   onLoadTemplate,
   onOpenEblWizard,
   disabled = false,
-  electricOnlyHint = false,
+  disabledReason,
 }: {
   onLoadTemplate: (templateId: string) => void;
   onOpenEblWizard?: () => void;
   disabled?: boolean;
-  electricOnlyHint?: boolean;
+  disabledReason?: string;
 }) {
   const [open, setOpen] = React.useState(false);
   const isOpen = open && !disabled;
@@ -233,9 +253,9 @@ function TemplateMenuButton({
     onDismiss: () => setOpen(false),
   });
 
-  const tooltip = electricOnlyHint
-    ? 'Nur im Elektrikplan verfügbar — Wasserpläne werden frei gezeichnet'
-    : 'Fertiges Setup laden und anpassen';
+  const tooltip = disabled && disabledReason ? disabledReason : 'Fertiges Setup laden und anpassen';
+  const ariaLabel =
+    disabled && disabledReason ? formatDisabledAriaLabel('Vorlage laden', disabledReason) : 'Vorlage laden';
 
   return (
     <div className="relative">
@@ -248,7 +268,7 @@ function TemplateMenuButton({
         ref={buttonRef}
         type="button"
         data-testid="action-templates"
-        aria-label={electricOnlyHint ? 'Vorlage laden — nur im Elektrikplan verfügbar' : 'Vorlage laden'}
+        aria-label={ariaLabel}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={isOpen ? 'planner-template-menu' : undefined}
@@ -333,37 +353,28 @@ function TemplateMenuButton({
 
 function AutoWireButton({
   busy,
-  viewMode,
-  planView = 'detail',
   onAutoWire,
   disabled = false,
+  disabledReason,
   className = '',
 }: {
   busy: PlannerBusy;
-  viewMode: 'electric' | 'water';
-  planView?: PlanView;
   onAutoWire: () => void;
   disabled?: boolean;
+  disabledReason?: string;
   className?: string;
 }) {
-  const water = viewMode === 'water';
-  const singleLine = !water && planView === 'single-line';
-  const tooltip = water
-    ? 'Nur im Elektrikplan — Wasserleitungen verbindest du von Hand'
-    : singleLine
-      ? 'Nur im Detailplan verfügbar'
-      : 'Vorschlag berechnen, prüfen und erst nach Bestätigung übernehmen';
-  const ariaLabel = water
-    ? 'Automatisch verbinden — nur im Elektrikplan verfügbar'
-    : singleLine
-      ? 'Automatisch verbinden — nur im Detailplan verfügbar'
-      : 'Automatisch verbinden';
+  const isDisabled = disabled || busy !== null;
+  const tooltip = disabledReason ?? 'Vorschlag berechnen, prüfen und erst nach Bestätigung übernehmen';
+  const ariaLabel = disabledReason
+    ? formatDisabledAriaLabel('Automatisch verbinden', disabledReason)
+    : 'Automatisch verbinden';
   return (
     <button
       type="button"
       data-testid="action-autowire"
       onClick={onAutoWire}
-      disabled={disabled || busy !== null}
+      disabled={isDisabled}
       // WCAG 2.5.3 („Label in Name"): Der zugängliche Name enthält die
       // sichtbare Beschriftung. Kanonischer Name ist „Automatisch verbinden"
       // (Spezifikation §16.2) — „Auto“, „Auto-verbinden“ und „Vorschlag
@@ -404,6 +415,7 @@ export function PlannerToolbar({
   onLoadTemplate,
   onOpenEblWizard,
   readOnly = false,
+  disabledReasons,
   viewMode,
   onSelectViewMode,
   domainPanelId,
@@ -425,6 +437,27 @@ export function PlannerToolbar({
     planView,
   });
   const domainCapabilities = getDomainCapabilities(viewMode);
+  const resolvedReasons =
+    disabledReasons ??
+    resolvePlannerDisabledReasons({
+      readOnlyShare: readOnly,
+      viewMode,
+      planView,
+      busy,
+      canUndo,
+      canRedo,
+      hasActiveNodes: !(
+        (exportDisabled && busy !== 'export' && !(viewMode === 'electric' && planView === 'circuits')) ||
+        (autoWireDisabled && !readOnly && viewMode !== 'water' && planView === 'detail' && busy === null)
+      ),
+    });
+  const isUndoDisabled = readOnly || !canUndo;
+  const isRedoDisabled = readOnly || !canRedo;
+  const isTemplatesDisabled = readOnly || !domainCapabilities.canLoadTemplates;
+  const isAutoWireDisabled = autoWireDisabled || !capabilities.canEditDetailTopology || busy !== null;
+  const isKabelplanDisabled = !domainCapabilities.hasKabelplan;
+  const isExportDisabled =
+    exportDisabled || busy === 'export' || (viewMode === 'electric' && planView === 'circuits');
   const handleSearch = React.useCallback(() => {
     if (onSearch) {
       onSearch();
@@ -460,18 +493,20 @@ export function PlannerToolbar({
           <ToolButton
             label="Rückgängig"
             hint="Strg+Z"
+            tooltip={isUndoDisabled ? resolvedReasons.undo : undefined}
             icon={Undo2}
             onClick={onUndo}
-            disabled={readOnly || !canUndo}
+            disabled={isUndoDisabled}
             testId="toolbar-undo"
             className="cad-toolbar__desktop-tool hidden md:inline-flex"
           />
           <ToolButton
             label="Wiederholen"
             hint="Strg+Y"
+            tooltip={isRedoDisabled ? resolvedReasons.redo : undefined}
             icon={Redo2}
             onClick={onRedo}
-            disabled={readOnly || !canRedo}
+            disabled={isRedoDisabled}
             testId="toolbar-redo"
             className="cad-toolbar__desktop-tool hidden md:inline-flex"
           />
@@ -487,8 +522,8 @@ export function PlannerToolbar({
                 <TemplateMenuButton
                   onLoadTemplate={onLoadTemplate}
                   onOpenEblWizard={onOpenEblWizard}
-                  disabled={readOnly || !domainCapabilities.canLoadTemplates}
-                  electricOnlyHint={!domainCapabilities.canLoadTemplates}
+                  disabled={isTemplatesDisabled}
+                  disabledReason={resolvedReasons.templates}
                 />
               )}
               {onShare && (
@@ -531,10 +566,9 @@ export function PlannerToolbar({
               */}
           <AutoWireButton
             busy={busy}
-            viewMode={viewMode}
-            planView={planView}
             onAutoWire={onAutoWire}
-            disabled={autoWireDisabled || !capabilities.canEditDetailTopology}
+            disabled={isAutoWireDisabled}
+            disabledReason={resolvedReasons.autoWire}
           />
         </div>
 
@@ -561,36 +595,33 @@ export function PlannerToolbar({
           {onToggleKabelplan && (
             <ToolButton
               label={
-                !domainCapabilities.hasKabelplan ? 'Kabelplan — nur im Elektrikplan verfügbar' : 'Kabelplan'
+                isKabelplanDisabled && resolvedReasons.kabelplan
+                  ? formatDisabledAriaLabel('Kabelplan', resolvedReasons.kabelplan)
+                  : 'Kabelplan'
               }
               visibleLabel="Kabelplan"
               showLabel
               hint="Leitungsliste, Querschnitte und Kabelschuhe"
+              tooltip={isKabelplanDisabled ? resolvedReasons.kabelplan : undefined}
               icon={Cable}
               active={isKabelplanOpen && domainCapabilities.hasKabelplan && planView !== 'circuits'}
-              disabled={!domainCapabilities.hasKabelplan}
+              disabled={isKabelplanDisabled}
               onClick={onToggleKabelplan}
               testId="action-kabelplan"
             />
           )}
           <ToolButton
             label={
-              viewMode === 'electric' && planView === 'circuits'
-                ? 'Export — Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien)'
+              isExportDisabled && resolvedReasons.exportPlan
+                ? formatDisabledAriaLabel('Export', resolvedReasons.exportPlan)
                 : 'Export: Plan als Bild exportieren'
             }
             visibleLabel="Export"
             showLabel
-            hint={
-              viewMode === 'electric' && planView === 'circuits'
-                ? 'Nur in Schaltplan-Ansicht verfügbar'
-                : undefined
-            }
+            tooltip={isExportDisabled ? resolvedReasons.exportPlan : undefined}
             icon={busy === 'export' ? Loader2 : Camera}
             iconClassName={busy === 'export' ? 'animate-spin motion-reduce:animate-none' : undefined}
-            disabled={
-              exportDisabled || busy === 'export' || (viewMode === 'electric' && planView === 'circuits')
-            }
+            disabled={isExportDisabled}
             onClick={onExport}
             testId="action-export"
           />

@@ -660,6 +660,48 @@ describe('lib/sizingHandoff', () => {
         { source: 'voltageDrop', systemVoltageV: 48, voltageClass: '48V' },
       ]);
     });
+
+    it('accepts ladebooster handoffs on empty and 12.8 V schematics and flags conflicts on 24 V and 48 V schematics', () => {
+      const ladeboosterHandoff: SizingHandoffState = {
+        ladebooster: {
+          sizedCurrentA: 60,
+          targetCurrentA: 55,
+          deviceClass: '60–70-A-Klasse',
+          totalAlternatorLoadA: 100,
+          alternatorUtilizationPercent: 55.6,
+          alternatorA: 180,
+          batteryAh: 200,
+          chemistry: 'lifepo4',
+          driveHours: 4,
+          updatedAt: 300,
+        },
+      };
+
+      const emptyCheck = checkHandoffVoltageCompatibility(ladeboosterHandoff, null);
+      expect(emptyCheck.compatible).toBe(true);
+      expect(emptyCheck.hasExistingSchematicVoltage).toBe(false);
+      expect(emptyCheck.conflicts).toEqual([]);
+      expect(emptyCheck.targetVoltageV).toBeNull();
+
+      const twelveVoltCheck = checkHandoffVoltageCompatibility(ladeboosterHandoff, 12.8);
+      expect(twelveVoltCheck.compatible).toBe(true);
+      expect(twelveVoltCheck.conflicts).toEqual([]);
+      expect(twelveVoltCheck.targetVoltageV).toBeNull();
+
+      const twentyFourVoltCheck = checkHandoffVoltageCompatibility(ladeboosterHandoff, 24);
+      expect(twentyFourVoltCheck.compatible).toBe(false);
+      expect(twentyFourVoltCheck.targetVoltageV).toBe(12);
+      expect(twentyFourVoltCheck.conflicts).toEqual([
+        { source: 'ladebooster', systemVoltageV: 12, voltageClass: '12V' },
+      ]);
+
+      const fortyEightVoltCheck = checkHandoffVoltageCompatibility(ladeboosterHandoff, 48);
+      expect(fortyEightVoltCheck.compatible).toBe(false);
+      expect(fortyEightVoltCheck.targetVoltageV).toBe(12);
+      expect(fortyEightVoltCheck.conflicts).toEqual([
+        { source: 'ladebooster', systemVoltageV: 12, voltageClass: '12V' },
+      ]);
+    });
   });
 
   describe('resolveSizingHandoffForSchematic & resolveEdgeFuseUpdate', () => {

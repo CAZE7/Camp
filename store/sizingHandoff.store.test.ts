@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { usePlannerStore } from './usePlannerStore';
 import type { SizingHandoffState } from '../lib/sizingHandoff';
+import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../lib/domain/converterEfficiency';
 
 describe('usePlannerStore.applySizingHandoff', () => {
   beforeEach(() => {
@@ -91,20 +92,101 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(createdResult.appliedCount).toBe(1);
     expect(createdResult.createdNodeIds).toHaveLength(1);
     const createdBooster = usePlannerStore.getState().nodes.find((n) => n.type === 'dcdcCharger');
+    expect(createdBooster?.data.label).toBe('Ladebooster 99 A');
     expect(createdBooster?.data.amps).toBe(99);
-    expect(createdBooster?.data.efficiency).toBe(90);
+    expect(createdBooster?.data.hours).toBe(5);
+    expect(createdBooster?.data.efficiency).toBe(DEFAULT_CONVERTER_EFFICIENCY_PERCENT.dcdcCharger);
 
     const updatedResult = usePlannerStore.getState().applySizingHandoff({
       ladebooster: {
         ...handoff.ladebooster!,
         sizedCurrentA: 60,
         deviceClass: '60–70-A-Klasse',
+        driveHours: 3.5,
         updatedAt: 2000,
       },
     });
     expect(updatedResult.appliedCount).toBe(1);
     expect(updatedResult.updatedNodeIds).toEqual([createdBooster!.id]);
-    expect(usePlannerStore.getState().nodes.find((n) => n.id === createdBooster!.id)?.data.amps).toBe(60);
+    const updatedBooster = usePlannerStore.getState().nodes.find((n) => n.id === createdBooster!.id);
+    expect(updatedBooster?.data.label).toBe('Ladebooster 60 A');
+    expect(updatedBooster?.data.amps).toBe(60);
+    expect(updatedBooster?.data.hours).toBe(3.5);
+    expect(updatedBooster?.data.efficiency).toBe(DEFAULT_CONVERTER_EFFICIENCY_PERCENT.dcdcCharger);
+
+    // Single-step undo reverts the update back to the created booster values
+    usePlannerStore.getState().undo();
+    const afterFirstUndo = usePlannerStore.getState().nodes.find((n) => n.id === createdBooster!.id);
+    expect(afterFirstUndo?.data.label).toBe('Ladebooster 99 A');
+    expect(afterFirstUndo?.data.amps).toBe(99);
+    expect(afterFirstUndo?.data.hours).toBe(5);
+
+    // Second undo reverts the initial creation
+    usePlannerStore.getState().undo();
+    expect(usePlannerStore.getState().nodes).toHaveLength(0);
+    expect(usePlannerStore.getState().canUndo).toBe(false);
+  });
+
+  it('preserves custom labels, custom efficiency, and guards out-of-range driveHours on ladebooster handoff', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'b2b-1',
+          type: 'dcdcCharger',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Victron Orion-Tr Smart 30A',
+            amps: 30,
+            efficiency: 94,
+            hours: 2,
+          },
+        },
+      ],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      ladebooster: {
+        sizedCurrentA: 50,
+        targetCurrentA: 48,
+        deviceClass: '50-A-Klasse',
+        totalAlternatorLoadA: 90,
+        alternatorUtilizationPercent: 50,
+        alternatorA: 180,
+        batteryAh: 200,
+        chemistry: 'lifepo4',
+        driveHours: 4,
+        updatedAt: 1000,
+      },
+    });
+    expect(result.appliedCount).toBe(1);
+    expect(result.updatedNodeIds).toEqual(['b2b-1']);
+
+    const booster = usePlannerStore.getState().nodes.find((n) => n.id === 'b2b-1');
+    expect(booster?.data.label).toBe('Victron Orion-Tr Smart 30A');
+    expect(booster?.data.amps).toBe(50);
+    expect(booster?.data.efficiency).toBe(94);
+    expect(booster?.data.hours).toBe(4);
+
+    // Out-of-range driveHours (> 24 or < 0) must not overwrite valid hours
+    usePlannerStore.getState().applySizingHandoff({
+      ladebooster: {
+        sizedCurrentA: 70,
+        targetCurrentA: 65,
+        deviceClass: '70-A-Klasse',
+        totalAlternatorLoadA: 110,
+        alternatorUtilizationPercent: 61,
+        alternatorA: 180,
+        batteryAh: 200,
+        chemistry: 'lifepo4',
+        driveHours: 30,
+        updatedAt: 2000,
+      },
+    });
+    const afterInvalidHours = usePlannerStore.getState().nodes.find((n) => n.id === 'b2b-1');
+    expect(afterInvalidHours?.data.amps).toBe(70);
+    expect(afterInvalidHours?.data.hours).toBe(4);
+    expect(afterInvalidHours?.data.label).toBe('Victron Orion-Tr Smart 30A');
+    expect(afterInvalidHours?.data.efficiency).toBe(94);
   });
 
   it('updates existing battery, solar, and heater nodes and flags undersized MPPT controllers', () => {
