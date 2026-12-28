@@ -536,33 +536,25 @@ async function readActiveProjectTitle(): Promise<string | null> {
   }
 }
 
-export async function exportPlanImage(format: PlanExportFormat = 'png'): Promise<ExportResult> {
-  const [htmlToImage, { usePlannerStore }] = await Promise.all([
-    import('html-to-image'),
-    import('../../../store/usePlannerStore'),
-  ]);
+async function withClearedSelection<T>(
+  usePlannerStore: typeof import('../../../store/usePlannerStore').usePlannerStore,
+  render: () => Promise<T>
+): Promise<T> {
   const state = usePlannerStore.getState();
-  const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
-  const nodes: Node[] =
-    viewMode === 'water' ? (state.waterNodes as unknown as Node[]) : (state.nodes as unknown as Node[]);
-  const edges: Edge[] =
-    viewMode === 'water'
-      ? ((state.waterEdges ?? []) as unknown as Edge[])
-      : ((state.edges ?? []) as unknown as Edge[]);
-
   // QA B-17: Auswahl-Rahmen gehören nicht ins Bild. Auswahl vor dem Rendern
   // lösen und danach wiederherstellen.
   const previousSelection = {
-    nodeIds: state.nodes.filter((n) => n.selected).map((n) => n.id),
-    edgeIds: state.edges.filter((e) => e.selected).map((e) => e.id),
-    waterNodeIds: (state.waterNodes ?? []).filter((n) => n.selected).map((n) => n.id),
-    waterEdgeIds: (state.waterEdges ?? []).filter((e) => e.selected).map((e) => e.id),
+    nodeIds: new Set(state.nodes.filter((n) => n.selected).map((n) => n.id)),
+    edgeIds: new Set(state.edges.filter((e) => e.selected).map((e) => e.id)),
+    waterNodeIds: new Set((state.waterNodes ?? []).filter((n) => n.selected).map((n) => n.id)),
+    waterEdgeIds: new Set((state.waterEdges ?? []).filter((e) => e.selected).map((e) => e.id)),
   };
   const clearedSelection =
-    previousSelection.nodeIds.length > 0 ||
-    previousSelection.edgeIds.length > 0 ||
-    previousSelection.waterNodeIds.length > 0 ||
-    previousSelection.waterEdgeIds.length > 0;
+    previousSelection.nodeIds.size > 0 ||
+    previousSelection.edgeIds.size > 0 ||
+    previousSelection.waterNodeIds.size > 0 ||
+    previousSelection.waterEdgeIds.size > 0;
+
   if (clearedSelection) {
     usePlannerStore.setState((s) => ({
       nodes: s.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)),
@@ -574,8 +566,56 @@ export async function exportPlanImage(format: PlanExportFormat = 'png'): Promise
     }));
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   }
-  const renderer = format === 'svg' ? htmlToImage.toSvg : htmlToImage.toPng;
+
   try {
+    return await render();
+  } finally {
+    if (clearedSelection) {
+      usePlannerStore.setState((s) => {
+        const nextNodes = s.nodes.map((n) =>
+          previousSelection.nodeIds.has(n.id) ? { ...n, selected: true } : n
+        );
+        const nextEdges = s.edges.map((e) =>
+          previousSelection.edgeIds.has(e.id) ? { ...e, selected: true } : e
+        );
+        const nextWaterNodes = (s.waterNodes ?? []).map((n) =>
+          previousSelection.waterNodeIds.has(n.id) ? { ...n, selected: true } : n
+        );
+        const nextWaterEdges = (s.waterEdges ?? []).map((e) =>
+          previousSelection.waterEdgeIds.has(e.id) ? { ...e, selected: true } : e
+        );
+        const isWater = s.viewMode === 'water';
+        return {
+          nodes: nextNodes,
+          edges: nextEdges,
+          waterNodes: nextWaterNodes,
+          waterEdges: nextWaterEdges,
+          selectedNodes: (isWater ? nextWaterNodes : nextNodes).filter((n) => n.selected),
+          selectedEdges: (isWater ? nextWaterEdges : nextEdges).filter((e) => e.selected),
+        };
+      });
+    }
+  }
+}
+
+export async function exportPlanImage(format: PlanExportFormat = 'png'): Promise<ExportResult> {
+  const [htmlToImage, { usePlannerStore }] = await Promise.all([
+    import('html-to-image'),
+    import('../../../store/usePlannerStore'),
+  ]);
+  const state = usePlannerStore.getState();
+  const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
+  const nodes: Node[] =
+    viewMode === 'water'
+      ? ((state.waterNodes ?? []) as unknown as Node[])
+      : (state.nodes as unknown as Node[]);
+  const edges: Edge[] =
+    viewMode === 'water'
+      ? ((state.waterEdges ?? []) as unknown as Edge[])
+      : ((state.edges ?? []) as unknown as Edge[]);
+
+  const renderer = format === 'svg' ? htmlToImage.toSvg : htmlToImage.toPng;
+  return withClearedSelection(usePlannerStore, async () => {
     if (format === 'pinterest') {
       const projectTitle = await readActiveProjectTitle();
       const voltageV = viewMode === 'electric' ? getDisplaySystemVoltage(nodes) : 12;
@@ -596,32 +636,7 @@ export async function exportPlanImage(format: PlanExportFormat = 'png'): Promise
       return await renderPinterestAndDownload(htmlToImage.toPng, nodes, context);
     }
     return await renderAndDownload(renderer, nodes, format);
-  } finally {
-    if (clearedSelection) {
-      usePlannerStore.setState((s) => {
-        const nextNodes = s.nodes.map((n) =>
-          previousSelection.nodeIds.includes(n.id) ? { ...n, selected: true } : n
-        );
-        const nextEdges = s.edges.map((e) =>
-          previousSelection.edgeIds.includes(e.id) ? { ...e, selected: true } : e
-        );
-        const nextWaterNodes = (s.waterNodes ?? []).map((n) =>
-          previousSelection.waterNodeIds.includes(n.id) ? { ...n, selected: true } : n
-        );
-        const nextWaterEdges = (s.waterEdges ?? []).map((e) =>
-          previousSelection.waterEdgeIds.includes(e.id) ? { ...e, selected: true } : e
-        );
-        return {
-          nodes: nextNodes,
-          edges: nextEdges,
-          waterNodes: nextWaterNodes,
-          waterEdges: nextWaterEdges,
-          selectedNodes: nextNodes.filter((n) => n.selected),
-          selectedEdges: nextEdges.filter((e) => e.selected),
-        };
-      });
-    }
-  }
+  });
 }
 
 /** Ergebnis einer Plan-Aufnahme ohne Download (AUD-004: Bericht bettet es ein). */
@@ -662,50 +677,14 @@ export async function capturePlanImage(options?: { watermark?: boolean }): Promi
   const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
   const identity = planCaptureIdentity(state);
   const nodes: Node[] =
-    viewMode === 'water' ? (state.waterNodes as unknown as Node[]) : (state.nodes as unknown as Node[]);
+    viewMode === 'water'
+      ? ((state.waterNodes ?? []) as unknown as Node[])
+      : (state.nodes as unknown as Node[]);
 
-  const selectedNodeIds = state.nodes.filter((n) => n.selected).map((n) => n.id);
-  const selectedEdgeIds = state.edges.filter((e) => e.selected).map((e) => e.id);
-  const selectedWaterNodeIds = state.waterNodes.filter((n) => n.selected).map((n) => n.id);
-  const selectedWaterEdgeIds = state.waterEdges.filter((e) => e.selected).map((e) => e.id);
-  const hadSelection =
-    selectedNodeIds.length +
-      selectedEdgeIds.length +
-      selectedWaterNodeIds.length +
-      selectedWaterEdgeIds.length >
-    0;
-
-  if (hadSelection) {
-    usePlannerStore.setState((s) => ({
-      nodes: s.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)),
-      edges: s.edges.map((e) => (e.selected ? { ...e, selected: false } : e)),
-      waterNodes: s.waterNodes.map((n) => (n.selected ? { ...n, selected: false } : n)),
-      waterEdges: s.waterEdges.map((e) => (e.selected ? { ...e, selected: false } : e)),
-      selectedNodes: [],
-      selectedEdges: [],
-    }));
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  }
-
-  try {
+  return withClearedSelection(usePlannerStore, async () => {
     const image = await renderToDataUrl(toPng, nodes, options?.watermark ?? false);
     return { ...image, viewMode, identity };
-  } finally {
-    if (hadSelection) {
-      usePlannerStore.setState((s) => ({
-        nodes: s.nodes.map((n) => (selectedNodeIds.includes(n.id) ? { ...n, selected: true } : n)),
-        edges: s.edges.map((e) => (selectedEdgeIds.includes(e.id) ? { ...e, selected: true } : e)),
-        waterNodes: s.waterNodes.map((n) =>
-          selectedWaterNodeIds.includes(n.id) ? { ...n, selected: true } : n
-        ),
-        waterEdges: s.waterEdges.map((e) =>
-          selectedWaterEdgeIds.includes(e.id) ? { ...e, selected: true } : e
-        ),
-        selectedNodes: s.nodes.filter((n) => selectedNodeIds.includes(n.id)),
-        selectedEdges: s.edges.filter((e) => selectedEdgeIds.includes(e.id)),
-      }));
-    }
-  }
+  });
 }
 
 /** Reine Bildausgabe — ohne Planstand-Zuordnung. Die ergänzt der Aufrufer. */
