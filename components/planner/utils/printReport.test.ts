@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
+import type { Edge, Node } from '@xyflow/react';
 import { buildPrintReportHtml, escapeHtml, openPrintReport } from './printReport';
 import { assessRelease } from './releaseStatus';
-import type { BomData } from './bom';
+import { buildBom, type BomData } from './bom';
 import type { VerificationSummary } from './verificationWarnings';
 import type { ValidationWarning } from '../hooks/useLiveValidation';
 
@@ -531,5 +532,74 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
     expect(html).not.toContain('<h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>');
     expect(html).not.toContain('<h2>Prüfbericht</h2>');
     expect(html).not.toContain('Elektrofachkraft');
+  });
+
+  it('listet jedes Leerrohr in der Stückliste genau einmal ohne doppelte Bauteil-Stk-Zeile', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Kühlbox' } },
+      {
+        id: 'k1',
+        type: 'conduit',
+        position: { x: 100, y: 0 },
+        data: { label: 'Hauptkanal', conduitType: 'EN 20', assignedEdges: ['e1'] },
+      },
+      {
+        id: 'k2',
+        type: 'conduit',
+        position: { x: 150, y: 0 },
+        data: { label: 'Reserve', conduitType: 'EN 32', assignedEdges: [] },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e1',
+        source: 'b1',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 3.5, crossSection: 4, edgeDomain: 'DC_12V' },
+      },
+    ];
+    const conduitBom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, () => undefined);
+    const html = buildPrintReportHtml(input({ bom: conduitBom }));
+
+    expect(html.match(/<tr><td>Leerrohr \(EN 20\)/g)).toHaveLength(1);
+    expect(html.match(/<tr><td>Leerrohr \(EN 32\)/g)).toHaveLength(1);
+    expect(html).toContain(
+      '<tr><td>Leerrohr (EN 20) (aus Kabelstrecken geschätzt)</td><td class="num">3,5</td><td>m</td></tr>'
+    );
+    expect(html).not.toContain('<tr><td>Leerrohr (EN 20)</td><td class="num">1</td><td>Stk</td></tr>');
+    expect(html).toContain('<tr><td>Leerrohr (EN 32)</td><td class="num">1</td><td>Stk</td></tr>');
+  });
+
+  it('zeigt bei einem reinen Leerrohr-Plan die Stückliste statt des Leer-Hinweises', () => {
+    const conduitOnlyBom = buildBom(
+      {
+        nodes: [
+          {
+            id: 'k1',
+            type: 'conduit',
+            position: { x: 0, y: 0 },
+            data: { label: 'Reserve', conduitType: 'EN 20', assignedEdges: [] },
+          },
+        ],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      () => undefined
+    );
+    const html = buildPrintReportHtml({
+      bom: conduitOnlyBom,
+      summary: null,
+      assessment: assessRelease(null, 1),
+      generatedAt: '2026-10-12T10:00:00.000Z',
+      projectName: 'Nur Leerrohre',
+    });
+
+    expect(html).toContain('<tr><td>Leerrohr (EN 20)</td><td class="num">1</td><td>Stk</td></tr>');
+    expect(html).not.toContain('Keine Bauteile oder Leitungen im Plan.');
   });
 });
