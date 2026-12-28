@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 
-import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
 import { PageShell } from '@/components/brand/PageShell';
 import { buttonVariants } from '@/components/ui/button';
@@ -18,10 +17,9 @@ import {
   type JsonLdNode,
 } from '@/lib/seo/jsonLd';
 import { pageByPath, webApplicationForCalculator } from '@/lib/seo/inventory';
-import { siteUrl } from '@/lib/site';
-import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
 import { collectPageNormCitations, resolveNormCitations } from '@/lib/seo/normCatalog';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
+import { structuredDataImagesForPage } from '@/lib/seo/previewImages';
 import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
 import type { CalculatorId, ContentSection, SeoPageContent } from '@/lib/seo/types';
@@ -61,15 +59,12 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
     ? (pageByPath(page.path)?.webApplication ?? webApplicationForCalculator(calculatorId))
     : undefined;
   const deepLink = toolDeepLinkByPath(page.path);
-  // Dieselbe Liste wie die Bild-Sitemap. Mit leerer Liste bleibt der Graph
-  // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
-  const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
-  const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
-  const articleImage =
-    bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
+  const { webPageImages, media: articleImage } = structuredDataImagesForPage(page);
   const articleCitations = collectPageNormCitations(page.sources);
 
   const hasExtraWebApplication = extraNodes.some((node) => node['@type'] === 'WebApplication');
+  const hasWebApplication = hasCalculator || hasExtraWebApplication;
+  const applicationId = hasWebApplication ? pageNodeId(page.path, 'webapplication') : undefined;
 
   return jsonLdGraph([
     webPageNode({
@@ -79,13 +74,10 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
       type: isCollection ? 'CollectionPage' : 'WebPage',
-      mainEntityId: isCollection
-        ? itemListId
-        : hasCalculator || hasExtraWebApplication
-          ? pageNodeId(page.path, 'webapplication')
-          : articleId,
-      ...(bildKnoten.length > 0 ? { images: bildKnoten } : {}),
+      mainEntityId: isCollection ? itemListId : (applicationId ?? articleId),
+      images: webPageImages,
       hasPartIds: [
+        ...(applicationId ? [applicationId] : []),
         ...(articleId ? [articleId] : []),
         ...(faqEntries.length > 0 ? [pageNodeId(page.path, 'faq')] : []),
         pageNodeId(page.path, 'breadcrumb'),

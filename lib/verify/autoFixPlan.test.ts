@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_AUTO_FIX_PASSES, computeAutoFixPlan, simulateAutoFixSelection } from './autoFixPlan';
+import { verifyPlan } from './pipeline';
 import { fixtureEdge, fixtureNode, healthyDcPlan, houseBattery } from './planFixtures';
 import type { PlanEdge } from './graph';
 import type { Node } from '../domain/graph';
@@ -1205,6 +1206,161 @@ describe('lib/verify/autoFixPlan', () => {
     expect(planRet.edgeDiffs.find((d) => d.edgeId === 'e-loadThick-m')).toBeUndefined();
     // Rückleiter ohne crossSection wird übersprungen
     expect(planRet.edgeDiffs.find((d) => d.edgeId === 'e-inv-m')).toBeUndefined();
+  });
+
+  it('behebt VDR-002 am DC-Eingangspfad eines Ladeboosters (dcdcCharger) und lässt gesunde Ausgangsleitungen zur Aufbaubatterie unverändert', () => {
+    const nodes: Node[] = [
+      fixtureNode('starter1', 'battery', {
+        label: 'Starterbatterie',
+        role: 'starter',
+        capacity: 90,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+        internalResistance: 15,
+      }),
+      fixtureNode('bus1', 'busbar', { label: 'Eingangs-Verteiler', role: 'plus', rating: 250 }),
+      fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster 30 A', amps: 30 }),
+      houseBattery('house1', 200, 15),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    // 2-Hop-Eingangspfad (30 A @ 12 V, jeweils 3 m / 16 mm² ≈ 1,93 % je Segment -> < 3 % VDR-001,
+    // aber kumuliert ≈ 3,87 % > 3 % VDR-002). Gesunder Ausgang zur Aufbaubatterie (1 m / 25 mm²).
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-starter-bus', 'starter1', 'plus', 'bus1', 'plus', {
+        crossSection: 16,
+        length: 3,
+        fuseSize: 40,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bus-dcdc', 'bus1', 'plus', 'dcdc1', 'plus', {
+        crossSection: 16,
+        length: 3,
+        fuseSize: 40,
+        fuseType: 'midi',
+      }),
+      fixtureEdge('e-dcdc-starter-ret', 'dcdc1', 'minus', 'starter1', 'minus', {
+        crossSection: 16,
+        length: 6,
+      }),
+      fixtureEdge('e-dcdc-house', 'dcdc1', 'plus', 'house1', 'plus', {
+        crossSection: 25,
+        length: 1,
+        fuseSize: 40,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-house-dcdc-ret', 'house1', 'minus', 'dcdc1', 'minus', {
+        crossSection: 25,
+        length: 1,
+      }),
+      fixtureEdge('e-bond', 'starter1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const initialReport = verifyPlan({ nodes, edges, options: PRACTICE_OPTIONS });
+    expect(
+      initialReport.events.some(
+        (event) =>
+          event.ruleId === 'VDR-002-voltage-drop-path' &&
+          event.entity.kind === 'node' &&
+          event.entity.id === 'dcdc1'
+      )
+    ).toBe(true);
+    expect(initialReport.events.some((event) => event.ruleId === 'VDR-001-voltage-drop-edge')).toBe(false);
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+
+    // Gesunde Ausgangsleitungen bleiben strikt unberührt (kein Upgrade auf 70 mm²)
+    expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-dcdc-house')).toBeUndefined();
+    expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-house-dcdc-ret')).toBeUndefined();
+
+    // Eingangspfad (inkl. gepaarter Rückleitung) wird hochgestuft und behebt VDR-002 auf dcdc1
+    const inputUpgrades = plan.edgeDiffs.filter(
+      (diff) => diff.edgeId === 'e-starter-bus' || diff.edgeId === 'e-bus-dcdc'
+    );
+    expect(inputUpgrades.length).toBeGreaterThan(0);
+    expect(inputUpgrades.every((diff) => (diff.proposed.crossSection ?? 0) > 16)).toBe(true);
+    expect(
+      plan.simulatedReport.events.some(
+        (event) =>
+          event.ruleId === 'VDR-002-voltage-drop-path' &&
+          event.entity.kind === 'node' &&
+          event.entity.id === 'dcdc1'
+      )
+    ).toBe(false);
+  });
+
+  it('behebt VDR-002 am DC-Eingangspfad eines Ladeboosters (dcdcCharger) auch bei isoliertem DC-Ausgang', () => {
+    const nodes: Node[] = [
+      fixtureNode('starter1', 'battery', {
+        label: 'Starterbatterie',
+        role: 'starter',
+        capacity: 90,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+        internalResistance: 15,
+      }),
+      fixtureNode('bus1', 'busbar', { label: 'Eingangs-Verteiler', role: 'plus', rating: 250 }),
+      fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster 30 A', amps: 30 }),
+      fixtureNode('busOut', 'busbar', { label: 'Isolierte Ausgangsschiene', role: 'plus', rating: 250 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-starter-bus', 'starter1', 'plus', 'bus1', 'plus', {
+        crossSection: 16,
+        length: 3,
+        fuseSize: 40,
+        fuseType: 'midi',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bus-dcdc', 'bus1', 'plus', 'dcdc1', 'plus', {
+        crossSection: 16,
+        length: 3,
+        fuseSize: 40,
+        fuseType: 'midi',
+      }),
+      fixtureEdge('e-dcdc-starter-ret', 'dcdc1', 'minus', 'starter1', 'minus', {
+        crossSection: 16,
+        length: 6,
+      }),
+      fixtureEdge('e-dcdc-out', 'dcdc1', 'plus', 'busOut', 'plus', {
+        crossSection: 25,
+        length: 1,
+        fuseSize: 40,
+        fuseType: 'midi',
+      }),
+      fixtureEdge('e-bond', 'starter1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const initialReport = verifyPlan({ nodes, edges, options: PRACTICE_OPTIONS });
+    expect(
+      initialReport.events.some(
+        (event) =>
+          event.ruleId === 'VDR-002-voltage-drop-path' &&
+          event.entity.kind === 'node' &&
+          event.entity.id === 'dcdc1'
+      )
+    ).toBe(true);
+    expect(initialReport.events.some((event) => event.ruleId === 'VDR-001-voltage-drop-edge')).toBe(false);
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+
+    // Isolierter Ausgang darf den Eingangspfad nicht mit 0-%-Pfad verdecken -> nicht-leere Eingangs-Diffs
+    expect(plan.edgeDiffs.length).toBeGreaterThan(0);
+    expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-dcdc-out')).toBeUndefined();
+    const inputUpgrades = plan.edgeDiffs.filter(
+      (diff) => diff.edgeId === 'e-starter-bus' || diff.edgeId === 'e-bus-dcdc'
+    );
+    expect(inputUpgrades.length).toBeGreaterThan(0);
+    expect(inputUpgrades.every((diff) => (diff.proposed.crossSection ?? 0) > 16)).toBe(true);
+    expect(
+      plan.simulatedReport.events.some(
+        (event) =>
+          event.ruleId === 'VDR-002-voltage-drop-path' &&
+          event.entity.kind === 'node' &&
+          event.entity.id === 'dcdc1'
+      )
+    ).toBe(false);
   });
 
   it('blockiert 32-V-ATO-Sicherung auf einer 48-V-Nebeninsel trotz 12,8-V-Hausbatterie (I_b > I_n und I_n > I_z)', () => {

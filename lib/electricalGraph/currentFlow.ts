@@ -201,6 +201,8 @@ export interface CableCurrentModel {
   byEdgeId: ReadonlyMap<string, CableCurrentExplanation>;
   /** DC-Systemspannung der Auslegung in V. */
   systemVoltageV: number;
+  /** Aufgelöste DC-Spannungsinseln desselben Plans (einmalig mitgerechnet). */
+  dcVoltageIslands: DcVoltageIslandModel;
   /** Knoten-ID → topologische Rolle (nur für Bauteile mit Doppelrolle gesetzt). */
   dualRoleTopology: ReadonlyMap<string, DualRoleTopology>;
   /** Modell-Hinweise (nie lautlose Vereinfachungen). */
@@ -2674,7 +2676,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     );
   }
 
-  return { byEdgeId, systemVoltageV, dualRoleTopology, notes };
+  return { byEdgeId, systemVoltageV, dcVoltageIslands: dcIslands, dualRoleTopology, notes };
 }
 
 function netContaining(

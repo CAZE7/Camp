@@ -374,6 +374,7 @@ describe('checkStructuredData', () => {
         name: 'Überschrift',
         description: 'Beschreibung der Testseite.',
         isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#webapplication` }],
       },
       {
         '@type': 'BreadcrumbList',
@@ -384,6 +385,7 @@ describe('checkStructuredData', () => {
       },
       {
         '@type': 'WebApplication',
+        '@id': `${ORIGIN}${BASE}/seite/#webapplication`,
         name: 'Überschrift',
         description: 'Beschreibung der Testseite.',
         url: `${ORIGIN}${BASE}/seite/`,
@@ -733,6 +735,141 @@ describe('checkStructuredData', () => {
         forbidDateModified: true,
       }).map((finding) => finding.rule)
     ).toContain('json-ld-date-modified-verboten');
+  });
+
+  it('prüft Bild-Parität von WebPage.image, TechArticle.image und WebApplication.screenshot gegen expectedPrimaryImageUrl', () => {
+    const expectedPin = `${ORIGIN}${BASE}/pins/kabelquerschnitt-12v.png`;
+    const fallbackImage = `${ORIGIN}${BASE}/og/12v-planer.png`;
+    const makeDoc = (images: { webPage?: unknown; article?: unknown; screenshot?: unknown }) =>
+      graph([
+        {
+          '@type': 'WebPage',
+          '@id': `${ORIGIN}${BASE}/seite/#webpage`,
+          url: `${ORIGIN}${BASE}/seite/`,
+          name: 'Titel',
+          description: 'Beschreibung.',
+          isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+          hasPart: [{ '@id': `${ORIGIN}${BASE}/seite/#webapplication` }],
+          ...(images.webPage !== undefined ? { image: images.webPage } : {}),
+        },
+        {
+          '@type': 'TechArticle',
+          '@id': `${ORIGIN}${BASE}/seite/#article`,
+          url: `${ORIGIN}${BASE}/seite/`,
+          headline: 'Titel',
+          description: 'Beschreibung.',
+          inLanguage: 'de-DE',
+          author: { '@id': `${ORIGIN}${BASE}/#author` },
+          publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+          mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/seite/#webpage` },
+          about: {
+            '@type': 'DefinedTerm',
+            '@id': `${ORIGIN}${BASE}/#topic-test`,
+            name: 'Test',
+            description: 'Beschreibung.',
+          },
+          ...(images.article !== undefined ? { image: images.article } : {}),
+        },
+        {
+          '@type': 'WebApplication',
+          '@id': `${ORIGIN}${BASE}/seite/#webapplication`,
+          url: `${ORIGIN}${BASE}/seite/`,
+          name: 'Titel',
+          description: 'Beschreibung.',
+          applicationCategory: 'UtilityApplication',
+          operatingSystem: 'All',
+          browserRequirements: 'HTML5, JavaScript',
+          softwareVersion: '1.1.0',
+          softwareHelp: [
+            {
+              '@type': 'CreativeWork',
+              name: 'Methodik',
+              url: `${ORIGIN}${BASE}/ueber-12v-planer/#methodik`,
+            },
+          ],
+          featureList: ['Rechnen'],
+          publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+          author: { '@id': `${ORIGIN}${BASE}/#author` },
+          isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+          mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/seite/#webpage` },
+          offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+          ...(images.screenshot !== undefined ? { screenshot: images.screenshot } : {}),
+        },
+      ]);
+
+    const matching = makeDoc({
+      webPage: [{ '@type': 'ImageObject', url: expectedPin, contentUrl: expectedPin }],
+      article: expectedPin,
+      screenshot: expectedPin,
+    });
+    expect(
+      checkStructuredData('f', matching, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedPrimaryImageUrl: expectedPin,
+      })
+    ).toEqual([]);
+
+    const drifted = makeDoc({
+      webPage: undefined,
+      article: fallbackImage,
+      screenshot: fallbackImage,
+    });
+    const bildFindings = checkStructuredData('f', drifted, {
+      origin: ORIGIN,
+      basePath: BASE,
+      expectedPrimaryImageUrl: expectedPin,
+    }).filter((finding) => finding.rule === 'json-ld-bild');
+    expect(bildFindings).toHaveLength(3);
+    expect(bildFindings.map((finding) => finding.message)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('WebPage.image'),
+        expect.stringContaining('TechArticle.image'),
+        expect.stringContaining('WebApplication.screenshot'),
+      ])
+    );
+  });
+
+  it('verlangt WebApplication-@id in WebPage.hasPart, sobald WebApplication vorhanden ist', () => {
+    const missingHasPart = graph([
+      {
+        '@type': 'WebPage',
+        '@id': `${ORIGIN}${BASE}/rechner/#webpage`,
+        url: `${ORIGIN}${BASE}/rechner/`,
+        name: 'Rechner',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        hasPart: [{ '@id': `${ORIGIN}${BASE}/rechner/#breadcrumb` }],
+      },
+      {
+        '@type': 'WebApplication',
+        '@id': `${ORIGIN}${BASE}/rechner/#webapplication`,
+        url: `${ORIGIN}${BASE}/rechner/`,
+        name: 'Rechner',
+        description: 'Beschreibung.',
+        applicationCategory: 'UtilityApplication',
+        operatingSystem: 'All',
+        browserRequirements: 'HTML5, JavaScript',
+        softwareVersion: '1.1.0',
+        softwareHelp: [
+          {
+            '@type': 'CreativeWork',
+            name: 'Methodik',
+            url: `${ORIGIN}${BASE}/ueber-12v-planer/#methodik`,
+          },
+        ],
+        featureList: ['Rechnen'],
+        publisher: { '@id': `${ORIGIN}${BASE}/#organization` },
+        author: { '@id': `${ORIGIN}${BASE}/#author` },
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+        mainEntityOfPage: { '@id': `${ORIGIN}${BASE}/rechner/#webpage` },
+        screenshot: `${ORIGIN}${BASE}/og/12v-planer.png`,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+      },
+    ]);
+
+    const findings = checkStructuredData('f', missingHasPart, { origin: ORIGIN, basePath: BASE });
+    expect(findings.map((finding) => finding.rule)).toContain('json-ld-haspart');
   });
 
   it('akzeptiert DataCatalog als sharedSiteType und prüft Pflichtfelder sowie verschachtelte Datasets inkl. license, version und dateModified', () => {

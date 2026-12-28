@@ -28,7 +28,12 @@ import { DecimalInput } from '../../../components/ui/DecimalInput';
 import { formatNumberDe } from '@/components/nodes/formatNumber';
 import { fieldIssue, HEIZUNG_BOUNDS, parseDecimal } from '@/components/rechner/inputBounds';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
-import { assessHeizlast, type HeizlastReason } from '@/lib/heizlast';
+import {
+  assessHeizlast,
+  DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+  HEIZUNG_INSULATION_THICKNESS_OPTIONS,
+  type HeizlastReason,
+} from '@/lib/heizlast';
 import {
   DEFAULT_HEATER,
   formatHeaterVoltageLabel,
@@ -397,7 +402,7 @@ function InsulationInputs({
           aria-labelledby="insulation-thickness-title"
           className="grid grid-cols-2 gap-3 md:grid-cols-5"
         >
-          {[0, 6, 19, 25, 32].map((val) => {
+          {HEIZUNG_INSULATION_THICKNESS_OPTIONS.map((val) => {
             const active = insulationThickness === val;
             return (
               <Button
@@ -884,7 +889,9 @@ export function HeizungRechnerClient() {
     setSelectedVehicleId(vehicleId);
     writeSavedVehicleTemplateId(vehicleId);
   }, []);
-  const [insulationThickness, setInsulationThickness] = useState<number>(19);
+  const [insulationThickness, setInsulationThickness] = useState<number>(
+    DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM
+  );
   // Die vier Freitextfelder halten ihren Rohtext, nicht eine geparste Zahl.
   // Grund: `Number('') || 0` machte aus einem leeren oder unsinnigen Feld die 0 —
   // und 0 ist bei Temperaturen ein Eingabewert. Rohtext erlaubt „unvollständig"

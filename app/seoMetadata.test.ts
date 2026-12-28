@@ -5,9 +5,14 @@ import { CONTENT_PAGES } from '@/lib/seo/content';
 import { isNormalizedContentRevision, normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { indexablePages, nonIndexablePages, PAGES } from '@/lib/seo/inventory';
 import { PIN_HEIGHT, PIN_WIDTH, pinCardsForPath } from '@/lib/seo/pinCards';
+import {
+  DEFAULT_PREVIEW_IMAGE as LIB_DEFAULT_PREVIEW_IMAGE,
+  previewImagesForPage as libPreviewImagesForPage,
+  structuredDataImagesForPage,
+} from '@/lib/seo/previewImages';
 import { SITE_NAME, siteUrl } from '@/lib/site';
 
-import { metadataFor, metadataForPage } from './seoMetadata';
+import { metadataFor, metadataForPage, previewImagesForPage } from './seoMetadata';
 
 describe('SEO-Metadaten und Inventar', () => {
   it('hält jede Route eindeutig im Inventar und mit vollständigen Kopfdaten', () => {
@@ -169,5 +174,16 @@ describe('SEO-Metadaten und Inventar', () => {
     expect(explicitOgCount).toBe(7);
     expect(derivedPinOgCount).toBeGreaterThanOrEqual(14);
     expect(defaultOnlyCount).toBeGreaterThan(0);
+  });
+
+  it('re-exportiert DEFAULT_PREVIEW_IMAGE und previewImagesForPage identisch zu lib/seo/previewImages und hält OG/JSON-LD-Parität', () => {
+    expect(DEFAULT_PREVIEW_IMAGE).toBe(LIB_DEFAULT_PREVIEW_IMAGE);
+    expect(previewImagesForPage).toBe(libPreviewImagesForPage);
+
+    for (const page of PAGES) {
+      const ogPreview = previewImagesForPage(page);
+      const structured = structuredDataImagesForPage(page);
+      expect(structured.primaryImageUrl, page.path).toBe(siteUrl(ogPreview.openGraphImages[0]!.path));
+    }
   });
 });

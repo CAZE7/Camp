@@ -41,14 +41,9 @@ import { isOvercurrentProtection } from './deviceClasses';
 import { isCoverageEvent } from './events';
 import { buildConductionGraph, labelOfNode, nominalVoltageOfCable, type PlanEdge } from './graph';
 import { sortedCables, upstreamChain, type OvercurrentPlacement, type UpstreamDevice } from './pathSearch';
-import {
-  SELECTIVITY_RATIO_HEURISTIC,
-  effectiveAmpacityA,
-  voltageDropPercent,
-  voltageDropVolts,
-} from './physics';
+import { SELECTIVITY_RATIO_HEURISTIC, effectiveAmpacityA } from './physics';
 import { verifyPlan } from './pipeline';
-import { selectSegmentSources } from './powerPath';
+import { findLowestDropPathToComponent } from './powerPath';
 import { buildPortGraph, type PortGraph } from './topology';
 import type {
   AuditEvent,
@@ -716,128 +711,6 @@ function buildPairedReturnSteps(
   return steps;
 }
 
-function dropPercentOfCable(context: PassContext, cable: CableModel): number | null {
-  if (
-    cable.lengthM === null ||
-    cable.crossSectionMm2 === null ||
-    cable.currentA === null ||
-    !Number.isFinite(cable.lengthM) ||
-    cable.lengthM < 0 ||
-    !Number.isFinite(cable.crossSectionMm2) ||
-    cable.crossSectionMm2 <= 0 ||
-    !Number.isFinite(cable.currentA) ||
-    cable.currentA < 0
-  ) {
-    return null;
-  }
-  const nominalV = nominalVoltageOfCable(cable, context.graph.systemVoltageV);
-  if (!Number.isFinite(nominalV) || nominalV <= 0) return null;
-  const dropV = voltageDropVolts({
-    lengthM: cable.lengthM,
-    crossSectionMm2: cable.crossSectionMm2,
-    currentA: cable.currentA,
-    temperatureC: context.options.voltageDropTemperatureC,
-    currentPathFactor: 2,
-  });
-  return voltageDropPercent(dropV, nominalV);
-}
-
-interface PathStep {
-  edgeId: string;
-  dropPercent: number;
-}
-
-/**
- * Rekonstruiert den günstigsten DC-/Solar-Pluspfad zum Verbraucher (identisch zu
- * `powerPath.ts` inkl. `selectSegmentSources`), um die Kante mit dem größten
- * Einzel-Spannungsfall deterministisch zu identifizieren.
- */
-function findLowestDropPathToLoad(
-  context: PassContext,
-  portGraph: PortGraph,
-  loadNodeId: string
-): readonly PathStep[] | null {
-  const load = context.graph.components.get(loadNodeId);
-  if (!load) return null;
-  const targetPorts = [...load.ports]
-    .filter((port) => port.domain === 'DC_ELV' && port.polarity === 'positive')
-    .sort((a, b) => a.key.localeCompare(b.key));
-  if (targetPorts.length === 0) return null;
-
-  let bestSteps: PathStep[] | null = null;
-  let bestTotal = Number.POSITIVE_INFINITY;
-
-  for (const targetPort of targetPorts) {
-    const sources = selectSegmentSources(context, portGraph, targetPort.key);
-    if (sources.size === 0) continue;
-
-    const best = new Map<string, number>();
-    const previous = new Map<string, { from: string; edgeId: string | null; percent: number }>();
-    const done = new Set<string>();
-    const frontier: Array<{ key: string; cost: number }> = [];
-
-    for (const key of [...sources].sort((a, b) => a.localeCompare(b))) {
-      best.set(key, 0);
-      frontier.push({ key, cost: 0 });
-    }
-
-    while (frontier.length > 0) {
-      frontier.sort((a, b) => (a.cost === b.cost ? a.key.localeCompare(b.key) : a.cost - b.cost));
-      const current = frontier.shift();
-      if (!current || done.has(current.key)) continue;
-      done.add(current.key);
-      if (current.key === targetPort.key) break;
-
-      for (const adj of portGraph.adjacency.get(current.key) ?? []) {
-        let nextKey: string;
-        let added = 0;
-        let usedEdgeId: string | null = null;
-        if (adj.kind === 'series') {
-          nextKey = adj.to;
-        } else {
-          if (!adj.cableId) continue;
-          const cable = context.graph.cableById.get(adj.cableId);
-          if (!cable) continue;
-          if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
-          if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
-          const drop = dropPercentOfCable(context, cable);
-          if (drop === null) continue;
-          nextKey = adj.to;
-          added = drop;
-          usedEdgeId = cable.edgeId;
-        }
-        if (done.has(nextKey)) continue;
-        const candidate = current.cost + added;
-        const known = best.get(nextKey);
-        if (known === undefined || candidate < known - 1e-12) {
-          best.set(nextKey, candidate);
-          previous.set(nextKey, { from: current.key, edgeId: usedEdgeId, percent: added });
-          frontier.push({ key: nextKey, cost: candidate });
-        }
-      }
-    }
-
-    const total = best.get(targetPort.key);
-    if (total === undefined) continue;
-    if (total < bestTotal - 1e-12) {
-      const steps: PathStep[] = [];
-      let cursor = targetPort.key;
-      while (previous.has(cursor)) {
-        const step = previous.get(cursor);
-        if (!step) break;
-        if (step.edgeId !== null) {
-          steps.unshift({ edgeId: step.edgeId, dropPercent: step.percent });
-        }
-        cursor = step.from;
-      }
-      bestTotal = total;
-      bestSteps = steps;
-    }
-  }
-
-  return bestSteps;
-}
-
 function getTracker(map: Map<string, EdgeChangeTracker>, edgeId: string): EdgeChangeTracker {
   let entry = map.get(edgeId);
   if (!entry) {
@@ -1093,18 +966,19 @@ export function computeAutoFixPlan(
 
     const steppedInThisPassForVdr002 = new Set<string>();
     for (const event of vdr002Events) {
-      const steps = findLowestDropPathToLoad(vdr002Context, vdr002PortGraph, event.entity.id);
-      if (!steps || steps.length === 0) continue;
+      const path = findLowestDropPathToComponent(vdr002Context, vdr002PortGraph, event.entity.id);
+      if (!path || path.steps.length === 0) continue;
 
-      const ranked = [...steps].sort((a, b) => {
+      const ranked = [...path.steps].sort((a, b) => {
         const diff = b.dropPercent - a.dropPercent;
         if (Math.abs(diff) > EPSILON) return diff;
-        return a.edgeId.localeCompare(b.edgeId);
+        return a.cable.edgeId.localeCompare(b.cable.edgeId);
       });
 
       for (const candidateStep of ranked) {
-        if (steppedInThisPassForVdr002.has(candidateStep.edgeId)) break;
-        const edge = workingEdgeById.get(candidateStep.edgeId);
+        const candidateEdgeId = candidateStep.cable.edgeId;
+        if (steppedInThisPassForVdr002.has(candidateEdgeId)) break;
+        const edge = workingEdgeById.get(candidateEdgeId);
         const currentMm2 = edge?.data?.crossSection;
         if (!edge || !edge.data || typeof currentMm2 !== 'number' || !Number.isFinite(currentMm2)) continue;
         const nextSize = nextVdeCrossSection(currentMm2);

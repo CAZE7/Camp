@@ -4,6 +4,7 @@ import {
   usePlannerStore,
   getElectricalSnapshot,
   getSnapshotCumulativeDrop,
+  resolveDcVoltageForElement,
 } from '../../store/usePlannerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { edgeLabelNudge, waypointsToPath } from './utils/pathUtils';
@@ -598,7 +599,7 @@ const CableEdge = function ({
         // gewählt: Alle Kanten teilen sich EINE Ableitung je electricalRevision;
         // ein Drag ändert den Wert nicht und rendert unbeteiligte Kanten nicht neu.
         modelCurrent: snapshot.currentModel.byEdgeId.get(id)?.operatingCurrent ?? null,
-        dcSystemVoltage: snapshot.dcSystemVoltage,
+        dcSystemVoltage: resolveDcVoltageForElement(snapshot, { edgeId: id }),
         wireId: snapshot.wireIdByEdgeId.get(id),
       };
     })

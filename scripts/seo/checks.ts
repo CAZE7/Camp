@@ -661,6 +661,7 @@ export function checkStructuredData(
     expectedSoftwareHelpUrls?: readonly string[];
     expectedPotentialActionUrlTemplate?: string;
     forbidPotentialAction?: boolean;
+    expectedPrimaryImageUrl?: string;
   }
 ): Finding[] {
   const findings: Finding[] = [];
@@ -887,6 +888,26 @@ export function checkStructuredData(
     }
   }
 
+  const extractImageUrls = (value: unknown): string[] => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? [trimmed] : [];
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap((entry) => extractImageUrls(entry));
+    }
+    if (value && typeof value === 'object') {
+      const record = value as Record<string, unknown>;
+      const url = typeof record['url'] === 'string' ? record['url'].trim() : '';
+      const contentUrl = typeof record['contentUrl'] === 'string' ? record['contentUrl'].trim() : '';
+      if (url && contentUrl && url !== contentUrl) {
+        return [url, contentUrl];
+      }
+      return url ? [url] : contentUrl ? [contentUrl] : [];
+    }
+    return [];
+  };
+
   const webPages = nodes.filter((node) => {
     const type = node['@type'];
     return type === 'WebPage' || type === 'CollectionPage';
@@ -919,6 +940,16 @@ export function checkStructuredData(
           'fehler',
           'json-ld-date-modified',
           `WebPage.dateModified ist "${typeof actual === 'string' ? actual : ''}" (erwartet: "${options.expectedDateModified}").`
+        );
+      }
+    }
+    if (options.expectedPrimaryImageUrl) {
+      const imageUrls = extractImageUrls(node['image']);
+      if (imageUrls.length === 0 || imageUrls[0] !== options.expectedPrimaryImageUrl) {
+        add(
+          'fehler',
+          'json-ld-bild',
+          `WebPage.image beginnt mit "${imageUrls[0] ?? ''}" (erwartet: "${options.expectedPrimaryImageUrl}").`
         );
       }
     }
@@ -1182,6 +1213,16 @@ export function checkStructuredData(
             ((item as Record<string, unknown>)['url'] as string).trim().length > 0
         ));
     if (!hasValidScreenshot) add('fehler', 'json-ld-pflichtfeld', 'WebApplication ohne screenshot.');
+    if (options.expectedPrimaryImageUrl) {
+      const screenshotUrls = extractImageUrls(screenshot);
+      if (screenshotUrls.length === 0 || screenshotUrls[0] !== options.expectedPrimaryImageUrl) {
+        add(
+          'fehler',
+          'json-ld-bild',
+          `WebApplication.screenshot beginnt mit "${screenshotUrls[0] ?? ''}" (erwartet: "${options.expectedPrimaryImageUrl}").`
+        );
+      }
+    }
     const features = node['featureList'];
     const hasValidFeatureList =
       Array.isArray(features) &&
@@ -1328,6 +1369,43 @@ export function checkStructuredData(
     }
   }
 
+  if (webPages.length > 0 && applications.length > 0) {
+    const appIds = applications.map((app) =>
+      typeof app['@id'] === 'string' && app['@id'].trim().length > 0 ? app['@id'].trim() : undefined
+    );
+    for (const appId of appIds) {
+      if (!appId) {
+        add(
+          'fehler',
+          'json-ld-haspart',
+          'WebApplication ohne @id kann nicht über WebPage.hasPart verknüpft werden.'
+        );
+        continue;
+      }
+      for (const webPage of webPages) {
+        const rawHasPart = webPage['hasPart'];
+        const hasPartEntries = Array.isArray(rawHasPart)
+          ? rawHasPart
+          : rawHasPart && typeof rawHasPart === 'object'
+            ? [rawHasPart]
+            : [];
+        const hasPartIds = new Set(
+          hasPartEntries.flatMap((entry) => {
+            if (typeof entry === 'string' && entry.trim().length > 0) return [entry.trim()];
+            if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+              const id = (entry as Record<string, unknown>)['@id'];
+              return typeof id === 'string' && id.trim().length > 0 ? [id.trim()] : [];
+            }
+            return [];
+          })
+        );
+        if (!hasPartIds.has(appId)) {
+          add('fehler', 'json-ld-haspart', `WebPage.hasPart fehlt Verweis auf WebApplication (${appId}).`);
+        }
+      }
+    }
+  }
+
   const techArticles = nodes.filter((node) => node['@type'] === 'TechArticle');
   for (const node of techArticles) {
     for (const field of [
@@ -1421,6 +1499,16 @@ export function checkStructuredData(
         'json-ld-beschreibung',
         'TechArticle.description weicht von der Inventar-Beschreibung ab.'
       );
+    if (options.expectedPrimaryImageUrl) {
+      const imageUrls = extractImageUrls(node['image']);
+      if (imageUrls.length === 0 || imageUrls[0] !== options.expectedPrimaryImageUrl) {
+        add(
+          'fehler',
+          'json-ld-bild',
+          `TechArticle.image beginnt mit "${imageUrls[0] ?? ''}" (erwartet: "${options.expectedPrimaryImageUrl}").`
+        );
+      }
+    }
   }
 
   const howTos = nodes.filter((node) => node['@type'] === 'HowTo');

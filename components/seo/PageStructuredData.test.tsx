@@ -5,6 +5,7 @@ import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { pageByPath } from '@/lib/seo/inventory';
 import { NORM_CATALOG, resolveNormCitations } from '@/lib/seo/normCatalog';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '@/lib/seo/toolDeepLinks';
 import { siteNodeId, siteUrl } from '@/lib/site';
 
@@ -29,13 +30,24 @@ describe('PageStructuredData', () => {
     const graph = JSON.parse(script!.textContent ?? '{}') as {
       '@graph': Array<Record<string, unknown>>;
     };
+    const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
     const article = graph['@graph'].find((node) => node['@type'] === 'TechArticle');
     expect(article).toBeDefined();
 
+    // Explizites page.ogImage hat Vorrang vor einer vorhandenen Pin-Grafik.
+    expect(pinCardsForPath(page.path).length).toBeGreaterThan(0);
+    const expectedImageUrl = siteUrl(page.ogImage!.path);
     const expectedDate = normalizeContentRevision(page.contentRevision!);
     expect(article?.['datePublished']).toBe(expectedDate);
     expect(article?.['dateModified']).toBe(expectedDate);
-    expect(article?.['image']).toBe(siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path));
+    expect(article?.['image']).toBe(expectedImageUrl);
+    expect(webPage?.['image']).toEqual([
+      expect.objectContaining({
+        '@type': 'ImageObject',
+        url: expectedImageUrl,
+        contentUrl: expectedImageUrl,
+      }),
+    ]);
     expect(article?.['author']).toEqual({ '@id': siteNodeId('author') });
     expect(article?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
     expect(article?.['about']).toEqual(
@@ -104,16 +116,64 @@ describe('PageStructuredData', () => {
     const graph = JSON.parse(script!.textContent ?? '{}') as {
       '@graph': Array<Record<string, unknown>>;
     };
+    const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
     const app = graph['@graph'].find((node) => node['@type'] === 'WebApplication');
     expect(app).toBeDefined();
 
     const expectedDate = normalizeContentRevision(page.contentRevision!);
+    const expectedImageUrl = siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
     expect(app?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
     expect(app?.['author']).toEqual({ '@id': siteNodeId('author') });
     expect(app?.['isPartOf']).toEqual({ '@id': siteNodeId('website') });
     expect(app?.['mainEntityOfPage']).toEqual({ '@id': `${siteUrl('/planer/')}#webpage` });
     expect(app?.['dateModified']).toBe(expectedDate);
-    expect(app?.['screenshot']).toBe(siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path));
+    expect(app?.['screenshot']).toBe(expectedImageUrl);
+    expect(webPage?.['image']).toEqual([
+      expect.objectContaining({
+        '@type': 'ImageObject',
+        url: expectedImageUrl,
+        contentUrl: expectedImageUrl,
+      }),
+    ]);
+    expect(webPage?.['hasPart']).toEqual(
+      expect.arrayContaining([{ '@id': `${siteUrl('/planer/')}#webapplication` }])
+    );
+  });
+
+  it('nutzt auf pin-gestützten Seiten ohne explizites ogImage die primäre Pin-Grafik in CollectionPage.image', () => {
+    const primaryPin = pinCardsForPath('/guides/')[0]!;
+    const expectedImageUrl = siteUrl(`/pins/${primaryPin.filename}`);
+    const { container } = render(<PageStructuredData path="/guides/" />);
+    const script = container.querySelector('script[type="application/ld+json"]');
+    expect(script).not.toBeNull();
+    const graph = JSON.parse(script!.textContent ?? '{}') as {
+      '@graph': Array<Record<string, unknown>>;
+    };
+    const collectionPage = graph['@graph'].find((node) => node['@type'] === 'CollectionPage');
+    expect(collectionPage?.['image']).toEqual([
+      expect.objectContaining({
+        '@type': 'ImageObject',
+        url: expectedImageUrl,
+        contentUrl: expectedImageUrl,
+      }),
+    ]);
+  });
+
+  it('fällt auf DEFAULT_PREVIEW_IMAGE für WebPage.image zurück, wenn weder ogImage noch Pin vorliegen', () => {
+    const { container } = render(<PageStructuredData path="/impressum/" />);
+    const script = container.querySelector('script[type="application/ld+json"]');
+    expect(script).not.toBeNull();
+    const graph = JSON.parse(script!.textContent ?? '{}') as {
+      '@graph': Array<Record<string, unknown>>;
+    };
+    const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
+    expect(webPage?.['image']).toEqual([
+      expect.objectContaining({
+        '@type': 'ImageObject',
+        url: siteUrl(DEFAULT_PREVIEW_IMAGE.path),
+        contentUrl: siteUrl(DEFAULT_PREVIEW_IMAGE.path),
+      }),
+    ]);
   });
 
   it('gibt WebApplication.potentialAction für /planer/, /tools/dach/ und /tools/heizung/ aus', () => {
