@@ -999,4 +999,89 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
     expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
     expect(check.events[0]?.message).toContain('keine Aufbaubatterie mit Kapazität');
   });
+
+  it('VDR-002 & PWR-001: Powerstation dient als DC-Segmentursprung (dc_out_plus) und Energiespeicher (capacityWh + chemistry)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          maxDcOutAmps: 30,
+        }),
+        fixtureNode('fusebox1', 'busbar', { label: '12 V Verteiler', rating: 30 }),
+        fixtureNode('fridge', 'consumer', { label: 'Kühlbox', watts: 45, hours: 10 }),
+      ],
+      edges: [
+        fixtureEdge('e-ps-bus-p', 'ps1', 'dc_out_plus', 'fusebox1', 'plus', {
+          crossSection: 10,
+          length: 1,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-ps-bus-m', 'ps1', 'dc_out_minus', 'fusebox1', 'minus', {
+          crossSection: 10,
+          length: 1,
+        }),
+        fixtureEdge('e-bus-fridge-p', 'fusebox1', 'plus', 'fridge', 'plus', {
+          crossSection: 2.5,
+          length: 2.5,
+          fuseSize: 10,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-bus-fridge-m', 'fusebox1', 'minus', 'fridge', 'minus', {
+          crossSection: 2.5,
+          length: 2.5,
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const vdr002 = checkVoltageDropPath(ctx);
+    expect(vdr002.status).toBe('PASS');
+    expect(vdr002.events).toEqual([]);
+    expect(vdr002.evaluatedEntities).toBe(1);
+
+    const pwr001 = checkEnergyBalance(ctx);
+    expect(pwr001.status).toBe('PASS');
+    expect(pwr001.events).toEqual([]);
+    expect(pwr001.evaluatedEntities).toBe(1);
+  });
+
+  it('PWR-001: meldet UNVERIFIABLE bei fehlender Powerstation-Kapazität oder fehlender Chemie (Regel M)', () => {
+    const missingCap: FixturePlan = {
+      nodes: [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'Powerstation ohne Wh',
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 45, hours: 10 }),
+      ],
+      edges: [],
+    };
+    const capCheck = checkEnergyBalance(contextOf(missingCap));
+    expect(capCheck.status).toBe('UNPROVABLE');
+    expect(capCheck.events.some((e) => e.kind === 'UNVERIFIABLE' && e.message.includes('capacityWh'))).toBe(
+      true
+    );
+
+    const missingChem: FixturePlan = {
+      nodes: [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'Powerstation ohne Chemie',
+          capacityWh: 2048,
+          nominalVoltage: 12,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 45, hours: 10 }),
+      ],
+      edges: [],
+    };
+    const chemCheck = checkEnergyBalance(contextOf(missingChem));
+    expect(chemCheck.status).toBe('UNPROVABLE');
+    expect(chemCheck.events.some((e) => e.kind === 'UNVERIFIABLE' && e.message.includes('chemistry'))).toBe(
+      true
+    );
+  });
 });

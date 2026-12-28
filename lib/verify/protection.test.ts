@@ -2103,6 +2103,44 @@ describe('lib/verify/protection — ATS-Isolation für RCD-002 und NET-002', () 
     expect(rcdTypeCheck.status).toBe('PASS');
     expect(rcdTypeCheck.events).toEqual([]);
   });
+
+  it('RCD-005: meldet UNVERIFIABLE (inverter-limited) am batteriegespeisten 2400-W-Powerstation-AC-Ausgang', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          continuousPower: 2400,
+          neutralEarthBond: 'never',
+          hasRcd: false,
+        }),
+        fixtureNode('load1', 'consumer230v', { label: 'Kaffeemaschine', watts: 1200, loadClass: 'II' }),
+      ],
+      edges: [
+        fixtureEdge('e-ps-load', 'ps1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+
+    const loopCheck = checkLoopImpedance(contextOf(plan));
+    expect(loopCheck.status).toBe('UNPROVABLE');
+    expect(
+      loopCheck.events.some(
+        (event) =>
+          event.ruleId === 'RCD-005-loop-impedance' &&
+          event.kind === 'UNVERIFIABLE' &&
+          event.entity.id === 'e-ps-load' &&
+          event.message.includes('inverter-limited')
+      )
+    ).toBe(true);
+  });
 });
 
 describe('lib/verify/protection — ATS-Isolation für RCD-001, RCD-003 und RCD-005', () => {

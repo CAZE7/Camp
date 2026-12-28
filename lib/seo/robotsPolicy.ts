@@ -130,6 +130,7 @@ export function robotsExportViolations(
     if (
       path === '/sitemap.xml' ||
       path === '/rss.xml' ||
+      path === '/pins/rss.xml' ||
       path === '/robots.txt' ||
       path === INDEXNOW_KEY_PATH ||
       path === '/llms.txt' ||
@@ -171,6 +172,7 @@ export function robotsExportViolations(
   consider('/llms-elektrik-praxis.txt', true, 'LLMs-Themenpaket (Elektrik-Praxis)');
   consider('/llms-ausbau.txt', true, 'LLMs-Themenpaket (Ausbau)');
   consider('/rss.xml', true, 'RSS-Feed');
+  consider('/pins/rss.xml', true, 'Pinterest-RSS-Feed');
   consider('/data/capabilities.json', true, 'JSON-Referenzdatensatz');
   consider('/_next/static/chunks/app.js', true, 'JavaScript');
   consider('/_next/static/chunks/app.css', true, 'Stylesheet');

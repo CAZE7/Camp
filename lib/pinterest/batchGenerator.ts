@@ -16,8 +16,21 @@ import {
   type DachBoardDefinition,
 } from './dachCatalog';
 import type { BoardDraft, PinDraft, PublishBatchInput } from './types';
+import { validatePinDraft } from './validation';
 
 export const DEFAULT_DACH_BATCH_PATH = 'docs/marketing/pinterest-dach-launch-batch.json';
+export const DEFAULT_DACH_CSV_PATH = 'docs/marketing/pinterest-dach-launch-batch.csv';
+
+export const PINTEREST_BULK_CSV_HEADERS = [
+  'Title',
+  'Media URL',
+  'Pinterest board',
+  'Thumbnail',
+  'Description',
+  'Link',
+  'Publish date',
+  'Keywords',
+] as const;
 
 const PLANNER_TEMPLATE_BY_ID = new Map(PLANNER_TEMPLATES.map((template) => [template.id, template]));
 
@@ -102,4 +115,47 @@ export function buildDachPublishBatch(cards: readonly PinCard[] = PIN_CARDS): Pu
 
 export function serializePublishBatch(batch: PublishBatchInput): string {
   return `${JSON.stringify(batch, null, 2)}\n`;
+}
+
+/**
+ * Escapes a single CSV field per RFC 4180: encloses in double quotes when the
+ * field contains `,`, `"`, `\r`, or `\n`, doubling embedded double quotes.
+ */
+export function escapeCsvField(value: string): string {
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replaceAll('"', '""')}"`;
+  }
+  return value;
+}
+
+/**
+ * Serializes a validated `PublishBatchInput` into a deterministic RFC 4180 CSV
+ * matching the Pinterest Business Hub Bulk Create Pins template:
+ * `Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords`.
+ */
+export function serializePublishBatchCsv(batch: PublishBatchInput): string {
+  const headerLine = PINTEREST_BULK_CSV_HEADERS.map(escapeCsvField).join(',');
+  const rows: string[] = [headerLine];
+
+  batch.pins.forEach((pin, index) => {
+    const validation = validatePinDraft(pin, index);
+    if (validation.issues.length > 0) {
+      const summary = validation.issues.map((issue) => `${issue.field}: ${issue.message}`).join('; ');
+      throw new Error(`Invalid pin at index ${index} ("${pin.title}"): ${summary}`);
+    }
+
+    const fields = [
+      pin.title,
+      validation.imageUrl ?? pin.imageUrl,
+      pin.boardName,
+      '',
+      pin.description,
+      validation.canonicalDestinationUrl ?? pin.destinationUrl,
+      '',
+      '',
+    ];
+    rows.push(fields.map(escapeCsvField).join(','));
+  });
+
+  return `${rows.join('\n')}\n`;
 }

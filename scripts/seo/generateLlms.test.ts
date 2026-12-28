@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -49,8 +57,10 @@ describe('scripts/seo/generateLlms --check', () => {
   it('besteht bei übereinstimmenden llms-Dateien und ignoriert fehlende/zusätzliche Build-Artefakte', () => {
     const dir = createTempDir();
     seedCheckedInLlmsFiles(dir);
-    // Ignorierte Build-Artefakte wie rss.xml oder *.md dürfen --check nicht beeinflussen.
+    // Ignorierte Build-Artefakte wie rss.xml, pins/rss.xml oder *.md dürfen --check nicht beeinflussen.
     writeFileSync(join(dir, 'rss.xml'), 'stale-untracked-rss', 'utf8');
+    mkdirSync(join(dir, 'pins'), { recursive: true });
+    writeFileSync(join(dir, 'pins', 'rss.xml'), 'stale-untracked-pins-rss', 'utf8');
     writeFileSync(join(dir, 'extra.md'), '# untracked', 'utf8');
 
     const check = checkLlmsArtifacts(dir);
@@ -72,6 +82,7 @@ describe('scripts/seo/generateLlms --check', () => {
     expect(err.join('')).toBe('');
     expect(existsSync(join(dir, '.well-known'))).toBe(false);
     expect(readFileSync(join(dir, 'rss.xml'), 'utf8')).toBe('stale-untracked-rss');
+    expect(readFileSync(join(dir, 'pins', 'rss.xml'), 'utf8')).toBe('stale-untracked-pins-rss');
   });
 
   it('meldet bei CRLF-Zeilenenden auf der Platte keinen Fehlalarm', () => {
@@ -159,6 +170,11 @@ describe('scripts/seo/generateLlms --check', () => {
       expect(existsSync(join(dir, bundle.fileName))).toBe(true);
       expect(log).toContain(bundle.fileName);
     }
+    expect(existsSync(join(dir, 'pins', 'rss.xml'))).toBe(true);
+    expect(log).toContain(join(dir, 'pins', 'rss.xml'));
+    expect(readFileSync(join(dir, 'pins', 'rss.xml'), 'utf8')).toContain(
+      'xmlns:media="http://search.yahoo.com/mrss/"'
+    );
 
     const fullContent = readFileSync(join(dir, 'llms-full.txt'), 'utf8');
     const elektrikContent = readFileSync(join(dir, 'llms-elektrik.txt'), 'utf8');

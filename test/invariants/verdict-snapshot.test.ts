@@ -48,6 +48,9 @@ interface PlanSnapshot {
 }
 
 const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
+  // Mit Aufnahme von AMP-012-powerstation-dc-out (Regel #40) steigt `notApplicable`
+  // auf allen sechs powerstation-freien Referenzplänen um +1; Verdikt, passed,
+  // failed, unprovable, decisionRatio und eventCounts bleiben unverändert.
   simple: {
     verdict: 'NON_COMPLIANT',
     certificateHash: '5d114c89e0ca933a',

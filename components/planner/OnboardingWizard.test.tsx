@@ -6,6 +6,8 @@ import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { useAppStore } from '../../lib/store';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { AC_230V_PRODUCT_SCOPE_NOTE } from '../../lib/verify/acScope';
+import { ConfirmDialogHost } from '../ui/ConfirmDialog';
+import { hasPendingAutoFit, resetViewportIntentForTests } from '../../lib/planner/viewportIntent';
 
 describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', () => {
   beforeEach(() => {
@@ -748,6 +750,92 @@ describe('OnboardingWizard — AUD-002 230-V-Grenze', () => {
       expect(screen.getByTestId('voltage-card-48v')).toHaveAttribute('aria-checked', 'true');
     } finally {
       useAppStore.setState({ sizingHandoff: {} });
+    }
+  });
+
+  it('wechselt beim Laden einer festen Vorlage aus Wasser-/Stromkreis-Ansicht auf electric/detail und erhält den Wasserplan', async () => {
+    resetViewportIntentForTests();
+    const waterNodes = [
+      {
+        id: 'w-tank',
+        type: 'freshWaterTank',
+        position: { x: 10, y: 10 },
+        data: { label: 'Frischwassertank', capacity: 100 },
+      },
+    ];
+    const waterEdges = [{ id: 'w-pipe', source: 'w-tank', target: 'w-pump', data: { pipeType: 'fresh' } }];
+    usePlannerStore.setState({
+      viewMode: 'water',
+      planView: 'circuits',
+      nodes: [],
+      edges: [],
+      waterNodes: waterNodes as never,
+      waterEdges: waterEdges as never,
+    });
+
+    const onComplete = vi.fn();
+    try {
+      render(
+        <>
+          <OnboardingWizard onComplete={onComplete} />
+          <ConfirmDialogHost />
+        </>
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Feste Vorlagen ansehen' }));
+      const templatesRegion = screen.getByRole('region', { name: 'Feste Vorlagen' });
+      fireEvent.click(within(templatesRegion).getByRole('button', { name: /Kastenwagen/ }));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+      await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+      expect(onComplete).toHaveBeenCalledWith('template');
+      expect(hasPendingAutoFit()).toBe(true);
+
+      const state = usePlannerStore.getState();
+      expect(state.viewMode).toBe('electric');
+      expect(state.planView).toBe('detail');
+      expect(state.nodes.length).toBeGreaterThan(0);
+      expect(state.waterNodes).toEqual(waterNodes);
+      expect(state.waterEdges).toEqual(waterEdges);
+    } finally {
+      resetViewportIntentForTests();
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', waterNodes: [], waterEdges: [] });
+    }
+  });
+
+  it('wechselt beim Starter-Fallback aus der Wasser-Ansicht auf electric/detail und fordert Auto-Fit an', async () => {
+    resetViewportIntentForTests();
+    usePlannerStore.setState({
+      viewMode: 'water',
+      planView: 'circuits',
+      nodes: [],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+    });
+
+    const onComplete = vi.fn();
+    try {
+      render(<OnboardingWizard onComplete={onComplete} />);
+
+      fireEvent.click(screen.getByTestId('vehicle-card-ducato-l2h2'));
+      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Quellen & Geräten' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
+
+      await waitFor(() => expect(useAppStore.getState().hasOnboarded).toBe(true));
+      expect(onComplete).toHaveBeenCalledWith('template');
+      expect(hasPendingAutoFit()).toBe(true);
+
+      const state = usePlannerStore.getState();
+      expect(state.viewMode).toBe('electric');
+      expect(state.planView).toBe('detail');
+      expect(state.vehicleTemplateId).toBe('ducato-l2h2');
+      expect(state.nodes.length).toBeGreaterThan(6);
+    } finally {
+      resetViewportIntentForTests();
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'detail' });
     }
   });
 });
