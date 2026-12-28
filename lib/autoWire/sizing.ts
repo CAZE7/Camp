@@ -10,6 +10,7 @@ import {
   mm2,
   scaleVolts,
   subtractVolts,
+  volts,
   ZERO_AMPS,
   ZERO_VOLTS,
   type Amps,
@@ -47,6 +48,7 @@ import {
   shortCircuitAtFuseA,
   type FuseType,
 } from '../shortCircuit'; // DOM-002
+import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { loadClassOf } from '../verify/graph';
 import { voltageDropBudgetPercent } from '../verify/physics';
 
@@ -303,12 +305,26 @@ export function sizeDcEdges(
     );
     return result.hasSupplyPath ? result.supply : result.any;
   };
-  const dropLimit = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_FRACTION);
-  const perEdgeCap = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION);
-  const loadDropBudgetOf = (loadNode: Node): { limit: Volts; edgeCap: Volts } => {
+  const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
+  const edgeNominalVoltage = (edge: CableEdge): Volts => {
+    const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
+    const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+    return island?.nominalVoltageV !== null && island?.nominalVoltageV !== undefined
+      ? volts(island.nominalVoltageV)
+      : sysVoltage;
+  };
+  const nodeNominalVoltage = (nodeId: string): Volts => {
+    const islandId = dcIslands.islandIdByNodeId.get(nodeId);
+    const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+    return island?.nominalVoltageV !== null && island?.nominalVoltageV !== undefined
+      ? volts(island.nominalVoltageV)
+      : sysVoltage;
+  };
+  const loadDropBudgetOf = (loadNode: Node, basisVoltage: Volts): { limit: Volts; edgeCap: Volts } => {
     const budgetFraction = voltageDropBudgetPercent(loadClassOf(loadNode)) / 100;
-    const limit = scaleVolts(sysVoltage, budgetFraction);
-    const edgeCap = limit < perEdgeCap ? limit : perEdgeCap;
+    const limit = scaleVolts(basisVoltage, budgetFraction);
+    const baseEdgeCap = scaleVolts(basisVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION);
+    const edgeCap = limit < baseEdgeCap ? limit : baseEdgeCap;
     return { limit, edgeCap };
   };
   // AUDIT ELE-007 / NsMp: Panel-Zuleitungen bekommen ihr Drop-Budget an der
@@ -326,9 +342,13 @@ export function sizeDcEdges(
     const targetNode = nodeMap.get(edge.target);
     const panel = solarPanelEndOf(sourceNode, targetNode);
     if (panel) return solarDropBudgetOf(edge);
+    const basisVoltage = edgeNominalVoltage(edge);
     const loadNode = dcLoadEndOf(sourceNode, targetNode);
-    if (loadNode) return loadDropBudgetOf(loadNode);
-    return { limit: dropLimit, edgeCap: perEdgeCap };
+    if (loadNode) return loadDropBudgetOf(loadNode, basisVoltage);
+    return {
+      limit: scaleVolts(basisVoltage, VDE_MAX_DC_DROP_FRACTION),
+      edgeCap: scaleVolts(basisVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION),
+    };
   };
 
   const sizeEdge = (edge: CableEdge, allowedOwn: Volts): Mm2 => {
@@ -429,7 +449,7 @@ export function sizeDcEdges(
 
   for (const loadNode of nodes) {
     if (loadNode.type !== 'consumer' && loadNode.type !== 'inverter') continue;
-    const loadDropLimit = loadDropBudgetOf(loadNode).limit;
+    const loadDropLimit = loadDropBudgetOf(loadNode, nodeNominalVoltage(loadNode.id)).limit;
     if (dropAt(loadNode.id) <= loadDropLimit) continue;
     const chain = chainOf(loadNode.id, new Set<string>());
     if (chain.length === 0) continue;
@@ -963,16 +983,15 @@ export function applyFuseTypes(
   allEdges: readonly CableEdge[] = dcEdges
 ): void {
   const batteries = nodes.filter((n) => n.type === 'battery');
+  const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   let solarTopology: ReturnType<typeof solarArrayTopologyOf> | undefined;
-
   for (const edge of dcEdges) {
     const data = edge.data;
     const fuseSizeA = Number(data?.fuseSize);
     if (!data || !(fuseSizeA > 0)) continue;
     if (data.edgeDomain === 'AC_230V') continue;
     if (isFuseType(data.fuseType) || Number(data.fuseBreakingCapacity) > 0) continue;
-
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     const isSolar = data.edgeDomain === 'Solar' || solarPanelEndOf(sourceNode, targetNode) !== undefined;
@@ -986,8 +1005,26 @@ export function applyFuseTypes(
       evalVoltage = pvContext.voltageV;
       ik = pvContext.faultCurrentA;
     } else {
-      evalVoltage = sysVoltage;
-      ik = shortCircuitAtFuseA(batteries, data.fuseOffset, data.crossSection, sysVoltage);
+      const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
+      const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+      if (
+        island &&
+        (island.status === 'voltage-conflict' ||
+          island.status === 'unassigned-bank-topology' ||
+          island.nominalVoltageV === null)
+      ) {
+        continue; // Inselspannung / Banktopologie nicht eindeutig → ehrlich nichts erfinden
+      }
+      evalVoltage = island?.nominalVoltageV ?? sysVoltage;
+      const bankId = island?.supplyingBank?.id;
+      ik = shortCircuitAtFuseA(
+        batteries,
+        data.fuseOffset,
+        data.crossSection,
+        evalVoltage,
+        dcIslands.batteryBanks,
+        bankId
+      );
       if (ik === null) continue; // Bank nicht schätzbar → ehrlich nichts erfinden
     }
 

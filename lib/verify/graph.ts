@@ -36,6 +36,7 @@ import {
 import type { Edge, Node } from '../domain/graph';
 import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
+import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { isFuseType, type FuseType } from '../shortCircuit';
 import { solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
@@ -603,6 +604,14 @@ export function nominalVoltageOfCable(cable: CableModel, systemVoltageV: number)
       ? cable.solarBasisVoltageV
       : toNumber(solarDropBasisVoltageOf());
   }
+  if (cable.dcIslandVoltageV === null) return Number.NaN;
+  if (
+    typeof cable.dcIslandVoltageV === 'number' &&
+    Number.isFinite(cable.dcIslandVoltageV) &&
+    cable.dcIslandVoltageV > 0
+  ) {
+    return cable.dcIslandVoltageV;
+  }
   return systemVoltageV;
 }
 
@@ -625,6 +634,11 @@ export function buildConductionGraph(
   const nodeById = new Map(nodeList.map((node) => [node.id, node]));
   const systemVoltageV = options.systemVoltageV ?? toNumber(getSystemVoltage(nodeList));
   const batteryBanks = deriveBatteryBanks(nodeList, getBaseBatteryVoltage(nodeList));
+  const dcVoltageIslands = resolveDcVoltageIslands(nodeList, edgeList, {
+    batteryBanks,
+    systemVoltageOverrideV: options.systemVoltageV,
+    fallbackVoltageV: systemVoltageV,
+  });
   const batteryNodes = new Map(
     nodeList.filter((node) => node.type === 'battery').map((node) => [node.id, node])
   );
@@ -779,6 +793,9 @@ export function buildConductionGraph(
       cableProtections = protectionsOf(data, edge.id, isAc);
     }
 
+    const dcIslandId = carrier === 'dc' ? dcVoltageIslands.islandIdByEdgeId.get(edge.id) : undefined;
+    const dcIsland = dcIslandId ? dcVoltageIslands.islandById.get(dcIslandId) : undefined;
+
     const cable: CableModel = {
       edgeId: edge.id,
       from,
@@ -788,6 +805,14 @@ export function buildConductionGraph(
       sourceDomain: edgeDomain,
       carrier,
       ...(solarBasisVoltageV !== undefined ? { solarBasisVoltageV } : {}),
+      ...(dcIsland !== undefined
+        ? {
+            dcIslandVoltageV: dcIsland.nominalVoltageV,
+            dcIslandBankId: dcIsland.supplyingBank?.id ?? null,
+            dcIslandRole: dcIsland.role,
+            dcIslandStatus: dcIsland.status,
+          }
+        : {}),
       lengthM,
       lengthIsAssumption: data?.lengthIsAssumption === true,
       crossSectionMm2: crossSection === null ? null : toNumber(crossSection),
@@ -904,6 +929,7 @@ export function buildConductionGraph(
     shunts,
     electroblocks,
     batteryBanks,
+    dcVoltageIslands,
     batteryNodes,
     systemVoltageV,
     context: options.context ?? 'VEHICLE',

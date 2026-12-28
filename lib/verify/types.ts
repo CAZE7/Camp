@@ -27,8 +27,9 @@
 import type { ElectroblockShuntRouting, ElectroblockTrennrelaisMode } from '../domain/electroblock';
 import type { Node } from '../domain/graph';
 import type { HandleDomainValue } from '../domain/handleDomains';
-import type { BatteryBankModel } from '../electricalGraph/batteryBank';
+import type { BankRole, BatteryBankModel } from '../electricalGraph/batteryBank';
 import type { CableCurrentExplanation } from '../electricalGraph/currentFlow';
+import type { DcIslandReason, DcVoltageIslandModel } from '../electricalGraph/dcVoltageIslands';
 import type { RootCause } from './rootCauses';
 
 // ============================================================================
@@ -453,6 +454,18 @@ export interface CableModel {
   carrier: 'dc' | 'ac' | 'solar' | 'water';
   /** Aufgelöste String-Vmp für Solar-Kabel (V); fehlt bei nicht-Solar-Kabeln. */
   solarBasisVoltageV?: number;
+  /**
+   * Aufgelöste Nennspannung der DC-Spannungsinsel (V); `null` bei Spannungskonflikt
+   * oder unentschiedener Banktopologie; `undefined` für AC/Solar/Wasser oder
+   * unzugeordnete Test-Fixtures.
+   */
+  dcIslandVoltageV?: number | null;
+  /** Eindeutige speisende Batteriebank-ID dieser DC-Insel (Starter oder Aufbau); `null` wenn mehrdeutig/unentschieden. */
+  dcIslandBankId?: string | null;
+  /** Rolle der speisenden Batteriebank (`'starter' | 'house'`), falls eindeutig. */
+  dcIslandRole?: BankRole | null;
+  /** Auflösungsstatus der DC-Spannungsinsel. */
+  dcIslandStatus?: DcIslandReason;
   /** Länge in Metern; `null` = nicht angegeben (nicht 0!). */
   lengthM: number | null;
   lengthIsAssumption: boolean;
@@ -526,6 +539,8 @@ export interface ConductionGraph {
   electroblocks: readonly ElectroblockModel[];
   /** Abgeleitetes Batteriebank-Modell (eine Bank-Autorität für Pass 2 und Pass 3). */
   batteryBanks: BatteryBankModel;
+  /** Aufgelöste DC-Spannungsinseln (eine Insel-Autorität für Pass 3 und Pass 4). */
+  dcVoltageIslands?: DcVoltageIslandModel;
   /** Batterieknoten nach ID (für Serien-Verbindungsprüfung `canConnectBatteriesInSeries`). */
   batteryNodes: ReadonlyMap<string, Node>;
   /** Systemspannung der DC-Auslegung in V (aus `getSystemVoltage`). */
