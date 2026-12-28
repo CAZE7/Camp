@@ -358,7 +358,7 @@ describe('Sidebar Component', () => {
       expect(screen.queryByText('Victron LiFePO4 12,8V 100Ah Smart')).not.toBeInTheDocument();
     });
 
-    it('zeigt Eigene Modelle an und erlaubt Umbenennen und Löschen ohne verschachtelte Buttons', () => {
+    it('zeigt Eigene Modelle als semantische Liste an und erlaubt Pfeilnavigation, Umbenennen und Löschen ohne Listbox-Verstoß', () => {
       window.localStorage.setItem(
         'elektroplaner-custom-presets-v1',
         JSON.stringify([
@@ -388,19 +388,46 @@ describe('Sidebar Component', () => {
       );
       try {
         render(<Sidebar />);
+        const customSection = screen.getByTestId('sidebar-custom-presets-section');
         expect(screen.getByRole('button', { name: /Eigene Modelle/i })).toBeInTheDocument();
-        expect(screen.getByText('Mein Lynx Custom')).toBeInTheDocument();
 
-        // Rename custom preset
+        // Semantische Liste statt role="listbox" mit unzulässigen Kind-Buttons
+        const customList = within(customSection).getByRole('list', { name: 'Eigene Modelle' });
+        const customItems = within(customList).getAllByRole('listitem');
+        expect(customItems).toHaveLength(1);
+        expect(within(customSection).queryByRole('listbox')).not.toBeInTheDocument();
+        expect(within(customSection).queryByRole('option')).not.toBeInTheDocument();
+
+        const customTileButton = within(customItems[0]!).getByRole('button', {
+          name: /Hinzufügen: Mein Lynx Custom\./,
+        });
+        expect(customTileButton).not.toHaveAttribute('role');
+        expect(customTileButton).not.toHaveAttribute('aria-selected');
+
+        // Fokus markiert die Zeile per data-selected und Pfeilnavigation funktioniert
+        act(() => {
+          customTileButton.focus();
+        });
+        expect(customTileButton).toHaveAttribute('data-selected', 'true');
+        fireEvent.keyDown(customTileButton, { key: 'ArrowUp' });
+        expect(document.activeElement).not.toBe(customTileButton);
+        expect(document.activeElement).toHaveAttribute('data-testid', 'sidebar-item');
+        fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowDown' });
+        expect(document.activeElement).toBe(customTileButton);
+
+        // Rename custom preset (Formular sitzt gültig im <li>)
         fireEvent.click(screen.getByTestId('custom-preset-rename'));
+        const renameForm = within(customList).getByTestId('custom-preset-rename-form');
+        expect(renameForm.closest('li')).toBeInTheDocument();
         const renameInput = screen.getByLabelText(/Neuer Name für Mein Lynx Custom/i);
         fireEvent.change(renameInput, { target: { value: 'Mein Lynx 1000A' } });
         fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
         expect(screen.getByText('Mein Lynx 1000A')).toBeInTheDocument();
 
-        // Delete custom preset
+        // Delete custom preset — leere Liste wird nicht mehr gerendert
         fireEvent.click(screen.getByTestId('custom-preset-delete'));
         expect(screen.queryByText('Mein Lynx 1000A')).not.toBeInTheDocument();
+        expect(within(customSection).queryByRole('list', { name: 'Eigene Modelle' })).not.toBeInTheDocument();
       } finally {
         window.localStorage.removeItem('elektroplaner-custom-presets-v1');
       }
