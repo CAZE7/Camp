@@ -277,6 +277,45 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     expect(check.events.filter((event) => event.entity.id === 'e-pv')).toEqual([]);
   });
 
+  it('überspringt no-battery-DC-Inseln (z. B. isolierter Powerstation-Kreis neben unverbundener Batterie)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat-unrelated', 'battery', {
+          label: 'Unverbundene Hausbatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 3,
+        }),
+        fixtureNode('ps-1', 'powerstation', {
+          label: 'Powerstation',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          maxDcOutAmps: 10,
+        }),
+        fixtureNode('load-1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 8 }),
+      ],
+      edges: [
+        fixtureEdge('e-ps-plus', 'ps-1', 'dc_out_plus', 'load-1', 'plus', {
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-ps-minus', 'ps-1', 'dc_out_minus', 'load-1', 'minus', {
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const check = checkBreakingCapacity(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.evaluatedEntities).toBe(0);
+    expect(check.events).toEqual([]);
+  });
+
   it('meldet UNPROVABLE ohne Quellenmodell (weder Innenwiderstand noch Kapazität/Chemie)', () => {
     const plan = basePlan();
     plan.nodes = plan.nodes.map((node) =>
@@ -3113,6 +3152,90 @@ describe('lib/verify/ampacity — AMP-012 (12-V-DC-Ausgang Powerstation)', () =>
       edges: [],
     };
     const result = checkPowerstationDcOutAmpacity(contextOf(idlePlan));
+    expect(result.status).toBe('PASS');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toEqual([]);
+  });
+
+  it('erkennt 12-V-Überlast auch bei umgekehrt gezogener Kante (Verbraucher → Powerstation dc_out_plus)', () => {
+    // 180 W / (12 V × 0,9375) = 16 A > 10 A — Kante verläuft von load-1:plus nach ps-1:dc_out_plus.
+    const reversedPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('ps-1', 'powerstation', {
+          label: 'EcoFlow DELTA 2',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          maxDcOutAmps: 10,
+        }),
+        fixtureNode('load-1', 'consumer', {
+          label: '12-V-Verbraucher',
+          watts: 180,
+          hours: 2,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-dc-plus-rev', 'load-1', 'plus', 'ps-1', 'dc_out_plus', {
+          crossSection: 6,
+          length: 2,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-dc-minus-rev', 'load-1', 'minus', 'ps-1', 'dc_out_minus', {
+          crossSection: 6,
+          length: 2,
+        }),
+      ],
+    };
+    const result = checkPowerstationDcOutAmpacity(contextOf(reversedPlan));
+    expect(result.status).toBe('FAIL');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toHaveLength(1);
+    const event = result.events[0]!;
+    expect(event.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(event.kind).toBe('VIOLATION');
+    expect(event.entity).toEqual({ kind: 'node', id: 'ps-1' });
+    expect(event.calculatedValue).toBeCloseTo(16, 3);
+    expect(event.allowedLimit).toBe(10);
+  });
+
+  it('ignoriert umgekehrt gezogene dc_in_plus-, ac_out- und Minus-Kanten an der Powerstation', () => {
+    const planWithOtherHandles: FixturePlan = {
+      nodes: [
+        fixtureNode('ps-1', 'powerstation', {
+          label: 'EcoFlow DELTA 2',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          maxDcOutAmps: 10,
+        }),
+        fixtureNode('load-dc', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+        fixtureNode('charger-in', 'consumer', { label: '12-V-Ladeeingang', watts: 240, hours: 1 }),
+        fixtureNode('load-ac', 'acConsumer', { label: 'Wasserkocher', watts: 1200, hours: 0.2 }),
+      ],
+      edges: [
+        // 60 W / (12 V × 0,9375) = 5,33 A ≤ 10 A auf umgekehrter dc_out_plus-Kante
+        fixtureEdge('e-dc-out-rev', 'load-dc', 'plus', 'ps-1', 'dc_out_plus', {
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-dc-minus-rev', 'load-dc', 'minus', 'ps-1', 'dc_out_minus', {
+          crossSection: 2.5,
+          length: 2,
+        }),
+        // Nicht-DC-Out-Handles auf ps-1 dürfen nicht in die 12-V-Ausgangssumme einfließen
+        fixtureEdge('e-dc-in-rev', 'charger-in', 'plus', 'ps-1', 'dc_in_plus', {
+          crossSection: 6,
+          length: 2,
+        }),
+        fixtureEdge('e-ac-out-rev', 'load-ac', 'ac_in', 'ps-1', 'ac_out', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const result = checkPowerstationDcOutAmpacity(contextOf(planWithOtherHandles));
     expect(result.status).toBe('PASS');
     expect(result.evaluatedEntities).toBe(1);
     expect(result.events).toEqual([]);
