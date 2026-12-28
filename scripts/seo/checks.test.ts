@@ -1408,6 +1408,43 @@ describe('Calculator-Code-Split', () => {
     ).toEqual([]);
   });
 
+  it('meldet geleakte Rechner-Referenzrechnungen und Berechnungsmodule in rechnerfreien Routen-Bundles', () => {
+    const summaryLeakChunks: Record<string, string> = {
+      '/chunks/article.js': 'const label = "Standard-Referenzrechnung";',
+      '/chunks/calculators.js': 'console.log("leer");',
+    };
+    const summaryFindings = checkCalculatorBundles('out/article/index.html', page, {
+      resolveChunk: (source) => summaryLeakChunks[source] ?? null,
+    });
+    expect(summaryFindings.map((finding) => finding.rule)).toContain('rechner-summary-bundle');
+
+    // Auch auf einer Rechnerseite darf die serverseitige Referenzrechnung nicht ins Client-JS rutschen.
+    const summaryOnCalcRoute = checkCalculatorBundles('out/rechner/batteriekapazitaet/index.html', page, {
+      resolveChunk: (source) => summaryLeakChunks[source] ?? null,
+      allowed: ['batteriekapazitaet'],
+    });
+    expect(summaryOnCalcRoute.map((finding) => finding.rule)).toContain('rechner-summary-bundle');
+
+    const sizingLeakChunks: Record<string, string> = {
+      '/chunks/article.js':
+        'throw new Error("VDE_SIZES ist leer"); throw new Error("VDE_BATTERY_DOD kennt sie nicht");',
+      '/chunks/calculators.js': 'console.log("leer");',
+    };
+    const sizingFindings = checkCalculatorBundles('out/article/index.html', page, {
+      resolveChunk: (source) => sizingLeakChunks[source] ?? null,
+    });
+    expect(sizingFindings).toHaveLength(2);
+    expect(sizingFindings.every((finding) => finding.rule === 'rechner-sizing-bundle')).toBe(true);
+
+    // Auf einer Seite mit erlaubtem Rechner dürfen Berechnungsmodule im Initial-Bundle stehen.
+    expect(
+      checkCalculatorBundles('out/elektrik-planung/index.html', page, {
+        resolveChunk: (source) => sizingLeakChunks[source] ?? null,
+        allowed: ['kabelquerschnitt'],
+      })
+    ).toEqual([]);
+  });
+
   it('hält die gemessene Erstaufbaugröße innerhalb eines klaren Seitenbudgets', () => {
     expect(checkInitialScriptBudget('out/article/index.html', 700 * 1024, 700 * 1024)).toEqual([]);
     expect(checkInitialScriptBudget('out/article/index.html', 701 * 1024, 700 * 1024)[0]?.rule).toBe(

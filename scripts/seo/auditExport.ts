@@ -115,20 +115,23 @@ const ERLAUBTE_BIBLIOTHEKEN: Record<string, readonly HeavyLibrary[]> = {
  * geschehen, als die Zeichenanwendung auf die eigene Route `/planer/` umzog.
  */
 const INITIAL_SCRIPT_BUDGETS: Record<string, number> = {
-  default: 700 * 1024,
   /**
-   * `/elektrik-planung/` brauchte früher eine Ausnahme (750 KiB), weil die
-   * Seite den Planer einbettete. Seit dem Umzug der Anwendung auf `/planer/`
-   * lädt sie nur noch Rechner und Redaktion: gemessen 643,6 KiB (2026-10-11,
-   * `NEXT_PUBLIC_BASE_PATH=/Camp npm run build`) — die Ausnahme ist entfernt,
-   * es gilt wieder das Standardbudget.
-   *
-   * `/planer/` trägt bewusst KEINEN Eintrag: Die Anwendung ist 606,9 KiB
-   * schwer im Erstaufbau und liegt damit unter dem Standard. React Flow, ELK
-   * und Dagre kommen erst mit dem dynamisch nachgeladenen `PlannerInner`
-   * (`components/Planner.tsx`, `ssr: false`) — ein statischer Import würde
-   * sowohl dieses Budget als auch `bundle-schwer` reißen.
+   * Standardbudget nach Entkopplung der Rechner-Slots aus `SeoPage` und
+   * Serverseitig-Rendering von `CalculatorSummaryFallback`: rechnerfreie
+   * `SeoPage`-Routen liegen bei ~633,1 KiB, die 7 `SeoPage`-Rechnerrouten bei
+   * ~634,9 KiB und `/planer/` bei ~657,9 KiB.
    */
+  default: 660 * 1024,
+  /**
+   * `/camper-elektrik/ladebooster/` bündelt zusätzlich das interaktive
+   * Vergleichs-Skript (`LadeboosterVergleichBehavior`): gemessen ~682,0 KiB.
+   */
+  '/camper-elektrik/ladebooster/': 695 * 1024,
+  /**
+   * `/elektrik-planung/` bettet `KabelquerschnittRechner` direkt ohne `SeoPage`
+   * ein: gemessen ~700,0 KiB.
+   */
+  '/elektrik-planung/': 710 * 1024,
   '/tools/heizung/': 900 * 1024,
   '/tools/dach/': 1100 * 1024,
   '/ki-assistent/': 700 * 1024,
