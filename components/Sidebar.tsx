@@ -18,7 +18,14 @@ import { ComponentTile } from './sidebar/ComponentTile';
 import { CustomPresetManagerModal } from './sidebar/CustomPresetManagerModal';
 import { SidebarSearch } from './sidebar/SidebarSearch';
 import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
-import { usePlannerStore } from '../store/usePlannerStore';
+import type { PlannerState } from '../store/slices/types';
+import { useRevisionGatedSnapshot } from './planner/hooks/useRevisionGatedSnapshot';
+
+const EMPTY_NODES: PlannerState['nodes'] = [];
+
+function readElectricNodes(state: PlannerState) {
+  return state.nodes ?? EMPTY_NODES;
+}
 
 interface SidebarProps {
   mode?: 'electric' | 'water';
@@ -59,19 +66,11 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const brandSelectRef = useRef<HTMLSelectElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchAnnounceTimerRef = useRef<number | null>(null);
-  const electricalRevision = usePlannerStore((state) => state.electricalRevision);
-  // Fallback für isolierte Unit-Test-Mocks ohne `electricalRevision`: im
-  // produktiven Store ist `electricalRevision` immer eine Zahl, sodass dort
-  // keine Subscription auf `state.nodes` entsteht.
-  const fallbackNodes = usePlannerStore((state) =>
-    typeof state.electricalRevision === 'number' ? null : (state.nodes ?? [])
+  const { snapshot: electricNodes } = useRevisionGatedSnapshot('electricalRevision', readElectricNodes);
+  const derivedSystemVoltage = useMemo(
+    () => (mode !== 'electric' ? 12 : getDisplaySystemVoltage(electricNodes)),
+    [mode, electricNodes]
   );
-  const derivedSystemVoltage = useMemo(() => {
-    if (mode !== 'electric') return 12;
-    const nodes = fallbackNodes ?? usePlannerStore.getState().nodes ?? [];
-    return getDisplaySystemVoltage(nodes);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Systemspannung wird gezielt bei Änderungen von electricalRevision (bzw. fallbackNodes in Teil-Mocks) neu abgeleitet.
-  }, [mode, electricalRevision, fallbackNodes]);
   const activeComponents = useComponentCatalog(mode);
   const {
     systemVoltage,

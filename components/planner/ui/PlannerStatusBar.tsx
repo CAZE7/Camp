@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
+import type { PlannerState } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { PLANNER_SNAP_GRID } from '../constants';
 import { usePlannerFindingCounts } from '../hooks/usePlannerValidation';
+import { useRevisionGatedSnapshot } from '../hooks/useRevisionGatedSnapshot';
 import { getSystemVoltage } from '../utils/voltage';
 import { classifySystemVoltage } from '../../../lib/electricalGraph/powerSystem';
 import { verifyWaterPlan } from '../../../lib/water';
@@ -33,43 +35,51 @@ function LiveZoomReadout() {
  * Warnzentrale (Live-Region), Umfang und Speicherzustand aus der Menüleiste.
  * Rollende Koordinaten und doppelte Ansagen wären für Screenreader-Rauschen.
  */
+const EMPTY_NODES: PlannerState['nodes'] = [];
+const EMPTY_WATER_NODES: PlannerState['waterNodes'] = [];
+const EMPTY_WATER_EDGES: PlannerState['waterEdges'] = [];
+
+function readElectricNodes(state: PlannerState) {
+  return state.nodes ?? EMPTY_NODES;
+}
+
+function readWaterGraph(state: PlannerState) {
+  return {
+    waterNodes: state.waterNodes ?? EMPTY_WATER_NODES,
+    waterEdges: state.waterEdges ?? EMPTY_WATER_EDGES,
+    electricNodes: state.nodes ?? EMPTY_NODES,
+  };
+}
+
+function selectWaterGraphCountsKey(state: PlannerState): string {
+  const isWater = state.viewMode === 'water';
+  const nodeCount = isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0);
+  const edgeCount = isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0);
+  return `${nodeCount}:${edgeCount}`;
+}
+
 export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
   const coordsRef = useRef<HTMLSpanElement>(null);
   const { screenToFlowPosition } = useReactFlow();
-  const {
-    viewMode,
-    planView,
-    nodeCount,
-    edgeCount,
-    electricalRevision,
-    contentRevision,
-    fallbackNodes,
-    fallbackWaterNodes,
-    fallbackWaterEdges,
-  } = usePlannerStore(
+  const { viewMode, planView, nodeCount, edgeCount } = usePlannerStore(
     useShallow((state) => {
       const isWater = state.viewMode === 'water';
-      const hasElectricalRev = typeof state.electricalRevision === 'number';
-      const hasContentRev = typeof state.contentRevision === 'number';
       return {
         viewMode: state.viewMode,
         planView: state.planView ?? 'detail',
         nodeCount: isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0),
         edgeCount: isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0),
-        electricalRevision: state.electricalRevision,
-        contentRevision: state.contentRevision,
-        fallbackNodes: hasElectricalRev ? null : (state.nodes ?? []),
-        fallbackWaterNodes: hasContentRev ? null : (state.waterNodes ?? []),
-        fallbackWaterEdges: hasContentRev ? null : (state.waterEdges ?? []),
       };
     })
   );
+  const { snapshot: electricNodes } = useRevisionGatedSnapshot('electricalRevision', readElectricNodes);
+  const { snapshot: waterGraph } = useRevisionGatedSnapshot(
+    'contentRevision',
+    readWaterGraph,
+    selectWaterGraphCountsKey
+  );
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
-  const sysVoltage = useMemo(() => {
-    const nodes = fallbackNodes ?? usePlannerStore.getState().nodes ?? [];
-    return getSystemVoltage(nodes);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Systemspannung wird gezielt bei Änderungen von electricalRevision (bzw. fallbackNodes in Teil-Mocks) neu abgeleitet.
-  }, [electricalRevision, fallbackNodes]);
+  const sysVoltage = useMemo(() => getSystemVoltage(electricNodes), [electricNodes]);
   const dcLabel = useMemo(() => {
     const vClass = classifySystemVoltage(sysVoltage);
     const resolvedDcLabel = vClass === '24V' ? '24 V' : vClass === '48V' ? '48 V' : '12 V';
@@ -77,24 +87,13 @@ export function PlannerStatusBar({ zoom }: PlannerStatusBarProps) {
   }, [sysVoltage]);
   const waterSummary = useMemo(() => {
     if (viewMode !== 'water') return null;
-    const state = usePlannerStore.getState();
     return verifyWaterPlan({
-      waterNodes: fallbackWaterNodes ?? state.waterNodes ?? [],
-      waterEdges: fallbackWaterEdges ?? state.waterEdges ?? [],
-      electricNodes: fallbackNodes ?? state.nodes ?? [],
+      waterNodes: waterGraph.waterNodes,
+      waterEdges: waterGraph.waterEdges,
+      electricNodes: waterGraph.electricNodes,
       systemVoltage: sysVoltage,
     }).summary;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Hydraulik-Zusammenfassung wird gezielt bei Änderungen von contentRevision / viewMode / sysVoltage neu berechnet.
-  }, [
-    viewMode,
-    contentRevision,
-    nodeCount,
-    edgeCount,
-    fallbackWaterNodes,
-    fallbackWaterEdges,
-    fallbackNodes,
-    sysVoltage,
-  ]);
+  }, [viewMode, waterGraph, sysVoltage]);
   const {
     critical: criticalCount,
     warning: warningCount,

@@ -1,8 +1,10 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
+import type { PlannerState } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { useAppStore } from '../../../lib/store';
 import { useDashboardMetrics } from '../hooks/useDashboardMetrics';
+import { useRevisionGatedSnapshot } from '../hooks/useRevisionGatedSnapshot';
 import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
@@ -22,6 +24,17 @@ import {
 const EMPTY_NODES: Node[] = [];
 const EMPTY_EDGES: Edge[] = [];
 
+function readElectricGraphSnapshot(state: PlannerState) {
+  return {
+    nodes: state.nodes ?? EMPTY_NODES,
+    edges: state.edges ?? EMPTY_EDGES,
+  };
+}
+
+function selectHasNodes(state: PlannerState): boolean {
+  return (state.nodes?.length ?? 0) > 0;
+}
+
 export function useEnergyBalanceState() {
   const [fallbackRegionId, setFallbackRegionId] = useState<SolarRegionId>(DEFAULT_SOLAR_REGION_ID);
   const [fallbackMonth, setFallbackMonth] = useState<SolarMonth | null>(null);
@@ -34,10 +47,12 @@ export function useEnergyBalanceState() {
   const [fallbackShoreHoursOverride, setFallbackShoreHoursOverride] = useState<number | undefined>(undefined);
 
   const {
-    electricalRevision,
-    hasNodes,
-    fallbackNodes,
-    fallbackEdges,
+    snapshot: { nodes, edges },
+    revision: electricalRevision,
+  } = useRevisionGatedSnapshot('electricalRevision', readElectricGraphSnapshot, selectHasNodes);
+  const hasNodes = nodes.length > 0;
+
+  const {
     waterNodes,
     season,
     viewMode,
@@ -56,48 +71,26 @@ export function useEnergyBalanceState() {
     storeShoreHoursOverride,
     setStoreShoreHoursOverride,
   } = usePlannerStore(
-    useShallow((state) => {
-      const hasRevision = typeof state.electricalRevision === 'number';
-      return {
-        electricalRevision: state.electricalRevision,
-        hasNodes: (state.nodes?.length ?? 0) > 0,
-        // Fallback für isolierte Unit-Test-Mocks ohne `electricalRevision`: im
-        // produktiven Store ist `electricalRevision` immer eine Zahl, sodass dort
-        // keine Subscription auf `state.nodes`/`state.edges` entsteht.
-        fallbackNodes: hasRevision ? null : state.nodes,
-        fallbackEdges: hasRevision ? null : state.edges,
-        waterNodes: state.waterNodes,
-        season: state.season,
-        viewMode: state.viewMode,
-        storeRegionId: state.energyBalanceRegionId,
-        setStoreRegionId: state.setEnergyBalanceRegionId,
-        storeMonth: state.energyBalanceMonth,
-        setStoreMonth: state.setEnergyBalanceMonth,
-        storeManualYieldOpen: state.energyBalanceManualYieldOpen,
-        setStoreManualYieldOpen: state.setEnergyBalanceManualYieldOpen,
-        storeManualYieldInput: state.energyBalanceManualYieldInput,
-        setStoreManualYieldInput: state.setEnergyBalanceManualYieldInput,
-        storeDrivingHoursOverride: state.energyBalanceDrivingHoursOverride,
-        setStoreDrivingHoursOverride: state.setEnergyBalanceDrivingHoursOverride,
-        storeShoreEnabled: state.energyBalanceShoreEnabled,
-        setStoreShoreEnabled: state.setEnergyBalanceShoreEnabled,
-        storeShoreHoursOverride: state.energyBalanceShoreHoursOverride,
-        setStoreShoreHoursOverride: state.setEnergyBalanceShoreHoursOverride,
-      };
-    })
+    useShallow((state) => ({
+      waterNodes: state.waterNodes,
+      season: state.season,
+      viewMode: state.viewMode,
+      storeRegionId: state.energyBalanceRegionId,
+      setStoreRegionId: state.setEnergyBalanceRegionId,
+      storeMonth: state.energyBalanceMonth,
+      setStoreMonth: state.setEnergyBalanceMonth,
+      storeManualYieldOpen: state.energyBalanceManualYieldOpen,
+      setStoreManualYieldOpen: state.setEnergyBalanceManualYieldOpen,
+      storeManualYieldInput: state.energyBalanceManualYieldInput,
+      setStoreManualYieldInput: state.setEnergyBalanceManualYieldInput,
+      storeDrivingHoursOverride: state.energyBalanceDrivingHoursOverride,
+      setStoreDrivingHoursOverride: state.setEnergyBalanceDrivingHoursOverride,
+      storeShoreEnabled: state.energyBalanceShoreEnabled,
+      setStoreShoreEnabled: state.setEnergyBalanceShoreEnabled,
+      storeShoreHoursOverride: state.energyBalanceShoreHoursOverride,
+      setStoreShoreHoursOverride: state.setEnergyBalanceShoreHoursOverride,
+    }))
   );
-
-  const { nodes, edges } = useMemo(() => {
-    if (typeof electricalRevision !== 'number') {
-      return {
-        nodes: fallbackNodes ?? EMPTY_NODES,
-        edges: fallbackEdges ?? EMPTY_EDGES,
-      };
-    }
-    const state = usePlannerStore.getState();
-    return { nodes: state.nodes, edges: state.edges };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Snapshot der elektrischen Knoten/Kanten wird gezielt bei Änderungen von electricalRevision (bzw. hasNodes/fallback in Teil-Mocks) neu gelesen.
-  }, [electricalRevision, hasNodes, fallbackNodes, fallbackEdges]);
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts) ?? 0;
 
   // In Produktion sind die Store-Setter immer vorhanden; der Fallback greift nur

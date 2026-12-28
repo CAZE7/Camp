@@ -2,8 +2,10 @@
 
 import type React from 'react';
 import { createContext, useContext, useEffect, useMemo } from 'react';
+import type { PlannerState } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { useLiveValidation, useVerificationReport, type ValidationWarning } from './useLiveValidation';
+import { useRevisionGatedSnapshot } from './useRevisionGatedSnapshot';
 import { buildDomainWarnings, warningToPlannerError } from '../utils/domainWarnings';
 import { verificationSummary, type VerificationSummary } from '../utils/verificationWarnings';
 import { nextStepSummary } from '../utils/verificationActions';
@@ -142,46 +144,32 @@ const EMPTY_VERIFICATION_SUMMARY: VerificationSummary = {
  * genau EINMAL pro elektrischer Graph-Revision (ohne Neuberechnung bei
  * reinen Positions-, Auswahl- oder Zoom-Updates).
  */
+function readElectricGraphSnapshot(state: PlannerState) {
+  return {
+    nodes: state.nodes,
+    edges: state.edges,
+  };
+}
+
+function readWaterGraphSnapshot(state: PlannerState) {
+  return {
+    waterNodes: state.waterNodes,
+    waterEdges: state.waterEdges,
+  };
+}
+
 export function useComputePlannerValidation(): PlannerValidationState {
-  const electricalRevision = usePlannerStore((state) => state.electricalRevision);
-  // Fallback für isolierte Unit-Test-Mocks ohne `electricalRevision`: im
-  // produktiven Store ist `electricalRevision` immer eine Zahl, sodass dort
-  // keine Subscription auf `state.nodes`/`state.edges` entsteht.
-  const fallbackNodes = usePlannerStore((state) =>
-    typeof state.electricalRevision === 'number' ? null : state.nodes
-  );
-  const fallbackEdges = usePlannerStore((state) =>
-    typeof state.electricalRevision === 'number' ? null : state.edges
-  );
+  const {
+    snapshot: { nodes, edges },
+    revision: electricalRevision,
+  } = useRevisionGatedSnapshot('electricalRevision', readElectricGraphSnapshot);
   const viewMode = usePlannerStore((state) => state.viewMode);
-  const contentRevision = usePlannerStore((state) => state.contentRevision);
-  const fallbackWaterNodes = usePlannerStore((state) =>
-    typeof state.contentRevision === 'number' ? null : state.waterNodes
-  );
-  const fallbackWaterEdges = usePlannerStore((state) =>
-    typeof state.contentRevision === 'number' ? null : state.waterEdges
-  );
+  const {
+    snapshot: { waterNodes, waterEdges },
+  } = useRevisionGatedSnapshot('contentRevision', readWaterGraphSnapshot);
   const waterWarning = usePlannerStore((state) => state.waterWarning);
   const lockedMutationErrors = usePlannerStore((state) => state.lockedMutationErrors);
   const autoWireReport = usePlannerStore((state) => state.autoWireReport);
-
-  const { nodes, edges } = useMemo(() => {
-    if (fallbackNodes !== null && fallbackEdges !== null) {
-      return { nodes: fallbackNodes, edges: fallbackEdges };
-    }
-    const state = usePlannerStore.getState();
-    return { nodes: state.nodes, edges: state.edges };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Snapshot der elektrischen Knoten/Kanten wird gezielt bei Änderungen von electricalRevision (bzw. fallbackNodes/fallbackEdges in Teil-Mocks) neu gelesen.
-  }, [electricalRevision, fallbackNodes, fallbackEdges]);
-
-  const { waterNodes, waterEdges } = useMemo(() => {
-    if (fallbackWaterNodes !== null && fallbackWaterEdges !== null) {
-      return { waterNodes: fallbackWaterNodes, waterEdges: fallbackWaterEdges };
-    }
-    const state = usePlannerStore.getState();
-    return { waterNodes: state.waterNodes, waterEdges: state.waterEdges };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Snapshot der Wasser-Knoten/-Kanten wird gezielt bei Änderungen von contentRevision (bzw. fallbackWaterNodes/fallbackWaterEdges in Teil-Mocks) neu gelesen.
-  }, [contentRevision, fallbackWaterNodes, fallbackWaterEdges]);
 
   const verificationReport = useVerificationReport(
     nodes,
