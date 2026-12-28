@@ -212,7 +212,9 @@ export function evaluateDesignBudget(
     const queue = [...batteryIds];
     const passthroughTypes = pole === 'plus' ? new Set(['mainSwitch', 'fuse']) : new Set(['shunt', 'fuse']);
     const distributionTypes =
-      pole === 'plus' ? new Set(['mainSwitch', 'busbar']) : new Set(['shunt', 'busbar']);
+      pole === 'plus'
+        ? new Set(['mainSwitch', 'busbar', 'fusedBusbar'])
+        : new Set(['shunt', 'busbar', 'fusedBusbar']);
 
     while (queue.length > 0) {
       const currentId = queue.shift()!;
@@ -307,7 +309,9 @@ export function evaluateDesignBudget(
           ? 'Batterie-Hauptschalter'
           : node.type === 'shunt'
             ? 'Batteriemonitor (Shunt)'
-            : 'Sammelschiene';
+            : node.type === 'fusedBusbar'
+              ? 'Sicherungsverteiler'
+              : 'Sammelschiene';
       const rawLabel = (node.data as Record<string, unknown> | undefined)?.label;
       const nodeLabel =
         typeof rawLabel === 'string' && rawLabel.trim().length > 0 ? rawLabel.trim() : node.id;
