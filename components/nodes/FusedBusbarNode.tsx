@@ -35,7 +35,7 @@ const FusedBusbarNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<FusedBusbarNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { canEdit, editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const slots = readFusedBusbarSlots(data);
@@ -60,8 +60,11 @@ const FusedBusbarNode = function ({
         />
       ) : (
         <div
-          className="mb-1 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Sicherungsverteiler')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Sicherungsverteiler',
+            'mb-1 text-center text-sm font-bold'
+          )}
           title={data.label || 'Sicherungsverteiler'}
         >
           {data.label || 'Sicherungsverteiler'}
@@ -87,9 +90,12 @@ const FusedBusbarNode = function ({
           </span>
         ) : (
           <span
-            className="measure cursor-text rounded-full border border-border px-2 py-0.5 font-semibold text-foreground"
-            onDoubleClick={() => handleDoubleClick('rating', railRating)}
-            title="Doppelklick zum Bearbeiten der Sammelschienen-Belastbarkeit"
+            {...getEditableFieldProps(
+              'rating',
+              railRating,
+              'measure rounded-full border border-border px-2 py-0.5 font-semibold text-foreground'
+            )}
+            title={canEdit ? 'Doppelklick zum Bearbeiten der Sammelschienen-Belastbarkeit' : undefined}
           >
             {railRating} A Bus
           </span>

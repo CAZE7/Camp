@@ -15,7 +15,7 @@ const ShorePowerNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<ShorePowerNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const hasRcd = data.hasRcd === true;
@@ -45,8 +45,11 @@ const ShorePowerNode = function ({
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Landstromanschluss')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Landstromanschluss',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Landstromanschluss'}
         >
           {data.label || 'Landstromanschluss'}

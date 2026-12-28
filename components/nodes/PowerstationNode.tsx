@@ -31,7 +31,7 @@ const PowerstationNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<PowerstationNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
 
@@ -64,8 +64,11 @@ const PowerstationNode = function ({
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || defaultTitle)}
+          {...getEditableFieldProps(
+            'label',
+            data.label || defaultTitle,
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || defaultTitle}
         >
           {data.label || defaultTitle}

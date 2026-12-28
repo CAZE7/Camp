@@ -20,7 +20,7 @@ const TransferSwitchNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<TransferSwitchNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const amps = shownTransferAmps(data.transferSwitchAmps);
@@ -43,8 +43,11 @@ const TransferSwitchNode = function ({
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Netzvorrangschaltung')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Netzvorrangschaltung',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Netzvorrangschaltung'}
         >
           {data.label || 'Netzvorrangschaltung'}

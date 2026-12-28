@@ -10,7 +10,7 @@ import { formatNumberDe } from './formatNumber';
 import { ElectricTerminal } from './ElectricTerminal';
 
 const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<ConsumerNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
 
@@ -31,8 +31,11 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Verbraucher')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Verbraucher',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Verbraucher'}
         >
           {data.label || 'Verbraucher'}
@@ -50,7 +53,7 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('watts', data.watts || 0)}>
+          <div {...getEditableFieldProps('watts', data.watts || 0)}>
             Leistung: {formatNumberDe(data.watts ?? 0)} W
           </div>
         )}
@@ -65,7 +68,7 @@ const ConsumerNode = function ({ id, data, isConnectable, selected }: PlannerNod
             onKeyDown={handleKeyDown}
           />
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('hours', data.hours || 0)}>
+          <div {...getEditableFieldProps('hours', data.hours || 0)}>
             Nutzung: {formatNumberDe(data.hours ?? 0)} h/Tag
           </div>
         )}

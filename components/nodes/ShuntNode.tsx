@@ -16,7 +16,7 @@ function shownShuntRating(rating: unknown): number | null {
 }
 
 const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<ShuntNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const ratingA = shownShuntRating(data.rating);
@@ -38,8 +38,11 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Batteriemonitor (Shunt)')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Batteriemonitor (Shunt)',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Batteriemonitor (Shunt)'}
         >
           {data.label || 'Batteriemonitor (Shunt)'}
@@ -64,8 +67,7 @@ const ShuntNode = function ({ id, data, isConnectable, selected }: PlannerNodePr
         ) : (
           <div
             data-testid="shunt-rating"
-            className="cursor-text font-mono text-[11px] tabular-nums"
-            onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}
+            {...getEditableFieldProps('rating', data.rating ?? '', 'font-mono text-[11px] tabular-nums')}
           >
             {ratingA !== null ? `Dauerstrom: ${ratingA} A` : 'Dauerstrom: nicht angegeben'}
           </div>
