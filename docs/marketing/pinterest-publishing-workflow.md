@@ -179,4 +179,26 @@ PINTEREST_ACCESS_TOKEN="<runtime-token>" \
 
 1. Inspect the appended JSONL log (`/tmp/pinterest-publish-log.jsonl`) containing `runId`, `timestamp`, `boardId`, `pinId`, `destinationUrl`, `approvedBy`, and `planDigest`.
 2. Confirm published boards and pins via read-only `composio:PINTEREST` tools (`LIST_BOARDS`, `LIST_PINS`) on Business account `1126181587978405923`.
-3. Feed logged `pinId` values into `GET_PIN_ANALYTICS` to track impressions, saves, pin clicks, and outbound clicks.
+3. Generate a DACH traction report (Day 30, 60, or 90 gate) directly from the JSONL publish log using `npm run pinterest:report` (read-only `user_accounts:read` and `pins:read` scopes):
+
+```bash
+PINTEREST_ACCESS_TOKEN="<runtime-token>" \
+  npm run pinterest:report -- \
+  --log /tmp/pinterest-publish-log.jsonl \
+  --start-date 2026-11-01 \
+  --end-date 2026-11-30 \
+  --checkpoint 90 \
+  --format markdown
+```
+
+- Pass `--format json` for machine-readable output or `--out <path>` to write the report to disk.
+- To test rollups and Day 30 / 60 / 90 gate transitions offline without a live token (zero network calls), pass `--offline` and `--snapshot <file>`:
+
+```bash
+npm run pinterest:report -- \
+  --offline \
+  --snapshot /tmp/pinterest-analytics-snapshot.json \
+  --log /tmp/pinterest-publish-log.jsonl \
+  --checkpoint 90 \
+  --format markdown
+```

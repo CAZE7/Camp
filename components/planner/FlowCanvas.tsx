@@ -88,7 +88,11 @@ import { withBauteilAria } from './utils/bauteilAria';
 import { withLeitungAria } from './utils/leitungAria';
 import { BackboneGroupNode } from './ui/BackboneGroupNode';
 import { withNodePresentations } from './ui/NodePresentation';
-import { HANDLE_HIT_TARGET_SCREEN_PX, separateHandleHitTargets } from './utils/handleHitTargets';
+import {
+  MULTIPORT_SIDE_HANDLE_THRESHOLD,
+  resolveHandleHitTargetSpacing,
+  separateHandleHitTargets,
+} from './utils/handleHitTargets';
 import dynamic from 'next/dynamic';
 import { saveFailureNotice } from './utils/saveFailureText';
 import {
@@ -269,20 +273,26 @@ function updateHandleHitTargetOffsets(root: ParentNode, viewportZoom: number) {
   ungroupedHandles.forEach((handle) => {
     removeStylePropertyIfPresent(handle.style, '--planner-hit-offset-x');
     removeStylePropertyIfPresent(handle.style, '--planner-hit-offset-y');
+    removeStylePropertyIfPresent(handle.style, '--planner-hit-target-screen-height');
   });
 
   groups.forEach(({ side, handles }) => {
-    const offsets = separateHandleHitTargets(
-      handles.map(({ center }) => center),
-      HANDLE_HIT_TARGET_SCREEN_PX
-    );
+    const centers = handles.map(({ center }) => center);
+    const spacing = resolveHandleHitTargetSpacing(centers);
+    const offsets = separateHandleHitTargets(centers, spacing);
     const isVerticalSide = side === 'left' || side === 'right';
+    const isMultiportVerticalSide = isVerticalSide && handles.length >= MULTIPORT_SIDE_HANDLE_THRESHOLD;
     const offsetProperty = isVerticalSide ? '--planner-hit-offset-y' : '--planner-hit-offset-x';
     const orthogonalProperty = isVerticalSide ? '--planner-hit-offset-x' : '--planner-hit-offset-y';
     offsets.forEach((offset, index) => {
       const handle = handles[index]?.element;
       if (!handle) return;
       removeStylePropertyIfPresent(handle.style, orthogonalProperty);
+      if (isMultiportVerticalSide) {
+        setStylePropertyIfChanged(handle.style, '--planner-hit-target-screen-height', `${spacing}px`);
+      } else {
+        removeStylePropertyIfPresent(handle.style, '--planner-hit-target-screen-height');
+      }
       if (Math.abs(offset) < 0.5) {
         removeStylePropertyIfPresent(handle.style, offsetProperty);
         return;

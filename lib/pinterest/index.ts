@@ -1,4 +1,30 @@
 export {
+  buildTractionReport,
+  computeMetricSummary,
+  DACH_TRACTION_THRESHOLDS,
+  evaluateDachTractionGate,
+  extractPublishedPins,
+  formatTractionReportJson,
+  formatTractionReportMarkdown,
+  LANDING_PAGE_QUALITY_PENDING,
+  parsePublishLogJsonl,
+  sumMetricSummaries,
+  type BoardPerformanceRollup,
+  type BuildTractionReportInput,
+  type DachTractionGateEvaluation,
+  type GateThresholdCheck,
+  type LandingPageQualityStatus,
+  type LoggedPinRecord,
+  type MalformedLogLine,
+  type ParsePublishLogResult,
+  type PinPerformanceRow,
+  type PinterestTractionReport,
+  type RawMetricCounts,
+  type RoutePerformanceRollup,
+  type TractionCheckpointDay,
+  type TractionVerdict,
+} from './analytics';
+export {
   addDaysToIsoDate,
   buildDachPublishBatch,
   CSV_PUBLISH_CADENCES,
@@ -14,7 +40,7 @@ export {
   type CsvPublishCadence,
   type SerializePublishBatchCsvOptions,
 } from './batchGenerator';
-export { PINTEREST_API_V5_BASE_URL, PinterestV5Client } from './client';
+export { DEFAULT_ANALYTICS_METRIC_TYPES, PINTEREST_API_V5_BASE_URL, PinterestV5Client } from './client';
 export {
   DACH_BOARDS,
   DACH_BOARD_SLUGS,
@@ -23,6 +49,12 @@ export {
   type DachBoardDefinition,
   type DachBoardSlug,
 } from './dachCatalog';
+export {
+  buildUtmDestinationUrl,
+  resolvePinTarget,
+  type PinTargetInput,
+  type ResolvedPinTarget,
+} from './pinTarget';
 export {
   REQUIRED_COMPOSIO_READ_TOOLS,
   REQUIRED_COMPOSIO_TOOLS,
@@ -33,8 +65,19 @@ export {
 export type {
   CreateBoardPayload,
   CreatePinPayload,
+  PinterestAccountAnalytics,
+  PinterestAccountAnalyticsQuery,
+  PinterestAnalyticsAppType,
+  PinterestAnalyticsMetricType,
+  PinterestAnalyticsQuery,
   PinterestBoard,
+  PinterestClaimedContentFilter,
+  PinterestContentTypeFilter,
+  PinterestDailyMetricPoint,
+  PinterestMetricSummary,
   PinterestPin,
+  PinterestPinAnalytics,
+  PinterestSourceFilter,
   PinterestTransport,
   PublishBatchInput,
   PublishLogEntry,
