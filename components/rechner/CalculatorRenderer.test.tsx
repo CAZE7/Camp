@@ -21,8 +21,9 @@ describe('CalculatorRenderer', () => {
   });
 
   it('zeigt im SSR-Fallback Standardeingaben, Formel und Referenzergebnisse statt nur Ladehinweis', () => {
-    render(<CalculatorSummaryFallback calculator="kabelquerschnitt" />);
+    const { container } = render(<CalculatorSummaryFallback calculator="kabelquerschnitt" />);
 
+    expect(container.querySelector('[data-calculator-summary="kabelquerschnitt"]')).not.toBeNull();
     expect(screen.getByText('Standard-Referenzrechnung')).toBeInTheDocument();
     expect(screen.getByText(/Kabelquerschnitt-Rechner/i)).toBeInTheDocument();
     expect(screen.getByText(/A = \(2 · L · I\)/)).toBeInTheDocument();

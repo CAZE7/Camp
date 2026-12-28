@@ -3,7 +3,6 @@ import { ArrowRight } from 'lucide-react';
 
 import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
-import { CalculatorRenderer } from '@/components/rechner/CalculatorRenderer';
 import { PageShell } from '@/components/brand/PageShell';
 import { buttonVariants } from '@/components/ui/button';
 import {
@@ -25,7 +24,7 @@ import { collectPageNormCitations, resolveNormCitations } from '@/lib/seo/normCa
 import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
-import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
+import type { CalculatorId, ContentSection, SeoPageContent } from '@/lib/seo/types';
 
 import { breadcrumbsFor } from './breadcrumbsFor';
 import { InlineLink } from './InlineLink';
@@ -155,6 +154,7 @@ export function SeoPage({
   children,
   afterHeader,
   extraJsonLdNodes,
+  calculatorSlots,
 }: {
   page: SeoPageContent;
   /** Zusätzlicher Inhalt zwischen Abschnitten und Fragen (z. B. Themenverzeichnis). */
@@ -172,6 +172,12 @@ export function SeoPage({
   afterHeader?: React.ReactNode;
   /** Seitenspezifische Knoten (z. B. die Rangliste des Ladebooster-Vergleichs). */
   extraJsonLdNodes?: readonly JsonLdNode[];
+  /**
+   * Routenspezifische Rechner-Slots für Abschnitte mit `section.calculator`.
+   * Bewusst injiziert statt statisch importiert, damit rechnerfreie Seiten
+   * keine Rechner-Client-Bundles oder Berechnungsmodule mitladen.
+   */
+  calculatorSlots?: Partial<Record<CalculatorId, React.ReactNode>>;
 }) {
   const breadcrumb = breadcrumbsFor(page);
   const topic = topicOf(page.topicId);
@@ -201,7 +207,12 @@ export function SeoPage({
         {afterHeader}
 
         {page.sections.map((section) => (
-          <Section key={section.id} section={section} />
+          <Section
+            key={section.id}
+            section={section}
+            pagePath={page.path}
+            calculatorSlots={calculatorSlots}
+          />
         ))}
 
         {children}
@@ -295,11 +306,25 @@ export function SeoPage({
 }
 
 /** Ein Abschnitt: Überschrift, Inhaltsteile in fester Reihenfolge, Verweise. */
-function Section({ section }: { section: ContentSection }) {
+function Section({
+  section,
+  pagePath,
+  calculatorSlots,
+}: {
+  section: ContentSection;
+  pagePath: string;
+  calculatorSlots?: Partial<Record<CalculatorId, React.ReactNode>>;
+}) {
   const headingId = `${section.id}-titel`;
   if (section.table?.rowIds && section.table.rowIds.length !== section.table.rows.length) {
     throw new Error(
       `Tabelle „${section.heading}“: ${section.table.rowIds.length} Sprungmarken für ${section.table.rows.length} Zeilen.`
+    );
+  }
+  const calculatorSlot = section.calculator ? calculatorSlots?.[section.calculator] : undefined;
+  if (section.calculator && calculatorSlot == null) {
+    throw new Error(
+      `Abschnitt „${section.heading}“ auf ${pagePath} verlangt Rechner „${section.calculator}“, aber kein passender Eintrag in calculatorSlots wurde übergeben.`
     );
   }
 
@@ -322,11 +347,7 @@ function Section({ section }: { section: ContentSection }) {
         </div>
       )}
 
-      {section.calculator && (
-        <div className="mt-5">
-          <CalculatorRenderer calculator={section.calculator} />
-        </div>
-      )}
+      {section.calculator && <div className="mt-5">{calculatorSlot}</div>}
 
       {section.definitions && (
         <dl className="prose-measure mt-4 space-y-2 text-md">
