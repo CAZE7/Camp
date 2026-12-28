@@ -36,6 +36,7 @@ import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
 import { solarVmpOf } from '../../lib/solar';
+import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { pruneConduitNodes } from '../../lib/conduitAssignments';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
@@ -2936,10 +2937,21 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
+    const solarScenarioPatch: Partial<PlannerState> = handoff.solar
+      ? {
+          season: handoff.solar.winterDesign ? 'winter' : 'summer',
+          ...(isSolarRegionId(handoff.solar.regionId)
+            ? { energyBalanceRegionId: handoff.solar.regionId }
+            : {}),
+          energyBalanceMonth: isSolarMonth(handoff.solar.month) ? handoff.solar.month : null,
+        }
+      : {};
+
     const statePatch: Partial<PlannerState> = {
       nodes: nextNodes,
       ...(updatedEdgeIds.length > 0 ? { edges: nextEdges } : {}),
       ...(preservedVehicleId !== null ? { vehicleTemplateId: preservedVehicleId } : {}),
+      ...solarScenarioPatch,
     };
     set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, statePatch)));
 
@@ -3206,9 +3218,16 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         activeTemplateId: null,
       });
     });
-    // Jahreszeit und Ansichtsmodus gehören zur Projektdatei, aber nicht zur
+    // Jahreszeit, Solar-Szenario und Ansichtsmodus gehören zur Projektdatei, aber nicht zur
     // Graph-Historie: Sie werden nach dem undo-fähigen Graph-Austausch gesetzt.
-    set({ season: plan.season, viewMode: plan.viewMode });
+    set({
+      season: plan.season,
+      viewMode: plan.viewMode,
+      energyBalanceRegionId: isSolarRegionId(plan.energyBalanceRegionId)
+        ? plan.energyBalanceRegionId
+        : DEFAULT_SOLAR_REGION_ID,
+      energyBalanceMonth: isSolarMonth(plan.energyBalanceMonth) ? plan.energyBalanceMonth : null,
+    });
     return true;
   },
   calculatePathVoltageDrop: (targetNodeId, customNodes, customEdges) => {

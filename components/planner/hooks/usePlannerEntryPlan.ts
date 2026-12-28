@@ -326,6 +326,8 @@ export function usePlannerEntryPlan(): {
       const applied = latestStore.importProject({
         viewMode: result.plan.viewMode,
         season: result.plan.season,
+        energyBalanceRegionId: result.plan.energyBalanceRegionId,
+        energyBalanceMonth: result.plan.energyBalanceMonth,
         nodes: result.plan.nodes as PlannerFlowNode[],
         edges: result.plan.edges as Edge<CableEdgeData>[],
         waterNodes: result.plan.waterNodes as PlannerFlowNode[],

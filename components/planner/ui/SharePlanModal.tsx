@@ -71,8 +71,26 @@ export function SharePlanModal() {
       let urlError: string | null = null;
 
       if (!exportSnapshot.empty) {
-        const { viewMode, season, nodes, edges, waterNodes, waterEdges } = state;
-        const planPayload = { viewMode, season, nodes, edges, waterNodes, waterEdges };
+        const {
+          viewMode,
+          season,
+          energyBalanceRegionId,
+          energyBalanceMonth,
+          nodes,
+          edges,
+          waterNodes,
+          waterEdges,
+        } = state;
+        const planPayload = {
+          viewMode,
+          season,
+          energyBalanceRegionId,
+          energyBalanceMonth,
+          nodes,
+          edges,
+          waterNodes,
+          waterEdges,
+        };
         const base =
           typeof window !== 'undefined'
             ? `${window.location.origin}${window.location.pathname}`

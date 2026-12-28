@@ -201,4 +201,49 @@ describe('buildPlanExportSnapshot', () => {
     expect(snapshot.componentCount).toBe(1);
     expect(snapshot.bom.counts).toEqual({ battery: 1 });
   });
+
+  it('evaluates forum metrics with active energyBalanceRegionId and energyBalanceMonth', () => {
+    const heaterNodes = [
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie', capacity: 200 } },
+      {
+        id: 'heat',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Standheizung 2 kW', watts: 40, hours: 5 },
+      },
+    ];
+
+    const summerJune = buildPlanExportSnapshot(
+      makeBaseState({
+        season: 'summer',
+        energyBalanceRegionId: 'southern_europe',
+        energyBalanceMonth: 3,
+        nodes: heaterNodes,
+      }),
+      null
+    );
+    const summerPinnedJan = buildPlanExportSnapshot(
+      makeBaseState({
+        season: 'summer',
+        energyBalanceRegionId: 'scandinavia',
+        energyBalanceMonth: 1,
+        nodes: heaterNodes,
+      }),
+      null
+    );
+
+    expect(summerJune.metrics.regionId).toBe('southern_europe');
+    expect(summerJune.metrics.month).toBe(3);
+    expect(summerJune.metrics.regionLabel).toBe('Südeuropa');
+    expect(summerJune.metrics.monthLabel).toBe('März');
+
+    expect(summerPinnedJan.metrics.regionId).toBe('scandinavia');
+    expect(summerPinnedJan.metrics.month).toBe(1);
+    expect(summerPinnedJan.metrics.regionLabel).toBe('Skandinavien');
+    expect(summerPinnedJan.metrics.monthLabel).toBe('Januar');
+    // Januar aktiviert den 2×-Heizfaktor auch wenn season noch auf summer steht.
+    expect(summerPinnedJan.metrics.dailyConsumptionWh).toBeGreaterThan(
+      summerJune.metrics.dailyConsumptionWh ?? 0
+    );
+  });
 });

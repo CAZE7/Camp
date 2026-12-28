@@ -1319,7 +1319,8 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
           },
         },
       ];
-      // nominalCapacityAh = 2048 / 12 = 170.67 Ah (powerstation nominalVoltage = 12 V); totalChargerAmps = 100 A
+      // nominalVoltage = 12 V (Powerstation-Systemspannung seit #985):
+      // nominalCapacityAh = 2048 / 12 = 170,67 Ah; totalChargerAmps = 100 A
       // chargingTime = (170.67 / 100) * 1.15 = 1.96 -> "2.0 Stunden"
       const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
       expect(result.current.chargingTimeStr).toBe('2.0 Stunden');

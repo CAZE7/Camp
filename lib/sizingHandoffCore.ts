@@ -11,6 +11,7 @@
 import type { BatteryChemistry } from './batterySizing';
 import type { CableSizing, VoltageDropResult } from './cableSizing';
 import type { LadeboosterChemistry } from './ladeboosterSizing';
+import { isSolarMonth, isSolarRegionId, type SolarMonth, type SolarRegionId } from './solarIrradiance';
 
 export interface BatteryHandoff {
   recommendedNominalAh: number;
@@ -28,6 +29,8 @@ export interface SolarHandoff {
   panelCount: number;
   expectedChargeCurrentA: number;
   winterDesign: boolean;
+  regionId?: SolarRegionId;
+  month?: SolarMonth;
   updatedAt: number;
 }
 
@@ -162,12 +165,16 @@ function sanitizeSolar(raw: unknown): SolarHandoff | undefined {
   ) {
     return undefined;
   }
+  const regionId = isSolarRegionId(raw.regionId) ? raw.regionId : undefined;
+  const month = isSolarMonth(raw.month) ? raw.month : undefined;
   return {
     recommendedPeakWatts: raw.recommendedPeakWatts,
     panelWatts: raw.panelWatts,
     panelCount: raw.panelCount,
     expectedChargeCurrentA: raw.expectedChargeCurrentA,
     winterDesign: raw.winterDesign,
+    ...(regionId !== undefined ? { regionId } : {}),
+    ...(month !== undefined ? { month } : {}),
     updatedAt: raw.updatedAt,
   };
 }

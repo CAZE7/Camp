@@ -8,6 +8,7 @@ import {
   sanitizePlannerProjectContent,
   type PlannerProjectContent,
 } from './projectFile';
+import { DEFAULT_SOLAR_REGION_ID } from '../lib/solarIrradiance';
 import {
   clearProjectLibraryManifest,
   computeProjectCounts,
@@ -96,6 +97,8 @@ function captureCurrentPlannerContent(): PlannerProjectContent {
   return sanitizePlannerProjectContent({
     viewMode: s.viewMode,
     season: s.season,
+    energyBalanceRegionId: s.energyBalanceRegionId,
+    energyBalanceMonth: s.energyBalanceMonth,
     nodes: s.nodes,
     edges: s.edges,
     waterNodes: s.waterNodes,
@@ -114,6 +117,8 @@ function applyContentToPlannerStore(content: PlannerProjectContent): void {
       readOnlyShareBackup: null,
       viewMode: sanitized.viewMode,
       season: sanitized.season,
+      energyBalanceRegionId: sanitized.energyBalanceRegionId ?? DEFAULT_SOLAR_REGION_ID,
+      energyBalanceMonth: sanitized.energyBalanceMonth ?? null,
       nodes: nodesWithUniqueDesignators(sanitized.nodes as PlannerFlowNode[]),
       edges: sanitized.edges as Edge<CableEdgeData>[],
       electricalRevision: state.electricalRevision + 1,
