@@ -403,7 +403,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       chemistry: 'AGM',
       nominalVoltage: 12.6,
       role: 'starter',
-      alternatorMaxAmps: 140,
+      alternatorAmps: 140,
       hasInternalBms: false,
       hasExternalBms: false,
     },
@@ -421,9 +421,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         voc: 22.4,
         vmp: 18.6,
         isc: Number((config.solarWp / 17.5).toFixed(1)),
-        imp: Number((config.solarWp / 18.6).toFixed(1)),
-        panelsInSeries: 1,
-        panelsInParallel: 1,
+        amps: Number((config.solarWp / 18.6).toFixed(1)),
       },
     });
   }
@@ -436,11 +434,8 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       data: {
         label: '230V Landstrom (CEE)',
         designator: 'X1',
-        amps: 16,
+        rating: 16,
         hasRcd: true,
-        hasLs: true,
-        rcdCurrentMa: 30,
-        lsAmps: 16,
         systemForm: 'TN-S',
       },
     });
@@ -457,9 +452,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         designator: 'U1',
         amps: config.boosterAmps,
         efficiency: 92,
-        dcdcControlSignal: 'dplus',
-        dcdcInputVoltage: 12,
-        dcdcOutputVoltage: 12,
+        controlSignal: 'dplus',
       },
     });
   }
@@ -475,7 +468,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         designator: 'U2',
         amps: mpptAmps,
         efficiency: 96,
-        maxInputVoltage: 100,
+        maxPvVoltage: 100,
       },
     });
   }
@@ -512,9 +505,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       label: `Hauptsicherung ${backbone.fuseSize}A`,
       designator: 'F1',
       rating: backbone.fuseSize,
-      fuseSize: backbone.fuseSize,
       fuseType: 'classT',
-      fuseOffset: 0.2,
     },
   });
 
@@ -628,7 +619,6 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       data: {
         label: 'Netzvorrangschaltung (NVS)',
         designator: 'K1',
-        amps: 16,
         transferSwitchAmps: 16,
         interlocked: true,
       },

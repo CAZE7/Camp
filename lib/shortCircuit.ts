@@ -79,11 +79,12 @@ export interface FuseVoltageBand {
 
 /**
  * Einheitlicher DC-Sicherungskatalog (Hersteller-Datenblattanker, VERIFIED):
- * maximale zulässige DC-Nennspannung (`maxVoltageV`) und spannungsabhängiges
- * Abschaltvermögen je Bauform.
+ * maximale zulässige DC-Nennspannung (`maxVoltageV`), maximaler Nennstrom der
+ * Bauform (`maxCurrentA`) und spannungsabhängiges Abschaltvermögen je Bauform.
  */
 export interface FuseSpec {
   readonly maxVoltageV: number;
+  readonly maxCurrentA: number;
   readonly breakingCapacityByVoltage: readonly FuseVoltageBand[];
 }
 
@@ -93,26 +94,39 @@ export interface FuseSpec {
  * konservativ auf max. 32 V DC begrenzt; 48-V-Systeme (51,2 V nominal)
  * erfordern `mrbf` (bis 58 V DC / 2 kA) oder `classT` (bis 160 V DC / 20 kA)
  * bzw. explizite Datenblattwerte (`fuseMaxVoltageV` + `fuseBreakingCapacity`).
+ *
+ * Nennstrom-Obergrenzen (`maxCurrentA`, Hersteller-Datenblattanker):
+ * - ATO/Blade (ISO 8820-3 / Littelfuse 257): bis 40 A
+ * - MIDI/AMI (Littelfuse 498 / Blue Sea): bis 200 A
+ * - MEGA (Littelfuse 298): bis 500 A
+ * - ANL (Littelfuse / Blue Sea): konservativ bis 500 A
+ * - MRBF (Blue Sea 5175–5191): bis 300 A
+ * - Class T (Blue Sea 5112–5121): bis 400 A
  */
 export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   ato: {
     maxVoltageV: 32,
+    maxCurrentA: 40,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 1_000 }],
   },
   midi: {
     maxVoltageV: 32,
+    maxCurrentA: 200,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
   },
   mega: {
     maxVoltageV: 32,
+    maxCurrentA: 500,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
   },
   anl: {
     maxVoltageV: 32,
+    maxCurrentA: 500,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 6_000 }],
   },
   mrbf: {
     maxVoltageV: 58,
+    maxCurrentA: 300,
     breakingCapacityByVoltage: [
       { maxVolts: 16, capacity: 10_000 }, // 12-V-Systeme inkl. Ladefenster (@14 V DC)
       { maxVolts: 32, capacity: 5_000 }, // 24-V-Systeme (@32 V DC)
@@ -121,6 +135,7 @@ export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   },
   classT: {
     maxVoltageV: 160,
+    maxCurrentA: 400,
     breakingCapacityByVoltage: [{ maxVolts: 160, capacity: 20_000 }],
   },
 };
@@ -413,6 +428,12 @@ export function shortCircuitAtFuseA(
 export function maxVoltageVOfFuseType(fuseType: unknown): number | null {
   if (!isFuseType(fuseType)) return null;
   return FUSE_SPECS[fuseType].maxVoltageV;
+}
+
+/** Maximaler Nennstrom (A) einer Sicherungsbauform laut Katalog, sonst null. */
+export function maxCurrentAOfFuseType(fuseType: unknown): number | null {
+  if (!isFuseType(fuseType)) return null;
+  return FUSE_SPECS[fuseType].maxCurrentA;
 }
 
 /**

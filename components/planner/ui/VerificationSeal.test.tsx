@@ -239,20 +239,64 @@ describe('VerificationSeal — Barrierefreiheit & Fokusführung', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('zeigt in der Panel-Variante Beschriftung, Verdikt und Regel-Abdeckung ohne Toolbar-Ausblendung', () => {
+  it('zeigt in der Panel-Variante Beschriftung, Verdikt und Regel-Abdeckung ohne Toolbar-Ausblendung und leitet den zugänglichen Namen aus dem sichtbaren Text ab', () => {
     const summary = summaryFor(healthyDcPlan());
+    const katalogRegeln = summary.exercised + summary.notApplicable;
+    const percent = Math.round(summary.decisionRatio * 100);
     render(<VerificationSeal summary={summary} variant="panel" />);
 
     const trigger = screen.getByTestId('verification-seal-toggle');
     expect(trigger).toHaveClass('w-full', 'min-h-11');
+    expect(trigger).not.toHaveAttribute('aria-label');
     expect(trigger).toHaveTextContent(`Prüfbericht · ${summary.label}`);
-    expect(trigger).toHaveTextContent(
-      `${summary.exercised}/${summary.exercised + summary.notApplicable} Regeln`
+    expect(trigger).toHaveTextContent(`${summary.exercised}/${katalogRegeln} Regeln`);
+    expect(trigger).toHaveAccessibleName(
+      `Prüfbericht · ${summary.label} ${summary.exercised}/${katalogRegeln} Regeln · ${percent} %`
     );
     expect(trigger.querySelector('.cad-tb-explain')).toBeNull();
     expect(trigger.querySelector('.cad-seal-badge')).toBeNull();
 
     fireEvent.click(trigger);
     expect(screen.getByTestId('verification-seal-panel')).toBeInTheDocument();
+  });
+
+  it('leitet den zugänglichen Namen der Panel-Variante auch ohne Abdeckungszahlen aus dem sichtbaren Text ab', () => {
+    const summary = {
+      ...summaryFor(healthyDcPlan()),
+      exercised: Number.NaN,
+      notApplicable: Number.NaN,
+      decisionRatio: Number.NaN,
+    };
+    render(<VerificationSeal summary={summary} variant="panel" />);
+
+    const trigger = screen.getByTestId('verification-seal-toggle');
+    expect(trigger).not.toHaveAttribute('aria-label');
+    expect(trigger).toHaveAccessibleName(`Prüfbericht · ${summary.label}`);
+  });
+
+  it('behält in der Toolbar-Variante das vollständige aria-label bei', () => {
+    const summary = summaryFor(healthyDcPlan());
+    const katalogRegeln = summary.exercised + summary.notApplicable;
+    const percent = Math.round(summary.decisionRatio * 100);
+    const { rerender } = render(<VerificationSeal summary={summary} variant="toolbar" />);
+
+    const trigger = screen.getByTestId('verification-seal-toggle');
+    expect(trigger).toHaveAttribute(
+      'aria-label',
+      `Prüfbericht: ${summary.label}. ${summary.exercised} von ${katalogRegeln} Regeln des Katalogs angewandt, ${percent} % entschieden.`
+    );
+
+    rerender(
+      <VerificationSeal
+        summary={{
+          ...summary,
+          exercised: Number.NaN,
+          notApplicable: Number.NaN,
+          decisionRatio: Number.NaN,
+        }}
+        variant="toolbar"
+      />
+    );
+    expect(trigger).toHaveAttribute('aria-label', `Prüfbericht: ${summary.label}.`);
   });
 });

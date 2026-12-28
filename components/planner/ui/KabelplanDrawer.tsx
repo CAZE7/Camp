@@ -15,6 +15,7 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { VDE_SIZES } from '../../../lib/electrical';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { FilterStatusLiveRegion } from '../../ui/FilterStatusLiveRegion';
 import { formatCrossSectionDe, getMemoizedCableSchedule, type CableScheduleRow } from '../utils/bom';
 import { requestBomModalOpen } from '../utils/modalEvents';
 import { getDisplaySystemVoltage } from '../utils/systemVoltageLabel';
@@ -260,6 +261,7 @@ export function KabelplanDrawer({
   );
   const effectiveHeight = Math.min(maxDrawerHeight, Math.max(MIN_DRAWER_HEIGHT, drawerHeight));
   const [filter, setFilter] = useState<KabelplanFilter>('all');
+  const [filterAnnouncementSeq, setFilterAnnouncementSeq] = useState(0);
   const [sortKey, setSortKey] = useState<SortKey>('wireId');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const drawerRef = useRef<HTMLElement>(null);
@@ -403,14 +405,34 @@ export function KabelplanDrawer({
     setKabelplanOpen(false);
   };
 
-  const filterOptions: ReadonlyArray<{ id: KabelplanFilter; label: string; isWarn?: boolean }> = [
-    { id: 'all', label: 'Alle' },
-    { id: 'DC_12V', label: `${displaySystemVoltage} V DC` },
-    { id: 'AC_230V', label: '230 V AC' },
-    { id: 'Solar', label: 'Solar' },
-    { id: 'warnings', label: `Warnungen (${warningCount})`, isWarn: true },
-    { id: 'hints', label: `Hinweise (${hintCount})` },
+  const filterOptions: ReadonlyArray<{
+    id: KabelplanFilter;
+    label: string;
+    announcementLabel: string;
+    isWarn?: boolean;
+  }> = [
+    { id: 'all', label: 'Alle', announcementLabel: 'Alle' },
+    {
+      id: 'DC_12V',
+      label: `${displaySystemVoltage} V DC`,
+      announcementLabel: `${displaySystemVoltage} V DC`,
+    },
+    { id: 'AC_230V', label: '230 V AC', announcementLabel: '230 V AC' },
+    { id: 'Solar', label: 'Solar', announcementLabel: 'Solar' },
+    { id: 'warnings', label: `Warnungen (${warningCount})`, announcementLabel: 'Warnungen', isWarn: true },
+    { id: 'hints', label: `Hinweise (${hintCount})`, announcementLabel: 'Hinweise' },
   ];
+
+  const activeFilterLabel = filterOptions.find((opt) => opt.id === filter)?.announcementLabel ?? 'Alle';
+  const filterStatusMessage =
+    filterAnnouncementSeq > 0
+      ? `Filter ${activeFilterLabel}: ${filteredAndSortedRows.length === 1 ? '1 Leitung' : `${filteredAndSortedRows.length} Leitungen`} angezeigt.`
+      : '';
+
+  const handleSelectFilter = (nextFilter: KabelplanFilter) => {
+    setFilter(nextFilter);
+    setFilterAnnouncementSeq((seq) => seq + 1);
+  };
 
   return (
     <section
@@ -425,6 +447,11 @@ export function KabelplanDrawer({
           : 'flex max-h-[max(180px,40dvh)] shrink-0 flex-col border-t border-rule-strong bg-surface-panel'
       }
     >
+      <FilterStatusLiveRegion
+        message={filterStatusMessage}
+        announcementKey={filterAnnouncementSeq}
+        testId="kabelplan-filter-status"
+      />
       {/* Größenregler */}
       {!phoneSheet && (
         <div
@@ -495,7 +522,7 @@ export function KabelplanDrawer({
                   type="button"
                   data-testid={`kabelplan-filter-${opt.id}`}
                   aria-pressed={active}
-                  onClick={() => setFilter(opt.id)}
+                  onClick={() => handleSelectFilter(opt.id)}
                   className={`min-h-11 shrink-0 rounded border px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
                     active
                       ? opt.isWarn
@@ -531,7 +558,7 @@ export function KabelplanDrawer({
                     type="button"
                     data-testid={`kabelplan-filter-${opt.id}`}
                     aria-pressed={active}
-                    onClick={() => setFilter(opt.id)}
+                    onClick={() => handleSelectFilter(opt.id)}
                     className={`min-h-11 rounded border px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
                       active
                         ? opt.isWarn

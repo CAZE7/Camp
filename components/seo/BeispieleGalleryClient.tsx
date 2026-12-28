@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 
+import { FilterStatusLiveRegion } from '@/components/ui/FilterStatusLiveRegion';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -47,20 +48,36 @@ function matchesFilter(item: BeispieleCardItem, filter: BeispieleFilterId): bool
 
 export function BeispieleGalleryClient({ items }: { items: readonly BeispieleCardItem[] }) {
   const [activeFilter, setActiveFilter] = useState<BeispieleFilterId>('all');
+  const [filterAnnouncementSeq, setFilterAnnouncementSeq] = useState(0);
 
-  const filters: readonly { id: BeispieleFilterId; label: string }[] = [
-    { id: 'all', label: `Alle (${items.length})` },
-    { id: '12v', label: '12 V' },
-    { id: '24v', label: '24 V' },
-    { id: '48v', label: '48 V' },
-    { id: '230v', label: 'Mit 230 V' },
-    { id: 'ebl', label: 'EBL-Nachrüstung' },
+  const filters: readonly { id: BeispieleFilterId; label: string; announcementLabel: string }[] = [
+    { id: 'all', label: `Alle (${items.length})`, announcementLabel: 'Alle' },
+    { id: '12v', label: '12 V', announcementLabel: '12 V' },
+    { id: '24v', label: '24 V', announcementLabel: '24 V' },
+    { id: '48v', label: '48 V', announcementLabel: '48 V' },
+    { id: '230v', label: 'Mit 230 V', announcementLabel: 'Mit 230 V' },
+    { id: 'ebl', label: 'EBL-Nachrüstung', announcementLabel: 'EBL-Nachrüstung' },
   ];
 
   const visibleItems = items.filter((item) => matchesFilter(item, activeFilter));
+  const activeFilterLabel = filters.find((filter) => filter.id === activeFilter)?.announcementLabel ?? 'Alle';
+  const filterStatusMessage =
+    filterAnnouncementSeq > 0
+      ? `Filter ${activeFilterLabel}: ${visibleItems.length === 1 ? '1 Vorlage' : `${visibleItems.length} Vorlagen`} angezeigt.`
+      : '';
+
+  const handleSelectFilter = (filterId: BeispieleFilterId) => {
+    setActiveFilter(filterId);
+    setFilterAnnouncementSeq((seq) => seq + 1);
+  };
 
   return (
     <div>
+      <FilterStatusLiveRegion
+        message={filterStatusMessage}
+        announcementKey={filterAnnouncementSeq}
+        testId="beispiele-filter-status"
+      />
       <div role="group" aria-label="Vorlagen filtern" className="mb-6 flex flex-wrap items-center gap-2">
         {filters.map((filter) => {
           const active = activeFilter === filter.id;
@@ -69,7 +86,7 @@ export function BeispieleGalleryClient({ items }: { items: readonly BeispieleCar
               key={filter.id}
               type="button"
               aria-pressed={active}
-              onClick={() => setActiveFilter(filter.id)}
+              onClick={() => handleSelectFilter(filter.id)}
               className={cn(
                 'inline-flex min-h-11 items-center rounded border px-3.5 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
                 active

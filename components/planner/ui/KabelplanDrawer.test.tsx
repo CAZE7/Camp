@@ -540,4 +540,61 @@ describe('KabelplanDrawer', () => {
     fireEvent.click(closeBtn);
     expect(screen.getByTestId('action-kabelplan')).not.toHaveFocus();
   });
+
+  it('rendert genau eine höfliche Status-Live-Region im Desktop-Modus, startet still und meldet Trefferzahlen inkl. 0-Treffer ohne Fokusverlust', () => {
+    const { container } = render(<KabelplanDrawer />);
+
+    const liveRegions = container.querySelectorAll('[role="status"][aria-live="polite"][aria-atomic="true"]');
+    expect(liveRegions).toHaveLength(1);
+    const liveRegion = screen.getByTestId('kabelplan-filter-status');
+    expect(liveRegion).toHaveClass('sr-only');
+    expect(liveRegion.textContent).toBe('');
+
+    // Singular: 1 Leitung (Warnungen)
+    const warningsBtn = screen.getByTestId('kabelplan-filter-warnings');
+    warningsBtn.focus();
+    fireEvent.click(warningsBtn);
+    expect(warningsBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter Warnungen: 1 Leitung angezeigt.');
+
+    // Wiederholter Klick auf denselben Filter erzwingt DOM-Textänderung via NBSP
+    fireEvent.click(warningsBtn);
+    expect(warningsBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter Warnungen: 1 Leitung angezeigt.\u00A0');
+
+    // 0 Treffer (Hinweise: keine reine Hinweis-Leitung im Standard-Fixture)
+    const hintsBtn = screen.getByTestId('kabelplan-filter-hints');
+    hintsBtn.focus();
+    fireEvent.click(hintsBtn);
+    expect(hintsBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter Hinweise: 0 Leitungen angezeigt.');
+
+    // Plural: Alle (4 Leitungen)
+    const allBtn = screen.getByTestId('kabelplan-filter-all');
+    allBtn.focus();
+    fireEvent.click(allBtn);
+    expect(allBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter Alle: 4 Leitungen angezeigt.');
+  });
+
+  it('rendert im phoneSheet-Modus ebenfalls genau eine stille Status-Live-Region und meldet Filteränderungen ohne Fokusverlust', () => {
+    const { container } = render(<KabelplanDrawer phoneSheet />);
+
+    const liveRegions = container.querySelectorAll('[role="status"][aria-live="polite"][aria-atomic="true"]');
+    expect(liveRegions).toHaveLength(1);
+    const liveRegion = screen.getByTestId('kabelplan-filter-status');
+    expect(liveRegion.textContent).toBe('');
+
+    const dcBtn = screen.getByTestId('kabelplan-filter-DC_12V');
+    dcBtn.focus();
+    fireEvent.click(dcBtn);
+    expect(dcBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter 12 V DC: 2 Leitungen angezeigt.');
+
+    const acBtn = screen.getByTestId('kabelplan-filter-AC_230V');
+    acBtn.focus();
+    fireEvent.click(acBtn);
+    expect(acBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter 230 V AC: 1 Leitung angezeigt.');
+  });
 });

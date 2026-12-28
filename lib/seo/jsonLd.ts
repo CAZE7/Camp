@@ -576,7 +576,7 @@ export type DataCatalogDatasetEntry = {
  * Maschinenlesbarer Datenkatalog als ein einzelner Top-Level-`DataCatalog`-Knoten
  * mit verschachtelten `Dataset`- und `DataDownload`-Einträgen.
  *
- * Bewusst EIN `DataCatalog`-Knoten statt acht Top-Level-`Dataset`-Knoten:
+ * Bewusst EIN `DataCatalog`-Knoten statt zehn Top-Level-`Dataset`-Knoten:
  * Das Gate `json-ld-inventar` bleibt bei einem Knoten pro Typ, und alle
  * Adressen liegen auf `SITE_ORIGIN` (`json-ld-adresse`).
  */
@@ -591,7 +591,7 @@ export function dataCatalogNode(input?: {
   const datasetPaths = datasets.map((entry) => `/data/${entry.file}`).join(', ');
   const description =
     datasets.length > 0
-      ? `Maschinenlesbare JSON-Referenzdatensätze (${datasets.length} Dateien) für Camper-Elektrik (DIN VDE 0298-4), Batterie-, Solar-, Wechselrichter-, Heizlast- und Ladebooster-Daten, Prüfregeln, Hardware-Presets sowie kanonische Schaltplan-Vorlagen: ${datasetPaths}.`
+      ? `Maschinenlesbare JSON-Referenzdatensätze (${datasets.length} Dateien) für Camper-Elektrik (DIN VDE 0298-4), Batterie-, Solar-, Wechselrichter-, Heizlast- und Ladebooster-Daten, elektrische Prüfregeln, Wasser-Prüfregeln, Hardware-Presets, EBL-Umrüstungs-Katalog sowie kanonische Schaltplan-Vorlagen: ${datasetPaths}.`
       : 'Maschinenlesbare JSON-Referenzdatensätze für den Camper-Ausbau.';
 
   return {

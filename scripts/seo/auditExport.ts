@@ -20,6 +20,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
+import { hydrateBeispielPage } from '../../components/seo/beispielAusVorlage';
 import { CONTENT_PAGES } from '../../lib/seo/content';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
 import {
@@ -54,6 +55,7 @@ import {
   checkContentRevisionTime,
   checkDataAlternateLink,
   checkEditorialMarkers,
+  checkEmptyMarkdownTables,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
@@ -68,6 +70,7 @@ import {
   checkRssAlternateLink,
   checkSitemap,
   checkStructuredData,
+  checkUnexpandedTemplateTokens,
   checkUnlinkedSourceNorms,
   exportFileCandidates,
   internalLinkTargets,
@@ -572,8 +575,8 @@ function main(): void {
   }
 
   const expectedLlmsTxt = generateLlmsTxt(SITE_BASE_PATH);
-  const expectedLlmsFullTxt = generateLlmsFullTxt(SITE_BASE_PATH);
-  const expectedTopicBundles = generateLlmsTopicBundles(SITE_BASE_PATH);
+  const expectedLlmsFullTxt = generateLlmsFullTxt(SITE_BASE_PATH, hydrateBeispielPage);
+  const expectedTopicBundles = generateLlmsTopicBundles(SITE_BASE_PATH, hydrateBeispielPage);
   const requiredLlmsUrls = SITEMAP_ROUTES.map((route) => siteUrl(route.path));
   const llmsTargets: readonly {
     file: string;
@@ -616,6 +619,8 @@ function main(): void {
       const actual = readFileSync(target.file, 'utf8');
       findings.push(...checkLlmsArtifact(target.file, actual, target.expected, target.requiredUrls));
       findings.push(...checkCapabilityParity(target.file, actual));
+      findings.push(...checkUnexpandedTemplateTokens(target.file, actual));
+      findings.push(...checkEmptyMarkdownTables(target.file, actual));
       if (target.checkPriorityOrder && firstContentMarker) {
         findings.push(...checkLlmsFullPriorityOrder(target.file, actual, firstContentMarker));
       }
@@ -625,7 +630,7 @@ function main(): void {
     }
   }
 
-  const expectedMarkdownFiles = generatePageMarkdownFiles(SITE_BASE_PATH);
+  const expectedMarkdownFiles = generatePageMarkdownFiles(SITE_BASE_PATH, hydrateBeispielPage);
   for (const entry of expectedMarkdownFiles) {
     const file = join(OUT, entry.markdownPath.replace(/^\/+/, ''));
     if (!existsSync(file)) {
@@ -645,6 +650,8 @@ function main(): void {
           message: `${file} weicht vom deterministischen Generator-Stand ab. Mit "npm run seo:llms" neu erzeugen.`,
         });
       }
+      findings.push(...checkUnexpandedTemplateTokens(file, actual));
+      findings.push(...checkEmptyMarkdownTables(file, actual));
       const pageEntry = pageByPath(entry.routePath);
       if (pageEntry) {
         findings.push(...checkMarkdownNonStub(file, actual, entry.routePath, pageEntry.kind));

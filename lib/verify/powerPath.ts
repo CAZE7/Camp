@@ -251,7 +251,7 @@ interface PathResult {
  * DC-Ausgänge von Wandlern (`outputDomain: 'DC_ELV'`, `role: 'source'`) als
  * Segmentursprung ein.
  */
-function selectSegmentSources(
+export function selectSegmentSources(
   context: PassContext,
   portGraph: PortGraph,
   targetPortKey: string

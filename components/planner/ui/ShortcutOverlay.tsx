@@ -84,7 +84,12 @@ export function ShortcutOverlay({
       backdropClassName="shortcut-overlay"
       className="shortcut-overlay__card"
     >
-      <div className="min-h-0 overflow-y-auto py-2">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Liste der Tastaturkürzel"
+        className="min-h-0 overflow-y-auto py-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+      >
         {PLANNER_SHORTCUTS.map((row) => {
           const chords = row.keys.split(' / ');
           return (

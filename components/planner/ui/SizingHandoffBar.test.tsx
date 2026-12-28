@@ -350,6 +350,64 @@ describe('SizingHandoffBar (inverter handoff)', () => {
     expect(screen.getByTestId('sizing-handoff-fuse-change')).toHaveTextContent('40 A → 32 A');
   });
 
+  it('shows clean German out-of-range warning for stale voltageDrop handoff with null recommendation and no voltage conflict', () => {
+    const onApply = vi.fn();
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { designator: 'BAT-1', nominalVoltage: 12.8, role: 'house' },
+      },
+      { id: 'bus-1', type: 'busbar' as const, position: { x: 100, y: 0 }, data: { designator: 'BUS-1' } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-1',
+        source: 'bat-1',
+        target: 'bus-1',
+        selected: true,
+        data: { edgeDomain: 'DC_12V', crossSection: 16, fuseSize: 40 },
+      },
+    ];
+
+    render(
+      <SizingHandoffBar
+        handoff={{
+          voltageDrop: {
+            currentA: 200,
+            lengthM: 10,
+            crossSectionMm2: 2.5,
+            dropV: 28.57,
+            dropPercent: 238.1,
+            recommendedCrossSectionMm2: null,
+            verdict: 'kritisch',
+            systemVoltageV: 12,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        edges={edges}
+        onApply={onApply}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    const alert = screen.getByTestId('sizing-handoff-cable-exceeds-range');
+    expect(alert).toHaveTextContent('Bei 12 V überschreitet diese Leitung');
+    expect(alert).toHaveTextContent('Normreihe');
+    expect(alert).toHaveTextContent(
+      'Leitung aufteilen, Strecke verkürzen oder eine höhere Spannungsebene prüfen.'
+    );
+    expect(alert.textContent).not.toContain('auf  V');
+    expect(screen.queryByTestId('sizing-handoff-fuse-change')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sizing-handoff-apply')).toHaveTextContent('Verstanden');
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({ targetEdgeId: null });
+  });
+
   it('rendert docked-desktop kompakt mit Spannungskonflikt-Steuerung und docked-mobile mit Minimieren-Button', () => {
     const onApply = vi.fn();
     const onMinimize = vi.fn();
