@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../lib/domain/cableEdgeData';
-import { plannerGraphSignature, usePlannerStore } from '../usePlannerStore';
+import {
+  getElectricalSnapshot,
+  getSnapshotCumulativeDrop,
+  plannerGraphSignature,
+  resolveDcVoltageForElement,
+  usePlannerStore,
+} from '../usePlannerStore';
 import { ERROR_EDGE_Z_INDEX, markErrorEdgesZIndex } from '../../components/planner/utils/errorEdges';
 
 function resetStore(nodes: Node[], edges: Edge<CableEdgeData>[]): void {
@@ -582,5 +588,173 @@ describe('calculatePathVoltageDrop cache invalidation on Inspector edits', () =>
     usePlannerStore.getState().updateNodeData('inv', { efficiency: 0.95 });
     const recovered = computeErrorMarkedEdges();
     expect(recovered.find((e) => e.id === 'e2')?.zIndex).toBeUndefined();
+  });
+});
+
+describe('ElectricalSnapshot dcVoltageIslands & resolveDcVoltageForElement', () => {
+  it('resolves per-island DC voltages for edges and nodes on a 51.2 V house + 12 V starter plan', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Starterbatterie', nominalVoltage: 12, chemistry: 'AGM', role: 'starter' },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: { x: 200, y: 0 },
+        data: { label: 'Orion 12/48-15', amps: 15, efficiency: 0.9 },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: { label: 'Aufbaubank 48V', nominalVoltage: 51.2, chemistry: 'LiFePO4', role: 'house' },
+      },
+      {
+        id: 'mppt',
+        type: 'mpptController',
+        position: { x: 0, y: 200 },
+        data: { label: 'Starter-MPPT', amps: 10, maxPvVoltage: 75, maxPvIsc: 15 },
+      },
+      {
+        id: 'pv',
+        type: 'solar',
+        position: { x: -200, y: 200 },
+        data: { label: '100W Panel', watts: 100, vmp: 18, voc: 22, isc: 6 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-starter',
+        source: 'starter',
+        target: 'dcdc',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: { length: 6, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-house',
+        source: 'dcdc',
+        target: 'house',
+        sourceHandle: 'dc_out_plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-mppt-starter',
+        source: 'mppt',
+        target: 'starter',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 4, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-pv',
+        source: 'pv',
+        target: 'mppt',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { length: 3, crossSection: 4, edgeDomain: 'Solar' },
+      },
+    ];
+
+    resetStore(nodes, edges);
+    const snapshot = getElectricalSnapshot(usePlannerStore.getState());
+
+    expect(snapshot.dcSystemVoltage).toBe(51.2);
+    expect(snapshot.dcVoltageIslands.islands.length).toBeGreaterThanOrEqual(2);
+    expect(resolveDcVoltageForElement(snapshot, { edgeId: 'e-starter' })).toBe(12);
+    expect(resolveDcVoltageForElement(snapshot, { edgeId: 'e-house' })).toBe(51.2);
+    expect(resolveDcVoltageForElement(snapshot, { edgeId: 'e-mppt-starter' })).toBe(12);
+    expect(resolveDcVoltageForElement(snapshot, { nodeId: 'starter' })).toBe(12);
+    expect(resolveDcVoltageForElement(snapshot, { nodeId: 'house' })).toBe(51.2);
+    expect(resolveDcVoltageForElement(snapshot, { nodeId: 'dcdc' })).toBe(51.2);
+    expect(resolveDcVoltageForElement(snapshot, { nodeId: 'mppt' })).toBe(12);
+    expect(getSnapshotCumulativeDrop(snapshot, 'starter')).toBeGreaterThanOrEqual(0);
+  });
+
+  it('returns undefined on voltage-conflict and unassigned-bank-topology islands (Rule M)', () => {
+    const conflictNodes: Node[] = [
+      {
+        id: 'b12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '12V', nominalVoltage: 12, chemistry: 'AGM', role: 'house' },
+      },
+      {
+        id: 'b24',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: '24V', nominalVoltage: 24, chemistry: 'AGM', role: 'house' },
+      },
+      { id: 'bus', type: 'busbar', position: { x: 200, y: 60 }, data: { label: 'Plus' } },
+    ];
+    const conflictEdges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-12',
+        source: 'b12',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-24',
+        source: 'b24',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    resetStore(conflictNodes, conflictEdges);
+    const conflictSnapshot = getElectricalSnapshot(usePlannerStore.getState());
+    expect(resolveDcVoltageForElement(conflictSnapshot, { edgeId: 'e-12' })).toBeUndefined();
+    expect(resolveDcVoltageForElement(conflictSnapshot, { edgeId: 'e-24' })).toBeUndefined();
+    expect(resolveDcVoltageForElement(conflictSnapshot, { nodeId: 'bus' })).toBeUndefined();
+    expect(resolveDcVoltageForElement(conflictSnapshot, { nodeId: 'b12' })).toBeUndefined();
+
+    // Two undeclared same-voltage batteries wired together -> unassigned-bank-topology
+    const unassignedNodes: Node[] = [
+      {
+        id: 'u1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Bat 1', nominalVoltage: 12.8, chemistry: 'LiFePO4', role: 'house' },
+      },
+      {
+        id: 'u2',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: 'Bat 2', nominalVoltage: 12.8, chemistry: 'LiFePO4', role: 'house' },
+      },
+      { id: 'ubus', type: 'busbar', position: { x: 200, y: 60 }, data: { label: 'Plus' } },
+    ];
+    const unassignedEdges: Edge<CableEdgeData>[] = [
+      {
+        id: 'eu-1',
+        source: 'u1',
+        target: 'ubus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'eu-2',
+        source: 'u2',
+        target: 'ubus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    resetStore(unassignedNodes, unassignedEdges);
+    const unassignedSnapshot = getElectricalSnapshot(usePlannerStore.getState());
+    expect(resolveDcVoltageForElement(unassignedSnapshot, { edgeId: 'eu-1' })).toBeUndefined();
+    expect(resolveDcVoltageForElement(unassignedSnapshot, { nodeId: 'ubus' })).toBeUndefined();
   });
 });

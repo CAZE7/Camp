@@ -1,5 +1,5 @@
 import { type Node, type Edge } from '@xyflow/react';
-import type { Volts } from '../../lib/units';
+import { volts, type Volts } from '../../lib/units';
 import type { GraphSnapshot, PlannerState } from './types';
 // AUDIT T1: join() rief für Objekt-Werte '[object Object]' auf — dieselbe
 // Signatur für zwei verschiedene Pläne. safeText ist join-kompatibel für alle
@@ -8,6 +8,7 @@ import { safeText } from '../../lib/safeText';
 import { formatWireId } from '../../lib/domain/terminals';
 import { getSystemVoltage } from '../../lib/vde-standards';
 import { getCableCurrents, type CableCurrentModel } from '../../lib/electricalGraph/currentFlow';
+import type { DcVoltageIsland, DcVoltageIslandModel } from '../../lib/electricalGraph/dcVoltageIslands';
 import { relevantCumulativeDrop } from '../../lib/autoWire';
 
 /**
@@ -252,9 +253,25 @@ export interface ElectricalSnapshot {
   readonly totalWatts: number;
   readonly electricalVersion: string;
   readonly dcSystemVoltage: Volts;
+  readonly dcVoltageIslands: DcVoltageIslandModel;
   readonly currentModel: CableCurrentModel;
   readonly wireIdByEdgeId: Map<string, string>;
   readonly cumulativeDropByNodeId: Map<string, Volts>;
+}
+
+export type DcVoltageElementTarget =
+  { readonly edgeId: string; readonly nodeId?: never } | { readonly nodeId: string; readonly edgeId?: never };
+
+function resolvedIslandNominalVoltage(island: DcVoltageIsland | undefined): Volts | undefined {
+  if (!island) return undefined;
+  if (island.status === 'voltage-conflict' || island.status === 'unassigned-bank-topology') {
+    return undefined;
+  }
+  const voltage = island.nominalVoltageV;
+  if (typeof voltage !== 'number' || !Number.isFinite(voltage) || voltage <= 0) {
+    return undefined;
+  }
+  return volts(voltage);
 }
 
 type ElectricalSnapshotInput = Pick<PlannerState, 'electricalRevision' | 'nodes' | 'edges' | 'waterNodes'>;
@@ -285,6 +302,7 @@ export function getElectricalSnapshot(state: ElectricalSnapshotInput): Electrica
   const electricalVersion = plannerGraphSignature(state.nodes, state.edges);
   const dcSystemVoltage = getSystemVoltage(state.nodes);
   const currentModel = getCableCurrents(state.nodes, state.edges);
+  const dcVoltageIslands = currentModel.dcVoltageIslands;
   const wireIdByEdgeId = new Map<string, string>();
   for (let i = 0; i < state.edges.length; i++) {
     const edge = state.edges[i];
@@ -304,12 +322,50 @@ export function getElectricalSnapshot(state: ElectricalSnapshotInput): Electrica
     totalWatts,
     electricalVersion,
     dcSystemVoltage,
+    dcVoltageIslands,
     currentModel,
     wireIdByEdgeId,
     cumulativeDropByNodeId: new Map(),
   };
 
   return cachedElectricalSnapshot;
+}
+
+/**
+ * Löst die DC-Insel-Nennspannung (V) für eine Leitung oder einen Knoten aus
+ * dem gecachten `ElectricalSnapshot` auf.
+ *
+ * - Leitung (`edgeId`): prüft zuerst `dcVoltageIslands.islandIdByEdgeId` und
+ *   liefert bei `voltage-conflict` oder `unassigned-bank-topology` strikt
+ *   `undefined` statt still auf die globale Systemspannung zurückzufallen
+ *   (Regel M). Liegt keine DC-Insel-Zuordnung vor, wird
+ *   `currentModel.byEdgeId.get(edgeId)?.voltage` herangezogen.
+ * - Knoten (`nodeId`): prüft `dcVoltageIslands.islandIdByNodeId` (reguläre
+ *   Knoten und einseitige Wandler wie `mpptController`) sowie
+ *   `converterOutputIslandId` (zweiseitige Wandler wie `dcdcCharger`). Bei
+ *   Konflikt oder unentschiedener Bank-Topologie strikt `undefined` (Regel M).
+ */
+export function resolveDcVoltageForElement(
+  snapshot: ElectricalSnapshot,
+  target: DcVoltageElementTarget
+): Volts | undefined {
+  if (target.edgeId !== undefined) {
+    const islandId = snapshot.dcVoltageIslands.islandIdByEdgeId.get(target.edgeId);
+    if (islandId !== undefined) {
+      return resolvedIslandNominalVoltage(snapshot.dcVoltageIslands.islandById.get(islandId));
+    }
+    const modelVoltage = snapshot.currentModel.byEdgeId.get(target.edgeId)?.voltage;
+    if (typeof modelVoltage === 'number' && Number.isFinite(modelVoltage) && modelVoltage > 0) {
+      return volts(modelVoltage);
+    }
+    return undefined;
+  }
+
+  const islandId =
+    snapshot.dcVoltageIslands.islandIdByNodeId.get(target.nodeId) ??
+    snapshot.dcVoltageIslands.converterOutputIslandId.get(target.nodeId);
+  if (islandId === undefined) return undefined;
+  return resolvedIslandNominalVoltage(snapshot.dcVoltageIslands.islandById.get(islandId));
 }
 
 /**
@@ -320,12 +376,13 @@ export function getElectricalSnapshot(state: ElectricalSnapshotInput): Electrica
 export function getSnapshotCumulativeDrop(snapshot: ElectricalSnapshot, nodeId: string): Volts {
   const cached = snapshot.cumulativeDropByNodeId.get(nodeId);
   if (cached !== undefined) return cached;
+  const resolvedVoltage = resolveDcVoltageForElement(snapshot, { nodeId }) ?? snapshot.dcSystemVoltage;
   const value = relevantCumulativeDrop(
     nodeId,
     snapshot.nodesMap,
     snapshot.edges,
     snapshot.nodes,
-    snapshot.dcSystemVoltage
+    resolvedVoltage
   );
   snapshot.cumulativeDropByNodeId.set(nodeId, value);
   return value;

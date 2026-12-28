@@ -294,4 +294,49 @@ describe('markErrorEdgesZIndex — Vorberechnung pro Durchlauf & Einlinien-Cache
     );
     expect(edgeUsesEndpointDistanceFallback({ id: 'e-unrouted', data: {} }, routes)).toBe(true);
   });
+
+  it('hebt eine 12-V-Starterleitung (6 m, 16 mm², 71,11 A) im 51,2-V-Aufbauplan auf ERROR_EDGE_Z_INDEX an', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { nominalVoltage: 12, capacity: 90, chemistry: 'AGM', role: 'starter' },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: { x: 240, y: 0 },
+        data: { amps: 15, efficiency: 0.9 },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: { x: 480, y: 0 },
+        data: { nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4', role: 'house' },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-starter',
+        source: 'starter',
+        target: 'dcdc',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: { length: 6, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e-house',
+        source: 'dcdc',
+        target: 'house',
+        sourceHandle: 'dc_out_plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 16, edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    const marked = markErrorEdgesZIndex(edges, nodes, () => 0, undefined, edges);
+    expect(marked.find((e) => e.id === 'e-starter')?.zIndex).toBe(ERROR_EDGE_Z_INDEX);
+    expect(marked.find((e) => e.id === 'e-house')?.zIndex).toBeUndefined();
+  });
 });

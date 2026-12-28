@@ -509,6 +509,139 @@ describe('useLiveValidation', () => {
       const { result } = renderHook(() => useLiveValidation(nodes, edges));
       expect(result.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
     });
+
+    it('löst MPPT-Startspannung und -Leistungsgrenze auf einer 12-V-Starterinsel im 51,2-V-Aufbauplan korrekt auf', () => {
+      const makeDualVoltagePlan = (panelWatts: number, panelIsc: number) => {
+        const nodes: Node[] = [
+          {
+            id: 'house-48',
+            type: 'battery',
+            data: {
+              label: '48V Aufbaubank',
+              capacity: 100,
+              nominalVoltage: 51.2,
+              chemistry: 'LiFePO4',
+              role: 'house',
+            },
+            position: { x: 400, y: 0 },
+          },
+          {
+            id: 'starter-12',
+            type: 'battery',
+            data: {
+              label: '12V Starterbatterie',
+              capacity: 90,
+              nominalVoltage: 12,
+              chemistry: 'AGM',
+              role: 'starter',
+            },
+            position: { x: 0, y: 0 },
+          },
+          {
+            id: 'mppt-12',
+            type: 'mpptController',
+            data: { label: 'Starter-MPPT 75/10', amps: 10, maxPvVoltage: 75, maxPvIsc: 15 },
+            position: { x: 0, y: 140 },
+          },
+          panel('pv-12', {
+            label: `${panelWatts}W Panel`,
+            watts: panelWatts,
+            vmp: 18,
+            voc: 22,
+            isc: panelIsc,
+          }),
+        ];
+        const edges: Edge<CableEdgeData>[] = [
+          { id: 'e-pv', source: 'pv-12', target: 'mppt-12', sourceHandle: 'plus', targetHandle: 'pv_plus' },
+          {
+            id: 'e-bat',
+            source: 'mppt-12',
+            target: 'starter-12',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V', length: 1, crossSection: 4 },
+          },
+        ];
+        return { nodes, edges };
+      };
+
+      // 100 W Panel (Vmp 18 V >= 12 V + 5 V = 17 V; 100 W <= 10 A * 12 V = 120 W): weder Startspannungs- noch Überlastwarnung
+      const okPlan = makeDualVoltagePlan(100, 6);
+      const okResult = renderHook(() => useLiveValidation(okPlan.nodes, okPlan.edges)).result;
+      expect(okResult.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+      expect(okResult.current.find((w) => w.ruleId === 'ELE-007-mppt-power-overload')).toBeUndefined();
+
+      // 200 W Panel an 10-A-MPPT auf 12-V-Insel: Überlast bei 120 W statt 512 W
+      const overloadPlan = makeDualVoltagePlan(200, 11);
+      const overloadResult = renderHook(() =>
+        useLiveValidation(overloadPlan.nodes, overloadPlan.edges)
+      ).result;
+      expect(overloadResult.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+      const overload = overloadResult.current.find((w) => w.ruleId === 'ELE-007-mppt-power-overload');
+      expect(overload).toBeDefined();
+      expect(overload?.expectedValue).toBe('max. ~120 W');
+    });
+
+    it('erfindet bei Spannungskonflikt auf der MPPT-Insel keine Startspannungs- oder Überlastwarnung über globale Spannung (Regel M)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b12',
+          type: 'battery',
+          data: { label: '12V', capacity: 100, nominalVoltage: 12, chemistry: 'AGM', role: 'house' },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b24',
+          type: 'battery',
+          data: { label: '24V', capacity: 100, nominalVoltage: 24, chemistry: 'AGM', role: 'house' },
+          position: { x: 0, y: 120 },
+        },
+        { id: 'bus', type: 'busbar', data: { label: 'Plus' }, position: { x: 200, y: 60 } },
+        {
+          id: 'mppt-conflict',
+          type: 'mpptController',
+          data: { label: 'MPPT', amps: 10, maxPvVoltage: 75, maxPvIsc: 15 },
+          position: { x: 200, y: 200 },
+        },
+        panel('pv-c', { label: '200W Panel', watts: 200, vmp: 18, voc: 22, isc: 11 }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-12',
+          source: 'b12',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-24',
+          source: 'b24',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-mppt',
+          source: 'mppt-conflict',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-pv',
+          source: 'pv-c',
+          target: 'mppt-conflict',
+          sourceHandle: 'plus',
+          targetHandle: 'pv_plus',
+        },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+      expect(result.current.find((w) => w.ruleId === 'ELE-007-mppt-power-overload')).toBeUndefined();
+    });
   });
 
   describe('Quellschutz (0,2-m-Regel) — Engine-Regel AMP-003 statt Planer-Regel', () => {
