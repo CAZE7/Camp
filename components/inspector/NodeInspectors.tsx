@@ -30,7 +30,10 @@ import {
   getSingleConductorModelLimit,
   groupFactor,
 } from '../../lib/electrical';
-import type { DcVoltageIslandModel } from '../../lib/electricalGraph/dcVoltageIslands';
+import {
+  resolveDcdcSideVoltages,
+  type DcVoltageIslandModel,
+} from '../../lib/electricalGraph/dcVoltageIslands';
 import { formatFixedComma } from '../nodes/formatNumber';
 import { normalizeDisplayVoltage } from '../planner/utils/systemVoltageLabel';
 import { type CableEdgeData } from '../edges/CableEdge';
@@ -45,7 +48,6 @@ import {
   DEFAULT_VEHICLE_BASE_LOAD_AMPS,
   isDcdcControlSignal,
   recommendMinimumFuseAmps,
-  resolveDcdcSideVoltages,
   type DcdcControlSignal,
 } from '../../lib/alternator';
 import {

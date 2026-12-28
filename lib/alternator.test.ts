@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CableEdgeData } from './domain/cableEdgeData';
 import type { Edge, Node } from './domain/graph';
 import { computeCableCurrents } from './electricalGraph/currentFlow';
-import { resolveDcVoltageIslands } from './electricalGraph/dcVoltageIslands';
+import { resolveDcdcSideVoltages, resolveDcVoltageIslands } from './electricalGraph/dcVoltageIslands';
 import {
   ALTERNATOR_CRITICAL_THRESHOLD_PERCENT,
   ALTERNATOR_WARN_THRESHOLD_PERCENT,
@@ -14,7 +14,6 @@ import {
   isDcdcControlSignal,
   normalizeEfficiency,
   recommendMinimumFuseAmps,
-  resolveDcdcSideVoltages,
 } from './alternator';
 
 describe('lib/alternator — normalizeEfficiency', () => {

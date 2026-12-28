@@ -5,7 +5,6 @@ import {
   calculateAlternatorUtilization,
   calculateBoosterInputCurrent,
   hasSmartAlternatorControlSignal,
-  resolveDcdcSideVoltages,
 } from '../../../lib/alternator';
 import {
   SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
@@ -34,7 +33,10 @@ import { classifySystemVoltage } from '../../../lib/electricalGraph/powerSystem'
 // Topologieabhängige Stromberechnung (eine Rechnung pro Render, gecacht —
 // dieselbe Quelle wie Verifikations-Engine und Kanten-Labels).
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
-import { resolveDcVoltageIslands } from '../../../lib/electricalGraph/dcVoltageIslands';
+import {
+  resolveDcdcSideVoltages,
+  resolveDcVoltageIslands,
+} from '../../../lib/electricalGraph/dcVoltageIslands';
 import { amps, volts } from '../../../lib/units';
 import { verificationReportFor, verificationWarnings } from '../utils/verificationWarnings';
 import type { AutoWireConflict, AutoWireReport } from '../../../lib/autoWire/conflicts';
