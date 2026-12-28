@@ -145,7 +145,7 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
     {
       question: 'Warum steht auf den Seiten kein „Zuletzt aktualisiert"-Datum?',
       answer:
-        'Weil ein Datum pro Auslieferung nichts über eine inhaltliche Änderung aussagt. Die Sitemap führt deshalb bewusst keine lastModified-Zeitstempel, und inhaltliche Stände stehen als Revisionsangabe am Inhalt selbst — nur dann geändert, wenn sich der Inhalt tatsächlich geändert hat.',
+        'Weil ein automatisches Build-Datum pro Auslieferung nichts über eine inhaltliche Änderung aussagt. Stattdessen trägt jede Seite einen redaktionellen Stand (contentRevision), der nur geändert wird, wenn sich der Inhalt tatsächlich ändert — daraus werden sowohl lastModified in der sitemap.xml als auch dateModified in den strukturierten JSON-LD-Daten deterministisch abgeleitet.',
     },
   ],
   related: [

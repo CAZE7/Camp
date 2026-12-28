@@ -292,8 +292,8 @@ export function collectProtectionSummary(
     const edgeData = edge.data as Record<string, unknown> | undefined;
     if (isAcEdge(edge)) {
       const acKind = readAcProtectionKind(edgeData);
-      if (acKind !== null) {
-        const acRating = positiveNumberField(edgeData, 'fuseSize') || 16;
+      const acRating = positiveNumberField(edgeData, 'fuseSize');
+      if (acKind !== null && acRating > 0) {
         acProtectionEdges.push({
           edgeId: edge.id,
           kind: acKind,

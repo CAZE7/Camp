@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { ChevronDown, SearchX, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listPresetManufacturers, normalizePresetManufacturer } from './registry';
@@ -15,13 +16,17 @@ import {
 } from './sidebar/catalog';
 import { CategorySection } from './sidebar/CategorySection';
 import { ComponentTile } from './sidebar/ComponentTile';
-import { CustomPresetManagerModal } from './sidebar/CustomPresetManagerModal';
 import { SidebarSearch } from './sidebar/SidebarSearch';
 import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
 import type { PlannerState } from '../store/slices/types';
 import { useRevisionGatedSnapshot } from './planner/hooks/useRevisionGatedSnapshot';
 
 const EMPTY_NODES: PlannerState['nodes'] = [];
+
+const DynamicCustomPresetManagerModal = dynamic(
+  () => import('./sidebar/CustomPresetManagerModal').then((mod) => mod.CustomPresetManagerModal),
+  { ssr: false, loading: () => null }
+);
 
 function readElectricNodes(state: PlannerState) {
   return state.nodes ?? EMPTY_NODES;
@@ -574,11 +579,13 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
           </div>
         )}
       </div>
-      <CustomPresetManagerModal
-        open={presetManagerOpen}
-        onClose={() => setPresetManagerOpen(false)}
-        returnFocusRef={managePresetsBtnRef}
-      />
+      {presetManagerOpen && (
+        <DynamicCustomPresetManagerModal
+          open={presetManagerOpen}
+          onClose={() => setPresetManagerOpen(false)}
+          returnFocusRef={managePresetsBtnRef}
+        />
+      )}
     </aside>
   );
 }

@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildDachPublishBatch } from '../pinterest/batchGenerator';
+import { DACH_BOARDS, type DachBoardSlug } from '../pinterest/dachCatalog';
 import { siteUrl } from '../site';
 import { normalizeContentRevision } from './contentRevision';
 import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, SITEMAP_ROUTES, indexablePages } from './inventory';
-import { PIN_HEIGHT, PIN_WIDTH } from './pinCards';
-import { canonicalFeedPages, escapeXml, generatePinsRssXml, generateRssXml, isoDateToRfc822 } from './rss';
+import { PIN_CARDS, PIN_HEIGHT, PIN_WIDTH } from './pinCards';
+import {
+  boardPinRssPath,
+  canonicalFeedPages,
+  escapeXml,
+  generateBoardPinsRssFeeds,
+  generateBoardPinsRssXml,
+  generatePinsRssXml,
+  generateRssXml,
+  isoDateToRfc822,
+  PINS_BOARD_RSS_PATHS,
+} from './rss';
+
+function makeDeterministicPinByteSizes(): ReadonlyMap<string, number> {
+  return new Map(PIN_CARDS.map((card, index) => [card.filename, 80_000 + index * 731]));
+}
 
 function extractItemLinks(xml: string): string[] {
   return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((match) => {
@@ -133,11 +148,12 @@ describe('generateRssXml', () => {
 });
 
 describe('generatePinsRssXml', () => {
-  const xml = generatePinsRssXml('');
+  const pinByteSizes = makeDeterministicPinByteSizes();
+  const xml = generatePinsRssXml(pinByteSizes, '');
   const batch = buildDachPublishBatch();
 
   it('erzeugt deterministisches RSS 2.0 XML mit Atom- und Media-Namespaces', () => {
-    expect(generatePinsRssXml('')).toBe(xml);
+    expect(generatePinsRssXml(pinByteSizes, '')).toBe(xml);
     expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
     expect(xml).toContain(
       '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">'
@@ -148,10 +164,11 @@ describe('generatePinsRssXml', () => {
     );
   });
 
-  it('enthält alle 43 Pins mit XML-maskierten UTM-Links, guid, Board-Kategorie, pubDate, enclosure und media:content', () => {
+  it('enthält alle 43 Pins mit XML-maskierten UTM-Links, guid, Board-Kategorie, pubDate, positiver Enclosure-Größe und media:content', () => {
     const itemCount = (xml.match(/<item>/g) ?? []).length;
     expect(itemCount).toBe(43);
     expect(itemCount).toBe(batch.pins.length);
+    expect(xml).not.toContain('length="0"');
 
     const revisionByPath = new Map(
       SITEMAP_ROUTES.filter(
@@ -164,8 +181,10 @@ describe('generatePinsRssXml', () => {
     for (const pin of batch.pins) {
       const parsedLink = new URL(pin.destinationUrl);
       const isoDate = revisionByPath.get(parsedLink.pathname)!;
-      const slug = new URL(pin.imageUrl).pathname.slice('/pins/'.length).replace(/\.png$/i, '');
+      const filename = new URL(pin.imageUrl).pathname.slice('/pins/'.length);
+      const slug = filename.replace(/\.png$/i, '');
       const guid = `12v-planer:pin:${slug}`;
+      const expectedBytes = pinByteSizes.get(filename)!;
       seenGuids.add(guid);
 
       expect(xml).toContain(`<title>${escapeXml(pin.title)}</title>`);
@@ -175,7 +194,9 @@ describe('generatePinsRssXml', () => {
       expect(xml).toContain(`<description>${escapeXml(pin.description)}</description>`);
       expect(xml).toContain(`<category>${escapeXml(pin.boardName)}</category>`);
       expect(xml).toContain(`<pubDate>${isoDateToRfc822(isoDate)}</pubDate>`);
-      expect(xml).toContain(`<enclosure url="${escapeXml(pin.imageUrl)}" length="0" type="image/png" />`);
+      expect(xml).toContain(
+        `<enclosure url="${escapeXml(pin.imageUrl)}" length="${expectedBytes}" type="image/png" />`
+      );
       expect(xml).toContain(
         `<media:content url="${escapeXml(pin.imageUrl)}" medium="image" type="image/png" width="${PIN_WIDTH}" height="${PIN_HEIGHT}" />`
       );
@@ -186,12 +207,68 @@ describe('generatePinsRssXml', () => {
   });
 
   it('berücksichtigt einen Basis-Pfad für Channel-Link, Self-Link, Item-Links und Bild-URLs', () => {
-    const withBase = generatePinsRssXml('/Camp');
+    const withBase = generatePinsRssXml(pinByteSizes, '/Camp');
     expect(withBase).toContain('<link>https://12v-planer.de/Camp/</link>');
     expect(withBase).toContain('href="https://12v-planer.de/Camp/pins/rss.xml"');
     expect(withBase).toContain('url="https://12v-planer.de/Camp/pins/kabelquerschnitt-12v.png"');
     expect(withBase).toContain(
       '<link>https://12v-planer.de/Camp/camper-elektrik/kabelquerschnitt/?utm_source=pinterest&amp;utm_medium=organic&amp;utm_campaign=kabel-sicherungen-rechner</link>'
     );
+  });
+
+  it('wirft bei fehlender oder nicht-positiver Pin-Dateigröße einen expliziten Fehler', () => {
+    const missingMap = new Map(pinByteSizes);
+    missingMap.delete(PIN_CARDS[0]!.filename);
+    expect(() => generatePinsRssXml(missingMap, '')).toThrow(/Fehlende oder ungültige Dateigröße/);
+
+    const zeroRecord: Record<string, number> = Object.fromEntries(pinByteSizes);
+    zeroRecord[PIN_CARDS[0]!.filename] = 0;
+    expect(() => generatePinsRssXml(zeroRecord, '')).toThrow(/Fehlende oder ungültige Dateigröße/);
+  });
+});
+
+describe('generateBoardPinsRssFeeds', () => {
+  const pinByteSizes = makeDeterministicPinByteSizes();
+  const feeds = generateBoardPinsRssFeeds(pinByteSizes, '');
+
+  it('erzeugt 6 Board-spezifische RSS-Feeds unter /pins/rss/<board-slug>.xml mit exakten Pin-Zahlen (Summe 43) ohne Fehlzuordnung', () => {
+    expect(feeds).toHaveLength(6);
+    expect(PINS_BOARD_RSS_PATHS).toHaveLength(6);
+    expect(feeds.map((feed) => feed.feedPath)).toEqual(PINS_BOARD_RSS_PATHS);
+    expect(feeds.map((feed) => feed.itemCount)).toEqual([5, 6, 14, 9, 4, 5]);
+    expect(feeds.reduce((sum, feed) => sum + feed.itemCount, 0)).toBe(43);
+
+    const seenGuids = new Set<string>();
+    for (const feed of feeds) {
+      const board = DACH_BOARDS.find((entry) => entry.slug === feed.slug)!;
+      expect(feed.feedPath).toBe(boardPinRssPath(board.slug));
+      expect(feed.xml).toContain(
+        `<atom:link href="${siteUrl(feed.feedPath, '')}" rel="self" type="application/rss+xml" />`
+      );
+      expect(feed.xml).not.toContain('length="0"');
+
+      const items = [...feed.xml.matchAll(/<item>([\s\S]*?)<\/item>/g)];
+      expect(items).toHaveLength(feed.itemCount);
+      for (const itemMatch of items) {
+        const block = itemMatch[1]!;
+        expect(block).toContain(`<category>${escapeXml(board.name)}</category>`);
+        const guid = /<guid isPermaLink="false">([^<]+)<\/guid>/.exec(block)?.[1];
+        expect(guid).toBeDefined();
+        seenGuids.add(guid!);
+      }
+
+      expect(generateBoardPinsRssXml(board.slug, pinByteSizes, '')).toBe(feed.xml);
+    }
+
+    expect(seenGuids.size).toBe(43);
+    expect(() => generateBoardPinsRssXml('unbekanntes-board' as DachBoardSlug, pinByteSizes, '')).toThrow(
+      /Unbekannter DACH-Board-Slug/
+    );
+  });
+
+  it('berücksichtigt einen Basis-Pfad in den Board-RSS-Feeds', () => {
+    const xml = generateBoardPinsRssXml('schaltplan-vorlagen', pinByteSizes, '/Camp');
+    expect(xml).toContain('href="https://12v-planer.de/Camp/pins/rss/schaltplan-vorlagen.xml"');
+    expect(xml).toContain('url="https://12v-planer.de/Camp/pins/schaltplan-checkliste.png"');
   });
 });

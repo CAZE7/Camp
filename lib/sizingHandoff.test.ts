@@ -836,6 +836,175 @@ describe('lib/sizingHandoff', () => {
       expect(resolved.cable?.requiredCrossSectionMm2).toBeGreaterThan(185);
     });
 
+    it('returns valid recomputed sizing when a 12 V out-of-range handoff fits standard range at 24 V or 48 V under keep-schematic', () => {
+      const outOfRange12V = {
+        voltageDrop: {
+          currentA: 200,
+          lengthM: 6,
+          crossSectionMm2: 185,
+          dropV: 0.23,
+          dropPercent: 1.9,
+          recommendedCrossSectionMm2: null,
+          verdict: 'kritisch' as const,
+          systemVoltageV: 12,
+          updatedAt: 100,
+        },
+      };
+
+      const resolved24VKeep = resolveSizingHandoffForSchematic(outOfRange12V, 24, 'keep-schematic');
+      expect(resolved24VKeep.cable).not.toBeNull();
+      expect(resolved24VKeep.cable?.source).toBe('voltageDrop');
+      expect(resolved24VKeep.cable?.sourceCrossSectionMm2).toBeNull();
+      expect(resolved24VKeep.cable?.sourceVoltageV).toBe(12);
+      expect(resolved24VKeep.cable?.effectiveVoltageV).toBe(24);
+      expect(resolved24VKeep.cable?.recomputed).toBe(true);
+      expect(resolved24VKeep.cable?.exceedsStandardRange).toBe(false);
+      expect(resolved24VKeep.cable?.crossSectionMm2).toBe(185);
+      expect(resolved24VKeep.cable?.fuseA).toBe(200);
+      expect(resolved24VKeep.cable?.maxFuseA).not.toBeNull();
+      expect(resolved24VKeep.cable?.fuseA ?? Infinity).toBeLessThanOrEqual(
+        resolved24VKeep.cable?.maxFuseA ?? 0
+      );
+      expect(resolved24VKeep.cable?.requiredCrossSectionMm2).toBeLessThanOrEqual(185);
+
+      const resolved48VKeep = resolveSizingHandoffForSchematic(outOfRange12V, 48, 'keep-schematic');
+      expect(resolved48VKeep.cable).not.toBeNull();
+      expect(resolved48VKeep.cable?.source).toBe('voltageDrop');
+      expect(resolved48VKeep.cable?.sourceCrossSectionMm2).toBeNull();
+      expect(resolved48VKeep.cable?.sourceVoltageV).toBe(12);
+      expect(resolved48VKeep.cable?.effectiveVoltageV).toBe(48);
+      expect(resolved48VKeep.cable?.recomputed).toBe(true);
+      expect(resolved48VKeep.cable?.exceedsStandardRange).toBe(false);
+      expect(resolved48VKeep.cable?.crossSectionMm2).not.toBeNull();
+      expect(resolved48VKeep.cable?.crossSectionMm2 ?? Infinity).toBeLessThanOrEqual(185);
+      expect(resolved48VKeep.cable?.fuseA).not.toBeNull();
+      expect(resolved48VKeep.cable?.maxFuseA).not.toBeNull();
+      expect(resolved48VKeep.cable?.fuseA ?? Infinity).toBeLessThanOrEqual(
+        resolved48VKeep.cable?.maxFuseA ?? 0
+      );
+
+      const resolved24VApply = resolveSizingHandoffForSchematic(outOfRange12V, 24, 'apply-handoff');
+      expect(resolved24VApply.cable).not.toBeNull();
+      expect(resolved24VApply.cable?.sourceCrossSectionMm2).toBeNull();
+      expect(resolved24VApply.cable?.crossSectionMm2).toBeNull();
+      expect(resolved24VApply.cable?.fuseA).toBeNull();
+      expect(resolved24VApply.cable?.maxFuseA).toBeNull();
+      expect(resolved24VApply.cable?.effectiveVoltageV).toBe(12);
+      expect(resolved24VApply.cable?.recomputed).toBe(false);
+      expect(resolved24VApply.cable?.exceedsStandardRange).toBe(true);
+
+      const resolved48VApply = resolveSizingHandoffForSchematic(outOfRange12V, 48, 'apply-handoff');
+      expect(resolved48VApply.cable).not.toBeNull();
+      expect(resolved48VApply.cable?.crossSectionMm2).toBeNull();
+      expect(resolved48VApply.cable?.fuseA).toBeNull();
+      expect(resolved48VApply.cable?.maxFuseA).toBeNull();
+      expect(resolved48VApply.cable?.effectiveVoltageV).toBe(12);
+      expect(resolved48VApply.cable?.recomputed).toBe(false);
+      expect(resolved48VApply.cable?.exceedsStandardRange).toBe(true);
+
+      const outOfRange12VLong = {
+        voltageDrop: {
+          currentA: 200,
+          lengthM: 10,
+          crossSectionMm2: 185,
+          dropV: 0.37,
+          dropPercent: 3.1,
+          recommendedCrossSectionMm2: null,
+          verdict: 'kritisch' as const,
+          systemVoltageV: 12,
+          updatedAt: 100,
+        },
+      };
+      const resolvedLong24VKeep = resolveSizingHandoffForSchematic(outOfRange12VLong, 24, 'keep-schematic');
+      expect(resolvedLong24VKeep.cable?.exceedsStandardRange).toBe(false);
+      expect(resolvedLong24VKeep.cable?.crossSectionMm2).toBe(185);
+      expect(resolvedLong24VKeep.cable?.fuseA).toBe(200);
+      expect(resolvedLong24VKeep.cable?.recomputed).toBe(true);
+      expect(resolvedLong24VKeep.cable?.sourceCrossSectionMm2).toBeNull();
+
+      const resolvedLong24VApply = resolveSizingHandoffForSchematic(outOfRange12VLong, 24, 'apply-handoff');
+      expect(resolvedLong24VApply.cable?.exceedsStandardRange).toBe(true);
+      expect(resolvedLong24VApply.cable?.crossSectionMm2).toBeNull();
+      expect(resolvedLong24VApply.cable?.recomputed).toBe(false);
+      expect(resolvedLong24VApply.cable?.requiredCrossSectionMm2).toBeGreaterThan(185);
+    });
+
+    it('keeps exceedsStandardRange when out-of-range handoff still exceeds 185 mm² at higher voltage or has invalid inputs', () => {
+      const stillExceedsAt24V = resolveSizingHandoffForSchematic(
+        {
+          voltageDrop: {
+            currentA: 200,
+            lengthM: 20,
+            crossSectionMm2: 185,
+            dropV: 0.77,
+            dropPercent: 6.4,
+            recommendedCrossSectionMm2: null,
+            verdict: 'kritisch',
+            systemVoltageV: 12,
+            updatedAt: 100,
+          },
+        },
+        24,
+        'keep-schematic'
+      );
+      expect(stillExceedsAt24V.cable).not.toBeNull();
+      expect(stillExceedsAt24V.cable?.recomputed).toBe(true);
+      expect(stillExceedsAt24V.cable?.effectiveVoltageV).toBe(24);
+      expect(stillExceedsAt24V.cable?.exceedsStandardRange).toBe(true);
+      expect(stillExceedsAt24V.cable?.crossSectionMm2).toBeNull();
+      expect(stillExceedsAt24V.cable?.fuseA).toBeNull();
+      expect(stillExceedsAt24V.cable?.maxFuseA).toBeNull();
+      expect(stillExceedsAt24V.cable?.requiredCrossSectionMm2).toBeGreaterThan(185);
+
+      const stillExceedsAt48V = resolveSizingHandoffForSchematic(
+        {
+          voltageDrop: {
+            currentA: 250,
+            lengthM: 6,
+            crossSectionMm2: 185,
+            dropV: 0.29,
+            dropPercent: 2.4,
+            recommendedCrossSectionMm2: null,
+            verdict: 'kritisch',
+            systemVoltageV: 12,
+            updatedAt: 100,
+          },
+        },
+        48,
+        'keep-schematic'
+      );
+      expect(stillExceedsAt48V.cable?.recomputed).toBe(true);
+      expect(stillExceedsAt48V.cable?.exceedsStandardRange).toBe(true);
+      expect(stillExceedsAt48V.cable?.crossSectionMm2).toBeNull();
+      expect(stillExceedsAt48V.cable?.fuseA).toBeNull();
+      expect(stillExceedsAt48V.cable?.maxFuseA).toBeNull();
+      expect(stillExceedsAt48V.cable?.requiredCrossSectionMm2).toBeGreaterThan(185);
+
+      const invalidInputs = resolveSizingHandoffForSchematic(
+        {
+          voltageDrop: {
+            currentA: Number.NaN,
+            lengthM: -5,
+            crossSectionMm2: 10,
+            dropV: 0,
+            dropPercent: 0,
+            recommendedCrossSectionMm2: null,
+            verdict: 'kritisch',
+            systemVoltageV: 12,
+            updatedAt: 100,
+          },
+        },
+        24,
+        'keep-schematic'
+      );
+      expect(invalidInputs.cable?.recomputed).toBe(true);
+      expect(invalidInputs.cable?.exceedsStandardRange).toBe(true);
+      expect(invalidInputs.cable?.crossSectionMm2).toBeNull();
+      expect(invalidInputs.cable?.fuseA).toBeNull();
+      expect(invalidInputs.cable?.maxFuseA).toBeNull();
+      expect(invalidInputs.cable?.requiredCrossSectionMm2).toBeUndefined();
+    });
+
     it('clamps oversized existing edge fuseSize to calculateMaxFuse when shrinking wire gauge', () => {
       const clamped = resolveEdgeFuseUpdate(40, {
         crossSectionMm2: 10,

@@ -63,7 +63,7 @@ Empfohlene Reihenfolge: Fahrplan lesen → Dach planen → Schaltplan zeichnen �
 
 > **Warnung:** 230 V nur als Planungshilfe: Der Planer rechnet 230 V einleiterig: Strom, Querschnitt, Schutzorgan und Spannungsfall einer Leitung. Nicht abgebildet sind getrennte L/N/PE-Leiter, zweipolige Trennung, die Umschaltung zwischen Landstrom und Wechselrichter, der Schutz gegen Rückspeisung und der PE-Anschluss zur Karosserie. Diese Punkte weist der Prüfbericht als „nicht überprüfbar“ aus — Planung und Abnahme der 230-V-Anlage gehören in die Hände einer Elektrofachkraft.
 
-- [Schaltplan](https://12v-planer.de/planer/): 12 V- und 230 V-Anlage zeichnen, verkabeln, Stückliste erzeugen.
+- [Schaltplan](https://12v-planer.de/planer/): 12-V-, 24-V-, 48-V- und 230-V-Anlagen zeichnen, verkabeln, Stückliste erzeugen.
 - [Dach-Planer](https://12v-planer.de/tools/dach/): Solarpanels und Dachluken auf dem Fahrzeug platzieren, Gesamt-Watt ablesen.
 - [Heizlast](https://12v-planer.de/tools/heizung/): Benötigte Heizleistung aus Fahrzeug, Dämmung und Wunschtemperatur.
 - [Ausbau-Fahrplan](https://12v-planer.de/guides/ausbau-fahrplan/): Reihenfolge und Meilensteine für den Ausbau. Starte hier, wenn du keinen Plan hast. (Starte hier)
@@ -93,7 +93,7 @@ Leitfäden zu Reihenfolge, Ausbau, Heizung und Zulassung — in der Reihenfolge,
 
 ### Weiterführende Seiten
 - [Planer öffnen](https://12v-planer.de/planer/): Vom Überblick zum eigenen Schaltplan — Bauteile verbinden und Stückliste dokumentieren.
-- [Alle Rechner im Überblick](https://12v-planer.de/rechner/): Kabelquerschnitt, Batteriekapazität, Solaranlage, Spannungsabfall, Heizlast und Dachbelegung.
+- [Alle Rechner im Überblick](https://12v-planer.de/rechner/): Kabelquerschnitt, Batteriekapazität, Solaranlage, Spannungsabfall, Wechselrichter, Ladebooster, Heizlast und Dachbelegung.
 - [Guides für den Camper-Ausbau](https://12v-planer.de/guides/): Leitfäden zu Reihenfolge, Technik mit Normbezug und Möbelbau.
 
 ---
@@ -1144,6 +1144,8 @@ Ermittelt den nötigen Ladestrom, die passende Geräteklasse und die Lichtmaschi
 - **Parameter-Spezifikation:** [capabilities.json](https://12v-planer.de/data/capabilities.json)
 
 ### Batterie, Fahrzeit und Lichtmaschine eingeben
+
+Trage Kapazität und Chemie deiner Aufbaubatterie, die gewünschte Fahrzeit bis zur Nachladung sowie den Nennstrom deiner Lichtmaschine ein. Der Rechner ermittelt daraus den Ziel-Ladestrom im passenden C-Raten-Fenster, ordnet die Geräteklasse zu und schätzt die gesamte Lichtmaschinenlast ab.
 
 ### C-Raten-Fenster nach Batteriechemie
 

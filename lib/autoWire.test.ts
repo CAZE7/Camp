@@ -23,6 +23,7 @@ import { safeText } from './safeText'; // AUDIT T1
 import { getSystemVoltage } from './vde-standards';
 import { compareIds } from './sortOrder';
 import { verifyPlan } from './verify';
+import { isFuseTypeRatedForCurrent, isFuseTypeRatedForVoltage } from './shortCircuit';
 import { evaluateConnection } from './connectionRules';
 import { buildBom } from '../components/planner/utils/bom';
 
@@ -3047,5 +3048,157 @@ describe('autoWire — ATS-aware 230-V-Topologie & Port-Handles', () => {
         )
       ).toBe(true);
     });
+  });
+});
+
+describe('autoWire — veraltete Sicherungs-Metadaten bei erneutem Auto-Wire (i2A / fuseType / fuseMaxVoltageV)', () => {
+  it('Lasterhöhung 120 W → 720 W löscht veraltetes i2A, sobald fuseSize steigt', () => {
+    const initialNodes = [
+      n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('load', 'consumer', { label: 'Verbraucher', watts: 120 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const consumerPlus = first.edges.find((ed) => ed.target === 'load' && ed.sourceHandle?.includes('plus'))!;
+    expect(consumerPlus.data?.fuseSize).toBeDefined();
+    const initialFuseSize = consumerPlus.data!.fuseSize!;
+
+    const withCustomI2 = first.edges.map((ed) =>
+      ed.id === consumerPlus.id ? { ...ed, data: { ...ed.data, i2A: 14.5 } } : ed
+    );
+    const updatedNodes = first.nodes.map((node) =>
+      node.id === 'load' ? { ...node, data: { ...node.data, watts: 720 } } : node
+    );
+
+    const second = performAutoWiring(updatedNodes, withCustomI2)!;
+    const updatedConsumerPlus = second.edges.find(
+      (ed) => ed.target === 'load' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(updatedConsumerPlus.data?.fuseSize).toBeGreaterThan(initialFuseSize);
+    expect(updatedConsumerPlus.data?.i2A).toBeUndefined();
+    if (updatedConsumerPlus.data?.fuseType !== undefined) {
+      expect(
+        isFuseTypeRatedForCurrent(updatedConsumerPlus.data.fuseType, updatedConsumerPlus.data.fuseSize!)
+      ).toBe(true);
+    }
+
+    // Gegenprobe: Nach einer manuellen Querschnitt-Absenkung unter den neuen
+    // Nennstrom darf kein veraltetes 14,5-A-i2A mehr AMP-002-i2-vs-iz maskieren.
+    const report = verifyPlan({
+      nodes: second.nodes,
+      edges: second.edges.map((ed) =>
+        ed.id === updatedConsumerPlus.id ? { ...ed, data: { ...ed.data, crossSection: 1.5 } } : ed
+      ),
+    });
+    expect(
+      report.events.some((ev) => ev.ruleId === 'AMP-002-i2-vs-iz' && ev.entity.id === updatedConsumerPlus.id)
+    ).toBe(true);
+  });
+
+  it('Lastreduktion 720 W → 120 W ersetzt unmögliche 10-A-MRBF-Bauform', () => {
+    const initialNodes = [
+      n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('load', 'consumer', { label: 'Verbraucher', watts: 720 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const consumerPlus = first.edges.find((ed) => ed.target === 'load' && ed.sourceHandle?.includes('plus'))!;
+    expect(consumerPlus.data?.fuseSize).toBeGreaterThanOrEqual(60);
+
+    // Sicherstellen, dass der Vorlauf explizit MRBF trägt (im 60-A-Katalog gültig).
+    const edgesWithMrbf = first.edges.map((ed) =>
+      ed.id === consumerPlus.id
+        ? { ...ed, data: { ...ed.data, fuseType: 'mrbf', i2A: 96, fuseMaxVoltageV: 58 } }
+        : ed
+    );
+    const reducedNodes = first.nodes.map((node) =>
+      node.id === 'load' ? { ...node, data: { ...node.data, watts: 120 } } : node
+    );
+
+    const second = performAutoWiring(reducedNodes, edgesWithMrbf)!;
+    const updatedConsumerPlus = second.edges.find(
+      (ed) => ed.target === 'load' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(updatedConsumerPlus.data?.fuseSize).toBeLessThanOrEqual(15);
+    expect(updatedConsumerPlus.data?.fuseType).not.toBe('mrbf');
+    expect(updatedConsumerPlus.data?.i2A).toBeUndefined();
+    expect(updatedConsumerPlus.data?.fuseMaxVoltageV).toBeUndefined();
+    if (updatedConsumerPlus.data?.fuseType !== undefined) {
+      expect(
+        isFuseTypeRatedForCurrent(updatedConsumerPlus.data.fuseType, updatedConsumerPlus.data.fuseSize!)
+      ).toBe(true);
+    }
+  });
+
+  it('Spannungswechsel 12 V → 51,2 V ersetzt 32-V-MEGA-Sicherungen', () => {
+    const initialNodes = [
+      n('bat', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 30,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+      }),
+      n('inv', 'inverter', { label: 'Wechselrichter', watts: 600 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const mainPlus = first.edges.find((ed) => ed.source === 'bat' && ed.sourceHandle?.includes('plus'))!;
+    expect(mainPlus.data?.fuseType).toBe('mega');
+
+    const nodes48V = first.nodes.map((node) =>
+      node.id === 'bat'
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              capacity: 100,
+              chemistry: 'LiFePO4',
+              nominalVoltage: 51.2,
+            },
+          }
+        : node
+    );
+    const edgesWith32VMax = first.edges.map((ed) =>
+      ed.id === mainPlus.id ? { ...ed, data: { ...ed.data, fuseMaxVoltageV: 32, i2A: 120 } } : ed
+    );
+
+    const second = performAutoWiring(nodes48V, edgesWith32VMax)!;
+    const updatedMainPlus = second.edges.find(
+      (ed) => ed.source === 'bat' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(updatedMainPlus.data?.fuseType).not.toBe('mega');
+    expect(updatedMainPlus.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(updatedMainPlus.data?.i2A).toBeUndefined();
+    if (updatedMainPlus.data?.fuseType !== undefined) {
+      expect(isFuseTypeRatedForVoltage(updatedMainPlus.data.fuseType, 51.2)).toBe(true);
+    }
+  });
+
+  it('unveränderter erneuter Lauf behält gültige Datenblattwerte (i2A, fuseType, fuseMaxVoltageV, fuseBreakingCapacity)', () => {
+    const initialNodes = [
+      n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('inv', 'inverter', { label: 'Wechselrichter', watts: 600 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const mainPlus = first.edges.find((ed) => ed.source === 'bat' && ed.sourceHandle?.includes('plus'))!;
+    const edited = first.edges.map((ed) =>
+      ed.id === mainPlus.id
+        ? {
+            ...ed,
+            data: {
+              ...ed.data,
+              i2A: 160,
+              fuseType: 'mrbf',
+              fuseMaxVoltageV: 58,
+              fuseBreakingCapacity: 10_000,
+            },
+          }
+        : ed
+    );
+
+    const second = performAutoWiring(first.nodes, edited)!;
+    const again = second.edges.find((ed) => ed.source === 'bat' && ed.sourceHandle?.includes('plus'))!;
+    expect(again.data?.fuseSize).toBe(mainPlus.data?.fuseSize);
+    expect(again.data?.i2A).toBe(160);
+    expect(again.data?.fuseType).toBe('mrbf');
+    expect(again.data?.fuseMaxVoltageV).toBe(58);
+    expect(again.data?.fuseBreakingCapacity).toBe(10_000);
   });
 });

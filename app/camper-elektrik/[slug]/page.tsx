@@ -21,12 +21,16 @@ import type { SeoPageContent } from '@/lib/seo/types';
 
 const PILLAR_PFAD = '/camper-elektrik/';
 
+const AUSGELAGERTE_SLUGS = new Set(['ladebooster', 'batterie', 'kabelquerschnitt']);
+
 const THEMEN: readonly SeoPageContent[] = CONTENT_PAGES.filter(
   // Der Pillar selbst hat seine eigene Route (`app/camper-elektrik/page.tsx`),
-  // ebenso der Ladebooster-Vergleich (`app/camper-elektrik/ladebooster/page.tsx`),
-  // damit `ladebooster-vergleich.css` nicht auf allen 15 übrigen Themenseiten
-  // mitgebündelt wird.
-  (page) => page.path.startsWith(PILLAR_PFAD) && page.path !== PILLAR_PFAD && page.slug !== 'ladebooster'
+  // ebenso der Ladebooster-Vergleich (`app/camper-elektrik/ladebooster/page.tsx`)
+  // sowie die beiden Ratgeber mit eingebettetem Rechner (`batterie`,
+  // `kabelquerschnitt`), damit Vergleichs-CSS und Rechner-Client-Bundles nicht
+  // auf den übrigen 24 rechnerfreien Themenseiten mitgebündelt werden.
+  (page) =>
+    page.path.startsWith(PILLAR_PFAD) && page.path !== PILLAR_PFAD && !AUSGELAGERTE_SLUGS.has(page.slug)
 );
 
 export function generateStaticParams(): { slug: string }[] {

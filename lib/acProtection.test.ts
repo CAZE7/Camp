@@ -410,13 +410,47 @@ describe('evaluateAcEdgeProtection — Abschaltvermögen erreichbar (AUDIT N1)',
     }
   });
 
-  it('die Schleifenimpedanz-Prüfung rechnet weiter mit 0,8 Ω (kein Zweckwechsel der Annahme)', () => {
+  it('die Schleifenimpedanz-Prüfung rechnet ohne angegebenen I_k weiter mit 0,8 Ω (kein Zweckwechsel der Annahme)', () => {
     // N1 ergänzt einen zweiten Term für das Abschaltvermögen. Die
-    // AbschaltBEDINGUNG (Zs·Ia ≤ U0) bleibt gegen die typische Einspeisung
-    // gerechnet — sie würde sonst jede kurze Leitung auf „fail" stellen.
+    // AbschaltBEDINGUNG (Zs·Ia ≤ U0) bleibt ohne gemessenen I_k gegen die
+    // typische Einspeisung gerechnet — sie würde sonst jede kurze Leitung auf „fail" stellen.
     const assessed = evaluateAcEdgeProtection({ ...params, descriptor: mcb(6) });
     expect(assessed.zsEstimateOhm).toBeCloseTo(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM + assessed.cableLoopOhm, 9);
     expect(assessed.verdict).toBe('ok-with-assumption');
+  });
+
+  it('leitet vorgelagerte Impedanz aus einem schwachen angegebenen I_k (150 A) ab und meldet fail für C16', () => {
+    // 230 V / 150 A = 1,5333 Ω + 2 m × 2,5 mm² (0,028 Ω) = 1,5613 Ω > Zs,max(C16) = 0,9583 Ω.
+    const assessed = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: { kind: 'mcb', characteristic: 'C', breakingCapacityKA: 6 },
+      lengthM: 2,
+      crossSection: 2.5,
+      sourceKind: 'shore',
+      supplyProspectiveIkA: 150,
+    });
+    expect(assessed.verdict).toBe('fail');
+    expect(assessed.zsEstimateOhm).toBeCloseTo(AC_MODEL_VOLTAGE_V / 150 + 0.028, 9);
+    expect(assessed.zsEstimateOhm!).toBeGreaterThan(assessed.zsMaxOhm!);
+    expect(assessed.prospectiveIkA).toBe(150);
+    expect(assessed.prospectiveIkUpperBoundA).toBe(150);
+    expect(assessed.prospectiveIkSource).toBe('declared');
+    expect(assessed.limitation).toBeUndefined();
+    expect(assessed.reason).toContain('1.53 Ω');
+    expect(assessed.reason).not.toContain(`vorgelagert ≈ ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω`);
+  });
+
+  it('nennt bei angegebenem starkem I_k die abgeleitete Netzimpedanz im Begründungstext statt 0,8 Ω', () => {
+    const assessed = evaluateAcEdgeProtection({
+      ...params,
+      descriptor: mcb(10),
+      supplyProspectiveIkA: 6000,
+    });
+    const expectedUpstream = AC_MODEL_VOLTAGE_V / 6000;
+    expect(assessed.verdict).toBe('ok-with-assumption');
+    expect(assessed.zsEstimateOhm).toBeCloseTo(expectedUpstream + assessed.cableLoopOhm, 9);
+    expect(assessed.reason).toContain(`vorgelagert ≈ ${expectedUpstream.toFixed(2)} Ω`);
+    expect(assessed.reason).not.toContain(`vorgelagert ≈ ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω`);
   });
 });
 

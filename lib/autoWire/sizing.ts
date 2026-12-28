@@ -27,6 +27,7 @@ import {
   crossSectionForDrop,
   edgeCrossSection,
   edgeVoltageDrop,
+  isAutoWiredEdge,
   nextStandardCrossSection,
   planningLength,
   type CableEdge,
@@ -512,8 +513,25 @@ export function applyFuseSizes(
   nodeMap: Map<string, Node> = new Map(nodes.map((n) => [n.id, n])),
 
   /** ELE-005: volle Kantenliste für die Insel-BFS der Wechselrichter-Last. */
-  allEdges: CableEdge[] = []
+  allEdges: CableEdge[] = [],
+
+  /** Vorherige Nennströme regenerierter Auto-Kanten zur Erkennung von Sicherungswechseln. */
+  previousFuseSizesByEdgeId?: ReadonlyMap<string, number>
 ): void {
+  const priorFuseSizeByEdge = new Map<CableEdge, number | undefined>();
+  for (const edge of dcEdges) {
+    const restoredPrior = previousFuseSizesByEdgeId?.get(edge.id);
+    if (restoredPrior !== undefined) {
+      priorFuseSizeByEdge.set(edge, restoredPrior);
+      continue;
+    }
+    const existing = edge.data?.fuseSize;
+    priorFuseSizeByEdge.set(
+      edge,
+      typeof existing === 'number' && Number.isFinite(existing) && existing > 0 ? existing : undefined
+    );
+  }
+
   const currentsByEdgeId = getCableCurrents(nodes, allEdges).byEdgeId;
   for (const edge of dcEdges) {
     if (!edge.sourceHandle?.includes('plus')) continue;
@@ -530,6 +548,9 @@ export function applyFuseSizes(
     ) {
       delete edge.data.fuseSize;
       delete edge.data.fuseType;
+      delete edge.data.fuseMaxVoltageV;
+      delete edge.data.fuseBreakingCapacity;
+      delete edge.data.i2A;
       continue;
     }
     const I = currentFromMap(currentsByEdgeId, edge.id);
@@ -704,6 +725,19 @@ export function applyFuseSizes(
       }
     }
     if (!raised) break;
+  }
+
+  // Produktwechsel auf Auto-Kanten (analog store/slices/graphSlice.ts): sobald
+  // sich `fuseSize` gegenüber dem vorherigen Lauf geändert hat (einschließlich
+  // Selektivitäts-Anhebung), darf ein von `restorePreviousAutoEdgeData`
+  // übernommener Datenblatt-Prüfstrom `i2A` nicht weiter gelten. Nutzerkanten
+  // behalten ihre Datenblattfelder unverändert (D1).
+  for (const edge of dcEdges) {
+    if (!isAutoWiredEdge(edge) || !edge.data || edge.data.i2A === undefined) continue;
+    const priorFuseSize = priorFuseSizeByEdge.get(edge);
+    if (edge.data.fuseSize !== priorFuseSize) {
+      delete edge.data.i2A;
+    }
   }
 
   // Querschnitts-Synchronisierung über Batterie-Hauptschalter: der Abgang
@@ -992,7 +1026,39 @@ export function applyFuseTypes(
     const fuseSizeA = Number(data?.fuseSize);
     if (!data || !(fuseSizeA > 0)) continue;
     if (data.edgeDomain === 'AC_230V') continue;
-    if (isFuseType(data.fuseType) || Number(data.fuseBreakingCapacity) > 0) continue;
+    const isAutoEdge = isAutoWiredEdge(edge);
+    const hasFuseType = isFuseType(data.fuseType);
+    const explicitBreakingCapacityA =
+      typeof data.fuseBreakingCapacity === 'number' &&
+      Number.isFinite(data.fuseBreakingCapacity) &&
+      data.fuseBreakingCapacity > 0
+        ? data.fuseBreakingCapacity
+        : null;
+    const explicitMaxVoltageV =
+      typeof data.fuseMaxVoltageV === 'number' &&
+      Number.isFinite(data.fuseMaxVoltageV) &&
+      data.fuseMaxVoltageV > 0
+        ? data.fuseMaxVoltageV
+        : null;
+
+    // Nutzerkanten behalten eingetragene Bauform / Abschaltvermögen unverändert (D1).
+    if (!isAutoEdge && (hasFuseType || explicitBreakingCapacityA !== null)) continue;
+
+    // Regenerierte Auto-Kanten: übernommene Bauform sofort verwerfen, wenn der
+    // neue Nennstrom außerhalb ihres Katalogbereichs liegt (z. B. 10-A-MRBF).
+    let currentFuseTypeValid = hasFuseType;
+    let currentBreakingCapacityA = explicitBreakingCapacityA;
+    let currentMaxVoltageV = explicitMaxVoltageV;
+    if (isAutoEdge && currentFuseTypeValid && !isFuseTypeRatedForCurrent(data.fuseType, fuseSizeA)) {
+      delete data.fuseType;
+      delete data.fuseMaxVoltageV;
+      delete data.fuseBreakingCapacity;
+      delete data.i2A;
+      currentFuseTypeValid = false;
+      currentBreakingCapacityA = null;
+      currentMaxVoltageV = null;
+    }
+
     const sourceNode = nodeMap.get(edge.source);
     const targetNode = nodeMap.get(edge.target);
     const isSolar = data.edgeDomain === 'Solar' || solarPanelEndOf(sourceNode, targetNode) !== undefined;
@@ -1027,6 +1093,40 @@ export function applyFuseTypes(
         bankId
       );
       if (ik === null) continue; // Bank nicht schätzbar → ehrlich nichts erfinden
+    }
+
+    if (isAutoEdge) {
+      if (currentFuseTypeValid) {
+        const voltageValid =
+          currentMaxVoltageV !== null
+            ? evalVoltage <= currentMaxVoltageV
+            : isFuseTypeRatedForVoltage(data.fuseType, evalVoltage);
+        const effectiveBreakingCapacityA = breakingCapacityAOf(
+          data.fuseType,
+          currentBreakingCapacityA ?? undefined,
+          evalVoltage
+        );
+        const breakingCapacityValid = effectiveBreakingCapacityA !== null && effectiveBreakingCapacityA >= ik;
+        if (voltageValid && breakingCapacityValid) {
+          continue;
+        }
+        delete data.fuseType;
+        delete data.fuseMaxVoltageV;
+        delete data.fuseBreakingCapacity;
+        delete data.i2A;
+      } else if (currentBreakingCapacityA !== null) {
+        const voltageValid = currentMaxVoltageV === null || evalVoltage <= currentMaxVoltageV;
+        const breakingCapacityValid = currentBreakingCapacityA >= ik;
+        if (voltageValid && breakingCapacityValid) {
+          continue;
+        }
+        delete data.fuseMaxVoltageV;
+        delete data.fuseBreakingCapacity;
+        delete data.i2A;
+      } else if (currentMaxVoltageV !== null && evalVoltage > currentMaxVoltageV) {
+        delete data.fuseMaxVoltageV;
+        delete data.i2A;
+      }
     }
 
     // Kandidaten nach Spannungsfestigkeit UND realem Katalog-Nennstrombereich

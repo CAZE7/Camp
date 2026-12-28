@@ -57,7 +57,7 @@
  * Schicht (ADR 0008): reine Domäne, keine UI-/Geometrie-Importe.
  */
 
-import { calculateBoosterInputCurrent, resolveDcdcSideVoltages } from '../alternator';
+import { calculateBoosterInputCurrent } from '../alternator';
 import { FUSED_BUSBAR_MINUS_HANDLES, FUSED_BUSBAR_PLUS_HANDLES } from '../domain/fusedBusbar';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { converterEfficiencyFraction } from '../domain/converterEfficiency';
@@ -75,7 +75,11 @@ import {
 import { compareIds } from '../sortOrder';
 import { isInterlockedTransferSwitch } from './acSystem';
 import { deriveBatteryBanks, type BatteryBankModel } from './batteryBank';
-import { resolveDcVoltageIslands, type DcVoltageIslandModel } from './dcVoltageIslands';
+import {
+  resolveDcdcSideVoltages,
+  resolveDcVoltageIslands,
+  type DcVoltageIslandModel,
+} from './dcVoltageIslands';
 
 // ============================================================================
 // 1. TYPEN
@@ -677,12 +681,18 @@ function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => AcOutputL
  * Kehrt aus `buildSolarGraph` zurück, damit Kantenstrom und Quellenstrom
  * (MPP-Zuleitung) aus EINER Graphanalyse entstehen.
  */
+type SolarPolarity = 'plus' | 'minus' | 'unknown';
+
+const SOLAR_TERMINAL_POLARITIES: readonly SolarPolarity[] = ['plus', 'minus', 'unknown'];
+
+const solarTerminalKey = (nodeId: string, polarity: SolarPolarity): string => `${nodeId}\0${polarity}`;
+
 interface SolarGraph {
   adjacency: Map<string, Array<{ edgeId: string; other: string }>>;
   isSolarNode: (nodeId: string) => boolean;
   /** Destinationsknoten (nicht-solar), die von `start` über Solar-Kanten erreichbar sind. */
   targetsOf: (start: string) => string[];
-  /** Alle Pfade von `start` zu EINEM Ziel nutzen `edgeId`? */
+  /** Alle Pfade von `start` (über mind. einen aktiven Pol) zu EINEM Ziel nutzen `edgeId`? */
   allPathsUseEdge: (start: string, edgeId: string) => boolean;
   /** Panels, deren gesamter Strom die Kante `edgeId` durchfließt (bestimmte Topologie). */
   panelsFeeding: (edgeId: string) => string[];
@@ -690,11 +700,28 @@ interface SolarGraph {
   panelsFeedingNode: (nodeId: string) => string[];
   /** Panels mit mehrdeutiger Speisung (Pfade enden an verschiedenen nicht-solaren Knoten). */
   ambiguousPanels: () => string[];
+  /** Solar-Panels mit gemischten polarisierten und unpolarisierten Kanten (Polaritäts-Mehrdeutigkeit). */
+  polarityAmbiguousPanels: () => string[];
   panelWatts: (nodeId: string) => number | null;
 }
 
 function buildSolarGraph(index: PlanIndex): SolarGraph {
   const adjacency = new Map<string, Array<{ edgeId: string; other: string }>>();
+  const polarizedAdjacency = new Map<
+    string,
+    Array<{ edgeId: string; otherNodeId: string; otherPolarity: SolarPolarity }>
+  >();
+  const polaritiesByPanel = new Map<string, Set<SolarPolarity>>();
+
+  const isSolarNode = (nodeId: string): boolean => isSolarType(index.nodeById.get(nodeId)?.type);
+
+  const recordPanelPolarity = (nodeId: string, polarity: SolarPolarity): void => {
+    if (!isSolarNode(nodeId)) return;
+    const set = polaritiesByPanel.get(nodeId) ?? new Set<SolarPolarity>();
+    set.add(polarity);
+    polaritiesByPanel.set(nodeId, set);
+  };
+
   for (const edge of index.validEdges) {
     if (index.edgeDomain.get(edge.id) !== 'Solar') continue;
     const a = adjacency.get(edge.source) ?? [];
@@ -703,49 +730,100 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     const b = adjacency.get(edge.target) ?? [];
     b.push({ edgeId: edge.id, other: edge.source });
     adjacency.set(edge.target, b);
+
+    const pSource: SolarPolarity = handlePolarity(edge.sourceHandle) ?? 'unknown';
+    const pTarget: SolarPolarity = handlePolarity(edge.targetHandle) ?? 'unknown';
+    recordPanelPolarity(edge.source, pSource);
+    recordPanelPolarity(edge.target, pTarget);
+
+    const sourceKey = solarTerminalKey(edge.source, pSource);
+    const targetKey = solarTerminalKey(edge.target, pTarget);
+    const pa = polarizedAdjacency.get(sourceKey) ?? [];
+    pa.push({ edgeId: edge.id, otherNodeId: edge.target, otherPolarity: pTarget });
+    polarizedAdjacency.set(sourceKey, pa);
+    const pb = polarizedAdjacency.get(targetKey) ?? [];
+    pb.push({ edgeId: edge.id, otherNodeId: edge.source, otherPolarity: pSource });
+    polarizedAdjacency.set(targetKey, pb);
   }
-  const isSolarNode = (nodeId: string): boolean => isSolarType(index.nodeById.get(nodeId)?.type);
 
   const panelIds = index.sortedNodes.filter((node) => isSolarType(node.type)).map((node) => node.id);
 
-  const targetsOf = (start: string): string[] => {
+  /**
+   * Erreichbare nicht-solare Zielknoten ausgehend von einem Pol `(start, startPolarity)`.
+   *
+   * Interne Panel-Übergänge folgen der physikalischen Stromrichtung:
+   * - Vorwärts (`plus`): Eintritt am `minus`-Pol eines Serien-Panels führt intern zum `plus`-Pol.
+   * - Rückleiter (`minus`): Eintritt am `plus`-Pol eines Serien-Panels führt intern zum `minus`-Pol.
+   * - Unpolarisiert (`unknown`): kein interner Polwechsel.
+   *
+   * Dadurch wird der gegenpolige Rückleiter nie als Parallelpfad zum Hinleiter behandelt,
+   * während Serienverbindungen (`plus`↔`minus`) über beliebig viele Module durchgängig bleiben.
+   */
+  const targetsOfTerminal = (
+    start: string,
+    startPolarity: SolarPolarity,
+    excludedEdgeId?: string
+  ): string[] => {
+    const startKey = solarTerminalKey(start, startPolarity);
+    if (!polarizedAdjacency.has(startKey)) return [];
     const targets = new Set<string>();
-    const walkFrom = (nodeId: string, seen: Set<string>): void => {
-      for (const edge of adjacency.get(nodeId) ?? []) {
-        const next = edge.other;
-        if (seen.has(next)) continue;
-        if (!isSolarNode(next)) {
-          targets.add(next);
+    const seen = new Set<string>([startKey]);
+    const queue: Array<{ nodeId: string; polarity: SolarPolarity }> = [
+      { nodeId: start, polarity: startPolarity },
+    ];
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const key = solarTerminalKey(current.nodeId, current.polarity);
+      for (const edge of polarizedAdjacency.get(key) ?? []) {
+        if (excludedEdgeId !== undefined && edge.edgeId === excludedEdgeId) continue;
+        if (!isSolarNode(edge.otherNodeId)) {
+          targets.add(edge.otherNodeId);
           continue;
         }
-        seen.add(next);
-        walkFrom(next, seen);
+        const nextKey = solarTerminalKey(edge.otherNodeId, edge.otherPolarity);
+        if (!seen.has(nextKey)) {
+          seen.add(nextKey);
+          queue.push({ nodeId: edge.otherNodeId, polarity: edge.otherPolarity });
+        }
+        // Gerichteter interner Serien-Übergang durch das nächste Solarmodul.
+        if (startPolarity === 'plus' && edge.otherPolarity === 'minus') {
+          const oppKey = solarTerminalKey(edge.otherNodeId, 'plus');
+          if (!seen.has(oppKey)) {
+            seen.add(oppKey);
+            queue.push({ nodeId: edge.otherNodeId, polarity: 'plus' });
+          }
+        } else if (startPolarity === 'minus' && edge.otherPolarity === 'plus') {
+          const oppKey = solarTerminalKey(edge.otherNodeId, 'minus');
+          if (!seen.has(oppKey)) {
+            seen.add(oppKey);
+            queue.push({ nodeId: edge.otherNodeId, polarity: 'minus' });
+          }
+        }
       }
-    };
-    walkFrom(start, new Set<string>([start]));
+    }
+    return [...targets].sort();
+  };
+
+  const targetsOf = (start: string): string[] => {
+    const targets = new Set<string>();
+    for (const polarity of SOLAR_TERMINAL_POLARITIES) {
+      for (const target of targetsOfTerminal(start, polarity)) {
+        targets.add(target);
+      }
+    }
     return [...targets].sort();
   };
 
   const allPathsUseEdge = (start: string, edgeId: string): boolean => {
-    let foundPathWithoutEdge = false;
-    const visit = (current: string, visited: Set<string>): void => {
-      if (foundPathWithoutEdge) return;
-      for (const edge of adjacency.get(current) ?? []) {
-        if (foundPathWithoutEdge) return;
-        if (edge.edgeId === edgeId) continue;
-        const next = edge.other;
-        if (visited.has(next)) continue;
-        if (!isSolarNode(next)) {
-          foundPathWithoutEdge = true;
-          return;
-        }
-        visited.add(next);
-        visit(next, visited);
-        visited.delete(next);
+    for (const polarity of SOLAR_TERMINAL_POLARITIES) {
+      const terminalTargets = targetsOfTerminal(start, polarity);
+      if (terminalTargets.length !== 1) continue;
+      if (targetsOfTerminal(start, polarity, edgeId).length === 0) {
+        return true;
       }
-    };
-    visit(start, new Set<string>([start]));
-    return !foundPathWithoutEdge;
+    }
+    return false;
   };
 
   const panelsFeeding = (edgeId: string): string[] => {
@@ -774,6 +852,13 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
       return targets.length > 1;
     });
 
+  const polarityAmbiguousPanels = (): string[] =>
+    panelIds.filter((panelId) => {
+      const polarities = polaritiesByPanel.get(panelId);
+      if (!polarities || !polarities.has('unknown')) return false;
+      return polarities.has('plus') || polarities.has('minus');
+    });
+
   return {
     adjacency,
     isSolarNode,
@@ -782,6 +867,7 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     panelsFeeding,
     panelsFeedingNode,
     ambiguousPanels,
+    polarityAmbiguousPanels,
     panelWatts: (nodeId: string) =>
       numberField(index.nodeById.get(nodeId)?.data as Record<string, unknown>, 'watts'),
   };
@@ -791,7 +877,7 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
  * Solar-Stringstrom (A) einer Solar-Kante: alle Panels, deren gesamter
  * Strom die Kante durchfließt (Reihe: alle Panels vor der Kante; Parallel:
  * nur der eigene Ast). Mehrdeutige Speisung (ein Panel speist zwei Sinks)
- * ⇒ nicht bestimmbar (null) — keine Stillschätzung.
+ * oder ungeklärte Polarität ⇒ nicht bestimmbar (null) — keine Stillschätzung (Regel M).
  */
 function buildSolarCableCurrent(
   index: PlanIndex,
@@ -806,7 +892,13 @@ function buildSolarCableCurrent(
       `Solar-Speisung mehrdeutig (Panel ${ambiguous.join(', ')} erreicht mehrere Sink-Knoten über Solar-Kabel) — betroffene Solar-Kabel sind nicht bestimmbar.`
     );
   }
-  // Solar-Komponente, in der ein mehrdeutiges Panel hängt ⇒ Kante null.
+  const polarityAmbiguous = graph.polarityAmbiguousPanels();
+  if (solarTopology.ambiguousEdges.length > 0 || polarityAmbiguous.length > 0) {
+    notes.push(
+      'Solar-Polarität mehrdeutig (fehlende oder gemischte Polaritäts-Handles im PV-Kreis) — betroffene Solar-Kabel sind nicht bestimmbar.'
+    );
+  }
+  // Solar-Komponente, in der ein mehrdeutiges Panel oder eine unpolarisierte Zwischenkante hängt ⇒ Kante null.
   const componentOf = (start: string): Set<string> => {
     const seen = new Set<string>([start]);
     const stack = [start];
@@ -824,6 +916,13 @@ function buildSolarCableCurrent(
   for (const panelId of ambiguous) {
     for (const nodeId of componentOf(panelId)) ambiguousComponents.add(nodeId);
   }
+  for (const panelId of polarityAmbiguous) {
+    for (const nodeId of componentOf(panelId)) ambiguousComponents.add(nodeId);
+  }
+  for (const ambEdge of solarTopology.ambiguousEdges) {
+    for (const nodeId of componentOf(ambEdge.sourceId)) ambiguousComponents.add(nodeId);
+    for (const nodeId of componentOf(ambEdge.targetId)) ambiguousComponents.add(nodeId);
+  }
 
   for (const edge of index.validEdges) {
     if (index.edgeDomain.get(edge.id) !== 'Solar') continue;
@@ -833,8 +932,17 @@ function buildSolarCableCurrent(
     }
     const feeding = graph.panelsFeeding(edge.id);
     if (feeding.length === 0) {
-      // Kein Panel mit bestimmter Speisung: entweder unbestimmt (kein Panel
-      // mit W-/A-Angabe) oder leer (Panel ohne Angabe).
+      // Regel M: Erreicht mindestens ein Panel der Komponente einen Sink, ist der Strom
+      // wegen paralleler/unbestimmter Pfade nicht bestimmbar (null) — niemals still 0 A.
+      const component = componentOf(edge.source);
+      const hasLivePanel = [...component].some(
+        (nodeId) => graph.isSolarNode(nodeId) && graph.targetsOf(nodeId).length > 0
+      );
+      if (hasLivePanel) {
+        currentOf.set(edge.id, null);
+        continue;
+      }
+      // Isolierter/offener Solar-Kreis ohne Sink: 0 A bei deklarierter Panel-Angabe, sonst null.
       const anyPanelDeclared = [edge.source, edge.target].some((nodeId) => {
         if (!graph.isSolarNode(nodeId)) return false;
         const data = index.nodeById.get(nodeId)?.data as Record<string, unknown> | undefined;
@@ -1174,7 +1282,8 @@ function buildFlowNet(
                   node.id,
                   index.sortedNodes,
                   index.validEdges,
-                  systemVoltageV
+                  systemVoltageV,
+                  hasExplicitVoltageOverride ? undefined : dcIslands
                 );
                 dcdcSideVoltagesCache.set(node.id, sideVoltages);
               }

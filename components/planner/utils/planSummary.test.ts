@@ -161,4 +161,47 @@ describe('planSummary — Schutzorgane ohne Doppelzählung', () => {
     expect(summary.acProtectionEdges).toEqual([{ edgeId: 'e-ac', kind: 'rcbo', ratingA: 16 }]);
     expect(summary.totalCount).toBe(3);
   });
+
+  it('erfindet bei AC-Kanten ohne gültigen Nennstrom (fuseSize) keinen 16-A-Schalter', () => {
+    const nodes: Node[] = [
+      { id: 'inv', type: 'inverter', position: { x: 0, y: 0 }, data: { continuousPower: 1200 } },
+      { id: 'c230', type: 'consumer230v', position: { x: 300, y: 0 }, data: { watts: 500 } },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-ac-missing',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', acProtection: { kind: 'rcbo' } },
+      },
+      {
+        id: 'e-ac-zero',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', fuseSize: 0, acProtection: { kind: 'mcb' } },
+      },
+      {
+        id: 'e-ac-neg',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', fuseSize: -16, acProtection: { kind: 'rcbo' } },
+      },
+      {
+        id: 'e-ac-nan',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', fuseSize: Number.NaN, acProtection: { kind: 'mcb' } },
+      },
+      {
+        id: 'e-ac-rated',
+        source: 'inv',
+        target: 'c230',
+        data: { edgeDomain: 'AC_230V', fuseSize: 10, acProtection: { kind: 'mcb' } },
+      },
+    ];
+
+    const summary = collectProtectionSummary(nodes, edges);
+    expect(summary.acProtectionEdges).toEqual([{ edgeId: 'e-ac-rated', kind: 'mcb', ratingA: 10 }]);
+    expect(summary.totalCount).toBe(1);
+  });
 });

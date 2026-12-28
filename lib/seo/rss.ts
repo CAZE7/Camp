@@ -10,6 +10,7 @@
  */
 
 import { buildDachPublishBatch } from '../pinterest/batchGenerator';
+import { DACH_BOARDS, getDachBoardBySlug, type DachBoardSlug } from '../pinterest/dachCatalog';
 import { validatePinDraft } from '../pinterest/validation';
 import { SITE_BASE_PATH, SITE_NAME, siteUrl } from '../site';
 import { normalizeContentRevision } from './contentRevision';
@@ -17,6 +18,27 @@ import { EXCLUDED_INTERNAL_ROUTE_PREFIXES, SITEMAP_ROUTES, indexablePages } from
 import { PIN_HEIGHT, PIN_WIDTH } from './pinCards';
 import { topicOf } from './topics';
 import type { PageEntry } from './types';
+
+export const PINS_RSS_FEED_PATH = '/pins/rss.xml';
+
+export function boardPinRssPath(slug: DachBoardSlug): string {
+  return `/pins/rss/${slug}.xml`;
+}
+
+export const PINS_BOARD_RSS_PATHS: readonly string[] = DACH_BOARDS.map((board) =>
+  boardPinRssPath(board.slug)
+);
+
+/** Abbildung von Pin-PNG-Dateiname (`kabelquerschnitt-12v.png`) auf exakte positive Byte-Größe. */
+export type PinByteSizeMap = ReadonlyMap<string, number> | Readonly<Record<string, number>>;
+
+export interface BoardPinsRssFeed {
+  readonly slug: DachBoardSlug;
+  readonly boardName: string;
+  readonly feedPath: string;
+  readonly itemCount: number;
+  readonly xml: string;
+}
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -142,19 +164,45 @@ function applyBasePathToAbsoluteUrl(canonicalUrl: string, basePath: string): str
   return parsed.search ? `${withBase}${parsed.search}` : withBase;
 }
 
-function pinGuidFromImageUrl(imageUrl: string): string {
+function pinFilenameFromImageUrl(imageUrl: string): string {
   const parsed = new URL(imageUrl);
-  const filename = parsed.pathname.slice('/pins/'.length);
+  return parsed.pathname.slice('/pins/'.length);
+}
+
+function pinGuidFromImageUrl(imageUrl: string): string {
+  const filename = pinFilenameFromImageUrl(imageUrl);
   const slug = filename.replace(/\.png$/i, '');
   return `12v-planer:pin:${slug}`;
 }
 
-/**
- * Erzeugt einen deterministischen, medienangereicherten RSS-2.0-Feed
- * (`public/pins/rss.xml`) für Pinterest RSS Auto-Publish mit allen 30
- * validierten Pins aus `buildDachPublishBatch()`.
- */
-export function generatePinsRssXml(basePath: string = SITE_BASE_PATH): string {
+function isReadonlyMap(value: PinByteSizeMap): value is ReadonlyMap<string, number> {
+  return value instanceof Map;
+}
+
+function resolvePinByteSize(filename: string, pinByteSizes: PinByteSizeMap): number {
+  const rawSize: number | undefined = isReadonlyMap(pinByteSizes)
+    ? pinByteSizes.get(filename)
+    : pinByteSizes[filename];
+  if (typeof rawSize !== 'number' || !Number.isInteger(rawSize) || rawSize <= 0) {
+    throw new Error(
+      `Fehlende oder ungültige Dateigröße für Pin-Bild "${filename}" (erwartet positive Ganzzahl in Bytes, erhalten: ${String(rawSize)}).`
+    );
+  }
+  return rawSize;
+}
+
+interface PinFeedItem {
+  readonly title: string;
+  readonly description: string;
+  readonly boardName: string;
+  readonly guid: string;
+  readonly link: string;
+  readonly imageUrl: string;
+  readonly isoDate: string;
+  readonly byteSize: number;
+}
+
+function buildValidatedPinFeedItems(pinByteSizes: PinByteSizeMap, basePath: string): readonly PinFeedItem[] {
   const batch = buildDachPublishBatch();
   const routeRevisionByPath = new Map(
     SITEMAP_ROUTES.filter(
@@ -163,7 +211,7 @@ export function generatePinsRssXml(basePath: string = SITE_BASE_PATH): string {
     ).map((route) => [route.path, normalizeContentRevision(route.contentRevision)])
   );
 
-  const items = batch.pins.map((pin, index) => {
+  return batch.pins.map((pin, index) => {
     const validation = validatePinDraft(pin, index);
     if (
       validation.issues.length > 0 ||
@@ -182,6 +230,9 @@ export function generatePinsRssXml(basePath: string = SITE_BASE_PATH): string {
       );
     }
 
+    const filename = pinFilenameFromImageUrl(validation.imageUrl);
+    const byteSize = resolvePinByteSize(filename, pinByteSizes);
+
     return {
       title: pin.title,
       description: pin.description,
@@ -190,28 +241,37 @@ export function generatePinsRssXml(basePath: string = SITE_BASE_PATH): string {
       link: applyBasePathToAbsoluteUrl(validation.canonicalDestinationUrl, basePath),
       imageUrl: applyBasePathToAbsoluteUrl(validation.imageUrl, basePath),
       isoDate,
+      byteSize,
     };
   });
+}
 
+function renderPinsRssXml(params: {
+  title: string;
+  description: string;
+  feedPath: string;
+  basePath: string;
+  items: readonly PinFeedItem[];
+}): string {
   const latestIsoDate =
-    [...items].map((item) => item.isoDate).sort((a, b) => b.localeCompare(a, 'en'))[0] ?? '2026-01-01';
+    [...params.items].map((item) => item.isoDate).sort((a, b) => b.localeCompare(a, 'en'))[0] ?? '2026-01-01';
   const lastBuildDate = isoDateToRfc822(latestIsoDate);
-  const channelLink = siteUrl('/', basePath);
-  const selfLink = siteUrl('/pins/rss.xml', basePath);
+  const channelLink = siteUrl('/', params.basePath);
+  const selfLink = siteUrl(params.feedPath, params.basePath);
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">',
     '  <channel>',
-    `    <title>${escapeXml(`${SITE_NAME} — Pinterest-Pins für Camper-Elektrik`)}</title>`,
+    `    <title>${escapeXml(params.title)}</title>`,
     `    <link>${escapeXml(channelLink)}</link>`,
-    `    <description>${escapeXml('Vertikale 1000×1500-Spickzettel, Schaltplan-Vorlagen und Rechner-Grafiken für 12-V-, 24-V-, 48-V- und 230-V-Camper-Elektrik auf 12v-planer.de.')}</description>`,
+    `    <description>${escapeXml(params.description)}</description>`,
     '    <language>de-DE</language>',
     `    <lastBuildDate>${lastBuildDate}</lastBuildDate>`,
     `    <atom:link href="${escapeXml(selfLink)}" rel="self" type="application/rss+xml" />`,
   ];
 
-  for (const item of items) {
+  for (const item of params.items) {
     lines.push(
       '    <item>',
       `      <title>${escapeXml(item.title)}</title>`,
@@ -220,7 +280,7 @@ export function generatePinsRssXml(basePath: string = SITE_BASE_PATH): string {
       `      <description>${escapeXml(item.description)}</description>`,
       `      <category>${escapeXml(item.boardName)}</category>`,
       `      <pubDate>${isoDateToRfc822(item.isoDate)}</pubDate>`,
-      `      <enclosure url="${escapeXml(item.imageUrl)}" length="0" type="image/png" />`,
+      `      <enclosure url="${escapeXml(item.imageUrl)}" length="${item.byteSize}" type="image/png" />`,
       `      <media:content url="${escapeXml(item.imageUrl)}" medium="image" type="image/png" width="${PIN_WIDTH}" height="${PIN_HEIGHT}" />`,
       '    </item>'
     );
@@ -228,4 +288,87 @@ export function generatePinsRssXml(basePath: string = SITE_BASE_PATH): string {
 
   lines.push('  </channel>', '</rss>');
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Erzeugt einen deterministischen, medienangereicherten Sammel-RSS-2.0-Feed
+ * (`public/pins/rss.xml`) mit allen 43 validierten Pins aus
+ * `buildDachPublishBatch()` und exakten PNG-Byte-Größen im `<enclosure>`.
+ */
+export function generatePinsRssXml(pinByteSizes: PinByteSizeMap, basePath: string = SITE_BASE_PATH): string {
+  const items = buildValidatedPinFeedItems(pinByteSizes, basePath);
+  return renderPinsRssXml({
+    title: `${SITE_NAME} — Pinterest-Pins für Camper-Elektrik`,
+    description:
+      'Vertikale 1000×1500-Spickzettel, Schaltplan-Vorlagen und Rechner-Grafiken für 12-V-, 24-V-, 48-V- und 230-V-Camper-Elektrik auf 12v-planer.de.',
+    feedPath: PINS_RSS_FEED_PATH,
+    basePath,
+    items,
+  });
+}
+
+/**
+ * Erzeugt je DACH-Board in `DACH_BOARDS` einen eigenen RSS-2.0-Feed unter
+ * `/pins/rss/<board-slug>.xml` für Pinterest RSS Auto-Publish (1 Feed-URL = 1 Board).
+ */
+export function generateBoardPinsRssFeeds(
+  pinByteSizes: PinByteSizeMap,
+  basePath: string = SITE_BASE_PATH
+): readonly BoardPinsRssFeed[] {
+  const allItems = buildValidatedPinFeedItems(pinByteSizes, basePath);
+  const itemsByBoardName = new Map<string, PinFeedItem[]>();
+  for (const board of DACH_BOARDS) {
+    itemsByBoardName.set(board.name, []);
+  }
+
+  for (const item of allItems) {
+    const bucket = itemsByBoardName.get(item.boardName);
+    if (!bucket) {
+      throw new Error(
+        `Pinterest-Pin "${item.title}" verweist auf unbekanntes Board "${item.boardName}" außerhalb von DACH_BOARDS.`
+      );
+    }
+    bucket.push(item);
+  }
+
+  return DACH_BOARDS.map((board) => {
+    const boardItems = itemsByBoardName.get(board.name) ?? [];
+    if (boardItems.length === 0) {
+      throw new Error(`DACH-Board "${board.slug}" (${board.name}) enthält keine Pins für den RSS-Feed.`);
+    }
+    const feedPath = boardPinRssPath(board.slug);
+    return {
+      slug: board.slug,
+      boardName: board.name,
+      feedPath,
+      itemCount: boardItems.length,
+      xml: renderPinsRssXml({
+        title: `${SITE_NAME} — ${board.name}`,
+        description: board.description,
+        feedPath,
+        basePath,
+        items: boardItems,
+      }),
+    };
+  });
+}
+
+/**
+ * Erzeugt den deterministischen RSS-2.0-Feed für ein einzelnes DACH-Board
+ * unter `/pins/rss/<board-slug>.xml`.
+ */
+export function generateBoardPinsRssXml(
+  boardSlug: DachBoardSlug,
+  pinByteSizes: PinByteSizeMap,
+  basePath: string = SITE_BASE_PATH
+): string {
+  const board = getDachBoardBySlug(boardSlug);
+  if (!board) {
+    throw new Error(`Unbekannter DACH-Board-Slug für RSS-Feed: "${String(boardSlug)}".`);
+  }
+  const feed = generateBoardPinsRssFeeds(pinByteSizes, basePath).find((entry) => entry.slug === boardSlug);
+  if (!feed) {
+    throw new Error(`Kein Board-RSS-Feed für "${boardSlug}" erzeugt.`);
+  }
+  return feed.xml;
 }
