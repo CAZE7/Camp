@@ -887,6 +887,99 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     }
   });
 
+  it('ignoriert Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y und Ctrl+S bei offenem Dialog oder gedrückter Alt-Taste', () => {
+    const onSaveEvent = vi.fn();
+    window.addEventListener('planner-save', onSaveEvent);
+
+    try {
+      render(<PlannerInner />);
+
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      const dialogButton = document.createElement('button');
+      dialogButton.type = 'button';
+      dialogButton.textContent = 'Schließen';
+      dialog.appendChild(dialogButton);
+      document.body.appendChild(dialog);
+      try {
+        dialogButton.focus();
+
+        const blockedDialogEvents = [
+          new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true, bubbles: true }),
+          new KeyboardEvent('keydown', {
+            key: 'z',
+            ctrlKey: true,
+            shiftKey: true,
+            cancelable: true,
+            bubbles: true,
+          }),
+          new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true, bubbles: true }),
+          new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true, bubbles: true }),
+        ];
+        for (const event of blockedDialogEvents) {
+          dialogButton.dispatchEvent(event);
+          expect(event.defaultPrevented).toBe(false);
+        }
+
+        expect(plannerState.undo).not.toHaveBeenCalled();
+        expect(plannerState.redo).not.toHaveBeenCalled();
+        expect(onSaveEvent).not.toHaveBeenCalled();
+      } finally {
+        dialog.remove();
+      }
+
+      // AltGr / Ctrl+Alt darf weder Undo/Redo noch Speichern auslösen.
+      const blockedAltEvents = [
+        new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, altKey: true, cancelable: true }),
+        new KeyboardEvent('keydown', {
+          key: 'z',
+          ctrlKey: true,
+          shiftKey: true,
+          altKey: true,
+          cancelable: true,
+        }),
+        new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, altKey: true, cancelable: true }),
+        new KeyboardEvent('keydown', { key: 's', ctrlKey: true, altKey: true, cancelable: true }),
+      ];
+      for (const event of blockedAltEvents) {
+        document.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+
+      expect(plannerState.undo).not.toHaveBeenCalled();
+      expect(plannerState.redo).not.toHaveBeenCalled();
+      expect(onSaveEvent).not.toHaveBeenCalled();
+
+      // Ohne offenen Dialog und ohne Alt funktionieren alle vier Kürzel weiter normal.
+      const undoEvent = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(undoEvent);
+      expect(undoEvent.defaultPrevented).toBe(true);
+      expect(plannerState.undo).toHaveBeenCalledTimes(1);
+
+      const redoShiftEvent = new KeyboardEvent('keydown', {
+        key: 'z',
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+      document.dispatchEvent(redoShiftEvent);
+      expect(redoShiftEvent.defaultPrevented).toBe(true);
+      expect(plannerState.redo).toHaveBeenCalledTimes(1);
+
+      const redoYEvent = new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(redoYEvent);
+      expect(redoYEvent.defaultPrevented).toBe(true);
+      expect(plannerState.redo).toHaveBeenCalledTimes(2);
+
+      const saveEvent = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(saveEvent);
+      expect(saveEvent.defaultPrevented).toBe(true);
+      expect(onSaveEvent).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('planner-save', onSaveEvent);
+    }
+  });
+
   it('überspringt Ctrl+C, wenn Text im Dokument markiert ist', () => {
     render(<PlannerInner />);
     const selectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({

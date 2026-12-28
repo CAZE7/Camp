@@ -682,8 +682,9 @@ function PlannerShell() {
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const hasOpenDialog = () => document.querySelector('[role="dialog"]') !== null;
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
-        if (document.querySelector('[role="dialog"]')) return;
+        if (hasOpenDialog()) return;
         event.preventDefault();
         window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
         return;
@@ -692,15 +693,18 @@ function PlannerShell() {
       // — dann gibt es kein `matches`, und der Handler darf trotzdem nicht werfen.
       const target = event.target as HTMLElement | null;
       if (target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'z') {
+        if (hasOpenDialog()) return;
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand(event.shiftKey ? 'redo' : 'undo');
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'y') {
+        if (hasOpenDialog()) return;
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand('redo');
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
+        if (hasOpenDialog()) return;
         // Der Plan wird ohnehin laufend lokal gespeichert; Ctrl+S bestätigt das
         // nur sichtbar, statt den Browser-Speichern-Dialog zu öffnen.
         event.preventDefault();
@@ -708,25 +712,25 @@ function PlannerShell() {
         window.dispatchEvent(new CustomEvent('planner-save'));
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd') {
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
-        if (document.querySelector('[role="dialog"]')) return;
+        if (hasOpenDialog()) return;
         event.preventDefault();
         executePlannerEditCommand('duplicate');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
-        if (document.querySelector('[role="dialog"]')) return;
+        if (hasOpenDialog()) return;
         if (window.getSelection()?.toString()) return;
         event.preventDefault();
         executePlannerEditCommand('copy');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
-        if (document.querySelector('[role="dialog"]')) return;
+        if (hasOpenDialog()) return;
         event.preventDefault();
         executePlannerEditCommand('paste');
       } else if (event.key === 'Escape') {
         if (event.defaultPrevented) return;
         // Ein offener Dialog (Stückliste, Reset-Rückfrage, Onboarding) hat
         // Vorrang — sonst würden zwei Ebenen gleichzeitig schließen.
-        if (document.querySelector('[role="dialog"]')) return;
+        if (hasOpenDialog()) return;
         const state = usePlannerStore.getState();
         if (
           canvasSearchOpenRef.current ||
@@ -766,7 +770,7 @@ function PlannerShell() {
         state.setSelectedEdges([]);
         state.setInspectorOpen(false);
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (document.querySelector('[role="dialog"]')) return;
+        if (hasOpenDialog()) return;
         const state = usePlannerStore.getState();
         if (!selectPlannerCapabilities(state).canEditGraphElements) return;
         if (state.selectedNodes.length > 0 || state.selectedEdges.length > 0) {
