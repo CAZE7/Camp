@@ -36,7 +36,7 @@ import { VDE_CONDUIT_INNER_DIAMETERS } from '../../lib/vde-standards';
 import { HARDWARE_PRESETS } from '../registry/hardwarePresets';
 import ElectroblockNode from '../nodes/ElectroblockNode';
 import PowerstationNode from '../nodes/PowerstationNode';
-import { TEMPLATE_POWERSTATION_HYBRID } from '../planner/templates';
+import { TEMPLATE_AUTARK_48V, TEMPLATE_POWERSTATION_HYBRID } from '../planner/templates';
 import { computeCableCurrents } from '../../lib/electricalGraph/currentFlow';
 import { usePlannerStore } from '../../store/usePlannerStore';
 
@@ -2858,5 +2858,94 @@ describe('PowerstationInspector, AcSourceSelector & PowerstationNode Parität', 
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('ConduitInspector — per-edge DC voltage island badges', () => {
+  it('renders DC 12V and DC 48V badges separately for mixed starter and house cables in TEMPLATE_AUTARK_48V', () => {
+    const conduit: InspectorNode<'conduit'> = {
+      id: 'conduit-mixed',
+      type: 'conduit',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Durchführung',
+        conduitType: 'EN 32',
+        assignedEdges: ['e-starter-dcdc', 'e-batt-plus'],
+      },
+    };
+
+    render(
+      <ConduitInspector
+        node={conduit}
+        nodes={TEMPLATE_AUTARK_48V.nodes}
+        edges={TEMPLATE_AUTARK_48V.edges}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    const starterRow = screen.getByText('Starterbatterie → DC-DC Ladebooster 48V').closest('label');
+    const houseRow = screen.getByText('100Ah LiFePO4 (48V) → Plus Busbar').closest('label');
+    expect(starterRow).not.toBeNull();
+    expect(houseRow).not.toBeNull();
+    expect(starterRow).toHaveTextContent('DC 12V +');
+    expect(starterRow).not.toHaveTextContent('DC 48V');
+    expect(houseRow).toHaveTextContent('DC 48V +');
+    expect(houseRow).not.toHaveTextContent('DC 12V');
+  });
+
+  it('renders a neutral DC badge without a guessed voltage number on a conflicted voltage island', () => {
+    const nodes = [
+      {
+        id: 'bat-12',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { label: '12V', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bat-48',
+        type: 'battery' as const,
+        position: { x: 0, y: 120 },
+        data: { label: '48V', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bus-conflict',
+        type: 'busbar' as const,
+        position: { x: 200, y: 60 },
+        data: { label: 'Sammelschiene' },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-conflict-1',
+        source: 'bat-12',
+        sourceHandle: 'plus',
+        target: 'bus-conflict',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+      {
+        id: 'e-conflict-2',
+        source: 'bat-48',
+        sourceHandle: 'plus',
+        target: 'bus-conflict',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+      },
+    ];
+    const conduit: InspectorNode<'conduit'> = {
+      id: 'conduit-conflict',
+      type: 'conduit',
+      position: { x: 300, y: 60 },
+      data: {
+        label: 'Konflikt-Leerrohr',
+        conduitType: 'EN 25',
+        assignedEdges: ['e-conflict-1'],
+      },
+    };
+
+    render(<ConduitInspector node={conduit} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />);
+
+    expect(screen.getAllByText('DC +').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/DC (12|24|48)V/i)).not.toBeInTheDocument();
   });
 });

@@ -46,8 +46,14 @@ import {
 import { HardwarePresetPicker } from './inspector/HardwarePresetPicker';
 import { type CableEdgeData } from './edges/CableEdge';
 import type { ReconnectEdgeResult } from '../store/slices/types';
-import { getSystemVoltage } from '../lib/vde-standards';
+import type { DcVoltageIslandModel } from '../lib/electricalGraph/dcVoltageIslands';
 import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
+import {
+  resolveInspectorEdgeDcVoltage,
+  resolveInspectorNodeDcDisplayVoltage,
+  resolveInspectorNodeDcVoltage,
+  useDcIslandVoltage,
+} from './inspector/useDcIslandVoltage';
 import { vehicleTemplates } from '../lib/vehicleTemplates';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
@@ -523,6 +529,7 @@ function TypeSpecificInspector({
   onChangeCableConditions,
   nodes,
   edges,
+  dcIslandModel,
   chargingTimeStr,
   calculatedSolarWatts,
 }: {
@@ -531,9 +538,11 @@ function TypeSpecificInspector({
   onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
+  dcIslandModel: DcVoltageIslandModel;
   chargingTimeStr?: string;
   calculatedSolarWatts?: number;
 }) {
+  const nodeDcVoltage = resolveInspectorNodeDcVoltage(node.id, dcIslandModel, nodes);
   switch (node.type) {
     case 'battery':
       return (
@@ -564,7 +573,7 @@ function TypeSpecificInspector({
         <FuseInspector
           node={typedAs(node, 'fuse')}
           onUpdateNodeData={onUpdateNodeData}
-          systemVoltage={nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined}
+          systemVoltage={nodeDcVoltage}
         />
       );
     case 'mainSwitch':
@@ -607,6 +616,7 @@ function TypeSpecificInspector({
           onChangeCableConditions={onChangeCableConditions}
           nodes={nodes}
           edges={edges}
+          dcIslandModel={dcIslandModel}
         />
       );
     case 'electroblock':
@@ -631,7 +641,7 @@ function TypeSpecificInspector({
         <FusedBusbarInspector
           node={typedAs(node, 'fusedBusbar')}
           onUpdateNodeData={onUpdateNodeData}
-          systemVoltage={nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined}
+          systemVoltage={nodeDcVoltage}
         />
       );
     case 'busbar':
@@ -641,7 +651,7 @@ function TypeSpecificInspector({
           node={node}
           onUpdateNodeData={onUpdateNodeData}
           edges={edges}
-          systemVoltage={nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined}
+          systemVoltage={nodeDcVoltage}
         />
       );
     case 'freshWaterTank':
@@ -671,6 +681,7 @@ const NodeInspector = ({
   onChangeCableConditions,
   nodes,
   edges,
+  dcIslandModel,
   chargingTimeStr,
   calculatedSolarWatts,
   viewMode = 'electric',
@@ -682,6 +693,7 @@ const NodeInspector = ({
   onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
+  dcIslandModel: DcVoltageIslandModel;
   chargingTimeStr?: string;
   calculatedSolarWatts?: number;
   viewMode?: PlannerViewMode;
@@ -717,8 +729,12 @@ const NodeInspector = ({
 
   const presetMode: PlannerViewMode = getComponentSpec(node.type)?.mode ?? viewMode;
   const effectiveNodes = useMemo(() => (nodes && nodes.length > 0 ? nodes : [node]), [nodes, node]);
+  const nodeIslandDisplayVoltage =
+    presetMode === 'electric'
+      ? resolveInspectorNodeDcDisplayVoltage(node.id, dcIslandModel, effectiveNodes)
+      : undefined;
   const {
-    systemVoltage: planSystemVoltage,
+    systemVoltage: nodeSystemVoltage,
     resolvablePresets: availablePresets,
     customPresetRecords: customPresets,
     incompatibleCount,
@@ -727,6 +743,7 @@ const NodeInspector = ({
     mode: presetMode,
     nodeType: node.type,
     nodes: effectiveNodes,
+    systemVoltage: nodeIslandDisplayVoltage,
     includeIncompatible: showIncompatiblePresets,
   });
 
@@ -905,7 +922,7 @@ const NodeInspector = ({
           manufacturer={typeof node.data?.manufacturer === 'string' ? node.data.manufacturer : undefined}
           model={typeof node.data?.model === 'string' ? node.data.model : undefined}
           presetComparison={presetComparison}
-          systemVoltage={presetMode === 'electric' ? planSystemVoltage : undefined}
+          systemVoltage={presetMode === 'electric' ? nodeSystemVoltage : undefined}
           incompatibleCount={presetMode === 'electric' ? incompatibleCount : 0}
           incompatibleVoltages={presetMode === 'electric' ? incompatibleVoltages : []}
           showIncompatible={showIncompatiblePresets}
@@ -923,6 +940,7 @@ const NodeInspector = ({
         onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
         nodes={nodes}
         edges={edges}
+        dcIslandModel={dcIslandModel}
         chargingTimeStr={chargingTimeStr}
         calculatedSolarWatts={calculatedSolarWatts}
       />
@@ -1127,7 +1145,18 @@ export default function Inspector({
   const totalSelectedCount = resolvedNodesCount + resolvedEdgesCount;
   const isMultiSelection = totalSelectedCount > 1;
   const hasSelection = isMultiSelection || Boolean(selectedNode || selectedEdge);
-  const systemVoltage = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined;
+  const effectiveNodes = useMemo(
+    () => (nodes && nodes.length > 0 ? nodes : selectedNode ? [selectedNode] : []),
+    [nodes, selectedNode]
+  );
+  const effectiveEdges = useMemo(
+    () => (edges && edges.length > 0 ? edges : selectedEdge ? [selectedEdge] : []),
+    [edges, selectedEdge]
+  );
+  const dcIslandModel = useDcIslandVoltage(effectiveNodes, effectiveEdges);
+  const edgeSystemVoltage = selectedEdge
+    ? resolveInspectorEdgeDcVoltage(selectedEdge.id, dcIslandModel)
+    : undefined;
   const displayVoltage = nodes && nodes.length > 0 ? getDisplaySystemVoltage(nodes) : 12;
   const fallbackBundledCount =
     (selectedEdge?.data as { singleLineBundledEdgeIds?: readonly string[] } | undefined)
@@ -1197,6 +1226,7 @@ export default function Inspector({
             onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
             nodes={nodes}
             edges={edges}
+            dcIslandModel={dcIslandModel}
             chargingTimeStr={chargingTimeStr}
             calculatedSolarWatts={calculatedSolarWatts}
             viewMode={viewMode}
@@ -1213,7 +1243,7 @@ export default function Inspector({
             ) : (
               <EdgeInspector
                 edge={selectedEdge}
-                systemVoltage={systemVoltage}
+                systemVoltage={edgeSystemVoltage}
                 readOnly={readOnly}
                 onChangeLength={readOnly ? () => {} : onChangeLength || (() => {})}
                 onChangeFuseSize={guardEdgeCallback(onChangeFuseSize)}
