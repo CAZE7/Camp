@@ -2346,6 +2346,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) =>
       withHistory(state, {
         isLayoutPending: false,
+        viewMode: 'electric',
+        planView: state.planView === 'circuits' ? 'detail' : state.planView,
         nodes: wired ? wired.nodes : templateNodes,
         edges: wired ? wired.edges : templateEdges,
         vehicleTemplateId: nextVehicleTemplateId,
