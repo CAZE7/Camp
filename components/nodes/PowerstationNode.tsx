@@ -8,6 +8,7 @@ import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { ElectricTerminal } from './ElectricTerminal';
 import { DEFAULT_SYSTEM_VOLTAGE } from '../../lib/vde-standards';
+import { normalizeDisplayVoltage } from '../planner/utils/systemVoltageLabel';
 
 function positiveNumber(value: unknown): number | null {
   const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
@@ -35,6 +36,7 @@ const PowerstationNode = function ({
   const maxPvVoltage = positiveNumber(data.maxPvVoltage);
   const maxDcOutAmps = positiveNumber(data.maxDcOutAmps);
   const nominalVoltage = positiveNumber(data.nominalVoltage) ?? Number(DEFAULT_SYSTEM_VOLTAGE);
+  const dcOutVoltageClass = normalizeDisplayVoltage(nominalVoltage);
   const chemistry =
     typeof data.chemistry === 'string' && data.chemistry.trim() !== '' ? data.chemistry : 'LiFePO4';
   const defaultTitle = data.model || 'Powerstation';
@@ -130,13 +132,15 @@ const PowerstationNode = function ({
         isConnectable={isConnectable}
       />
 
-      {/* Rechte Ausgänge: Geregelter 12-V-Ausgang und 230-V-AC-Ausgang */}
+      {/* Rechte Ausgänge: Geregelter DC-Ausgang und 230-V-AC-Ausgang */}
       <ElectricTerminal
         nodeType="powerstation"
         type="source"
         position={Position.Right}
         id="dc_out_plus"
         top="28%"
+        pinLabel={`${dcOutVoltageClass}V+`}
+        accessibleLabel={`${dcOutVoltageClass}V Out Plus – DC-Ausgang`}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
@@ -145,6 +149,8 @@ const PowerstationNode = function ({
         position={Position.Right}
         id="dc_out_minus"
         top="46%"
+        pinLabel={`${dcOutVoltageClass}V−`}
+        accessibleLabel={`${dcOutVoltageClass}V Out Minus – DC-Ausgang`}
         isConnectable={isConnectable}
       />
       <ElectricTerminal
