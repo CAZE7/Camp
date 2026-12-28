@@ -1117,7 +1117,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                     />
                     <NumberField
                       id="cpm-ps-maxDcOutAmps"
-                      label="Max. 12-V-Ausgang (A)"
+                      label="Max. DC-Ausgang (A)"
                       value={numValue(form.data, 'maxDcOutAmps')}
                       onChange={(v) => updateDataField('maxDcOutAmps', v)}
                     />
