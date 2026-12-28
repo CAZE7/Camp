@@ -747,6 +747,7 @@ describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () 
       canResetPlan: false,
       canEditGraphElements: false,
       canEditDetailTopology: false,
+      canRunAutoFix: false,
       canRunAutoLayout: false,
       canUseComponentPalette: false,
       canToggleBackboneGrouping: false,
