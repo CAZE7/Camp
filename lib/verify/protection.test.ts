@@ -5,6 +5,7 @@ import { buildConductionGraph } from './graph';
 import {
   CHASSIS_BOND_MIN_MM2,
   MAX_RCD_RESIDUAL_CURRENT_A,
+  analyseAcProtectionChains,
   checkAcBackfeed,
   checkChassisBond,
   checkIslandFaultLoop,
@@ -2139,5 +2140,169 @@ describe('lib/verify/protection — ATS-Isolation für RCD-002 und NET-002', () 
           event.message.includes('inverter-limited')
       )
     ).toBe(true);
+  });
+});
+
+describe('lib/verify/protection — ATS-Isolation für RCD-001, RCD-003 und RCD-005', () => {
+  const rcdA = {
+    kind: 'rcbo' as const,
+    residualType: 'A' as const,
+    characteristic: 'B' as const,
+    poles: 2 as const,
+  };
+  const rcdB = {
+    kind: 'rcbo' as const,
+    residualType: 'B' as const,
+    characteristic: 'B' as const,
+    poles: 2 as const,
+  };
+  const mcbB = {
+    kind: 'mcb' as const,
+    characteristic: 'B' as const,
+    poles: 2 as const,
+  };
+
+  function dualSourceAtsPlan(
+    atsData: Record<string, unknown>,
+    options: { inverterSideRcd?: boolean } = {}
+  ): FixturePlan {
+    return {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S', hasRcd: false }),
+        fixtureNode('fi', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('shoreLoad', 'consumer230v', { label: 'Heizlüfter', watts: 2000 }),
+        fixtureNode('chg1', 'acBatteryCharger', { label: 'AC-Lader', amps: 20 }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 1000,
+          neutralEarthBond: 'dynamic',
+          hasRcd: false,
+        }),
+        fixtureNode('ats1', 'transferSwitch', atsData),
+        fixtureNode('islandLoad', 'consumer230v', { label: 'Steckdose Insel', watts: 500 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-fi', 'shore1', 'plus', 'fi', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: rcdA,
+        }),
+        fixtureEdge('e-fi-shoreLoad', 'fi', 'plus', 'shoreLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: mcbB,
+        }),
+        fixtureEdge('e-fi-chg', 'fi', 'plus', 'chg1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: mcbB,
+        }),
+        fixtureEdge('e-fi-ats', 'fi', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          ...(options.inverterSideRcd ? { acProtection: rcdB } : {}),
+        }),
+        fixtureEdge('e-ats-island', 'ats1', 'ac_out', 'islandLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          ...(options.inverterSideRcd ? {} : { acProtection: rcdB }),
+        }),
+      ],
+    };
+  }
+
+  it('verriegelte ATS verhindert Phantompfade über ac_shore_in ↔ ac_inv_in für RCD-001, RCD-003 und RCD-005', () => {
+    const ctx = contextOf(dualSourceAtsPlan({ label: 'ATS', transferSwitchAmps: 16, interlocked: true }));
+
+    // Landstrom-Last und AC-Lader sehen nur Landstrom, niemals den Wechselrichter.
+    const chains = analyseAcProtectionChains(ctx);
+    const shoreLoadChain = chains.find((c) => c.consumerId === 'shoreLoad');
+    expect(shoreLoadChain?.status).toBe('satisfied');
+    expect(shoreLoadChain?.paths.every((p) => !p.nodeIds.includes('inv1'))).toBe(true);
+
+    const chgChain = chains.find((c) => c.consumerId === 'chg1');
+    expect(chgChain?.status).toBe('satisfied');
+    expect(chgChain?.paths.every((p) => !p.nodeIds.includes('inv1'))).toBe(true);
+
+    // Insel-Last hinter ac_out sieht weiterhin beide Quellen (Landstrom und WR).
+    const islandChain = chains.find((c) => c.consumerId === 'islandLoad');
+    expect(islandChain?.status).toBe('satisfied');
+    expect(islandChain?.paths.some((p) => p.nodeIds.includes('shore1'))).toBe(true);
+    expect(islandChain?.paths.some((p) => p.nodeIds.includes('inv1'))).toBe(true);
+
+    expect(checkRcdCoverage(ctx).status).toBe('PASS');
+    expect(checkRcdPosition(ctx).status).toBe('PASS');
+
+    // RCD-005 auf e-fi-shoreLoad darf nicht wegen eines Phantompfads zu inv1 UNPROVABLE werden.
+    const loopCheck = checkLoopImpedance(ctx);
+    const shoreLoadLoopEvents = loopCheck.events.filter((e) => e.entity.id === 'e-fi-shoreLoad');
+    expect(shoreLoadLoopEvents).toEqual([]);
+  });
+
+  it('prüft Insel-Last hinter ac_out weiterhin gegen ungeschützte WR-Speisung (RCD-001/RCD-003)', () => {
+    const plan = dualSourceAtsPlan({ label: 'ATS', transferSwitchAmps: 16, interlocked: true });
+    // Entferne den FI hinter der ATS: islandLoad ist nun ab inv1 ungeschützt, shoreLoad bleibt geschützt.
+    const unprotectedIslandPlan: FixturePlan = {
+      nodes: plan.nodes,
+      edges: plan.edges.map((edge) =>
+        edge.id === 'e-ats-island'
+          ? fixtureEdge('e-ats-island', 'ats1', 'ac_out', 'islandLoad', 'plus', {
+              edgeDomain: 'AC_230V',
+              crossSection: 2.5,
+              length: 2,
+              fuseSize: 16,
+            })
+          : edge
+      ),
+    };
+    const ctx = contextOf(unprotectedIslandPlan);
+    const rcd001 = checkRcdCoverage(ctx);
+    expect(rcd001.status).toBe('FAIL');
+    expect(rcd001.events.map((e) => e.entity.id)).toEqual(['islandLoad']);
+
+    const rcd003 = checkRcdPosition(ctx);
+    expect(rcd003.status).toBe('FAIL');
+    expect(rcd003.events.map((e) => e.entity.id)).toEqual(['islandLoad']);
+  });
+
+  it('behält bei nicht verriegelter oder unkonfigurierter ATS konservative Kopplung für RCD-001, RCD-003 und RCD-005', () => {
+    for (const atsData of [
+      { label: 'ATS offen', transferSwitchAmps: 16, interlocked: false },
+      { label: 'ATS unkonfiguriert', transferSwitchAmps: 16 },
+    ]) {
+      const ctx = contextOf(dualSourceAtsPlan(atsData));
+      const rcd001 = checkRcdCoverage(ctx);
+      expect(rcd001.status).toBe('FAIL');
+      expect(rcd001.events.some((e) => e.entity.id === 'shoreLoad' && e.severity === 'CRITICAL_SAFETY')).toBe(
+        true
+      );
+
+      const rcd003 = checkRcdPosition(ctx);
+      expect(rcd003.status).toBe('FAIL');
+      expect(rcd003.events.some((e) => e.entity.id === 'shoreLoad' && e.severity === 'CRITICAL_SAFETY')).toBe(
+        true
+      );
+
+      const loopCheck = checkLoopImpedance(ctx);
+      expect(
+        loopCheck.events.some((e) => e.entity.id === 'e-fi-shoreLoad' && e.kind === 'UNVERIFIABLE')
+      ).toBe(true);
+    }
   });
 });

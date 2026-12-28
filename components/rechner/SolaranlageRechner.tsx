@@ -521,6 +521,8 @@ export function SolaranlageRechner() {
                     panelCount: state.result.panelCount,
                     expectedChargeCurrentA: state.result.expectedChargeCurrentA,
                     winterDesign: isWinterMonth(month),
+                    regionId,
+                    month,
                     updatedAt: Date.now(),
                   });
                 }}

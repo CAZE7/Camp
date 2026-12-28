@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../../lib/domain/cableEdgeData';
-import {
-  projectSingleLineGraph,
-  resetSingleLineProjectionCache,
-} from '../../lib/domain/singleLineProjection';
+import { resetSingleLineProjectionCache } from '../../lib/domain/singleLineProjection';
 import { buildCableSchedule } from '../../components/planner/utils/bom';
 import { usePlannerStore } from '../usePlannerStore';
 import type { PlannerFlowNode } from './types';
@@ -169,37 +166,38 @@ describe('graphSlice single-line bundle mutations', () => {
     resetSingleLineProjectionCache();
   });
 
-  it('deleteSelected in single-line view removes all bundled DC conductors in one undo step and keeps minus busbar hidden', () => {
-    const plan = makeDualBusbarPlan();
-    seedStore(plan, 'single-line');
+  it('blocks deleteSelected, copySelected, duplicateSelected, and pasteClipboard in single-line and circuits views without mutating nodes, edges, clipboard, or history', () => {
+    for (const planView of ['single-line', 'circuits'] as const) {
+      const plan = makeDualBusbarPlan();
+      seedStore(plan, 'detail');
+      const bat = usePlannerStore.getState().nodes.find((n) => n.id === 'bat-1')!;
+      const primaryInvEdge = usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')!;
 
-    // Before delete: minus busbar is hidden because all its edges are bundled.
-    const beforeProj = projectSingleLineGraph(
-      usePlannerStore.getState().nodes,
-      usePlannerStore.getState().edges
-    );
-    expect(beforeProj.hiddenNodeIds.has('bus-minus')).toBe(true);
+      // Populate clipboard while in detail view, then switch to non-detail overview.
+      usePlannerStore.setState({ selectedNodes: [bat], selectedEdges: [primaryInvEdge] });
+      usePlannerStore.getState().copySelected();
+      const clipboardBefore = usePlannerStore.getState().clipboardNodes;
+      expect(clipboardBefore).toHaveLength(1);
 
-    const primaryInvEdge = usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')!;
-    usePlannerStore.setState({ selectedEdges: [primaryInvEdge] });
+      usePlannerStore.setState({ planView });
+      const nodesBefore = usePlannerStore.getState().nodes;
+      const edgesBefore = usePlannerStore.getState().edges;
 
-    usePlannerStore.getState().deleteSelected();
+      usePlannerStore.getState().deleteSelected();
+      usePlannerStore.getState().duplicateSelected();
+      usePlannerStore.getState().pasteClipboard();
 
-    const afterDelete = usePlannerStore.getState();
-    const remainingIds = afterDelete.edges.map((e) => e.id);
-    expect(remainingIds).not.toContain('e-inv-plus');
-    expect(remainingIds).not.toContain('e-inv-minus');
-    expect(afterDelete.historyPast).toHaveLength(1);
+      // Try overwriting clipboard with a different selected node in overview view.
+      const inv = usePlannerStore.getState().nodes.find((n) => n.id === 'inv-1')!;
+      usePlannerStore.setState({ selectedNodes: [inv] });
+      usePlannerStore.getState().copySelected();
 
-    // Minus busbar must stay hidden (no orphaned return wire exposed).
-    const afterProj = projectSingleLineGraph(afterDelete.nodes, afterDelete.edges);
-    expect(afterProj.hiddenNodeIds.has('bus-minus')).toBe(true);
-
-    // Undo restores both conductors atomically.
-    usePlannerStore.getState().undo();
-    const restoredIds = usePlannerStore.getState().edges.map((e) => e.id);
-    expect(restoredIds).toContain('e-inv-plus');
-    expect(restoredIds).toContain('e-inv-minus');
+      const after = usePlannerStore.getState();
+      expect(after.nodes).toBe(nodesBefore);
+      expect(after.edges).toBe(edgesBefore);
+      expect(after.clipboardNodes).toBe(clipboardBefore);
+      expect(after.historyPast).toHaveLength(0);
+    }
   });
 
   it('onEdgesChange remove in single-line view removes all bundled conductors in one undo step', () => {
@@ -244,16 +242,13 @@ describe('graphSlice single-line bundle mutations', () => {
     const primaryInvEdge = usePlannerStore.getState().edges.find((e) => e.id === 'e-inv-plus')!;
     usePlannerStore.setState({ selectedEdges: [primaryInvEdge] });
 
-    // Try deleteSelected
+    // Try deleteSelected (blocked by non-detail overview capability guard)
     usePlannerStore.getState().deleteSelected();
     expect(usePlannerStore.getState().edges.map((e) => e.id)).toContain('e-inv-plus');
     expect(usePlannerStore.getState().edges.map((e) => e.id)).toContain('e-inv-minus');
     expect(usePlannerStore.getState().historyPast).toHaveLength(0);
-    expect(
-      usePlannerStore.getState().lockedMutationErrors.some((err) => err.edgeIds.includes('e-inv-minus'))
-    ).toBe(true);
 
-    // Clear errors and try onEdgesChange remove
+    // Try onEdgesChange remove (blocked by locked secondary conductor in bundle)
     usePlannerStore.setState({ lockedMutationErrors: [], plannerErrors: [] });
     usePlannerStore.getState().onEdgesChange([{ type: 'remove', id: 'e-inv-plus' }]);
     expect(usePlannerStore.getState().edges.map((e) => e.id)).toContain('e-inv-plus');

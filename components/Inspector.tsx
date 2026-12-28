@@ -677,7 +677,7 @@ const NodeInspector = ({
   readOnly = false,
 }: {
   node: PlannerFlowNode;
-  onDelete: (nodeId: string) => void;
+  onDelete?: (nodeId: string) => void;
   onUpdate?: (nodeId: string, data: NodeDataPatch) => void;
   onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
@@ -1056,24 +1056,26 @@ const NodeInspector = ({
               </button>
             </div>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void requestConfirm(
-                `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
-              ).then((ok) => {
-                if (ok) onDelete(node.id);
-              });
-            }}
-            // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
-            // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
-            // trägt die Fehlerfarbe als Umriss.
-            className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            <Trash2 size={16} />
-            Löschen
-          </Button>
+          {onDelete && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void requestConfirm(
+                  `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
+                ).then((ok) => {
+                  if (ok) onDelete(node.id);
+                });
+              }}
+              // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
+              // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
+              // trägt die Fehlerfarbe als Umriss.
+              className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 size={16} />
+              Löschen
+            </Button>
+          )}
         </div>
       )}
     </div>
@@ -1180,10 +1182,14 @@ export default function Inspector({
         ) : selectedNode ? (
           <NodeInspector
             node={selectedNode}
-            onDelete={(id: string) => {
-              if (readOnly) return;
-              onDelete?.(id);
-            }}
+            onDelete={
+              onDelete
+                ? (id: string) => {
+                    if (readOnly) return;
+                    onDelete(id);
+                  }
+                : undefined
+            }
             onUpdate={(id: string, data: NodeDataPatch) => {
               if (readOnly) return;
               onUpdateNodeData?.(id, data);

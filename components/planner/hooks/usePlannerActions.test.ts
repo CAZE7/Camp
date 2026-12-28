@@ -744,6 +744,7 @@ describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () 
       canApplySizingHandoff: false,
       canOpenOnboarding: false,
       canResetPlan: false,
+      canEditGraphElements: false,
       canEditDetailTopology: false,
       canRunAutoLayout: false,
       canUseComponentPalette: false,
@@ -1687,5 +1688,67 @@ describe('usePlannerActions — EBL-Umrüstung planen (Menüleiste & gemeinsame 
     } finally {
       window.removeEventListener('open-ebl-wizard', onOpenWizard);
     }
+  });
+
+  it('deaktiviert Duplizieren, Kopieren, Einfügen und Auswahl löschen in Stromkreise- und Einlinien-Ansicht mit deutschem Detailplan-Hinweis', () => {
+    const bat = {
+      id: 'b1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { label: 'Batterie' },
+    };
+
+    for (const planView of ['circuits', 'single-line'] as const) {
+      usePlannerStore.setState({
+        readOnlyShare: false,
+        viewMode: 'electric',
+        planView,
+        nodes: [bat],
+        selectedNodes: [bat],
+        selectedEdges: [],
+        clipboardNodes: [bat],
+        clipboardDomain: 'electric',
+        canUndo: true,
+        canRedo: true,
+      });
+
+      const { result } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+      );
+
+      expect(result.current.capabilities.canMutatePlan).toBe(true);
+      expect(result.current.capabilities.canEditGraphElements).toBe(false);
+      expect(result.current.copyDisabled).toBe(true);
+      expect(result.current.pasteDisabled).toBe(true);
+      expect(result.current.duplicateDisabled).toBe(true);
+
+      const editItems = result.current.menus.bearbeiten.flatMap((group) => group.items);
+      for (const label of ['Duplizieren', 'Kopieren', 'Einfügen', 'Auswahl löschen']) {
+        const item = editItems.find((entry) => entry.label === label);
+        expect(item?.disabled).toBe(true);
+        expect(item?.hint).toBe('Nur im Detailplan');
+        expect(item?.title).toBe('Nur im Detailplan verfügbar');
+      }
+
+      // Workspace-level history & save remain enabled in non-detail views.
+      expect(editItems.find((entry) => entry.label === 'Rückgängig')?.disabled).toBe(false);
+      expect(editItems.find((entry) => entry.label === 'Wiederholen')?.disabled).toBe(false);
+      expect(editItems.find((entry) => entry.label === 'Speichern bestätigen')?.disabled).toBe(false);
+    }
+
+    // Switching back to detail restores all element edit actions and shortcut hints.
+    usePlannerStore.setState({ planView: 'detail' });
+    const { result: detailResult } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+    expect(detailResult.current.capabilities.canEditGraphElements).toBe(true);
+    expect(detailResult.current.copyDisabled).toBe(false);
+    expect(detailResult.current.pasteDisabled).toBe(false);
+    expect(detailResult.current.duplicateDisabled).toBe(false);
+    const detailItems = detailResult.current.menus.bearbeiten.flatMap((group) => group.items);
+    expect(detailItems.find((entry) => entry.label === 'Duplizieren')?.disabled).toBe(false);
+    expect(detailItems.find((entry) => entry.label === 'Duplizieren')?.hint).toBe('Strg + D');
+    expect(detailItems.find((entry) => entry.label === 'Auswahl löschen')?.disabled).toBe(false);
+    expect(detailItems.find((entry) => entry.label === 'Auswahl löschen')?.hint).toBe('Entf');
   });
 });

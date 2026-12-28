@@ -220,6 +220,17 @@ export function deriveSpecsSummary(
       if (data.hasRcd === true) parts.push('FI/LS');
       break;
     }
+    case 'powerstation': {
+      const capWh = num('capacityWh');
+      const chem = str('chemistry');
+      const acW = num('continuousPower') ?? num('watts');
+      const maxPv = num('maxPvVoltage');
+      if (capWh) parts.push(`${capWh} Wh`);
+      if (chem) parts.push(chem);
+      if (acW) parts.push(`${acW} W AC`);
+      if (maxPv) parts.push(`${maxPv} V PV`);
+      break;
+    }
     case 'pump': {
       const w = num('watts');
       if (w) parts.push(`${w} W`);
@@ -396,7 +407,7 @@ export function buildCustomPresetDraftFromNode(node: {
 
   let supportedVoltages: CustomPresetVoltage[] | undefined;
   if (modeForCustomPresetType(node.type) === 'electric') {
-    if (node.type === 'battery') {
+    if (node.type === 'battery' || node.type === 'powerstation') {
       const nominalV = typeof data.nominalVoltage === 'number' ? data.nominalVoltage : undefined;
       if (nominalV && nominalV >= 40) supportedVoltages = [48];
       else if (nominalV && nominalV >= 20) supportedVoltages = [24];

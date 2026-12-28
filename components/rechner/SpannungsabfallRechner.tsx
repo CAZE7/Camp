@@ -251,33 +251,37 @@ export function SpannungsabfallRechner() {
                 ]}
               />
 
-              {state.result.exceedsPlanLimit && (
+              {(state.result.exceedsPlanLimit || state.result.exceedsStandardRange) && (
                 <p className="text-base text-signal">
                   {state.result.recommendedCrossSectionMm2 === null
-                    ? 'Der gewählte Querschnitt liegt über der Planungsgrenze. Auch die größte modellierte Normgröße reicht für diese Strecke nicht aus: Leitung teilen, Strecke verkürzen oder eine höhere Systemspannung prüfen.'
+                    ? state.result.exceedsPlanLimit
+                      ? 'Der gewählte Querschnitt liegt über der Planungsgrenze. Auch die größte modellierte Normgröße reicht für diese Strecke nicht aus: Leitung teilen, Strecke verkürzen oder eine höhere Systemspannung prüfen.'
+                      : 'Der Betriebsstrom liegt über der hinterlegten Belastbarkeitstabelle. Keine modellierte Normgröße kann für den Schaltplan übernommen werden: Leitung teilen, Strom senken oder eine höhere Systemspannung prüfen.'
                     : 'Der gewählte Querschnitt liegt über der Planungsgrenze. Nächste Normgröße wählen, Strecke verkürzen oder die Empfehlung oben übernehmen.'}
                 </p>
               )}
 
-              <SizingHandoffFooter
-                primaryLabel="Für Schaltplan-Kabel vormerken"
-                summary={`Übernimmt ${formatFixedDe(state.result.recommendedCrossSectionMm2 ?? section, 1)} mm² (${formatFixedDe(state.result.dropPercent, 2)} % ΔU) auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
-                shareQuery={shareQuery ?? ''}
-                onTransfer={() => {
-                  if (current === null || length === null) return;
-                  useAppStore.getState().setSizingHandoff('voltageDrop', {
-                    currentA: current,
-                    lengthM: length,
-                    crossSectionMm2: section,
-                    dropV: state.result.dropV,
-                    dropPercent: state.result.dropPercent,
-                    recommendedCrossSectionMm2: state.result.recommendedCrossSectionMm2,
-                    verdict: state.result.verdict,
-                    systemVoltageV: state.result.systemVoltageV,
-                    updatedAt: Date.now(),
-                  });
-                }}
-              />
+              {!state.result.exceedsStandardRange && state.result.recommendedCrossSectionMm2 !== null && (
+                <SizingHandoffFooter
+                  primaryLabel="Für Schaltplan-Kabel vormerken"
+                  summary={`Übernimmt ${formatFixedDe(state.result.recommendedCrossSectionMm2, 1)} mm² (${formatFixedDe(state.result.dropPercent, 2)} % ΔU) auf ein wählbares DC-Kabel im Schaltplan — ohne DC-Kabel erscheint der Wert dort als Hinweis.`}
+                  shareQuery={shareQuery ?? ''}
+                  onTransfer={() => {
+                    if (current === null || length === null) return;
+                    useAppStore.getState().setSizingHandoff('voltageDrop', {
+                      currentA: current,
+                      lengthM: length,
+                      crossSectionMm2: section,
+                      dropV: state.result.dropV,
+                      dropPercent: state.result.dropPercent,
+                      recommendedCrossSectionMm2: state.result.recommendedCrossSectionMm2,
+                      verdict: state.result.verdict,
+                      systemVoltageV: state.result.systemVoltageV,
+                      updatedAt: Date.now(),
+                    });
+                  }}
+                />
+              )}
             </div>
           )}
         </CalculatorResultPanel>

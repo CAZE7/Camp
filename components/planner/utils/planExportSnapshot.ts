@@ -27,7 +27,8 @@ export type PlanExportStateInput = Pick<
   | 'season'
   | 'lockedMutationErrors'
   | 'waterWarning'
->;
+> &
+  Partial<Pick<PlannerState, 'energyBalanceRegionId' | 'energyBalanceMonth'>>;
 
 export type SharedValidationInput = Pick<
   PlannerValidationState,
@@ -81,7 +82,21 @@ export function buildPlanExportSnapshot(
   sharedValidation: SharedValidationInput = null,
   customPresets?: readonly CustomHardwarePreset[]
 ): PlanExportSnapshot {
-  const { nodes, edges, waterNodes, waterEdges, lockedMutationErrors, waterWarning, season } = state;
+  const {
+    nodes,
+    edges,
+    waterNodes,
+    waterEdges,
+    lockedMutationErrors,
+    waterWarning,
+    season,
+    energyBalanceRegionId,
+    energyBalanceMonth,
+  } = state;
+  const solarScenario = {
+    regionId: energyBalanceRegionId,
+    month: energyBalanceMonth,
+  };
   const viewMode: 'electric' | 'water' = state.viewMode === 'water' ? 'water' : 'electric';
 
   if (viewMode === 'water') {
@@ -101,7 +116,7 @@ export function buildPlanExportSnapshot(
     const assessment = buildWaterDraftAssessment(componentCount, unifiedFindings);
     return {
       bom,
-      metrics: computeForumMetrics([], season),
+      metrics: computeForumMetrics([], season, solarScenario),
       summary: null,
       assessment,
       warnings: unifiedFindings.map(({ severity, message }) => ({ severity, message })),
@@ -136,7 +151,7 @@ export function buildPlanExportSnapshot(
   const assessment = assessRelease(summary, componentCount, unifiedFindings);
   return {
     bom,
-    metrics: computeForumMetrics(nodes, season),
+    metrics: computeForumMetrics(nodes, season, solarScenario),
     summary,
     assessment,
     warnings: unifiedFindings.map(({ severity, message }) => ({ severity, message })),
