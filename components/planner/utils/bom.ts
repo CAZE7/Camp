@@ -970,33 +970,36 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         targetNode.type !== 'fuse' &&
         targetNode.type !== 'mainSwitch' &&
         targetNode.type !== 'busbar' &&
+        targetNode.type !== 'fusedBusbar' &&
         targetNode.type !== 'ground' &&
         targetNode.type !== 'shunt' &&
         !targetHasMinusReturn
       ) {
         if (pvEdge || hasDedicatedMinusReturn) {
-          dcReturnLengths[crossSection] = (dcReturnLengths[crossSection] || 0) + length.meters;
-          const returnDomain = scheduleRow?.domain ?? 'DC_12V';
           const returnSourceNode = pvEdge ? sourceNode : dedicatedReturnNode;
-          if (returnSourceNode) {
-            const targetMinusTerminal = resolveTerminalSpec({
-              nodeType: targetNode.type,
-              handleId: 'minus',
-              handleType: 'target',
-              domain: returnDomain,
-              crossSectionMm2: cs,
-              nodeData: targetNode.data as Record<string, unknown> | undefined,
-            });
-            const returnBusTerminal = resolveTerminalSpec({
-              nodeType: returnSourceNode.type,
-              handleId: 'minus',
-              handleType: 'source',
-              domain: returnDomain,
-              crossSectionMm2: cs,
-              nodeData: returnSourceNode.data as Record<string, unknown> | undefined,
-            });
-            addLug(targetMinusTerminal, cs, 1);
-            addLug(returnBusTerminal, cs, 1);
+          if (returnSourceNode?.id !== targetNode.id) {
+            dcReturnLengths[crossSection] = (dcReturnLengths[crossSection] || 0) + length.meters;
+            const returnDomain = scheduleRow?.domain ?? 'DC_12V';
+            if (returnSourceNode) {
+              const targetMinusTerminal = resolveTerminalSpec({
+                nodeType: targetNode.type,
+                handleId: 'minus',
+                handleType: 'target',
+                domain: returnDomain,
+                crossSectionMm2: cs,
+                nodeData: targetNode.data as Record<string, unknown> | undefined,
+              });
+              const returnBusTerminal = resolveTerminalSpec({
+                nodeType: returnSourceNode.type,
+                handleId: 'minus',
+                handleType: 'source',
+                domain: returnDomain,
+                crossSectionMm2: cs,
+                nodeData: returnSourceNode.data as Record<string, unknown> | undefined,
+              });
+              addLug(targetMinusTerminal, cs, 1);
+              addLug(returnBusTerminal, cs, 1);
+            }
           }
         } else if (hasChassisGround) {
           chassisGroundReturnCount += 1;
