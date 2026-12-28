@@ -410,10 +410,60 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     await openExamplePlanner(page);
 
+    // Auf schmaleren Viewports (z. B. tablet-768) liegen Randknoten bei geöffneter
+    // linker Sidebar außerhalb des sichtbaren Canvas-Ausschnitts; ein erzwungener
+    // Klick auf nodes.nth(1) landet dann auf der Sidebar statt auf dem Knoten.
+    const collapseSidebar = page.getByRole('button', { name: 'Linke Sidebar einklappen' });
+    if (width < 1024 && (await collapseSidebar.isVisible().catch(() => false))) {
+      await collapseSidebar.click();
+      await expect(page.getByTestId('sidebar')).toBeHidden();
+    }
+
+    const paneBox = await page.locator('.react-flow').boundingBox();
+    expect(paneBox).not.toBeNull();
+
     const nodes = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)');
-    expect(await nodes.count()).toBeGreaterThanOrEqual(2);
-    await nodes.nth(0).click({ force: true });
-    await nodes.nth(1).click({ modifiers: ['Control'], force: true });
+    const nodeCount = await nodes.count();
+    expect(nodeCount).toBeGreaterThanOrEqual(2);
+
+    const visibleIndices: number[] = [];
+    for (let i = 0; i < nodeCount && visibleIndices.length < 2; i += 1) {
+      const box = await nodes.nth(i).boundingBox();
+      if (!box || !paneBox) continue;
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      if (
+        cx > paneBox.x + 24 &&
+        cx < paneBox.x + paneBox.width - 24 &&
+        cy > paneBox.y + 120 &&
+        cy < paneBox.y + paneBox.height - 80
+      ) {
+        visibleIndices.push(i);
+      }
+    }
+    expect(visibleIndices).toHaveLength(2);
+    const [firstNodeIndex, secondNodeIndex] = visibleIndices;
+    if (firstNodeIndex === undefined || secondNodeIndex === undefined) {
+      throw new Error('Weniger als zwei sichtbare Knoten im Canvas gefunden.');
+    }
+
+    const inspectorBackdrop = page.getByTestId('inspector-backdrop');
+    await nodes.nth(firstNodeIndex).click({ force: true });
+    // Im Tablet-Slide-over-Bereich (768–1279 px) öffnet die erste Auswahl den
+    // Inspector mit Backdrop über dem Canvas; erst schließen, damit der
+    // Control+Klick auf den zweiten Knoten nicht vom Backdrop abgefangen wird.
+    if (width < 1280) {
+      await expect(inspectorBackdrop).toBeVisible();
+      await inspectorBackdrop.click();
+      await expect(inspectorBackdrop).toBeHidden();
+    }
+
+    await nodes.nth(secondNodeIndex).click({ modifiers: ['Control'], force: true });
+    if (width < 1280) {
+      await expect(inspectorBackdrop).toBeVisible();
+      await inspectorBackdrop.click();
+      await expect(inspectorBackdrop).toBeHidden();
+    }
 
     const arrangeBar = page.getByTestId('selection-arrange-bar');
     await expect(arrangeBar).toBeVisible();
