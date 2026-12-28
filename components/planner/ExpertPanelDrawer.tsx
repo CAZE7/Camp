@@ -20,8 +20,10 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
+import type { PlannerState } from '../../store/slices/types';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectDomainCapabilities } from '../../store/plannerCapabilities';
+import { useRevisionGatedSnapshot } from './hooks/useRevisionGatedSnapshot';
 import { calculateCrossSection, calculateMaxFuse } from '../../lib/electrical';
 import { calculateInverterDcInputCurrent } from '../../lib/domain/converterEfficiency';
 import { verificationReportFor } from './utils/verificationWarnings';
@@ -425,6 +427,20 @@ function graphTopologyFingerprint(
   });
 }
 
+const EMPTY_NODES: PlannerState['nodes'] = [];
+const EMPTY_EDGES: PlannerState['edges'] = [];
+
+function readElectricGraph(state: PlannerState) {
+  return {
+    nodes: state.nodes ?? EMPTY_NODES,
+    edges: state.edges ?? EMPTY_EDGES,
+  };
+}
+
+function selectElectricGraphCountsKey(state: PlannerState): string {
+  return `${state.nodes?.length ?? 0}:${state.edges?.length ?? 0}`;
+}
+
 export interface ExpertAutoWireSummary {
   edgeCount: number;
   topology: string;
@@ -468,8 +484,12 @@ export function ExpertPanelDrawer({
   // Read-only subscription to selection state
   const domainCapabilities = usePlannerStore(selectDomainCapabilities);
   const selectedNodes = usePlannerStore((s) => s.selectedNodes);
-  const edges = usePlannerStore((s) => s.edges);
-  const nodes = usePlannerStore((s) => s.nodes);
+  const { snapshot: electricGraph } = useRevisionGatedSnapshot(
+    'electricalRevision',
+    readElectricGraph,
+    selectElectricGraphCountsKey
+  );
+  const { nodes, edges } = electricGraph;
   const routingValidation = useCableRouteFinalValidation();
   const currentTopology = useMemo(() => graphTopologyFingerprint(nodes, edges), [nodes, edges]);
   const autoWireIssues = useMemo(() => {
