@@ -51,7 +51,12 @@ import {
   resolveDcVoltageIslands,
 } from '../../lib/electricalGraph/dcVoltageIslands';
 import { HEATER_CATALOG } from '../../lib/heaterCatalog';
-import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
+import {
+  DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+  HEIZLAST_CONSTANTS,
+  HEIZUNG_INSULATION_THICKNESS_OPTIONS,
+  REFERENZ_AUSSENTEMPERATUR_C,
+} from '../../lib/heizlast';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
 import { pageByPath } from '../../lib/seo/inventory';
@@ -135,11 +140,7 @@ import {
 } from '../../components/planner/utils/bom';
 import { exportPlanImage } from '../../components/planner/utils/exportPlanImage';
 import { buildPrintReportHtml } from '../../components/planner/utils/printReport';
-import {
-  CABLE_SIZING_BOUNDS,
-  DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
-  HEIZUNG_INSULATION_THICKNESS_OPTIONS,
-} from '../../components/rechner/inputBounds';
+import { CABLE_SIZING_BOUNDS } from '../../components/rechner/inputBounds';
 import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
   DATA_FILE_NAMES,

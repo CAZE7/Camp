@@ -26,15 +26,14 @@ import {
 } from 'lucide-react';
 import { DecimalInput } from '../../../components/ui/DecimalInput';
 import { formatNumberDe } from '@/components/nodes/formatNumber';
-import {
-  DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
-  fieldIssue,
-  HEIZUNG_BOUNDS,
-  HEIZUNG_INSULATION_THICKNESS_OPTIONS,
-  parseDecimal,
-} from '@/components/rechner/inputBounds';
+import { fieldIssue, HEIZUNG_BOUNDS, parseDecimal } from '@/components/rechner/inputBounds';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
-import { assessHeizlast, type HeizlastReason } from '@/lib/heizlast';
+import {
+  assessHeizlast,
+  DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+  HEIZUNG_INSULATION_THICKNESS_OPTIONS,
+  type HeizlastReason,
+} from '@/lib/heizlast';
 import {
   DEFAULT_HEATER,
   formatHeaterVoltageLabel,
