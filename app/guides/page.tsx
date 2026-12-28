@@ -16,11 +16,13 @@ import { metadataForPage } from '@/app/seoMetadata';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { InlineLink } from '@/components/seo/InlineLink';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { GuideCard } from '@/components/brand/GuideCard';
 import { PageShell } from '@/components/brand/PageShell';
 import { SiteSection } from '@/components/brand/SiteSection';
 import { buttonVariants } from '@/components/ui/button';
 import { pageByPath } from '@/lib/seo/inventory';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import {
   GUIDES_OVERVIEW_DISCLAIMER,
   GUIDES_OVERVIEW_ITEMS,
@@ -60,6 +62,7 @@ const TOPIC_ICONS: Readonly<Record<GuidesTopicIconId, LucideIcon>> = {
 export default function GuidesOverview() {
   if (!PAGE) throw new Error('SEO-Inventar: /guides/ fehlt.');
   const crumbs = breadcrumbsFor(PAGE);
+  const pinCards = pinCardsForPath('/guides/');
 
   return (
     <PageShell
@@ -177,6 +180,8 @@ export default function GuidesOverview() {
             </Link>
           </div>
         </section>
+
+        <PinPreviewSection pins={pinCards} />
 
         <p className="caption-xs flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-rule pt-4 text-ink-soft">
           <span className="inline-flex items-center gap-1.5">

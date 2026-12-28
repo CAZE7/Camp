@@ -332,11 +332,22 @@ describe('DACH board catalog and deterministic batch generator', () => {
       ).toBeGreaterThanOrEqual(4);
     }
 
-    // Blueprint templates without dedicated /beispiele/ pages use /planer/?template=<id>
+    // All eight blueprint pins target their dedicated /beispiele/<slug>/ detail pages on beispiel-schaltplaene
+    const beispielBoardName = getDachBoardBySlug('beispiel-schaltplaene')?.name;
     const pin24v = batchA.pins.find((pin) => pin.imageUrl.endsWith('/pins/blueprint-autark-24v.png'));
+    expect(pin24v?.boardName).toBe(beispielBoardName);
     expect(pin24v?.destinationUrl).toBe(
-      'https://12v-planer.de/planer/?template=autark-24v&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen'
+      'https://12v-planer.de/beispiele/autark-24v/?utm_source=pinterest&utm_medium=organic&utm_campaign=beispiel-schaltplaene'
     );
+
+    const blueprintPins = batchA.pins.filter((pin) => pin.imageUrl.includes('/pins/blueprint-'));
+    expect(blueprintPins).toHaveLength(8);
+    for (const blueprintPin of blueprintPins) {
+      expect(blueprintPin.boardName).toBe(beispielBoardName);
+      expect(blueprintPin.destinationUrl).toMatch(
+        /^https:\/\/12v-planer\.de\/beispiele\/[a-z0-9-]+\/\?utm_source=pinterest&utm_medium=organic&utm_campaign=beispiel-schaltplaene$/
+      );
+    }
 
     const mock = createMockTransport();
     const plan = await buildPublishPlan(batchA, mock.transport, { maxPinsPerRun: 25 });
@@ -345,6 +356,19 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(plan.boards).toHaveLength(6);
     expect(plan.pinsToPublish).toHaveLength(25);
     expect(plan.deferredPins).toHaveLength(PIN_CARDS.length - 25);
+  });
+
+  it('falls back to /planer/?template=<id> on schaltplan-vorlagen when a blueprint pin route does not match template.detailPath', () => {
+    const blueprint24v = PIN_CARDS.find((card) => card.id === 'blueprint-autark-24v');
+    expect(blueprint24v).toBeDefined();
+    if (!blueprint24v) return;
+
+    const fallbackBatch = buildDachPublishBatch([{ ...blueprint24v, route: '/beispiele/' }]);
+    expect(fallbackBatch.pins).toHaveLength(1);
+    expect(fallbackBatch.pins[0]?.boardName).toBe(getDachBoardBySlug('schaltplan-vorlagen')?.name);
+    expect(fallbackBatch.pins[0]?.destinationUrl).toBe(
+      'https://12v-planer.de/planer/?template=autark-24v&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen'
+    );
   });
 
   it('throws on unknown templateId or unmapped route in buildDachPublishBatch', () => {
