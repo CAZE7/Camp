@@ -19,7 +19,7 @@ type CalculatorPanelState = { kind: 'empty' } | { kind: 'invalid'; message: stri
 export function CalculatorShell({ inputs, result }: { inputs: ReactNode; result: ReactNode }) {
   return (
     <div className="grid gap-6 border border-rule bg-bone p-5 md:grid-cols-2 md:p-6">
-      <div className="space-y-5">{inputs}</div>
+      <div className="min-w-0 space-y-5">{inputs}</div>
       {result}
     </div>
   );
@@ -47,13 +47,15 @@ export function CalculatorResultPanel({
         sticky && 'md:sticky md:top-20 md:self-start'
       )}
     >
-      {state.kind === 'empty' && <p className="text-md text-ink-soft">{emptyMessage}</p>}
-      {state.kind === 'invalid' && (
+      {state.kind === 'empty' ? (
+        <p className="text-md text-ink-soft">{emptyMessage}</p>
+      ) : state.kind === 'invalid' ? (
         <p id={errorId} className="text-md text-signal">
           {state.message}
         </p>
+      ) : (
+        children
       )}
-      {state.kind === 'result' && children}
     </div>
   );
 }
@@ -79,7 +81,7 @@ export function SystemVoltageSelect({
         className={CALCULATOR_SELECT_CLASS}
       >
         {SYSTEM_VOLTAGES.map((v) => (
-          <option key={v} value={String(v)}>
+          <option key={v} value={v}>
             {v} V
           </option>
         ))}
@@ -127,9 +129,12 @@ export function CalculatorField({
   const isInvalid = invalid || !!error;
   const resolvedHintId = hint ? (hintId ?? `${id}-hinweis`) : undefined;
   const resolvedErrorId = error ? (errorId ?? `${id}-fehler`) : errorId;
-  const linkError = (!!error || (describeError ?? isInvalid)) && !!resolvedErrorId;
+  const activeErrorId =
+    (error || (describeError ?? isInvalid)) && resolvedErrorId ? resolvedErrorId : undefined;
   const describedBy =
-    [resolvedHintId, linkError ? resolvedErrorId : undefined].filter(Boolean).join(' ') || undefined;
+    resolvedHintId && activeErrorId
+      ? `${resolvedHintId} ${activeErrorId}`
+      : (resolvedHintId ?? activeErrorId);
 
   return (
     <div className={spacing === 'compact' ? 'space-y-1' : 'space-y-2'}>
@@ -178,9 +183,9 @@ export function CalculatorPresetStrip({
 }) {
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap justify-between gap-2">
-        <span className="text-xs font-medium text-ink-soft">{label}</span>
-        {contextNote && <span className="text-xs text-ink-soft">{contextNote}</span>}
+      <div className="flex flex-wrap justify-between gap-2 text-xs text-ink-soft">
+        <span className="font-medium">{label}</span>
+        {contextNote && <span>{contextNote}</span>}
       </div>
       <div role="group" aria-label="Schnellauswahl" className="flex flex-wrap gap-2">
         {presets.map((preset) => (
@@ -190,10 +195,10 @@ export function CalculatorPresetStrip({
             aria-pressed={preset.active}
             onClick={preset.onSelect}
             className={cn(
-              'border px-2.5 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
+              'border px-2.5 py-1.5 text-xs text-ink transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
               preset.active
-                ? 'border-ink bg-surface-hover font-medium text-ink'
-                : 'border-control-border bg-surface-raised text-ink hover:border-ink'
+                ? 'border-ink bg-surface-hover font-medium'
+                : 'border-control-border bg-surface-raised hover:border-ink'
             )}
           >
             {preset.label}
@@ -214,10 +219,10 @@ export function CalculatorMetricList({
       {items.map(([label, value], index) => (
         <div
           key={typeof label === 'string' ? label : index}
-          className="flex items-baseline justify-between gap-4 border-t border-rule pt-2"
+          className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-rule pt-2"
         >
-          <dt className="text-ink-soft">{label}</dt>
-          <dd className="font-mono text-ink">{value}</dd>
+          <dt className="min-w-0 text-ink-soft">{label}</dt>
+          <dd className="min-w-0 font-mono text-ink">{value}</dd>
         </div>
       ))}
     </dl>
