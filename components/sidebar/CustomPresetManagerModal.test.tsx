@@ -207,7 +207,7 @@ describe('CustomPresetManagerModal', () => {
     fireEvent.change(screen.getByTestId('custom-preset-manufacturer'), { target: { value: 'Bluetti' } });
     fireEvent.change(screen.getByTestId('custom-preset-model'), { target: { value: 'AC180' } });
     fireEvent.change(screen.getByLabelText('Max. PV-Spannung (V)'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Max. 12-V-Ausgang (A)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Max. DC-Ausgang (A)'), { target: { value: '' } });
 
     fireEvent.click(screen.getByTestId('custom-preset-save'));
 
