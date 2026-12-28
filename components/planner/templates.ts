@@ -266,7 +266,7 @@ export const TEMPLATE_ALLROUNDER = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 5, crossSection: 25, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+      data: { length: 5, crossSection: 25, fuseSize: 40, fuseType: 'classT' },
     },
     {
       id: 'e-dcdc-busbar',
@@ -502,7 +502,7 @@ export const TEMPLATE_AUTARK = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 5, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+      data: { length: 5, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
     },
     {
       id: 'e-dcdc-busbar',
@@ -630,7 +630,7 @@ const KASTENWAGEN_EDGE_DATA: Record<string, CableEdgeData> = {
   'e-batt-minus': { crossSection: 70 },
   'e-solar-charger': { fuseSize: 20, fuseType: 'ato' },
   'e-charger-busbar': { fuseSize: 30, fuseType: 'ato' },
-  'e-starter-dcdc': { fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+  'e-starter-dcdc': { fuseSize: 40, fuseType: 'classT' },
   'e-dcdc-busbar': { fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
   'e-busbar-fuse': { fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
   'e-fuse-fridge': { fuseSize: 10, fuseType: 'ato' },

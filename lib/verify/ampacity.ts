@@ -911,35 +911,6 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     // Keine DC-Quelle im Plan ⇒ keine Abschaltvermögensprüfung (nicht anwendbar).
     return checkOrNotApplicable(ruleId, [], 0);
   }
-  const bankIk = bankShortCircuitCurrentA(
-    batteries,
-    context.graph.systemVoltageV,
-    context.graph.batteryBanks
-  );
-  if (bankIk === null) {
-    const houseBanks = context.graph.batteryBanks.banks.filter((bank) => bank.role === 'house');
-    const isUnassignedBank =
-      houseBanks.length > 1 || houseBanks.some((bank) => bank.topology === 'unassigned');
-    // Quelle vorhanden, Banktopologie oder Innenwiderstand unbekannt: Das ist
-    // eine DATENLÜCKE, kein Freispruch — sie wird als UNPROVABLE gemeldet.
-    return checkOrNotApplicable(
-      ruleId,
-      [
-        auditEvent({
-          ruleId,
-          entity: { kind: 'system', id: 'short-circuit-model' },
-          kind: 'UNVERIFIABLE',
-          message: isUnassignedBank
-            ? 'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Banktopologie nicht eindeutig deklariert) — kein Vergleich mit I_cn möglich.'
-            : 'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Innenwiderstand/Chemie fehlen) — kein Vergleich mit I_cn möglich.',
-          autoFixRemedy: isUnassignedBank
-            ? 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.'
-            : 'Innenwiderstand (mΩ, Datenblatt) je Batterie eintragen oder Kapazität und Chemie angeben, damit I_k schätzbar wird.',
-        }),
-      ],
-      0
-    );
-  }
 
   for (const cable of sortedCables(context.graph)) {
     if (!isDcLike(cable)) continue;
@@ -960,46 +931,95 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
       const entity = { kind: 'edge' as const, id: cable.edgeId };
       const label = cableLabel(context, cable);
 
-      const position = placement.assumedAtSource ? undefined : (placement.positionFromSourceM ?? undefined);
-      const ikAtDevice = shortCircuitAtFuseA(
-        batteries,
-        position,
-        cable.crossSectionMm2 ?? undefined,
-        context.graph.systemVoltageV,
-        context.graph.batteryBanks
-      );
-      if (ikAtDevice === null) {
+      // DC-Insel mit Spannungskonflikt oder unentschiedener Banktopologie:
+      // Kein stiller Fallback auf eine globale Systemspannung (Regel M).
+      if (
+        cable.dcIslandStatus === 'voltage-conflict' ||
+        cable.dcIslandStatus === 'unassigned-bank-topology' ||
+        cable.dcIslandVoltageV === null
+      ) {
+        const isVoltageConflict = cable.dcIslandStatus === 'voltage-conflict';
         events.push(
           auditEvent({
             ruleId,
             entity,
             kind: 'UNVERIFIABLE',
-            message: `Kabel ${label}: prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar (Batterie-Innenwiderstand fehlt).`,
-            autoFixRemedy:
-              'Batterie-Innenwiderstand (mΩ, Datenblatt) oder Kapazität/Chemie der Batterie eintragen — damit ist I_k schätzbar.',
+            message: isVoltageConflict
+              ? `Kabel ${label}: widersprüchliche Batteriespannungen in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
+              : `Kabel ${label}: Banktopologie der versorgenden DC-Insel ist nicht eindeutig deklariert — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar.`,
+            autoFixRemedy: isVoltageConflict
+              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler (z. B. DC-DC-Ladebooster) trennen oder einheitliche Nennspannung festlegen.'
+              : 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.',
+          })
+        );
+        continue;
+      }
+
+      const cableVoltageV = cable.dcIslandVoltageV ?? context.graph.systemVoltageV;
+      const position = placement.assumedAtSource ? undefined : (placement.positionFromSourceM ?? undefined);
+      const ikAtDevice =
+        cable.dcIslandBankId !== undefined
+          ? cable.dcIslandBankId !== null
+            ? shortCircuitAtFuseA(
+                batteries,
+                position,
+                cable.crossSectionMm2 ?? undefined,
+                cableVoltageV,
+                context.graph.batteryBanks,
+                cable.dcIslandBankId
+              )
+            : cable.dcIslandStatus === 'no-battery'
+              ? shortCircuitAtFuseA(
+                  batteries,
+                  position,
+                  cable.crossSectionMm2 ?? undefined,
+                  cableVoltageV,
+                  context.graph.batteryBanks
+                )
+              : null
+          : shortCircuitAtFuseA(
+              batteries,
+              position,
+              cable.crossSectionMm2 ?? undefined,
+              cableVoltageV,
+              context.graph.batteryBanks
+            );
+      if (ikAtDevice === null) {
+        const isMultiBankIsland = cable.dcIslandStatus === 'resolved' && cable.dcIslandBankId === null;
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: isMultiBankIsland
+              ? `Kabel ${label}: mehrere Batteriebänke in derselben DC-Insel — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht eindeutig bestimmbar.`
+              : `Kabel ${label}: prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar (Batterie-Innenwiderstand fehlt).`,
+            autoFixRemedy: isMultiBankIsland
+              ? 'Batterien derselben DC-Insel zu einer gemeinsamen Batteriebank zusammenfassen oder über einen DC-DC-Wandler trennen.'
+              : 'Batterie-Innenwiderstand (mΩ, Datenblatt) oder Kapazität/Chemie der Batterie eintragen — damit ist I_k schätzbar.',
           })
         );
         continue;
       }
 
       const maxVoltageV = maxVoltageVOf(device);
-      if (maxVoltageV !== null && context.graph.systemVoltageV > maxVoltageV) {
+      if (maxVoltageV !== null && cableVoltageV > maxVoltageV) {
         events.push(
           auditEvent({
             ruleId,
             entity,
             kind: 'VIOLATION',
-            calculatedValue: context.graph.systemVoltageV,
+            calculatedValue: cableVoltageV,
             allowedLimit: maxVoltageV,
             unit: 'V',
-            message: `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${context.graph.systemVoltageV.toFixed(1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`,
-            autoFixRemedy: `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${context.graph.systemVoltageV.toFixed(1)} V und \`fuseBreakingCapacity\`) eintragen.`,
+            message: `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${cableVoltageV.toFixed(1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`,
+            autoFixRemedy: `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${cableVoltageV.toFixed(1)} V und \`fuseBreakingCapacity\`) eintragen.`,
           })
         );
         continue;
       }
 
-      const breaking = breakingCapacityOf(device, context.graph.systemVoltageV);
+      const breaking = breakingCapacityOf(device, cableVoltageV);
       if (breaking === null) {
         events.push(
           auditEvent({
@@ -1022,6 +1042,7 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
           auditEvent({
             ruleId,
             entity,
+            kind: 'VIOLATION',
             calculatedValue: breaking,
             allowedLimit: ikAtDevice,
             unit: 'A',
@@ -1030,6 +1051,38 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
           })
         );
       }
+    }
+  }
+
+  // Falls Batterien vorhanden sind, aber keine DC-Sicherung bewertet wurde,
+  // prüft das globale Quellenmodell weiterhin auf fehlendes Ri / unentschiedene Bank.
+  if (evaluated === 0 && events.length === 0) {
+    const bankIk = bankShortCircuitCurrentA(
+      batteries,
+      context.graph.systemVoltageV,
+      context.graph.batteryBanks
+    );
+    if (bankIk === null) {
+      const houseBanks = context.graph.batteryBanks.banks.filter((bank) => bank.role === 'house');
+      const isUnassignedBank =
+        houseBanks.length > 1 || houseBanks.some((bank) => bank.topology === 'unassigned');
+      return checkOrNotApplicable(
+        ruleId,
+        [
+          auditEvent({
+            ruleId,
+            entity: { kind: 'system', id: 'short-circuit-model' },
+            kind: 'UNVERIFIABLE',
+            message: isUnassignedBank
+              ? 'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Banktopologie nicht eindeutig deklariert) — kein Vergleich mit I_cn möglich.'
+              : 'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Innenwiderstand/Chemie fehlen) — kein Vergleich mit I_cn möglich.',
+            autoFixRemedy: isUnassignedBank
+              ? 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.'
+              : 'Innenwiderstand (mΩ, Datenblatt) je Batterie eintragen oder Kapazität und Chemie angeben, damit I_k schätzbar wird.',
+          }),
+        ],
+        0
+      );
     }
   }
 

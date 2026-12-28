@@ -2319,7 +2319,7 @@ Tagesenergie aus den Startwerten: 880 Wh, ohne Leerlauf des Wechselrichters. Das
 | Batteriecomputer (Shunt) → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
 | Solarmodul → MPPT | 3 m | 6 mm² | 20 A ATO |
 | MPPT → Plus-Sammelschiene | 1 m | 10 mm² | 30 A ATO |
-| Starterbatterie → Ladebooster | 5 m | 25 mm² | 40 A MIDI |
+| Starterbatterie → Ladebooster | 5 m | 25 mm² | 40 A Class T |
 | Ladebooster → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
 | Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A MIDI |
 | Sicherungskasten → Kühlschrank | 3 m | 4 mm² | 10 A ATO |
@@ -2422,7 +2422,7 @@ Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. D
 | Bordbatterie − → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
 | Solarmodul → MPPT | 4 m | 10 mm² | 25 A ATO |
 | MPPT → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
-| Starterbatterie → Ladebooster | 5 m | 16 mm² | 40 A MIDI |
+| Starterbatterie → Ladebooster | 5 m | 16 mm² | 40 A Class T |
 | Ladebooster → Plus-Sammelschiene | 1 m | 10 mm² | 25 A ATO |
 | Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A MIDI |
 | Sicherungskasten → Kühlschrank | 3 m | 4 mm² | 10 A ATO |
