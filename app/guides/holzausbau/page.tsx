@@ -6,9 +6,11 @@ import { metadataForPage } from '@/app/seoMetadata';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { PageShell } from '@/components/brand/PageShell';
 import { buttonVariants } from '@/components/ui/button';
 import { pageByPath } from '@/lib/seo/inventory';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { HOLZAUSBAU_LEAD, HOLZAUSBAU_STEPS } from '@/lib/seo/staticContent/holzausbau';
 
 /**
@@ -31,6 +33,7 @@ const PAGE = pageByPath('/guides/holzausbau/');
 export default function HolzausbauGuide() {
   if (!PAGE) throw new Error('SEO-Inventar: /guides/holzausbau/ fehlt.');
   const crumbs = breadcrumbsFor(PAGE);
+  const pinCards = pinCardsForPath('/guides/holzausbau/');
   const howToSteps = HOLZAUSBAU_STEPS.map((step) => ({
     name: `${step.n} ${step.de}`,
     text: step.body,
@@ -100,6 +103,8 @@ export default function HolzausbauGuide() {
             </Link>
           </div>
         </section>
+
+        <PinPreviewSection pins={pinCards} headingAs="h3" />
 
         <ContentRevisionStamp path="/guides/holzausbau/" className="border-t border-rule pt-4" />
       </div>

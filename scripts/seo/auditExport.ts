@@ -32,6 +32,7 @@ import {
   LLMS_TOPIC_BUNDLE_PATHS,
   markdownPathForRoute,
 } from '../../lib/seo/llms';
+import { pinCardsForPath } from '../../lib/seo/pinCards';
 import { escapeXml, generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { homeCollectionItems } from '../../lib/seo/staticContent/home';
@@ -67,6 +68,7 @@ import {
   checkMarkdownAlternateLink,
   checkMarkdownNonStub,
   checkPage,
+  checkRenderedPinCards,
   checkRssAlternateLink,
   checkSitemap,
   checkStructuredData,
@@ -353,6 +355,10 @@ function main(): void {
     );
     if (isCanonical && entry.contentRevision) {
       findings.push(...checkContentRevisionTime(page, html, entry.contentRevision));
+    }
+    const expectedPinCards = pinCardsForPath(path);
+    if (expectedPinCards.length > 0) {
+      findings.push(...checkRenderedPinCards(page, html, expectedPinCards, SITE_BASE_PATH));
     }
     const resolveChunk = (source: string) => {
       const withoutOrigin = source.replace(/^https?:\/\/[^/]+/i, '');

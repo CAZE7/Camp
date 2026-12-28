@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PLANNER_TEMPLATES } from '@/lib/planner/templateCatalog';
+import { buildPinterestSaveUrl, pinCardsForPath } from '@/lib/seo/pinCards';
 
 import BeispielePage from './page';
 
@@ -67,5 +68,26 @@ describe('/beispiele/ Galerie', () => {
 
     fireEvent.click(within(filterGroup).getByRole('button', { name: 'Alle (8)' }));
     expect(screen.getAllByRole('article')).toHaveLength(8);
+  });
+
+  it('rendert die zugeordneten Pinterest-Merkkarten samt Save- und PNG-Download-Links', () => {
+    const pins = pinCardsForPath('/beispiele/');
+    expect(pins.length).toBeGreaterThanOrEqual(2);
+
+    render(<BeispielePage />);
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Merkkarten zum Speichern' })).toBeInTheDocument();
+
+    for (const pin of pins) {
+      const image = screen.getByRole('img', { name: pin.alt });
+      expect(image).toHaveAttribute('src', `/pins/${pin.filename}`);
+
+      const saveLink = screen.getByRole('link', { name: `Auf Pinterest merken: ${pin.title}` });
+      expect(saveLink).toHaveAttribute('href', buildPinterestSaveUrl(pin));
+
+      const downloadLink = screen.getByRole('link', { name: `PNG herunterladen: ${pin.title}` });
+      expect(downloadLink).toHaveAttribute('href', `/pins/${pin.filename}`);
+      expect(downloadLink).toHaveAttribute('download', pin.filename);
+    }
   });
 });
