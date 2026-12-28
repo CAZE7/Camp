@@ -7,8 +7,11 @@ import {
   checkEnergyBalance,
   checkVoltageDropEdge,
   checkVoltageDropPath,
+  dcPositiveTargetPorts,
+  findLowestDropPathToComponent,
   runPass4,
 } from './powerPath';
+import { buildPortGraph } from './topology';
 import {
   fixtureEdge,
   fixtureNode,
@@ -1083,5 +1086,56 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
     expect(chemCheck.events.some((e) => e.kind === 'UNVERIFIABLE' && e.message.includes('chemistry'))).toBe(
       true
     );
+  });
+});
+
+describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {
+  it('dcPositiveTargetPorts filtert bei Wandlern ausschließlich DC-Eingangsports (role: target)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('starter1', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          capacity: 90,
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+        }),
+        fixtureNode('dcdc1', 'dcdcCharger', { label: 'Ladebooster 30 A', amps: 30 }),
+        fixtureNode('house1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-in', 'starter1', 'plus', 'dcdc1', 'plus', {
+          crossSection: 16,
+          length: 3,
+          fuseSize: 40,
+          fuseType: 'midi',
+        }),
+        fixtureEdge('e-out', 'dcdc1', 'plus', 'house1', 'plus', {
+          crossSection: 25,
+          length: 1,
+          fuseSize: 40,
+          fuseType: 'midi',
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const converter = ctx.graph.components.get('dcdc1');
+    expect(converter).toBeDefined();
+    const targetPorts = dcPositiveTargetPorts(converter!);
+    expect(targetPorts.length).toBeGreaterThan(0);
+    expect(targetPorts.every((port) => port.role === 'target' && port.polarity === 'positive')).toBe(true);
+
+    const portGraph = buildPortGraph(ctx.graph);
+    const path = findLowestDropPathToComponent(ctx, portGraph, 'dcdc1');
+    expect(path).not.toBeNull();
+    expect(path?.steps.map((step) => step.cable.edgeId)).toEqual(['e-in']);
+    expect(findLowestDropPathToComponent(ctx, portGraph, 'unknown-node')).toBeNull();
   });
 });

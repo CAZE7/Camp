@@ -40,7 +40,7 @@ import { buildPortGraph, type PortGraph } from './topology';
 import { nominalVoltageOfCable } from './graph';
 import { sortedCables } from './pathSearch';
 import { resolveConsumer230vEfficiency } from '../domain/converterEfficiency';
-import type { AuditEvent, CableModel, CheckResult, LoadClass } from './types';
+import type { AuditEvent, CableModel, CheckResult, CircuitComponent, LoadClass, PortRef } from './types';
 
 /** Lastklasse des Verbrauchers am Ende einer Leitung (sonst 'standard'). */
 function loadClassAt(graph: PassContext['graph'], nodeId: string): LoadClass {
@@ -234,14 +234,29 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
 // VDR-002 — Spannungsfall über den Gesamtpfad (Dijkstra)
 // ============================================================================
 
-interface PathStep {
+export interface VoltageDropPathStep {
   cable: CableModel;
   dropPercent: number;
 }
 
-interface PathResult {
-  steps: readonly PathStep[];
+export interface VoltageDropPathResult {
+  steps: readonly VoltageDropPathStep[];
   totalPercent: number;
+}
+
+/**
+ * Wählt alle zulässigen positiven DC-Ziel-Ports einer Komponente deterministisch
+ * (nach `port.key` sortiert). Für Wandler (`CONVERTER`) gelten nur Eingänge
+ * (`role: 'target'`), niemals DC-Ausgänge (`role: 'source'`).
+ */
+export function dcPositiveTargetPorts(component: CircuitComponent): PortRef[] {
+  const isConverter = component.behavior.kind === 'CONVERTER';
+  return [...component.ports]
+    .filter(
+      (port) =>
+        port.domain === 'DC_ELV' && port.polarity === 'positive' && (!isConverter || port.role === 'target')
+    )
+    .sort((a, b) => a.key.localeCompare(b.key));
 }
 
 /**
@@ -308,7 +323,11 @@ export function selectSegmentSources(
  * Ziel-Port. Nur Leitungen mit vollständigen Daten sind traversierbar — ein
  * Kabel mit Datenlücke macht den Pfad UNPROVABLE, nicht »kurz«.
  */
-function bestPathTo(context: PassContext, portGraph: PortGraph, targetPortKey: string): PathResult | null {
+function bestPathTo(
+  context: PassContext,
+  portGraph: PortGraph,
+  targetPortKey: string
+): VoltageDropPathResult | null {
   // Versorgungspfad = PLUSpotential von der primären DC-Quelle (bzw. in einem
   // reinen Wandlersegment vom DC-Wandlerausgang) bis zur Last; Wandler-Eingänge
   // wirken niemals als Quelle. Der Rückweg steckt im Round-Trip-Faktor 2 von
@@ -325,7 +344,7 @@ function bestPathTo(context: PassContext, portGraph: PortGraph, targetPortKey: s
   const previous = new Map<string, { from: string; cable: CableModel | null; percent: number }>();
   const done = new Set<string>();
   const frontier: Array<{ key: string; cost: number }> = [];
-  for (const key of [...sources].sort()) {
+  for (const key of [...sources].sort((a, b) => a.localeCompare(b))) {
     best.set(key, 0);
     frontier.push({ key, cost: 0 });
   }
@@ -367,7 +386,7 @@ function bestPathTo(context: PassContext, portGraph: PortGraph, targetPortKey: s
   }
 
   if (!best.has(targetPortKey)) return null;
-  const steps: PathStep[] = [];
+  const steps: VoltageDropPathStep[] = [];
   let cursor = targetPortKey;
   while (previous.has(cursor)) {
     const step = previous.get(cursor);
@@ -376,6 +395,35 @@ function bestPathTo(context: PassContext, portGraph: PortGraph, targetPortKey: s
     cursor = step.from;
   }
   return { steps, totalPercent: best.get(targetPortKey) ?? 0 };
+}
+
+/**
+ * Ermittelt den günstigsten vollständigen DC-/Solar-Pluspfad (kleinster ΔU)
+ * zu einer Komponente über alle ihre zulässigen positiven DC-Ziel-Ports
+ * (`dcPositiveTargetPorts`).
+ *
+ * Liefert `null`, wenn die Komponente unbekannt ist, keine passenden Ziel-Ports
+ * besitzt oder kein vollständiger Versorgungspfad existiert.
+ */
+export function findLowestDropPathToComponent(
+  context: PassContext,
+  portGraph: PortGraph,
+  nodeId: string
+): VoltageDropPathResult | null {
+  const component = context.graph.components.get(nodeId);
+  if (!component) return null;
+  const targetPorts = dcPositiveTargetPorts(component);
+  if (targetPorts.length === 0) return null;
+
+  let best: VoltageDropPathResult | null = null;
+  for (const port of targetPorts) {
+    const candidate = bestPathTo(context, portGraph, port.key);
+    if (!candidate) continue;
+    if (!best || candidate.totalPercent < best.totalPercent - 1e-12) {
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 export function checkVoltageDropPath(context: PassContext): CheckResult {
@@ -401,20 +449,10 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
     const label = labelOfNode(context.graph, load.nodeId);
     const isConverter = load.behavior.kind === 'CONVERTER';
     const subject = isConverter ? 'Wandler' : 'Verbraucher';
-    const targetPorts = [...load.ports]
-      .filter(
-        (port) =>
-          port.domain === 'DC_ELV' && port.polarity === 'positive' && (!isConverter || port.role === 'target')
-      )
-      .sort((a, b) => a.key.localeCompare(b.key));
+    const targetPorts = dcPositiveTargetPorts(load);
     if (targetPorts.length === 0) continue;
 
-    let best: PathResult | null = null;
-    for (const port of targetPorts) {
-      const candidate = bestPathTo(context, portGraph, port.key);
-      if (!candidate) continue;
-      if (!best || candidate.totalPercent < best.totalPercent) best = candidate;
-    }
+    const best = findLowestDropPathToComponent(context, portGraph, load.nodeId);
 
     if (!best) {
       events.push(
