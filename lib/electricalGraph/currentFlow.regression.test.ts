@@ -629,3 +629,106 @@ describe('Elektroblock (EBL) — DC-Durchleitung bei anliegendem Landstrom', () 
     expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(10, 2);
   });
 });
+
+describe('DC-DC-Ladebooster — Kachel-Äquivalenz und lineares Laufzeitwachstum', () => {
+  const buildTiledDcdcPlan = (tiles: number): { nodes: PlanNode[]; edges: PlanEdge[] } => {
+    const nodes: PlanNode[] = [];
+    const edges: PlanEdge[] = [];
+
+    for (let i = 0; i < tiles; i++) {
+      const p = `t${i}-`;
+      nodes.push(
+        node(`${p}starter`, 'battery', { label: `Starter ${i}`, role: 'starter', chemistry: 'AGM' }),
+        node(`${p}dcdc`, 'dcdcCharger', { label: `Booster ${i}`, amps: 30, efficiency: 90 }),
+        node(`${p}bus-p`, 'busbar', { label: `Plus ${i}`, role: 'positive' }),
+        node(`${p}bus-m`, 'busbar', { label: `Minus ${i}`, role: 'negative' }),
+        node(`${p}house-1`, 'battery', {
+          label: `Aufbau ${i}-1`,
+          role: 'house',
+          chemistry: 'LiFePO4',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: `${p}house-2s`,
+          bankTopology: 'series',
+          bankSeries: 2,
+        }),
+        node(`${p}house-2`, 'battery', {
+          label: `Aufbau ${i}-2`,
+          role: 'house',
+          chemistry: 'LiFePO4',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: `${p}house-2s`,
+          bankTopology: 'series',
+          bankSeries: 2,
+        }),
+        node(`${p}load`, 'consumer', { label: `Verbraucher ${i}`, watts: 256 })
+      );
+
+      edges.push(
+        edge(`${p}e-st-dcdc-p`, `${p}starter`, `${p}dcdc`, 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-st-bus-m`, `${p}starter`, `${p}bus-m`, 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-dcdc-bus-p`, `${p}dcdc`, `${p}bus-p`, 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-dcdc-bus-m`, `${p}dcdc`, `${p}bus-m`, 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-bus-h1-p`, `${p}bus-p`, `${p}house-1`, 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-h1-h2-s`, `${p}house-1`, `${p}house-2`, 'plus', 'minus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-h2-bus-m`, `${p}house-2`, `${p}bus-m`, 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-bus-load-p`, `${p}bus-p`, `${p}load`, 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-load-bus-m`, `${p}load`, `${p}bus-m`, 'minus', 'minus', { edgeDomain: 'DC_12V' })
+      );
+    }
+
+    return { nodes, edges };
+  };
+
+  it('liefert auf gekachelten Multi-Booster-Plänen identische Ströme pro Kachel und skaliert sub-quadratisch', () => {
+    const plan1x = buildTiledDcdcPlan(1);
+    const plan10x = buildTiledDcdcPlan(10);
+
+    const model1x = modelOf(plan1x.nodes, plan1x.edges);
+    const model10x = modelOf(plan10x.nodes, plan10x.edges);
+
+    const baseEdgeSuffixes = [
+      'e-st-dcdc-p',
+      'e-st-bus-m',
+      'e-dcdc-bus-p',
+      'e-dcdc-bus-m',
+      'e-bus-h1-p',
+      'e-h2-bus-m',
+      'e-bus-load-p',
+      'e-load-bus-m',
+    ];
+
+    for (let i = 0; i < 10; i++) {
+      for (const suffix of baseEdgeSuffixes) {
+        const expected = model1x.byEdgeId.get(`t0-${suffix}`);
+        const actual = model10x.byEdgeId.get(`t${i}-${suffix}`);
+        expect(actual?.operatingCurrent).toBe(expected?.operatingCurrent);
+        expect(actual?.voltage).toBe(expected?.voltage);
+        expect(actual?.calculationMethod).toBe(expected?.calculationMethod);
+        expect(actual?.direction).toBe(expected?.direction);
+      }
+    }
+
+    // Starterseitiger Eingangsstrom bei 12 V → 25,6 V, 30 A, η = 0,90: 30 * (25.6 / 12) / 0.9 ≈ 71.11 A
+    expect(model10x.byEdgeId.get('t9-e-st-dcdc-p')?.operatingCurrent).toBeCloseTo(71.11, 1);
+
+    // Laufzeit-Skalierungsprüfung (5× Kacheln: 2× → 10× muss deutlich unter quadratischem 25×-Wachstum bleiben)
+    const plan2x = buildTiledDcdcPlan(2);
+    const measureMedianMs = (plan: { nodes: PlanNode[]; edges: PlanEdge[] }, runs: number): number => {
+      for (let w = 0; w < 3; w++) modelOf(plan.nodes, plan.edges);
+      const samples: number[] = [];
+      for (let r = 0; r < runs; r++) {
+        const start = performance.now();
+        modelOf(plan.nodes, plan.edges);
+        samples.push(performance.now() - start);
+      }
+      samples.sort((a, b) => a - b);
+      return samples[Math.floor(samples.length / 2)] ?? 0;
+    };
+
+    const t2 = Math.max(measureMedianMs(plan2x, 9), 0.2);
+    const t10 = measureMedianMs(plan10x, 7);
+    expect(t10 / t2).toBeLessThan(15);
+  });
+});

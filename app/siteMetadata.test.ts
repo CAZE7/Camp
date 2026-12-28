@@ -63,6 +63,42 @@ describe('pageMetadata', () => {
     expect(minimal.twitter).toMatchObject({ card: 'summary_large_image' });
   });
 
+  it('unterstützt mehrere geordnete Open-Graph-Bilder und hält Twitter auf dem horizontalen Vorschaubild', () => {
+    const pinImage = {
+      path: '/pins/kabelquerschnitt-12v.png',
+      width: 1000,
+      height: 1500,
+      alt: 'Spickzettel Kabelquerschnitt-Tabelle 12 V',
+    };
+    const meta = pageMetadata({
+      title: 'Kabelquerschnitt 12 V',
+      description: 'Kabelquerschnitt berechnen.',
+      path: '/camper-elektrik/kabelquerschnitt/',
+      openGraphImages: [pinImage, DEFAULT_PREVIEW_IMAGE],
+    });
+
+    expect(meta.openGraph?.images).toEqual([
+      {
+        url: siteUrl(pinImage.path),
+        width: 1000,
+        height: 1500,
+        alt: pinImage.alt,
+      },
+      {
+        url: siteUrl(DEFAULT_PREVIEW_IMAGE.path),
+        width: DEFAULT_PREVIEW_IMAGE.width,
+        height: DEFAULT_PREVIEW_IMAGE.height,
+        alt: DEFAULT_PREVIEW_IMAGE.alt,
+      },
+    ]);
+    expect(meta.twitter?.images).toEqual([
+      {
+        url: siteUrl(DEFAULT_PREVIEW_IMAGE.path),
+        alt: DEFAULT_PREVIEW_IMAGE.alt,
+      },
+    ]);
+  });
+
   it('überlässt den Titel der Vorlage des Wurzel-Layouts', () => {
     expect(minimal.title).toBe('Dach-Planer');
   });

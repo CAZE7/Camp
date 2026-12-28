@@ -1,10 +1,50 @@
 import type { Metadata } from 'next';
 
-import { pageMetadata } from '@/app/siteMetadata';
+import { DEFAULT_PREVIEW_IMAGE, pageMetadata, type PreviewImage } from '@/app/siteMetadata';
 import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { expectedOgTypeFor, pageByPath } from '@/lib/seo/inventory';
-import type { SeoPageContent } from '@/lib/seo/types';
+import { PIN_HEIGHT, PIN_WIDTH, pinCardsForPath } from '@/lib/seo/pinCards';
+import type { PageEntry, SeoPageContent } from '@/lib/seo/types';
 import { SITE_NAME } from '@/lib/site';
+
+/**
+ * Leitet die Open-Graph- und Twitter-Vorschaubilder einer Route ab:
+ * 1. Explizites `page.ogImage` (statische Routen) gilt für Open Graph und Twitter.
+ * 2. Routen ohne `page.ogImage`, aber mit Pin-Karte(n), liefern die primäre
+ *    1000×1500-Pin-Grafik als erstes `og:image`, gefolgt von `DEFAULT_PREVIEW_IMAGE`
+ *    als horizontalem Open-Graph-Fallback und alleinigem `twitter:image`.
+ * 3. Alle übrigen Routen verwenden `DEFAULT_PREVIEW_IMAGE`.
+ */
+export function previewImagesForPage(page: Pick<PageEntry, 'path' | 'ogImage'>): {
+  readonly openGraphImages: readonly PreviewImage[];
+  readonly twitterImage: PreviewImage;
+} {
+  if (page.ogImage) {
+    return {
+      openGraphImages: [page.ogImage],
+      twitterImage: page.ogImage,
+    };
+  }
+
+  const primaryPin = pinCardsForPath(page.path)[0];
+  if (primaryPin) {
+    const pinImage: PreviewImage = {
+      path: `/pins/${primaryPin.filename}`,
+      width: PIN_WIDTH,
+      height: PIN_HEIGHT,
+      alt: primaryPin.alt,
+    };
+    return {
+      openGraphImages: [pinImage, DEFAULT_PREVIEW_IMAGE],
+      twitterImage: DEFAULT_PREVIEW_IMAGE,
+    };
+  }
+
+  return {
+    openGraphImages: [DEFAULT_PREVIEW_IMAGE],
+    twitterImage: DEFAULT_PREVIEW_IMAGE,
+  };
+}
 
 /**
  * Brücke zwischen Seiteninventar und Next-Metadaten.
@@ -21,6 +61,7 @@ export function metadataForPage(path: string): Metadata {
   const ogType = expectedOgTypeFor(page);
   const articleDate =
     ogType === 'article' && page.contentRevision ? normalizeContentRevision(page.contentRevision) : undefined;
+  const preview = previewImagesForPage(page);
 
   return pageMetadata({
     title: page.title,
@@ -37,7 +78,8 @@ export function metadataForPage(path: string): Metadata {
         }
       : {}),
     ...(ogType === 'article' ? { authors: [SITE_NAME] } : {}),
-    ...(page.ogImage ? { image: page.ogImage } : {}),
+    image: preview.twitterImage,
+    openGraphImages: preview.openGraphImages,
   });
 }
 

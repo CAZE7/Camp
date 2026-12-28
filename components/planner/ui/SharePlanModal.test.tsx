@@ -281,6 +281,49 @@ describe('SharePlanModal', () => {
     expect(screen.queryByTestId('share-export-pinterest')).not.toBeInTheDocument();
   });
 
+  it('macht die Markdown-Vorschau per Tastatur fokussierbar und benennt sie als Region', async () => {
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const preview = await screen.findByTestId('share-markdown-preview');
+    expect(preview).toHaveAttribute('tabindex', '0');
+    expect(preview).toHaveAttribute('role', 'region');
+    expect(preview).toHaveAccessibleName('Forum-Zusammenfassung (Markdown)');
+    expect(screen.getByRole('region', { name: 'Forum-Zusammenfassung (Markdown)' })).toBe(preview);
+  });
+
+  it('verknüpft das Zwischenablage-Fallback-Textarea mit einem expliziten deutschen Label', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('Clipboard unavailable'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const copyMarkdownBtn = await screen.findByTestId('share-copy-markdown');
+    fireEvent.click(copyMarkdownBtn);
+
+    const fallbackTextarea = (await screen.findByLabelText(
+      'Alternativ zum manuellen Kopieren (bereits vorausgewählt):'
+    )) as HTMLTextAreaElement;
+    expect(fallbackTextarea).toBe(screen.getByTestId('share-copy-fallback'));
+    expect(fallbackTextarea).toHaveAttribute('readonly');
+    expect(fallbackTextarea.value).toContain('### Camper-Elektrikplan');
+
+    // Auch beim Scheitern des URL-Kopierens bleibt dasselbe Label mit der Freigabe-URL verbunden
+    const copyUrlBtn = screen.getByTestId('share-copy-url');
+    fireEvent.click(copyUrlBtn);
+
+    await waitFor(() => expect(fallbackTextarea.value).toContain('#plan='));
+    expect(fallbackTextarea.value).toContain('&view=ro');
+  });
+
   it('blendet Freigabe-Modus und htmlFor-Label bei URL-Fehler aus, behält Markdown und Pinterest-Export und stellt alles beim erneuten Öffnen wieder her', async () => {
     const buildShareUrlSpy = vi
       .spyOn(sharePlan, 'buildShareUrl')
