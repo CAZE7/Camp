@@ -4,14 +4,22 @@ import {
   assertInteractiveApprovalAllowed,
   buildDachPublishBatch,
   buildPublishPlan,
+  buildTractionReport,
   CANONICAL_DESTINATION_PATHS,
+  computeMetricSummary,
   computePlanDigest,
   DACH_BOARDS,
   DACH_BOARD_SLUGS,
+  DACH_TRACTION_THRESHOLDS,
   DEFAULT_DACH_CSV_PATH,
   escapeCsvField,
+  evaluateDachTractionGate,
   executeApprovedPublish,
+  extractPublishedPins,
+  formatTractionReportJson,
+  formatTractionReportMarkdown,
   getDachBoardBySlug,
+  LANDING_PAGE_QUALITY_PENDING,
   MANIFEST_PIN_FILENAMES,
   MAX_BOARD_DESCRIPTION_LENGTH,
   MAX_BOARD_NAME_LENGTH,
@@ -21,6 +29,7 @@ import {
   MAX_PINS_PER_RUN_HARD_CAP,
   normalizeBoardName,
   normalizePinDestinationForDedup,
+  parsePublishLogJsonl,
   PINTEREST_API_V5_BASE_URL,
   PINTEREST_BULK_CSV_HEADERS,
   PinterestV5Client,
@@ -30,12 +39,15 @@ import {
   resolveDachBoardForRoute,
   serializePublishBatch,
   serializePublishBatchCsv,
+  sumMetricSummaries,
   VALID_PLANNER_TEMPLATE_KEYS,
   validateBoardDraft,
   validateImageUrl,
   validateOAuthScopes,
   validatePinDestinationUrl,
   verifyComposioCatalog,
+  type PinterestAccountAnalyticsQuery,
+  type PinterestAnalyticsQuery,
   type PinterestBoard,
   type PinterestPin,
   type PinterestTransport,
@@ -89,6 +101,23 @@ function createMockTransport(
       link: payload.link,
     })
   );
+  const getAccountAnalytics = vi.fn((query: PinterestAccountAnalyticsQuery) =>
+    Promise.resolve({
+      startDate: query.startDate,
+      endDate: query.endDate,
+      summary: computeMetricSummary({ impressions: 0, saves: 0, pinClicks: 0, outboundClicks: 0 }),
+      dailyMetrics: [],
+    })
+  );
+  const getPinAnalytics = vi.fn((pinId: string, query: PinterestAnalyticsQuery) =>
+    Promise.resolve({
+      pinId,
+      startDate: query.startDate,
+      endDate: query.endDate,
+      summary: computeMetricSummary({ impressions: 0, saves: 0, pinClicks: 0, outboundClicks: 0 }),
+      dailyMetrics: [],
+    })
+  );
 
   return {
     transport: {
@@ -97,6 +126,8 @@ function createMockTransport(
       createBoard,
       updateBoard,
       createPin,
+      getAccountAnalytics,
+      getPinAnalytics,
     },
     createBoard,
     updateBoard,
@@ -983,5 +1014,441 @@ describe('PinterestV5Client HTTP transport', () => {
     });
     await expect(failingClient.listBoards()).rejects.toThrow(/HTTP 429/);
     await expect(failingClient.listBoards()).rejects.not.toThrow(/never-leak-this-token/);
+  });
+
+  it('fetches and parses /user_account/analytics and /pins/{pin_id}/analytics with summary, daily, lifetime, and error handling', async () => {
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      calls.push(url);
+
+      if (url.includes('/user_account/analytics?')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              all: {
+                daily_metrics: [
+                  {
+                    date: '2026-11-01',
+                    data_status: 'READY',
+                    metrics: { IMPRESSION: 1000, SAVE: 20, PIN_CLICK: 35, OUTBOUND_CLICK: 15 },
+                  },
+                ],
+                summary_metrics: { IMPRESSION: 10000, SAVE: 200, PIN_CLICK: 500, OUTBOUND_CLICK: 350 },
+              },
+            }),
+            { status: 200 }
+          )
+        );
+      }
+
+      if (url.includes('/pins/pin-daily/analytics?')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              all: {
+                daily_metrics: [
+                  {
+                    date: '2026-11-01',
+                    metrics: { IMPRESSION: 400, SAVE: 10, PIN_CLICK: 15, OUTBOUND_CLICK: 8 },
+                  },
+                  {
+                    date: '2026-11-02',
+                    metrics: { IMPRESSION: 600, SAVE: 5, PIN_CLICK: 20, OUTBOUND_CLICK: 12 },
+                  },
+                ],
+              },
+            }),
+            { status: 200 }
+          )
+        );
+      }
+
+      if (url.includes('/pins/pin-lifetime/analytics?')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              all: {
+                lifetime_metrics: { IMPRESSION: 0, SAVE: 0, PIN_CLICK: 0, OUTBOUND_CLICK: 0 },
+              },
+            }),
+            { status: 200 }
+          )
+        );
+      }
+
+      if (url.includes('/pins/pin-empty/analytics?')) {
+        return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+      }
+
+      return Promise.resolve(new Response('not found', { status: 404 }));
+    };
+
+    const client = new PinterestV5Client({ accessToken: 'analytics-runtime-token', fetchImpl });
+
+    const account = await client.getAccountAnalytics({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      appTypes: 'ALL',
+      fromClaimedContent: 'OUR',
+      contentType: 'ORGANIC',
+      source: 'YOUR_PINS',
+    });
+    expect(account.summary).toEqual({
+      impressions: 10000,
+      saves: 200,
+      pinClicks: 500,
+      outboundClicks: 350,
+      saveRate: 0.02,
+      outboundCtr: 0.035,
+    });
+    expect(account.dailyMetrics).toHaveLength(1);
+    expect(account.dailyMetrics[0]?.dataStatus).toBe('READY');
+    expect(calls[0]).toContain('/user_account/analytics?');
+    expect(calls[0]).toContain('from_claimed_content=OUR');
+    expect(calls[0]).toContain('content_type=ORGANIC');
+    expect(calls[0]).toContain('source=YOUR_PINS');
+
+    const dailyPin = await client.getPinAnalytics('pin-daily', {
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      metricTypes: ['IMPRESSION', 'SAVE', 'OUTBOUND_CLICK'],
+      appTypes: 'WEB',
+    });
+    expect(dailyPin.summary).toEqual({
+      impressions: 1000,
+      saves: 15,
+      pinClicks: 35,
+      outboundClicks: 20,
+      saveRate: 0.015,
+      outboundCtr: 0.02,
+    });
+    expect(calls[1]).toContain('/pins/pin-daily/analytics?');
+    expect(calls[1]).toContain('app_types=WEB');
+
+    const lifetimePin = await client.getPinAnalytics('pin-lifetime', {
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+    });
+    expect(lifetimePin.summary.saveRate).toBe(0);
+    expect(lifetimePin.summary.outboundCtr).toBe(0);
+
+    const emptyPin = await client.getPinAnalytics('pin-empty', {
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+    });
+    expect(emptyPin.summary.impressions).toBe(0);
+
+    await expect(
+      client.getPinAnalytics('missing-pin', { startDate: '2026-11-01', endDate: '2026-11-30' })
+    ).rejects.toThrow(/HTTP 404/);
+    await expect(
+      client.getPinAnalytics('missing-pin', { startDate: '2026-11-01', endDate: '2026-11-30' })
+    ).rejects.not.toThrow(/analytics-runtime-token/);
+
+    await expect(
+      client.getPinAnalytics('   ', { startDate: '2026-11-01', endDate: '2026-11-30' })
+    ).rejects.toThrow(/pinId/);
+    await expect(
+      client.getAccountAnalytics({ startDate: '2026/11/01', endDate: '2026-11-30' })
+    ).rejects.toThrow(/startDate/);
+    await expect(
+      client.getAccountAnalytics({ startDate: '2026-11-01', endDate: 'bad-date' })
+    ).rejects.toThrow(/endDate/);
+    await expect(
+      client.getAccountAnalytics({ startDate: '2026-11-30', endDate: '2026-11-01' })
+    ).rejects.toThrow(/after endDate/);
+  });
+});
+
+describe('Pinterest analytics aggregation and DACH traction gate evaluation', () => {
+  it('parses JSONL publish logs, tolerates blank lines, records malformed lines, and deduplicates published pins', () => {
+    const jsonl = [
+      '',
+      JSON.stringify({
+        timestamp: '2026-10-01T10:00:00.000Z',
+        runId: 'run-1',
+        kind: 'board_created',
+        boardName: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+        boardId: 'b-1',
+        approvedBy: 'owner',
+        planDigest: 'abc',
+      }),
+      JSON.stringify({
+        timestamp: '2026-10-01T10:01:00.000Z',
+        runId: 'run-1',
+        kind: 'pin_created',
+        boardName: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+        boardId: 'b-1',
+        pinId: 'pin-1',
+        destinationUrl:
+          'https://12v-planer.de/planer/?template=kastenwagen&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+        approvedBy: 'owner',
+        planDigest: 'abc',
+      }),
+      JSON.stringify({
+        timestamp: '2026-10-02T10:01:00.000Z',
+        runId: 'run-2',
+        kind: 'pin_skipped_existing',
+        boardName: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+        pinId: 'pin-1',
+        destinationUrl: 'https://12v-planer.de/planer/',
+        approvedBy: 'owner',
+        planDigest: 'def',
+      }),
+      '{not-valid-json',
+      '[]',
+      JSON.stringify({ timestamp: '', runId: 'r', kind: 'pin_created', boardName: 'B' }),
+      JSON.stringify({ timestamp: '2026-10-01T00:00:00Z', runId: '', kind: 'pin_created', boardName: 'B' }),
+      JSON.stringify({ timestamp: '2026-10-01T00:00:00Z', runId: 'r', kind: 'unknown_kind', boardName: 'B' }),
+      JSON.stringify({ timestamp: '2026-10-01T00:00:00Z', runId: 'r', kind: 'pin_created', boardName: '' }),
+    ].join('\n');
+
+    const parsed = parsePublishLogJsonl(jsonl);
+    expect(parsed.entries).toHaveLength(3);
+    expect(parsed.malformedLines).toHaveLength(6);
+    expect(parsed.malformedLines[0]?.lineNumber).toBe(5);
+
+    const pins = extractPublishedPins(parsed.entries);
+    expect(pins).toHaveLength(1);
+    expect(pins[0]).toMatchObject({
+      pinId: 'pin-1',
+      boardSlug: 'schaltplan-vorlagen',
+      routePath: '/planer/',
+      runId: 'run-1',
+    });
+  });
+
+  it('guards zero-impression divisions so saveRate and outboundCtr are 0 instead of NaN', () => {
+    const zero = computeMetricSummary({ impressions: 0, saves: 10, pinClicks: 5, outboundClicks: 3 });
+    expect(zero.saveRate).toBe(0);
+    expect(zero.outboundCtr).toBe(0);
+    expect(Number.isNaN(zero.saveRate)).toBe(false);
+    expect(Number.isNaN(zero.outboundCtr)).toBe(false);
+
+    const negative = computeMetricSummary({
+      impressions: -100,
+      saves: Number.NaN,
+      pinClicks: Number.POSITIVE_INFINITY,
+      outboundClicks: -5,
+    });
+    expect(negative).toEqual({
+      impressions: 0,
+      saves: 0,
+      pinClicks: 0,
+      outboundClicks: 0,
+      saveRate: 0,
+      outboundCtr: 0,
+    });
+
+    const summed = sumMetricSummaries([
+      computeMetricSummary({ impressions: 1000, saves: 20, pinClicks: 30, outboundClicks: 10 }),
+      computeMetricSummary({ impressions: 1000, saves: 10, pinClicks: 20, outboundClicks: 10 }),
+    ]);
+    expect(summed.impressions).toBe(2000);
+    expect(summed.saveRate).toBe(0.015);
+    expect(summed.outboundCtr).toBe(0.01);
+  });
+
+  it('evaluates Day 30, 60, and 90 checkpoints across GO, ITERATE, and NO-GO transitions with pending GA4 approval', () => {
+    const goMetrics = computeMetricSummary({
+      impressions: 10_000,
+      saves: DACH_TRACTION_THRESHOLDS.minSaves,
+      pinClicks: 500,
+      outboundClicks: DACH_TRACTION_THRESHOLDS.minOutboundClicks,
+    });
+    const goEval = evaluateDachTractionGate(goMetrics, 90, 60);
+    expect(goEval.verdict).toBe('GO');
+    expect(goEval.allPinterestThresholdsMet).toBe(true);
+    expect(goEval.landingPageQuality).toBe(LANDING_PAGE_QUALITY_PENDING);
+    expect(goEval.englishExpansionUnlocked).toBe(false);
+
+    const interimGo = evaluateDachTractionGate(goMetrics, 60, 40);
+    expect(interimGo.verdict).toBe('GO');
+    expect(interimGo.summary).toContain('Tag-60');
+
+    // Day 90 ITERATE: meets iterate floor (saves >= 75 or outboundClicks >= 150) but misses Go-Gate
+    const iterateMetrics = computeMetricSummary({
+      impressions: 10_000,
+      saves: 90,
+      pinClicks: 250,
+      outboundClicks: 180,
+    });
+    const iterateEval = evaluateDachTractionGate(iterateMetrics, 90, 65);
+    expect(iterateEval.verdict).toBe('ITERATE');
+    expect(iterateEval.allPinterestThresholdsMet).toBe(false);
+
+    // Day 90 below iterate floor with >= 60 pins -> NO-GO
+    const lowMetrics = computeMetricSummary({
+      impressions: 5_000,
+      saves: 40,
+      pinClicks: 80,
+      outboundClicks: 60,
+    });
+    const noGoEval = evaluateDachTractionGate(lowMetrics, 90, 60);
+    expect(noGoEval.verdict).toBe('NO-GO');
+
+    // Day 90 below iterate floor with < 60 pins -> ITERATE (playbook requires >= 60 pins for NO-GO)
+    const tooFewPinsEval = evaluateDachTractionGate(lowMetrics, 90, 25);
+    expect(tooFewPinsEval.verdict).toBe('ITERATE');
+    expect(tooFewPinsEval.summary).toContain('25');
+
+    // Day 30 and Day 60 interim checkpoints stay ITERATE when below Go-Gate
+    expect(evaluateDachTractionGate(lowMetrics, 30, 60).verdict).toBe('ITERATE');
+    expect(evaluateDachTractionGate(lowMetrics, 60, 60).verdict).toBe('ITERATE');
+  });
+
+  it('builds per-board and per-pin rollups, flags missing analytics, and formats Markdown and JSON reports', () => {
+    const report = buildTractionReport({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      checkpointDay: 90,
+      loggedPins: [
+        {
+          pinId: 'p-1',
+          boardName: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+          boardSlug: 'schaltplan-vorlagen',
+          destinationUrl: 'https://12v-planer.de/planer/?template=kastenwagen',
+          routePath: '/planer/',
+          timestamp: '2026-10-01T10:00:00Z',
+          runId: 'r-1',
+        },
+        {
+          pinId: 'p-2',
+          boardName: '12V Schaltplan Vorlagen für Camper & Kastenwagen',
+          boardSlug: 'schaltplan-vorlagen',
+          destinationUrl: 'https://12v-planer.de/planer/?template=autark-24v',
+          routePath: '/planer/',
+          timestamp: '2026-10-02T10:00:00Z',
+          runId: 'r-1',
+        },
+        {
+          pinId: 'p-3',
+          boardName: '12V Kabelquerschnitt, Spannungsfall & Sicherungen',
+          boardSlug: 'kabel-sicherungen-rechner',
+          destinationUrl: 'https://12v-planer.de/elektrik-planung/',
+          routePath: '/elektrik-planung/',
+          timestamp: '2026-10-03T10:00:00Z',
+          runId: 'r-1',
+        },
+      ],
+      pinAnalytics: [
+        {
+          pinId: 'p-1',
+          startDate: '2026-11-01',
+          endDate: '2026-11-30',
+          summary: computeMetricSummary({
+            impressions: 4000,
+            saves: 100,
+            pinClicks: 180,
+            outboundClicks: 160,
+          }),
+          dailyMetrics: [],
+        },
+        {
+          pinId: 'p-2',
+          startDate: '2026-11-01',
+          endDate: '2026-11-30',
+          summary: computeMetricSummary({
+            impressions: 6000,
+            saves: 80,
+            pinClicks: 220,
+            outboundClicks: 190,
+          }),
+          dailyMetrics: [],
+        },
+      ],
+      malformedLogLines: [{ lineNumber: 4, raw: 'bad', reason: 'Invalid JSON' }],
+    });
+
+    expect(report.totalsSource).toBe('pin_rollup');
+    expect(report.totals.saves).toBe(180);
+    expect(report.totals.outboundClicks).toBe(350);
+    expect(report.gate.verdict).toBe('GO');
+    expect(report.boards).toHaveLength(2);
+    expect(report.boards[0]?.boardSlug).toBe('schaltplan-vorlagen');
+    expect(report.boards[0]?.pinCount).toBe(2);
+    expect(report.boards[0]?.metrics.outboundClicks).toBe(350);
+    expect(report.missingAnalyticsPinIds).toEqual(['p-3']);
+
+    const md = formatTractionReportMarkdown(report);
+    expect(md).toContain('# Pinterest DACH Traction Report');
+    expect(md).toContain('**GO**');
+    expect(md).toContain('pending GA4 approval');
+    expect(md).toContain('`p-3`');
+    expect(md).toContain('Line 4: Invalid JSON');
+
+    const json = formatTractionReportJson(report);
+    expect(JSON.parse(json)).toMatchObject({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      checkpointDay: 90,
+      gate: { verdict: 'GO', landingPageQuality: 'pending GA4 approval' },
+    });
+
+    // Empty report formatting + route-based board slug fallback + tie-breaker sorting
+    const emptyReport = buildTractionReport({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      checkpointDay: 30,
+      loggedPins: [],
+      pinAnalytics: [],
+    });
+    const emptyMd = formatTractionReportMarkdown(emptyReport);
+    expect(emptyMd).toContain('_No published pins found in publish log._');
+    expect(emptyMd).toContain('_No pins to report._');
+
+    const fallbackLog = parsePublishLogJsonl(
+      [
+        JSON.stringify({
+          timestamp: '2026-10-01T10:00:00Z',
+          runId: 'r-2',
+          kind: 'pin_created',
+          boardName: 'Custom Board Alias',
+          pinId: 'p-b',
+          destinationUrl: 'https://12v-planer.de/tools/dach/',
+          approvedBy: 'owner',
+          planDigest: 'd',
+        }),
+        JSON.stringify({
+          timestamp: '2026-10-01T10:01:00Z',
+          runId: 'r-2',
+          kind: 'pin_created',
+          boardName: 'Unmatched Board',
+          pinId: 'p-a',
+          destinationUrl: 'not-a-valid-url',
+          approvedBy: 'owner',
+          planDigest: 'd',
+        }),
+      ].join('\n')
+    );
+    const extracted = extractPublishedPins(fallbackLog.entries);
+    expect(extracted.find((p) => p.pinId === 'p-b')?.boardSlug).toBe('dach-heizung-rechner');
+    expect(extracted.find((p) => p.pinId === 'p-a')?.routePath).toBeUndefined();
+
+    const tiedReport = buildTractionReport({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      checkpointDay: 60,
+      loggedPins: extracted,
+      pinAnalytics: [
+        {
+          pinId: 'p-a',
+          startDate: '2026-11-01',
+          endDate: '2026-11-30',
+          summary: computeMetricSummary({ impressions: 100, saves: 5, pinClicks: 2, outboundClicks: 1 }),
+          dailyMetrics: [],
+        },
+        {
+          pinId: 'p-b',
+          startDate: '2026-11-01',
+          endDate: '2026-11-30',
+          summary: computeMetricSummary({ impressions: 100, saves: 5, pinClicks: 2, outboundClicks: 1 }),
+          dailyMetrics: [],
+        },
+      ],
+    });
+    expect(tiedReport.pins.map((p) => p.pinId)).toEqual(['p-a', 'p-b']);
+    expect(tiedReport.boards.map((b) => b.boardName)).toEqual(['Custom Board Alias', 'Unmatched Board']);
   });
 });
