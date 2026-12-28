@@ -8,6 +8,8 @@ import {
   computePlanDigest,
   DACH_BOARDS,
   DACH_BOARD_SLUGS,
+  DEFAULT_DACH_CSV_PATH,
+  escapeCsvField,
   executeApprovedPublish,
   getDachBoardBySlug,
   MANIFEST_PIN_FILENAMES,
@@ -20,12 +22,14 @@ import {
   normalizeBoardName,
   normalizePinDestinationForDedup,
   PINTEREST_API_V5_BASE_URL,
+  PINTEREST_BULK_CSV_HEADERS,
   PinterestV5Client,
   REQUIRED_COMPOSIO_READ_TOOLS,
   REQUIRED_COMPOSIO_TOOLS,
   REQUIRED_OAUTH_SCOPES,
   resolveDachBoardForRoute,
   serializePublishBatch,
+  serializePublishBatchCsv,
   VALID_PLANNER_TEMPLATE_KEYS,
   validateBoardDraft,
   validateImageUrl,
@@ -343,6 +347,70 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(() =>
       buildDachPublishBatch([{ ...sampleCard, id: 'bad-route', route: '/unmapped-route/' }])
     ).toThrow(/no DACH board mapping/);
+  });
+
+  it('escapes RFC 4180 CSV fields containing commas, quotes, and line breaks', () => {
+    expect(escapeCsvField('12V Schaltplan')).toBe('12V Schaltplan');
+    expect(escapeCsvField('Spannungsfall, Sicherungen & Kabel')).toBe('"Spannungsfall, Sicherungen & Kabel"');
+    expect(escapeCsvField('Titel mit "Anführungszeichen"')).toBe('"Titel mit ""Anführungszeichen"""');
+    expect(escapeCsvField('Zeile 1\nZeile 2')).toBe('"Zeile 1\nZeile 2"');
+    expect(escapeCsvField('Zeile 1\r\nZeile 2')).toBe('"Zeile 1\r\nZeile 2"');
+  });
+
+  it('serializes buildDachPublishBatch into deterministic Pinterest Bulk Create CSV with 30 valid rows across 6 boards', () => {
+    expect(DEFAULT_DACH_CSV_PATH).toBe('docs/marketing/pinterest-dach-launch-batch.csv');
+    const batch = buildDachPublishBatch();
+    const csvA = serializePublishBatchCsv(batch);
+    const csvB = serializePublishBatchCsv(batch);
+
+    expect(csvA).toBe(csvB);
+    expect(csvA.endsWith('\n')).toBe(true);
+
+    const lines = csvA.trimEnd().split('\n');
+    expect(lines[0]).toBe('Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords');
+    expect(PINTEREST_BULK_CSV_HEADERS).toHaveLength(8);
+    expect(lines).toHaveLength(31);
+
+    // Every DACH board appears in the CSV rows and every row has UTM-tagged 12v-planer.de link & /pins/*.png media
+    for (const board of DACH_BOARDS) {
+      expect(csvA).toContain(board.name);
+    }
+    expect(csvA).toContain('utm_source=pinterest&utm_medium=organic&utm_campaign=');
+    expect(csvA).toContain('https://12v-planer.de/pins/kabelquerschnitt-12v.png');
+
+    // RFC 4180 quoting on custom pin with commas, double quotes, and newlines
+    const specialCsv = serializePublishBatchCsv({
+      boards: [{ name: 'Board, "Spezial"', privacy: 'PUBLIC' }],
+      pins: [
+        {
+          boardName: 'Board, "Spezial"',
+          title: '12V "Planer", kompakt',
+          description: 'Zeile 1, mit "Zitat"\nZeile 2',
+          destinationUrl:
+            'https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen',
+          imageUrl: 'https://12v-planer.de/pins/schaltplan-checkliste.png',
+        },
+      ],
+    });
+    expect(specialCsv).toContain(
+      '"12V ""Planer"", kompakt",https://12v-planer.de/pins/schaltplan-checkliste.png,"Board, ""Spezial""",,"Zeile 1, mit ""Zitat""\nZeile 2",https://12v-planer.de/planer/?utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen,,'
+    );
+
+    // Rejects invalid pins before writing CSV
+    expect(() =>
+      serializePublishBatchCsv({
+        boards: [],
+        pins: [
+          {
+            boardName: 'Test',
+            title: 'Ungültiger Pin',
+            description: 'Ohne UTM und falsches Bild',
+            destinationUrl: 'https://12v-planer.de/planer/',
+            imageUrl: 'https://12v-planer.de/pins/not-in-manifest.png',
+          },
+        ],
+      })
+    ).toThrow(/Invalid pin at index 0/);
   });
 });
 

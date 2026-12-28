@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_DACH_BATCH_PATH,
+  DEFAULT_DACH_CSV_PATH,
   REQUIRED_COMPOSIO_TOOLS,
   REQUIRED_OAUTH_SCOPES,
   type CreateBoardPayload,
@@ -255,5 +256,76 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(dryOutput.plan.boards).toHaveLength(6);
     expect(dryOutput.plan.pinsToPublish.length + dryOutput.plan.deferredPins.length).toBe(30);
     expect(dryOutput.plan.planDigest).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('supports --csv alongside --out, --stdout, and --check (exit 0 on match, exit 1 on missing/drift)', () => {
+    const dir = createTempDir();
+    const csvOutPath = join(dir, 'custom-batch.csv');
+
+    // Missing file fails --csv --check with exit code 1
+    const missingErrors: string[] = [];
+    const missingCode = runGenerateBatchCli(
+      ['node', 'generateBatch.ts', '--csv', '--out', csvOutPath, '--check'],
+      { log: () => undefined, error: (e) => missingErrors.push(e) }
+    );
+    expect(missingCode).toBe(1);
+    expect(missingErrors[0]).toContain('does not exist');
+    expect(missingErrors[0]).toContain('--csv');
+
+    // Generate CSV to custom path
+    const genLogs: string[] = [];
+    const genErrors: string[] = [];
+    const genCode = runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--out', csvOutPath], {
+      log: (l) => genLogs.push(l),
+      error: (e) => genErrors.push(e),
+    });
+    expect(genCode).toBe(0);
+    expect(genErrors).toEqual([]);
+    expect(genLogs[0]).toContain('6 boards, 30 pins');
+
+    // --csv --check passes on freshly generated CSV
+    const checkOkLogs: string[] = [];
+    const checkOkErrors: string[] = [];
+    const checkOkCode = runGenerateBatchCli(
+      ['node', 'generateBatch.ts', '--csv', '--out', csvOutPath, '--check'],
+      { log: (l) => checkOkLogs.push(l), error: (e) => checkOkErrors.push(e) }
+    );
+    expect(checkOkCode).toBe(0);
+    expect(checkOkErrors).toEqual([]);
+    expect(checkOkLogs[0]).toContain('OK:');
+
+    // Drifted CSV fails --csv --check with exit code 1
+    writeFileSync(csvOutPath, `${readFileSync(csvOutPath, 'utf8')}extra-drift\n`, 'utf8');
+    const driftErrors: string[] = [];
+    const driftCode = runGenerateBatchCli(
+      ['node', 'generateBatch.ts', '--csv', '--out', csvOutPath, '--check'],
+      { log: () => undefined, error: (e) => driftErrors.push(e) }
+    );
+    expect(driftCode).toBe(1);
+    expect(driftErrors[0]).toContain('out of date');
+    expect(driftErrors[0]).toContain('--csv');
+
+    // --csv --stdout emits header and 30 rows
+    const stdoutLogs: string[] = [];
+    const stdoutCode = runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--stdout'], {
+      log: (l) => stdoutLogs.push(l),
+      error: () => undefined,
+    });
+    expect(stdoutCode).toBe(0);
+    const stdoutLines = (stdoutLogs[0] ?? '').split('\n');
+    expect(stdoutLines[0]).toBe(
+      'Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords'
+    );
+    expect(stdoutLines).toHaveLength(31);
+
+    // Checked-in CSV artifact at DEFAULT_DACH_CSV_PATH stays synchronized
+    const repoCsvErrors: string[] = [];
+    const repoCsvCode = runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--check'], {
+      log: () => undefined,
+      error: (e) => repoCsvErrors.push(e),
+    });
+    expect(repoCsvCode).toBe(0);
+    expect(repoCsvErrors).toEqual([]);
+    expect(readFileSync(DEFAULT_DACH_CSV_PATH, 'utf8').trimEnd().split('\n')).toHaveLength(31);
   });
 });
