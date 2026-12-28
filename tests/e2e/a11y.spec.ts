@@ -41,6 +41,7 @@ const PAGES: Array<{ path: string; name: string }> = [
   { path: '/camper-elektrik/kabelquerschnitt/', name: 'Kabelquerschnitt' },
   { path: '/camper-elektrik/ladebooster/', name: 'Ladebooster-Vergleich' },
   { path: '/rechner/spannungsabfall-12v/', name: 'Spannungsabfall-Rechner' },
+  { path: '/rechner/solaranlage/', name: 'Solaranlagen-Rechner' },
   { path: '/ueber-12v-planer/', name: 'Über 12V-Planer' },
 ];
 
@@ -1192,6 +1193,95 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
     await page.keyboard.press('Escape');
     await expect(handoffBtn).toBeFocused();
   });
+});
+
+test.describe('axe & WCAG 2.2: Solaranlagen-Rechner Monatsbalken (SC 2.5.8 & SC 1.4.10)', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Monatsbalken erfüllen 24x24 px Zielgröße ohne Seiten-Überlauf (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/rechner/solaranlage/');
+      await expect(page.locator('body')).not.toBeEmpty();
+      await page.waitForLoadState('networkidle');
+
+      const chart = page.getByTestId('solar-monthly-coverage');
+      await expect(chart).toBeVisible();
+
+      const monthButtons = chart.locator('button[data-month]');
+      await expect(monthButtons).toHaveCount(12);
+
+      const currentViewport = page.viewportSize() ?? { width: 1440, height: 900 };
+      const viewports =
+        currentViewport.width === 375 ? [{ width: 320, height: 568 }, currentViewport] : [currentViewport];
+
+      for (const viewport of viewports) {
+        if (viewport.width !== currentViewport.width || viewport.height !== currentViewport.height) {
+          await page.setViewportSize(viewport);
+        }
+        await expect(chart).toBeVisible();
+
+        const geometry = await page.evaluate(() => {
+          const docOverflow = document.documentElement.scrollWidth - window.innerWidth;
+          const group = document.querySelector<HTMLElement>('[data-testid="solar-monthly-coverage"]');
+          const wrapper = group?.parentElement ?? null;
+          const wrapperOverflow = wrapper ? wrapper.scrollWidth - wrapper.clientWidth : 0;
+          const buttons = Array.from(
+            document.querySelectorAll<HTMLButtonElement>(
+              '[data-testid="solar-monthly-coverage"] button[data-month]'
+            )
+          ).map((btn) => {
+            const rect = btn.getBoundingClientRect();
+            return {
+              month: btn.dataset.month ?? '',
+              width: rect.width,
+              height: rect.height,
+            };
+          });
+          return { docOverflow, wrapperOverflow, buttons };
+        });
+
+        expect(
+          geometry.docOverflow,
+          `Kein horizontaler Dokument-Überlauf bei ${viewport.width}x${viewport.height}`
+        ).toBeLessThanOrEqual(0);
+        if (viewport.width >= 1024) {
+          expect(
+            geometry.wrapperOverflow,
+            `Desktop ${viewport.width}x${viewport.height} zeigt alle 12 Monate ohne Scrollbalken`
+          ).toBeLessThanOrEqual(0);
+        }
+        expect(geometry.buttons).toHaveLength(12);
+        for (const btn of geometry.buttons) {
+          expect(
+            btn.width,
+            `Monat ${btn.month} Breite >= 24 px bei ${viewport.width}x${viewport.height}`
+          ).toBeGreaterThanOrEqual(24);
+          expect(
+            btn.height,
+            `Monat ${btn.month} Höhe >= 24 px bei ${viewport.width}x${viewport.height}`
+          ).toBeGreaterThanOrEqual(24);
+        }
+
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+        expect(
+          blocking,
+          `[${colorScheme} / ${viewport.width}x${viewport.height}]\n` +
+            blocking
+              .map(
+                (v) =>
+                  `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                    .map((n) => String(n.target).slice(0, 120))
+                    .join('\n  → ')}`
+              )
+              .join('\n')
+        ).toEqual([]);
+      }
+    });
+  }
 });
 
 test.describe('WCAG 2.2 SC 1.4.1: Inline-Links mit dauerhafter Unterstreichung', () => {
