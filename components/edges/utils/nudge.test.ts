@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nudgeOrthogonalPaths, NUDGE_GAP } from './nudge';
+import { nudgeOrthogonalPaths, nudgeQuality, NUDGE_GAP } from './nudge';
 import { isOrthogonalPath, pathHitsObstacles, type Point, type Rect } from './pathfinding';
 import { routeAllCables } from './routeAll';
 import { hasMinimumStubs } from '../../../lib/routing/geometry';
@@ -307,5 +307,105 @@ describe('nudgeOrthogonalPaths — kollineare Einzel-Überdeckungen (ROUTE-001)'
     const out = nudgeOrthogonalPaths([a, b]);
     expect(out.get('a')).toEqual(a.waypoints);
     expect(out.get('b')).toEqual(b.waypoints);
+  });
+
+  it('produces deterministic, quality-improving results across multi-pass H+V clusters with fixed routes and obstacles', () => {
+    const paths = [
+      // Horizontal overlapping cluster (3 movable + 1 fixed)
+      custom('h-fixed', [
+        [0, 0],
+        [24, 0],
+        [24, 100],
+        [240, 100],
+        [240, 200],
+        [264, 200],
+      ]),
+      custom('h-1', [
+        [0, 12],
+        [24, 12],
+        [24, 100],
+        [240, 100],
+        [240, 212],
+        [264, 212],
+      ]),
+      custom('h-2', [
+        [0, 24],
+        [24, 24],
+        [24, 100],
+        [240, 100],
+        [240, 224],
+        [264, 224],
+      ]),
+      custom('h-3', [
+        [0, 36],
+        [24, 36],
+        [24, 100],
+        [240, 100],
+        [240, 236],
+        [264, 236],
+      ]),
+      // Vertical overlapping cluster crossing the horizontal bundle
+      custom('v-1', [
+        [120, 0],
+        [120, 24],
+        [140, 24],
+        [140, 240],
+        [120, 240],
+        [120, 264],
+      ]),
+      custom('v-2', [
+        [132, 0],
+        [132, 24],
+        [140, 24],
+        [140, 240],
+        [132, 240],
+        [132, 264],
+      ]),
+      custom('v-3', [
+        [144, 0],
+        [144, 24],
+        [140, 24],
+        [140, 240],
+        [144, 240],
+        [144, 264],
+      ]),
+      // Unchanged distant bystander path
+      custom('far', [
+        [600, 600],
+        [624, 600],
+        [624, 660],
+        [760, 660],
+        [760, 700],
+        [784, 700],
+      ]),
+    ];
+
+    const obstacles: Rect[] = [{ x: 180, y: 112, width: 32, height: 10 }];
+    const fixedIds = new Set(['h-fixed']);
+
+    const forward = nudgeOrthogonalPaths(paths, { obstacles, fixedIds });
+    const reversed = nudgeOrthogonalPaths([...paths].reverse(), { obstacles, fixedIds });
+
+    // Rule K: exact determinism regardless of input order
+    for (const p of paths) {
+      expect(forward.get(p.id)).toEqual(reversed.get(p.id));
+    }
+
+    // Fixed and far bystander routes stay untouched
+    expect(forward.get('h-fixed')).toEqual(paths[0]!.waypoints);
+    expect(forward.get('far')).toEqual(paths[7]!.waypoints);
+
+    // Quality strictly improves according to reference nudgeQuality
+    const beforeQ = nudgeQuality(paths.map((p) => p.waypoints));
+    const afterQ = nudgeQuality(paths.map((p) => forward.get(p.id)!));
+    expect(beforeQ.overlaps).toBeGreaterThan(0);
+    expect(afterQ.overlaps).toBeLessThan(beforeQ.overlaps);
+
+    for (const p of paths) {
+      const routed = forward.get(p.id)!;
+      expect(isOrthogonalPath(routed)).toBe(true);
+      expect(hasMinimumStubs(routed)).toBe(true);
+      expect(pathHitsObstacles(routed, obstacles)).toBe(false);
+    }
   });
 });

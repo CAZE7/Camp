@@ -3,9 +3,11 @@ import {
   createIndexedNodeRect,
   createIndexedSegment,
   createSpatialQueryScratch,
+  MutableSpatialGridIndex,
   SegmentSpatialIndex,
   SPATIAL_CELL_SIZE,
   SpatialGridIndex,
+  type IndexedSegment,
 } from './segmentSpatialIndex';
 import type { Segment } from './types';
 
@@ -125,5 +127,130 @@ describe('SpatialGridIndex (tagged segments & node rects)', () => {
     expect(out).toContain(0);
     expect(out).not.toContain(1);
     expect(out).toContain(2);
+  });
+});
+
+describe('MutableSpatialGridIndex', () => {
+  it('supports insert, remove, slot reuse, and ignores invalid/duplicate removals', () => {
+    const index = new MutableSpatialGridIndex<IndexedSegment>();
+    const scratch = createSpatialQueryScratch(4);
+    const out: number[] = [];
+
+    const s0 = index.insert(createIndexedSegment(0, 0, seg(0, 0, 100, 0)));
+    const s1 = index.insert(createIndexedSegment(1, 0, seg(0, 10, 100, 10)));
+    const s2 = index.insert(createIndexedSegment(2, 0, seg(0, 50, 100, 50)));
+    expect(index.size).toBe(3);
+    expect(index.slotCapacity).toBe(3);
+
+    index.remove(s1);
+    expect(index.size).toBe(2);
+    expect(index.items[s1]).toBeUndefined();
+
+    // Removing an already-removed or out-of-range slot is a safe no-op.
+    index.remove(s1);
+    index.remove(-1);
+    index.remove(99);
+    expect(index.size).toBe(2);
+
+    index.querySegmentInto(seg(0, 0, 100, 0), 15, out, scratch);
+    expect(out).toEqual([s0]);
+
+    // Re-inserting reuses the freed slot ID without growing slotCapacity.
+    const reused = index.insert(createIndexedSegment(3, 0, seg(0, 8, 100, 8)));
+    expect(reused).toBe(s1);
+    expect(index.size).toBe(3);
+    expect(index.slotCapacity).toBe(3);
+
+    index.querySegmentInto(seg(0, 0, 100, 0), 15, out, scratch);
+    expect(out.sort((a, b) => a - b)).toEqual([s0, reused]);
+
+    index.remove(s0);
+    index.remove(reused);
+    index.remove(s2);
+    expect(index.size).toBe(0);
+    index.querySegmentInto(seg(0, 0, 100, 0), 100, out, scratch);
+    expect(out).toEqual([]);
+  });
+
+  it('handles non-finite and wide-span overflow items on insert and remove', () => {
+    const index = new MutableSpatialGridIndex<IndexedSegment>();
+    const scratch = createSpatialQueryScratch(4);
+    const out: number[] = [];
+
+    const normal = index.insert(createIndexedSegment(0, 0, seg(10, 10, 90, 10)));
+    const nanItem = index.insert(createIndexedSegment(1, 0, seg(Number.NaN, Number.NaN, 50, 10)));
+    // Spans > 4096 cells (1000 cells wide x 10 cells tall = 10000 > MAX_GRID_CELLS_PER_ITEM).
+    const wideItem = index.insert(
+      createIndexedSegment(2, 0, seg(0, 0, SPATIAL_CELL_SIZE * 1000, SPATIAL_CELL_SIZE * 10))
+    );
+
+    index.querySegmentInto(seg(20, 10, 40, 10), 0, out, scratch);
+    expect(out.sort((a, b) => a - b)).toEqual([normal, nanItem, wideItem]);
+
+    // Remove the first overflow item (non-LIFO) to exercise swap-and-pop in overflow.
+    index.remove(nanItem);
+    index.querySegmentInto(seg(20, 10, 40, 10), 0, out, scratch);
+    expect(out.sort((a, b) => a - b)).toEqual([normal, wideItem]);
+
+    index.remove(wideItem);
+    index.querySegmentInto(seg(20, 10, 40, 10), 0, out, scratch);
+    expect(out).toEqual([normal]);
+  });
+
+  it('matches SpatialGridIndex identically across deterministic insert/remove/re-insert sequences', () => {
+    // Deterministic LCG for reproducible parity verification.
+    let state = 1337;
+    const nextInt = (min: number, max: number): number => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return min + (state % (max - min + 1));
+    };
+
+    const mutable = new MutableSpatialGridIndex<IndexedSegment>();
+    const activeBySlot = new Map<number, IndexedSegment>();
+    let nextEdge = 0;
+
+    // Perform 80 mutations: inserts, removals, and re-inserts spanning multiple cells and negative coords.
+    for (let step = 0; step < 80; step++) {
+      if (activeBySlot.size > 12 && nextInt(0, 2) === 0) {
+        const slots = Array.from(activeBySlot.keys());
+        const victim = slots[nextInt(0, slots.length - 1)]!;
+        mutable.remove(victim);
+        activeBySlot.delete(victim);
+      } else {
+        const x1 = nextInt(-600, 1200);
+        const y1 = nextInt(-600, 1200);
+        const horizontal = nextInt(0, 1) === 0;
+        const len = nextInt(10, 500);
+        const segment = horizontal ? seg(x1, y1, x1 + len, y1) : seg(x1, y1, x1, y1 + len);
+        const item = createIndexedSegment(nextEdge++, step, segment);
+        const slot = mutable.insert(item);
+        activeBySlot.set(slot, item);
+      }
+    }
+
+    const staticItems = Array.from(activeBySlot.values());
+    const staticIndex = new SpatialGridIndex(staticItems);
+    const mutableScratch = createSpatialQueryScratch(2); // intentionally small to test growth
+    const staticScratch = createSpatialQueryScratch(staticItems.length);
+    const mutableOut: number[] = [];
+    const staticOut: number[] = [];
+
+    const keyOf = (item: IndexedSegment): string => `${item.edgeIndex}:${item.segmentIndex}`;
+
+    for (let q = 0; q < 40; q++) {
+      const qx = nextInt(-700, 1300);
+      const qy = nextInt(-700, 1300);
+      const horizontal = nextInt(0, 1) === 0;
+      const qLen = nextInt(0, 450);
+      const querySeg = horizontal ? seg(qx, qy, qx + qLen, qy) : seg(qx, qy, qx, qy + qLen);
+      const padding = nextInt(0, 24);
+
+      mutable.querySegmentInto(querySeg, padding, mutableOut, mutableScratch);
+      staticIndex.querySegmentInto(querySeg, padding, staticOut, staticScratch);
+
+      const mutableKeys = mutableOut.map((slot) => keyOf(mutable.items[slot]!)).sort();
+      const staticKeys = staticOut.map((idx) => keyOf(staticIndex.items[idx]!)).sort();
+      expect(mutableKeys).toEqual(staticKeys);
+    }
   });
 });
