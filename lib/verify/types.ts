@@ -320,6 +320,16 @@ export type ComponentBehavior =
        * galvanisch getrennt bleibt.
        */
       dcPassThrough?: boolean;
+      /**
+       * Powerstation: besitzt einen eigenständigen geregelten 12-V-DC-Ausgang
+       * (`dc_out_plus` / `dc_out_minus`), der als DC-Segmentursprung für VDR-002 dient.
+       */
+      dcOutputSource?: boolean;
+      /**
+       * Powerstation: integrierte Speicherkapazität in Wh (`capacityWh`).
+       * `null` = nicht angegeben (kein stiller Fallback, Regel M).
+       */
+      capacityWh?: number | null;
     }
   | {
       kind: 'LOAD';
