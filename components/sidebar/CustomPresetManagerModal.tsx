@@ -20,7 +20,7 @@ import {
   readFusedBusbarSlot,
   type FusedBusbarSlotNumber,
 } from '../../lib/domain/fusedBusbar';
-import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
+import { BATTERY_CHEMISTRIES, getNumericFieldBounds } from '../../lib/nodeSchema';
 import { FUSE_TYPE_LABELS, FUSE_TYPES, isFuseType } from '../../lib/shortCircuit';
 import type { NodeDataPatch } from '../nodes/types';
 import { useCustomPresets } from './useCustomPresets';
@@ -874,7 +874,7 @@ export function CustomPresetManagerModal({ open, onClose, returnFocusRef }: Cust
                             <input
                               type="number"
                               min="1"
-                              max="1000"
+                              max={getNumericFieldBounds('fusedBusbar', `slot${slotNum}Rating`)?.max}
                               aria-label={`Abgang F${slotNum} Strom in A`}
                               value={slot.rating ?? ''}
                               onChange={(e) =>

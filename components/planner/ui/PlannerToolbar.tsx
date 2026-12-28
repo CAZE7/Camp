@@ -604,7 +604,7 @@ export function PlannerToolbar({
               hint="Leitungsliste, Querschnitte und Kabelschuhe"
               tooltip={isKabelplanDisabled ? resolvedReasons.kabelplan : undefined}
               icon={Cable}
-              active={isKabelplanOpen && domainCapabilities.hasKabelplan}
+              active={isKabelplanOpen && domainCapabilities.hasKabelplan && planView !== 'circuits'}
               disabled={isKabelplanDisabled}
               onClick={onToggleKabelplan}
               testId="action-kabelplan"

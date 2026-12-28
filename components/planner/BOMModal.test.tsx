@@ -659,4 +659,84 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
       usePlannerStore.setState({ viewMode: 'electric', waterNodes: [], waterEdges: [] });
     });
   });
+
+  it('listet Leerrohre nur unter Leerrohre und nicht zusätzlich unter Bauteile', async () => {
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        nodes: [
+          { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+          { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Kühlbox' } },
+          {
+            id: 'k1',
+            type: 'conduit',
+            position: { x: 100, y: 0 },
+            data: { label: 'Hauptkanal', conduitType: 'EN 20', assignedEdges: ['e1'] },
+          },
+          {
+            id: 'k2',
+            type: 'conduit',
+            position: { x: 150, y: 0 },
+            data: { label: 'Reserve', conduitType: 'EN 32', assignedEdges: [] },
+          },
+        ],
+        edges: [
+          {
+            id: 'e1',
+            source: 'b1',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: { length: 3.5, crossSection: 4, edgeDomain: 'DC_12V' },
+          },
+        ],
+        waterNodes: [],
+        waterEdges: [],
+      });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText('Stückliste')).toBeInTheDocument();
+    const componentsSection = screen.getByRole('heading', { name: 'Bauteile' }).closest('section');
+    expect(componentsSection).not.toBeNull();
+    expect(within(componentsSection!).queryByText(/Leerrohr/)).not.toBeInTheDocument();
+
+    const conduitsSection = screen.getByTestId('bom-conduits');
+    expect(within(conduitsSection).getByText('Leerrohr (EN 20)')).toBeInTheDocument();
+    expect(within(conduitsSection).getByText(/ca\. 3,5 m/)).toBeInTheDocument();
+    expect(within(conduitsSection).getByText('Leerrohr (EN 32)')).toBeInTheDocument();
+  });
+
+  it('zeigt bei einem reinen Leerrohr-Plan die Leerrohre-Sektion statt des Leer-Hinweises', async () => {
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        nodes: [
+          {
+            id: 'k1',
+            type: 'conduit',
+            position: { x: 0, y: 0 },
+            data: { label: 'Hauptkanal', conduitType: 'EN 20', assignedEdges: [] },
+          },
+        ],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText('Stückliste')).toBeInTheDocument();
+    expect(screen.queryByText('Dein Plan ist noch leer.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bauteile' })).not.toBeInTheDocument();
+
+    const conduitsSection = screen.getByTestId('bom-conduits');
+    expect(within(conduitsSection).getByText('Leerrohr (EN 20)')).toBeInTheDocument();
+    expect(within(conduitsSection).getByText('1 ×')).toBeInTheDocument();
+  });
 });

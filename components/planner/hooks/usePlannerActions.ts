@@ -1166,7 +1166,7 @@ export function usePlannerActions({
               label: 'Kabelplan',
               icon: Cable,
               testId: 'action-kabelplan-menu',
-              checked: domainCapabilities.hasKabelplan && isKabelplanOpen,
+              checked: domainCapabilities.hasKabelplan && isKabelplanOpen && !isCircuitsView,
               disabled: kabelplanDisabled,
               title: disabledReasons.kabelplan,
               run: toggleKabelplan,
