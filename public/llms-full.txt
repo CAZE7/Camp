@@ -4348,7 +4348,7 @@ Die sechs elektrischen Rechner bauen aufeinander auf: Der Kabelquerschnitt folgt
 
 Einzelrechner beantworten Einzelfragen. Der 12V-Planer verbindet sie: Bauteile setzen, verdrahten lassen — Querschnitt, Sicherung, Spannungsfall und Energiebilanz werden je Leitung geprüft, die Stückliste entsteht aus dem Plan.
 
-> **Hinweis:** Alle Rechner laufen im Browser, ohne Anmeldung. Berechnete Werte lassen sich im Planer an den Bauteilen eintragen — dort greifen sie in die Prüfungen ein.
+> **Hinweis:** Alle Rechner laufen im Browser, ohne Anmeldung. Über „In den Schaltplan übernehmen“ gibst du berechnete Werte direkt aus jedem Rechner in den 12V-Planer weiter — ohne manuelles Abtippen.
 
 - [Kostenlosen Camper-Schaltplan erstellen](https://12v-planer.de/planer/)
 - [Schaltplan zeichnen: Aufbau und Prüfung](https://12v-planer.de/camper-elektrik/schaltplan/)

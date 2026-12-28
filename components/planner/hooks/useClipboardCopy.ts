@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatLiveRegionMessage } from '../utils/editCommands';
 
 export interface ClipboardCopyOptions<TTarget extends string> {
   target: TTarget;
@@ -13,17 +12,29 @@ export interface ClipboardCopyOptions<TTarget extends string> {
 }
 
 const DEFAULT_RESET_DELAY_MS = 2500;
+const nextLiveMessage = (msg: string, prev: string) => (prev === msg ? `${msg}\u00A0` : msg);
+
+interface ClipboardState<TTarget extends string> {
+  copiedTarget: TTarget | null;
+  statusMessage: string;
+  error: string | null;
+  fallbackText: string;
+}
+
+const INITIAL_STATE: ClipboardState<never> = {
+  copiedTarget: null,
+  statusMessage: '',
+  error: null,
+  fallbackText: '',
+};
 
 export function useClipboardCopy<TTarget extends string = string>(resetDelayMs = DEFAULT_RESET_DELAY_MS) {
-  const [copiedTarget, setCopiedTarget] = useState<TTarget | null>(null);
-  const [statusMessage, setStatusMessage] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [fallbackText, setFallbackText] = useState('');
-  const timerRef = useRef<number | null>(null);
+  const [state, setState] = useState<ClipboardState<TTarget>>(INITIAL_STATE);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearTimer = useCallback(() => {
-    if (timerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(timerRef.current);
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
       timerRef.current = null;
     }
   }, []);
@@ -32,15 +43,10 @@ export function useClipboardCopy<TTarget extends string = string>(resetDelayMs =
 
   const clearCopied = useCallback(
     (target?: TTarget) => {
-      if (target === undefined) {
+      setState((prev) => {
+        if (target !== undefined && prev.copiedTarget !== target) return prev;
         clearTimer();
-        setCopiedTarget(null);
-        return;
-      }
-      setCopiedTarget((curr) => {
-        if (curr !== target) return curr;
-        clearTimer();
-        return null;
+        return { ...prev, copiedTarget: null };
       });
     },
     [clearTimer]
@@ -48,10 +54,7 @@ export function useClipboardCopy<TTarget extends string = string>(resetDelayMs =
 
   const reset = useCallback(() => {
     clearTimer();
-    setCopiedTarget(null);
-    setStatusMessage('');
-    setError(null);
-    setFallbackText('');
+    setState(INITIAL_STATE);
   }, [clearTimer]);
 
   const copy = useCallback(
@@ -65,28 +68,28 @@ export function useClipboardCopy<TTarget extends string = string>(resetDelayMs =
     }: ClipboardCopyOptions<TTarget>): Promise<boolean> => {
       clearTimer();
       try {
-        if (typeof navigator === 'undefined' || !navigator.clipboard) {
-          throw new Error('Clipboard API steht in diesem Browser/Kontext nicht zur Verfügung.');
-        }
         await navigator.clipboard.writeText(text);
-        setCopiedTarget(target);
-        setError(null);
-        setFallbackText('');
-        if (nextStatusMessage !== undefined) {
-          setStatusMessage((prev) => formatLiveRegionMessage(nextStatusMessage, prev));
-        }
-        if (typeof window !== 'undefined') {
-          timerRef.current = window.setTimeout(() => {
-            timerRef.current = null;
-            setCopiedTarget((curr) => (curr === target ? null : curr));
-          }, resetDelayMs);
-        }
+        setState((prev) => ({
+          copiedTarget: target,
+          error: null,
+          fallbackText: '',
+          statusMessage:
+            nextStatusMessage !== undefined
+              ? nextLiveMessage(nextStatusMessage, prev.statusMessage)
+              : prev.statusMessage,
+        }));
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
+          setState((prev) => (prev.copiedTarget === target ? { ...prev, copiedTarget: null } : prev));
+        }, resetDelayMs);
         return true;
       } catch (err) {
-        setCopiedTarget(null);
-        setStatusMessage('');
-        setFallbackText(customFallbackText ?? text);
-        setError(errorMessage);
+        setState({
+          copiedTarget: null,
+          statusMessage: '',
+          fallbackText: customFallbackText ?? text,
+          error: errorMessage,
+        });
         onError?.(err);
         return false;
       }
@@ -94,5 +97,5 @@ export function useClipboardCopy<TTarget extends string = string>(resetDelayMs =
     [clearTimer, resetDelayMs]
   );
 
-  return { copiedTarget, statusMessage, error, fallbackText, copy, clearCopied, reset };
+  return { ...state, copy, clearCopied, reset };
 }

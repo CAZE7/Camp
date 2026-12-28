@@ -567,7 +567,7 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(status().querySelector('#rechner-fehler')).not.toBeInTheDocument();
   });
 
-  it('LadeboosterVergleich rendert LadeboosterRechner, leert veraltete Ausgaben bei Fehler und setzt aria-invalid je Feld', async () => {
+  it('LadeboosterVergleich rendert LadeboosterRechner mit Inline-Feldmeldungen, erhaltenem Ergebnis und aria-invalid je Feld', async () => {
     const { container } = render(<LadeboosterVergleich />);
     const ah = await screen.findByLabelText('Batteriekapazität (Ah)');
     const hours = screen.getByLabelText('Gewünschte Fahrzeit (h)');
@@ -579,12 +579,14 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
 
     fireEvent.change(ah, { target: { value: '10' } });
-    const errorEl = container.querySelector<HTMLElement>('#ladebooster-fehler');
-    expect(errorEl).toBeInTheDocument();
-    expect(errorEl?.textContent).toContain('zwischen 50 und 1.200 Ah');
-    expect(screen.queryByText('90-A-Klasse')).not.toBeInTheDocument();
+    const ahError = container.querySelector<HTMLElement>('#ladebooster-kapazitaet-fehler');
+    expect(ahError).toBeInTheDocument();
+    expect(ahError?.textContent).toContain('zwischen 50 und 1.200 Ah');
+    expect(screen.getByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')).toBeInTheDocument();
+    expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeDisabled();
     expect(ah).toHaveAttribute('aria-invalid', 'true');
-    expect(ah).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
+    expect(ah).toHaveAttribute('aria-describedby', 'ladebooster-kapazitaet-fehler');
     expect(hours).not.toHaveAttribute('aria-invalid');
     expect(hours).not.toHaveAttribute('aria-describedby');
     expect(alternator).not.toHaveAttribute('aria-invalid');
@@ -593,15 +595,18 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     fireEvent.change(hours, { target: { value: '0' } });
     fireEvent.change(alternator, { target: { value: '500' } });
     expect(hours).toHaveAttribute('aria-invalid', 'true');
-    expect(hours).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
+    expect(hours).toHaveAttribute('aria-describedby', 'ladebooster-fahrzeit-fehler');
     expect(alternator).toHaveAttribute('aria-invalid', 'true');
-    expect(alternator).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
+    expect(alternator).toHaveAttribute('aria-describedby', 'ladebooster-lichtmaschine-fehler');
 
     fireEvent.change(ah, { target: { value: '330' } });
     fireEvent.change(hours, { target: { value: '5' } });
     fireEvent.change(alternator, { target: { value: '180' } });
-    expect(container.querySelector('#ladebooster-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#ladebooster-kapazitaet-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#ladebooster-fahrzeit-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#ladebooster-lichtmaschine-fehler')).not.toBeInTheDocument();
     expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /In den Schaltplan übernehmen/i })).toBeInTheDocument();
     expect(ah).not.toHaveAttribute('aria-invalid');
     expect(ah).not.toHaveAttribute('aria-describedby');
     expect(hours).not.toHaveAttribute('aria-invalid');

@@ -100,6 +100,7 @@ export function CalculatorField({
   max,
   step,
   invalid = false,
+  error,
   hint,
   hintId,
   errorId,
@@ -116,16 +117,19 @@ export function CalculatorField({
   max?: number | string;
   step?: number | string;
   invalid?: boolean;
+  error?: string;
   hint?: ReactNode;
   hintId?: string;
   errorId?: string;
   describeError?: boolean;
   spacing?: 'default' | 'compact';
 }) {
+  const isInvalid = invalid || !!error;
   const resolvedHintId = hint ? (hintId ?? `${id}-hinweis`) : undefined;
-  const linkError = (describeError ?? invalid) && errorId !== undefined;
+  const resolvedErrorId = error ? (errorId ?? `${id}-fehler`) : errorId;
+  const linkError = (!!error || (describeError ?? isInvalid)) && !!resolvedErrorId;
   const describedBy =
-    [resolvedHintId, linkError ? errorId : undefined].filter(Boolean).join(' ') || undefined;
+    [resolvedHintId, linkError ? resolvedErrorId : undefined].filter(Boolean).join(' ') || undefined;
 
   return (
     <div className={spacing === 'compact' ? 'space-y-1' : 'space-y-2'}>
@@ -133,20 +137,23 @@ export function CalculatorField({
       <DecimalInput
         id={id}
         name={name}
-        inputMode="decimal"
         min={min}
         max={max}
         step={step}
-        autoComplete="off"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        aria-invalid={invalid || undefined}
+        aria-invalid={isInvalid || undefined}
         aria-describedby={describedBy}
         placeholder={placeholder}
       />
       {hint && (
         <p id={resolvedHintId} className="caption-xs text-ink-soft">
           {hint}
+        </p>
+      )}
+      {error && (
+        <p id={resolvedErrorId} className="caption-xs font-medium text-signal">
+          {error}
         </p>
       )}
     </div>
@@ -162,14 +169,19 @@ export interface CalculatorPresetOption {
 
 export function CalculatorPresetStrip({
   label = 'Schnellauswahl:',
+  contextNote,
   presets,
 }: {
   label?: string;
+  contextNote?: string;
   presets: readonly CalculatorPresetOption[];
 }) {
   return (
     <div className="space-y-1.5">
-      <span className="block text-xs font-medium text-ink-soft">{label}</span>
+      <div className="flex flex-wrap justify-between gap-2">
+        <span className="text-xs font-medium text-ink-soft">{label}</span>
+        {contextNote && <span className="text-xs text-ink-soft">{contextNote}</span>}
+      </div>
       <div role="group" aria-label="Schnellauswahl" className="flex flex-wrap gap-2">
         {presets.map((preset) => (
           <button
