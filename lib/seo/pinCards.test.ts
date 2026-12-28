@@ -39,21 +39,76 @@ describe('pinCards manifest & generated PNG assets', () => {
   });
 
   it('deckt alle PLANNER_TEMPLATES-Vorlagen sowie Spickzettel und Rechner ab', () => {
-    const blueprintTemplateIds = new Set(
-      PIN_CARDS.filter((card) => card.layout === 'blueprint')
-        .map((card) => card.templateId)
-        .filter((id): id is string => typeof id === 'string')
+    const blueprintCards = PIN_CARDS.filter((card) => card.layout === 'blueprint');
+    const blueprintByTemplateId = new Map(
+      blueprintCards
+        .filter((card): card is typeof card & { templateId: string } => typeof card.templateId === 'string')
+        .map((card) => [card.templateId, card])
     );
+    expect(blueprintByTemplateId.size).toBe(blueprintCards.length);
+
     for (const template of PLANNER_TEMPLATES) {
-      expect(blueprintTemplateIds.has(template.id), `Vorlage ${template.id} fehlt im Pin-Manifest`).toBe(
-        true
+      const card = blueprintByTemplateId.get(template.id);
+      expect(card, `Vorlage ${template.id} fehlt im Pin-Manifest`).toBeDefined();
+      expect(template.detailPath, `Vorlage ${template.id} hat keinen detailPath`).toBeDefined();
+      expect(card?.route, `Blueprint-Pin ${card?.id} weicht von template.detailPath ab`).toBe(
+        template.detailPath
       );
+      if (template.detailPath) {
+        expect(pinCardsForPath(template.detailPath)).toEqual([card]);
+      }
     }
 
     const layouts = new Set(PIN_CARDS.map((card) => card.layout));
     expect(layouts.has('cheatsheet')).toBe(true);
     expect(layouts.has('blueprint')).toBe(true);
     expect(layouts.has('calculator')).toBe(true);
+  });
+
+  it('bindet jede Zielroute aus dem Pin-Manifest auf einer Seite mit PinPreviewSection ein', () => {
+    const appDir = join(process.cwd(), 'app');
+
+    const resolvePageFile = (route: string): string | null => {
+      const rel = route.replace(/^\/+|\/+$/g, '');
+      const staticPage = join(appDir, rel, 'page.tsx');
+      if (existsSync(staticPage)) return staticPage;
+
+      const segments = rel.split('/');
+      if (segments.length === 2 && segments[0]) {
+        const dynamicPage = join(appDir, segments[0], '[slug]', 'page.tsx');
+        if (existsSync(dynamicPage)) return dynamicPage;
+      }
+      return null;
+    };
+
+    const pageMountsPinPreview = (pageFile: string): boolean => {
+      const source = readFileSync(pageFile, 'utf8');
+      if (/\b(PinPreviewSection|SeoPage)\b/.test(source)) return true;
+
+      // Prüfe lokal eingebundene *SeoContent-Komponenten (z. B. DachSeoContent, HeizungSeoContent)
+      const localImports = [...source.matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)];
+      for (const match of localImports) {
+        const imported = match[1];
+        if (!imported) continue;
+        const candidate = join(pageFile, '..', `${imported}.tsx`);
+        if (existsSync(candidate) && /\bPinPreviewSection\b/.test(readFileSync(candidate, 'utf8'))) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const uniqueRoutes = new Set(PIN_CARDS.map((card) => card.route));
+    for (const route of uniqueRoutes) {
+      const pageFile = resolvePageFile(route);
+      expect(pageFile, `Keine Next.js-Seite für Manifest-Route ${route} gefunden`).not.toBeNull();
+      if (pageFile) {
+        expect(
+          pageMountsPinPreview(pageFile),
+          `Manifest-Route ${route} (${pageFile}) bindet weder PinPreviewSection noch SeoPage ein`
+        ).toBe(true);
+      }
+    }
   });
 
   it('besitzt eindeutige Dateinamen, gültige Routen und deutsche Beschreibungen', () => {
@@ -91,8 +146,18 @@ describe('pinCards manifest & generated PNG assets', () => {
   it('ordnet Routen über pinCardsForPath zuverlässig zu', () => {
     expect(pinCardsForPath('/camper-elektrik/kabelquerschnitt/')).toHaveLength(1);
     expect(pinCardsForPath('/beispiele/autarker-kastenwagen/')).toHaveLength(1);
-    expect(pinCardsForPath('/beispiele/')).toHaveLength(2);
+    expect(pinCardsForPath('/beispiele/')).toHaveLength(0);
     expect(pinCardsForPath('/nicht-vorhanden/')).toHaveLength(0);
+
+    for (const template of PLANNER_TEMPLATES) {
+      expect(template.detailPath).toBeDefined();
+      if (template.detailPath) {
+        expect(
+          pinCardsForPath(template.detailPath),
+          `Blueprint-Pin fehlt auf ${template.detailPath}`
+        ).toHaveLength(1);
+      }
+    }
 
     const requiredCoveredRoutes = [
       '/elektrik-planung/',
