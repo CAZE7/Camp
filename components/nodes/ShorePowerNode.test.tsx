@@ -61,5 +61,30 @@ describe('ShorePowerNode Component', () => {
     expect(handle).toBeInTheDocument();
     expect(handle).toHaveAttribute('type', 'source');
     expect(handle).toHaveAttribute('id', 'plus');
+    expect(handle).toHaveAttribute('data-handle-domain', 'AC_230V');
+    expect(handle).toHaveAttribute('data-handle-label', '230V');
+  });
+
+  it('displays rating, systemForm, and high-visibility warning styling when hasRcd is false', () => {
+    render(<ShorePowerNode id="1" data={{ hasRcd: false, rating: 16, systemForm: 'TN-S' }} />);
+    expect(screen.getByText('Absicherung: 16 A')).toBeInTheDocument();
+    expect(screen.getByText('Netzform: TN-S')).toBeInTheDocument();
+    const rcdBadge = screen.getByTestId('shore-rcd-badge');
+    expect(rcdBadge).toHaveAttribute('data-rcd-status', 'missing');
+    expect(rcdBadge.className).toContain('text-warn-critical');
+    expect(rcdBadge.className).toContain('bg-warn-critical-bg');
+  });
+
+  it('renders RCD type label when hasRcd is true and rcdType is configured', () => {
+    const { rerender } = render(<ShorePowerNode id="1" data={{ hasRcd: true, rcdType: 'A' }} />);
+    const badge = screen.getByTestId('shore-rcd-badge');
+    expect(badge).toHaveTextContent('RCD (30mA): Typ A');
+    expect(badge).toHaveAttribute('data-rcd-status', 'ok');
+
+    rerender(<ShorePowerNode id="1" data={{ hasRcd: true, rcdType: 'B' }} />);
+    expect(screen.getByTestId('shore-rcd-badge')).toHaveTextContent('RCD (30mA): Typ B');
+
+    rerender(<ShorePowerNode id="1" data={{ hasRcd: false, rcdType: 'B' }} />);
+    expect(screen.getByTestId('shore-rcd-badge')).toHaveTextContent('RCD (30mA): Nein');
   });
 });

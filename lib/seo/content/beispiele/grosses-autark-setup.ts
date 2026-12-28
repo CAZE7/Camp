@@ -23,11 +23,11 @@ export const GROSSES_AUTARK_CONTENT: SeoPageContent = {
   sections: [
     {
       id: 'oeffnen',
-      heading: 'Im Planer öffnen',
+      heading: 'Vorlage direkt im Planer nutzen',
       body: [
         'Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Plan wird nicht still überschrieben, der Planer fragt vorher nach.',
       ],
-      links: [{ href: '/planer/?template=autark', label: 'Im Planer öffnen' }],
+      links: [{ href: '/planer/?template=autark', label: 'Im Planer öffnen', variant: 'primary' }],
     },
     {
       id: 'bauteile',
@@ -91,6 +91,14 @@ export const GROSSES_AUTARK_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan aufbauen und prüfen' },
     { href: '/camper-elektrik/230v/', label: '230 V im Camper' },
     { href: '/planer/?template=autark', label: 'Autark-Setup im Planer öffnen' },
+  ],
+  sources: [
+    {
+      label: 'DIN VDE 0100-721',
+      detail:
+        'Elektrische Anlagen in Caravans und Motorcaravans — maßgeblich für die 230-V-Landstrominstallation und Prüfung durch eine Elektrofachkraft.',
+      normId: 'din-vde-0100-721',
+    },
   ],
   assumptions: [
     'Nutzungsdauer und der Panel-Arbeitspunkt sind Annahmen für einen sinnvollen Erststart, keine Produktdaten.',

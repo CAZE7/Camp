@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   BATTERY_RI_MILLIOHM_AT_100AH,
   FUSE_BREAKING_CAPACITY_A,
+  FUSE_SPECS,
   bankEquivalentRiMilliOhm,
   bankShortCircuitCurrentA,
   batteryShortCircuitCurrentA,
@@ -9,6 +10,10 @@ import {
   cableLoopResistanceOhm,
   internalResistanceMilliOhmOf,
   isFuseType,
+  isFuseTypeRatedForCurrent,
+  isFuseTypeRatedForVoltage,
+  maxCurrentAOfFuseType,
+  maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
 } from './shortCircuit';
 import { VDE_SOLAR_VMP_VOLTAGE } from './vde-standards';
@@ -71,13 +76,150 @@ describe('DOM-002 — Kurzschlussstrom Ik', () => {
     );
   });
 
-  it('Parallelschaltung addiert Ströme (Bank-Äquivalent-Ri halbiert sich bei 2 Blocken)', () => {
+  it('Parallelschaltung addiert Ströme (Bank-Äquivalent-Ri halbiert sich bei 2 Blöcken, 1S2P)', () => {
     const bank = [
-      battery('b1', { capacity: 100, chemistry: 'LiFePO4' }),
-      battery('b2', { capacity: 100, chemistry: 'LiFePO4' }),
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house',
+        bankTopology: 'parallel',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house',
+        bankTopology: 'parallel',
+      }),
     ];
     expect(bankEquivalentRiMilliOhm(bank)).toBeCloseTo(1.5, 10);
     expect(bankShortCircuitCurrentA(bank)).toBeCloseTo(8533.33, 1);
+  });
+
+  it('2S1P-Serienbank (2×12,8 V 100 Ah, 4 mΩ/Block): Ri = 8 mΩ, Ik = 3200 A und 3006 A an der Sicherung', () => {
+    const bank = [
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'house-24v',
+        bankTopology: 'series',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'house-24v',
+        bankTopology: 'series',
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeCloseTo(8, 10);
+    expect(bankShortCircuitCurrentA(bank, 25.6)).toBeCloseTo(3200, 6);
+    // 0,15 m @ 10 mm²: R_loop = 2*0,15/(58*10) ≈ 0,0005172 Ω → 25,6 / 0,0085172 ≈ 3005,7 A
+    expect(shortCircuitAtFuseA(bank, 0.15, 10, 25.6)).toBeCloseTo(3005.67, 0);
+  });
+
+  it('2S2P-Reihe-Parallel-Bank (4×12,8 V 100 Ah, 4 mΩ/Block): Ri = 4 mΩ, Ik = 6400 A', () => {
+    const shared = {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      internalResistance: 4,
+      bankId: 'house-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const bank = [battery('b1', shared), battery('b2', shared), battery('b3', shared), battery('b4', shared)];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeCloseTo(4, 10);
+    expect(bankShortCircuitCurrentA(bank, 25.6)).toBeCloseTo(6400, 6);
+  });
+
+  it('4S1P-Serienbank (4×12,8 V 100 Ah, 4 mΩ/Block): Ri = 16 mΩ, Ik = 3200 A @ 51,2 V', () => {
+    const shared = {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      internalResistance: 4,
+      bankId: 'house-48v',
+      bankTopology: 'series',
+    };
+    const bank = [battery('b1', shared), battery('b2', shared), battery('b3', shared), battery('b4', shared)];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeCloseTo(16, 10);
+    expect(bankShortCircuitCurrentA(bank, 51.2)).toBeCloseTo(3200, 6);
+  });
+
+  it('undeklarierte Mehrbatterie-Hausbank (unassigned) liefert null statt still parallel zu rechnen', () => {
+    const undeclared = [
+      battery('b1', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8, internalResistance: 4 }),
+      battery('b2', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8, internalResistance: 4 }),
+    ];
+    expect(bankEquivalentRiMilliOhm(undeclared)).toBeNull();
+    expect(bankShortCircuitCurrentA(undeclared)).toBeNull();
+    expect(shortCircuitAtFuseA(undeclared, 0.15, 16)).toBeNull();
+
+    // Auch bei series-parallel ohne Strangzahlen (wird in deriveBatteryBanks zu unassigned):
+    const missingCounts = [
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'broken',
+        bankTopology: 'series-parallel',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'broken',
+        bankTopology: 'series-parallel',
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(missingCounts)).toBeNull();
+    expect(bankShortCircuitCurrentA(missingCounts)).toBeNull();
+  });
+
+  it('fehlender Innenwiderstand an einem Block einer Mehrbatterie-Bank liefert null (Regel M)', () => {
+    const bank = [
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+        bankId: 'house-24v',
+        bankTopology: 'series',
+      }),
+      battery('b2', {
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'house-24v',
+        bankTopology: 'series',
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeNull();
+    expect(bankShortCircuitCurrentA(bank, 25.6)).toBeNull();
+  });
+
+  it('uneinheitlicher Block-Ri in einer series-parallel-Bank liefert null (Regel M)', () => {
+    const base = {
+      chemistry: 'LiFePO4',
+      nominalVoltage: 12.8,
+      bankId: 'house-2s2p',
+      bankTopology: 'series-parallel',
+      bankSeries: 2,
+      bankParallel: 2,
+    };
+    const bank = [
+      battery('b1', { ...base, capacity: 100, internalResistance: 4 }),
+      battery('b2', { ...base, capacity: 100, internalResistance: 4 }),
+      battery('b3', { ...base, capacity: 200, internalResistance: 2 }),
+      battery('b4', { ...base, capacity: 200, internalResistance: 2 }),
+    ];
+    expect(bankEquivalentRiMilliOhm(bank)).toBeNull();
+    expect(bankShortCircuitCurrentA(bank, 25.6)).toBeNull();
   });
 
   it('Starterbatterien (Rolle/Label) fließen in den Bank-Ik nicht ein', () => {
@@ -161,6 +303,72 @@ describe('DOM-002 — Abschaltvermögen der Sicherung', () => {
     expect(isFuseType('mrbf')).toBe(true);
     expect(isFuseType('ATO')).toBe(false);
   });
+
+  it('32-V-Bauformen (ATO/MIDI/MEGA/ANL) liefern bei 51,2 V ehrlich null und bleiben bei 12,8 V / 25,6 V unverändert', () => {
+    for (const ft of ['ato', 'midi', 'mega', 'anl'] as const) {
+      expect(maxVoltageVOfFuseType(ft)).toBe(32);
+      expect(isFuseTypeRatedForVoltage(ft, 12.8)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 25.6)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 32)).toBe(true);
+      expect(isFuseTypeRatedForVoltage(ft, 51.2)).toBe(false);
+      expect(breakingCapacityAOf(ft, undefined, 12.8)).toBe(FUSE_BREAKING_CAPACITY_A[ft]);
+      expect(breakingCapacityAOf(ft, undefined, 25.6)).toBe(FUSE_BREAKING_CAPACITY_A[ft]);
+      expect(breakingCapacityAOf(ft, undefined, 51.2)).toBeNull();
+    }
+  });
+
+  it('48-V-fähige Bauformen (MRBF bis 58 V, Class T bis 160 V) und Hilfsfunktionen verhalten sich katalogkonform', () => {
+    expect(FUSE_SPECS.mrbf.maxVoltageV).toBe(58);
+    expect(FUSE_SPECS.classT.maxVoltageV).toBe(160);
+    expect(maxVoltageVOfFuseType('mrbf')).toBe(58);
+    expect(maxVoltageVOfFuseType('classT')).toBe(160);
+    expect(maxVoltageVOfFuseType('unknown')).toBeNull();
+
+    expect(isFuseTypeRatedForVoltage('mrbf', 51.2)).toBe(true);
+    expect(isFuseTypeRatedForVoltage('mrbf', 60)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('classT', 51.2)).toBe(true);
+    expect(isFuseTypeRatedForVoltage('classT', 165)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('unknown', 12.8)).toBe(false);
+    expect(isFuseTypeRatedForVoltage('mrbf', 0)).toBe(false);
+
+    expect(breakingCapacityAOf('mrbf', undefined, 51.2)).toBe(2000);
+    expect(breakingCapacityAOf('mrbf', undefined, 60)).toBeNull();
+    expect(breakingCapacityAOf('classT', undefined, 51.2)).toBe(20000);
+    expect(breakingCapacityAOf('classT', undefined, 165)).toBeNull();
+    // Expliziter Datenblattwert überschreibt die Tabelle auch bei 51,2 V
+    expect(breakingCapacityAOf('mega', 5000, 51.2)).toBe(5000);
+  });
+
+  it('Katalog-Nennstromgrenzen (minCurrentA/maxCurrentA) lehnen nicht existierende Bauform-Nennströme ab', () => {
+    // Jede Bauform trägt gültige, geordnete Katalog-Stromgrenzen
+    for (const ft of ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT'] as const) {
+      expect(FUSE_SPECS[ft].minCurrentA).toBeGreaterThan(0);
+      expect(FUSE_SPECS[ft].maxCurrentA).toBeGreaterThanOrEqual(FUSE_SPECS[ft].minCurrentA);
+      expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].minCurrentA)).toBe(true);
+      expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].maxCurrentA)).toBe(true);
+      expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].maxCurrentA + 1)).toBe(false);
+    }
+
+    // Reale Fehlstempel, die früher vergeben wurden, werden strikt abgelehnt
+    expect(isFuseTypeRatedForCurrent('anl', 5)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('anl', 10)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('anl', 35)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('mrbf', 15)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('mrbf', 30)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('mega', 25)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('mega', 40)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('midi', 20)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('midi', 30)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('ato', 40)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('ato', 50)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('classT', 15)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('classT', 100)).toBe(true);
+
+    // Ungültige Eingaben
+    expect(isFuseTypeRatedForCurrent('unknown', 30)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('ato', 0)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('ato', Number.NaN)).toBe(false);
+  });
 });
 
 describe('DOM-002 — Regelanker begründet die Bauformwahl', () => {
@@ -168,8 +376,18 @@ describe('DOM-002 — Regelanker begründet die Bauformwahl', () => {
     // 2 × 100 Ah LiFePO4 ≈ 8,5 kA am Pol — doppelt so starke Bank (4 × 200 Ah
     // ≈ 34 kA) läge über der Tabelle und ist bewusst Modellgrenze.
     const bank = [
-      battery('b1', { capacity: 100, chemistry: 'LiFePO4' }),
-      battery('b2', { capacity: 100, chemistry: 'LiFePO4' }),
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house',
+        bankTopology: 'parallel',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'house',
+        bankTopology: 'parallel',
+      }),
     ];
     expect(bankShortCircuitCurrentA(bank)!).toBeLessThan(FUSE_BREAKING_CAPACITY_A.classT);
     // … aber über dem ATO-Deckel → genau der Fall, den der Warncheck anzeigt.
@@ -181,5 +399,168 @@ describe('DOM-002 — Regelanker begründet die Bauformwahl', () => {
 
   it('Solar-Teilmenge dieses Tests: Vmp-Anker bleibt 18 V (ELE-007-Pin)', () => {
     expect(VDE_SOLAR_VMP_VOLTAGE).toBe(18);
+  });
+});
+
+describe('Spannungsskalierung des Batterie-Innenwiderstands (24 V / 48 V)', () => {
+  it('skaliert die Faustformel proportional zu nominalVoltage / chemistryReferenceVoltage', () => {
+    // LiFePO4 (Ref 12,8 V, 3 mΩ @ 100 Ah): 12,8 V → 3 mΩ, 25,6 V → 6 mΩ, 51,2 V → 12 mΩ
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp12', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 })
+      )
+    ).toBeCloseTo(3, 10);
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp24', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 25.6 })
+      )
+    ).toBeCloseTo(6, 10);
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp48', { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 51.2 })
+      )
+    ).toBeCloseTo(12, 10);
+
+    // AGM (Ref 12,0 V, 5 mΩ @ 100 Ah): 24 V → 10 mΩ, 48 V → 20 mΩ
+    expect(
+      internalResistanceMilliOhmOf(battery('agm24', { capacity: 100, chemistry: 'AGM', nominalVoltage: 24 }))
+    ).toBeCloseTo(10, 10);
+    expect(
+      internalResistanceMilliOhmOf(battery('agm48', { capacity: 100, chemistry: 'AGM', nominalVoltage: 48 }))
+    ).toBeCloseTo(20, 10);
+
+    // Gel / Blei (Ref 12,0 V, 6 mΩ @ 100 Ah): 24 V → 12 mΩ, 48 V → 24 mΩ
+    expect(
+      internalResistanceMilliOhmOf(battery('gel24', { capacity: 100, chemistry: 'Gel', nominalVoltage: 24 }))
+    ).toBeCloseTo(12, 10);
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('blei48', { capacity: 100, chemistry: 'Blei', nominalVoltage: 48 })
+      )
+    ).toBeCloseTo(24, 10);
+
+    // Expliziter Datenblattwert schlägt auch bei 48 V die skalierte Faustformel
+    expect(
+      internalResistanceMilliOhmOf(
+        battery('lfp48-explicit', {
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 51.2,
+          internalResistance: 9.5,
+        })
+      )
+    ).toBe(9.5);
+  });
+
+  it('nativer 51,2-V-100-Ah-LiFePO4-Block entspricht physikalisch 4× 12,8 V 100 Ah in Reihe', () => {
+    const native48 = battery('renogy-48', {
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 51.2,
+    });
+    const series4x12 = [1, 2, 3, 4].map((i) =>
+      battery(`s-${i}`, {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        bankId: 'bank-4s',
+        bankTopology: 'series',
+      })
+    );
+
+    expect(internalResistanceMilliOhmOf(native48)).toBeCloseTo(12, 10);
+    expect(bankEquivalentRiMilliOhm(series4x12)).toBeCloseTo(12, 10);
+    expect(batteryShortCircuitCurrentA(native48)).toBeCloseTo(4266.67, 1);
+    expect(bankShortCircuitCurrentA(series4x12)).toBeCloseTo(4266.67, 1);
+  });
+
+  it('2× parallele 51,2-V-100-Ah-LiFePO4-Blöcke: Ri = 6 mΩ, Ik = 8533,3 A (< 20 kA Class T)', () => {
+    const parallel48 = [
+      battery('b1', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        bankId: 'house-48v',
+        bankTopology: 'parallel',
+      }),
+      battery('b2', {
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        bankId: 'house-48v',
+        bankTopology: 'parallel',
+      }),
+    ];
+    expect(bankEquivalentRiMilliOhm(parallel48)).toBeCloseTo(6, 10);
+    const ik = bankShortCircuitCurrentA(parallel48);
+    expect(ik).toBeCloseTo(8533.33, 1);
+    expect(ik!).toBeLessThan(breakingCapacityAOf('classT', undefined, 51.2)!);
+  });
+});
+
+describe('bank-scoped short-circuit helpers (starter & house bankId)', () => {
+  it('wertet Starter- und Aufbaubank in einem Dual-Voltage-Plan unabhängig über bankId aus', () => {
+    const starter = battery('starter', {
+      role: 'starter',
+      capacity: 80,
+      chemistry: 'AGM',
+      nominalVoltage: 12,
+    });
+    const house = battery('house', {
+      role: 'house',
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 51.2,
+    });
+    const nodes = [starter, house];
+
+    // Starterbank: 80 Ah AGM @ 12 V → Ri = 5 × (100/80) = 6,25 mΩ → Ik = 12 / 0,00625 = 1920 A
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:starter')).toBeCloseTo(6.25, 6);
+    expect(bankShortCircuitCurrentA(nodes, 12, undefined, 'bank:starter')).toBeCloseTo(1920, 4);
+    expect(shortCircuitAtFuseA(nodes, 0, 16, 12, undefined, 'bank:starter')).toBeCloseTo(1920, 4);
+    expect(shortCircuitAtFuseA(nodes, 0.3, 1.5, 12, undefined, 'bank:starter')!).toBeLessThan(1000);
+
+    // Aufbaubank: 100 Ah LiFePO4 @ 51,2 V → Ri = 3 × (51,2/12,8) = 12 mΩ → Ik = 51,2 / 0,012 ≈ 4266,67 A
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:house')).toBeCloseTo(12, 6);
+    expect(bankShortCircuitCurrentA(nodes, 51.2, undefined, 'bank:house')).toBeCloseTo(4266.67, 1);
+    // Ohne bankId bleibt die bestehende Hausbank-Semantik unverändert
+    expect(bankShortCircuitCurrentA(nodes, 51.2)).toBeCloseTo(4266.67, 1);
+  });
+
+  it('liefert null für unbekannte oder unassigned bankId', () => {
+    const b1 = battery('b1', { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 });
+    const b2 = battery('b2', { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 });
+    const nodes = [b1, b2];
+
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:missing')).toBeNull();
+    expect(bankShortCircuitCurrentA(nodes, 12.8, undefined, 'bank:missing')).toBeNull();
+    expect(shortCircuitAtFuseA(nodes, 0, 16, 12.8, undefined, 'bank:missing')).toBeNull();
+
+    // Beide Aufbaubatterien ohne gemeinsame bankId sind unassigned → null
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:b1')).toBeNull();
+    expect(bankShortCircuitCurrentA(nodes, 12.8, undefined, 'bank:b1')).toBeNull();
+    expect(shortCircuitAtFuseA(nodes, 0, 16, 12.8, undefined, 'bank:b1')).toBeNull();
+  });
+});
+
+describe('FUSE_SPECS — Nennstrom-Obergrenzen je Bauform', () => {
+  it('definiert belegte Hersteller-Obergrenzen für alle Bauformen', () => {
+    expect(FUSE_SPECS.ato.maxCurrentA).toBe(40);
+    expect(FUSE_SPECS.midi.maxCurrentA).toBe(200);
+    expect(FUSE_SPECS.mega.maxCurrentA).toBe(500);
+    expect(FUSE_SPECS.anl.maxCurrentA).toBe(500);
+    expect(FUSE_SPECS.mrbf.maxCurrentA).toBe(300);
+    expect(FUSE_SPECS.classT.maxCurrentA).toBe(400);
+  });
+
+  it('maxCurrentAOfFuseType liefert den Katalogwert oder null bei unbekannter Bauform', () => {
+    expect(maxCurrentAOfFuseType('ato')).toBe(40);
+    expect(maxCurrentAOfFuseType('midi')).toBe(200);
+    expect(maxCurrentAOfFuseType('mega')).toBe(500);
+    expect(maxCurrentAOfFuseType('anl')).toBe(500);
+    expect(maxCurrentAOfFuseType('mrbf')).toBe(300);
+    expect(maxCurrentAOfFuseType('classT')).toBe(400);
+    expect(maxCurrentAOfFuseType('unbekannt')).toBeNull();
+    expect(maxCurrentAOfFuseType(undefined)).toBeNull();
   });
 });

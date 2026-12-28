@@ -1,8 +1,9 @@
 /**
  * Routing-Diagnostic: Öffentliche API.
  *
- * Zentrale Exportstelle für das Diagnose-Modul. Alle Konsumenten importieren
- * ausschließlich aus diesem Pfad.
+ * Zentrale Exportstelle für das Diagnose-Modul (Session, Snapshot, Evaluation
+ * und Vergleich). Instrumentierungs-Hooks werden direkt aus `./hooks`
+ * (`lib/routing/diagnostic/hooks.ts`) importiert.
  *
  * Die Diagnose ist standardmäßig DEAKTIVIERT und hat im Normalbetrieb keine
  * Seiteneffekte. Nur bei expliziter Aktivierung (`enableRoutingDiagnostics()`)
@@ -12,38 +13,13 @@
 // ── Typen ───────────────────────────────────────────────────────────────────
 
 export type {
-  DiagnosticConfig,
-  DiagnosticSessionMeta,
   DiagnosticStateId,
   DiagnosticStateSnapshot,
-  DiagnosticNodeSnapshot,
-  DiagnosticEdgeSnapshot,
-  DiagnosticRouteSnapshot,
-  DiagnosticHandleBox,
   RoutingMetrics,
-  TransitionReport,
-  MetricDeltas,
-  DiagnosticViolation,
-  DiagnosticChange,
-  DiagnosticValidationResult,
   RoutingDiagnosticExport,
-  QualityLoss,
 } from './types';
 
-export { DIAGNOSTIC_SCHEMA_VERSION, DEFAULT_DIAGNOSTIC_CONFIG } from './types';
-
-// ── Snapshot ────────────────────────────────────────────────────────────────
-
-export {
-  captureStateSnapshot,
-  captureNodeSnapshot,
-  captureEdgeSnapshot,
-  captureRouteSnapshot,
-  computePolylineLength,
-  countBendsInWaypoints,
-} from './snapshot';
-
-export type { SnapshotNodeInput, SnapshotEdgeInput, SnapshotRouteInput, CaptureStateInput } from './snapshot';
+export { DIAGNOSTIC_SCHEMA_VERSION } from './types';
 
 // ── Metriken ────────────────────────────────────────────────────────────────
 
@@ -51,27 +27,11 @@ export { evaluateRoutingSnapshot } from './metrics';
 
 // ── Vergleich ───────────────────────────────────────────────────────────────
 
-export { compareRoutingSnapshots, prioritizeQualityLosses } from './compare';
+export { compareRoutingSnapshots } from './compare';
 
 // ── Session ─────────────────────────────────────────────────────────────────
 
-export {
-  RoutingDiagnosticSession,
-  createDiagnosticSession,
-  getActiveSessions,
-  clearDiagnosticSessions,
-} from './session';
-
-// ── Instrumentierungs-Hooks ─────────────────────────────────────────────────
-
-export {
-  recordDiagnosticState,
-  recordInitialState,
-  recordPostAutoWireState,
-  recordPostRoutingState,
-  recordPostPostprocessingState,
-  recordFinalState,
-} from './hooks';
+export { RoutingDiagnosticSession, createDiagnosticSession, clearDiagnosticSessions } from './session';
 
 // ── Aktivierung ─────────────────────────────────────────────────────────────
 

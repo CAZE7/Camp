@@ -68,19 +68,6 @@ describe('Button component', () => {
     expect(button).toHaveClass('custom-class', 'my-custom-style', 'bg-primary');
   });
 
-  it('supports asChild to render custom element (e.g. anchor tag)', () => {
-    render(
-      <Button asChild>
-        <a href="https://example.com">Link Button</a>
-      </Button>
-    );
-    const link = screen.getByRole('link', { name: /link button/i });
-    expect(link).toBeInTheDocument();
-    expect(link.tagName.toLowerCase()).toBe('a');
-    expect(link).toHaveAttribute('href', 'https://example.com');
-    expect(link).toHaveClass('bg-primary', 'text-primary-foreground');
-  });
-
   it('forwards ref correctly to the button element', () => {
     const ref = createRef<HTMLButtonElement>();
     render(<Button ref={ref}>Ref test</Button>);

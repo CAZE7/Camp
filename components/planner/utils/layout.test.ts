@@ -37,6 +37,7 @@ describe('three-column cleanup layout', () => {
     });
     expect(getNodeLayoutSize(node('g', 'ground'))).toEqual({ width: 192, height: 134 });
     expect(getNodeLayoutSize(node('c', 'conduit'))).toEqual({ width: 256, height: 247 });
+    expect(getNodeLayoutSize(node('fb', 'fusedBusbar'))).toEqual({ width: 288, height: 460 });
     expect(getNodeLayoutSize(node('b', 'battery'))).toEqual({ width: 192, height: 146 });
     // Ein Typ ohne Registry-Eintrag (z. B. Dach-Element) bleibt beim Pauschalwert.
     expect(getNodeLayoutSize(node('r', 'roofSolar'))).toEqual({

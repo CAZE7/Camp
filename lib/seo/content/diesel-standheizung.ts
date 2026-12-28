@@ -127,8 +127,11 @@ export const DIESEL_STANDHEIZUNG_CONTENT: SeoPageContent = {
       heading: 'Energiebilanz im Winter',
       body: [
         'Im Winter läuft das Gebläse Stunden, die Kühlbox seltener. Der Tagesbedarf verschiebt sich also zwischen den Verbrauchern, statt nur zu steigen. Wer zwei autarke Wintertage planen will, rechnet 280 Wh Gebläsestrom je Heiznacht in die Energiebilanz ein — dann fehlt der Puffer nicht für Licht und Wasser.',
-        '[Erfahrung] Die niedrige Stufe über Nacht statt Dauerbetrieb hat bei mir den Tagesbedarf um rund 140 Wh gesenkt — bei knapp bemessener Batterie genau der Unterschied auf einen zusätzlichen autarken Tag.',
       ],
+      callout: {
+        tone: 'experience',
+        text: 'Die niedrige Stufe über Nacht statt Dauerbetrieb hat bei mir den Tagesbedarf um rund 140 Wh gesenkt — bei knapp bemessener Batterie genau der Unterschied auf einen zusätzlichen autarken Tag.',
+      },
       links: [
         {
           href: '/camper-elektrik/batterie/',

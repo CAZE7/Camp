@@ -35,6 +35,9 @@ const mockUndo = vi.fn();
 const mockRedo = vi.fn();
 const mockClearPlan = vi.fn();
 const mockFocusElement = vi.fn();
+const mockSetPlanView = vi.fn();
+const mockSetKabelplanOpen = vi.fn();
+const mockToggleKabelplan = vi.fn();
 const mockEdges: Array<{ id: string; source: string; target: string; data: Record<string, unknown> }> = [];
 let mockWaterWarning: string | null = null;
 const mockLockedMutationErrors: Array<{
@@ -49,11 +52,17 @@ const mockLockedMutationErrors: Array<{
 
 const planState = () => ({
   viewMode: 'electric',
+  planView: 'detail' as 'detail' | 'single-line' | 'circuits',
+  lastCanvasView: 'detail' as 'detail' | 'single-line',
+  isKabelplanOpen: false,
   focusMode: false,
   nodes: [] as Array<{ id: string; type?: string; data: Record<string, unknown> }>,
   waterNodes: [] as Array<{ id: string; type?: string; data: Record<string, unknown> }>,
   edges: [] as Array<{ id: string; selected?: boolean }>,
   focusElement: mockFocusElement,
+  setPlanView: mockSetPlanView,
+  setKabelplanOpen: mockSetKabelplanOpen,
+  toggleKabelplan: mockToggleKabelplan,
   deleteSelected: vi.fn(),
 });
 const mockState = planState();
@@ -85,6 +94,9 @@ vi.mock('../../store/usePlannerStore', () => ({
       const state = {
         viewMode: mockState.viewMode,
         setViewMode: mockSetViewMode,
+        planView: mockState.planView,
+        lastCanvasView: mockState.lastCanvasView,
+        setPlanView: mockSetPlanView,
         season: 'summer',
         setSeason: mockSetSeason,
         autoWireSystem: mockAutoWireSystem,
@@ -113,6 +125,9 @@ vi.mock('../../store/usePlannerStore', () => ({
         //chrome-leiste: Werkzeug-/Ansichtszustände
         focusMode: mockState.focusMode,
         setFocusMode: vi.fn(),
+        isKabelplanOpen: mockState.isKabelplanOpen,
+        setKabelplanOpen: mockSetKabelplanOpen,
+        toggleKabelplan: mockToggleKabelplan,
         detailLevel: 'detail',
         setDetailLevel: vi.fn(),
         trunkMode: false,
@@ -467,6 +482,7 @@ describe('PlannerDashboard - Action Buttons', () => {
   });
 
   it('löst Auto-Wire über den Knopf in der Werkzeugleiste aus', () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     renderDashboard();
 
     fireEvent.click(screen.getByTestId('action-autowire'));
@@ -492,6 +508,7 @@ describe('PlannerDashboard - Action Buttons', () => {
   });
 
   it('calls onLayout with no args when clicking Aufräumen', () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     renderDashboard();
 
     // UX-Reset: „Aufräumen" ist keine Toolbar-Aktion mehr (drei Layout-Begriffe
@@ -509,6 +526,7 @@ describe('PlannerDashboard - Action Buttons', () => {
    * Test verankert die Verdrahtung, damit er es bleibt.
    */
   it('calls onLayoutV2 when clicking Strukturieren (ELK) and reports the engine', async () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     renderDashboard();
 
     openMoreMenu();
@@ -519,6 +537,7 @@ describe('PlannerDashboard - Action Buttons', () => {
   });
 
   it('reports the Dagre fallback honestly instead of claiming ELK', async () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     mockOnLayoutV2.mockResolvedValueOnce({ applied: true, engine: 'dagre' });
     renderDashboard();
 
@@ -554,6 +573,7 @@ describe('PlannerDashboard - Action Buttons', () => {
    * „Automatik“ (Menüleiste → Werkzeuge und ⋯).
    */
   it('bietet in der Leiste genau eine Automatikaktion an und ordnet den Plan über das Menü', async () => {
+    mockState.nodes = [{ id: 'battery-1', type: 'battery', data: {} }];
     renderDashboard();
 
     // Nutzer-Rückmeldung 2026-10-26: „Vorschlag prüfen“, „Plan automatisch
@@ -598,6 +618,32 @@ describe('PlannerDashboard - Action Buttons', () => {
     expect(button).toBeInTheDocument();
     expect(button).not.toHaveClass('cad-autowire-phone');
     expect(button).toHaveTextContent('Automatisch verbinden');
+  });
+
+  it('sperrt Export, Auto-Wire, Layout und Kabeloptimierung auf leerem Plan konsistent in Toolbar, Menüleiste und Überlauf', () => {
+    mockState.nodes = [];
+    renderDashboard();
+
+    expect(screen.getByTestId('action-export')).toBeDisabled();
+    expect(screen.getByTestId('action-autowire')).toBeDisabled();
+
+    openMenu('datei');
+    expect(screen.getByTestId('action-export-image')).toBeDisabled();
+    expect(screen.getByTestId('action-export-svg')).toBeDisabled();
+
+    openMenu('werkzeuge');
+    expect(screen.getByTestId('action-autowire-menu')).toBeDisabled();
+    expect(screen.getByTestId('action-layout-v2-menu')).toBeDisabled();
+    expect(screen.getByTestId('action-layout')).toBeDisabled();
+    expect(screen.getByTestId('action-optimize-routing')).toBeDisabled();
+
+    openMoreMenu();
+    expect(screen.getByTestId('action-export-image')).toBeDisabled();
+    expect(screen.getByTestId('action-autowire-menu')).toBeDisabled();
+    expect(screen.getByTestId('action-layout-v2-menu')).toBeDisabled();
+    expect(screen.getByTestId('action-layout')).toBeDisabled();
+    expect(screen.getByTestId('action-optimize-routing')).toBeDisabled();
+    openMoreMenu();
   });
 });
 
@@ -670,6 +716,9 @@ describe('PlannerDashboard - Image Export', () => {
   });
 
   it('calls toPng and downloads image when clicking Bild Export', async () => {
+    mockState.nodes = [
+      { id: 'battery-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } } as never,
+    ];
     const mockReactFlowElem = document.createElement('div');
     mockReactFlowElem.className = 'react-flow';
     document.body.appendChild(mockReactFlowElem);
@@ -737,6 +786,9 @@ describe('PlannerDashboard - Image Export', () => {
   });
 
   it('filters out specific elements during image export', async () => {
+    mockState.nodes = [
+      { id: 'battery-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } } as never,
+    ];
     const mockReactFlowElem = document.createElement('div');
     mockReactFlowElem.className = 'react-flow';
     document.body.appendChild(mockReactFlowElem);
@@ -775,6 +827,9 @@ describe('PlannerDashboard - Image Export', () => {
     // Regressionstest: der Export-Fehler war vorher NUR ein console.error —
     // für Nutzer unsichtbar. Jetzt erscheint eine role=alert-Meldung, und
     // console.error wird bewusst nicht mehr verwendet.
+    mockState.nodes = [
+      { id: 'battery-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } } as never,
+    ];
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const mockReactFlowElem = document.createElement('div');
     mockReactFlowElem.className = 'react-flow';
@@ -904,5 +959,121 @@ describe('PlannerDashboard — ein Prüf-Einstieg in der Leiste', () => {
     const status = screen.getByTestId('planner-toolbar-status');
 
     expect(within(status).queryByRole('button', { name: /Planungsprüfung öffnen/ })).toBeNull();
+  });
+});
+
+describe('PlannerDashboard — Kabelplan-Menüregistrierung', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockState.viewMode = 'electric';
+    mockState.planView = 'detail';
+    mockState.lastCanvasView = 'detail';
+    mockState.isKabelplanOpen = false;
+    mockOverlay = null;
+    mockPlannerMessage = null;
+  });
+
+  it('registriert Kabelplan in Ansicht → Panels und im ⋯-Überlauf unter Ausgabe mit synchronem Häkchen', () => {
+    mockState.isKabelplanOpen = true;
+    renderDashboard();
+
+    openMenu('ansicht');
+    const ansichtItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(ansichtItem).toHaveAttribute('aria-checked', 'true');
+    expect(ansichtItem).not.toBeDisabled();
+
+    openMoreMenu();
+    const overflowItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(overflowItem).toHaveAttribute('aria-checked', 'true');
+    expect(overflowItem).not.toBeDisabled();
+    fireEvent.click(overflowItem);
+    expect(mockToggleKabelplan).toHaveBeenCalledTimes(1);
+  });
+
+  it('deaktiviert Kabelplan in beiden Menüs im Wasserplan', () => {
+    mockState.viewMode = 'water';
+    mockState.isKabelplanOpen = true;
+    renderDashboard();
+
+    openMenu('ansicht');
+    const ansichtItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(ansichtItem).toBeDisabled();
+    expect(ansichtItem).toHaveAttribute('aria-checked', 'false');
+
+    openMoreMenu();
+    const overflowItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(overflowItem).toBeDisabled();
+  });
+
+  it('wechselt beim Aktivieren aus der Stromkreis-Ansicht zurück zur letzten Schaltplan-Ansicht', () => {
+    mockState.planView = 'circuits';
+    mockState.lastCanvasView = 'single-line';
+    renderDashboard();
+
+    openMenu('ansicht');
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' }));
+
+    expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
+    expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('meldet Kabelplan in Werkzeugleiste, Ansicht- und Überlaufmenü in der Stromkreise-Ansicht trotz isKabelplanOpen als inaktiv und ungeprüft', () => {
+    mockState.planView = 'circuits';
+    mockState.lastCanvasView = 'single-line';
+    mockState.isKabelplanOpen = true;
+    renderDashboard();
+
+    const toolbarBtn = screen.getByTestId('action-kabelplan');
+    expect(toolbarBtn).not.toBeDisabled();
+    expect(toolbarBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(toolbarBtn).not.toHaveClass('cad-btn--active');
+
+    openMenu('ansicht');
+    const ansichtItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(ansichtItem).not.toBeDisabled();
+    expect(ansichtItem).toHaveAttribute('aria-checked', 'false');
+
+    openMoreMenu();
+    const overflowItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(overflowItem).not.toBeDisabled();
+    expect(overflowItem).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(overflowItem);
+    expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
+    expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
+
+    mockSetPlanView.mockClear();
+    mockSetKabelplanOpen.mockClear();
+
+    fireEvent.click(toolbarBtn);
+    expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
+    expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('stellt aktive und geprüfte Kabelplan-Indikatoren bei Rückkehr aus der Stromkreise-Ansicht wieder her', () => {
+    mockState.planView = 'circuits';
+    mockState.isKabelplanOpen = true;
+    const { rerender } = renderDashboard();
+
+    expect(screen.getByTestId('action-kabelplan')).toHaveAttribute('aria-pressed', 'false');
+
+    mockState.planView = 'detail';
+    rerender(<PlannerDashboard />);
+
+    const toolbarBtn = screen.getByTestId('action-kabelplan');
+    expect(toolbarBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(toolbarBtn).toHaveClass('cad-btn--active');
+
+    openMenu('ansicht');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+
+    openMoreMenu();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
   });
 });

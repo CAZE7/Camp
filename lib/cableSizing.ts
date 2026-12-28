@@ -14,9 +14,9 @@
  *      (`RangeError`) — die Anzeige entscheidet sichtbar, was sie damit tut
  *      (Rule M).
  *   2. Die Empfehlung ist immer eine Normgröße aus `VDE_SIZES`. Reicht selbst
- *      70 mm² nicht (Spannungsfall oder Strom), meldet das Ergebnis
- *      `exceedsStandardRange` — es wird NICHT auf einen ungeprüften Wert
- *      gerundet und auch keine Sicherung dafür ausgewiesen.
+ *      `MAX_STANDARD_CROSS_SECTION_MM2` (185 mm²) nicht (Spannungsfall oder Strom),
+ *      meldet das Ergebnis `exceedsStandardRange` — es wird NICHT auf einen
+ *      ungeprüften Wert gerundet und auch keine Sicherung dafür ausgewiesen.
  */
 
 import {
@@ -28,6 +28,7 @@ import {
   VDE_SIZES,
   calculateMaxFuse,
   designAmpacity,
+  isFuseFeasible,
   selectFuseSize,
   thermalCrossSectionFor,
 } from './electrical';
@@ -50,11 +51,6 @@ export function allowedVoltageDropFor(systemVoltageV: number = DC_NOMINAL_VOLTAG
   return (systemVoltageV * VOLTAGE_DROP_PCT_PLAN_LIMIT) / 100;
 }
 
-/**
- * Zulässiger Spannungsfall der Dimensionierung in Volt bei 12 V (0,36 V).
- */
-export const DC_ALLOWED_VOLTAGE_DROP_V = (DC_NOMINAL_VOLTAGE_V * VOLTAGE_DROP_PCT_PLAN_LIMIT) / 100;
-
 /** Kleinste und größte Normgröße der Reihe nach DIN VDE 0298-4 (Modell). */
 export const MIN_STANDARD_CROSS_SECTION_MM2: number = (() => {
   const first = VDE_SIZES[0];
@@ -62,7 +58,7 @@ export const MIN_STANDARD_CROSS_SECTION_MM2: number = (() => {
   return first;
 })();
 
-/** Größte Normgröße, die das Modell kennt (70 mm²). */
+/** Größte Normgröße, die das Modell kennt (`VDE_SIZES`-Ende, derzeit 185 mm²). */
 export const MAX_STANDARD_CROSS_SECTION_MM2: number = (() => {
   const last = VDE_SIZES[VDE_SIZES.length - 1];
   if (last === undefined) throw new Error('VDE_SIZES ist leer — größte Normgröße nicht bestimmbar');
@@ -91,16 +87,16 @@ export type CableSizing = {
   maxFuseA: number | null;
   /** Bestimmendes Kriterium: Spannungsfall, Strombelastbarkeit oder Norm-Minimum. */
   criterion: SizingCriterion;
-  /** true = selbst 70 mm² erfüllen die Forderung nicht (Leitung teilen / 24 V prüfen). */
+  /** true = selbst `MAX_STANDARD_CROSS_SECTION_MM2` (185 mm²) erfüllt die Forderung nicht (Leitung teilen / 24 V prüfen). */
   exceedsStandardRange: boolean;
   /**
    * true = der Strom liegt oberhalb der hinterlegten Belastbarkeitstabelle
-   * (Modellgrenze 70 mm² / 120,4 A). Dann gibt es KEINE Querschnitts- oder
-   * Sicherungsempfehlung — die Anzeige muss das sagen, statt 70 mm² als
+   * (Modellgrenze 185 mm² / 205,8 A). Dann gibt es KEINE Querschnitts- oder
+   * Sicherungsempfehlung — die Anzeige muss das sagen, statt 185 mm² als
    * scheinbar gültige Antwort zu präsentieren.
    */
   beyondModeledRange: boolean;
-  /** true = der Spannungsfall allein fordert mehr als 70 mm² (dann ist die Drop-Meldung präziser). */
+  /** true = der Spannungsfall allein fordert mehr als `MAX_STANDARD_CROSS_SECTION_MM2` (dann ist die Drop-Meldung präziser). */
   voltageDropRequiresBeyondStandard: boolean;
   /** Größter Strom, den die Tabelle im Design (× Derating) noch trägt. */
   maximumModeledCurrentA: number;
@@ -128,7 +124,7 @@ function requirePositive(value: number, name: string): void {
  * nachgerechnet, obwohl `calculateCrossSection` ihn intern enthält. Grund:
  * Nur so ist erkennbar, ob die Normreihe überhaupt ausreicht — die
  * Querschnittsempfehlung selbst deckelt bei der größten Normgröße und würde
- * einen Überlauf sonst als scheinbar gültige 70 mm² ausgeben.
+ * einen Überlauf sonst als scheinbar gültige 185 mm² ausgeben.
  *
  * @throws RangeError wenn Strom oder Länge keine gültigen Größen sind
  *   (NaN, unendlich oder negativ — `lib/units.ts` prüft die Einheiten).
@@ -152,9 +148,10 @@ export function sizeCable(
   const dropArea = crossSectionForVoltageDrop(current, length, allowedDrop, COPPER_CONDUCTIVITY_MS_PER_MM2);
   // Querschnitt, den die Strombelastbarkeit fordert (Tabellenwert mit Derating).
   // Die Modellgrenze ist ZWEIWERTIG (outside-model): Sie darf nicht als
-  // "70 mm² genügt" gelesen werden. Der Modellrand 70 mm² wird deshalb um eine
-  // Stufe überschritten (71), damit `requiredCrossSectionMm2` den Überlauf
-  // sichtbar macht; der verbaute Querschnitt bleibt bei 70 gedeckelt.
+  // "185 mm² genügt" gelesen werden. Der Modellrand wird deshalb um eine
+  // Stufe überschritten (`MAX_STANDARD_CROSS_SECTION_MM2 + 1`), damit
+  // `requiredCrossSectionMm2` den Überlauf sichtbar macht; der verbaute
+  // Querschnitt bleibt bei `MAX_STANDARD_CROSS_SECTION_MM2` gedeckelt.
   const thermalBoundary = thermalCrossSectionFor(current);
   const beyondModeledRange = thermalBoundary.status === 'outside-model';
   const thermalArea = beyondModeledRange
@@ -162,18 +159,33 @@ export function sizeCable(
     : thermalBoundary.crossSectionMm2;
 
   const requiredCrossSectionMm2 = Math.max(MIN_STANDARD_CROSS_SECTION_MM2, dropArea, thermalArea);
-  const exceedsStandardRange =
+  let exceedsStandardRange =
     beyondModeledRange || requiredCrossSectionMm2 > MAX_STANDARD_CROSS_SECTION_MM2 + 1e-9;
 
-  const criterion: SizingCriterion =
+  let criterion: SizingCriterion =
     dropArea >= thermalArea && dropArea > MIN_STANDARD_CROSS_SECTION_MM2
       ? 'voltageDrop'
       : thermalArea > MIN_STANDARD_CROSS_SECTION_MM2
         ? 'ampacity'
         : 'standardMinimum';
 
-  const crossSectionMm2 =
+  let crossSectionMm2 =
     VDE_SIZES.find((size) => size >= requiredCrossSectionMm2) ?? MAX_STANDARD_CROSS_SECTION_MM2;
+
+  // Sicherungs-Koordination I_b ≤ I_n ≤ I_z: Reicht der gewählte Querschnitt
+  // thermisch, aber keine Normsicherung erfüllt current ≤ I_n ≤ maxFuse
+  // (Totzonen zwischen FUSE_MAP und designAmpacity), auf die kleinste
+  // realisierbare Normstufe anheben — sonst ehrlich als Überlauf markieren.
+  if (!exceedsStandardRange && !isFuseFeasible(current, crossSectionMm2)) {
+    const feasibleSize = VDE_SIZES.find((size) => size > crossSectionMm2 && isFuseFeasible(current, size));
+    if (feasibleSize !== undefined) {
+      crossSectionMm2 = feasibleSize;
+      criterion = 'ampacity';
+    } else {
+      exceedsStandardRange = true;
+    }
+  }
+
   const drop = voltageDrop(current, length, mm2(crossSectionMm2), COPPER_CONDUCTIVITY_MS_PER_MM2);
 
   return {

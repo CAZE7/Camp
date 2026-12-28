@@ -249,6 +249,16 @@ export const FIAT_DUCATO_CONTENT: SeoPageContent = {
       label: 'VW T6 & T6.1 Elektrik planen',
       description: 'Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung und SmartShunt.',
     },
+    {
+      href: '/camper-elektrik/mercedes-sprinter/',
+      label: 'Mercedes Sprinter Elektrik planen',
+      description: 'Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul und Leitungslängen L1–L4.',
+    },
+    {
+      href: '/camper-elektrik/ford-transit-crafter/',
+      label: 'Ford Transit, VW Crafter & MAN TGE Elektrik',
+      description: 'Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen und CAN-Bus-Ruhestrom.',
+    },
     { href: '/camper-elektrik/lifepo4/', label: 'LiFePO4 im Camper' },
     { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt 12 V berechnen' },
     { href: '/planer/?template=kastenwagen', label: 'Kastenwagen-Schaltplan im 12V-Planer öffnen' },
@@ -261,9 +271,10 @@ export const FIAT_DUCATO_CONTENT: SeoPageContent = {
         'Innenmaße, nutzbare Dachflächen (L1H1 bis L4H2) sowie Planungs-Leitungslängen und Kabelquerschnitte stammen unmittelbar aus demselben Rechenmodell wie der Schaltplan-, Dach- und Heizlast-Planer.',
     },
     {
-      label: 'DIN VDE 0298-4 & DIN VDE 0100-721',
+      label: 'DIN VDE 0298-4, DIN VDE 0100-600 & DIN VDE 0100-721',
       detail:
-        'Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze und Schutzanforderungen für Caravans und Motorcaravans.',
+        'Strombelastbarkeit (Verlegeart B2, Derating 0,7 als Modellannahme), 3 % Spannungsfall-Planungsgrenze, Erstprüfung sowie Schutzanforderungen für Caravans und Motorcaravans.',
+      normId: ['din-vde-0298-4', 'din-vde-0100-600', 'din-vde-0100-721'],
     },
     {
       label: 'Praxisfragen aus DACH-Camper-Foren',

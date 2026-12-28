@@ -4,38 +4,23 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, FileText, Lock, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { buildShareUrl, type ShareLinkMode } from '../../../store/sharePlan';
-import {
-  bomToForumMarkdown,
-  buildBom,
-  computeForumMetrics,
-  type BomData,
-  type ForumMarkdownMetrics,
-  type ForumMarkdownWarning,
-} from '../utils/bom';
-import {
-  verificationReportFor,
-  verificationSummary,
-  verificationWarnings,
-} from '../utils/verificationWarnings';
-import { buildDomainWarnings } from '../utils/domainWarnings';
-import { assessRelease } from '../utils/releaseStatus';
+import { bomToForumMarkdown } from '../utils/bom';
 import { useSharedPlannerValidation } from '../hooks/usePlannerValidation';
-import { subscribeToShareModalOpen } from '../utils/shareModalEvents';
-import { formatLiveRegionMessage } from '../utils/editCommands';
+import { subscribeToShareModalOpen } from '../utils/modalEvents';
+import { useCustomPresets } from '../../sidebar/useCustomPresets';
+import { buildPlanExportSnapshot, type PlanExportSnapshot } from '../utils/planExportSnapshot';
+import { useClipboardCopy } from '../hooks/useClipboardCopy';
 
-interface ShareSnapshot {
+interface ShareSnapshot extends PlanExportSnapshot {
   roUrl: string | null;
   editUrl: string | null;
   urlError: string | null;
-  bom: BomData;
-  metrics: ForumMarkdownMetrics;
-  warnings: ForumMarkdownWarning[];
-  hasCriticalFindings: boolean;
-  planFingerprint: string;
-  empty: boolean;
 }
+
+const SHARE_COPY_ERROR_MESSAGE = 'Zwischenablage nicht verfügbar — bitte den Text unten manuell kopieren.';
 
 /**
  * „Teilen & Forum-Export“-Dialog:
@@ -49,59 +34,63 @@ export function SharePlanModal() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ShareLinkMode>('readonly');
   const [snapshot, setSnapshot] = useState<ShareSnapshot | null>(null);
-  const [copiedUrl, setCopiedUrl] = useState(false);
-  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
-  const [copyStatusMessage, setCopyStatusMessage] = useState('');
-  const [copyError, setCopyError] = useState<string | null>(null);
-  const [fallbackText, setFallbackText] = useState<string | null>(null);
+  const {
+    copiedTarget,
+    statusMessage: copyStatusMessage,
+    error: copyError,
+    fallbackText,
+    copy: copyToClipboard,
+    clearCopied,
+    reset: resetCopyState,
+  } = useClipboardCopy<'url' | 'markdown'>();
+  const copiedUrl = copiedTarget === 'url';
+  const copiedMarkdown = copiedTarget === 'markdown';
 
   const sharedValidation = useSharedPlannerValidation();
   const sharedValidationRef = useRef(sharedValidation);
   useEffect(() => {
     sharedValidationRef.current = sharedValidation;
   }, [sharedValidation]);
+  const { presets: customPresets } = useCustomPresets();
+  const customPresetsRef = useRef(customPresets);
+  useEffect(() => {
+    customPresetsRef.current = customPresets;
+  }, [customPresets]);
 
   useEffect(() => {
     const handleOpen = async () => {
       const state = usePlannerStore.getState();
-      const { nodes, edges, waterNodes, waterEdges, viewMode, season, lockedMutationErrors, waterWarning } =
-        state;
-      const empty = nodes.length + waterNodes.length === 0;
-
-      const bom = buildBom({ nodes, edges, waterNodes, waterEdges });
-      const metrics = computeForumMetrics(nodes, season);
-      const report = verificationReportFor(nodes, edges);
-      const summary = verificationSummary(report);
-      const shared = sharedValidationRef.current;
-      const unifiedFindings =
-        viewMode === 'electric' &&
-        shared !== null &&
-        shared.verificationSummary.planFingerprintHash === summary.planFingerprintHash
-          ? shared.domainWarnings
-          : buildDomainWarnings({
-              viewMode: 'electric',
-              nodes,
-              edges,
-              liveWarnings: verificationWarnings(report),
-              lockedMutationErrors,
-              waterWarning,
-            });
-      const assessment = assessRelease(
-        nodes.length + waterNodes.length > 0 ? summary : null,
-        nodes.length + waterNodes.length,
-        unifiedFindings
+      const exportSnapshot = buildPlanExportSnapshot(
+        state,
+        sharedValidationRef.current,
+        customPresetsRef.current
       );
-      const warnings: ForumMarkdownWarning[] = unifiedFindings.map((w) => ({
-        severity: w.severity,
-        message: w.message,
-      }));
 
       let roUrl: string | null = null;
       let editUrl: string | null = null;
       let urlError: string | null = null;
 
-      if (!empty) {
-        const planPayload = { viewMode, season, nodes, edges, waterNodes, waterEdges };
+      if (!exportSnapshot.empty) {
+        const {
+          viewMode,
+          season,
+          energyBalanceRegionId,
+          energyBalanceMonth,
+          nodes,
+          edges,
+          waterNodes,
+          waterEdges,
+        } = state;
+        const planPayload = {
+          viewMode,
+          season,
+          energyBalanceRegionId,
+          energyBalanceMonth,
+          nodes,
+          edges,
+          waterNodes,
+          waterEdges,
+        };
         const base =
           typeof window !== 'undefined'
             ? `${window.location.origin}${window.location.pathname}`
@@ -120,70 +109,46 @@ export function SharePlanModal() {
       }
 
       setSnapshot({
+        ...exportSnapshot,
         roUrl,
         editUrl,
         urlError,
-        bom,
-        metrics,
-        warnings,
-        hasCriticalFindings: !assessment.canExportDocument && !empty,
-        planFingerprint: assessment.planFingerprintHash ?? 'kein-planstand',
-        empty,
       });
       setMode('readonly');
-      setCopiedUrl(false);
-      setCopiedMarkdown(false);
-      setCopyStatusMessage('');
-      setCopyError(null);
-      setFallbackText(null);
+      resetCopyState();
       setOpen(true);
     };
 
     return subscribeToShareModalOpen(() => {
       void handleOpen();
     });
-  }, []);
+  }, [resetCopyState]);
 
   const activeUrl = mode === 'readonly' ? (snapshot?.roUrl ?? '') : (snapshot?.editUrl ?? '');
 
   const forumMarkdown = useMemo(() => {
     if (!snapshot || snapshot.empty) return '';
     return bomToForumMarkdown(snapshot.bom, {
+      viewMode: snapshot.viewMode,
       shareUrl: snapshot.roUrl,
-      metrics: snapshot.metrics,
+      metrics: snapshot.viewMode === 'water' ? undefined : snapshot.metrics,
       warnings: snapshot.warnings,
       hasCriticalFindings: snapshot.hasCriticalFindings,
       planFingerprint: snapshot.planFingerprint,
     });
   }, [snapshot]);
 
-  const copyText = async (text: string, target: 'url' | 'markdown') => {
+  const copyText = (text: string, target: 'url' | 'markdown') => {
     if (!text) return;
-    try {
-      if (!navigator.clipboard) {
-        throw new Error('Clipboard API steht in diesem Browser nicht zur Verfügung.');
-      }
-      await navigator.clipboard.writeText(text);
-      setCopyError(null);
-      setFallbackText(null);
-      if (target === 'url') {
-        setCopiedUrl(true);
-        setCopyStatusMessage((previous) =>
-          formatLiveRegionMessage('Freigabe-Link in die Zwischenablage kopiert.', previous)
-        );
-        window.setTimeout(() => setCopiedUrl(false), 2500);
-      } else {
-        setCopiedMarkdown(true);
-        setCopyStatusMessage((previous) =>
-          formatLiveRegionMessage('Forum-Zusammenfassung in die Zwischenablage kopiert.', previous)
-        );
-        window.setTimeout(() => setCopiedMarkdown(false), 2500);
-      }
-    } catch {
-      setCopyStatusMessage('');
-      setCopyError('Zwischenablage nicht verfügbar — bitte den Text unten manuell kopieren.');
-      setFallbackText(text);
-    }
+    void copyToClipboard({
+      target,
+      text,
+      statusMessage:
+        target === 'url'
+          ? 'Freigabe-Link in die Zwischenablage kopiert.'
+          : 'Forum-Zusammenfassung in die Zwischenablage kopiert.',
+      errorMessage: SHARE_COPY_ERROR_MESSAGE,
+    });
   };
 
   return (
@@ -194,7 +159,7 @@ export function SharePlanModal() {
       description="Erstelle einen Link zum Plan oder kopiere eine kompakte Markdown-Zusammenfassung für Camper-Foren."
       className="min-h-0 max-w-2xl min-w-0"
     >
-      <div className="flex flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-5">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-5">
         <div
           role="status"
           aria-live="polite"
@@ -218,48 +183,36 @@ export function SharePlanModal() {
               >
                 Freigabe-Modus
               </span>
-              <div
-                role="radiogroup"
+              <RadioCardGroup<ShareLinkMode>
+                value={mode}
+                onChange={(nextMode) => {
+                  setMode(nextMode);
+                  clearCopied('url');
+                }}
                 aria-labelledby="share-mode-label"
                 className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-2"
               >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === 'readonly'}
+                <RadioCardOption
+                  value="readonly"
                   data-testid="share-mode-ro"
-                  onClick={() => {
-                    setMode('readonly');
-                    setCopiedUrl(false);
-                  }}
-                  className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-sm ${
-                    mode === 'readonly'
-                      ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                  unselectedClassName="text-muted-foreground hover:text-foreground"
                 >
                   <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Nur-Lese-Link (für Foren)
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === 'editable'}
+                </RadioCardOption>
+                <RadioCardOption
+                  value="editable"
                   data-testid="share-mode-edit"
-                  onClick={() => {
-                    setMode('editable');
-                    setCopiedUrl(false);
-                  }}
-                  className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-sm ${
-                    mode === 'editable'
-                      ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                  unselectedClassName="text-muted-foreground hover:text-foreground"
                 >
                   <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Bearbeitbarer Link
-                </button>
-              </div>
+                </RadioCardOption>
+              </RadioCardGroup>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {mode === 'readonly'
                   ? 'Ideal für Forenbeiträge: Helfer sehen deinen Plan schreibgeschützt, ohne dass ihr eigener lokaler Plan überschrieben wird.'
@@ -295,7 +248,7 @@ export function SharePlanModal() {
                     variant="outline"
                     size="sm"
                     data-testid="share-copy-url"
-                    onClick={() => void copyText(activeUrl, 'url')}
+                    onClick={() => copyText(activeUrl, 'url')}
                     disabled={!activeUrl}
                     className="min-h-10 shrink-0 gap-1.5"
                   >
@@ -331,28 +284,10 @@ export function SharePlanModal() {
               </div>
               <pre
                 data-testid="share-markdown-preview"
-                className="max-h-56 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
+                className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
               >
                 {forumMarkdown}
               </pre>
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                data-testid="share-copy-markdown"
-                onClick={() => void copyText(forumMarkdown, 'markdown')}
-                disabled={!forumMarkdown}
-                className="min-h-11 w-full gap-2"
-              >
-                {copiedMarkdown ? (
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-4 w-4" aria-hidden="true" />
-                )}
-                {copiedMarkdown
-                  ? 'Forum-Zusammenfassung kopiert!'
-                  : 'Forum-Zusammenfassung kopieren (Markdown)'}
-              </Button>
             </section>
 
             {copyError && (
@@ -373,16 +308,37 @@ export function SharePlanModal() {
         )}
       </div>
 
-      <div className="flex justify-end border-t border-border px-4 py-3 sm:px-5">
+      <div
+        data-testid="share-actions"
+        className="flex shrink-0 flex-col-reverse gap-2 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+      >
         <Button
           type="button"
           variant="ghost"
           size="sm"
           onClick={() => setOpen(false)}
-          className="min-h-10 text-muted-foreground hover:text-foreground"
+          className="min-h-11 text-muted-foreground hover:text-foreground"
         >
           Schließen
         </Button>
+        {!snapshot?.empty && (
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            data-testid="share-copy-markdown"
+            onClick={() => copyText(forumMarkdown, 'markdown')}
+            disabled={!forumMarkdown}
+            className="min-h-11 gap-2"
+          >
+            {copiedMarkdown ? (
+              <Check className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Copy className="h-4 w-4" aria-hidden="true" />
+            )}
+            {copiedMarkdown ? 'Forum-Zusammenfassung kopiert!' : 'Forum-Zusammenfassung kopieren (Markdown)'}
+          </Button>
+        )}
       </div>
     </AccessibleDialog>
   );

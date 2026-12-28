@@ -87,6 +87,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Lithium-Eisenphosphat im Camper: Entladetiefe, BMS, Temperaturen und Ladegrenzen.',
   },
   {
+    id: 'lifepo4-umruesten',
+    label: 'LiFePO4 umrüsten',
+    parent: 'lifepo4',
+    path: '/camper-elektrik/lifepo4-umruesten/',
+    role: 'cluster',
+    summary:
+      'Von AGM auf LiFePO4 umrüsten: Checkliste für EBL, Ladebooster und Sicherung, BMS-Diagnose (OVP/UVP) und SmartShunt.',
+  },
+  {
     id: 'agm',
     label: 'AGM',
     parent: 'batterie',
@@ -120,6 +129,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Laderegler auslegen: Spannungsfenster, Kalt-Leerlaufspannung, Ströme und Sicherungen.',
   },
   {
+    id: 'solartasche-und-verschaltung',
+    label: 'Solartasche & Verschaltung',
+    parent: 'solar',
+    path: '/camper-elektrik/solartasche-und-verschaltung/',
+    role: 'cluster',
+    summary:
+      'Solartasche außen anschließen, 2s1p vs. 1s2p verschalten, Dual-MPPT abstimmen und Dachkabel führen.',
+  },
+  {
     id: 'wechselrichter',
     label: 'Wechselrichter',
     parent: 'camper-elektrik',
@@ -134,6 +152,15 @@ export const TOPICS: readonly Topic[] = [
     path: '/camper-elektrik/230v/',
     role: 'cluster',
     summary: 'Landstrom im Fahrzeug: Einspeisung, FI-Schutz, Absicherung und Abnahme.',
+  },
+  {
+    id: 'netzvorrangschaltung',
+    label: 'Netzvorrangschaltung (NVS)',
+    parent: '230v',
+    path: '/camper-elektrik/netzvorrangschaltung/',
+    role: 'cluster',
+    summary:
+      'Landstrom und Wechselrichter sicher trennen: NVS vs. Kombi-Gerät, Ladegerät-Abzweig, IT-/TN-Netz und FI-Diagnose.',
   },
   {
     id: 'schaltplan',
@@ -160,6 +187,15 @@ export const TOPICS: readonly Topic[] = [
     summary: 'Welche Verbraucher brauchen wie viel Strom — und wie groß muss die Batterie sein?',
   },
   {
+    id: 'kuehlschrank-12v',
+    label: '12-V-Kühlschrank',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/kuehlschrank-12v/',
+    role: 'cluster',
+    summary:
+      'Kompressor vs. Absorber auf 12 V: Kabelquerschnitt, Unterspannungs-Diagnose, AES/D+ und Umrüstung.',
+  },
+  {
     id: 'fehler',
     label: 'Elektrik-Fehler',
     parent: 'camper-elektrik',
@@ -174,6 +210,15 @@ export const TOPICS: readonly Topic[] = [
     path: '/camper-elektrik/laden/',
     role: 'cluster',
     summary: 'Wie lädt die Bordbatterie — Lichtmaschine, Landstrom, Solar und Ladebooster im Vergleich.',
+  },
+  {
+    id: 'ebl-integration',
+    label: 'EBL-Integration',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/ebl-integration/',
+    role: 'cluster',
+    summary:
+      'Elektroblock ab Werk (Schaudt EBL, CBE DS300, Nordelettronica) mit LiFePO4, Ladebooster, MPPT und Shunt erweitern.',
   },
   {
     id: 'standby-charger',
@@ -211,11 +256,29 @@ export const TOPICS: readonly Topic[] = [
       'T6 und T6.1 (KR/LR): Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, SmartShunt und Booster.',
   },
   {
+    id: 'mercedes-sprinter',
+    label: 'Mercedes Sprinter Elektrik',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/mercedes-sprinter/',
+    role: 'cluster',
+    summary:
+      'Sprinter 906, 907 & VS30 (L1–L4): Sitzkasten, EK1-Klemmleiste, PSM/D+, SAM-Modul, Massepunkte und Booster.',
+  },
+  {
+    id: 'ford-transit-crafter',
+    label: 'Ford Transit, VW Crafter & MAN TGE Elektrik',
+    parent: 'camper-elektrik',
+    path: '/camper-elektrik/ford-transit-crafter/',
+    role: 'cluster',
+    summary:
+      'Ford Transit (Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3) sowie VW Crafter, MAN TGE & Grand California.',
+  },
+  {
     id: 'beispiele',
     label: 'Schaltplan-Beispiele',
     path: '/beispiele/',
     role: 'pillar',
-    summary: 'Drei verkabelte Camper-Schaltpläne aus den Vorlagen des 12V-Planers, zum Öffnen und Anpassen.',
+    summary: 'Acht verkabelte Camper-Schaltpläne aus den Vorlagen des 12V-Planers, zum Öffnen und Anpassen.',
   },
   {
     id: 'wochenend-camper',
@@ -240,6 +303,49 @@ export const TOPICS: readonly Topic[] = [
     path: '/beispiele/grosses-autark-setup/',
     role: 'cluster',
     summary: '200 Ah LiFePO4, 400 W Solar, Ladebooster, Landstrom und 600-W-Wechselrichter.',
+  },
+  {
+    id: 'autark-24v',
+    label: 'Autark 24 V',
+    parent: 'beispiele',
+    path: '/beispiele/autark-24v/',
+    role: 'cluster',
+    summary: '24-V-Bordnetz mit 200 Ah LiFePO4 (25,6 V), 400 W Solar, Ladebooster und 1200-W-Wechselrichter.',
+  },
+  {
+    id: 'expedition-48v',
+    label: 'Expedition 48 V',
+    parent: 'beispiele',
+    path: '/beispiele/expedition-48v/',
+    role: 'cluster',
+    summary: '48-V-Bordnetz mit 100 Ah LiFePO4 (51,2 V), 800 W Solar, Ladebooster und 2000-W-Wechselrichter.',
+  },
+  {
+    id: 'netzvorrangschaltung-230v',
+    label: '230 V mit Netzvorrangschaltung',
+    parent: 'beispiele',
+    path: '/beispiele/netzvorrangschaltung-230v/',
+    role: 'cluster',
+    summary:
+      'Landstrom (TN-S, 30-mA-FI), vorgelagertes 20-A-Ladegerät, verriegelte 16-A-NVS und 600-W-Wechselrichter.',
+  },
+  {
+    id: 'ebl-nachruestung',
+    label: 'EBL-Nachrüstung',
+    parent: 'beispiele',
+    path: '/beispiele/ebl-nachruestung/',
+    role: 'cluster',
+    summary:
+      'Serien-Wohnmobil mit Elektroblock (Schaudt EBL / CBE), 200 Ah LiFePO4, 30-A-Booster und 200 W Solar.',
+  },
+  {
+    id: 'powerstation-hybrid',
+    label: 'Powerstation Hybrid',
+    parent: 'beispiele',
+    path: '/beispiele/powerstation-hybrid/',
+    role: 'cluster',
+    summary:
+      'Tragbare 2048-Wh-LiFePO4-Powerstation mit 200 W Solar, 800-W-Alternator-Charger, Landstrom, 12-V-Verteilung und 230-V-Abgang.',
   },
   {
     id: 'rechner',

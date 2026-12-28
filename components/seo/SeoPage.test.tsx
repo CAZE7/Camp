@@ -2,6 +2,9 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
+import { CONTENT_PAGES } from '@/lib/seo/content';
+import { NORM_CATALOG } from '@/lib/seo/normCatalog';
+import { ELECTRICAL_CALCULATOR_DEEP_LINKS, toolDeepLinkTemplateUrl } from '@/lib/seo/toolDeepLinks';
 import type { SeoPageContent } from '@/lib/seo/types';
 import { siteNodeId, siteUrl } from '@/lib/site';
 import { buttonVariants } from '@/components/ui/button';
@@ -79,6 +82,29 @@ describe('SeoPage', () => {
     for (const link of secondary) {
       expect(link.className).toBe(buttonVariants({ variant: 'outline' }));
     }
+  });
+
+  it('rendert section.links mit variant="primary" als primären Button, Standard-Links bleiben Fließtext', () => {
+    const mitPrimaryLink: SeoPageContent = {
+      ...SEITE,
+      sections: [
+        {
+          id: 'oeffnen',
+          heading: 'Vorlage direkt im Planer nutzen',
+          links: [
+            { href: '/planer/?template=kastenwagen', label: 'Im Planer öffnen', variant: 'primary' },
+            { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen dimensionieren' },
+          ],
+        },
+      ],
+    };
+
+    render(<SeoPage page={mitPrimaryLink} />);
+
+    const primaryLink = screen.getByRole('link', { name: 'Im Planer öffnen' });
+    const plainLink = screen.getByRole('link', { name: 'Sicherungen dimensionieren' });
+    expect(primaryLink.className).toBe(buttonVariants({ variant: 'default' }));
+    expect(plainLink.className).not.toContain('bg-primary');
   });
 
   it('beschreibt die Seite in genau einer Hauptüberschrift', () => {
@@ -167,7 +193,8 @@ describe('SeoPage', () => {
     expect(article?.['datePublished']).toBe('2026-10-01');
     expect(article?.['dateModified']).toBe('2026-10-01');
     expect(article?.['image']).toBe(siteUrl(DEFAULT_PREVIEW_IMAGE.path));
-    expect(article?.['author']).toEqual({ '@id': siteNodeId('organization') });
+    expect(article?.['author']).toEqual({ '@id': siteNodeId('author') });
+    expect(article?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
 
     const mitEigenemOgBild: SeoPageContent = {
       ...SEITE,
@@ -181,6 +208,19 @@ describe('SeoPage', () => {
     const customGraph = jsonLdFor(mitEigenemOgBild);
     const customArticle = customGraph['@graph'].find((node) => node['@type'] === 'TechArticle');
     expect(customArticle?.['image']).toBe(siteUrl('/og/elektrik-planung.png'));
+
+    const mitRechner: SeoPageContent = {
+      ...mitEigenemOgBild,
+      sections: [{ id: 'rechner', heading: 'Rechner', calculator: 'spannungsabfall' }],
+    };
+    const appGraph = jsonLdFor(mitRechner);
+    const webApp = appGraph['@graph'].find((node) => node['@type'] === 'WebApplication');
+    expect(webApp?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
+    expect(webApp?.['author']).toEqual({ '@id': siteNodeId('author') });
+    expect(webApp?.['isPartOf']).toEqual({ '@id': siteNodeId('website') });
+    expect(webApp?.['mainEntityOfPage']).toEqual({ '@id': `${siteUrl(mitRechner.path)}#webpage` });
+    expect(webApp?.['dateModified']).toBe('2026-10-01');
+    expect(webApp?.['screenshot']).toBe(siteUrl('/og/elektrik-planung.png'));
   });
 
   it('rendert auf zugeordneten Seiten eine 1000×1500-Merkkarte mit lazy-loading und data-pin-description', () => {
@@ -203,5 +243,151 @@ describe('SeoPage', () => {
   it('rendert auf nicht zugeordneten Seiten keine Pin-Vorschau', () => {
     const { container } = render(<SeoPage page={SEITE} />);
     expect(container.querySelector('img[src*="/pins/"]')).toBeNull();
+  });
+
+  it('rendert experience-Callouts mit semantischem Praxiserfahrung-Label', () => {
+    const mitErfahrung: SeoPageContent = {
+      ...SEITE,
+      sections: [
+        {
+          id: 'praxis',
+          heading: 'Praxisabschnitt',
+          callout: {
+            tone: 'experience',
+            text: 'Ein Foto je Kabelkanal vor dem Verkleiden spart spätere Suche.',
+          },
+        },
+      ],
+    };
+    render(<SeoPage page={mitErfahrung} />);
+
+    const aside = screen.getByRole('complementary', { name: 'Praxiserfahrung' });
+    expect(aside).toHaveTextContent('Praxiserfahrung');
+    expect(aside).toHaveTextContent('Ein Foto je Kabelkanal vor dem Verkleiden spart spätere Suche.');
+  });
+
+  it('rendert primäre Norm-Links im TrustBlock mit nofollow und gibt citation im TechArticle-JSON-LD aus', () => {
+    const mitNormen: SeoPageContent = {
+      ...SEITE,
+      sources: [
+        {
+          label: 'DIN VDE 0298-4',
+          detail: 'Strombelastbarkeit von Leitungen.',
+          normId: 'din-vde-0298-4',
+        },
+        {
+          label: 'DIN VDE 0100-721 und ISO 13297:2020',
+          detail: 'Caravan- und Gleichstromschutz.',
+          normId: ['din-vde-0100-721', 'iso-13297-2020'],
+        },
+      ],
+    };
+    render(<SeoPage page={mitNormen} />);
+
+    const vdeNorm = NORM_CATALOG['din-vde-0298-4'];
+    const vdeLink = screen.getByRole('link', { name: `${vdeNorm.code} (${vdeNorm.publisher})` });
+    expect(vdeLink).toHaveAttribute('href', vdeNorm.url);
+    expect(vdeLink).toHaveAttribute('rel', 'nofollow noopener noreferrer');
+    expect(vdeLink).toHaveAttribute('target', '_blank');
+
+    const isoNorm = NORM_CATALOG['iso-13297-2020'];
+    const isoLink = screen.getByRole('link', { name: `${isoNorm.code} (${isoNorm.publisher})` });
+    expect(isoLink).toHaveAttribute('href', isoNorm.url);
+    expect(isoLink).toHaveAttribute('rel', 'nofollow noopener noreferrer');
+
+    const graph = jsonLdFor(mitNormen);
+    const article = graph['@graph'].find((node) => node['@type'] === 'TechArticle');
+    expect(article?.['citation']).toEqual([
+      {
+        '@type': 'CreativeWork',
+        name: vdeNorm.code,
+        url: vdeNorm.url,
+        publisher: { '@type': 'Organization', name: vdeNorm.publisher },
+      },
+      {
+        '@type': 'CreativeWork',
+        name: NORM_CATALOG['din-vde-0100-721'].code,
+        url: NORM_CATALOG['din-vde-0100-721'].url,
+        publisher: { '@type': 'Organization', name: NORM_CATALOG['din-vde-0100-721'].publisher },
+      },
+      {
+        '@type': 'CreativeWork',
+        name: isoNorm.code,
+        url: isoNorm.url,
+        publisher: { '@type': 'Organization', name: isoNorm.publisher },
+      },
+    ]);
+  });
+
+  it('gibt WebApplication.potentialAction auf allen 6 SeoPage-Rechnerseiten aus und lässt es auf /camper-elektrik/batterie/ weg', () => {
+    expect(ELECTRICAL_CALCULATOR_DEEP_LINKS).toHaveLength(6);
+    for (const spec of ELECTRICAL_CALCULATOR_DEEP_LINKS) {
+      const contentPage = CONTENT_PAGES.find((entry) => entry.path === spec.pagePath);
+      expect(contentPage, `Content-Seite fehlt für ${spec.pagePath}`).toBeDefined();
+      const graph = jsonLdFor(contentPage!);
+      const app = graph['@graph'].find((node) => node['@type'] === 'WebApplication');
+      expect(app, `WebApplication fehlt auf ${spec.pagePath}`).toBeDefined();
+      const action = app?.['potentialAction'] as {
+        '@type': string;
+        target: { '@type': string; urlTemplate: string; httpMethod: string; actionPlatform: string[] };
+      };
+      expect(action?.['@type']).toBe('UseAction');
+      expect(action?.target['@type']).toBe('EntryPoint');
+      expect(action?.target.urlTemplate).toBe(toolDeepLinkTemplateUrl(spec));
+      expect(action?.target.httpMethod).toBe('GET');
+      expect(action?.target.actionPlatform.length).toBeGreaterThan(0);
+    }
+
+    const secondaryBatteryPage = CONTENT_PAGES.find((entry) => entry.path === '/camper-elektrik/batterie/');
+    expect(secondaryBatteryPage).toBeDefined();
+    const secondaryGraph = jsonLdFor(secondaryBatteryPage!);
+    const secondaryApp = secondaryGraph['@graph'].find((node) => node['@type'] === 'WebApplication');
+    expect(secondaryApp).toBeDefined();
+    expect('potentialAction' in (secondaryApp ?? {})).toBe(false);
+    expect(secondaryApp?.['softwareVersion']).toBeTruthy();
+    expect(secondaryApp?.['softwareHelp']).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          '@type': 'CreativeWork',
+          url: siteUrl('/ueber-12v-planer/#methodik'),
+        }),
+        expect.objectContaining({
+          '@type': 'CreativeWork',
+          url: siteUrl('/data/capabilities.json'),
+        }),
+      ])
+    );
+  });
+
+  it('gibt strukturiertes TechArticle.about und nicht-exklusives ItemList auf /rechner/ und den 4 Pillar-Hubs aus', () => {
+    const hubPaths = [
+      '/rechner/',
+      '/camper-elektrik/',
+      '/heizung-daemmung/',
+      '/camper-elektrik/laden/',
+      '/wohnmobilzulassung/',
+    ] as const;
+
+    for (const hubPath of hubPaths) {
+      const contentPage = CONTENT_PAGES.find((entry) => entry.path === hubPath);
+      expect(contentPage, `Content-Seite fehlt für ${hubPath}`).toBeDefined();
+      const graph = jsonLdFor(contentPage!);
+      const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
+      const article = graph['@graph'].find((node) => node['@type'] === 'TechArticle');
+      const itemList = graph['@graph'].find((node) => node['@type'] === 'ItemList');
+      expect(webPage, `WebPage fehlt auf ${hubPath}`).toBeDefined();
+      expect(article, `TechArticle fehlt auf ${hubPath}`).toBeDefined();
+      expect(itemList, `ItemList fehlt auf ${hubPath}`).toBeDefined();
+      expect(itemList?.['numberOfItems']).toBe(contentPage!.itemList?.length);
+      expect((itemList?.['numberOfItems'] as number) > 0).toBe(true);
+      const about = article?.['about'] as Record<string, unknown>;
+      expect(about?.['@type']).toBe('DefinedTerm');
+      expect(about?.['@id']).toBe(siteNodeId(`topic-${contentPage!.topicId}`));
+      expect(typeof about?.['name']).toBe('string');
+      expect(typeof about?.['description']).toBe('string');
+    }
+
+    const rechnerHub = CONTENT_PAGES.find((entry) => entry.path === '/rechner/')!;
+    expect(rechnerHub.itemList).toHaveLength(8);
   });
 });

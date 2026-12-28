@@ -35,12 +35,22 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
-import { AlertTriangle, CheckCircle2, HelpCircle, Wrench, X, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  HelpCircle,
+  Wrench,
+  X,
+  Zap,
+} from 'lucide-react';
 import type { AutoWireConflict, AutoWireReport } from '../../lib/autoWire/conflicts';
 import {
   autoWireDiffSummary,
   autoWireEdgeDiff,
   type AutoWireDiffStatus,
+  type AutoWireEdgeDiff,
   type AutoWireEdgeValues,
 } from '../../lib/autoWire/reviewDiff';
 import { toPlainGerman } from './utils/plainGerman';
@@ -89,23 +99,144 @@ const DIFF_STATUS_LABEL: Readonly<Record<AutoWireDiffStatus, string>> = {
 /** Deutsche Zahl ohne `toLocaleString` — stabil in Tests und SSR. */
 const decimal = (value: number): string => String(value).replace('.', ',');
 
+const unchangedCountLabel = (count: number, expanded: boolean): string =>
+  `${count} unveränderte ${count === 1 ? 'Leitung' : 'Leitungen'} ${expanded ? 'ausblenden' : 'anzeigen'}`;
+
 /** Reine Anzeige der Werte EINER Leitung; keine elektrische Rechnung. */
 function EdgeValues({ values }: { values: AutoWireEdgeValues | null }) {
   if (values === null) return <span>—</span>;
   return (
-    <ul className="space-y-0.5">
+    <ul className="space-y-0.5 break-words">
       <li>Querschnitt: {values.crossSection === null ? '—' : `${decimal(values.crossSection)} mm²`}</li>
       <li>Sicherung: {values.fuseSize === null ? '—' : `${decimal(values.fuseSize)} A`}</li>
       <li>
-        Bedingung: {values.conditionLabel} <span className="opacity-80">({values.assessment})</span>
+        Bedingung: {values.conditionLabel}{' '}
+        <span className="text-muted-foreground">· {values.assessment}</span>
       </li>
-      <li>Domäne: {values.domainLabel}</li>
+      <li>Stromkreis: {values.domainLabel}</li>
       {!values.valid && (
         <li className="font-semibold" style={{ color: 'var(--warn-critical)' }}>
           Nicht ausführbar
         </li>
       )}
     </ul>
+  );
+}
+
+/** Desktop-Tabelle (ab `sm:`) und gestapelte Kartenliste (unter `sm:`) für Diff-Zeilen. */
+function EdgeDiffList({ rows, labelledBy }: { rows: readonly AutoWireEdgeDiff[]; labelledBy: string }) {
+  return (
+    <>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-labelledby={labelledBy}
+        className="mt-2 hidden max-h-64 overflow-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:block"
+      >
+        <table className="w-full border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-border">
+              <th scope="col" className="p-1 pr-2 align-top font-semibold">
+                Leitung
+              </th>
+              <th scope="col" className="p-1 pr-2 align-top font-semibold">
+                Vorher
+              </th>
+              <th scope="col" className="p-1 pr-2 align-top font-semibold">
+                Nachher
+              </th>
+              <th scope="col" className="p-1 align-top font-semibold">
+                Begründung
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.id}
+                data-testid="autowire-edge-row"
+                data-edge-id={row.id}
+                data-status={row.status}
+                className="border-b border-border/60 align-top"
+              >
+                <td className="p-1 pr-2">
+                  <strong>{toPlainGerman(row.label)}</strong>
+                  <br />
+                  <span className="text-muted-foreground">{DIFF_STATUS_LABEL[row.status]}</span>
+                </td>
+                <td className="p-1 pr-2">
+                  <EdgeValues values={row.before} />
+                </td>
+                <td className="p-1 pr-2">
+                  <EdgeValues values={row.after} />
+                </td>
+                <td className="p-1">
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {row.reasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                    {/* Klartext-Vertrag (tests/e2e/mobile-geometry.spec.ts:853):
+                        Der Dialog zeigt keine rohen Regel-IDs. Die ID bleibt
+                        maschinenlesbar am Element, der Leser bekommt nur den Grund. */}
+                    {row.conflicts.map((conflict) => (
+                      <li key={`${conflict.ruleId}-${conflict.message}`} data-rule-id={conflict.ruleId}>
+                        {toPlainGerman(conflict.message)}
+                      </li>
+                    ))}
+                  </ul>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <ul className="mt-2 space-y-2 sm:hidden" data-testid="autowire-edge-card-list">
+        {rows.map((row) => (
+          <li
+            key={row.id}
+            data-testid="autowire-edge-card"
+            data-edge-id={row.id}
+            data-status={row.status}
+            className="min-w-0 rounded border border-border bg-card p-3 text-xs"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <strong className="min-w-0 flex-1 break-words text-foreground">
+                {toPlainGerman(row.label)}
+              </strong>
+              <span className="shrink-0 rounded border border-border bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                {DIFF_STATUS_LABEL[row.status]}
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 border-t border-border/60 pt-2">
+              <div className="min-w-0">
+                <div className="mb-1 text-[11px] font-semibold text-muted-foreground">Vorher</div>
+                <EdgeValues values={row.before} />
+              </div>
+              <div className="min-w-0">
+                <div className="mb-1 text-[11px] font-semibold text-muted-foreground">Nachher</div>
+                <EdgeValues values={row.after} />
+              </div>
+            </div>
+            {(row.reasons.length > 0 || row.conflicts.length > 0) && (
+              <div className="mt-2 border-t border-border/60 pt-2">
+                <div className="mb-1 text-[11px] font-semibold text-muted-foreground">Begründung</div>
+                <ul className="list-disc space-y-0.5 pl-4 break-words">
+                  {row.reasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                  {row.conflicts.map((conflict) => (
+                    <li key={`${conflict.ruleId}-${conflict.message}`} data-rule-id={conflict.ruleId}>
+                      {toPlainGerman(conflict.message)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -170,7 +301,6 @@ export function AutoWireReviewModal() {
   const currentNodes = usePlannerStore((state) => state.nodes);
   const apply = usePlannerStore((state) => state.applyAutoWirePreview);
   const dismiss = usePlannerStore((state) => state.dismissAutoWirePreview);
-  const [showDiff, setShowDiff] = useState(true);
 
   // The preview itself is the source of truth. This also opens the dialog when
   // the lazy-loaded modal mounts after the store action; no timing-sensitive
@@ -209,27 +339,49 @@ export function AutoWireReviewModal() {
           preview.report.conflicts
         )
       : [];
-    return { consistent, rows, summary: autoWireDiffSummary(rows) };
+    const activeRows = rows.filter((row) => row.status !== 'unchanged');
+    const unchangedRows = rows.filter((row) => row.status === 'unchanged');
+    return { consistent, rows, activeRows, unchangedRows, summary: autoWireDiffSummary(rows) };
   }, [preview, currentEdges, currentNodes]);
 
-  const handleApply = () => apply();
+  const hasActiveChanges = Boolean(diff?.consistent && diff.activeRows.length > 0);
+  const defaultShowDiff = Boolean(diff && (!diff.consistent || diff.activeRows.length > 0));
+  const [syncedPreview, setSyncedPreview] = useState(preview);
+  const [showDiff, setShowDiff] = useState(defaultShowDiff);
+  const [showUnchanged, setShowUnchanged] = useState(false);
+
+  if (syncedPreview !== preview) {
+    setSyncedPreview(preview);
+    setShowDiff(defaultShowDiff);
+    setShowUnchanged(false);
+  }
+
+  const handleApply = () => {
+    if (!hasActiveChanges) return;
+    apply();
+  };
   const handleCancel = () => dismiss();
 
-  if (!preview || !summary) return null;
+  if (!preview || !summary || !diff) return null;
 
   const hasCritical = summary.critical > 0;
+  const isNoOp = diff.consistent && diff.activeRows.length === 0;
+  const isClean = preview.report.conflicts.length === 0 && preview.report.questions.length === 0;
 
   return (
     <AccessibleDialog
       open={open}
       onClose={handleCancel}
       title="Automatisch verbinden — Vorschlag prüfen"
-      description="Auto-Wire hat einen Vorschlag berechnet. Prüfe die Änderungen vor der Übernahme."
+      description="Die automatische Verkabelung hat einen Vorschlag berechnet. Prüfe die Änderungen vor der Übernahme."
       className="min-h-0 max-w-2xl min-w-0"
     >
-      <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-4 pt-2 text-sm">
+      <div
+        tabIndex={0}
+        className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-4 py-4 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-5"
+      >
         {/* Kennzahlen */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat icon={Zap} tone={{ color: 'var(--ok)' }} label="Neue Leitungen" value={summary.safeNew} />
           <Stat icon={Wrench} tone={{ color: 'var(--warn-info)' }} label="Geheilt" value={summary.healed} />
           <Stat
@@ -244,10 +396,41 @@ export function AutoWireReviewModal() {
             label="Konflikte / Fragen"
             value={summary.warnings + summary.critical + summary.questions}
           />
-        </div>
+        </dl>
+
+        {/* Ruhige Bestätigung bei 0 Änderungen (oder konfliktfreiem Vorschlag) */}
+        {isNoOp && isClean && (
+          <div
+            role="status"
+            data-testid="autowire-noop-notice"
+            className="aw-section flex items-start gap-2.5 text-sm"
+            style={{
+              background: 'color-mix(in srgb, var(--ok) 12%, var(--surface-panel, white))',
+              borderColor: 'color-mix(in srgb, var(--ok) 50%, transparent)',
+              color: 'var(--ok)',
+            }}
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <p>
+              {diff.unchangedRows.length > 0
+                ? 'Der Plan ist bereits vollständig verbunden — keine Änderungen erforderlich. Bestehende Leitungen bleiben unverändert.'
+                : 'Der Plan enthält keine neuen oder geänderten Leitungen — keine Änderungen erforderlich.'}
+            </p>
+          </div>
+        )}
+
+        {isNoOp && !isClean && (
+          <div
+            role="status"
+            data-testid="autowire-noop-notice"
+            className="aw-section border-border bg-muted/40 text-xs text-muted-foreground"
+          >
+            Keine Änderungen an den Leitungen erforderlich — der Vorschlag entspricht dem aktuellen Plan.
+          </div>
+        )}
 
         {conditionedEdges > 0 && (
-          <p className="aw-section text-xs" data-testid="autowire-condition-note">
+          <p className="aw-section border-border text-xs" data-testid="autowire-condition-note">
             <strong>{conditionedEdges} Leitung(en) mit eigener Verlegebedingung:</strong> Querschnitt und
             Sicherung wurden gegen die eigene I_z aus Temperatur, Bündelung oder Datenblatt dimensioniert,
             nicht gegen die 0,7-Pauschale. Ungültige Angaben werden im Plan als „nicht ausführbar" markiert.
@@ -256,102 +439,82 @@ export function AutoWireReviewModal() {
         )}
 
         {/* P0-Nachlauf: Vorher/Nachher je Leitung mit Begründung. */}
-        {diff && (
-          <section aria-labelledby="aw-diff-heading" className="aw-section">
-            <button
-              type="button"
-              onClick={() => setShowDiff((value) => !value)}
-              aria-expanded={showDiff}
-              aria-controls="aw-diff-body"
-              className="flex w-full items-center justify-between gap-2 text-left font-semibold"
-            >
-              <span id="aw-diff-heading">Änderungen je Leitung</span>
-              <span className="text-xs font-normal opacity-80">{diff.summary}</span>
-            </button>
-            <div id="aw-diff-body" hidden={!showDiff} data-testid="autowire-edge-diff">
-              {!diff.consistent && (
-                <p className="mt-2 text-xs" style={{ color: 'var(--warn-warning)' }}>
-                  Der Plan hat sich seit der Vorschau geändert. Vorher-Werte sind nicht mehr eindeutig
-                  zuordenbar und werden deshalb nicht angezeigt — bitte den Vorschlag verwerfen und neu
-                  berechnen.
-                </p>
+        <section className="aw-section border-border bg-muted/20">
+          <button
+            type="button"
+            onClick={() => setShowDiff((value) => !value)}
+            aria-expanded={showDiff}
+            aria-controls="aw-diff-body"
+            className="flex w-full items-center justify-between gap-2 text-left font-semibold"
+          >
+            <span id="aw-diff-heading">Änderungen je Leitung</span>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+              {isNoOp && diff.unchangedRows.length > 0
+                ? unchangedCountLabel(diff.unchangedRows.length, showDiff)
+                : diff.summary}
+              {showDiff ? (
+                <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               )}
-              {diff.consistent && diff.rows.length === 0 && (
-                <p className="mt-2 text-xs opacity-80">Der Vorschlag enthält keine Leitungen.</p>
-              )}
-              {diff.consistent && diff.rows.length > 0 && (
-                <div className="mt-2 max-h-64 overflow-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-border">
-                        <th scope="col" className="p-1 pr-2 align-top font-semibold">
-                          Leitung
-                        </th>
-                        <th scope="col" className="p-1 pr-2 align-top font-semibold">
-                          Vorher
-                        </th>
-                        <th scope="col" className="p-1 pr-2 align-top font-semibold">
-                          Nachher
-                        </th>
-                        <th scope="col" className="p-1 align-top font-semibold">
-                          Begründung
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {diff.rows.map((row) => (
-                        <tr
-                          key={row.id}
-                          data-testid="autowire-edge-row"
-                          data-edge-id={row.id}
-                          data-status={row.status}
-                          className="border-b border-border/60 align-top"
-                        >
-                          <td className="p-1 pr-2">
-                            <strong>{toPlainGerman(row.label)}</strong>
-                            <br />
-                            <code className="opacity-70">{toPlainGerman(row.id)}</code>
-                            <br />
-                            <span className="opacity-80">{DIFF_STATUS_LABEL[row.status]}</span>
-                          </td>
-                          <td className="p-1 pr-2">
-                            <EdgeValues values={row.before} />
-                          </td>
-                          <td className="p-1 pr-2">
-                            <EdgeValues values={row.after} />
-                          </td>
-                          <td className="p-1">
-                            <ul className="list-disc space-y-0.5 pl-4">
-                              {row.reasons.map((reason) => (
-                                <li key={reason}>{reason}</li>
-                              ))}
-                              {/* Klartext-Vertrag (tests/e2e/mobile-geometry.spec.ts:853):
-                                  Der Dialog zeigt keine rohen Regel-IDs. Die ID bleibt
-                                  maschinenlesbar am Element, der Leser bekommt nur den Grund. */}
-                              {row.conflicts.map((conflict) => (
-                                <li
-                                  key={`${conflict.ruleId}-${conflict.message}`}
-                                  data-rule-id={conflict.ruleId}
-                                >
-                                  {toPlainGerman(conflict.message)}
-                                </li>
-                              ))}
-                            </ul>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <p className="mt-2 text-xs opacity-80">
-                Alle Werte stammen aus dem Vorschlag bzw. dem aktuellen Plan; die Anzeige berechnet keine
-                Querschnitte oder Sicherungen. Keine normgeprüfte Auslegung — alle Berechnungen basieren auf
-                den hinterlegten Tabellenwerten.
+            </span>
+          </button>
+          {isNoOp && !showDiff && diff.unchangedRows.length > 0 && (
+            <p className="mt-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+              Keine Änderungen an Querschnitt, Sicherung oder Verlegebedingung. Alle Werte basieren auf den
+              hinterlegten Tabellenwerten.
+            </p>
+          )}
+          <div id="aw-diff-body" hidden={!showDiff} data-testid="autowire-edge-diff">
+            {!diff.consistent && (
+              <p className="mt-2 text-xs" style={{ color: 'var(--warn-warning)' }}>
+                Der Plan hat sich seit der Vorschau geändert. Vorher-Werte sind nicht mehr eindeutig
+                zuordenbar und werden deshalb nicht angezeigt — bitte den Vorschlag verwerfen und neu
+                berechnen.
               </p>
-            </div>
-          </section>
-        )}
+            )}
+            {diff.consistent && diff.rows.length === 0 && (
+              <p className="mt-2 text-xs text-muted-foreground">Der Vorschlag enthält keine Leitungen.</p>
+            )}
+            {diff.consistent && diff.activeRows.length > 0 && (
+              <EdgeDiffList rows={diff.activeRows} labelledBy="aw-diff-heading" />
+            )}
+            {diff.consistent && diff.activeRows.length > 0 && diff.unchangedRows.length > 0 && (
+              <div className="mt-3 border-t border-border/60 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowUnchanged((value) => !value)}
+                  aria-expanded={showUnchanged}
+                  aria-controls="aw-unchanged-body"
+                  data-testid="autowire-unchanged-toggle"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                >
+                  <span id="aw-unchanged-heading">
+                    {unchangedCountLabel(diff.unchangedRows.length, showUnchanged)}
+                  </span>
+                  {showUnchanged ? (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+                {showUnchanged && (
+                  <div id="aw-unchanged-body" data-testid="autowire-unchanged-rows">
+                    <EdgeDiffList rows={diff.unchangedRows} labelledBy="aw-unchanged-heading" />
+                  </div>
+                )}
+              </div>
+            )}
+            {diff.consistent && isNoOp && diff.unchangedRows.length > 0 && (
+              <EdgeDiffList rows={diff.unchangedRows} labelledBy="aw-diff-heading" />
+            )}
+            <p className="mt-2 text-xs text-muted-foreground">
+              Alle Werte stammen aus dem Vorschlag bzw. dem aktuellen Plan; die Anzeige berechnet keine
+              Querschnitte oder Sicherungen. Keine normgeprüfte Auslegung — alle Berechnungen basieren auf den
+              hinterlegten Tabellenwerten.
+            </p>
+          </div>
+        </section>
 
         {/* Fragen */}
         {preview.report.questions.length > 0 && (
@@ -413,7 +576,7 @@ export function AutoWireReviewModal() {
 
         {/* Konflikte */}
         {preview.report.conflicts.length > 0 && (
-          <section aria-labelledby="aw-conflicts-heading" className="space-y-2">
+          <section className="space-y-2">
             <h3
               id="aw-conflicts-heading"
               className="flex items-center gap-2 font-semibold"
@@ -422,16 +585,23 @@ export function AutoWireReviewModal() {
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
               Hinweise und Konflikte ({preview.report.conflicts.length})
             </h3>
-            <ul className="max-h-64 space-y-2 overflow-auto pr-1" role={hasCritical ? 'alert' : undefined}>
-              {preview.report.conflicts.map((conflict, i) => (
-                <ConflictItem key={`${conflict.ruleId}-${i}`} conflict={conflict} />
-              ))}
-            </ul>
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="aw-conflicts-heading"
+              className="max-h-64 overflow-auto pr-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <ul className="space-y-2">
+                {preview.report.conflicts.map((conflict, i) => (
+                  <ConflictItem key={`${conflict.ruleId}-${i}`} conflict={conflict} />
+                ))}
+              </ul>
+            </div>
           </section>
         )}
 
-        {/* Erklärung bei leerer Liste */}
-        {preview.report.conflicts.length === 0 && preview.report.questions.length === 0 && (
+        {/* Erklärung bei konfliktfreiem Vorschlag mit aktiven Änderungen */}
+        {!isNoOp && isClean && (
           <p
             className="aw-section"
             style={{
@@ -446,16 +616,28 @@ export function AutoWireReviewModal() {
             bleiben unverändert.
           </p>
         )}
+      </div>
 
-        {/* Aktionen */}
-        <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          <Button variant="outline" onClick={handleCancel} aria-label="Vorschlag verwerfen">
+      {/* Fixierte Fußzeile — bleibt außerhalb des Scrollbereichs (AccessibleDialog-Vertrag) */}
+      <div
+        data-testid="autowire-review-footer"
+        className="flex shrink-0 flex-col gap-3 border-t border-border bg-card px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+      >
+        <span className="min-w-0 text-xs text-muted-foreground">
+          {!hasActiveChanges
+            ? 'Keine Änderungen zu übernehmen'
+            : 'Alle Änderungen lassen sich mit einem Schritt rückgängig machen'}
+        </span>
+        <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3">
+          <Button type="button" variant="outline" onClick={handleCancel} className="min-h-11">
             Abbrechen
           </Button>
           <Button
+            type="button"
             variant={hasCritical ? 'destructive' : 'default'}
             onClick={handleApply}
-            aria-label="Vorschlag auf den Plan anwenden"
+            disabled={!hasActiveChanges}
+            className="min-h-11"
           >
             {hasCritical ? 'Trotzdem anwenden' : 'Vorschlag anwenden'}
           </Button>
@@ -481,17 +663,11 @@ function Stat({
       className="rounded border border-border p-2 text-center"
       style={{ background: 'color-mix(in srgb, var(--surface-panel, white) 60%, transparent)' }}
     >
-      <div
-        className="flex items-center justify-center gap-1 text-xs font-semibold"
-        style={tone}
-        aria-hidden="true"
-      >
-        <Icon className="h-3.5 w-3.5" />
+      <dt className="flex items-center justify-center gap-1 text-xs font-semibold" style={tone}>
+        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
         {label}
-      </div>
-      <div className="mt-0.5 text-xl font-bold text-foreground" aria-label={`${value} ${label}`}>
-        {value}
-      </div>
+      </dt>
+      <dd className="mt-0.5 text-xl font-bold text-foreground">{value}</dd>
     </div>
   );
 }

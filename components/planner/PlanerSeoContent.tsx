@@ -4,9 +4,17 @@ import { ChevronDown } from 'lucide-react';
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
 import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
 import { RichText } from '@/components/seo/RichText';
+import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { pageByPath } from '@/lib/seo/inventory';
+import { formatHyphenatedVoltageList } from '@/lib/voltageFormat';
 
-import { PLANER_FAQ, PLANER_FUNKTIONEN, PLANER_PRUEFUNG, PLANER_SCHRITTE } from './planerSeoTexte';
+import {
+  PLANER_FAQ,
+  PLANER_FUNKTIONEN,
+  PLANER_PRUEFUNG,
+  PLANER_SCHRITTE,
+  PLANER_WISSENSLINKS,
+} from './planerSeoTexte';
 import { PLANNER_TEMPLATES } from './templates';
 
 /**
@@ -20,34 +28,7 @@ if (!PLANER_SEITE) throw new Error('Route "/planer/" fehlt im SEO-Inventar.');
 
 /** Name der aktuellen Seite in der sichtbaren Brotkrume. */
 const PLANER_BROTKRUME = PLANER_SEITE.h1;
-
-/**
- * Die vier Wissensseiten, die zu den Fragen unter der Zeichenfläche passen.
- * Jeder Eintrag nennt die Frage als Ankertext; das Ziel steht als Pfad aus
- * derselben Ordnung wie das Seiteninventar (`/camper-elektrik/…`).
- */
-const PLANER_WISSENSLINKS: readonly { href: string; label: string; description?: string }[] = [
-  {
-    href: '/camper-elektrik/kabelquerschnitt/',
-    label: 'Kabelquerschnitt im Camper richtig wählen',
-    description: 'warum Strom und Länge gemeinsam den Querschnitt bestimmen.',
-  },
-  {
-    href: '/camper-elektrik/sicherungen/',
-    label: 'Sicherungen und Schutzorgane im 12-V-Kreis',
-    description: 'welche Sicherung zu welcher Leitung gehört — und wo sie sitzt.',
-  },
-  {
-    href: '/camper-elektrik/ladebooster/',
-    label: 'Ladebooster im Camper auslegen',
-    description: 'Ladung aus der Lichtmaschine: Trennrelais oder DC-DC, 30 A oder 50 A.',
-  },
-  {
-    href: '/camper-elektrik/schaltplan/',
-    label: 'Camper-Schaltplan aufbauen und prüfen',
-    description: 'die Reihenfolge vom Batteriepol bis zum Verbraucher.',
-  },
-];
+const DC_HYPHEN_UND = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'und');
 
 /**
  * Statischer Inhalt unterhalb des Planers auf `/planer/` (siehe
@@ -85,9 +66,9 @@ export function PlanerSeoContent() {
           </h2>
           <p className="mt-3 max-w-3xl leading-relaxed text-muted-foreground">
             Ein kostenloses Programm für den Camper-Schaltplan ist dieser 12V-Planer: Er zeichnet die
-            komplette 12V- und 24V-Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit. Jede
-            Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede Quelle
-            ihre Sicherung, jede Batterie ihre Energiebilanz. Die{' '}
+            komplette {DC_HYPHEN_UND}Anlage deines Campers als Schaltplan und rechnet dabei elektrisch mit.
+            Jede Leitung bekommt ihren Kabelquerschnitt aus Spannungsabfall und Strombelastbarkeit, jede
+            Quelle ihre Sicherung, jede Batterie ihre Energiebilanz. Die{' '}
             <Link
               href="/camper-elektrik/kabelquerschnitt/"
               className="underline underline-offset-2 hover:text-foreground"
@@ -180,8 +161,8 @@ export function PlanerSeoContent() {
           <p className="mt-3 max-w-3xl leading-relaxed text-muted-foreground">
             Beim ersten Besuch konfigurierst du deine Stromquellen und Geräte direkt im Einstiegs-Assistenten
             — der Planer verdrahtet daraus sofort deinen passenden 12V-Schaltplan. Alternativ liegt das
-            klassische Kastenwagen-Setup als Beispiel bereit, und die drei Ausbaustufen laden per Klick — auch
-            direkt aus dem Ratgeber heraus:
+            klassische Kastenwagen-Setup als Beispiel bereit, und alle {PLANNER_TEMPLATES.length} Vorlagen
+            laden per Klick — auch direkt aus dem Ratgeber heraus:
           </p>
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             {PLANNER_TEMPLATES.map((template) => (

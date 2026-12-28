@@ -59,13 +59,6 @@ let runNumber = 0;
 let previous = new Map<string, string>();
 let traceSequence = 0;
 
-/** Zähler und Vergleichsbasis zurücksetzen (Tests, Planwechsel). */
-export function resetRoutingDebug(): void {
-  runNumber = 0;
-  previous = new Map();
-  traceSequence = 0;
-}
-
 export type RoutingDebugSnapshot = {
   routable: NodeGeometrySnapshot[];
   presentation: NodeGeometrySnapshot[];

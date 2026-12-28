@@ -4,12 +4,12 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 70,
+          "crossSection": 120,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseSize": 100,
+          "fuseSize": 160,
           "fuseType": "mrbf",
-          "fuseWarning": true,
+          "fuseWarning": false,
           "length": 0.2,
           "lengthIsAssumption": true
         },
@@ -26,7 +26,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 25,
-          "fuseType": "mrbf",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -56,10 +55,10 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 70,
+          "crossSection": 120,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseWarning": true,
+          "fuseWarning": false,
           "length": 0.2,
           "lengthIsAssumption": true
         },
@@ -72,10 +71,10 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 70,
+          "crossSection": 120,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseWarning": true,
+          "fuseWarning": false,
           "length": 0.2,
           "lengthIsAssumption": true
         },
@@ -88,10 +87,10 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 70,
+          "crossSection": 120,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseWarning": true,
+          "fuseWarning": false,
           "length": 0.5,
           "lengthIsAssumption": true
         },
@@ -108,7 +107,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "mrbf",
           "fuseWarning": false,
           "length": 1,
           "lengthIsAssumption": true
@@ -126,7 +124,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "mrbf",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -156,12 +153,12 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 70,
+          "crossSection": 120,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseSize": 100,
+          "fuseSize": 160,
           "fuseType": "mrbf",
-          "fuseWarning": true,
+          "fuseWarning": false,
           "length": 1,
           "lengthIsAssumption": true
         },
@@ -174,10 +171,10 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 70,
+          "crossSection": 120,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
-          "fuseWarning": true,
+          "fuseWarning": false,
           "length": 1,
           "lengthIsAssumption": true
         },
@@ -207,26 +204,11 @@
           "autoWired": true,
           "crossSection": 2.5,
           "edgeDomain": "AC_230V",
-          "fuseSize": 7.5,
-          "length": 2,
-          "lengthIsAssumption": true
-        },
-        "id": "e-auto-ac-13",
-        "source": "shore-1",
-        "sourceHandle": "plus",
-        "target": "inverter-1",
-        "targetHandle": "ac_in"
-      },
-      {
-        "data": {
-          "autoWired": true,
-          "crossSection": 2.5,
-          "edgeDomain": "AC_230V",
           "fuseSize": 5,
           "length": 2,
           "lengthIsAssumption": true
         },
-        "id": "e-auto-ac-14",
+        "id": "e-auto-ac-13",
         "source": "shore-1",
         "sourceHandle": "plus",
         "target": "accharger-1",
@@ -249,6 +231,7 @@
       {
         "data": {
           "label": "Plus-Schiene",
+          "rating": 250,
           "role": "positive"
         },
         "id": "auto:0:plus-schiene",
@@ -261,6 +244,7 @@
       {
         "data": {
           "label": "Minus-Schiene",
+          "rating": 250,
           "role": "negative"
         },
         "id": "auto:1:minus-schiene",
@@ -284,7 +268,8 @@
       },
       {
         "data": {
-          "label": "Smart Shunt"
+          "label": "Smart Shunt",
+          "rating": 500
         },
         "id": "auto:3:smart-shunt",
         "position": {
@@ -371,15 +356,15 @@
   "electrical": {
     "cumulativeDrops": {
       "accharger-1": 0,
-      "auto:0:plus-schiene": 0.03,
-      "auto:1:minus-schiene": 0.052,
-      "auto:2:12v-sicherungskasten": 0.145,
-      "auto:3:smart-shunt": 0.015,
-      "auto:4:batterie-hauptschalter": 0.015,
+      "auto:0:plus-schiene": 0.017,
+      "auto:1:minus-schiene": 0.031,
+      "auto:2:12v-sicherungskasten": 0.132,
+      "auto:3:smart-shunt": 0.009,
+      "auto:4:batterie-hauptschalter": 0.009,
       "battery-1": 0,
       "cons-230v": 0,
-      "cons-fridge": 0.352,
-      "inverter-1": 0.125,
+      "cons-fridge": 0.339,
+      "inverter-1": 0.073,
       "shore-1": 0
     },
     "edgeCurrents": {
@@ -395,8 +380,7 @@
       "e-auto-8": 147.06,
       "e-auto-9": 147.06,
       "e-auto-ac-12": 5.22,
-      "e-auto-ac-13": 5.22,
-      "e-auto-ac-14": 1.55
+      "e-auto-ac-13": 1.55
     },
     "systemVoltage": 12.8
   },
@@ -698,8 +682,8 @@
     },
     "e-auto-8": {
       "bends": 8,
-      "crossings": 3,
-      "length": 1207.2,
+      "crossings": 2,
+      "length": 1191.2,
       "usedSearch": "astar",
       "waypoints": [
         {
@@ -724,14 +708,14 @@
         },
         {
           "x": 302,
-          "y": 38
+          "y": 46
         },
         {
-          "x": 621,
-          "y": 38
+          "x": 666,
+          "y": 46
         },
         {
-          "x": 621,
+          "x": 666,
           "y": 204
         },
         {
@@ -793,38 +777,6 @@
       ]
     },
     "e-auto-ac-13": {
-      "bends": 4,
-      "crossings": 1,
-      "length": 596,
-      "usedSearch": "astar",
-      "waypoints": [
-        {
-          "x": 272,
-          "y": 96
-        },
-        {
-          "x": 366,
-          "y": 96
-        },
-        {
-          "x": 366,
-          "y": 14
-        },
-        {
-          "x": 653,
-          "y": 14
-        },
-        {
-          "x": 653,
-          "y": 120
-        },
-        {
-          "x": 680,
-          "y": 120
-        }
-      ]
-    },
-    "e-auto-ac-14": {
       "bends": 2,
       "crossings": 1,
       "length": 132,
@@ -835,11 +787,11 @@
           "y": 96
         },
         {
-          "x": 332,
+          "x": 356,
           "y": 96
         },
         {
-          "x": 332,
+          "x": 356,
           "y": 120
         },
         {

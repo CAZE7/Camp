@@ -28,6 +28,7 @@ const nodes = new Map<string, ConnectionNode>(
     node('pump', 'pump'),
     // AUDIT V1: Typen, die der Planer nicht (oder nicht hier) kennt.
     node('roofwin', 'roofWindow'),
+    node('conduit', 'conduit'),
     node('unknown', 'dachluke'),
     node('lifelife', 'battery', { chemistry: 'LiFePO4' }),
     node('agm', 'battery', { chemistry: 'AGM' }),
@@ -140,6 +141,25 @@ describe('V1 — Verbindungsregeln sind deny-by-default', () => {
   it('lehnt nicht-elektrische Bauteile im Stromplan ab (Dachfenster → Batterie)', () => {
     expect(check(conn('roofwin', 'bat', 'plus', 'plus'))).toBe(false);
     expect(check(conn('bat', 'roofwin', 'plus', 'plus'))).toBe(false);
+  });
+
+  it('lehnt Leerrohre als Endpunkt mit non-connectable-node ab', () => {
+    expect(
+      evaluateConnection({
+        connection: conn('bat', 'conduit', 'plus', 'in'),
+        getNode: (id) => nodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      })
+    ).toEqual({ allowed: false, reason: 'non-connectable-node' });
+    expect(
+      evaluateConnection({
+        connection: conn('conduit', 'con', 'out', 'plus'),
+        getNode: (id) => nodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      })
+    ).toEqual({ allowed: false, reason: 'non-connectable-node' });
   });
 
   it('lehnt fehlende Endpunkte ab', () => {
@@ -496,5 +516,181 @@ describe('evaluateConnection — strukturierte Ablehnungsgründe', () => {
     // Untypisierte Alt-Sammelschiene bleibt verbindbar, bis eine Rolle gewählt wird
     expect(checkSp(conn('bat', 'legacyRail', 'plus', 'plus'))).toEqual({ allowed: true });
     expect(checkSp(conn('bat', 'legacyRail', 'minus', 'minus'))).toEqual({ allowed: true });
+  });
+
+  describe('230-V-Rückspeiseschutz (ac-dual-source-backfeed)', () => {
+    const acNodes = new Map<string, ConnectionNode>([
+      ['shore', node('shore', 'shorePower')],
+      ['inv', node('inv', 'inverter')],
+      ['combi', node('combi', 'inverter', { hasTransferSwitch: true })],
+      ['atsOk', node('atsOk', 'transferSwitch', { interlocked: true, transferSwitchAmps: 16 })],
+      ['atsOpen', node('atsOpen', 'transferSwitch', { interlocked: false, transferSwitchAmps: 16 })],
+      ['atsOmitted', node('atsOmitted', 'transferSwitch', { transferSwitchAmps: 16 })],
+      ['acCharger', node('acCharger', 'acBatteryCharger')],
+      ['tv', node('tv', 'consumer230v')],
+      ['tv2', node('tv2', 'consumer230v')],
+    ]);
+
+    const evalAc = (
+      c: ReturnType<typeof conn>,
+      activeEdges: Array<{
+        source: string;
+        target: string;
+        sourceHandle?: string | null;
+        targetHandle?: string | null;
+      }> = []
+    ) =>
+      evaluateConnection({
+        connection: c,
+        getNode: (id) => acNodes.get(id),
+        viewMode: 'electric',
+        activeEdges,
+      });
+
+    it('blockiert shorePower + inverter direkt am selben consumer230v als ac-dual-source-backfeed', () => {
+      const existing = [{ source: 'shore', target: 'tv', sourceHandle: 'plus', targetHandle: 'plus' }];
+      expect(evalAc(conn('inv', 'tv', 'plus', 'plus'), existing)).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+    });
+
+    it('blockiert shorePower + inverter am selben acBatteryCharger und direkte AC-Quellen-Kopplung', () => {
+      const existing = [
+        { source: 'shore', target: 'acCharger', sourceHandle: 'plus', targetHandle: 'ac_in' },
+      ];
+      expect(evalAc(conn('inv', 'acCharger', 'plus', 'ac_in'), existing)).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+      // Direkte Kopplung Wechselrichter-Ausgang → Landstrom
+      expect(evalAc(conn('inv', 'shore', 'plus', 'plus'), [])).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+    });
+
+    it('blockiert zweite AC-Quelle an nicht verriegelter oder unkonfigurierter transferSwitch', () => {
+      expect(
+        evalAc(conn('inv', 'atsOpen', 'plus', 'ac_inv_in'), [
+          { source: 'shore', target: 'atsOpen', sourceHandle: 'plus', targetHandle: 'ac_shore_in' },
+        ])
+      ).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+
+      expect(
+        evalAc(conn('inv', 'atsOmitted', 'plus', 'ac_inv_in'), [
+          { source: 'shore', target: 'atsOmitted', sourceHandle: 'plus', targetHandle: 'ac_shore_in' },
+        ])
+      ).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+    });
+
+    it('erlaubt verriegelte transferSwitch (interlocked: true) zwischen shorePower, inverter und consumer230v', () => {
+      const e1 = { source: 'shore', target: 'atsOk', sourceHandle: 'plus', targetHandle: 'ac_shore_in' };
+      const e2 = { source: 'inv', target: 'atsOk', sourceHandle: 'plus', targetHandle: 'ac_inv_in' };
+      expect(evalAc(conn('inv', 'atsOk', 'plus', 'ac_inv_in'), [e1])).toEqual({ allowed: true });
+      expect(evalAc(conn('atsOk', 'tv', 'ac_out', 'plus'), [e1, e2])).toEqual({ allowed: true });
+    });
+
+    it('blockiert zwei Quellen an derselben Eingangsklemme und Rückspeisung auf ac_out einer verriegelten transferSwitch', () => {
+      // 1. Zweite Quelle auf atsOk:ac_shore_in
+      expect(
+        evalAc(conn('inv', 'atsOk', 'plus', 'ac_shore_in'), [
+          { source: 'shore', target: 'atsOk', sourceHandle: 'plus', targetHandle: 'ac_shore_in' },
+        ])
+      ).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+
+      // 2. Zweite Quelle auf atsOk:ac_inv_in
+      expect(
+        evalAc(conn('shore', 'atsOk', 'plus', 'ac_inv_in'), [
+          { source: 'inv', target: 'atsOk', sourceHandle: 'plus', targetHandle: 'ac_inv_in' },
+        ])
+      ).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+
+      // 3. Externe Quelle rückgespeist auf atsOk:ac_out
+      expect(evalAc(conn('shore', 'atsOk', 'plus', 'ac_out'), [])).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+      expect(evalAc(conn('inv', 'atsOk', 'plus', 'ac_out'), [])).toEqual({
+        allowed: false,
+        reason: 'ac-dual-source-backfeed',
+      });
+    });
+
+    it('erlaubt Kombi-Wechselrichter mit Landstrom am ac_in und 230-V-Verbraucher am Ausgang', () => {
+      const e1 = { source: 'shore', target: 'combi', sourceHandle: 'plus', targetHandle: 'ac_in' };
+      expect(evalAc(conn('shore', 'combi', 'plus', 'ac_in'), [])).toEqual({ allowed: true });
+      expect(evalAc(conn('combi', 'tv', 'plus', 'plus'), [e1])).toEqual({ allowed: true });
+    });
+
+    it('erlaubt getrennte 230-V-Stromkreise (shorePower → tv, inverter → tv2)', () => {
+      const existing = [{ source: 'shore', target: 'tv', sourceHandle: 'plus', targetHandle: 'plus' }];
+      expect(evalAc(conn('inv', 'tv2', 'plus', 'plus'), existing)).toEqual({ allowed: true });
+    });
+
+    it('ignoreEdgeId schließt die verschobene Kante aus Duplikat- und AC-Backfeed-Prüfungen aus', () => {
+      const existing = [
+        { id: 'e-ac-1', source: 'shore', target: 'tv', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      // Ohne ignoreEdgeId gilt dieselbe Verbindung als Duplikat
+      expect(
+        evaluateConnection({
+          connection: conn('shore', 'tv', 'plus', 'plus'),
+          getNode: (id) => acNodes.get(id),
+          viewMode: 'electric',
+          activeEdges: existing,
+        })
+      ).toEqual({ allowed: false, reason: 'duplicate-edge' });
+
+      // Mit ignoreEdgeId wird die bewegte Kante beim Rückfall auf denselben Anschluss nicht blockiert
+      expect(
+        evaluateConnection({
+          connection: conn('shore', 'tv', 'plus', 'plus'),
+          getNode: (id) => acNodes.get(id),
+          viewMode: 'electric',
+          activeEdges: existing,
+          ignoreEdgeId: 'e-ac-1',
+        })
+      ).toEqual({ allowed: true });
+
+      // Umhängen einer AC-Leitung auf eine andere AC-Quelle (shore → tv wird zu inv → tv)
+      // darf keinen falschen ac-dual-source-backfeed gegen sich selbst auslösen
+      expect(
+        evaluateConnection({
+          connection: conn('inv', 'tv', 'plus', 'plus'),
+          getNode: (id) => acNodes.get(id),
+          viewMode: 'electric',
+          activeEdges: existing,
+          ignoreEdgeId: 'e-ac-1',
+        })
+      ).toEqual({ allowed: true });
+
+      // Besteht eine WEITERE AC-Quelle am selben Verbraucher, bleibt der echte Backfeed blockiert
+      const withSecondEdge = [
+        { id: 'e-ac-1', source: 'shore', target: 'tv2', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'e-ac-2', source: 'shore', target: 'tv', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      expect(
+        evaluateConnection({
+          connection: conn('inv', 'tv', 'plus', 'plus'),
+          getNode: (id) => acNodes.get(id),
+          viewMode: 'electric',
+          activeEdges: withSecondEdge,
+          ignoreEdgeId: 'e-ac-1',
+        })
+      ).toEqual({ allowed: false, reason: 'ac-dual-source-backfeed' });
+    });
   });
 });

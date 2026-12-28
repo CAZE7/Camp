@@ -391,7 +391,8 @@ describe('WarningCenter — gemeinsamer Prüf-Einstieg mit Kabeltrassen', () => 
     const section = screen.getByTestId('routing-status-invalid');
     expect(section).toHaveTextContent('Kabeltrassen');
     expect(section).toHaveTextContent('Routing nicht verifiziert: 1 Regelverletzung');
-    expect(section).toHaveTextContent('I1 Bauteil-Kollisionen: 1');
+    expect(section).toHaveTextContent('Bauteil-Kollisionen: 1');
+    expect(section.textContent).not.toMatch(/\bI[123]\b/);
   });
 
   it('zeigt den Einstieg auch ohne Planungsbefunde, wenn die Trassen Befunde haben', () => {
@@ -419,6 +420,24 @@ describe('WarningCenter — gemeinsamer Prüf-Einstieg mit Kabeltrassen', () => 
 
     const chip = screen.getByRole('button', { name: /Planungsprüfung öffnen/ });
     expect(chip).toHaveTextContent(/^1 von 3 kritisch$/);
+  });
+
+  it('bleibt geöffnet, wenn Planungsbefunde auf 0 fallen, solange Routing-Befunde aktiv sind, und schließt erst wenn auch diese behoben sind', () => {
+    publishInvalidRouting();
+    const { rerender } = render(<WarningCenter warnings={[warning()]} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Planungsprüfung öffnen/ }));
+    expect(screen.getByRole('dialog', { name: 'Planungsprüfung' })).toBeInTheDocument();
+
+    rerender(<WarningCenter warnings={[]} />);
+    expect(screen.getByRole('dialog', { name: 'Planungsprüfung' })).toBeInTheDocument();
+    expect(screen.getByTestId('routing-status-invalid')).toBeInTheDocument();
+
+    act(() => {
+      clearCableRoutes();
+    });
+    expect(screen.queryByRole('dialog', { name: 'Planungsprüfung' })).not.toBeInTheDocument();
+    expect(screen.getByText('Keine Hinweise')).toBeInTheDocument();
   });
 });
 

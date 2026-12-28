@@ -8,7 +8,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 7.5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 0.2,
           "lengthIsAssumption": true
@@ -74,7 +73,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 7.5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 1,
           "lengthIsAssumption": true
@@ -92,7 +90,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -126,7 +123,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -158,6 +154,7 @@
       {
         "data": {
           "label": "Plus-Schiene",
+          "rating": 250,
           "role": "positive"
         },
         "id": "auto:0:plus-schiene",
@@ -170,6 +167,7 @@
       {
         "data": {
           "label": "Minus-Schiene",
+          "rating": 250,
           "role": "negative"
         },
         "id": "auto:1:minus-schiene",
@@ -181,7 +179,8 @@
       },
       {
         "data": {
-          "label": "Smart Shunt"
+          "label": "Smart Shunt",
+          "rating": 500
         },
         "id": "auto:2:smart-shunt",
         "position": {

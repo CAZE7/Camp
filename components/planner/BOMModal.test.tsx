@@ -1,9 +1,10 @@
-import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BOMModal } from './BOMModal';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { PX_PER_METER } from '../../lib/units';
-import { requestBomModalOpen } from './utils/bomModalEvents';
+import { requestBomModalOpen } from './utils/modalEvents';
+import * as sharePlanModule from '../../store/sharePlan';
 
 /**
  * AUDIT L1 — die Stückliste nennt Längen und muss ihre Quelle kennen.
@@ -30,6 +31,12 @@ const openBom = () => {
   act(() => {
     window.dispatchEvent(new CustomEvent('show-bom-modal'));
   });
+};
+
+const openExportMenu = async () => {
+  const trigger = await screen.findByTestId('bom-export-menu-trigger');
+  fireEvent.click(trigger);
+  return trigger;
 };
 
 describe('BOMModal — Längen mit Quelle (AUDIT L1)', () => {
@@ -194,6 +201,7 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     const status = await screen.findByTestId('bom-release-status');
     expect(status).toHaveAttribute('data-status', 'gesperrt');
     expect(screen.getByTestId('bom-blockers')).toHaveTextContent(/Leitung Batterie → Kühlbox/);
+    await openExportMenu();
     expect(screen.getByTestId('bom-export-csv')).toBeDisabled();
   });
 
@@ -207,30 +215,38 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     expect(status).not.toHaveAttribute('data-status', 'gesperrt');
     // Ein Plan mit nur Bauteilen, ohne Leitungen, gilt nicht als geprüft.
     expect(status).toHaveTextContent(/Dokumentstatus/);
+    await openExportMenu();
     expect(screen.getByTestId('bom-export-csv')).not.toBeDisabled();
   });
 
-  it('rendert eine kompakte horizontale Desktop-Aktionsleiste mit Druckbericht als einzigem Primär-CTA und Schließen als Ghost-Button links', async () => {
+  it('rendert eine kompakte einzeilige Fußleiste mit Druckbericht als einzigem Primär-CTA, Exportieren-Menü und Schließen als Ghost-Button links', async () => {
     act(() => {
       usePlannerStore.getState().setEdges([]);
     });
     render(<BOMModal />);
     openBom();
     const actions = await screen.findByTestId('bom-actions');
-    expect(actions.className).toContain('sm:flex-row');
+    expect(actions.className).toContain('flex-row');
     expect(actions.className).toContain('sm:justify-between');
 
     const closeBtn = screen.getByRole('button', { name: 'Schließen' });
+    const exportTrigger = screen.getByTestId('bom-export-menu-trigger');
     const printBtn = screen.getByTestId('bom-print-report');
-    const csvBtn = screen.getByTestId('bom-export-csv');
-    const copyBtn = screen.getByRole('button', { name: 'Forum-Zusammenfassung kopieren' });
 
     // Schließen ist Ghost-Button (kein bg-primary), Druckbericht ist der einzige Primär-CTA (bg-primary)
     expect(closeBtn.className).not.toContain('bg-primary');
     expect(closeBtn.className).toContain('hover:bg-accent');
+    expect(closeBtn.className).toContain('hidden');
+    expect(closeBtn.className).toContain('sm:inline-flex');
     expect(printBtn.className).toContain('bg-primary');
-    expect(csvBtn.className).not.toContain('bg-primary');
-    expect(copyBtn.className).not.toContain('bg-primary');
+    expect(exportTrigger.className).not.toContain('bg-primary');
+    expect(exportTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(exportTrigger);
+    expect(exportTrigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('bom-export-csv').className).not.toContain('bg-primary');
+    expect(screen.getByTestId('bom-copy-markdown').className).not.toContain('bg-primary');
+    expect(screen.getByTestId('bom-copy-json').className).not.toContain('bg-primary');
 
     // Einheitliche Zählerzeile ist im Dokumentstatus sichtbar
     expect(screen.getByTestId('bom-finding-counts')).toHaveTextContent('0 kritisch');
@@ -276,11 +292,12 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     render(<BOMModal />);
     openBom();
 
-    const copyMdBtn = await screen.findByTestId('bom-copy-markdown');
+    expect(await screen.findByTestId('bom-print-report')).toBeDisabled();
+    await openExportMenu();
+    const copyMdBtn = screen.getByTestId('bom-copy-markdown');
     const copyJsonBtn = screen.getByTestId('bom-copy-json');
     expect(screen.getByTestId('bom-export-csv')).toBeDisabled();
-    expect(screen.getByTestId('bom-print-report')).toBeDisabled();
-    expect(copyMdBtn).not.toBeDisabled();
+    await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
     expect(copyJsonBtn).not.toBeDisabled();
 
     fireEvent.click(copyMdBtn);
@@ -289,7 +306,8 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     expect(md).toContain('### Camper-Elektrikplan (Entwurf)');
     expect(md).toContain('**Bauteile:**');
 
-    fireEvent.click(copyJsonBtn);
+    await openExportMenu();
+    fireEvent.click(screen.getByTestId('bom-copy-json'));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(String(writeText.mock.calls[1]?.[0])).toContain('```json');
   });
@@ -313,32 +331,34 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     // Warten bis AccessibleDialog seinen initialen Fokus gesetzt hat
     await waitFor(() => expect(screen.getByRole('button', { name: 'Dialog schließen' })).toHaveFocus());
 
+    const exportTrigger = await openExportMenu();
     const copyMdBtn = screen.getByTestId('bom-copy-markdown');
-    copyMdBtn.focus();
+    await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
     fireEvent.click(copyMdBtn);
     await waitFor(() =>
       expect(status.textContent).toBe('Forum-Zusammenfassung in die Zwischenablage kopiert.')
     );
-    expect(document.activeElement).toBe(copyMdBtn);
+    expect(document.activeElement).toBe(exportTrigger);
 
     // Wiederholtes Kopieren ändert den DOM-Text, damit Screenreader erneut vorlesen
-    fireEvent.click(copyMdBtn);
+    fireEvent.click(exportTrigger);
+    fireEvent.click(screen.getByTestId('bom-copy-markdown'));
     await waitFor(() =>
       expect(status.textContent).toBe('Forum-Zusammenfassung in die Zwischenablage kopiert.\u00A0')
     );
 
-    const copyJsonBtn = screen.getByTestId('bom-copy-json');
-    copyJsonBtn.focus();
-    fireEvent.click(copyJsonBtn);
+    fireEvent.click(exportTrigger);
+    fireEvent.click(screen.getByTestId('bom-copy-json'));
     await waitFor(() =>
       expect(status.textContent).toBe('Stückliste als JSON in die Zwischenablage kopiert.')
     );
-    expect(document.activeElement).toBe(copyJsonBtn);
+    expect(document.activeElement).toBe(exportTrigger);
 
     // Fehlerfall nutzt weiterhin role="alert" und leert die Erfolgs-Statusregion
     writeText.mockRejectedValueOnce(new Error('denied'));
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    fireEvent.click(copyJsonBtn);
+    fireEvent.click(exportTrigger);
+    fireEvent.click(screen.getByTestId('bom-copy-json'));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Kopieren nicht möglich/));
     expect(status.textContent).toBe('');
     warnSpy.mockRestore();
@@ -385,5 +405,338 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
 
     expect(await screen.findByText(/einpolig gezeichneter 24-V-Verbraucher führt/)).toBeInTheDocument();
     expect(screen.queryByText(/12-V-Verbraucher/)).not.toBeInTheDocument();
+  });
+
+  it('zeigt auf leerem Plan keine falschen Kritisch-Tooltips für CSV und Druckbericht', async () => {
+    act(() => {
+      usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], waterEdges: [] });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    const printBtn = await screen.findByTestId('bom-print-report');
+    await openExportMenu();
+    const csvBtn = screen.getByTestId('bom-export-csv');
+    expect(csvBtn).toBeDisabled();
+    expect(printBtn).toBeDisabled();
+    expect(csvBtn.getAttribute('title')).not.toMatch(/kritische Befunde/i);
+    expect(printBtn.getAttribute('title')).not.toMatch(/kritische Befunde/i);
+    expect(csvBtn.getAttribute('title')).toMatch(/Keine Bauteile/i);
+    expect(printBtn.getAttribute('title')).toMatch(/Keine Bauteile/i);
+  });
+
+  it('deaktiviert bom-copy-markdown bis buildShareUrl abgeschlossen ist und kopiert danach inkl. Share-Link', async () => {
+    let resolveShareUrl!: (url: string) => void;
+    const buildSpy = vi.spyOn(sharePlanModule, 'buildShareUrl').mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveShareUrl = resolve;
+        })
+    );
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      await openExportMenu();
+      const copyMdBtn = screen.getByTestId('bom-copy-markdown');
+      expect(copyMdBtn).toBeDisabled();
+
+      await act(async () => {
+        resolveShareUrl('https://12v-planer.de/planer/#plan=test-link&view=ro');
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
+      fireEvent.click(copyMdBtn);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(String(writeText.mock.calls[0]?.[0])).toContain(
+        'https://12v-planer.de/planer/#plan=test-link&view=ro'
+      );
+    } finally {
+      buildSpy.mockRestore();
+    }
+  });
+
+  it('aktiviert bom-copy-markdown wieder ohne Link, wenn buildShareUrl bei zu großem Plan fehlschlägt', async () => {
+    let rejectShareUrl!: (reason?: unknown) => void;
+    const buildSpy = vi.spyOn(sharePlanModule, 'buildShareUrl').mockImplementation(
+      () =>
+        new Promise<string>((_resolve, reject) => {
+          rejectShareUrl = reject;
+        })
+    );
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      await openExportMenu();
+      const copyMdBtn = screen.getByTestId('bom-copy-markdown');
+      expect(copyMdBtn).toBeDisabled();
+
+      await act(async () => {
+        rejectShareUrl(new Error('Plan zu groß'));
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
+      fireEvent.click(copyMdBtn);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(String(writeText.mock.calls[0]?.[0])).not.toContain('#plan=');
+    } finally {
+      buildSpy.mockRestore();
+    }
+  });
+
+  it('zeigt hersteller-/modellgruppierte Komponenten und den Kabelplan mit Anschlüssen', async () => {
+    act(() => {
+      usePlannerStore.getState().setNodes([
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Aufbaubatterie',
+            manufacturer: 'Victron Energy',
+            model: 'LiFePO4 12,8V 200Ah',
+          },
+        },
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 400, y: 0 },
+          data: {
+            label: 'Wechselrichter',
+            manufacturer: 'Victron Energy',
+            model: 'MultiPlus 12/1600',
+          },
+        },
+      ]);
+      usePlannerStore.getState().setEdges([
+        {
+          id: 'e1',
+          source: 'b1',
+          target: 'inv1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { length: 2.5, crossSection: 16, edgeDomain: 'DC_12V', fuseSize: 100 },
+        },
+      ]);
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText('Victron Energy · LiFePO4 12,8V 200Ah')).toBeInTheDocument();
+    expect(screen.getByText('Victron Energy · MultiPlus 12/1600')).toBeInTheDocument();
+
+    const scheduleSection = screen.getByTestId('bom-cable-schedule');
+    expect(scheduleSection).toHaveTextContent('-W01');
+    expect(scheduleSection).toHaveTextContent('Rohrkabelschuh 16 mm² M8');
+    expect(scheduleSection).toHaveTextContent('100 A');
+    const scrollRegion = within(scheduleSection).getByRole('region', { name: 'Kabelplan und Anschlüsse' });
+    expect(scrollRegion).toHaveAttribute('tabindex', '0');
+  });
+
+  it('hält die Längen-Methodik in einem aufklappbaren Hinweis im Scrollbereich und schließt das Exportieren-Menü per Escape ohne den Dialog zu schließen', async () => {
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText('Elektrikplan')).toBeInTheDocument();
+    const notesToggle = screen.getByTestId('bom-length-notes-toggle');
+    expect(notesToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('bom-length-notes-content')).not.toBeInTheDocument();
+
+    fireEvent.click(notesToggle);
+    expect(notesToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('bom-length-notes-content')).toHaveTextContent(/100 px im Plan = 1 m/i);
+
+    const exportTrigger = await openExportMenu();
+    expect(screen.getByTestId('bom-export-menu')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('bom-export-menu')).not.toBeInTheDocument();
+    expect(screen.getByText('Stückliste')).toBeInTheDocument();
+    expect(document.activeElement).toBe(exportTrigger);
+  });
+
+  it('zeigt im Wasserplan nur Wasserbauteile, blockiert CSV/PDF nicht durch Elektrikbefunde und kopiert Wasser-Markdown', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'water',
+        nodes: [
+          {
+            id: 'bat',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: 'Batterie', capacity: 200 },
+          },
+          {
+            id: 'inv',
+            type: 'inverter',
+            position: { x: 200, y: 0 },
+            data: { label: 'Wechselrichter', watts: 2000 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e-crit',
+            source: 'bat',
+            target: 'inv',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { length: 2, crossSection: 1.5 },
+          },
+        ],
+        waterNodes: [
+          {
+            id: 'tank-1',
+            type: 'freshWaterTank',
+            position: { x: 0, y: 0 },
+            data: { label: 'Frischwassertank' },
+          },
+          {
+            id: 'pump-1',
+            type: 'waterPump',
+            position: { x: 200, y: 0 },
+            data: { label: 'Druckwasserpumpe' },
+          },
+        ],
+        waterEdges: [
+          {
+            id: 'we-1',
+            source: 'tank-1',
+            target: 'pump-1',
+            data: { pipeType: 'fresh', length: 3 },
+          },
+        ],
+      });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText('Wasserplan')).toBeInTheDocument();
+    const status = screen.getByTestId('bom-release-status');
+    expect(status).toHaveAttribute('data-status', 'entwurf');
+    expect(screen.queryByTestId('bom-blockers')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bom-print-report')).not.toBeDisabled();
+
+    // Keine elektrischen Bauteile im Wasserplan
+    expect(screen.queryByText('Wechselrichter')).not.toBeInTheDocument();
+    expect(screen.getByText(/Frischwassertank/)).toBeInTheDocument();
+
+    await openExportMenu();
+    expect(screen.getByTestId('bom-export-csv')).not.toBeDisabled();
+    const copyMdBtn = screen.getByTestId('bom-copy-markdown');
+    await waitFor(() => expect(copyMdBtn).not.toBeDisabled());
+    fireEvent.click(copyMdBtn);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const md = String(writeText.mock.calls[0]?.[0]);
+    expect(md).toContain('### Camper-Wasserplan');
+    expect(md).not.toContain('### Camper-Elektrikplan');
+    expect(md).not.toContain('Systemspannung:');
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', waterNodes: [], waterEdges: [] });
+    });
+  });
+
+  it('listet Leerrohre nur unter Leerrohre und nicht zusätzlich unter Bauteile', async () => {
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        nodes: [
+          { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+          { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Kühlbox' } },
+          {
+            id: 'k1',
+            type: 'conduit',
+            position: { x: 100, y: 0 },
+            data: { label: 'Hauptkanal', conduitType: 'EN 20', assignedEdges: ['e1'] },
+          },
+          {
+            id: 'k2',
+            type: 'conduit',
+            position: { x: 150, y: 0 },
+            data: { label: 'Reserve', conduitType: 'EN 32', assignedEdges: [] },
+          },
+        ],
+        edges: [
+          {
+            id: 'e1',
+            source: 'b1',
+            target: 'c1',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            type: 'cableEdge',
+            data: { length: 3.5, crossSection: 4, edgeDomain: 'DC_12V' },
+          },
+        ],
+        waterNodes: [],
+        waterEdges: [],
+      });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText('Stückliste')).toBeInTheDocument();
+    const componentsSection = screen.getByRole('heading', { name: 'Bauteile' }).closest('section');
+    expect(componentsSection).not.toBeNull();
+    expect(within(componentsSection!).queryByText(/Leerrohr/)).not.toBeInTheDocument();
+
+    const conduitsSection = screen.getByTestId('bom-conduits');
+    expect(within(conduitsSection).getByText('Leerrohr (EN 20)')).toBeInTheDocument();
+    expect(within(conduitsSection).getByText(/ca\. 3,5 m/)).toBeInTheDocument();
+    expect(within(conduitsSection).getByText('Leerrohr (EN 32)')).toBeInTheDocument();
+  });
+
+  it('zeigt bei einem reinen Leerrohr-Plan die Leerrohre-Sektion statt des Leer-Hinweises', async () => {
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        nodes: [
+          {
+            id: 'k1',
+            type: 'conduit',
+            position: { x: 0, y: 0 },
+            data: { label: 'Hauptkanal', conduitType: 'EN 20', assignedEdges: [] },
+          },
+        ],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+    });
+
+    render(<BOMModal />);
+    openBom();
+
+    expect(await screen.findByText('Stückliste')).toBeInTheDocument();
+    expect(screen.queryByText('Dein Plan ist noch leer.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bauteile' })).not.toBeInTheDocument();
+
+    const conduitsSection = screen.getByTestId('bom-conduits');
+    expect(within(conduitsSection).getByText('Leerrohr (EN 20)')).toBeInTheDocument();
+    expect(within(conduitsSection).getByText('1 ×')).toBeInTheDocument();
   });
 });

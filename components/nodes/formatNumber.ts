@@ -39,3 +39,33 @@ export function formatNumberDe(value: number | null | undefined, maxDigits = 2, 
   if (value === null || value === undefined || !Number.isFinite(value)) return fallback;
   return formatter(maxDigits).format(value);
 }
+
+const FIXED_CACHE = new Map<number, Intl.NumberFormat>();
+
+function fixedFormatter(digits: number): Intl.NumberFormat {
+  const cached = FIXED_CACHE.get(digits);
+  if (cached) return cached;
+  const created = new Intl.NumberFormat('de-DE', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  FIXED_CACHE.set(digits, created);
+  return created;
+}
+
+/**
+ * Zahl in deutscher Schreibweise mit fester Nachkommastellenzahl und
+ * Tausenderpunkt (z. B. `6,0`, `1.500`).
+ */
+export function formatFixedDe(value: number, digits: number): string {
+  return fixedFormatter(digits).format(value);
+}
+
+/**
+ * Zahl mit fester Nachkommastellenzahl und deutschem Dezimalkomma — ohne
+ * `Intl` und ohne Tausendergruppen, damit Server- und Client-Ausgabe
+ * unabhängig von ICU identisch sind.
+ */
+export function formatFixedComma(value: number, digits = 1): string {
+  return value.toFixed(digits).replace('.', ',');
+}

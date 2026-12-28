@@ -1,10 +1,13 @@
 'use client';
 import React, { useContext } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type FuseNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
+import { formatNumberDe } from './formatNumber';
+import { ElectricTerminal } from './ElectricTerminal';
+import { FUSE_TYPE_LABELS, isFuseType } from '../../lib/shortCircuit';
 
 /** 0 und negative Angaben sind fehlende Nennströme, keine Sicherung „0 A“. */
 function shownFuseRating(rating: unknown): number | null {
@@ -17,6 +20,13 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
+  const fuseTypeLabel = isFuseType(data.fuseType) ? FUSE_TYPE_LABELS[data.fuseType] : null;
+  const breakingCapacity =
+    typeof data.fuseBreakingCapacity === 'number' &&
+    Number.isFinite(data.fuseBreakingCapacity) &&
+    data.fuseBreakingCapacity > 0
+      ? data.fuseBreakingCapacity
+      : null;
 
   return (
     <div
@@ -65,61 +75,29 @@ const FuseNode = function ({ id, data, isConnectable, selected }: PlannerNodePro
               : 'Sicherung: nicht angegeben'}
           </div>
         )}
+        {fuseTypeLabel !== null && <div data-testid="fuse-type">Bauform: {fuseTypeLabel}</div>}
+        {breakingCapacity !== null && (
+          <div data-testid="fuse-breaking-capacity">
+            Abschaltvermögen: {formatNumberDe(breakingCapacity)} A
+          </div>
+        )}
       </div>
-      <Handle
+      <ElectricTerminal
+        nodeType="fuse"
         type="target"
         position={Position.Left}
         id="plus"
+        top="50%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="fuse"
         type="source"
         position={Position.Right}
         id="plus"
+        top="50%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </div>
   );
 };

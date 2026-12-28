@@ -1,31 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '@/components/analytics/Analytics';
+import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
-import { ClipboardCopy, FileSpreadsheet, Printer } from 'lucide-react';
-import {
-  verificationReportFor,
-  verificationSummary,
-  verificationWarnings,
-  type VerificationSummary,
-} from './utils/verificationWarnings';
-import { buildDomainWarnings } from './utils/domainWarnings';
+import { ChevronDown, ClipboardCopy, FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
+import { verificationReportFor } from './utils/verificationWarnings';
 import { useSharedPlannerValidation } from './hooks/usePlannerValidation';
-import { assessRelease, type ReleaseAssessment } from './utils/releaseStatus';
 import {
-  buildBom,
   bomToCsv,
   bomToForumMarkdown,
   bomToJson,
-  computeForumMetrics,
   formatCrossSectionDe,
+  formatScheduleEndpoint,
   LENGTH_DIVERGENCE_TOLERANCE,
   componentTypeInfo,
   sortedCableEntries,
   type BomData,
-  type ForumMarkdownMetrics,
-  type ForumMarkdownWarning,
   type LengthAssumption,
 } from './utils/bom';
 import { buildShareUrl } from '../../store/sharePlan';
@@ -38,12 +29,14 @@ import {
   openPrintReportWindow,
 } from './utils/printReport';
 import { planCaptureIdentity } from './utils/planCaptureIdentity';
-import { subscribeToBomModalOpen } from './utils/bomModalEvents';
-import { formatLiveRegionMessage } from './utils/editCommands';
+import { subscribeToBomModalOpen } from './utils/modalEvents';
+import { useCustomPresets } from '../sidebar/useCustomPresets';
+import { buildPlanExportSnapshot, type PlanExportSnapshot } from './utils/planExportSnapshot';
+import { useClipboardCopy } from './hooks/useClipboardCopy';
 
 function fmtMeters(value: number | undefined): string {
   if (value === undefined) return '–';
-  return value.toFixed(1).replace('.', ',');
+  return formatFixedComma(value);
 }
 
 /**
@@ -55,116 +48,126 @@ function fmtMeters(value: number | undefined): string {
  * und Planstand-Fingerprint beziehen sich auf denselben Plan.
  */
 
-interface BomSnapshot {
-  bom: BomData;
-  assessment: ReleaseAssessment;
-  componentCount: number;
-  summary: VerificationSummary | null;
-  metrics: ForumMarkdownMetrics;
-  warnings: ForumMarkdownWarning[];
+interface BomSnapshot extends PlanExportSnapshot {
   shareUrl: string | null;
+  shareUrlPending: boolean;
   /**
    * Identität der DARSTELLUNG beim Öffnen. Der Prüf-Fingerprint allein reicht
    * nicht: er deckt weder die Lage der Bauteile noch das Wasser-Gewerk ab,
    * obwohl beides bestimmt, was das Schaltplanbild zeigt.
    */
   captureIdentity: string;
-  /** Ansichtsmodus beim Öffnen — bestimmt das Gewerk des Bildes. */
-  viewMode: 'electric' | 'water';
 }
 
 const EMPTY_BOM: BomData = { counts: {}, cableLengths: {}, pipeLengths: {}, lengthAssumptions: [] };
+const BOM_COPY_ERROR_MESSAGE =
+  'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.';
 
 export function BOMModal() {
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<BomSnapshot | null>(null);
   const bomData = snapshot?.bom ?? EMPTY_BOM;
   // AUDIT T1 (react-hooks/immutability): Zustände stehen über dem Effekt.
-  const [copiedMode, setCopiedMode] = useState<'markdown' | 'json' | null>(null);
-  const [copyStatusMessage, setCopyStatusMessage] = useState('');
   // M6-4: Fehlerursache sichtbar machen statt stillem catch.
-  const [copyError, setCopyError] = useState<string | null>(null);
-  const [copyFallbackText, setCopyFallbackText] = useState<string>('');
+  const {
+    copiedTarget: copiedMode,
+    statusMessage: copyStatusMessage,
+    error: copyError,
+    fallbackText: copyFallbackText,
+    copy: copyToClipboard,
+    reset: resetCopyState,
+  } = useClipboardCopy<'markdown' | 'json'>();
   // AUD-004: Die Plan-Aufnahme dauert einen Moment — der Knopf zeigt das.
   const [reportBusy, setReportBusy] = useState(false);
   // Berichtserzeugung hat eigene Fehler: der Kopier-Fallback (JSON-Textarea)
   // wäre hier eine falsche Handlungsaufforderung.
   const [reportError, setReportError] = useState<string | null>(null);
+  const [lengthNotesOpen, setLengthNotesOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const exportTriggerRef = useRef<HTMLButtonElement | null>(null);
   const sharedValidation = useSharedPlannerValidation();
   const sharedValidationRef = useRef(sharedValidation);
   useEffect(() => {
     sharedValidationRef.current = sharedValidation;
   }, [sharedValidation]);
+  const { presets: customPresets } = useCustomPresets();
+  const customPresetsRef = useRef(customPresets);
+  useEffect(() => {
+    customPresetsRef.current = customPresets;
+  }, [customPresets]);
 
   useEffect(() => {
     const handleShowBom = () => {
       const state = usePlannerStore.getState();
-      const { nodes, edges, waterNodes, waterEdges, lockedMutationErrors, waterWarning } = state;
-      const bom = buildBom({ nodes, edges, waterNodes, waterEdges });
-      const report = verificationReportFor(nodes, edges);
-      const summary = verificationSummary(report);
-      const componentCount = nodes.length + waterNodes.length;
-      const viewMode = state.viewMode === 'water' ? 'water' : 'electric';
-      const shared = sharedValidationRef.current;
-      const unifiedFindings =
-        viewMode === 'electric' &&
-        shared !== null &&
-        shared.verificationSummary.planFingerprintHash === summary.planFingerprintHash
-          ? shared.domainWarnings
-          : buildDomainWarnings({
-              viewMode: 'electric',
-              nodes,
-              edges,
-              liveWarnings: verificationWarnings(report),
-              lockedMutationErrors,
-              waterWarning,
-            });
-      const assessment = assessRelease(componentCount > 0 ? summary : null, componentCount, unifiedFindings);
-      const metrics = computeForumMetrics(nodes, state.season);
-      const warnings: ForumMarkdownWarning[] = unifiedFindings.map((w) => ({
-        severity: w.severity,
-        message: w.message,
-      }));
+      const exportSnapshot = buildPlanExportSnapshot(
+        state,
+        sharedValidationRef.current,
+        customPresetsRef.current
+      );
       const captureIdentity = planCaptureIdentity(state);
+      const shouldBuildShareUrl = exportSnapshot.componentCount > 0 && typeof window !== 'undefined';
       setSnapshot({
-        bom,
-        assessment,
-        componentCount,
-        summary: componentCount > 0 ? summary : null,
-        metrics,
-        warnings,
+        ...exportSnapshot,
         shareUrl: null,
+        shareUrlPending: shouldBuildShareUrl,
         captureIdentity,
-        viewMode,
       });
-      setCopiedMode(null);
-      setCopyStatusMessage('');
-      setCopyError(null);
-      setCopyFallbackText('');
+      resetCopyState();
       setReportError(null);
+      setLengthNotesOpen(false);
+      setExportMenuOpen(false);
       setOpen(true);
 
-      if (componentCount > 0 && typeof window !== 'undefined') {
+      if (shouldBuildShareUrl) {
         const base = `${window.location.origin}${window.location.pathname}`;
+        const {
+          viewMode,
+          season,
+          energyBalanceRegionId,
+          energyBalanceMonth,
+          nodes,
+          edges,
+          waterNodes,
+          waterEdges,
+        } = state;
         void buildShareUrl(
-          { viewMode: state.viewMode, season: state.season, nodes, edges, waterNodes, waterEdges },
+          {
+            viewMode,
+            season,
+            energyBalanceRegionId,
+            energyBalanceMonth,
+            nodes,
+            edges,
+            waterNodes,
+            waterEdges,
+          },
           base,
-          { readOnly: true }
+          {
+            readOnly: true,
+          }
         )
           .then((url) => {
             setSnapshot((prev) =>
-              prev && prev.captureIdentity === captureIdentity ? { ...prev, shareUrl: url } : prev
+              prev && prev.captureIdentity === captureIdentity
+                ? { ...prev, shareUrl: url, shareUrlPending: false }
+                : prev
             );
           })
           .catch(() => {
             // Plan zu groß für Share-URL: Forum-Zusammenfassung bleibt ohne Link kopierbar.
+            setSnapshot((prev) =>
+              prev && prev.captureIdentity === captureIdentity ? { ...prev, shareUrlPending: false } : prev
+            );
           });
       }
     };
     return subscribeToBomModalOpen(handleShowBom);
-  }, []);
+  }, [resetCopyState]);
 
   const componentEntries = useMemo(() => Object.entries(bomData.counts), [bomData.counts]);
+  const componentItems = useMemo(() => bomData.componentItems ?? [], [bomData.componentItems]);
+  const cableSchedule = useMemo(() => bomData.cableSchedule ?? [], [bomData.cableSchedule]);
   const cableEntries = useMemo(() => sortedCableEntries(bomData.cableLengths), [bomData.cableLengths]);
   const acCableEntries = useMemo(
     () => (bomData.acCableLengths ? sortedCableEntries(bomData.acCableLengths) : []),
@@ -174,7 +177,10 @@ export function BOMModal() {
   const fuseEntries = bomData.fuses ?? [];
   const lugEntries = bomData.cableLugs ?? [];
   const recommendedEntries = bomData.recommendedItems ?? [];
+  const conduitEntries = useMemo(() => bomData.conduits ?? [], [bomData.conduits]);
   const pipeEntries = useMemo(() => Object.entries(bomData.pipeLengths), [bomData.pipeLengths]);
+  const waterPipeEntries = bomData.waterPipes ?? [];
+  const waterFittingEntries = bomData.waterFittings ?? [];
   const lengthAssumptions: LengthAssumption[] = bomData.lengthAssumptions;
   const inventedLengths = lengthAssumptions.filter((entry) => entry.source === 'fallback');
   const divergingLengths = lengthAssumptions.filter((entry) => entry.source !== 'fallback');
@@ -182,23 +188,74 @@ export function BOMModal() {
     componentEntries.length === 0 &&
     cableEntries.length === 0 &&
     acCableEntries.length === 0 &&
-    pipeEntries.length === 0;
+    pipeEntries.length === 0 &&
+    conduitEntries.length === 0;
   const assessment = snapshot?.assessment ?? null;
-  const planFingerprint = assessment?.planFingerprintHash ?? 'kein-planstand';
+  const shareUrlPending = snapshot?.shareUrlPending ?? false;
+  const planFingerprint = snapshot?.planFingerprint ?? 'kein-planstand';
   const generatedTimestamp = useMemo(() => (snapshot ? formatReportTimestamp(new Date()) : ''), [snapshot]);
 
   const bomJson = useMemo(() => bomToJson(bomData), [bomData]);
   const forumMarkdown = useMemo(
     () =>
       bomToForumMarkdown(bomData, {
+        viewMode: snapshot?.viewMode,
         shareUrl: snapshot?.shareUrl ?? null,
-        metrics: snapshot?.metrics,
+        metrics: snapshot?.viewMode === 'water' ? undefined : snapshot?.metrics,
         warnings: snapshot?.warnings,
-        hasCriticalFindings: assessment ? !assessment.canExportDocument && !empty : false,
+        hasCriticalFindings: snapshot?.hasCriticalFindings ?? false,
         planFingerprint,
       }),
-    [bomData, snapshot, assessment, empty, planFingerprint]
+    [bomData, snapshot, planFingerprint]
   );
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setExportMenuOpen(false);
+        exportTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [exportMenuOpen]);
+
+  const handleExportMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setExportMenuOpen(false);
+      exportTriggerRef.current?.focus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const currentIndex = items.findIndex((item) => item === document.activeElement);
+    if (event.key === 'Home') {
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      items[items.length - 1]?.focus();
+    } else if (event.key === 'ArrowDown') {
+      items[(currentIndex + 1 + items.length) % items.length]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      items[(currentIndex - 1 + items.length) % items.length]?.focus();
+    }
+  };
 
   const exportCsv = () => {
     if (!assessment?.canExportDocument) return;
@@ -223,11 +280,14 @@ export function BOMModal() {
 
     /** Prüft Prüfeingabe UND Darstellung gegen den Snapshot. */
     const standsGleich = (state: ReturnType<typeof usePlannerStore.getState>): boolean => {
+      if (snapshot.captureIdentity !== planCaptureIdentity(state)) {
+        return false;
+      }
+      if (snapshot.viewMode === 'water') {
+        return true;
+      }
       const hash = verificationReportFor(state.nodes, state.edges).certificate.planFingerprintHash;
-      return (
-        snapshot.assessment.planFingerprintHash === hash &&
-        snapshot.captureIdentity === planCaptureIdentity(state)
-      );
+      return snapshot.assessment.planFingerprintHash === hash;
     };
 
     if (!standsGleich(usePlannerStore.getState())) {
@@ -300,62 +360,39 @@ export function BOMModal() {
 
   // Kopiert die deutsche Forum-Zusammenfassung (Markdown) in die Zwischenablage —
   // bewusst auch bei offenen kritischen Befunden freigegeben (als Entwurf markiert).
-  const copyForumMarkdown = async () => {
-    try {
-      if (!navigator.clipboard) {
-        throw new Error('Clipboard API steht in diesem Browser/Kontext nicht zur Verfügung.');
-      }
-      await navigator.clipboard.writeText(forumMarkdown);
-      setCopiedMode('markdown');
-      setCopyError(null);
-      setCopyFallbackText('');
-      setCopyStatusMessage((previous) =>
-        formatLiveRegionMessage('Forum-Zusammenfassung in die Zwischenablage kopiert.', previous)
-      );
-      window.setTimeout(() => setCopiedMode((curr) => (curr === 'markdown' ? null : curr)), 2500);
-    } catch (error) {
-      setCopiedMode(null);
-      setCopyStatusMessage('');
-      setCopyFallbackText(forumMarkdown);
-      setCopyError(
-        'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
-      );
-      console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error);
-    }
-  };
+  const copyForumMarkdown = () =>
+    copyToClipboard({
+      target: 'markdown',
+      text: forumMarkdown,
+      statusMessage: 'Forum-Zusammenfassung in die Zwischenablage kopiert.',
+      errorMessage: BOM_COPY_ERROR_MESSAGE,
+      onError: (error) => console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error),
+    });
 
   // Sekundäre Aktion: Kopiert die Stückliste als Roh-JSON in die Zwischenablage.
-  const copyBomJsonToClipboard = async () => {
-    const message = `Stückliste aus dem Schaltplan:\n\n\`\`\`json\n${bomJson}\n\`\`\``;
-    try {
-      if (!navigator.clipboard) {
-        throw new Error('Clipboard API steht in diesem Browser/Kontext nicht zur Verfügung.');
-      }
-      await navigator.clipboard.writeText(message);
-      setCopiedMode('json');
-      setCopyError(null);
-      setCopyFallbackText('');
-      setCopyStatusMessage((previous) =>
-        formatLiveRegionMessage('Stückliste als JSON in die Zwischenablage kopiert.', previous)
-      );
-      window.setTimeout(() => setCopiedMode((curr) => (curr === 'json' ? null : curr)), 2500);
-    } catch (error) {
-      setCopiedMode(null);
-      setCopyStatusMessage('');
-      setCopyFallbackText(`Stückliste aus dem Schaltplan:\n${bomJson}`);
-      setCopyError(
-        'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.'
-      );
-      console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error);
-    }
-  };
+  const copyBomJsonToClipboard = () =>
+    copyToClipboard({
+      target: 'json',
+      text: `Stückliste aus dem Schaltplan:\n\n\`\`\`json\n${bomJson}\n\`\`\``,
+      fallbackText: `Stückliste aus dem Schaltplan:\n${bomJson}`,
+      statusMessage: 'Stückliste als JSON in die Zwischenablage kopiert.',
+      errorMessage: BOM_COPY_ERROR_MESSAGE,
+      onError: (error) => console.warn('[BOMModal] Zwischenablage-Zugriff fehlgeschlagen:', error),
+    });
+
+  const isWater = snapshot?.viewMode === 'water';
+  const modeLabel = isWater ? 'Wasserplan' : 'Elektrikplan';
 
   return (
     <AccessibleDialog
       open={open}
-      onClose={() => setOpen(false)}
+      onClose={() => {
+        setExportMenuOpen(false);
+        setOpen(false);
+      }}
       title="Stückliste"
-      description="Das brauchst du für den aktuellen Plan. Verwendet wird deine eingetragene Länge; nur wo keine eingetragen ist, zählt der geroutete Weg (100 px im Plan = 1 m) oder eine ausdrücklich benannte Annahme. Abweichungen und fehlende Längen stehen unten – rechne für die Montage trotzdem eine Reserve hinzu."
+      description={modeLabel}
+      inlineDescription
       className="min-h-0 max-w-2xl min-w-0"
     >
       <div
@@ -365,6 +402,34 @@ export function BOMModal() {
         aria-label="Inhalt der Stückliste"
         className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-4 py-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset sm:px-5 sm:py-3"
       >
+        <div className="rounded-lg border border-border bg-card">
+          <button
+            type="button"
+            data-testid="bom-length-notes-toggle"
+            aria-expanded={lengthNotesOpen}
+            aria-controls="bom-length-notes"
+            onClick={() => setLengthNotesOpen((prev) => !prev)}
+            className="flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+          >
+            <span>Hinweise zu Längen &amp; Annahmen</span>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${lengthNotesOpen ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+          {lengthNotesOpen && (
+            <p
+              id="bom-length-notes"
+              data-testid="bom-length-notes-content"
+              className="border-t border-border px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"
+            >
+              Das brauchst du für den aktuellen Plan. Verwendet wird deine eingetragene Länge; nur wo keine
+              eingetragen ist, zählt der geroutete Weg (100 px im Plan = 1 m) oder eine ausdrücklich benannte
+              Annahme. Abweichungen und fehlende Längen stehen unten – rechne für die Montage trotzdem eine
+              Reserve hinzu.
+            </p>
+          )}
+        </div>
         {assessment && (
           <section
             aria-labelledby="bom-status"
@@ -399,24 +464,39 @@ export function BOMModal() {
           </div>
         ) : (
           <>
-            {componentEntries.length > 0 && (
+            {(componentItems.length > 0 || componentEntries.length > 0) && (
               <section aria-labelledby="bom-components">
                 <h3 id="bom-components" className="mb-1.5 text-sm font-semibold">
                   Bauteile
                 </h3>
                 <ul className="divide-y divide-border rounded-lg border border-border">
-                  {componentEntries.map(([type, count]) => {
-                    const info = componentTypeInfo(type);
-                    return (
-                      <li key={type} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
-                        <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{count} ×</span>
-                        <span className="min-w-0 break-words">
-                          <strong className="text-sm">{info.label}</strong>
-                          <span className="block text-xs text-muted-foreground">{info.purpose}</span>
-                        </span>
-                      </li>
-                    );
-                  })}
+                  {componentItems.length > 0
+                    ? componentItems.map((item) => (
+                        <li key={item.key} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
+                          <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{item.count} ×</span>
+                          <span className="min-w-0 break-words">
+                            <strong className="text-sm">{item.label}</strong>
+                            {(item.manufacturer || item.model) && (
+                              <span className="block font-mono text-xs text-muted-foreground">
+                                {[item.manufacturer, item.model].filter(Boolean).join(' · ')}
+                              </span>
+                            )}
+                            <span className="block text-xs text-muted-foreground">{item.purpose}</span>
+                          </span>
+                        </li>
+                      ))
+                    : componentEntries.map(([type, count]) => {
+                        const info = componentTypeInfo(type);
+                        return (
+                          <li key={type} className="flex min-w-0 items-baseline gap-3 px-3.5 py-2">
+                            <span className="min-w-9 shrink-0 font-mono text-sm font-bold">{count} ×</span>
+                            <span className="min-w-0 break-words">
+                              <strong className="text-sm">{info.label}</strong>
+                              <span className="block text-xs text-muted-foreground">{info.purpose}</span>
+                            </span>
+                          </li>
+                        );
+                      })}
                 </ul>
               </section>
             )}
@@ -490,6 +570,62 @@ export function BOMModal() {
               </section>
             )}
 
+            {cableSchedule.length > 0 && (
+              <section aria-labelledby="bom-cable-schedule" data-testid="bom-cable-schedule">
+                <h3 id="bom-cable-schedule" className="mb-2 font-semibold">
+                  Kabelplan &amp; Anschlüsse
+                </h3>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Kabelplan und Anschlüsse"
+                  className="overflow-x-auto rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                >
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead className="border-b border-border bg-accent/50">
+                      <tr>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          ID
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          Strecke
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 text-right font-semibold">
+                          Länge / Querschnitt
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          Sicherung
+                        </th>
+                        <th scope="col" className="px-2.5 py-1.5 font-semibold">
+                          Anschluss (Von / Nach)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {cableSchedule.map((row) => (
+                        <tr key={row.edgeId}>
+                          <td className="px-2.5 py-1.5 font-mono font-semibold whitespace-nowrap tabular-nums">
+                            {row.wireId}
+                          </td>
+                          <td className="px-2.5 py-1.5 break-words">
+                            {formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity)} →{' '}
+                            {formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity)}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap tabular-nums">
+                            {fmtMeters(row.lengthM)} m · {formatCrossSectionDe(row.crossSectionMm2)} mm²
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono whitespace-nowrap tabular-nums">
+                            {row.fuseLabel}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-muted-foreground">{row.terminationSummary}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+
             {(lugEntries.length > 0 || recommendedEntries.length > 0) && (
               <section aria-labelledby="bom-accessories">
                 <h3 id="bom-accessories" className="mb-2 font-semibold">
@@ -497,12 +633,17 @@ export function BOMModal() {
                 </h3>
                 <ul className="divide-y divide-border rounded-lg border border-border">
                   {lugEntries.map((lug) => (
-                    <li key={lug.crossSection} className="flex min-w-0 gap-3 p-3">
+                    <li
+                      key={lug.key ?? `${lug.crossSection}:${lug.label}`}
+                      className="flex min-w-0 gap-3 p-3"
+                    >
                       <span className="min-w-10 shrink-0 font-mono font-bold">{lug.count} ×</span>
                       <span className="min-w-0 break-words">
                         <strong>{lug.label}</strong>
                         <span className="block text-sm text-muted-foreground">
-                          2 Anschlüsse je DC-Leitung gerechnet; Lochdurchmesser (M6/M8/M10) am Bauteil prüfen.
+                          {lug.kind === 'unknown'
+                            ? 'Anschlussart am Bauteil prüfen und passendes Anschlussmaterial ergänzen.'
+                            : 'Direkt aus den Leitungsenden im Kabelplan abgeleitet (inkl. 3-adriger AC-Enden und modellierter Minus-Rückleitungen).'}
                         </span>
                       </span>
                     </li>
@@ -520,23 +661,95 @@ export function BOMModal() {
               </section>
             )}
 
-            {pipeEntries.length > 0 && (
-              <section aria-labelledby="bom-pipes">
-                <h3 id="bom-pipes" className="mb-2 font-semibold">
-                  Wasserleitungen
+            {conduitEntries.length > 0 && (
+              <section aria-labelledby="bom-conduits" data-testid="bom-conduits">
+                <h3 id="bom-conduits" className="mb-2 font-semibold">
+                  Leerrohre
                 </h3>
-                <ul className="space-y-2 rounded-lg border border-border p-3">
-                  {pipeEntries.map(([type, length]) => (
-                    <li key={type}>
-                      <strong>
-                        {fmtMeters(length)} m {type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}
-                      </strong>
-                      <span className="block text-sm text-muted-foreground">
-                        Durchmesser, Anschlüsse und Reserve passend zu deinen Bauteilen ergänzen.
+                <ul className="divide-y divide-border rounded-lg border border-border">
+                  {conduitEntries.map((entry) => (
+                    <li key={entry.key} className="flex min-w-0 gap-3 p-3">
+                      <span className="min-w-10 shrink-0 font-mono font-bold">{entry.count} ×</span>
+                      <span className="min-w-0 break-words">
+                        <strong>{entry.label}</strong>
+                        <span className="block text-sm text-muted-foreground">
+                          {entry.estimatedLengthM !== null
+                            ? `ca. ${fmtMeters(entry.estimatedLengthM)} m (aus zugeordneten Kabelstrecken geschätzt; Montageweg und Reserve prüfen)`
+                            : 'Länge nicht bestimmbar — keine zugeordneten Kabel mit bekannter Länge.'}
+                        </span>
                       </span>
                     </li>
                   ))}
                 </ul>
+              </section>
+            )}
+
+            {(waterPipeEntries.length > 0 || pipeEntries.length > 0) && (
+              <section aria-labelledby="bom-pipes">
+                <h3 id="bom-pipes" className="mb-2 font-semibold">
+                  Wasserleitungen &amp; Anschlüsse
+                </h3>
+                <ul className="space-y-2 rounded-lg border border-border p-3">
+                  {waterPipeEntries.length > 0
+                    ? waterPipeEntries.map((pipe) => (
+                        <li key={pipe.key}>
+                          <strong>
+                            {fmtMeters(pipe.meters)} m {pipe.label}
+                          </strong>
+                          <span className="block text-sm text-muted-foreground">
+                            {pipe.pipeType === 'hot'
+                              ? 'Temperatur- und druckfester Trinkwasserschlauch (z. B. ≥ 70 °C) für die Warmwasserstrecke.'
+                              : pipe.pipeType === 'gray'
+                                ? 'Abwasserleitung mit ausreichendem Gefälle zum Grauwassertank; Reserve einplanen.'
+                                : 'Trinkwasserschlauch (KTW/DVGW-geeignet) für Kaltwasser / Druckseite; Reserve einplanen.'}
+                          </span>
+                        </li>
+                      ))
+                    : pipeEntries.map(([type, length]) => (
+                        <li key={type}>
+                          <strong>
+                            {fmtMeters(length)} m{' '}
+                            {type === 'gray'
+                              ? 'Abwasserrohr'
+                              : type === 'hot'
+                                ? 'Warmwasserrohr'
+                                : 'Frischwasserrohr'}
+                          </strong>
+                          <span className="block text-sm text-muted-foreground">
+                            Durchmesser, Anschlüsse und Reserve passend zu deinen Bauteilen ergänzen.
+                          </span>
+                        </li>
+                      ))}
+                </ul>
+                {waterFittingEntries.length > 0 && (
+                  <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+                    {waterFittingEntries.map((fitting) => {
+                      const dim =
+                        fitting.innerDiameterMm !== null
+                          ? `Ø ${fitting.innerDiameterMm} mm`
+                          : 'Ø nicht angegeben';
+                      return (
+                        <li
+                          key={fitting.innerDiameterMm ?? 'none'}
+                          className="flex min-w-0 gap-3 p-3 text-sm"
+                        >
+                          <span className="min-w-10 shrink-0 font-mono font-bold">
+                            {fitting.clampCount} ×
+                          </span>
+                          <span className="min-w-0 break-words">
+                            <strong>
+                              Schlauchschellen (W4) &amp; {fitting.fittingCount} × Fittings ({dim})
+                            </strong>
+                            <span className="block text-xs text-muted-foreground">
+                              2 Schellen und 2 Anschlüsse/Tüllen je Leitungsstrecke; Gewinde (½&quot; /
+                              Steckverbinder) am Bauteil prüfen.
+                            </span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </section>
             )}
 
@@ -575,9 +788,19 @@ export function BOMModal() {
                     <li key={`${entry.label}-${entry.source}`} className="min-w-0 break-words">
                       <span className="font-medium">{entry.label}</span>:{' '}
                       {entry.source === 'fallback' ? (
+                        entry.meters === 0 ? (
+                          <em>keine Kabellängen vorhanden (Länge vor Kauf am Fahrzeug messen)</em>
+                        ) : (
+                          <>
+                            {fmtMeters(entry.meters)} m{' '}
+                            <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          </>
+                        )
+                      ) : entry.source === 'assumed' &&
+                        entry.storedM === undefined &&
+                        entry.routedM === undefined ? (
                         <>
-                          {fmtMeters(entry.meters)} m{' '}
-                          <em>(Platzhalter — Länge im Leitungs-Inspektor eintragen)</em>
+                          ca. {fmtMeters(entry.meters)} m <em>(aus zugeordneten Kabelstrecken geschätzt)</em>
                         </>
                       ) : (
                         <>
@@ -600,11 +823,12 @@ export function BOMModal() {
         )}
         <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
           {generatedTimestamp ? `Stand: ${generatedTimestamp} · ` : ''}
-          Planungshilfe nach technischen Richtwerten — ersetzt vor Inbetriebnahme (insbesondere bei 230 V nach
-          DIN VDE 0100-721 und Lithium-Hochstromkreisen) keine Prüfung durch eine Elektrofachkraft.
+          {isWater
+            ? 'Planungshilfe ohne fachliche Hydraulikprüfung — Druck, Durchfluss, Leitungsquerschnitte und Trinkwasserhygiene bitte nach Herstellerangaben selbst auslegen und prüfen.'
+            : 'Planungshilfe nach technischen Richtwerten — ersetzt vor Inbetriebnahme (insbesondere bei 230 V nach DIN VDE 0100-721 und Lithium-Hochstromkreisen) keine Prüfung durch eine Elektrofachkraft.'}
         </p>
       </div>
-      <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:px-5">
+      <div className="flex shrink-0 flex-col gap-2 border-t border-border px-4 py-2.5 sm:px-5">
         <div
           role="status"
           aria-live="polite"
@@ -641,78 +865,123 @@ export function BOMModal() {
             />
           </div>
         )}
-        <div
-          data-testid="bom-actions"
-          className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between"
-        >
+        <div data-testid="bom-actions" className="flex flex-row items-center gap-2 sm:justify-between">
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setOpen(false)}
-            className="min-h-11 text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              setExportMenuOpen(false);
+              setOpen(false);
+            }}
+            className="hidden min-h-11 text-muted-foreground hover:text-foreground sm:inline-flex"
           >
             Schließen
           </Button>
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                void copyForumMarkdown();
-              }}
-              disabled={empty}
-              data-testid="bom-copy-markdown"
-              title="Kompakte deutsche Markdown-Zusammenfassung inkl. Nur-Lese-Link für Foren kopieren"
-              className="min-h-11 gap-1.5"
-            >
-              <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
-              {copiedMode === 'markdown' ? 'Kopiert!' : 'Forum-Zusammenfassung kopieren'}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                void copyBomJsonToClipboard();
-              }}
-              disabled={empty}
-              data-testid="bom-copy-json"
-              title="Rohdaten der Stückliste als JSON kopieren"
-              className="min-h-11 gap-1.5 text-muted-foreground hover:text-foreground"
-            >
-              {copiedMode === 'json' ? 'JSON kopiert!' : 'JSON kopieren'}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={exportCsv}
-              disabled={empty || !assessment?.canExportDocument}
-              data-testid="bom-export-csv"
-              title={
-                assessment?.canExportDocument
-                  ? 'Stückliste als CSV-Datei (Planstand und Dokumentstatus in jeder Zeile)'
-                  : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
-              }
-              className="min-h-11 gap-1.5"
-            >
-              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-              CSV exportieren
-            </Button>
+          <div className="flex min-w-0 flex-1 flex-row items-center gap-2 sm:flex-none sm:justify-end">
+            <div ref={exportMenuRef} className="relative shrink-0">
+              <Button
+                ref={exportTriggerRef}
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="bom-export-menu-trigger"
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                aria-controls="bom-export-menu"
+                onClick={() => setExportMenuOpen((prev) => !prev)}
+                className="min-h-11 shrink-0 gap-1.5"
+              >
+                Exportieren
+                <ChevronDown
+                  className={`h-4 w-4 text-muted-foreground transition-transform ${exportMenuOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </Button>
+              {exportMenuOpen && (
+                <div
+                  id="bom-export-menu"
+                  role="menu"
+                  aria-label="Exportoptionen"
+                  data-testid="bom-export-menu"
+                  onKeyDown={handleExportMenuKeyDown}
+                  className="absolute bottom-full left-0 z-20 mb-1.5 flex w-64 max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-border bg-card p-1 shadow-lg sm:right-0 sm:left-auto"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      exportCsv();
+                      setExportMenuOpen(false);
+                      exportTriggerRef.current?.focus();
+                    }}
+                    disabled={empty || !assessment?.canExportDocument}
+                    data-testid="bom-export-csv"
+                    title={
+                      empty
+                        ? 'Keine Bauteile zum Exportieren im Plan.'
+                        : assessment?.canExportDocument
+                          ? 'Stückliste als CSV-Datei (Planstand und Dokumentstatus in jeder Zeile)'
+                          : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
+                    }
+                    className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    CSV exportieren
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      void copyForumMarkdown();
+                      setExportMenuOpen(false);
+                      exportTriggerRef.current?.focus();
+                    }}
+                    disabled={empty || shareUrlPending}
+                    data-testid="bom-copy-markdown"
+                    title="Kompakte deutsche Markdown-Zusammenfassung inkl. Nur-Lese-Link für Foren kopieren"
+                    className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <ClipboardCopy className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {copiedMode === 'markdown' ? 'Kopiert!' : 'Forum-Zusammenfassung kopieren'}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      void copyBomJsonToClipboard();
+                      setExportMenuOpen(false);
+                      exportTriggerRef.current?.focus();
+                    }}
+                    disabled={empty}
+                    data-testid="bom-copy-json"
+                    title="Rohdaten der Stückliste als JSON kopieren"
+                    className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <FileCode2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {copiedMode === 'json' ? 'JSON kopiert!' : 'JSON kopieren'}
+                  </button>
+                </div>
+              )}
+            </div>
             <Button
               variant="default"
               size="sm"
               onClick={() => {
+                setExportMenuOpen(false);
                 void printReport();
               }}
               disabled={empty || !assessment?.canExportDocument || reportBusy}
               data-testid="bom-print-report"
               title={
-                assessment?.canExportDocument
-                  ? 'Druckbericht mit Schaltplan, Stückliste und Prüfbericht öffnen – im Druckdialog „Als PDF speichern“ wählen'
-                  : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
+                empty
+                  ? 'Keine Bauteile für einen Druckbericht im Plan.'
+                  : assessment?.canExportDocument
+                    ? 'Druckbericht mit Schaltplan, Stückliste und Prüfbericht öffnen – im Druckdialog „Als PDF speichern“ wählen'
+                    : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
               }
-              className="min-h-11 gap-1.5"
+              className="min-h-11 flex-1 gap-1.5 sm:flex-none"
             >
-              <Printer className="h-4 w-4" aria-hidden="true" />
+              <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
               {reportBusy ? 'Schaltplan wird aufgenommen…' : 'Druckbericht (PDF)'}
             </Button>
           </div>

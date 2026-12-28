@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useMemo } from 'react';
+import { InspectorField } from './InspectorField';
 import { InspectorSection } from './InspectorSection';
 // Typen direkt aus der Registry, nicht aus NodeInspectors: diese Sektion wird
 // von BatteryInspector gerendert — ein Import zurück wäre ein Zyklus.
@@ -24,14 +25,12 @@ import { getBaseBatteryVoltage, isStarterBatteryLabel } from '../../lib/vde-stan
  * zeigt die daraus abgeleiteten Kennwerte sofort an (Anzeige folgt der
  * Rechnung, nie umgekehrt — AGENTS.md §4).
  *
- * Fachliche Grenze (bewusst, nicht halb): `series` und `series-parallel`
- * werden hier NICHT zur Wahl angeboten. Der Planer hat kein verdrahtbares
- * Serienmodell — `lib/connectionRules.ts` sperrt Batterie×Batterie plus↔minus,
- * AutoWire verdrahtet nur `parallel`, und `getSystemVoltage`/`shortCircuit`
- * rechnen nicht mit einer Serien-Bankspannung. Ein 24-V-/48-V-System wird
- * deshalb als EINE Batterie mit passender `nominalVoltage` erfasst. Aus einer
- * Projektdatei importierte Serien-Deklarationen werden deshalb sichtbar als
- * „nicht unterstützt" ausgewiesen statt stillschweigend falsch gerechnet.
+ * Unterstützte Topologien: `single`, `parallel`, `series` und
+ * `series-parallel`. Für deklarierte Reihen- und Reihe-Parallel-Bänke
+ * erlauben `lib/connectionRules.ts` und Pass 2 (`lib/verify/topology.ts`)
+ * Batterie-Serienbrücken (plus↔minus innerhalb derselben Bank), und
+ * `getSystemVoltage`/`lib/shortCircuit.ts` rechnen mit Serien-Spannung
+ * und Serien-Innenwiderstand.
  */
 
 /** Vom UI angebotene Verschaltungen — alle Topologien des Domänenmodells. */
@@ -104,7 +103,7 @@ export function BatteryBankSection({
   if (isStarterNode(node)) {
     return (
       <InspectorSection title="Batteriebank">
-        <p className="insp-field__help">
+        <p className="insp-field__help" data-standalone-note="true">
           Diese Batterie ist als Starterbatterie geführt und damit nicht Teil der Aufbaubank. Sie wird über
           den Ladebooster vom Aufbaukreis getrennt geladen.
         </p>
@@ -186,28 +185,27 @@ export function BatteryBankSection({
           </p>
         )}
 
-        <div className="flex flex-col">
-          <label className="insp-field__label" htmlFor={`${node.id}-bankTopology`}>
-            Verschaltung
-          </label>
-          <select
-            id={`${node.id}-bankTopology`}
-            value={topology ?? ''}
-            onChange={(event) => setTopology(event.target.value)}
-            className="insp-field__input min-h-11"
-          >
-            <option value="">— noch nicht erklärt —</option>
-            {SELECTABLE_TOPOLOGIES.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <p className="insp-field__help">
-            Parallel erhöht die Kapazität bei gleicher Spannung, Reihe addiert die Spannung (z. B. 2 × 12 V =
-            24 V) und Reihe-Parallel kombiniert beide (NsMp).
-          </p>
-        </div>
+        <InspectorField
+          controlId={`${node.id}-bankTopology`}
+          label="Verschaltung"
+          help="Parallel erhöht die Kapazität bei gleicher Spannung, Reihe addiert die Spannung (z. B. 2 × 12 V = 24 V) und Reihe-Parallel kombiniert beide (NsMp)."
+        >
+          {(fieldProps) => (
+            <select
+              {...fieldProps}
+              value={topology ?? ''}
+              onChange={(event) => setTopology(event.target.value)}
+              className="insp-field__input min-h-11"
+            >
+              <option value="">— noch nicht erklärt —</option>
+              {SELECTABLE_TOPOLOGIES.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </InspectorField>
 
         {topology === 'series-parallel' && (
           <div className="grid grid-cols-2 gap-3" data-testid="battery-bank-matrix-inputs">
@@ -251,47 +249,50 @@ export function BatteryBankSection({
         )}
 
         {isBankTopology && (
-          <div className="flex flex-col">
-            <label className="insp-field__label" htmlFor={`${node.id}-bankId`}>
-              Bank (gemeinsamer Name)
-            </label>
-            <input
-              id={`${node.id}-bankId`}
-              list={bankIdListId}
-              type="text"
-              value={declaredBankId}
-              placeholder="z. B. Aufbau"
-              onChange={(event) => onUpdateNodeData?.(node.id, { bankId: event.target.value })}
-              className="insp-field__input min-h-11"
-            />
-            <datalist id={bankIdListId}>
-              {existingBankIds.map((id) => (
-                <option key={id} value={id} />
-              ))}
-            </datalist>
-            <p className="insp-field__help">
-              Alle Batterien derselben Bank tragen denselben Namen. Nur so weiß der Planer, welche Akkus
-              zusammengehören.
-            </p>
-            {houseBatteries.filter((battery) => battery.id !== node.id).length > 0 && (
-              <ul className="mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
-                {houseBatteries
-                  .filter((battery) => battery.id !== node.id)
-                  .map((battery) => {
-                    const otherBank = bankModel.bankOfBattery.get(battery.id);
-                    const joined = ownBankId !== undefined && otherBank === ownBankId;
-                    return (
-                      <li key={battery.id} className="flex items-center justify-between gap-2">
-                        <span className="truncate">{labelOf(battery)}</span>
-                        <span className={joined ? 'text-moss' : undefined}>
-                          {joined ? 'in dieser Bank' : 'eigene Bank'}
-                        </span>
-                      </li>
-                    );
-                  })}
-              </ul>
+          <InspectorField
+            controlId={`${node.id}-bankId`}
+            label="Bank (gemeinsamer Name)"
+            help="Alle Batterien derselben Bank tragen denselben Namen. Nur so weiß der Planer, welche Akkus zusammengehören."
+            afterHelp={
+              houseBatteries.filter((battery) => battery.id !== node.id).length > 0 && (
+                <ul className="mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
+                  {houseBatteries
+                    .filter((battery) => battery.id !== node.id)
+                    .map((battery) => {
+                      const otherBank = bankModel.bankOfBattery.get(battery.id);
+                      const joined = ownBankId !== undefined && otherBank === ownBankId;
+                      return (
+                        <li key={battery.id} className="flex items-center justify-between gap-2">
+                          <span className="truncate">{labelOf(battery)}</span>
+                          <span className={joined ? 'text-moss' : undefined}>
+                            {joined ? 'in dieser Bank' : 'eigene Bank'}
+                          </span>
+                        </li>
+                      );
+                    })}
+                </ul>
+              )
+            }
+          >
+            {(fieldProps) => (
+              <>
+                <input
+                  {...fieldProps}
+                  list={bankIdListId}
+                  type="text"
+                  value={declaredBankId}
+                  placeholder="z. B. Aufbau"
+                  onChange={(event) => onUpdateNodeData?.(node.id, { bankId: event.target.value })}
+                  className="insp-field__input min-h-11"
+                />
+                <datalist id={bankIdListId}>
+                  {existingBankIds.map((id) => (
+                    <option key={id} value={id} />
+                  ))}
+                </datalist>
+              </>
             )}
-          </div>
+          </InspectorField>
         )}
 
         {/* Anzeige folgt der Rechnung: die Kennwerte kommen aus derselben

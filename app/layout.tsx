@@ -5,7 +5,13 @@ import { fontVariables } from './fonts';
 
 import { Analytics } from '@/components/analytics/Analytics';
 import { SystemThemeSync } from '@/components/theme/SystemThemeSync';
-import { dataCatalogNode } from '@/lib/seo/jsonLd';
+import {
+  dataCatalogNode,
+  jsonLdGraph,
+  organizationNode,
+  personNode,
+  serializeJsonLd,
+} from '@/lib/seo/jsonLd';
 import { SITE_BASE_PATH, SITE_NAME, SITE_ORIGIN, siteNodeId, siteUrl } from '@/lib/site';
 
 /**
@@ -49,9 +55,8 @@ export const viewport: Viewport = {
 
 /** Beschreibung von Website und Organisation — einmal für die Auslieferung. */
 function siteDescriptionJsonLd() {
-  const graph = {
-    '@context': 'https://schema.org',
-    '@graph': [
+  return serializeJsonLd(
+    jsonLdGraph([
       {
         '@type': 'WebSite',
         '@id': siteNodeId('website'),
@@ -63,49 +68,11 @@ function siteDescriptionJsonLd() {
         inLanguage: 'de-DE',
         publisher: { '@id': siteNodeId('organization') },
       },
-      {
-        '@type': 'Organization',
-        '@id': siteNodeId('organization'),
-        name: SITE_NAME,
-        // Frühere Bezeichnung und Adresse (Namensbrücke für Suchmaschinen).
-        alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
-        description:
-          'Werkstatt und Planungswerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan nach DIN-VDE-Modellen inkl. Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie- und Solarauslegung, Dachbelegung und Heizlast.',
-        url: siteUrl('/'),
-        knowsLanguage: 'de',
-        knowsAbout: [
-          'Camper-Elektrik 12 V, 24 V, 48 V und 230 V',
-          'Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatische Netzvorrangschaltung (ATS)',
-          'DIN VDE 0100-721',
-          'DIN VDE 0298-4',
-          'Kabelquerschnitt- und Spannungsfallberechnung',
-          'LiFePO4- und AGM-Batterieauslegung',
-          'Solaranlagen und MPPT-Laderegler für Wohnmobile',
-          'Camper-Heizlast und Dämmung',
-          'Wohnmobil-Dachplanung und Selbstausbau',
-        ],
-        areaServed: [
-          { '@type': 'Country', name: 'Deutschland' },
-          { '@type': 'Country', name: 'Österreich' },
-          { '@type': 'Country', name: 'Schweiz' },
-        ],
-        sameAs: [
-          'https://github.com/CAZE7/Camp',
-          'https://www.reddit.com/user/12V-Planer/',
-          'https://www.pinterest.com/elektroplanercamper/',
-        ],
-        logo: {
-          '@type': 'ImageObject',
-          url: siteUrl('/og/12v-planer-mark.png'),
-          width: 512,
-          height: 512,
-        },
-      },
+      organizationNode(),
+      personNode(),
       dataCatalogNode(),
-    ],
-  };
-
-  return JSON.stringify(graph).replaceAll('<', '\\u003c');
+    ])
+  );
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -141,6 +108,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteDescriptionJsonLd() }} />
         <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms.txt`} title="LLMs Index" />
+        <link rel="alternate" type="text/plain" href={`${SITE_BASE_PATH}/llms-full.txt`} title="LLMs Full" />
+        <link
+          rel="alternate"
+          type="application/rss+xml"
+          href={`${SITE_BASE_PATH}/rss.xml`}
+          title={`${SITE_NAME} — Guides & Rechner (RSS)`}
+        />
         <link
           rel="alternate"
           type="application/json"
@@ -157,8 +131,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         >
           Zum Hauptinhalt springen
         </a>
-        {children}
         <Analytics />
+        {children}
       </body>
     </html>
   );

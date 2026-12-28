@@ -3,6 +3,8 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'js-yaml';
 
+import { REQUIRED_STATUS_CHECK_CONTEXTS } from '../maintenance/syncMainRuleset';
+
 /**
  * Statische Prüfung der GitHub-Actions-Workflows (AGENTS.md K6).
  *
@@ -22,6 +24,7 @@ type Step = {
   run?: string;
   with?: Record<string, unknown>;
   env?: Record<string, string>;
+  'continue-on-error'?: boolean;
 };
 
 type Job = {
@@ -34,6 +37,11 @@ type Job = {
   outputs?: Record<string, string>;
   steps?: Step[];
   'runs-on'?: string;
+  'timeout-minutes'?: number;
+  strategy?: {
+    'fail-fast'?: boolean;
+    matrix?: Record<string, unknown>;
+  };
   environment?: unknown;
 };
 
@@ -166,9 +174,10 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('quality.yml prüft Lint, Format, Typecheck, Tests (mit Coverage), Perf-Gate und Build', () => {
+  it('quality.yml prüft Lint, Format, Typecheck, Tests (mit Coverage), Perf-Gate, Build und LLMs-Sync', () => {
     const workflow = readWorkflow('quality.yml');
-    const runs = allSteps(workflow).map((step) => step.run ?? '');
+    const steps = allSteps(workflow);
+    const runs = steps.map((step) => step.run ?? '');
     expect(runs.some((run) => run.includes('npm run lint'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run format:check'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run typecheck'))).toBe(true);
@@ -176,6 +185,24 @@ describe('GitHub-Actions-Workflows', () => {
     expect(runs.some((run) => run.includes('npm run perf:edge-routing'))).toBe(true);
     expect(runs.some((run) => run.includes('npm run build'))).toBe(true);
     expect(runs.some((run) => run.includes('npm ci'))).toBe(true);
+    const qualitySteps = workflow.jobs.quality?.steps ?? [];
+    const llmsCheckIndex = qualitySteps.findIndex((step) => step.run?.trim() === 'npm run seo:llms:check');
+    const buildIndex = qualitySteps.findIndex((step) => step.run?.trim() === 'npm run build');
+    expect(
+      llmsCheckIndex,
+      'LLMs-Sync-Schritt (`npm run seo:llms:check`) fehlt in quality.yml'
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      buildIndex,
+      '`npm run seo:llms:check` muss vor `npm run build` laufen, da der Build `public/llms*.txt` überschreibt'
+    ).toBeGreaterThan(llmsCheckIndex);
+    expect(qualitySteps[llmsCheckIndex]?.['continue-on-error']).not.toBe(true);
+    const pinsCheckIndex = qualitySteps.findIndex((step) => step.run?.includes('npm run design:pins:check'));
+    expect(
+      pinsCheckIndex,
+      'Pinterest-Pin-Sync-Schritt (`npm run design:pins:check`) fehlt in quality.yml'
+    ).toBeGreaterThanOrEqual(0);
+    expect(qualitySteps[pinsCheckIndex]?.['continue-on-error']).not.toBe(true);
   });
 
   it('quality.yml ist als wiederverwendbarer Workflow aufrufbar', () => {
@@ -211,7 +238,7 @@ describe('GitHub-Actions-Workflows', () => {
         'run-visual'
       );
     }
-    for (const jobId of ['quality', 'requirements-matrix-check', 'e2e-build', 'e2e-shard']) {
+    for (const jobId of ['quality', 'workflow-lint', 'requirements-matrix-check', 'e2e-build', 'e2e-shard']) {
       expect(quality.jobs[jobId]?.if, `Job ${jobId} darf kein if-Gate tragen`).toBeUndefined();
     }
 
@@ -230,11 +257,58 @@ describe('GitHub-Actions-Workflows', () => {
     expect(deployQualityJob?.with?.['run-visual']).toBe(false);
   });
 
-  it('ci.yml triggert nur auf PRs und workflow_dispatch zur Vermeidung von Doppelläufen (D07)', () => {
+  it('ci.yml triggert auf PRs, merge_group und workflow_dispatch ohne push-Doppelläufe (D07)', () => {
     const workflow = readWorkflow('ci.yml');
     expect(workflow.on).toHaveProperty('pull_request');
+    expect(workflow.on).toHaveProperty('merge_group');
     expect(workflow.on).toHaveProperty('workflow_dispatch');
     expect(workflow.on).not.toHaveProperty('push');
+  });
+
+  it('routing-diagnostic.yml unterstützt merge_group inkl. Browser-Verifikation', () => {
+    const workflow = readWorkflow('routing-diagnostic.yml');
+    expect(workflow.on).toHaveProperty('pull_request');
+    expect(workflow.on).toHaveProperty('merge_group');
+
+    const steps = allSteps(workflow);
+    for (const expectedCommand of ['npm run build', 'npx playwright install', 'npm run ci:verify-routing']) {
+      const step = steps.find((candidate) => candidate.run?.includes(expectedCommand));
+      expect(step, `Schritt mit "${expectedCommand}" fehlt in routing-diagnostic.yml`).toBeDefined();
+      expect(
+        step?.if,
+        `Schritt "${step?.name ?? expectedCommand}" muss auf pull_request und merge_group laufen`
+      ).toContain("github.event_name == 'pull_request'");
+      expect(
+        step?.if,
+        `Schritt "${step?.name ?? expectedCommand}" muss auf pull_request und merge_group laufen`
+      ).toContain("github.event_name == 'merge_group'");
+    }
+  });
+
+  it('auto-merge-stitch.yml nutzt --squash passend zur Merge-Queue-Konfiguration', () => {
+    const workflow = readWorkflow('auto-merge-stitch.yml');
+    const runs = allSteps(workflow).map((step) => step.run ?? '');
+    expect(runs.some((run) => /gh pr merge\b[^\n]*--auto\b[^\n]*--squash\b/.test(run))).toBe(true);
+  });
+
+  it('quality.yml/requirements-matrix-check schützt github.event.pull_request für merge_group-Läufe', () => {
+    const quality = readWorkflow('quality.yml');
+    const matrixJob = quality.jobs['requirements-matrix-check'];
+    expect(matrixJob, 'requirements-matrix-check fehlt in quality.yml').toBeDefined();
+
+    const steps = matrixJob?.steps ?? [];
+    const baselineStep = steps.find((step) => step.id === 'matrix-baseline');
+    expect(baselineStep, 'matrix-baseline-Schritt fehlt in requirements-matrix-check').toBeDefined();
+    expect(baselineStep?.if).toBe("github.event_name == 'pull_request'");
+
+    for (const step of steps) {
+      if (step.id === 'matrix-baseline') continue;
+      const serialized = JSON.stringify(step);
+      expect(
+        serialized,
+        `Schritt "${step.name ?? ''}" darf außerhalb von pull_request nicht auf github.event.pull_request zugreifen`
+      ).not.toContain('github.event.pull_request');
+    }
   });
 
   it('Deploy hängt transitiv am Quality Gate', () => {
@@ -273,6 +347,50 @@ describe('GitHub-Actions-Workflows', () => {
     expect(window).toContain('name: IndexNow');
   });
 
+  it('baselines.yml scheitert fail-fast, prüft Snapshots und lädt Artefakte strikt hoch', () => {
+    const raw = rawWorkflowCode('baselines.yml');
+    expect(raw, 'baselines.yml darf keine Fehler mit continue-on-error: true maskieren').not.toMatch(
+      /continue-on-error:\s*true/
+    );
+
+    const workflow = readWorkflow('baselines.yml');
+    const steps = allSteps(workflow);
+    for (const step of steps) {
+      expect(
+        step['continue-on-error'],
+        `baselines.yml: Schritt "${step.name ?? ''}" darf continue-on-error nicht setzen`
+      ).not.toBe(true);
+    }
+
+    const hashStep = steps.find((step) => step.name === 'Baseline-Hash protokollieren');
+    expect(hashStep, 'Baseline-Hash-Schritt fehlt in baselines.yml').toBeDefined();
+    expect(hashStep?.if, 'Baseline-Hash darf nicht mit if: always() laufen').toBeUndefined();
+
+    const verifyIndex = steps.findIndex(
+      (step) =>
+        step.run?.includes('tests/e2e/visual.spec.ts-snapshots') &&
+        step.run?.includes('tests/e2e/visual-de-pixel.spec.ts-snapshots') &&
+        step.run?.includes('*.png') &&
+        step.run?.includes('exit 1')
+    );
+    const uploadIndex = steps.findIndex((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    expect(verifyIndex, 'Snapshot-Prüfschritt vor dem Upload fehlt in baselines.yml').toBeGreaterThanOrEqual(
+      0
+    );
+    expect(uploadIndex, 'actions/upload-artifact fehlt in baselines.yml').toBeGreaterThan(verifyIndex);
+
+    const uploadStep = steps[uploadIndex]!;
+    expect(
+      uploadStep.if,
+      'actions/upload-artifact in baselines.yml darf kein if: always() setzen'
+    ).toBeUndefined();
+    expect(uploadStep.with?.['if-no-files-found']).toBe('error');
+
+    const summaryStep = steps.find((step) => step.name === 'Befund zusammenfassen');
+    expect(summaryStep, 'Befund-Zusammenfassung fehlt in baselines.yml').toBeDefined();
+    expect(summaryStep?.if).toBe('always()');
+  });
+
   it('Deploy triggert per Push auf den Ziel-Default-Branch `main`', () => {
     const workflow = readWorkflow('deploy.yml');
     const push = (workflow.on as { push?: { branches?: string[]; 'branches-ignore'?: string[] } }).push;
@@ -291,10 +409,64 @@ describe('GitHub-Actions-Workflows', () => {
       'branches-ignore triggert auf jedem Agent-Branch (Skipped-Rauschen)'
     ).toBeUndefined();
     // Der Default-Branch-Schutz an den Jobs bleibt: er fängt u. a.
-    // workflow_dispatch-Läufe von anderen Branches ab.
+    // workflow_dispatch-Läufe von anderen Branches ab. `quality`, `build` und
+    // `deploy` verlangen zusätzlich `needs.check-freshness.outputs.should_deploy == 'true'`.
+    const defaultBranchGuard =
+      "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
+    expect(workflow.jobs['check-freshness']?.if, 'check-freshness ohne Default-Branch-Schutz').toBe(
+      defaultBranchGuard
+    );
     for (const jobId of ['quality', 'build', 'deploy']) {
-      expect(workflow.jobs[jobId]?.if, `${jobId} ohne Default-Branch-Schutz`).toBe(
-        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+      expect(workflow.jobs[jobId]?.if, `${jobId} ohne Default-Branch- und Freshness-Schutz`).toBe(
+        `${defaultBranchGuard} && needs.check-freshness.outputs.should_deploy == 'true'`
+      );
+    }
+  });
+
+  it('Deploy fängt Auto-Merges per workflow_run + schedule ab und prüft Aktualität read-only', () => {
+    const workflow = readWorkflow('deploy.yml');
+    const triggers = workflow.on as {
+      workflow_run?: { workflows?: string[]; types?: string[]; branches?: string[] };
+      schedule?: Array<{ cron?: string }>;
+      workflow_dispatch?: unknown;
+    };
+
+    expect(triggers.workflow_run?.workflows).toEqual(['CI']);
+    expect(triggers.workflow_run?.types).toEqual(['completed']);
+    expect(triggers.workflow_run?.branches).toEqual(['main']);
+    expect(triggers.schedule).toEqual([{ cron: '*/15 * * * *' }]);
+    expect(workflow.on).toHaveProperty('workflow_dispatch');
+
+    const freshnessJob = workflow.jobs['check-freshness'];
+    expect(freshnessJob, 'check-freshness-Job fehlt in deploy.yml').toBeDefined();
+    expect(freshnessJob?.['timeout-minutes']).toBe(5);
+    expect(freshnessJob?.permissions).toEqual({
+      contents: 'read',
+      actions: 'read',
+    });
+    expect(freshnessJob?.outputs?.['should_deploy']).toBe('${{ steps.freshness.outputs.should_deploy }}');
+
+    const freshnessStep = (freshnessJob?.steps ?? []).find((step) => step.id === 'freshness');
+    expect(freshnessStep, 'freshness-Schritt fehlt in check-freshness').toBeDefined();
+    expect(freshnessStep?.env).toEqual({
+      EVENT_NAME: '${{ github.event_name }}',
+      GITHUB_TOKEN: '${{ github.token }}',
+      GITHUB_REPOSITORY: '${{ github.repository }}',
+      DEFAULT_BRANCH: '${{ github.event.repository.default_branch }}',
+    });
+    const runScript = freshnessStep?.run ?? '';
+    expect(runScript).toContain('set -euo pipefail');
+    expect(runScript).toContain('workflow_dispatch');
+    expect(runScript).toContain('commits/${DEFAULT_BRANCH}');
+    expect(runScript).toContain('actions/workflows/deploy.yml/runs');
+    expect(runScript).toContain('status=success');
+    expect(runScript).toContain('should_deploy=true');
+    expect(runScript).toContain('should_deploy=false');
+    expect(runScript).not.toContain('${{');
+
+    for (const jobId of ['quality', 'build', 'deploy']) {
+      expect(needsOf(workflow.jobs[jobId]!), `${jobId} muss direkt von check-freshness abhängen`).toContain(
+        'check-freshness'
       );
     }
   });
@@ -306,6 +478,19 @@ describe('GitHub-Actions-Workflows', () => {
     expect(smokeStep, 'Smoke-Check-Schritt fehlt im deploy-Job').toBeDefined();
     expect(smokeStep?.run).toContain('curl');
     expect(smokeStep?.run).toContain('200');
+  });
+
+  it('Post-Deploy Smoke-Check prüft p:domain_verify im Live-HTML, wenn die Variable gesetzt ist', () => {
+    const workflow = readWorkflow('deploy.yml');
+    const deploySteps = workflow.jobs.deploy?.steps ?? [];
+    const smokeStep = deploySteps.find((step) => step.name?.includes('Smoke-Check'));
+    expect(smokeStep, 'Smoke-Check-Schritt fehlt im deploy-Job').toBeDefined();
+    expect(smokeStep?.env?.['PINTEREST_DOMAIN_VERIFY']).toBe(
+      '${{ vars.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY }}'
+    );
+    expect(smokeStep?.run).toContain('p:domain_verify');
+    expect(smokeStep?.run).toContain('PINTEREST_DOMAIN_VERIFY');
+    expect(smokeStep?.run).not.toContain('${{');
   });
 
   it('laufende Produktiv-Deploys werden nie abgebrochen, neue Runs reihen sich ein', () => {
@@ -371,22 +556,47 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('Schreibrechte gibt es nur in den Pages-Jobs', () => {
-    const workflow = readWorkflow('deploy.yml');
-    for (const [jobId, job] of Object.entries(workflow.jobs)) {
-      const permissions = job.permissions;
-      if (typeof permissions !== 'object' || permissions === null) continue;
-      const writeScopes = Object.entries(permissions)
-        .filter(([, value]) => value === 'write')
-        .map(([scope]) => scope);
-      if (writeScopes.length === 0) continue;
-      expect(['build', 'deploy'], `Job ${jobId} hat unerwartete Schreibrechte`).toContain(jobId);
-      if (jobId === 'build') {
-        // build-Job braucht pages:write (upload-pages-artifact) sowie
-        // id-token:write + attestations:write für actions/attest-build-provenance.
-        expect(writeScopes.sort()).toEqual(['attestations', 'id-token', 'pages']);
-      } else {
-        expect(writeScopes.sort()).toEqual(['id-token', 'pages']);
+  it('Schreibrechte gibt es nur in der expliziten Job-Allowlist', () => {
+    const ALLOWED_WRITE_SCOPES: Record<string, readonly string[]> = {
+      // build-Job braucht pages:write (upload-pages-artifact) sowie
+      // id-token:write + attestations:write für actions/attest-build-provenance.
+      'deploy.yml/build': ['attestations', 'id-token', 'pages'],
+      // deploy-Job braucht pages:write + id-token:write für actions/deploy-pages.
+      'deploy.yml/deploy': ['id-token', 'pages'],
+      // analyze-Job lädt SARIF-Ergebnisse nach GitHub Code Scanning hoch.
+      'codeql.yml/analyze': ['security-events'],
+      // enable-auto-merge aktiviert Auto-Merge (pull-requests:write) und löscht
+      // den gemergten Branch (contents:write).
+      'auto-merge-stitch.yml/enable-auto-merge': ['contents', 'pull-requests'],
+    };
+
+    for (const file of WORKFLOW_FILES) {
+      const workflow = readWorkflow(file);
+      if (typeof workflow.permissions === 'string') {
+        expect(
+          workflow.permissions,
+          `${file} darf top-level keine String-Schreibrechte (${workflow.permissions}) setzen`
+        ).not.toMatch(/write/i);
+      }
+      for (const [jobId, job] of Object.entries(workflow.jobs)) {
+        const permissions = job.permissions;
+        if (typeof permissions === 'string') {
+          expect(
+            permissions,
+            `${file}/${jobId} darf keine String-Schreibrechte (${permissions}) setzen`
+          ).not.toMatch(/write/i);
+          continue;
+        }
+        if (typeof permissions !== 'object' || permissions === null) continue;
+        const writeScopes = Object.entries(permissions)
+          .filter(([, value]) => value === 'write')
+          .map(([scope]) => scope)
+          .sort();
+        if (writeScopes.length === 0) continue;
+        const key = `${file}/${jobId}`;
+        const allowed = ALLOWED_WRITE_SCOPES[key];
+        expect(allowed, `Job ${key} hat unerwartete Schreibrechte: ${writeScopes.join(', ')}`).toBeDefined();
+        expect(writeScopes, `Job ${key} weicht von der Write-Permission-Allowlist ab`).toEqual(allowed);
       }
     }
   });
@@ -403,22 +613,47 @@ describe('GitHub-Actions-Workflows', () => {
     }
   });
 
-  it('id-token:write ist ausschließlich auf build/deploy und attestations:write nur auf build', () => {
-    const workflow = readWorkflow('deploy.yml');
-    for (const [jobId, job] of Object.entries(workflow.jobs)) {
-      if (job.uses) continue; // Reusable-Workflow-Aufruf: Permissions kommen vom Caller.
-      const permissions = job.permissions;
-      if (typeof permissions !== 'object' || permissions === null) continue;
-      const scopes = permissions as Record<string, string>;
-      if (scopes['id-token'] === 'write') {
-        expect(['build', 'deploy'], 'id-token:write darf nur auf build und deploy stehen').toContain(jobId);
+  it('id-token:write ist ausschließlich auf deploy.yml build/deploy und attestations:write nur auf deploy.yml build', () => {
+    for (const file of WORKFLOW_FILES) {
+      const workflow = readWorkflow(file);
+      if (typeof workflow.permissions === 'string') {
+        expect(
+          workflow.permissions,
+          `${file} darf top-level keine String-Schreibrechte (${workflow.permissions}) setzen`
+        ).not.toMatch(/write/i);
+      } else if (typeof workflow.permissions === 'object' && workflow.permissions !== null) {
+        expect(
+          workflow.permissions['id-token'],
+          `${file} darf top-level kein id-token:write tragen`
+        ).not.toBe('write');
+        expect(
+          workflow.permissions['attestations'],
+          `${file} darf top-level kein attestations:write tragen`
+        ).not.toBe('write');
       }
-      if (scopes['attestations'] === 'write') {
-        expect(jobId, 'attestations:write darf nur auf dem build-Job stehen').toBe('build');
+      for (const [jobId, job] of Object.entries(workflow.jobs)) {
+        const permissions = job.permissions;
+        if (typeof permissions === 'string') {
+          expect(
+            permissions,
+            `${file}/${jobId} darf keine String-Schreibrechte (${permissions}) setzen`
+          ).not.toMatch(/write/i);
+          continue;
+        }
+        if (typeof permissions !== 'object' || permissions === null) continue;
+        if (permissions['id-token'] === 'write') {
+          expect(file, `${file}/${jobId} darf kein id-token:write tragen`).toBe('deploy.yml');
+          expect(['build', 'deploy'], 'id-token:write darf nur auf build und deploy stehen').toContain(jobId);
+        }
+        if (permissions['attestations'] === 'write') {
+          expect(file, `${file}/${jobId} darf kein attestations:write tragen`).toBe('deploy.yml');
+          expect(jobId, 'attestations:write darf nur auf dem build-Job stehen').toBe('build');
+        }
       }
     }
-    const buildPerms = workflow.jobs.build?.permissions as Record<string, string> | undefined;
-    const deployPerms = workflow.jobs.deploy?.permissions as Record<string, string> | undefined;
+    const deployWorkflow = readWorkflow('deploy.yml');
+    const buildPerms = deployWorkflow.jobs.build?.permissions as Record<string, string> | undefined;
+    const deployPerms = deployWorkflow.jobs.deploy?.permissions as Record<string, string> | undefined;
     expect(buildPerms?.['attestations']).toBe('write');
     expect(buildPerms?.['id-token']).toBe('write');
     expect(deployPerms?.['id-token']).toBe('write');
@@ -481,8 +716,96 @@ describe('GitHub-Actions-Workflows', () => {
     const deploySteps = workflow.jobs.deploy?.steps ?? [];
     const summaryStep = deploySteps.find((step) => step.run?.includes('GITHUB_STEP_SUMMARY'));
     expect(summaryStep, 'Zusammenfassung im deploy-Job fehlt').toBeDefined();
-    expect(summaryStep?.run).toContain('needs.build.outputs.manifest_sha256');
-    expect(summaryStep?.run).toContain('needs.build.outputs.attestation_url');
+    expect(summaryStep?.env?.['MANIFEST_SHA256']).toContain('needs.build.outputs.manifest_sha256');
+    expect(summaryStep?.env?.['ATTESTATION_URL']).toContain('needs.build.outputs.attestation_url');
+    expect(summaryStep?.run).toContain('MANIFEST_SHA256');
+    expect(summaryStep?.run).toContain('ATTESTATION_URL');
+    expect(summaryStep?.run).not.toContain('${{');
+  });
+
+  it('quality.yml prüft Workflows mit actionlint (inkl. shellcheck) und Shell-Skripte mit shellcheck', () => {
+    const quality = readWorkflow('quality.yml');
+    const lintJob = quality.jobs['workflow-lint'];
+    expect(lintJob, 'quality.yml hat keinen workflow-lint-Job').toBeDefined();
+    expect(lintJob?.if).toBeUndefined();
+    expect(lintJob?.permissions).toEqual({ contents: 'read' });
+    expect(lintJob?.['timeout-minutes']).toBeGreaterThan(0);
+
+    const steps = lintJob?.steps ?? [];
+    const actionlintStep = steps.find((step) => step.uses?.includes('actionlint@'));
+    expect(actionlintStep, 'actionlint-Schritt fehlt in quality.yml/workflow-lint').toBeDefined();
+    expect(actionlintStep?.with?.['shellcheck']).toBe(true);
+    expect(actionlintStep?.with?.['fail-on-error']).not.toBe(false);
+    expect(actionlintStep?.['continue-on-error']).not.toBe(true);
+
+    const shellcheckStep = steps.find((step) => step.run?.includes('shellcheck'));
+    expect(shellcheckStep, 'shellcheck-Schritt fehlt in quality.yml/workflow-lint').toBeDefined();
+    expect(shellcheckStep?.run).toContain('scripts/git-hooks/pre-commit');
+    expect(shellcheckStep?.run).toContain('scripts/git-hooks/pre-push');
+    expect(shellcheckStep?.run).toContain('scripts/maintenance/cleanup-merged-branches.sh');
+    expect(shellcheckStep?.['continue-on-error']).not.toBe(true);
+  });
+
+  it('codeql.yml scannt javascript-typescript und actions und beschränkt security-events:write auf analyze', () => {
+    expect(WORKFLOW_FILES).toContain('codeql.yml');
+    const codeql = readWorkflow('codeql.yml');
+
+    expect(codeql.on).toHaveProperty('pull_request');
+    expect(codeql.on).toHaveProperty('merge_group');
+    expect(codeql.on).toHaveProperty('schedule');
+    const push = (codeql.on as { push?: { branches?: string[] } }).push;
+    expect(push?.branches).toEqual(['main']);
+    expect(codeql.permissions).toEqual({ contents: 'read' });
+
+    const analyzeJob = codeql.jobs['analyze'];
+    expect(analyzeJob, 'codeql.yml hat keinen analyze-Job').toBeDefined();
+    expect(analyzeJob?.['timeout-minutes']).toBeGreaterThan(0);
+    expect(analyzeJob?.permissions).toEqual({
+      actions: 'read',
+      contents: 'read',
+      'security-events': 'write',
+    });
+
+    const languages = analyzeJob?.strategy?.matrix?.['language'];
+    expect(Array.isArray(languages)).toBe(true);
+    expect(languages).toContain('javascript-typescript');
+    expect(languages).toContain('actions');
+
+    const analyzeSteps = analyzeJob?.steps ?? [];
+    const initStep = analyzeSteps.find((step) => step.uses?.startsWith('github/codeql-action/init@'));
+    const runAnalyzeStep = analyzeSteps.find((step) =>
+      step.uses?.startsWith('github/codeql-action/analyze@')
+    );
+    expect(initStep, 'github/codeql-action/init fehlt in codeql.yml').toBeDefined();
+    expect(runAnalyzeStep, 'github/codeql-action/analyze fehlt in codeql.yml').toBeDefined();
+    for (const step of analyzeSteps) {
+      expect(step['continue-on-error']).not.toBe(true);
+    }
+
+    for (const [jobId, job] of Object.entries(codeql.jobs)) {
+      if (jobId === 'analyze') continue;
+      const perms = typeof job.permissions === 'object' && job.permissions !== null ? job.permissions : {};
+      expect(perms['security-events'], `codeql.yml/${jobId} darf kein security-events:write tragen`).not.toBe(
+        'write'
+      );
+    }
+
+    for (const file of WORKFLOW_FILES.filter((file) => file !== 'codeql.yml')) {
+      const wf = readWorkflow(file);
+      const topPerms = typeof wf.permissions === 'object' && wf.permissions !== null ? wf.permissions : {};
+      expect(
+        topPerms['security-events'],
+        `${file} darf top-level kein security-events:write tragen`
+      ).not.toBe('write');
+      for (const [jobId, job] of Object.entries(wf.jobs)) {
+        const jobPerms =
+          typeof job.permissions === 'object' && job.permissions !== null ? job.permissions : {};
+        expect(
+          jobPerms['security-events'],
+          `${file}/${jobId} darf kein security-events:write tragen`
+        ).not.toBe('write');
+      }
+    }
   });
 
   it('alle Actions sind per Commit-SHA gepinnt (keine reinen Tag-Referenzen)', () => {
@@ -503,15 +826,100 @@ describe('GitHub-Actions-Workflows', () => {
   });
 
   it('Jobs haben ein Zeitlimit, damit hängende Läufe nicht das Gate blockieren', () => {
-    for (const file of ['quality.yml', 'deploy.yml']) {
+    for (const file of WORKFLOW_FILES) {
       const workflow = readWorkflow(file);
       for (const [jobId, job] of Object.entries(workflow.jobs)) {
         if (job.uses) continue; // Reusable-Workflow-Aufruf erbt sein Limit.
-        expect(
-          (job as unknown as { 'timeout-minutes'?: number })['timeout-minutes'],
-          `${file}/${jobId} ohne timeout-minutes`
-        ).toBeGreaterThan(0);
+        expect(job['timeout-minutes'], `${file}/${jobId} ohne timeout-minutes`).toBeGreaterThan(0);
       }
+    }
+  });
+
+  it('auto-merge-stitch.yml serialisiert PR-Läufe per concurrency und maskiert keine gh-pr-merge-Fehler', () => {
+    const workflow = readWorkflow('auto-merge-stitch.yml');
+    expect(workflow.concurrency).toEqual({
+      group: 'auto-merge-stitch-${{ github.event.pull_request.number }}',
+      'cancel-in-progress': true,
+    });
+
+    const raw = rawWorkflowCode('auto-merge-stitch.yml');
+    expect(raw, 'auto-merge-stitch.yml darf keine Fehler mit continue-on-error: true maskieren').not.toMatch(
+      /continue-on-error:\s*true/
+    );
+
+    const steps = allSteps(workflow);
+    for (const step of steps) {
+      expect(
+        step['continue-on-error'],
+        `auto-merge-stitch.yml: Schritt "${step.name ?? ''}" darf continue-on-error nicht setzen`
+      ).not.toBe(true);
+    }
+
+    const mergeStep = steps.find((step) => step.run?.includes('gh pr merge'));
+    expect(mergeStep, 'gh pr merge-Schritt fehlt in auto-merge-stitch.yml').toBeDefined();
+    const runScript = mergeStep?.run ?? '';
+    expect(runScript).toContain('set -euo pipefail');
+    expect(runScript, 'gh pr merge darf nicht per if-Bedingung maskiert werden').not.toMatch(
+      /\bif\s+gh\s+pr\s+merge\b/
+    );
+    expect(runScript, 'gh pr merge darf keinen ||-Fallback enthalten').not.toMatch(
+      /gh\s+pr\s+merge[^\n]*\|\|/
+    );
+  });
+
+  it('REQUIRED_STATUS_CHECK_CONTEXTS deckt alle deterministischen blockierenden Jobs aus quality.yml und codeql.yml ab', () => {
+    const ci = readWorkflow('ci.yml');
+    const quality = readWorkflow('quality.yml');
+    const codeql = readWorkflow('codeql.yml');
+
+    expect(codeql.on).toHaveProperty('merge_group');
+
+    const ciQualityJob = Object.values(ci.jobs).find((job) =>
+      job.uses?.includes('.github/workflows/quality.yml')
+    );
+    expect(ciQualityJob?.name, 'ci.yml muss quality.yml mit einem Job-Namen aufrufen').toBeTruthy();
+    const qualityPrefix = `${ciQualityJob!.name} / `;
+
+    const blockingQualityJobIds = ['quality', 'workflow-lint', 'requirements-matrix-check', 'e2e'] as const;
+
+    const expectedContexts: string[] = [];
+    for (const jobId of blockingQualityJobIds) {
+      const job = quality.jobs[jobId];
+      expect(job, `Blockierender Job "${jobId}" fehlt in quality.yml`).toBeDefined();
+      expect(job?.name, `Blockierender Job "${jobId}" hat keinen Namen in quality.yml`).toBeTruthy();
+      if (jobId !== 'e2e') {
+        expect(job?.if, `Blockierender Job "${jobId}" darf kein if-Gate tragen`).toBeUndefined();
+      }
+      expectedContexts.push(`${qualityPrefix}${job!.name}`);
+    }
+
+    const analyzeJob = codeql.jobs['analyze'];
+    expect(analyzeJob?.name, 'codeql.yml/analyze hat keinen Namen').toBeTruthy();
+    const languages = analyzeJob?.strategy?.matrix?.['language'];
+    expect(Array.isArray(languages)).toBe(true);
+    for (const language of languages as string[]) {
+      const resolvedName = analyzeJob!.name!.replace('${{ matrix.language }}', language);
+      expectedContexts.push(resolvedName);
+    }
+
+    for (const context of expectedContexts) {
+      expect(
+        REQUIRED_STATUS_CHECK_CONTEXTS,
+        `REQUIRED_STATUS_CHECK_CONTEXTS fehlt blockierender Check "${context}"`
+      ).toContain(context);
+    }
+
+    expect([...REQUIRED_STATUS_CHECK_CONTEXTS].sort()).toEqual([...expectedContexts].sort());
+
+    const visualJob = quality.jobs['visual'];
+    expect(visualJob?.name).toBeTruthy();
+    expect(
+      REQUIRED_STATUS_CHECK_CONTEXTS,
+      'Visuelles Gate bleibt bewusst advisory (run-visual: false in deploy.yml, TEST-005)'
+    ).not.toContain(`${qualityPrefix}${visualJob!.name}`);
+
+    for (const context of REQUIRED_STATUS_CHECK_CONTEXTS) {
+      expect(context, `Check "${context}" darf kein "CI / "-Präfix tragen`).not.toMatch(/^CI \/ /);
     }
   });
 });

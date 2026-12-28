@@ -97,4 +97,92 @@ describe('useTouchContextMenu', () => {
     });
     expect(onOpen).not.toHaveBeenCalled();
   });
+
+  it('opens the pane context menu after a stationary 500 ms hold on empty canvas space', () => {
+    const flow = document.createElement('div');
+    flow.className = 'react-flow';
+    const pane = document.createElement('div');
+    pane.className = 'react-flow__pane';
+    flow.appendChild(pane);
+    document.body.appendChild(flow);
+
+    const onOpen = vi.fn();
+    render(<Probe enabled onOpen={onOpen} />);
+
+    act(() => {
+      fireEvent.pointerDown(pane, { pointerType: 'touch', clientX: 150, clientY: 210, isPrimary: true });
+      vi.advanceTimersByTime(TOUCH_CONTEXT_MENU_MS);
+    });
+
+    expect(onOpen).toHaveBeenCalledWith({ x: 150, y: 210, targetType: 'pane' });
+  });
+
+  it('excludes zone-band and backbone-group presentation nodes and delegates to the pane menu', () => {
+    const flow = document.createElement('div');
+    flow.className = 'react-flow';
+    const pane = document.createElement('div');
+    pane.className = 'react-flow__pane';
+
+    const zoneBand = document.createElement('div');
+    zoneBand.className = 'react-flow__node planner-zone-band-node';
+    zoneBand.dataset.id = '__planner-zone-band-erzeugung';
+
+    const backboneGroup = document.createElement('div');
+    backboneGroup.className = 'react-flow__node planner-backbone-group-node';
+    backboneGroup.dataset.id = '__planner-backbone-group';
+
+    pane.append(zoneBand, backboneGroup);
+    flow.appendChild(pane);
+    document.body.appendChild(flow);
+
+    const onOpen = vi.fn();
+    render(<Probe enabled onOpen={onOpen} />);
+
+    act(() => {
+      fireEvent.pointerDown(zoneBand, { pointerType: 'touch', clientX: 40, clientY: 60, isPrimary: true });
+      vi.advanceTimersByTime(TOUCH_CONTEXT_MENU_MS);
+    });
+    expect(onOpen).toHaveBeenLastCalledWith({ x: 40, y: 60, targetType: 'pane' });
+
+    act(() => {
+      fireEvent.pointerDown(backboneGroup, {
+        pointerType: 'touch',
+        clientX: 90,
+        clientY: 110,
+        isPrimary: true,
+      });
+      vi.advanceTimersByTime(TOUCH_CONTEXT_MENU_MS);
+    });
+    expect(onOpen).toHaveBeenLastCalledWith({ x: 90, y: 110, targetType: 'pane' });
+  });
+
+  it('suppresses native contextmenu only for recent touch/pen pointers so mouse right-click works on hybrid devices', () => {
+    const flow = document.createElement('div');
+    flow.className = 'react-flow';
+    const pane = document.createElement('div');
+    pane.className = 'react-flow__pane';
+    flow.appendChild(pane);
+    document.body.appendChild(flow);
+
+    render(<Probe enabled onOpen={vi.fn()} />);
+
+    // Mouse right-click without prior touch should NOT be prevented.
+    fireEvent.pointerDown(pane, { pointerType: 'mouse', isPrimary: true });
+    const mouseEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    pane.dispatchEvent(mouseEvent);
+    expect(mouseEvent.defaultPrevented).toBe(false);
+
+    // Touch hold should prevent the native browser contextmenu.
+    fireEvent.pointerDown(pane, { pointerType: 'touch', isPrimary: true });
+    const touchEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    pane.dispatchEvent(touchEvent);
+    expect(touchEvent.defaultPrevented).toBe(true);
+
+    // Subsequent mouse right-click on the same hybrid laptop should NOT be prevented.
+    fireEvent.pointerUp(pane, { pointerType: 'touch', isPrimary: true });
+    fireEvent.pointerDown(pane, { pointerType: 'mouse', isPrimary: true });
+    const nextMouseEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    pane.dispatchEvent(nextMouseEvent);
+    expect(nextMouseEvent.defaultPrevented).toBe(false);
+  });
 });

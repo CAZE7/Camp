@@ -1,4 +1,14 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
+@source '../app';
+@source '../components';
+@source not '../app/**/*.test.*';
+@source not '../app/**/*.spec.*';
+@source not '../app/**/*.dev.tsx';
+@source not '../app/design-system';
+@source not '../app/visual-lab';
+@source not '../components/**/*.test.*';
+@source not '../components/**/*.spec.*';
+@source not '../components/**/*.dev.tsx';
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
@@ -276,6 +286,7 @@
     --ok: #1e6b4f;
     --warn: #8a5a0a;
     --error: #b3261e;
+    --node-measure: var(--text-med);
 
     /* 2 · M7-Planer-Ebene (Namen bleiben; Werte aus der Markenskala).
        Das missionsseitige Akzent-Token für die Selektions-Linie heißt
@@ -330,6 +341,10 @@
     --z-popover: 30;
     --z-sheet: 40;
     --z-toast: 50;
+    /* Höhe des sticky SiteHeader: h-12 (48 px) + 1 px border-b. */
+    --site-header-height: 3.0625rem;
+    /* Höhe der festen MobileBottomNav: h-16 (64 px) + 1 px border-t. */
+    --mobile-bottom-nav-height: 4.0625rem;
     --sidebar: var(--surface-panel);
     --sidebar-foreground: var(--text-high);
     --sidebar-primary: var(--text-high);
@@ -492,6 +507,7 @@
     --ok: #6fcf97;
     --warn: #e5b45b;
     --error: #ff7a7a;
+    --node-measure: var(--text-med);
 
     /* Designkonzept 2026-11 (P1): in dunkel ist die Bildkante weiß.
        Bewegung ist themenunabhängig, wird aber gespiegelt, damit der
@@ -520,6 +536,8 @@
     --z-popover: 30;
     --z-sheet: 40;
     --z-toast: 50;
+    --site-header-height: 3.0625rem;
+    --mobile-bottom-nav-height: 4.0625rem;
 
     /* shadcn-Rollen, die in dunkel andere Fascen/Werte brauchen.
        Der Primärknopf bleibt der Akzent — in dunkel das hellere Oxid. */
@@ -608,6 +626,13 @@
     outline-offset: 2px;
   }
 
+  /* Programmatischer Skip-Link-Fokus auf <main id="main" tabindex="-1"> darf
+     keinen 2-px-Rahmen um die gesamte Seite ziehen; der nächste Tab setzt den
+     sichtbaren Fokus-Ring direkt auf das erste interaktive Element in <main>. */
+  main#main[tabindex='-1']:focus {
+    outline: none;
+  }
+
   button:not(:disabled),
   a,
   [role='button']:not(:disabled),
@@ -643,6 +668,37 @@
   html {
     @apply font-sans;
     scroll-behavior: smooth;
+  }
+
+  /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente samt
+     2-px-Umriss + 2-px-Offset sauber unter dem sticky SiteHeader — nur auf
+     Seiten mit sticky SiteHeader, damit /planer/ (h-dvh-App-Shell ohne
+     SiteHeader ab y = 0) beim Fokussieren nicht unerwartet nach unten scrollt. */
+  html:has(header.sticky) {
+    scroll-padding-top: calc(var(--site-header-height) + 1rem);
+  }
+
+  /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente samt
+     2-px-Umriss + 2-px-Offset auf Mobilgeräten (< md / 48rem) über der festen
+     MobileBottomNav — nur auf Seiten mit MobileBottomNav, nicht auf Desktop,
+     /planer/ oder PageShell mit bottomNav={null}. */
+  @media (width < 48rem) {
+    html:has(nav[data-mobile-bottom-nav]) {
+      scroll-padding-bottom: calc(var(--mobile-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1rem);
+    }
+  }
+
+  /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente auf
+     Inhalts- und Werkzeugseiten über dem sichtbaren Einwilligungsbanner,
+     ohne die h-dvh-App-Shell auf /planer/ zu verschieben. */
+  html:has(header.sticky):has(.analytics-consent) {
+    scroll-padding-bottom: calc(14rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (width < 48rem) {
+    html:has(header.sticky):has(.analytics-consent) {
+      scroll-padding-bottom: calc(18rem + env(safe-area-inset-bottom, 0px));
+    }
   }
 
   body {
@@ -995,50 +1051,10 @@
     animation: none;
     opacity: 0.55;
   }
-
-  /* GSAP-Timelines respektieren dies nicht automatisch — die Client-
-     Komponente RoadTripAnimation prüft matchMedia zusätzlich und rendert
-     dann statisch. Hier verstecken wir den fahrenden Camper zur Sicherheit. */
-  .road-trip-animation .road-trip-camper {
-    opacity: 0 !important;
-    transform: none !important;
-  }
 }
 
 .font-mono {
   font-variant-numeric: tabular-nums;
-}
-
-/* M10-2: Hover / Focus / Disabled / Theme-Oberfläche an React-Flow-Controls im Dachplaner. */
-.react-flow-wrapper .react-flow__controls-button:hover:not(:disabled) {
-  background-color: var(--surface-2);
-  color: var(--text-high);
-}
-.react-flow-wrapper .react-flow__controls-button:focus-visible {
-  outline: 2px solid var(--accent-line);
-  outline-offset: 2px;
-}
-.react-flow-wrapper .react-flow__controls-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-.react-flow-wrapper .react-flow__controls {
-  background: var(--surface-1);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--text-high) 18%, transparent);
-}
-.react-flow-wrapper .react-flow__controls-button {
-  width: 2.75rem;
-  height: 2.75rem;
-  background: var(--surface-1);
-  color: var(--text-high);
-  border-bottom: 1px solid var(--rule);
-  fill: currentColor;
-}
-.react-flow-wrapper .react-flow__controls-button:last-child {
-  border-bottom: 0;
-}
-.react-flow-wrapper .react-flow__controls-button svg {
-  fill: currentColor;
 }
 
 /* Chat panel: fill the safe mobile viewport without fixed 384×600 px
@@ -1049,7 +1065,7 @@
   /* `SiteHeader` ist `sticky top-0` und 48 px hoch (zzgl. 1 px Rand). Der
      Assistent liegt mit --z-toast darüber; startete das Fenster bei 16 px, sind
      Logo und „Menü öffnen" unter ihm nicht mehr erreichbar (375 px, 02.11.2026). */
-  top: calc(3.0625rem + max(0rem, env(safe-area-inset-top)));
+  top: calc(var(--site-header-height) + max(0rem, env(safe-area-inset-top)));
   right: max(1rem, env(safe-area-inset-right));
   bottom: max(1rem, env(safe-area-inset-bottom));
   left: max(1rem, env(safe-area-inset-left));
@@ -1225,7 +1241,7 @@ summary:active {
 .analytics-consent {
   position: fixed;
   z-index: var(--z-toast);
-  inset: auto 1rem max(1rem, env(safe-area-inset-bottom));
+  inset: auto 1rem calc(4.5rem + env(safe-area-inset-bottom, 0px));
   width: calc(100% - 2rem);
   max-width: 36rem;
   margin-inline: auto;
@@ -1280,7 +1296,7 @@ summary:active {
   outline-offset: 2px;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 768px) {
   .analytics-consent {
     inset: auto 1.5rem max(1.5rem, env(safe-area-inset-bottom)) auto;
     width: min(36rem, calc(100% - 3rem));

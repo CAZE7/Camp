@@ -122,7 +122,7 @@ describe('Ungültige Verlegebedingungen im Produktpfad', () => {
 describe('AC-Pfad nutzt dieselbe Bedingung wie der DC-Pfad', () => {
   const acPlan = (extra: Record<string, unknown> = {}) => {
     const nodes = [
-      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 100 } },
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 200 } },
       { id: 'load', type: 'consumer', position: { x: 400, y: 0 }, data: { watts: 3000 } },
     ];
     const edge: CableEdge = {
@@ -131,24 +131,166 @@ describe('AC-Pfad nutzt dieselbe Bedingung wie der DC-Pfad', () => {
       target: 'load',
       sourceHandle: 'ac',
       targetHandle: 'ac',
-      data: { edgeDomain: 'AC_230V', length: 2, crossSection: 95, ...extra },
+      data: { edgeDomain: 'AC_230V', length: 2, crossSection: 240, ...extra },
     };
     return { nodes, edge };
   };
 
-  it('>70-mm²-Zweig: Referenz akzeptiert 100 A, Motorraum nicht', () => {
+  it('>185-mm²-Zweig: Referenz akzeptiert 200 A, Motorraum nicht', () => {
     const reference = acPlan();
     sizeAcEdges([reference.edge], reference.nodes);
-    expect(reference.edge.data!.fuseSize).toBe(100);
+    expect(reference.edge.data!.fuseSize).toBe(200);
 
     const engine = acPlan({ installationCondition: 'engine-bay' });
     sizeAcEdges([engine.edge], engine.nodes);
-    expect(engine.edge.data!.fuseSize).toBeLessThan(100);
+    expect(engine.edge.data!.fuseSize).toBeLessThan(200);
   });
 
   it('ungültige AC-Bedingung ⇒ Warnmarke, kein Absturz', () => {
     const plan = acPlan({ installationCondition: 'custom', ambientC: 95 });
     expect(() => sizeAcEdges([plan.edge], plan.nodes)).not.toThrow();
     expect(plan.edge.data!.fuseWarning).toBe(true);
+  });
+});
+
+describe('performAutoWiring erhält Verlegebedingungen und i2A über wiederholte Läufe', () => {
+  const baseNodes = (): Node[] => [
+    {
+      id: 'bat',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8, bmsContinuousDischarge: 300 },
+    },
+    {
+      id: 'inv',
+      type: 'inverter',
+      position: { x: 400, y: 0 },
+      data: { continuousPower: 1500, watts: 1500 },
+    },
+  ];
+
+  it('erhält Preset-Verlegebedingung und i2A über einen erneuten Auto-Wire-Lauf und nutzt sie fürs Sizing', () => {
+    const first = performAutoWiring(baseNodes(), [])!;
+    const targetEdge = first.edges.find(
+      (edge) => edge.data?.autoWired === true && edge.target === 'inv' && edge.targetHandle === 'plus'
+    )!;
+    expect(targetEdge).toBeDefined();
+    const referenceCrossSection = targetEdge.data!.crossSection!;
+
+    const updatedEdges: CableEdge[] = first.edges.map((edge) =>
+      edge.id === targetEdge.id
+        ? {
+            ...edge,
+            data: {
+              ...edge.data,
+              installationCondition: 'engine-bay',
+              i2A: 240,
+            },
+          }
+        : edge
+    );
+
+    const second = performAutoWiring(first.nodes, updatedEdges)!;
+    const restored = second.edges.find(
+      (edge) =>
+        edge.source === targetEdge.source && edge.target === targetEdge.target && edge.targetHandle === 'plus'
+    )!;
+    const sizing = cableSizingFor({ installationCondition: 'engine-bay' });
+
+    expect(restored.data?.installationCondition).toBe('engine-bay');
+    expect(restored.data?.i2A).toBe(240);
+    expect(restored.data?.crossSection).toBeGreaterThanOrEqual(referenceCrossSection);
+    expect(restored.data?.fuseSize).toBeLessThanOrEqual(sizing.maxFuse(restored.data!.crossSection!));
+  });
+
+  it('erhält eigene Verlegebedingungen inklusive negativer Umgebungstemperatur und Datenblatt-Iz', () => {
+    const first = performAutoWiring(baseNodes(), [])!;
+    const fusedPlusEdges = first.edges.filter(
+      (edge) =>
+        edge.data?.autoWired === true &&
+        edge.sourceHandle === 'plus' &&
+        edge.targetHandle === 'plus' &&
+        edge.data?.fuseSize !== undefined
+    );
+    expect(fusedPlusEdges.length).toBeGreaterThanOrEqual(2);
+    const customTarget = fusedPlusEdges[0]!;
+    const datasheetTarget = fusedPlusEdges[1]!;
+
+    const updatedEdges: CableEdge[] = first.edges.map((edge) => {
+      if (edge.id === customTarget.id) {
+        return {
+          ...edge,
+          data: {
+            ...edge.data,
+            installationCondition: 'custom',
+            ambientC: -10,
+            bundledCircuits: 3,
+            cableInsulation: 'FLR2X-B',
+            i2A: 175,
+          },
+        };
+      }
+      if (edge.id === datasheetTarget.id) {
+        return {
+          ...edge,
+          data: {
+            ...edge.data,
+            installationCondition: 'datasheet',
+            manufacturerIzA: 25,
+          },
+        };
+      }
+      return edge;
+    });
+
+    const second = performAutoWiring(first.nodes, updatedEdges)!;
+    const restoredCustom = second.edges.find((edge) => edge.id === customTarget.id)!;
+    const restoredDatasheet = second.edges.find((edge) => edge.id === datasheetTarget.id)!;
+
+    expect(restoredCustom.data?.installationCondition).toBe('custom');
+    expect(restoredCustom.data?.ambientC).toBe(-10);
+    expect(restoredCustom.data?.bundledCircuits).toBe(3);
+    expect(restoredCustom.data?.cableInsulation).toBe('FLR2X-B');
+    expect(restoredCustom.data?.i2A).toBe(175);
+
+    expect(restoredDatasheet.data?.installationCondition).toBe('datasheet');
+    expect(restoredDatasheet.data?.manufacturerIzA).toBe(25);
+    expect(restoredDatasheet.data?.fuseSize).toBeLessThanOrEqual(25);
+  });
+
+  it('verwirft ungültige Zahlenwerte und lässt ungesetzte Bedingungsfelder auf Referenzkanten weg', () => {
+    const first = performAutoWiring(baseNodes(), [])!;
+    const targetEdge = first.edges.find((edge) => edge.data?.autoWired === true)!;
+    const untouchedEdge = first.edges.find(
+      (edge) => edge.data?.autoWired === true && edge.id !== targetEdge.id
+    )!;
+
+    const updatedEdges: CableEdge[] = first.edges.map((edge) =>
+      edge.id === targetEdge.id
+        ? {
+            ...edge,
+            data: {
+              ...edge.data,
+              ambientC: Number.NaN,
+              bundledCircuits: 0,
+              manufacturerIzA: -10,
+              i2A: 0,
+            },
+          }
+        : edge
+    );
+
+    const second = performAutoWiring(first.nodes, updatedEdges)!;
+    const sanitized = second.edges.find((edge) => edge.id === targetEdge.id)!;
+    const untouched = second.edges.find((edge) => edge.id === untouchedEdge.id)!;
+
+    for (const candidate of [sanitized, untouched]) {
+      expect('installationCondition' in (candidate.data ?? {})).toBe(false);
+      expect('ambientC' in (candidate.data ?? {})).toBe(false);
+      expect('bundledCircuits' in (candidate.data ?? {})).toBe(false);
+      expect('cableInsulation' in (candidate.data ?? {})).toBe(false);
+      expect('manufacturerIzA' in (candidate.data ?? {})).toBe(false);
+      expect('i2A' in (candidate.data ?? {})).toBe(false);
+    }
   });
 });

@@ -20,8 +20,8 @@
           ["20 A", "4 mm²", "10 mm²", "25 mm²"],
           ["30 A", "10 mm²", "16 mm²", "35 mm²"],
           ["50 A", "25 mm²", "25 mm²", "50 mm²"],
-          ["80 A", "50 mm²", "50 mm²", "> 70 mm²"],
-          ["100 A", "70 mm²", "70 mm²", "> 70 mm²"]
+          ["80 A", "50 mm²", "50 mm²", "95 mm²"],
+          ["100 A", "70 mm²", "70 mm²", "120 mm²"]
         ]
       },
       "noteTitle": "FORMEL & REGEL",
@@ -226,6 +226,90 @@
       "pinDescription": "Expedition 48 V Camper-Schaltplan: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter — kostenlos im 12V-Planer."
     },
     {
+      "id": "blueprint-nvs-230v",
+      "filename": "blueprint-nvs-230v.png",
+      "layout": "blueprint",
+      "templateId": "nvs-230v",
+      "route": "/camper-elektrik/netzvorrangschaltung/",
+      "eyebrow": "SCHALTPLAN-VORLAGE · 230 V NVS",
+      "title": "230 V mit Netzvorrangschaltung",
+      "subtitle": "Landstrom und Wechselrichter sauber umschalten, Ladegerät vor der NVS abzweigen und FI-Fehler vermeiden.",
+      "badge": "230 V AC · NVS + FI/LS",
+      "specs": [
+        ["Landstrom", "16 A TN-S + 30 mA FI · 20-A-Ladegerät vor NVS"],
+        ["Umschaltung", "16 A Netzvorrangschaltung (verriegelt)"],
+        ["Wechselrichter", "600 W · FI/LS Typ B am AC-Ausgang"],
+        ["Bordbatterie", "200 Ah LiFePO4 (12,8 V · BMS 150 A)"],
+        ["230-V-Abgang", "500 W Verbraucher · 2,5 mm² · 2-pol. LS"]
+      ],
+      "bullets": [
+        "Landstrom-Ladegerät bzw. EBL immer vor der NVS abzweigen (keine Selbstladung)",
+        "Verriegelte NVS verhindert Parallelbetrieb von Landstrom und Wechselrichter",
+        "230-V-Errichtung und Prüfung nach DIN VDE 0100-721/-600 durch Elektrofachkraft"
+      ],
+      "flow": ["Landstrom 16 A", "NVS (verriegelt)", "Wechselrichter 600 W", "230-V-Steckdosen"],
+      "ctaLabel": "Im Planer öffnen: 12v-planer.de/planer/?template=nvs-230v",
+      "alt": "Schaltplan-Vorlage 230 V mit Netzvorrangschaltung (NVS): 16 A Landstrom, Ladegerät vor der NVS, 600 W Wechselrichter mit FI/LS Typ B und 200 Ah LiFePO4",
+      "caption": "Schaltplan-Steckbrief für 230 V mit verriegelter Netzvorrangschaltung (Vorlage nvs-230v).",
+      "pinDescription": "Netzvorrangschaltung (NVS) im Camper richtig verkabeln: Landstrom 16 A, Ladegerät vor der NVS, 600-W-Wechselrichter mit FI/LS Typ B — kostenlose Vorlage auf 12v-planer.de."
+    },
+    {
+      "id": "blueprint-ebl-retrofit",
+      "filename": "blueprint-ebl-retrofit.png",
+      "layout": "blueprint",
+      "templateId": "ebl-retrofit",
+      "route": "/camper-elektrik/ebl-integration/",
+      "eyebrow": "SCHALTPLAN-VORLAGE · EBL-UMBAU",
+      "title": "EBL-Retrofit (Serienfahrzeug)",
+      "subtitle": "Elektroblock (Schaudt EBL, CBE DS300) als 12-V-Verteiler behalten und mit LiFePO4, Booster, MPPT und Shunt erweitern.",
+      "badge": "12 V DC · EBL-BYPASS",
+      "specs": [
+        ["Bordbatterie", "200 Ah LiFePO4 (12,8 V) + Smart Shunt"],
+        ["Ladebooster", "30 A DC-DC (Bypass am EBL vorbei)"],
+        ["Solaranlage", "200 Wp Modul + 20 A MPPT-Regler"],
+        ["Landstrom", "CEE 230 V (FI/LS B16) + 20 A Ladegerät"],
+        ["Bestands-EBL", "EBL-Verteilung (40 A MIDI) an Sammelschiene"]
+      ],
+      "bullets": [
+        "Alle Minus-Pfade laufen über einen einzigen Smart Shunt am LiFePO4-Minuspol",
+        "Ladebooster, MPPT und 230-V-Lader speisen direkt die Haupt-Sammelschiene",
+        "230-V-Landstrom, FI/LS und Wechselrichter nur durch Elektrofachkraft (VDE 0100-721)"
+      ],
+      "flow": ["200 Ah LiFePO4", "Smart Shunt", "Sammelschiene", "EBL-Verteilung"],
+      "ctaLabel": "Im Planer öffnen: 12v-planer.de/planer/?template=ebl-retrofit",
+      "alt": "Schaltplan-Vorlage EBL-Retrofit (12 V): 200 Ah LiFePO4 mit Smart Shunt, 30 A Ladebooster im EBL-Bypass, 200 W Solar mit MPPT, Landstrom und Bestands-EBL-Verteilung",
+      "caption": "Schaltplan-Steckbrief für den EBL-Umbau im Serien-Kastenwagen oder Wohnmobil.",
+      "pinDescription": "EBL-Retrofit Schaltplan für Schaudt EBL & CBE DS300: 200 Ah LiFePO4, Smart Shunt, 30 A Ladebooster im Bypass, 200 W Solar mit MPPT und Bestands-EBL-Verteilung — 12v-planer.de."
+    },
+    {
+      "id": "blueprint-powerstation-hybrid",
+      "filename": "blueprint-powerstation-hybrid.png",
+      "layout": "blueprint",
+      "templateId": "powerstation-hybrid",
+      "route": "/camper-elektrik/powerstation-oder-festverbau/",
+      "eyebrow": "SCHALTPLAN-VORLAGE · POWERSTATION",
+      "title": "Powerstation Hybrid (EcoFlow)",
+      "subtitle": "2048-Wh-LiFePO4-Powerstation mit 200 W Solar, 800 W Alternator Charger, Landstrom, 12-V-Verteiler und 230-V-Prüfung.",
+      "badge": "12 V DC · 230 V IT-NETZ",
+      "specs": [
+        ["Powerstation", "2048 Wh LiFePO4 · 2400 W AC (IT-Netz)"],
+        ["Lichtmaschine", "800 W Alternator Charger (50 A · 25 mm²)"],
+        ["Solaranlage", "200 Wp Modul (38 V Voc · 60 V Limit)"],
+        ["12-V-Abgang", "30 A Anderson -> Sicherungskasten -> Kühlbox"],
+        ["230-V-Abgang", "Einzelverbraucher 1200 W (FI/LS Typ B)"]
+      ],
+      "bullets": [
+        "Prüft Kalt-Voc bei −20 °C gegen das PV-Eingangslimit der Powerstation",
+        "Überwacht die 12-V-Ausgangslast gegen das Herstellerlimit (z. B. 10 A / 30 A)",
+        "Warnt bei mehreren 230-V-Lasten im IT-Netz ohne N-PE-Brücke (VDE 0100-721)"
+      ],
+      "flow": ["200 W Solar / Lima", "Powerstation 2 kWh", "12-V-Verteiler", "230-V-Abgang"],
+      "ctaLabel": "Im Planer öffnen: 12v-planer.de/planer/?template=powerstation-hybrid",
+      "alt": "Schaltplan-Vorlage Powerstation Hybrid: EcoFlow DELTA 2 Max (2048 Wh) mit 200 W Solar, 800 W Alternator Charger, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang",
+      "caption": "Schaltplan-Steckbrief für den Powerstation-Hybrid-Ausbau im Camper.",
+      "pinDescription": "Powerstation Hybrid im Camper planen: EcoFlow DELTA 2 Max (2048 Wh), 200 W Solar mit Kalt-Voc-Check, 800 W Alternator Charger, 12-V-Verteiler & 230-V-IT-Netz-Prüfung — 12v-planer.de."
+    },
+    {
       "id": "rechner-spannungsabfall",
       "filename": "rechner-spannungsabfall.png",
       "layout": "calculator",
@@ -344,6 +428,407 @@
       "alt": "Wechselrichter-Rechner für Camper: berechnet Dauerleistung, Anlaufstrom, DC-Eingangsstrom und nötigen Kabelquerschnitt der Zuleitung",
       "caption": "Merke dir die Zusammenhänge aus 230-V-Leistung, DC-Strom und Zuleitung.",
       "pinDescription": "Wechselrichter für den Camper berechnen: 230-V-Dauerleistung, Anlaufstrom, DC-Strom bei 12/24/48 V und Kabelquerschnitt — kostenlos auf 12v-planer.de."
+    },
+    {
+      "id": "rechner-elektrik-planung",
+      "filename": "rechner-elektrik-planung.png",
+      "layout": "calculator",
+      "route": "/elektrik-planung/",
+      "eyebrow": "12V-PLANER · RECHNER",
+      "title": "Camper-Elektrik berechnen",
+      "subtitle": "12-V-Kabelquerschnitt nach DIN VDE 0298-4 berechnen, Sicherung ablesen und Schaltplan direkt zeichnen.",
+      "badge": "QUERSCHNITT & SICHERUNG",
+      "metrics": [
+        ["Spannungsfall", "max. 3 % planen"],
+        ["Stromprüfung", "DIN VDE 0298-4"],
+        ["Normreihe", "1,5 bis 120 mm²"],
+        ["Absicherung", "I_B <= I_n <= I_z"]
+      ],
+      "exampleTitle": "BEISPIEL: 30 A LADEBOOSTER ÜBER 4 M (12 V)",
+      "exampleLines": [
+        "Querschnitt: 16 mm² Kupfer (Spannungsfall 2,16 % über 8 m Weg)",
+        "Absicherung: 40 A MIDI beidseitig nah am Batteriepol (<= 20 cm)"
+      ],
+      "bullets": [
+        "Prüft Spannungsfall und Strombelastbarkeit gleichzeitig",
+        "Nennt direkt die passende Normgröße und maximale Sicherung",
+        "Nahtloser Übergang in den kostenlosen Schaltplan-Planer"
+      ],
+      "ctaLabel": "Jetzt rechnen auf 12v-planer.de/elektrik-planung/",
+      "alt": "Online-Rechner Camper-Elektrik planen: 12-V-Kabelquerschnitt nach DIN VDE 0298-4 berechnen, maximale Sicherung ablesen und Schaltplan erstellen",
+      "caption": "Kabelquerschnitt und Sicherung für deine Camper-Elektrik auf einen Blick.",
+      "pinDescription": "Camper-Elektrik online berechnen: 12-V-Kabelquerschnitt nach Spannungsfall und DIN VDE 0298-4 bestimmen, Sicherung wählen und Schaltplan zeichnen — kostenlos auf 12v-planer.de."
+    },
+    {
+      "id": "rechner-uebersicht",
+      "filename": "rechner-uebersicht.png",
+      "layout": "cheatsheet",
+      "route": "/rechner/",
+      "eyebrow": "12V-PLANER · WERKZEUGE",
+      "title": "Alle Rechner für den Camper-Ausbau",
+      "subtitle": "Kabelquerschnitt, Spannungsabfall, Batterie, Solar, Wechselrichter, Dach und Heizlast an einem Ort.",
+      "badge": "KOSTENLOS IM BROWSER",
+      "table": {
+        "headers": ["Rechner", "Berechnet für deinen Ausbau"],
+        "rows": [
+          ["Kabel & 3-%-Fall", "Normquerschnitt (mm²), Verlust (V/%) & Sicherung"],
+          ["Batteriekapazität", "Nötige Ah nach Tagesverbrauch, Autarkie & Chemie"],
+          ["Solar & MPPT", "Benötigte Wp-Leistung, Saison-Ertrag & Reglerstrom"],
+          ["Wechselrichter", "230-V-Dauerleistung, DC-Strom & Zuleitung"],
+          ["Dach & Heizlast", "Dachbelegung maßstabsgetreu & 2 kW vs. 4 kW Heizung"]
+        ]
+      },
+      "noteTitle": "OHNE ANMELDUNG NUTZBAR",
+      "note": "Alle Rechner arbeiten lokal im Browser mit konservativen Planungsregeln und direkter Übergabe in den 12V-Planer.",
+      "ctaLabel": "Alle Rechner öffnen: 12v-planer.de/rechner/",
+      "alt": "Übersicht aller kostenlosen Online-Rechner für den Camper-Ausbau: Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solaranlage, Wechselrichter, Dach und Heizlast",
+      "caption": "Alle kostenlosen Camper-Ausbau-Rechner auf 12v-planer.de im Überblick.",
+      "pinDescription": "Alle kostenlosen Online-Rechner für den Camper-Ausbau: 12-V-Kabelquerschnitt, Spannungsabfall, Batteriekapazität, Solaranlage, Wechselrichter, Dachplanung und Heizlast — 12v-planer.de."
+    },
+    {
+      "id": "rechner-dach-planer",
+      "filename": "rechner-dach-planer.png",
+      "layout": "calculator",
+      "route": "/tools/dach/",
+      "eyebrow": "12V-PLANER · DACH-PLANER",
+      "title": "Camper Dach-Planer für Solar & Luken",
+      "subtitle": "Solarmodule, Dachluken und Kabeldurchlässe maßstabsgetreu auf dem Kastenwagen-Dach anordnen.",
+      "badge": "SPRINTER · DUCATO · T6",
+      "metrics": [
+        ["Vorlagen", "Ducato · Sprinter · T6"],
+        ["Maßstab", "cm-genaue Belegung"],
+        ["Prüfung", "Randabstand & Kollision"],
+        ["Ausgabe", "Gesamt-Wp direkt live"]
+      ],
+      "exampleTitle": "TYPISCHE DACHBELEGUNG IM KASTENWAGEN L2H2",
+      "exampleLines": [
+        "Nutzbare Dachfläche Ducato L2H2: 3,12 m × 1,40 m ab Vorlage",
+        "Platz für Dachluke 40 × 40 cm plus 200 bis 400 Wp Solarmodule"
+      ],
+      "bullets": [
+        "Prüft Randabstände und Überschneidungen vor dem ersten Schnitt",
+        "Zeigt die installierte Solar-Gesamtleistung in Watt direkt an",
+        "Übergibt die Solarleistung direkt an den 12V-Schaltplan-Planer"
+      ],
+      "ctaLabel": "Dach planen auf 12v-planer.de/tools/dach/",
+      "alt": "Camper Dach-Planer für Kastenwagen: Solarmodule, Dachluken und Kabeldurchlässe maßstabsgetreu auf Ducato, Sprinter oder VW T6 platzieren",
+      "caption": "Plane Solarpanels und Dachluken maßstabsgetreu vor dem ersten Ausschnitt.",
+      "pinDescription": "Camper Dach-Planer kostenlos im Browser: Solarpanels, Dachluken und Kabeldurchlässe maßstabsgetreu auf Ducato, Sprinter, Transit oder VW T6 anordnen und Gesamtleistung ablesen — 12v-planer.de."
+    },
+    {
+      "id": "rechner-heizlast",
+      "filename": "rechner-heizlast.png",
+      "layout": "calculator",
+      "route": "/tools/heizung/",
+      "eyebrow": "12V-PLANER · HEIZLAST",
+      "title": "Heizlastrechner: 2 kW oder 4 kW?",
+      "subtitle": "Wärmebedarf aus Fahrzeugmaßen, Dämmstärke und Außentemperatur berechnen und Standheizung wählen.",
+      "badge": "STANDHEIZUNG CAMPER",
+      "metrics": [
+        ["Eingaben", "Maße · Dämmung · °C"],
+        ["Verluste", "Wand & Lüftung getrennt"],
+        ["Vergleich", "2 kW vs. 4 kW Leistung"],
+        ["Elektrik", "12-V-Bedarf übergeben"]
+      ],
+      "exampleTitle": "RICHTWERT FÜR GEDÄMMTEN KASTENWAGEN (L2H2)",
+      "exampleLines": [
+        "19 mm Armaflex bei −10 °C außen und +20 °C innen: meist 2 kW ideal",
+        "Zu große 4-kW-Heizung taktet oft auf Mindestlast und verrußt schneller"
+      ],
+      "bullets": [
+        "Trennt Transmissions- und Lüftungswärmeverluste nachvollziehbar",
+        "Vergleicht Auslastung und Mindestleistung von 2-kW- und 4-kW-Geräten",
+        "Übergibt den 12-V-Strombedarf direkt an den Schaltplan-Planer"
+      ],
+      "ctaLabel": "Heizlast prüfen auf 12v-planer.de/tools/heizung/",
+      "alt": "Heizlastrechner für Camper: berechnet Wärmebedarf nach Fahrzeuggröße, Dämmung und Außentemperatur und vergleicht 2-kW- und 4-kW-Standheizungen",
+      "caption": "2 kW oder 4 kW Standheizung? Heizlast vor dem Kauf sauber durchrechnen.",
+      "pinDescription": "Heizlastrechner für Camper und Kastenwagen: Fahrzeugmaße, Dämmstärke und Wintertemperatur eingeben und prüfen, ob eine 2-kW- oder 4-kW-Standheizung passt — kostenlos auf 12v-planer.de."
+    },
+    {
+      "id": "elektrik-fehler-checkliste",
+      "filename": "elektrik-fehler-checkliste.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/fehler/",
+      "eyebrow": "12V-PLANER · CHECKLISTE",
+      "title": "Typische Elektrik-Fehler im Camper",
+      "subtitle": "Die häufigsten Planungsfehler im Selbstausbau erkennen und vor dem Verlegen der Kabel vermeiden.",
+      "badge": "15 FEHLER VERMEIDEN",
+      "table": {
+        "headers": ["Fehler", "Folge & richtige Lösung"],
+        "rows": [
+          ["Sicherung zu weit", "Polnahe Hauptsicherung (<= 20 cm) statt im Verteiler"],
+          ["Falsche Kette", "Erst Querschnitt bestimmen, dann Sicherung I_n <= I_z"],
+          ["Halbe Kabellänge", "Hin- und Rückleitung (Faktor 2) vollständig rechnen"],
+          ["Karosserie-Masse", "Sauberes Zweileitersystem über Minus-Sammelschiene"],
+          ["Abschaltvermögen", "Am LiFePO4-Pol MRBF oder Class T statt Flachsicherung"]
+        ]
+      },
+      "noteTitle": "VOR DEM BOHREN PRÜFEN",
+      "note": "Verlegewege am Fahrzeug messen statt schätzen — besonders bei Kompressor-Kühlbox, Ladebooster und Wechselrichter.",
+      "ctaLabel": "Alle 15 Fehler lesen: 12v-planer.de/camper-elektrik/fehler/",
+      "alt": "Checkliste der häufigsten Elektrik-Fehler im Camper-Ausbau: Sicherungsabstand am Pol, Leitungslänge, Zweileitersystem und Abschaltvermögen",
+      "caption": "Die wichtigsten Elektrik-Fehler im Camper-Selbstausbau auf einen Blick.",
+      "pinDescription": "Die 15 häufigsten Elektrik-Fehler im Camper-Selbstausbau vermeiden: Hauptsicherung am Pol, Hin- und Rückleitung, Spannungsfall und Abschaltvermögen richtig planen — 12v-planer.de."
+    },
+    {
+      "id": "ausbau-fahrplan-reihenfolge",
+      "filename": "ausbau-fahrplan-reihenfolge.png",
+      "layout": "cheatsheet",
+      "route": "/guides/ausbau-fahrplan/",
+      "eyebrow": "12V-PLANER · AUSBAU-FAHRPLAN",
+      "title": "Camper-Ausbau: Richtige Reihenfolge",
+      "subtitle": "Alle Gewerke vom Entkernen bis zum Möbelbau — ohne doppelte Arbeit und teure Rückbauten.",
+      "badge": "GEWERKE-REIHENFOLGE",
+      "table": {
+        "headers": ["Phase", "Gewerke & Reihenfolge"],
+        "rows": [
+          ["01 · Basis", "Entkernen, Rostschutz, Unterboden & Karosserie"],
+          ["02 · Ausschnitte", "Fenster, Dachluken, Dachdurchführung & Standheizung"],
+          ["03 · Hülle", "Alubutyl, Dämmung (Armaflex) & Bodenplatte"],
+          ["04 · Technik", "Leerrohre, 12-V-Kabeltrassen, Wasser & Wandverkleidung"],
+          ["05 · Finish", "Möbelbau, Elektrik anklemmen, Prüfung & Zulassung"]
+        ]
+      },
+      "noteTitle": "WARUM DIESE REIHENFOLGE ZÄHLT",
+      "note": "Metallspäne von Fenstern und Dachluken gehören vor die Dämmung — Kabeltrassen vor die geschlossene Wandverkleidung.",
+      "ctaLabel": "Voller Fahrplan auf 12v-planer.de/guides/ausbau-fahrplan/",
+      "alt": "Camper Ausbau-Fahrplan in 5 Phasen: Entkernen und Rostschutz, Fenster und Dachluken, Dämmung, 12-V-Kabeltrassen und Möbelbau",
+      "caption": "Die bewährte Reihenfolge aller Gewerke für deinen Camper-Selbstausbau.",
+      "pinDescription": "Camper Ausbau-Fahrplan: Vom Entkernen über Rostschutz, Dachluken, Dämmung und 12-V-Elektrik bis zum Möbelbau in der richtigen Reihenfolge — kostenlos auf 12v-planer.de."
+    },
+    {
+      "id": "guide-mercedes-sprinter",
+      "filename": "guide-mercedes-sprinter.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/mercedes-sprinter/",
+      "eyebrow": "FAHRZEUG-LEITFADEN · SPRINTER",
+      "title": "Mercedes Sprinter Elektrik (L1–L4)",
+      "subtitle": "Sitzkasten, EK1-Klemmleiste, PSM/D+ und gerechnete Booster-Querschnitte für Sprinter 906 und 907.",
+      "badge": "SPRINTER 906 · 907 · VS30",
+      "table": {
+        "headers": ["Variante", "Dach (m)", "Booster-Weg", "30 A / 50 A"],
+        "rows": [
+          ["L1 (Compact)", "2,60 × 1,35", "2,9 m", "10 / 25 mm²"],
+          ["L2 (Standard)", "3,37 × 1,35", "3,4 m", "10 / 25 mm²"],
+          ["L3 (Long)", "4,41 × 1,35", "4,2 m", "16 / 25 mm²"],
+          ["L4 (Extra)", "4,90 × 1,35", "4,5 m", "16 / 25 mm²"]
+        ]
+      },
+      "noteTitle": "SPRINTER-SCHNITTSTELLEN",
+      "note": "Starterbatterie im Fahrerfußraum, EK1-Leiste & PSM im Fahrersitzkasten — bei Drehkonsolen (S87/S88) Bauhöhe messen.",
+      "ctaLabel": "Sprinter-Leitfaden auf 12v-planer.de",
+      "alt": "Fahrzeug-Leitfaden Mercedes Sprinter 906 und 907 (L1 bis L4): Dachflächen, Leitungslängen zum Ladebooster und Querschnitte für 30 A und 50 A",
+      "caption": "Dachmaße, Kabelwege und Booster-Querschnitte für Mercedes Sprinter L1–L4.",
+      "pinDescription": "Mercedes Sprinter (906/907/VS30) Elektrik planen: Sitzkasten, EK1-Klemmleiste, PSM/D+, Dachmaße und Ladebooster-Querschnitte für L1 bis L4 — 12v-planer.de."
+    },
+    {
+      "id": "guide-ford-transit-crafter",
+      "filename": "guide-ford-transit-crafter.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/ford-transit-crafter/",
+      "eyebrow": "FAHRZEUG-LEITFADEN · TRANSIT & CRAFTER",
+      "title": "Ford Transit, VW Crafter & MAN TGE",
+      "subtitle": "Euro-6d-Temp-Lademanagement, CBE DS300-TR, Massepunkt hinter BMS-Sensor und Transit-Kabelwege.",
+      "badge": "TRANSIT · CRAFTER · TGE",
+      "table": {
+        "headers": ["Thema", "Praxishinweis für den Ausbau"],
+        "rows": [
+          ["Transit L2H2", "Dach 2,94 × 1,38 m · Booster 3,1 m (10 / 25 mm²)"],
+          ["Transit L3H3", "Dach 3,20 × 1,38 m · Booster 3,3 m (10 / 25 mm²)"],
+          ["Euro 6d-Temp", "DC-DC-Ladebooster Pflicht (Trennrelais reicht nicht)"],
+          ["CBE DS300-TR", "Internes Trennrelais gegen Rückspeisung auftrennen"],
+          ["BMS-Sensor", "Aufbau-Masse immer hinter dem Sensor ans Chassis"]
+        ]
+      },
+      "noteTitle": "PLATTFORMEN SAUBER TRENNEN",
+      "note": "Steckerbelegungen, Batterieplätze und Maße von Ford Transit und VW Crafter / MAN TGE niemals vermischen.",
+      "ctaLabel": "Leitfaden lesen auf 12v-planer.de",
+      "alt": "Fahrzeug-Leitfaden Ford Transit (L2H2, L3H3), VW Crafter und MAN TGE: Euro-6d-Temp-Ladebooster, CBE DS300-TR, BMS-Massepunkt und Kabelquerschnitte",
+      "caption": "Elektrik-Eckdaten für Ford Transit, VW Crafter und MAN TGE im Überblick.",
+      "pinDescription": "Ford Transit, VW Crafter & MAN TGE Elektrik planen: Euro-6d-Temp-Ladebooster, CBE DS300-TR, BMS-Massepunkt und Leitungslängen für L2H2 und L3H3 — 12v-planer.de."
+    },
+    {
+      "id": "guide-fiat-ducato",
+      "filename": "guide-fiat-ducato.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/fiat-ducato/",
+      "eyebrow": "FAHRZEUG-LEITFADEN · DUCATO",
+      "title": "Fiat Ducato Elektrik (L1H1–L4H2)",
+      "subtitle": "Beifahrer-Sitzkonsole, Dachflächen und gerechnete Ladebooster-Querschnitte für Ducato, Boxer & Jumper.",
+      "badge": "DUCATO · BOXER · JUMPER",
+      "table": {
+        "headers": ["Variante", "Dach (m)", "Booster-Weg", "30 A / 50 A"],
+        "rows": [
+          ["L1H1", "2,67 × 1,40", "3,0 m", "10 / 25 mm²"],
+          ["L2H2", "3,12 × 1,40", "3,3 m", "10 / 25 mm²"],
+          ["L3H2", "3,70 × 1,40", "3,7 m", "16 / 25 mm²"],
+          ["L4H2", "4,07 × 1,40", "4,0 m", "16 / 25 mm²"]
+        ]
+      },
+      "noteTitle": "BEIFAHRER-SITZKONSOLE",
+      "note": "Mit Drehkonsole oft nur ~190 mm lichte Höhe — Bauhöhe inkl. Polabdeckung messen und MRBF-Polsicherung nutzen.",
+      "ctaLabel": "Ducato-Leitfaden auf 12v-planer.de",
+      "alt": "Fahrzeug-Leitfaden Fiat Ducato, Peugeot Boxer und Citroën Jumper (L1H1 bis L4H2): Sitzkonsole, Dachflächen, Kabelwege und Booster-Querschnitte",
+      "caption": "Dachmaße, Sitzkonsole und Booster-Querschnitte für Fiat Ducato L1H1–L4H2.",
+      "pinDescription": "Fiat Ducato, Boxer & Jumper Elektrik planen: Platz unter der Sitzkonsole, Dachmaße, Kabelwege von L1H1 bis L4H2, D+-Signal und Ladebooster-Querschnitte — 12v-planer.de."
+    },
+    {
+      "id": "guide-vw-t6",
+      "filename": "guide-vw-t6.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/vw-t6/",
+      "eyebrow": "FAHRZEUG-LEITFADEN · VW T6",
+      "title": "VW T6 & T6.1 Elektrik (KR & LR)",
+      "subtitle": "Zweitbatterie unter dem Fahrersitz, Landstrom-Einführung, Euro-6-Booster und Maße für KR und LR.",
+      "badge": "VW T6 · T6.1 · BULLI",
+      "table": {
+        "headers": ["Bereich", "Praxiswert für VW T6 / T6.1"],
+        "rows": [
+          ["Kurzer Radstand", "Dach 2,45 × 1,25 m · Booster 2,8 m (10 / 25 mm²)"],
+          ["Langer Radstand", "Dach 2,85 × 1,25 m · Booster 3,1 m (10 / 25 mm²)"],
+          ["Fahrersitzkiste", "DIN H7 (ohne Drehkonsole) oder flache Untersitz-LFP"],
+          ["Kühlbox-Leitung", "Eigener Abgang mit 4,0–6,0 mm² gegen Abschaltung"],
+          ["Euro-6-Ladung", "DC-DC-Ladebooster statt einfachem Trennrelais"]
+        ]
+      },
+      "noteTitle": "SCHUTZ UNTER DER SITZSCHIENE",
+      "note": "Batterie fest verschrauben, isolierte Polabdeckungen setzen und Hauptsicherung direkt am Pluspol (<= 20 cm) montieren.",
+      "ctaLabel": "VW-T6-Leitfaden auf 12v-planer.de",
+      "alt": "Fahrzeug-Leitfaden VW T6 und T6.1 (kurzer und langer Radstand): Zweitbatterie unter dem Fahrersitz, Dachmaße, Kühlbox-Zuleitung und Ladebooster",
+      "caption": "Zweitbatterie, Dachmaße und Kabelwege für VW T6 und T6.1 im Überblick.",
+      "pinDescription": "VW T6 und T6.1 Elektrik planen: Zweitbatterie unter dem Fahrersitz, Landstrom-Kabeleinführung, SmartShunt, Euro-6-Ladebooster und Maße für KR und LR — 12v-planer.de."
+    },
+    {
+      "id": "guide-kuehlschrank-12v",
+      "filename": "guide-kuehlschrank-12v.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/kuehlschrank-12v/",
+      "eyebrow": "12V-PLANER · SPICKZETTEL",
+      "title": "12-V-Kühlschrank: Kabel & Sicherung",
+      "subtitle": "Kompressor vs. Absorber: gerechnete Querschnitte gegen Unterspannungsabschaltung beim Anlaufstrom.",
+      "badge": "KOMPRESSOR & ABSORBER",
+      "table": {
+        "headers": ["Einsatzfall", "Strom / Weg", "Querschnitt", "Sicherung"],
+        "rows": [
+          ["Kühlbox kurz", "4 A · 2 m", "1,5 mm²", "5 A"],
+          ["Kompressor", "5 A · 4 m", "2,5 mm²", "5 A"],
+          ["Küche Heck", "6 A · 6 m", "4,0 mm²", "7,5 A"],
+          ["Absorber 120 W", "10 A · 4 m", "4,0 mm²", "10 A"],
+          ["Absorber 145 W", "12 A · 5 m", "6,0 mm²", "15 A"],
+          ["Absorber 180 W", "15 A · 7,5 m", "16,0 mm²", "15 A"]
+        ]
+      },
+      "noteTitle": "WARUM KOMPRESSOREN ABSCHALTEN",
+      "note": "Beim Anlauf zieht der Kompressor 6–8 A: zu dünne Kabel lösen den Batteriewächter aus — lieber 4–6 mm² einplanen.",
+      "ctaLabel": "Kühlschrank-Leitfaden auf 12v-planer.de",
+      "alt": "Spickzettel 12-V-Kühlschrank im Camper: Kabelquerschnitte von 1,5 bis 16 mm² und Sicherungen für Kompressor-Kühlboxen und Absorber-Kühlschränke",
+      "caption": "Gerechnete Kabelquerschnitte und Sicherungen für 12-V-Kühlschränke im Camper.",
+      "pinDescription": "12-V-Kühlschrank im Camper richtig anschließen: Kabelquerschnitt und Sicherung für Kompressor und Absorber, Batteriewächter verstehen und Abschaltungen vermeiden — 12v-planer.de."
+    },
+    {
+      "id": "guide-solartasche-verschaltung",
+      "filename": "guide-solartasche-verschaltung.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/solartasche-und-verschaltung/",
+      "eyebrow": "12V-PLANER · SOLAR-SPICKZETTEL",
+      "title": "Solartasche: Reihe (2s1p) vs. Parallel",
+      "subtitle": "Zwei 100-Wp-Module (Voc 22 V, Vmp 18 V, Imp 5,5 A) im direkten Vergleich am MPPT-Laderegler.",
+      "badge": "SOLAR-VERSCHALTUNG",
+      "table": {
+        "headers": ["Kennwert", "Reihe (2s1p)", "Parallel (1s2p)"],
+        "rows": [
+          ["Spannung Vmp", "36,0 V", "18,0 V"],
+          ["Kalt-Voc (−10 °C)", "49,4 V", "24,7 V"],
+          ["Strom Imp", "5,5 A", "11,0 A"],
+          ["Kabel-Bemessung", "8,25 A", "16,50 A"],
+          ["Schattenverhalten", "Anfälliger", "Robuster"]
+        ]
+      },
+      "noteTitle": "KALT-VOC & ANLAUFSPANNUNG PRÜFEN",
+      "note": "Reihe startet am MPPT früher und braucht dünnere Kabel — Kalt-Voc bei Frost muss sicher unter dem MPPT-Limit bleiben.",
+      "ctaLabel": "Solar-Leitfaden auf 12v-planer.de",
+      "alt": "Vergleichstabelle Solarmodule in Reihe (2s1p) gegen Parallel (1s2p) am MPPT-Regler: Vmp, Kalt-Voc bei −10 °C, Imp und Schattenverhalten",
+      "caption": "Reihen- oder Parallelschaltung? Solar-Kennwerte für Dach und Solartasche.",
+      "pinDescription": "Solartasche und Solarmodule im Camper verschalten: Reihe (2s1p) vs. Parallel (1s2p), Kalt-Voc bei Frost, MPPT-Anlaufspannung und Kabelquerschnitt — 12v-planer.de."
+    },
+    {
+      "id": "guide-lifepo4-umruesten",
+      "filename": "guide-lifepo4-umruesten.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/lifepo4-umruesten/",
+      "eyebrow": "12V-PLANER · UMRÜST-CHECKLISTE",
+      "title": "AGM auf LiFePO4 umrüsten",
+      "subtitle": "Die 5 wichtigsten Prüfpunkte für Ladetechnik, BMS-Abschaltungen (OVP/UVP) und SmartShunt.",
+      "badge": "LIFEPO4-UMRÜSTUNG",
+      "table": {
+        "headers": ["Prüfpunkt", "Worauf beim Umstieg achten"],
+        "rows": [
+          ["01 · Ladegerät", "LiFePO4-/Gel-Kennlinie ohne Desulfatierung prüfen"],
+          ["02 · Ladebooster", "DC-DC-Booster begrenzt Strom & schützt Lichtmaschine"],
+          ["03 · Sicherung", "MRBF oder Class T direkt am Pluspol (<= 20 cm)"],
+          ["04 · Kälteschutz", "Kein Laden unter 0 °C ohne BMS-Stopp oder Heizung"],
+          ["05 · SmartShunt", "Alle Minus-Pfade über die Lastseite des Shunts führen"]
+        ]
+      },
+      "noteTitle": "KEINE PARALLELSCHALTUNG MIT AGM",
+      "note": "LiFePO4 (13,2 V) und AGM (12,7 V) niemals parallel auf eine Sammelschiene klemmen — Ladezustand per SmartShunt messen.",
+      "ctaLabel": "Umrüst-Checkliste auf 12v-planer.de",
+      "alt": "Checkliste AGM auf LiFePO4 umrüsten im Camper: Ladegerät-Kennlinie, DC-DC-Ladebooster, MRBF/Class-T-Sicherung, Kälteschutz und SmartShunt-Verkabelung",
+      "caption": "Die 5 wichtigsten Prüfpunkte für den Umstieg von AGM auf LiFePO4 im Camper.",
+      "pinDescription": "AGM auf LiFePO4 im Camper umrüsten: Checkliste für EBL, Ladebooster, Hauptsicherung, Kälteschutz, BMS-Abschaltungen (OVP/UVP) und SmartShunt — 12v-planer.de."
+    },
+    {
+      "id": "guide-standby-charger",
+      "filename": "guide-standby-charger.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/standby-charger/",
+      "eyebrow": "12V-PLANER · WINTERLAGER",
+      "title": "Standby-Charger: Starterbatterie laden",
+      "subtitle": "Erhaltungsladung (2–5 A) aus der Bordbatterie: Kabelquerschnitt, Doppel-Absicherung und LiFePO4-Falle.",
+      "badge": "STARTERBATTERIE ERHALTEN",
+      "table": {
+        "headers": ["Ladestrom", "Länge", "Querschnitt", "Sicherung"],
+        "rows": [
+          ["2 A", "4 m", "1,5 mm²", "5 A (2×)"],
+          ["3 A", "4 m", "1,5 mm²", "5 A (2×)"],
+          ["3 A", "6 m", "2,5 mm²", "5 A (2×)"],
+          ["5 A", "4 m", "2,5 mm²", "5 A (2×)"],
+          ["5 A", "6 m", "4,0 mm²", "5 A (2×)"]
+        ]
+      },
+      "noteTitle": "BEIDSEITIG ABSICHERN & LIFEPO4 PRÜFEN",
+      "note": "Zwei Sicherungen (je <= 20 cm an Bord- und Starterbatterie) setzen — bei LiFePO4 (13,2 V Ruhe) geeigneten Typ wählen.",
+      "ctaLabel": "Standby-Charger-Guide auf 12v-planer.de",
+      "alt": "Spickzettel Standby-Charger im Camper: Kabelquerschnitte von 1,5 bis 4,0 mm² für 2 bis 5 A Erhaltungsladung und zweiseitige Absicherung an beiden Polen",
+      "caption": "Kabelquerschnitte und zweiseitige Absicherung für den Standby-Charger.",
+      "pinDescription": "Standby-Charger im Camper richtig anschließen: Kabelquerschnitt für 2–5 A, beidseitige Absicherung an beiden Batteriepolen und LiFePO4-Ruhespannungsfalle — 12v-planer.de."
+    },
+    {
+      "id": "guide-powerstation-festverbau",
+      "filename": "guide-powerstation-festverbau.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/powerstation-oder-festverbau/",
+      "eyebrow": "12V-PLANER · SYSTEMVERGLEICH",
+      "title": "Powerstation oder 12-V-Festverbau?",
+      "subtitle": "Ladewege, 12-V-Leistung, 230-V-IT-Netz und Erweiterbarkeit im ehrlichen Praxisvergleich.",
+      "badge": "ENTSCHEIDUNGSHILFE",
+      "table": {
+        "headers": ["Kriterium", "Powerstation vs. Festverbau"],
+        "rows": [
+          ["Einbauaufwand", "Powerstation steckerfertig · Festverbau planbar"],
+          ["Laden bei Fahrt", "12-V-Buchse ~100 W vs. 30–50 A DC-DC-Lader"],
+          ["12-V-Ausgang", "Oft auf 10–30 A begrenzt vs. freie Verteilung"],
+          ["230-V-Sicherheit", "IT-Netz (ein Gerät) vs. geprüfte FI/LS-Anlage"],
+          ["Erweiterung", "Herstellergebunden vs. Einzelkomponenten tauschbar"]
+        ]
+      },
+      "noteTitle": "WANN WAS PASST",
+      "note": "Powerstation für Wochenend-Camper und Mietfahrzeuge — Festverbau für hohe 12-V-Lasten, Solar-Autarkie und Winter.",
+      "ctaLabel": "Vollständiger Vergleich auf 12v-planer.de",
+      "alt": "Vergleich Powerstation oder 12-V-Festverbau im Camper: Einbauaufwand, Ladeleistung während der Fahrt, 12-V-Ausgang, 230-V-IT-Netz und Erweiterbarkeit",
+      "caption": "Powerstation oder 12-V-Festverbau? Die 5 wichtigsten Entscheidungskriterien.",
+      "pinDescription": "Powerstation oder 12-V-Festverbau im Camper? Ehrlicher Vergleich zu Ladeleistung, 12-V-Ausgang, 230-V-IT-Netz, Kosten und Erweiterbarkeit — 12v-planer.de."
     }
   ]
 }

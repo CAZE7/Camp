@@ -47,6 +47,10 @@ describe('Home Page', () => {
     const main = screen.getByRole('main');
     // Hero-CTA und Werkzeug-Karte teilen sich das Ziel — mindestens 1× je Tool.
     expect(within(main).getAllByRole('link', { name: /Schaltplan/ }).length).toBeGreaterThan(0);
+    expect(within(main).getByRole('link', { name: /Schaltplan-Beispiele/i })).toHaveAttribute(
+      'href',
+      '/beispiele'
+    );
     expect(within(main).getAllByRole('link', { name: /Dach/ }).length).toBeGreaterThan(0);
     expect(within(main).getAllByRole('link', { name: /Heizlast/ }).length).toBeGreaterThan(0);
     // KI-Assistent wurde entfernt (toter Link auf /ki-assistent/, Audit D10).

@@ -1,11 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { AutoWireReviewModal } from './AutoWireReviewModal';
 
 const cleanPreview = {
   nodes: [],
-  edges: [],
+  edges: [
+    {
+      id: 'e-auto-1',
+      source: 'bat',
+      target: 'inv',
+      data: { crossSection: 6, fuseSize: 32, edgeDomain: 'DC_12V' },
+    },
+  ] as never,
   report: { conflicts: [], questions: [] },
   previousEdgeCount: 0,
   previousNodeCount: 0,
@@ -33,12 +40,17 @@ describe('AutoWireReviewModal', () => {
     expect(
       screen.getByRole('dialog', { name: 'Automatisch verbinden — Vorschlag prüfen' })
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Die automatische Verkabelung hat einen Vorschlag berechnet/)
+    ).toBeInTheDocument();
     expect(screen.getByText(/Der Vorschlag enthält keine Konflikte/)).toBeInTheDocument();
     expect(usePlannerStore.getState().nodes).toBe(before.nodes);
     expect(usePlannerStore.getState().edges).toBe(before.edges);
     expect(usePlannerStore.getState().historyPast).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Vorschlag auf den Plan anwenden' }));
+    const applyButton = screen.getByRole('button', { name: 'Vorschlag anwenden' });
+    expect(applyButton).toBeEnabled();
+    fireEvent.click(applyButton);
     expect(usePlannerStore.getState().autoWirePreview).toBeNull();
     expect(usePlannerStore.getState().historyPast).toHaveLength(1);
   });
@@ -47,11 +59,52 @@ describe('AutoWireReviewModal', () => {
     const before = usePlannerStore.getState();
     render(<AutoWireReviewModal />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Vorschlag verwerfen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     expect(usePlannerStore.getState().autoWirePreview).toBeNull();
     expect(usePlannerStore.getState().nodes).toBe(before.nodes);
     expect(usePlannerStore.getState().edges).toBe(before.edges);
     expect(usePlannerStore.getState().historyPast).toHaveLength(0);
+  });
+
+  it('klappt bei 0 Änderungen unveränderte Leitungen standardmäßig ein und sperrt Übernehmen', () => {
+    const unchangedEdge = {
+      id: 'e-auto-1',
+      source: 'bat',
+      target: 'inv',
+      data: { crossSection: 6, fuseSize: 32, edgeDomain: 'DC_12V' },
+    };
+    usePlannerStore.setState({
+      nodes: [
+        { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Aufbaubatterie' } },
+        { id: 'inv', type: 'inverter', position: { x: 1, y: 0 }, data: { label: 'Wechselrichter' } },
+      ] as never,
+      edges: [unchangedEdge] as never,
+      autoWirePreview: {
+        nodes: [],
+        edges: [unchangedEdge] as never,
+        report: { conflicts: [], questions: [] },
+        previousEdgeCount: 1,
+        previousNodeCount: 2,
+      },
+    });
+    render(<AutoWireReviewModal />);
+
+    expect(screen.getByTestId('autowire-noop-notice')).toHaveTextContent(
+      /bereits vollständig verbunden — keine Änderungen erforderlich/
+    );
+    const applyButton = screen.getByRole('button', { name: 'Vorschlag anwenden' });
+    expect(applyButton).toBeDisabled();
+    expect(screen.getByTestId('autowire-review-footer')).toHaveTextContent('Keine Änderungen zu übernehmen');
+
+    const diffToggle = screen.getByRole('button', { name: /Änderungen je Leitung/ });
+    expect(diffToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(diffToggle).toHaveTextContent('1 unveränderte Leitung anzeigen');
+    expect(screen.getByTestId('autowire-edge-diff')).toHaveAttribute('hidden');
+
+    fireEvent.click(diffToggle);
+    expect(diffToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('autowire-edge-diff')).not.toHaveAttribute('hidden');
+    expect(screen.getByTestId('autowire-edge-row')).toHaveAttribute('data-edge-id', 'e-auto-1');
   });
 });
 
@@ -89,9 +142,7 @@ describe('AutoWireReviewModal — kritischer BMS-Konflikt', () => {
         .some((alert) => alert.textContent?.includes('Vorschlag ist fachlich nicht geeignet'))
     ).toBe(true);
     expect(screen.getByText(/Batterie kann die Last NICHT liefern/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Vorschlag auf den Plan anwenden' })).toHaveTextContent(
-      'Trotzdem anwenden'
-    );
+    expect(screen.getByRole('button', { name: 'Trotzdem anwenden' })).toHaveTextContent('Trotzdem anwenden');
   });
 });
 
@@ -202,10 +253,14 @@ describe('AutoWireReviewModal — Änderungen je Leitung', () => {
     const dialog = screen.getByRole('dialog', { name: 'Automatisch verbinden — Vorschlag prüfen' });
     const visibleText = dialog.textContent ?? '';
     expect(visibleText).not.toMatch(/AUTO-[A-Z0-9-]+|%20|auto-node:|ul248-classT|\bi2A\b/);
+    expect(visibleText).not.toMatch(/e-auto-|Auto-Wire|Domäne|\(\(/);
+    expect(visibleText).toContain('Stromkreis: DC 12 V');
+    expect(visibleText).toContain('Stromkreis: Stromkreis nicht angegeben');
+    expect(visibleText).toContain('Referenzmodell (wie bisher) · 0,7-Pauschale');
     expect(dialog.querySelector('[data-rule-id]')).toHaveAttribute('data-rule-id', 'AUTO-BMS-001');
   });
 
-  it('schreibt technische Knoten-IDs und URL-Kodierung nicht in den Klartext', () => {
+  it('schreibt technische Knoten- und Kanten-IDs sowie URL-Kodierung nicht in den Klartext', () => {
     usePlannerStore.setState({
       nodes: [] as never,
       edges: [] as never,
@@ -213,8 +268,8 @@ describe('AutoWireReviewModal — Änderungen je Leitung', () => {
         nodes: [],
         edges: [
           {
-            id: 'auto-node:fuse:Kühlschrank%20Plus',
-            source: 'auto-node:shunt:Batteriecomputer',
+            id: 'e-auto-42',
+            source: 'auto-node:fuse:Kühlschrank%20Plus',
             target: 'inv',
             data: { crossSection: 6, fuseSize: 32 },
           },
@@ -226,8 +281,58 @@ describe('AutoWireReviewModal — Änderungen je Leitung', () => {
     });
     render(<AutoWireReviewModal />);
     const table = screen.getByTestId('autowire-edge-diff');
-    expect(table.textContent ?? '').not.toMatch(/AUTO-[A-Z0-9-]+|%20|auto-node:|ul248-classT|\bi2A\b/);
+    expect(table.textContent ?? '').not.toMatch(
+      /AUTO-[A-Z0-9-]+|%20|auto-node:|ul248-classT|\bi2A\b|e-auto-/
+    );
     expect(table).toHaveTextContent('Sicherung „Kühlschrank Plus“');
+    expect(screen.getByTestId('autowire-edge-row')).toHaveAttribute('data-edge-id', 'e-auto-42');
+    expect(screen.getByTestId('autowire-edge-card')).toHaveAttribute('data-edge-id', 'e-auto-42');
+  });
+
+  it('zeigt aktive Änderungen sofort und versteckt unveränderte Leitungen hinter einem Toggle', () => {
+    const unchangedEdge = {
+      id: 'e-auto-same',
+      source: 'bat',
+      target: 'inv',
+      data: { crossSection: 10, fuseSize: 40, edgeDomain: 'DC_12V' },
+    };
+    const changedBefore = {
+      id: 'e-auto-chg',
+      source: 'bat',
+      target: 'inv',
+      data: { crossSection: 2.5, fuseSize: 20, edgeDomain: 'DC_12V' },
+    };
+    const changedAfter = {
+      id: 'e-auto-chg',
+      source: 'bat',
+      target: 'inv',
+      data: { crossSection: 4, fuseSize: 25, edgeDomain: 'DC_12V' },
+    };
+    usePlannerStore.setState({
+      edges: [unchangedEdge, changedBefore] as never,
+      autoWirePreview: {
+        nodes: [],
+        edges: [unchangedEdge, changedAfter] as never,
+        report: { conflicts: [], questions: [] },
+        previousEdgeCount: 2,
+        previousNodeCount: 2,
+      },
+    });
+    render(<AutoWireReviewModal />);
+
+    const activeRows = screen.getAllByTestId('autowire-edge-row');
+    expect(activeRows).toHaveLength(1);
+    expect(activeRows[0]).toHaveAttribute('data-edge-id', 'e-auto-chg');
+
+    const unchangedToggle = screen.getByTestId('autowire-unchanged-toggle');
+    expect(unchangedToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(unchangedToggle).toHaveTextContent('1 unveränderte Leitung anzeigen');
+    expect(screen.queryByTestId('autowire-unchanged-rows')).not.toBeInTheDocument();
+
+    fireEvent.click(unchangedToggle);
+    expect(unchangedToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('autowire-unchanged-rows')).toBeInTheDocument();
+    expect(screen.getAllByTestId('autowire-edge-row')).toHaveLength(2);
   });
 
   it('kennzeichnet eine neue Leitung mit leerem Vorher-Wert', () => {
@@ -273,5 +378,52 @@ describe('AutoWireReviewModal — Änderungen je Leitung', () => {
     expect(screen.getByTestId('autowire-edge-diff')).toHaveAttribute('hidden');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('macht Scroll-Container tastaturfokussierbar und erhält gültige ARIA-Semantik', () => {
+    render(<AutoWireReviewModal />);
+    const dialog = screen.getByRole('dialog', { name: 'Automatisch verbinden — Vorschlag prüfen' });
+
+    // Edge-diff scroll container ist per Tastatur erreichbar
+    const diffContainer = screen.getByTestId('autowire-edge-diff');
+    const diffScrollRegion = within(diffContainer).getByRole('region', { name: 'Änderungen je Leitung' });
+    expect(diffScrollRegion).toHaveAttribute('tabindex', '0');
+
+    // Konfliktliste behält ihre native list-Rolle auch bei kritischen Konflikten
+    const conflictsHeading = screen.getByRole('heading', { name: /Hinweise und Konflikte/ });
+    const conflictsSection = conflictsHeading.closest('section');
+    expect(conflictsSection).not.toBeNull();
+    const conflictsScrollRegion = within(conflictsSection!).getByRole('region', {
+      name: /Hinweise und Konflikte/,
+    });
+    expect(conflictsScrollRegion).toHaveAttribute('tabindex', '0');
+    const conflictList = within(conflictsScrollRegion).getByRole('list');
+    expect(conflictList.tagName).toBe('UL');
+    expect(conflictList).not.toHaveAttribute('role');
+    expect(within(conflictList).getAllByRole('listitem')).toHaveLength(1);
+
+    // Nur das kritische Banner trägt role="alert"
+    const alerts = within(dialog).getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('Vorschlag ist fachlich nicht geeignet');
+
+    // Kennzahlen nutzen semantisches <dl>/<dt>/<dd> statt aria-label auf generischem <div>
+    const statList = dialog.querySelector('dl');
+    expect(statList).not.toBeNull();
+    const terms = Array.from(statList!.querySelectorAll('dt'));
+    const values = Array.from(statList!.querySelectorAll('dd'));
+    expect(terms.map((dt) => dt.textContent)).toEqual([
+      'Neue Leitungen',
+      'Geheilt',
+      'Entfernt',
+      'Konflikte / Fragen',
+    ]);
+    expect(values).toHaveLength(4);
+    for (const dt of terms) {
+      expect(dt).not.toHaveAttribute('aria-hidden');
+    }
+    for (const dd of values) {
+      expect(dd).not.toHaveAttribute('aria-label');
+    }
   });
 });

@@ -29,12 +29,20 @@
 import {
   DERATE_FACTOR,
   FUSE_MAX_UNPROTECTED_LENGTH_M,
+  VDE_GROUP_FACTORS_MAX_N,
   VDE_SIZES,
   evaluateCableProtection,
   maxFuseForDisplay,
   selectFuseSize,
 } from '../electrical';
 import { bankShortCircuitCurrentA, shortCircuitAtFuseA } from '../shortCircuit';
+import {
+  hasAcConverterTransferSwitchScope,
+  hasExplicitAcConverterField,
+  isAcConverterNodeType,
+  isCombiAcConverterData,
+} from '../domain/acConverter';
+import { busbarRoleOf } from '../domain/connectionPolicy';
 import type { Node } from '../domain/graph';
 import { mm2 } from '../units';
 import {
@@ -51,12 +59,14 @@ import {
   conventionalOperatingCurrentI2,
   describeDevice,
   isOvercurrentProtection,
+  maxVoltageVOf,
   type OvercurrentProtectionDevice,
 } from './deviceClasses';
 import { auditEvent, checkOrNotApplicable } from './events';
 import { behaviorOf, cablesAt, labelOfNode } from './graph';
 import { calculateCorrectedIz, effectiveAmpacityA, type AmpacityResult } from './physics';
 import { cableIzFor, type ResolvedCableConditions } from '../cableConditions';
+import { countDistinctConduitCircuits } from '../conduitAssignments';
 import type { AuditEventDetails } from './types';
 import {
   effectiveOvercurrentDevice,
@@ -336,9 +346,9 @@ function deratingExplanation(result: ReturnType<typeof effectiveAmpacityA>): str
   const physics = result.ambientFactor * result.groupingFactor;
   if (Math.abs(result.combinedFactor - DERATE_FACTOR) <= 1e-12 && physics > DERATE_FACTOR + 1e-12) {
     return (
-      ` — die ${DERATE_FACTOR.toFixed(3).replace('.', ',')} ist die pauschale Planer-Abminderung ` +
-      `(DERATE_FACTOR, AUDIT ELE-001), nicht f₁/f₂: Umgebung und Häufung liegen auf Tabellenreferenz, ` +
-      `die Pauschale ist hier der strengere der beiden Werte`
+      ` — der Faktor ${DERATE_FACTOR.toFixed(3).replace('.', ',')} ist die pauschale Planer-Abminderung: ` +
+      `Umgebungstemperatur und Häufung liegen auf Tabellenreferenz, ` +
+      `die Pauschale ist hier der strengere Wert`
     );
   }
   return '';
@@ -901,26 +911,6 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     // Keine DC-Quelle im Plan ⇒ keine Abschaltvermögensprüfung (nicht anwendbar).
     return checkOrNotApplicable(ruleId, [], 0);
   }
-  const bankIk = bankShortCircuitCurrentA(batteries, context.graph.systemVoltageV);
-  if (bankIk === null) {
-    // Quelle vorhanden, Innenwiderstand unbekannt: Das ist eine DATENLÜCKE,
-    // kein Freispruch — sie wird als UNPROVABLE gemeldet.
-    return checkOrNotApplicable(
-      ruleId,
-      [
-        auditEvent({
-          ruleId,
-          entity: { kind: 'system', id: 'short-circuit-model' },
-          kind: 'UNVERIFIABLE',
-          message:
-            'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Innenwiderstand/Chemie fehlen) — kein Vergleich mit I_cn möglich.',
-          autoFixRemedy:
-            'Innenwiderstand (mΩ, Datenblatt) je Batterie eintragen oder Kapazität und Chemie angeben, damit I_k schätzbar wird.',
-        }),
-      ],
-      0
-    );
-  }
 
   for (const cable of sortedCables(context.graph)) {
     if (!isDcLike(cable)) continue;
@@ -941,28 +931,95 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
       const entity = { kind: 'edge' as const, id: cable.edgeId };
       const label = cableLabel(context, cable);
 
-      const position = placement.assumedAtSource ? undefined : (placement.positionFromSourceM ?? undefined);
-      const ikAtDevice = shortCircuitAtFuseA(
-        batteries,
-        position,
-        cable.crossSectionMm2 ?? undefined,
-        context.graph.systemVoltageV
-      );
-      if (ikAtDevice === null) {
+      // DC-Insel mit Spannungskonflikt oder unentschiedener Banktopologie:
+      // Kein stiller Fallback auf eine globale Systemspannung (Regel M).
+      if (
+        cable.dcIslandStatus === 'voltage-conflict' ||
+        cable.dcIslandStatus === 'unassigned-bank-topology' ||
+        cable.dcIslandVoltageV === null
+      ) {
+        const isVoltageConflict = cable.dcIslandStatus === 'voltage-conflict';
         events.push(
           auditEvent({
             ruleId,
             entity,
             kind: 'UNVERIFIABLE',
-            message: `Kabel ${label}: prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar (Batterie-Innenwiderstand fehlt).`,
-            autoFixRemedy:
-              'Batterie-Innenwiderstand (mΩ, Datenblatt) oder Kapazität/Chemie der Batterie eintragen — damit ist I_k schätzbar.',
+            message: isVoltageConflict
+              ? `Kabel ${label}: widersprüchliche Batteriespannungen in derselben DC-Insel — Abschaltvermögen und DC-Spannungsgrenze von ${describeDevice(device)} sind nicht bestimmbar.`
+              : `Kabel ${label}: Banktopologie der versorgenden DC-Insel ist nicht eindeutig deklariert — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar.`,
+            autoFixRemedy: isVoltageConflict
+              ? 'Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler (z. B. DC-DC-Ladebooster) trennen oder einheitliche Nennspannung festlegen.'
+              : 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.',
           })
         );
         continue;
       }
 
-      const breaking = breakingCapacityOf(device, context.graph.systemVoltageV);
+      const cableVoltageV = cable.dcIslandVoltageV ?? context.graph.systemVoltageV;
+      const position = placement.assumedAtSource ? undefined : (placement.positionFromSourceM ?? undefined);
+      const ikAtDevice =
+        cable.dcIslandBankId !== undefined
+          ? cable.dcIslandBankId !== null
+            ? shortCircuitAtFuseA(
+                batteries,
+                position,
+                cable.crossSectionMm2 ?? undefined,
+                cableVoltageV,
+                context.graph.batteryBanks,
+                cable.dcIslandBankId
+              )
+            : cable.dcIslandStatus === 'no-battery'
+              ? shortCircuitAtFuseA(
+                  batteries,
+                  position,
+                  cable.crossSectionMm2 ?? undefined,
+                  cableVoltageV,
+                  context.graph.batteryBanks
+                )
+              : null
+          : shortCircuitAtFuseA(
+              batteries,
+              position,
+              cable.crossSectionMm2 ?? undefined,
+              cableVoltageV,
+              context.graph.batteryBanks
+            );
+      if (ikAtDevice === null) {
+        const isMultiBankIsland = cable.dcIslandStatus === 'resolved' && cable.dcIslandBankId === null;
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: isMultiBankIsland
+              ? `Kabel ${label}: mehrere Batteriebänke in derselben DC-Insel — prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht eindeutig bestimmbar.`
+              : `Kabel ${label}: prospektiver Kurzschlussstrom am Einbauort von ${describeDevice(device)} ist nicht bestimmbar (Batterie-Innenwiderstand fehlt).`,
+            autoFixRemedy: isMultiBankIsland
+              ? 'Batterien derselben DC-Insel zu einer gemeinsamen Batteriebank zusammenfassen oder über einen DC-DC-Wandler trennen.'
+              : 'Batterie-Innenwiderstand (mΩ, Datenblatt) oder Kapazität/Chemie der Batterie eintragen — damit ist I_k schätzbar.',
+          })
+        );
+        continue;
+      }
+
+      const maxVoltageV = maxVoltageVOf(device);
+      if (maxVoltageV !== null && cableVoltageV > maxVoltageV) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'VIOLATION',
+            calculatedValue: cableVoltageV,
+            allowedLimit: maxVoltageV,
+            unit: 'V',
+            message: `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${cableVoltageV.toFixed(1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`,
+            autoFixRemedy: `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${cableVoltageV.toFixed(1)} V und \`fuseBreakingCapacity\`) eintragen.`,
+          })
+        );
+        continue;
+      }
+
+      const breaking = breakingCapacityOf(device, cableVoltageV);
       if (breaking === null) {
         events.push(
           auditEvent({
@@ -985,6 +1042,7 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
           auditEvent({
             ruleId,
             entity,
+            kind: 'VIOLATION',
             calculatedValue: breaking,
             allowedLimit: ikAtDevice,
             unit: 'A',
@@ -993,6 +1051,38 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
           })
         );
       }
+    }
+  }
+
+  // Falls Batterien vorhanden sind, aber keine DC-Sicherung bewertet wurde,
+  // prüft das globale Quellenmodell weiterhin auf fehlendes Ri / unentschiedene Bank.
+  if (evaluated === 0 && events.length === 0) {
+    const bankIk = bankShortCircuitCurrentA(
+      batteries,
+      context.graph.systemVoltageV,
+      context.graph.batteryBanks
+    );
+    if (bankIk === null) {
+      const houseBanks = context.graph.batteryBanks.banks.filter((bank) => bank.role === 'house');
+      const isUnassignedBank =
+        houseBanks.length > 1 || houseBanks.some((bank) => bank.topology === 'unassigned');
+      return checkOrNotApplicable(
+        ruleId,
+        [
+          auditEvent({
+            ruleId,
+            entity: { kind: 'system', id: 'short-circuit-model' },
+            kind: 'UNVERIFIABLE',
+            message: isUnassignedBank
+              ? 'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Banktopologie nicht eindeutig deklariert) — kein Vergleich mit I_cn möglich.'
+              : 'Abschaltvermögen: der Kurzschlussstrom der Batteriebank ist nicht bestimmbar (Innenwiderstand/Chemie fehlen) — kein Vergleich mit I_cn möglich.',
+            autoFixRemedy: isUnassignedBank
+              ? 'Batteriebank-Topologie (parallel, series oder series-parallel mit Strangzahlen) im Batterie-Inspektor deklarieren, damit I_k bestimmbar wird.'
+              : 'Innenwiderstand (mΩ, Datenblatt) je Batterie eintragen oder Kapazität und Chemie angeben, damit I_k schätzbar wird.',
+          }),
+        ],
+        0
+      );
     }
   }
 
@@ -1341,6 +1431,95 @@ export function checkConduitFill(context: PassContext): CheckResult {
         })
       );
     }
+
+    // Quervergleich Leerrohr → thermische Häufung und Spannungsband-Trennung:
+    // Mehrere eigenständige Stromkreise im selben Leerrohr verlangen einen
+    // Häufungsfaktor für mindestens min(n_Stromkreise, VDE_GROUP_FACTORS_MAX_N).
+    // Plus-/Minusleiter desselben Zweigs zählen dabei als EIN Stromkreis;
+    // nicht-elektrische bzw. Fluid-Leitungen bleiben ausgeschlossen.
+    const assignedPlanEdges = assignedSorted
+      .map((edgeId) => {
+        const cable = context.graph.cableById.get(edgeId);
+        if (cable && (cable.domain === 'NON_ELECTRICAL' || cable.domain === 'FLUID')) {
+          return undefined;
+        }
+        return context.edges.find((edge) => edge.id === edgeId);
+      })
+      .filter((edge): edge is (typeof context.edges)[number] => edge !== undefined);
+    const { circuitCount, loadedEdgeIds } = countDistinctConduitCircuits(assignedPlanEdges, context.nodes);
+    if (circuitCount >= 2) {
+      const requiredBundledN = Math.min(circuitCount, VDE_GROUP_FACTORS_MAX_N);
+      const underBundledEdgeIds: string[] = [];
+      for (const edgeId of loadedEdgeIds) {
+        const resolved = cableConditionsFor(context, edgeId);
+        if (resolved.kind === 'invalid') continue;
+        if (resolved.kind === 'resolved') {
+          if (resolved.conditions.manufacturerIzA !== undefined) continue;
+          if (resolved.conditions.bundledCircuits < requiredBundledN) {
+            underBundledEdgeIds.push(edgeId);
+          }
+        } else if (bundledCircuitsFor(context, edgeId) < requiredBundledN) {
+          underBundledEdgeIds.push(edgeId);
+        }
+      }
+      if (underBundledEdgeIds.length > 0) {
+        const exceedsTableMax = circuitCount > VDE_GROUP_FACTORS_MAX_N;
+        const tableCapNotice = exceedsTableMax
+          ? ` (Hinweis: ${circuitCount} Stromkreise überschreiten den Tabellenbereich n = 1…${VDE_GROUP_FACTORS_MAX_N}; mindestens n = ${requiredBundledN} ansetzen oder auf ein zweites Leerrohr aufteilen.)`
+          : '';
+        const remedyCapHint = exceedsTableMax
+          ? ` oder die ${circuitCount} Stromkreise (über Tabellenmaximum n = ${VDE_GROUP_FACTORS_MAX_N}) auf mehrere Leerrohre aufteilen`
+          : '';
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            severity: 'EFFICIENCY_WARNING',
+            kind: 'VIOLATION',
+            calculatedValue: circuitCount,
+            allowedLimit: requiredBundledN,
+            unit: 'Stromkreise',
+            equation: `n_Häufung ≥ min(n_Stromkreise, ${VDE_GROUP_FACTORS_MAX_N}) ⇒ Häufungsfaktor k_B(n) anwenden`,
+            counterexample: underBundledEdgeIds,
+            message: `Leerrohr ${label} (${rawType}): ${circuitCount} Stromkreise liegen gemeinsam im Leerrohr, aber ${underBundledEdgeIds.length} zugeordnete Leitung(en) sind mit weniger als n = ${requiredBundledN} Häufungs-Stromkreisen bewertet.${tableCapNotice}`,
+            autoFixRemedy: `Im Leerrohr-Inspektor den Häufungsfaktor (n = ${requiredBundledN}, VDE_GROUP_FACTORS) für die gebündelten Leitungen explizit anwenden${remedyCapHint} oder im Leitungs-Inspektor prüfen, ob die Stromkreise gleichzeitig belastet sind.`,
+          })
+        );
+      }
+    }
+
+    // Trennung der Spannungsbänder: Band II (230 V AC / AC_LV) und Band I (DC-Kleinspannung / DC_ELV)
+    // dürfen sich kein gemeinsames Leerrohr ohne räumliche Trennung oder spannungsfeste Isolierung teilen.
+    const acBandEdgeIds: string[] = [];
+    const dcBandEdgeIds: string[] = [];
+    for (const edgeId of loadedEdgeIds) {
+      const cable = context.graph.cableById.get(edgeId);
+      if (!cable) continue;
+      if (cable.domain === 'AC_LV') {
+        acBandEdgeIds.push(edgeId);
+      } else if (cable.domain === 'DC_ELV') {
+        dcBandEdgeIds.push(edgeId);
+      }
+    }
+    if (acBandEdgeIds.length > 0 && dcBandEdgeIds.length > 0) {
+      const mixedEdgeIds = [...acBandEdgeIds, ...dcBandEdgeIds].sort();
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          severity: 'CODE_VIOLATION',
+          kind: 'VIOLATION',
+          calculatedValue: 2,
+          allowedLimit: 1,
+          unit: 'Spannungsbänder',
+          equation: 'Spannungsbänder im Leerrohr: ¬(AC_LV ∧ DC_ELV) ohne Trennung/Spannungsfestigkeit',
+          counterexample: mixedEdgeIds,
+          message: `Leerrohr ${label} (${rawType}): Band II (230 V AC: ${acBandEdgeIds.length} Leitung(en)) und Band I (DC-Kleinspannung: ${dcBandEdgeIds.length} Leitung(en)) liegen gemeinsam im selben Leerrohr ohne nachgewiesene Trennung oder spannungsfeste Isolierung.`,
+          autoFixRemedy:
+            '230-V-AC- und DC-Leitungen in getrennten Leerrohren verlegen, ein Leerrohr bzw. einen Kanal mit Trennwand verwenden oder ausschließlich Leitungen mit durchgehender Isolierung für die höchste auftretende Spannung (230 V AC) einsetzen.',
+        })
+      );
+    }
   }
 
   return checkOrNotApplicable(ruleId, events, evaluated);
@@ -1453,14 +1632,6 @@ function isAcInCable(
   return cable.to.nodeId === nodeId && cable.to.handleId === 'ac_in';
 }
 
-function hasExplicitValue(raw: unknown): boolean {
-  return raw !== undefined && raw !== null && raw !== '';
-}
-
-function isCombiInverterData(data: Record<string, unknown> | undefined): boolean {
-  return data?.hasTransferSwitch === true || Number.isFinite(parsePositiveRating(data?.chargerAmps));
-}
-
 export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
   const ruleId = 'AMP-008-transfer-switch-ampacity' as const;
   const events: AuditEvent[] = [];
@@ -1469,9 +1640,9 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
   const candidates = context.nodes
     .filter((node) => {
       if (node.type === 'transferSwitch') return true;
-      if (node.type !== 'inverter') return false;
+      if (!isAcConverterNodeType(node.type)) return false;
       const data = node.data as Record<string, unknown> | undefined;
-      return data?.hasTransferSwitch === true || hasExplicitValue(data?.transferSwitchAmps);
+      return hasAcConverterTransferSwitchScope(data);
     })
     .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -1479,8 +1650,13 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
     evaluated += 1;
     const entity = { kind: 'node' as const, id: node.id };
     const label = labelOfNode(context.graph, node.id);
-    const isInverter = node.type === 'inverter';
-    const deviceKind = isInverter ? 'Kombi-Wechselrichter (ATS)' : 'Netzvorrangschaltung';
+    const isAcConverter = isAcConverterNodeType(node.type);
+    const isPowerstation = node.type === 'powerstation';
+    const deviceKind = isPowerstation
+      ? 'Powerstation'
+      : isAcConverter
+        ? 'Kombi-Wechselrichter (ATS)'
+        : 'Netzvorrangschaltung';
     const data = node.data as Record<string, unknown> | undefined;
     const ratingA = parsePositiveRating(data?.transferSwitchAmps);
 
@@ -1501,7 +1677,7 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
     const acCables = cablesAt(context.graph, node.id).filter((cable) => cable.carrier === 'ac');
     if (acCables.length === 0) continue;
 
-    if (isInverter) {
+    if (isAcConverter) {
       const acInCables = acCables.filter((cable) => isAcInCable(cable, node.id));
       const acOutCables = acCables.filter((cable) => !isAcInCable(cable, node.id));
       if (acCables.some((cable) => cable.currentA === null)) {
@@ -1529,7 +1705,9 @@ export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {
             unit: 'A',
             equation: 'I_AC,ATS ≤ I_n,ATS',
             message: `${deviceKind} „${label}“: AC-Strom I_AC = ${formatA(effectiveA)} A überschreitet den Transferschalter-Nennstrom ${formatA(ratingA)} A.`,
-            autoFixRemedy: `Kombi-Wechselrichter mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
+            autoFixRemedy: `${
+              isPowerstation ? 'Powerstation' : 'Kombi-Wechselrichter'
+            } mit höherem Transferschalter-Nennstrom (mindestens ${Math.ceil(effectiveA)} A) wählen oder 230-V-Last bzw. Ladestrom reduzieren.`,
           })
         );
       }
@@ -1588,22 +1766,25 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
   const events: AuditEvent[] = [];
   let evaluated = 0;
 
-  const inverters = context.nodes
+  const converters = context.nodes
     .filter((node) => {
-      if (node.type !== 'inverter') return false;
+      if (!isAcConverterNodeType(node.type)) return false;
       const data = node.data as Record<string, unknown> | undefined;
-      if (hasExplicitValue(data?.acInputLimitAmps)) return true;
-      if (!isCombiInverterData(data)) return false;
+      if (hasExplicitAcConverterField(data?.acInputLimitAmps)) return true;
+      if (!isCombiAcConverterData(data)) return false;
       return cablesAt(context.graph, node.id).some(
         (cable) => cable.carrier === 'ac' && isAcInCable(cable, node.id)
       );
     })
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  for (const inv of inverters) {
+  for (const inv of converters) {
     evaluated += 1;
     const entity = { kind: 'node' as const, id: inv.id };
     const label = labelOfNode(context.graph, inv.id);
+    const isPowerstation = inv.type === 'powerstation';
+    const deviceKind = isPowerstation ? 'Powerstation' : 'Kombi-Wechselrichter';
+    const inspectorName = isPowerstation ? 'Powerstation-Inspektor' : 'Wechselrichter-Inspektor';
     const data = inv.data as Record<string, unknown> | undefined;
     const limitA = parsePositiveRating(data?.acInputLimitAmps);
 
@@ -1613,9 +1794,8 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Kombi-Wechselrichter „${label}“: AC-Eingangslimit (acInputLimitAmps) fehlt oder ist ungültig — der Landstrom-Eingang ist nicht prüfbar.`,
-          autoFixRemedy:
-            'AC-Eingangslimit in Ampere im Wechselrichter-Inspektor eintragen (z. B. 16 A für Campingplatz-Landstrom).',
+          message: `${deviceKind} „${label}“: AC-Eingangslimit (acInputLimitAmps) fehlt oder ist ungültig — der Landstrom-Eingang ist nicht prüfbar.`,
+          autoFixRemedy: `AC-Eingangslimit in Ampere im ${inspectorName} eintragen (z. B. 16 A für Campingplatz-Landstrom).`,
         })
       );
       continue;
@@ -1632,7 +1812,7 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Kombi-Wechselrichter „${label}“: AC-Eingangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(limitA)} A nicht möglich.`,
+          message: `${deviceKind} „${label}“: AC-Eingangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(limitA)} A nicht möglich.`,
           autoFixRemedy: 'Leistung (W) aller nachgelagerten 230-V-Verbraucher eintragen.',
         })
       );
@@ -1649,8 +1829,340 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
           allowedLimit: limitA,
           unit: 'A',
           equation: 'I_AC,in ≤ I_limit,AC',
-          message: `Kombi-Wechselrichter „${label}“: AC-Eingangsstrom I_AC,in = ${formatA(acInCurrentA)} A (Durchleitung + Ladegerät) überschreitet das AC-Eingangslimit ${formatA(limitA)} A.`,
+          message: `${deviceKind} „${label}“: AC-Eingangsstrom I_AC,in = ${formatA(acInCurrentA)} A (Durchleitung + Ladegerät) überschreitet das AC-Eingangslimit ${formatA(limitA)} A.`,
           autoFixRemedy: `AC-Eingangslimit prüfen, 230-V-Last reduzieren oder integrierten Ladestrom (chargerAmps) senken, sodass I_AC,in ≤ ${formatA(limitA)} A bleibt.`,
+        })
+      );
+    }
+  }
+
+  return checkOrNotApplicable(ruleId, events, evaluated);
+}
+
+// ============================================================================
+// AMP-010 — Strombelastbarkeit DC-Sammelschiene & Sicherungsverteiler (ein- & zweipolig, inkl. Sicherungsplätze)
+// ============================================================================
+
+function poleCurrentSummary(
+  cables: readonly CableModel[],
+  nodeId: string
+): { currentA: number; hasUnknown: boolean } {
+  if (cables.length === 0) return { currentA: 0, hasUnknown: false };
+  if (cables.some((cable) => cable.currentA === null)) {
+    return { currentA: 0, hasUnknown: true };
+  }
+  const incomingSum = cables
+    .filter((cable) => cable.to.nodeId === nodeId)
+    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+  const outgoingSum = cables
+    .filter((cable) => cable.from.nodeId === nodeId)
+    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+  return {
+    currentA: Math.max(incomingSum, outgoingSum),
+    hasUnknown: false,
+  };
+}
+
+export function checkBusbarAmpacity(context: PassContext): CheckResult {
+  const ruleId = 'AMP-010-busbar-ampacity' as const;
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  const busbars = context.nodes
+    .filter((node) => node.type === 'busbar' || node.type === 'fusedBusbar')
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const busbar of busbars) {
+    evaluated += 1;
+    const isFusedBusbarNode = busbar.type === 'fusedBusbar';
+    const deviceLabel = isFusedBusbarNode ? 'Sicherungsverteiler' : 'Sammelschiene';
+    const entity = { kind: 'node' as const, id: busbar.id };
+    const label = labelOfNode(context.graph, busbar.id);
+    const data = busbar.data as Record<string, unknown> | undefined;
+    const ratingA = parsePositiveRating(data?.rating);
+    const role = busbarRoleOf(data);
+    const isFusedModeBusbar = busbar.type === 'busbar' && data?.fused === true;
+
+    if (isFusedModeBusbar) {
+      const branchRatingA = parsePositiveRating(data?.branchFuseRating);
+      if (!Number.isFinite(branchRatingA)) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Abgesicherte Sammelschiene „${label}“: Nennstrom der integrierten Abgangssicherung fehlt — Abgangsschutz ist nicht prüfbar.`,
+            autoFixRemedy:
+              'Nennstrom der integrierten Abgangssicherung in Ampere im Inspektor eintragen (z. B. 100 A).',
+          })
+        );
+      }
+
+      const fuseSlots = parsePositiveRating(data?.fuseSlots);
+      if (Number.isFinite(fuseSlots)) {
+        const positiveOutgoing = cablesAt(context.graph, busbar.id).filter(
+          (cable) => isDcLike(cable) && cable.from.nodeId === busbar.id && cable.from.polarity === 'positive'
+        );
+        if (positiveOutgoing.length > fuseSlots) {
+          events.push(
+            auditEvent({
+              ruleId,
+              entity,
+              calculatedValue: positiveOutgoing.length,
+              allowedLimit: fuseSlots,
+              unit: 'Abgänge',
+              equation: 'N_Abgänge ≤ N_Sicherungsplätze',
+              message: `Abgesicherte Sammelschiene „${label}“: ${positiveOutgoing.length} positive DC-Abgänge überschreiten die ${fuseSlots} verfügbaren Sicherungsplätze.`,
+              autoFixRemedy: `Sicherungsplätze erhöhen, einen zweiten Verteiler ergänzen oder Abgänge auf maximal ${fuseSlots} reduzieren.`,
+            })
+          );
+        }
+      }
+    }
+
+    if (!Number.isFinite(ratingA)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: isFusedBusbarNode
+            ? `Sicherungsverteiler „${label}“: zulässiger Schienen-Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`
+            : `Sammelschiene „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
+          autoFixRemedy: isFusedBusbarNode
+            ? 'Zulässigen Dauerstrom der Sammelschiene in Ampere im Inspektor eintragen (z. B. 1000 A oder 200 A).'
+            : 'Dauerstrom der Sammelschiene in Ampere laut Datenblatt im Inspektor eintragen (z. B. 250 A oder 1000 A).',
+        })
+      );
+      continue;
+    }
+
+    const connected = cablesAt(context.graph, busbar.id).filter(isDcLike);
+    if (connected.length === 0) continue;
+
+    let railCurrentA: number;
+    let hasUnknown: boolean;
+
+    // Bei zweipoligen Sammelschienen und Sicherungsverteilern Plus- und Minus-Schiene
+    // getrennt summieren und das Maximum nehmen, um Hin-/Rückleiter nicht doppelt zu zählen.
+    if (role === 'dual' || isFusedBusbarNode) {
+      const plusCables = connected.filter(
+        (cable) =>
+          (cable.from.nodeId === busbar.id && cable.from.polarity === 'positive') ||
+          (cable.to.nodeId === busbar.id && cable.to.polarity === 'positive')
+      );
+      const minusCables = connected.filter(
+        (cable) =>
+          (cable.from.nodeId === busbar.id && cable.from.polarity === 'negative') ||
+          (cable.to.nodeId === busbar.id && cable.to.polarity === 'negative')
+      );
+      const plusSummary = poleCurrentSummary(plusCables, busbar.id);
+      const minusSummary = poleCurrentSummary(minusCables, busbar.id);
+      hasUnknown = plusSummary.hasUnknown || minusSummary.hasUnknown;
+      railCurrentA = Math.max(plusSummary.currentA, minusSummary.currentA);
+    } else {
+      const summary = poleCurrentSummary(connected, busbar.id);
+      hasUnknown = summary.hasUnknown;
+      railCurrentA = summary.currentA;
+    }
+
+    if (hasUnknown) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `${deviceLabel} „${label}“: angeschlossener DC-Betriebsstrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          autoFixRemedy:
+            'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
+        })
+      );
+      continue;
+    }
+
+    if (railCurrentA > ratingA + EPSILON_A) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          calculatedValue: railCurrentA,
+          allowedLimit: ratingA,
+          unit: 'A',
+          equation: 'I_b,Schiene ≤ I_n,Schiene',
+          message: `${deviceLabel} „${label}“: Dauerbetriebsstrom I_b = ${formatA(railCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `${deviceLabel} mit mindestens ${Math.ceil(railCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+        })
+      );
+    }
+  }
+
+  return checkOrNotApplicable(ruleId, events, evaluated);
+}
+
+// ============================================================================
+// AMP-011 — Strombelastbarkeit Batterie-Shunt
+// ============================================================================
+
+export function checkShuntAmpacity(context: PassContext): CheckResult {
+  const ruleId = 'AMP-011-shunt-ampacity' as const;
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  const shunts = context.nodes
+    .filter((node) => node.type === 'shunt')
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const shuntModelById = new Map(context.graph.shunts.map((shunt) => [shunt.nodeId, shunt]));
+
+  for (const shunt of shunts) {
+    evaluated += 1;
+    const entity = { kind: 'node' as const, id: shunt.id };
+    const label = labelOfNode(context.graph, shunt.id);
+    const ratingA = parsePositiveRating((shunt.data as Record<string, unknown> | undefined)?.rating);
+
+    if (!Number.isFinite(ratingA)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Batteriemonitor (Shunt) „${label}“: zulässiger Dauerstrom (A) fehlt — die Belastbarkeit ist nicht prüfbar.`,
+          autoFixRemedy:
+            'Dauerstrom des Shunts in Ampere laut Datenblatt im Inspektor eintragen (z. B. 500 A).',
+        })
+      );
+      continue;
+    }
+
+    const connected = cablesAt(context.graph, shunt.id).filter(isDcLike);
+    if (connected.length === 0) continue;
+
+    const shuntModel = shuntModelById.get(shunt.id);
+    const batterySideKey = shuntModel?.batterySide?.key ?? null;
+    const loadSideKey = shuntModel?.loadSide?.key ?? null;
+    const batterySideCables = batterySideKey
+      ? connected.filter((cable) => cable.from.key === batterySideKey || cable.to.key === batterySideKey)
+      : [];
+    const loadSideCables = loadSideKey
+      ? connected.filter((cable) => cable.from.key === loadSideKey || cable.to.key === loadSideKey)
+      : [];
+    const sideCables = [...new Set([...batterySideCables, ...loadSideCables])];
+    const relevant = sideCables.length > 0 ? sideCables : connected;
+
+    if (relevant.some((cable) => cable.currentA === null)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Batteriemonitor (Shunt) „${label}“: Batteriestrom ist nicht bestimmbar — Belastbarkeit gegen ${formatA(ratingA)} A nicht prüfbar.`,
+          autoFixRemedy:
+            'Leistung (W) oder Strom (A) aller angeschlossenen DC-Verbraucher und Quellen eintragen.',
+        })
+      );
+      continue;
+    }
+
+    const shuntCurrentA =
+      batterySideCables.length > 0 || loadSideCables.length > 0
+        ? Math.max(
+            batterySideCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0),
+            loadSideCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0)
+          )
+        : Math.max(
+            connected
+              .filter((cable) => cable.to.nodeId === shunt.id)
+              .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0),
+            connected
+              .filter((cable) => cable.from.nodeId === shunt.id)
+              .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0)
+          );
+
+    if (shuntCurrentA > ratingA + EPSILON_A) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          calculatedValue: shuntCurrentA,
+          allowedLimit: ratingA,
+          unit: 'A',
+          equation: 'I_b,Shunt ≤ I_n,Shunt',
+          message: `Batteriemonitor (Shunt) „${label}“: Dauerbetriebsstrom I_b = ${formatA(shuntCurrentA)} A überschreitet den zulässigen Nennstrom ${formatA(ratingA)} A.`,
+          autoFixRemedy: `Shunt mit mindestens ${Math.ceil(shuntCurrentA)} A Dauerstrom wählen oder die Gesamtlast auf ≤ ${formatA(ratingA)} A begrenzen.`,
+        })
+      );
+    }
+  }
+
+  return checkOrNotApplicable(ruleId, events, evaluated);
+}
+
+// ============================================================================
+// AMP-012 — 12-V-DC-Ausgangsbelastbarkeit der Powerstation
+// ============================================================================
+
+export function checkPowerstationDcOutAmpacity(context: PassContext): CheckResult {
+  const ruleId = 'AMP-012-powerstation-dc-out' as const;
+  const events: AuditEvent[] = [];
+  let evaluated = 0;
+
+  const powerstations = context.nodes
+    .filter((node) => node.type === 'powerstation')
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const ps of powerstations) {
+    evaluated += 1;
+    const entity = { kind: 'node' as const, id: ps.id };
+    const label = labelOfNode(context.graph, ps.id);
+    const data = ps.data as Record<string, unknown> | undefined;
+    const maxDcOutAmps = parsePositiveRating(data?.maxDcOutAmps);
+
+    if (!Number.isFinite(maxDcOutAmps)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Powerstation „${label}“: maximal zulässiger 12-V-Ausgangsstrom (maxDcOutAmps) fehlt — die 12-V-Überlastprüfung ist nicht prüfbar.`,
+          autoFixRemedy:
+            'Maximalen 12-V-DC-Ausgangsstrom (A) laut Datenblatt im Powerstation-Inspektor eintragen.',
+        })
+      );
+      continue;
+    }
+
+    const dcOutCables = cablesAt(context.graph, ps.id).filter(
+      (cable) =>
+        isDcLike(cable) &&
+        cable.from.nodeId === ps.id &&
+        (cable.from.handleId === 'dc_out_plus' || cable.from.handleId === 'plus')
+    );
+    if (dcOutCables.length === 0) continue;
+
+    if (dcOutCables.some((cable) => cable.currentA === null)) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `Powerstation „${label}“: 12-V-Ausgangsstrom ist nicht bestimmbar — Prüfung gegen ${formatA(maxDcOutAmps)} A nicht möglich.`,
+          autoFixRemedy: 'Leistung (W) oder Strom (A) aller angeschlossenen 12-V-Verbraucher eintragen.',
+        })
+      );
+      continue;
+    }
+
+    const dcOutLoadA = dcOutCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+    if (dcOutLoadA > maxDcOutAmps + EPSILON_A) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          calculatedValue: dcOutLoadA,
+          allowedLimit: maxDcOutAmps,
+          unit: 'A',
+          equation: 'I_b,DC-Out ≤ I_max,DC-Out',
+          message: `Powerstation „${label}“: angeschlossene 12-V-Verbraucher ziehen ${formatA(dcOutLoadA)} A — der 12-V-DC-Ausgang ist auf max. ${formatA(maxDcOutAmps)} A begrenzt.`,
+          autoFixRemedy: `12-V-Gesamtlast auf ≤ ${formatA(maxDcOutAmps)} A reduzieren oder eine Powerstation mit höherem 12-V-DC-Ausgang (z. B. 30 A Anderson) wählen.`,
         })
       );
     }
@@ -1671,5 +2183,8 @@ export function runPass3(context: PassContext): CheckResult[] {
     checkMainSwitchAmpacity(context),
     checkTransferSwitchAmpacity(context),
     checkAcInputLimitAmpacity(context),
+    checkBusbarAmpacity(context),
+    checkShuntAmpacity(context),
+    checkPowerstationDcOutAmpacity(context),
   ];
 }

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 /**
  * Routing-Diagnostic: Vergleichs-Engine.
  *
@@ -11,7 +10,6 @@ import type { Point } from '../geometry/types';
 import type {
   DiagnosticChange,
   DiagnosticConfig,
-  DiagnosticStateId,
   DiagnosticStateSnapshot,
   DiagnosticViolation,
   MetricDeltas,

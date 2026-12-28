@@ -7,9 +7,9 @@ import {
   KLASSEN,
   PREIS_MAX_ALTER_TAGE,
   PREISSTAND,
+  buildLadeboosterItemListItems,
   geraetAnker,
   preisIstFrisch,
-  type AttributId,
 } from './ladeboosterGeraete';
 import { itemListNode } from './jsonLd';
 import { pageByPath } from './inventory';
@@ -99,19 +99,11 @@ describe('Preisbeobachtungen veralten nicht unbemerkt', () => {
 
 describe('ItemList — dieselben Geräte wie das sichtbare HTML', () => {
   const PFAD = '/camper-elektrik/ladebooster/';
+  const items = buildLadeboosterItemListItems();
   const node = itemListNode({
     path: PFAD,
     name: 'Ladebooster im Vergleich: 30, 60 oder 90 A?',
-    items: GERAETE.map((g) => ({
-      id: g.id,
-      name: `${g.brand} ${g.name}`,
-      brand: g.brand,
-      klasse: g.stromLabel,
-      attribute: ATTRIBUTE.flatMap((a: { id: AttributId; label: string }) => {
-        const wert = g.specs[a.id];
-        return wert === null ? [] : [{ label: a.label, wert }];
-      }),
-    })),
+    items,
   });
 
   it('ist genau EIN Knoten mit neun Positionen', () => {
@@ -122,19 +114,37 @@ describe('ItemList — dieselben Geräte wie das sichtbare HTML', () => {
 
   it('enthält keine Preise, Bewertungen oder fremden Adressen', () => {
     const serialisiert = JSON.stringify(node);
-    expect(serialisiert).not.toMatch(/offer|aggregateRating|review|price/i);
+    expect(serialisiert).not.toMatch(/offer|aggregateRating|review|price|preis/i);
+    expect(serialisiert).not.toContain('€');
     expect(serialisiert).not.toContain('https://schema.org');
     const ids = serialisiert.match(/https?:\/\/[^"\\]+/g) ?? [];
     for (const id of ids) expect(id.startsWith('https://12v-planer.de')).toBe(true);
+    for (const item of items) {
+      expect(item.attribute.length).toBeGreaterThan(0);
+      expect(item.attribute.some((a) => a.label === 'Preis')).toBe(false);
+    }
   });
 
   it('schreibt „nicht belegt" nicht als PropertyValue', () => {
     expect(JSON.stringify(node)).not.toContain('nicht belegt');
   });
 
-  it('ist im Inventar genau einmal angekündigt', () => {
+  it('verwendet die gerenderten #p-*-Anker als Product-@id für alle neun Geräte', () => {
+    const eintraege = node['itemListElement'] as Array<{ item: { '@id': string } }>;
+    expect(eintraege).toHaveLength(GERAETE.length);
+    for (const [index, geraet] of GERAETE.entries()) {
+      expect(items[index]?.anchorId).toBe(geraetAnker(geraet.id));
+      expect(eintraege[index]?.item['@id']).toBe(`https://12v-planer.de${PFAD}#${geraetAnker(geraet.id)}`);
+    }
+    expect(JSON.stringify(node)).not.toContain('#product-');
+  });
+
+  it('ist im Inventar genau einmal angekündigt und registriert den Ladestrom-Rechner als WebApplication', () => {
     const eintrag = pageByPath(PFAD);
     expect(eintrag).toBeDefined();
     expect(eintrag?.structuredData.filter((t) => t === 'ItemList')).toHaveLength(1);
+    expect(eintrag?.structuredData.filter((t) => t === 'WebApplication')).toHaveLength(1);
+    expect(eintrag?.webApplication?.browserRequirements).toBe('HTML5, JavaScript');
+    expect(eintrag?.webApplication?.features.length).toBeGreaterThan(0);
   });
 });

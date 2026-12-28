@@ -1,0 +1,275 @@
+import { describe, expect, it } from 'vitest';
+
+import type { CableEdgeData } from '../domain/cableEdgeData';
+import type { Edge, Node } from '../domain/graph';
+import { resolveDcVoltageIslands } from './dcVoltageIslands';
+
+function makeNode(id: string, type: string, data: Record<string, unknown> = {}): Node {
+  return { id, type, position: { x: 0, y: 0 }, data };
+}
+
+function makeEdge(
+  id: string,
+  source: string,
+  target: string,
+  sourceHandle = 'plus',
+  targetHandle = 'plus',
+  data: Partial<CableEdgeData> = {}
+): Edge<CableEdgeData> {
+  return {
+    id,
+    source,
+    target,
+    sourceHandle,
+    targetHandle,
+    data: { edgeDomain: 'DC_12V', ...data } as CableEdgeData,
+  };
+}
+
+describe('lib/electricalGraph/dcVoltageIslands', () => {
+  it('trennt 12-V-Starter- und 48-V-Aufbauinsel am DC-DC-Ladebooster', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starterbatterie',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('house', 'battery', {
+        label: '48V Aufbaubank',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', { label: 'Orion 12/48', amps: 15 }),
+      makeNode('radio', 'consumer', { label: 'Radio', watts: 60 }),
+      makeNode('fridge', 'consumer', { label: 'Kühlschrank', watts: 60 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e-st-dcdc', 'starter', 'dcdc', 'plus', 'plus'),
+      makeEdge('e-st-radio', 'starter', 'radio', 'plus', 'plus'),
+      makeEdge('e-dcdc-house', 'dcdc', 'house', 'plus', 'plus'),
+      makeEdge('e-house-fridge', 'house', 'fridge', 'plus', 'plus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    expect(model.islands).toHaveLength(2);
+
+    const starterIslandId = model.islandIdByEdgeId.get('e-st-radio')!;
+    const houseIslandId = model.islandIdByEdgeId.get('e-house-fridge')!;
+    expect(starterIslandId).not.toBe(houseIslandId);
+
+    const starterIsland = model.islandById.get(starterIslandId)!;
+    const houseIsland = model.islandById.get(houseIslandId)!;
+
+    expect(starterIsland.status).toBe('resolved');
+    expect(starterIsland.nominalVoltageV).toBe(12);
+    expect(starterIsland.role).toBe('starter');
+    expect(starterIsland.supplyingBank?.batteryIds).toEqual(['starter']);
+
+    expect(houseIsland.status).toBe('resolved');
+    expect(houseIsland.nominalVoltageV).toBe(51.2);
+    expect(houseIsland.role).toBe('house');
+    expect(houseIsland.supplyingBank?.batteryIds).toEqual(['house']);
+
+    expect(model.islandIdByEdgeId.get('e-st-dcdc')).toBe(starterIslandId);
+    expect(model.islandIdByEdgeId.get('e-dcdc-house')).toBe(houseIslandId);
+    expect(model.converterInputIslandId.get('dcdc')).toBe(starterIslandId);
+    expect(model.converterOutputIslandId.get('dcdc')).toBe(houseIslandId);
+  });
+
+  it('nutzt den Chemie-Default (12,0 V) für AGM-Starterbatterie ohne explizites nominalVoltage trotz 48-V-Aufbaubank', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', { label: 'Starter', role: 'starter', capacity: 80, chemistry: 'AGM' }),
+      makeNode('house', 'battery', {
+        label: 'Haus',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', { label: 'Booster', amps: 15 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e-in', 'starter', 'dcdc', 'plus', 'plus'),
+      makeEdge('e-out', 'dcdc', 'house', 'plus', 'plus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    const starterIsland = model.islandById.get(model.islandIdByEdgeId.get('e-in')!)!;
+    const houseIsland = model.islandById.get(model.islandIdByEdgeId.get('e-out')!)!;
+    expect(starterIsland.nominalVoltageV).toBe(12.0);
+    expect(houseIsland.nominalVoltageV).toBe(51.2);
+  });
+
+  it('verschmilzt Plus-Inseln nicht über eine gemeinsame Minus-Sammelschiene oder Fahrzeugmasse und ordnet Minus-Rückleitungen zu', () => {
+    const nodes: Node[] = [
+      makeNode('starter', 'battery', {
+        label: 'Starter',
+        role: 'starter',
+        nominalVoltage: 12,
+        capacity: 80,
+        chemistry: 'AGM',
+      }),
+      makeNode('house', 'battery', {
+        label: 'Haus',
+        role: 'house',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('dcdc', 'dcdcCharger', { label: 'Booster', amps: 15 }),
+      makeNode('radio', 'consumer', { label: 'Radio', watts: 60 }),
+      makeNode('fridge', 'consumer', { label: 'Kühlschrank', watts: 60 }),
+      makeNode('shunt', 'shunt', { label: 'Smart Shunt', rating: 500 }),
+      makeNode('neg-bus', 'busbar', { label: 'Gemeinsame Minus-Schiene', role: 'negative' }),
+      makeNode('chassis', 'ground', { label: 'Fahrzeugmasse' }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e-st-dcdc', 'starter', 'dcdc', 'plus', 'plus'),
+      makeEdge('e-st-radio', 'starter', 'radio', 'plus', 'plus'),
+      makeEdge('e-dcdc-house', 'dcdc', 'house', 'plus', 'plus'),
+      makeEdge('e-house-fridge', 'house', 'fridge', 'plus', 'plus'),
+      // Gemeinsame Minus-Infrastruktur
+      makeEdge('e-st-neg', 'starter', 'neg-bus', 'minus', 'minus'),
+      makeEdge('e-radio-neg', 'radio', 'neg-bus', 'minus', 'minus'),
+      makeEdge('e-house-shunt', 'house', 'shunt', 'minus', 'minus'),
+      makeEdge('e-shunt-neg', 'shunt', 'neg-bus', 'minus', 'minus'),
+      makeEdge('e-fridge-neg', 'fridge', 'neg-bus', 'minus', 'minus'),
+      makeEdge('e-neg-chassis', 'neg-bus', 'chassis', 'minus', 'minus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    const starterIslandId = model.islandIdByEdgeId.get('e-st-radio')!;
+    const houseIslandId = model.islandIdByEdgeId.get('e-house-fridge')!;
+
+    expect(starterIslandId).not.toBe(houseIslandId);
+    // Rückleitungen erben ihre jeweilige Insel
+    expect(model.islandIdByEdgeId.get('e-st-neg')).toBe(starterIslandId);
+    expect(model.islandIdByEdgeId.get('e-radio-neg')).toBe(starterIslandId);
+    expect(model.islandIdByEdgeId.get('e-house-shunt')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e-shunt-neg')).toBe(houseIslandId);
+    expect(model.islandIdByEdgeId.get('e-fridge-neg')).toBe(houseIslandId);
+    // Shunt gehört eindeutig zur Haus-Insel, geteilte Sammelschiene & Masse bleiben geteilt
+    expect(model.islandIdByNodeId.get('shunt')).toBe(houseIslandId);
+    expect(model.islandIdByNodeId.get('neg-bus')).toBeUndefined();
+    expect(model.islandIdByNodeId.get('chassis')).toBeUndefined();
+    expect(model.islandIdByEdgeId.get('e-neg-chassis')).toBeUndefined();
+  });
+
+  it('stoppt an inverter, mpptController und acBatteryCharger und ordnet deren DC-Seite eindeutig zu', () => {
+    const nodes: Node[] = [
+      makeNode('house', 'battery', {
+        label: 'Haus',
+        role: 'house',
+        nominalVoltage: 25.6,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('inv', 'inverter', { label: 'WR', continuousPower: 1000 }),
+      makeNode('mppt', 'mpptController', { label: 'MPPT', amps: 30 }),
+      makeNode('acChg', 'acBatteryCharger', { label: 'AC-Lader', amps: 20 }),
+      makeNode('pv', 'solar', { label: 'PV', watts: 400 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e-house-inv', 'house', 'inv', 'plus', 'plus'),
+      makeEdge('e-mppt-house', 'mppt', 'house', 'plus', 'plus'),
+      makeEdge('e-ac-house', 'acChg', 'house', 'plus', 'plus'),
+      makeEdge('e-pv-mppt', 'pv', 'mppt', 'plus', 'plus', { edgeDomain: 'Solar' }),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    const houseIslandId = model.islandIdByEdgeId.get('e-house-inv')!;
+    expect(model.islandIdByNodeId.get('inv')).toBe(houseIslandId);
+    expect(model.islandIdByNodeId.get('mppt')).toBe(houseIslandId);
+    expect(model.islandIdByNodeId.get('acChg')).toBe(houseIslandId);
+    expect(model.islandById.get(houseIslandId)?.nominalVoltageV).toBe(25.6);
+    // Solar-Kante gehört keiner DC-Insel an
+    expect(model.islandIdByEdgeId.get('e-pv-mppt')).toBeUndefined();
+  });
+
+  it('meldet voltage-conflict (nominalVoltageV = null) bei gemischten Batteriespannungen in derselben Insel', () => {
+    const nodes: Node[] = [
+      makeNode('b1', 'battery', {
+        label: '12V',
+        role: 'house',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'mixed',
+        bankTopology: 'parallel',
+      }),
+      makeNode('b2', 'battery', {
+        label: '24V',
+        role: 'house',
+        nominalVoltage: 25.6,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'mixed',
+        bankTopology: 'parallel',
+      }),
+      makeNode('bus', 'busbar', { label: 'Plus', role: 'positive' }),
+      makeNode('load', 'consumer', { label: 'Last', watts: 60 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e1', 'b1', 'bus', 'plus', 'plus'),
+      makeEdge('e2', 'b2', 'bus', 'plus', 'plus'),
+      makeEdge('e3', 'bus', 'load', 'plus', 'plus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    const island = model.islandById.get(model.islandIdByEdgeId.get('e3')!)!;
+    expect(island.status).toBe('voltage-conflict');
+    expect(island.nominalVoltageV).toBeNull();
+    expect(island.cellVoltageV).toBeNull();
+    expect(island.supplyingBank).toBeNull();
+  });
+
+  it('meldet unassigned-bank-topology (nominalVoltageV = null) bei undeklarierter Mehrbatterie-Insel', () => {
+    const nodes: Node[] = [
+      makeNode('b1', 'battery', {
+        label: 'Haus 1',
+        role: 'house',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('b2', 'battery', {
+        label: 'Haus 2',
+        role: 'house',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+      }),
+      makeNode('bus', 'busbar', { label: 'Plus', role: 'positive' }),
+      makeNode('load', 'consumer', { label: 'Last', watts: 60 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      makeEdge('e1', 'b1', 'bus', 'plus', 'plus'),
+      makeEdge('e2', 'b2', 'bus', 'plus', 'plus'),
+      makeEdge('e3', 'bus', 'load', 'plus', 'plus'),
+    ];
+
+    const model = resolveDcVoltageIslands(nodes, edges);
+    const island = model.islandById.get(model.islandIdByEdgeId.get('e3')!)!;
+    expect(island.status).toBe('unassigned-bank-topology');
+    expect(island.nominalVoltageV).toBeNull();
+    expect(island.cellVoltageV).toBe(12.8);
+    expect(island.supplyingBank).toBeNull();
+  });
+
+  it('respektiert explizite systemVoltageOverrideV für Test-Überschreibungen', () => {
+    const nodes: Node[] = [
+      makeNode('b1', 'battery', { label: 'Bat', role: 'house', nominalVoltage: 12.8, capacity: 100 }),
+      makeNode('load', 'consumer', { label: 'Last', watts: 60 }),
+    ];
+    const edges: Edge<CableEdgeData>[] = [makeEdge('e1', 'b1', 'load', 'plus', 'plus')];
+
+    const model = resolveDcVoltageIslands(nodes, edges, { systemVoltageOverrideV: 24 });
+    const island = model.islandById.get(model.islandIdByEdgeId.get('e1')!)!;
+    expect(island.status).toBe('resolved');
+    expect(island.nominalVoltageV).toBe(24);
+  });
+});

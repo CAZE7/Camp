@@ -10,12 +10,15 @@ import {
   useReactFlow,
   useStore,
   type Connection,
+  type Edge,
+  type FinalConnectionState,
   type OnConnectEnd,
   type Viewport,
   type Node,
   type AriaLabelConfig,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { Map as MapIcon } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import WaterPipeEdge from '../edges/WaterPipeEdge';
@@ -35,10 +38,10 @@ import {
   NODE_TOUCH_MARGIN,
 } from './constants';
 import { usePlannerStore } from '../../store/usePlannerStore';
-import { useAppStore } from '../../lib/store';
-import { countPendingHandoffs, EMPTY_SIZING_HANDOFF } from '../../lib/sizingHandoff';
+import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
+import { handleDomain, type HandleType } from '../../lib/domain/handleDomains';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
-import { SizingHandoffBar } from './ui/SizingHandoffBar';
+import { SelectionArrangeBar } from './ui/SelectionArrangeBar';
 import { useSequentialTapConnect } from './hooks/useSequentialTapConnect';
 import {
   connectionRejectionMessage,
@@ -51,7 +54,6 @@ import { PHONE_CHROME_QUERY, TABLET_SLIDE_OVER_QUERY } from './ui/breakpoints';
 import { usePlannerDarkMode } from './hooks/usePlannerTheme';
 import { useSaveFailure } from './hooks/useSaveFailure';
 import { RecoverySnapshotsPanel } from './ui/RecoverySnapshotsPanel';
-import { useLongPressNodeDrag } from './hooks/useLongPressNodeDrag';
 import {
   getFlowInteractionProps,
   pointerModeFromCoarse,
@@ -67,12 +69,13 @@ import {
   resolveMinimapPalette,
 } from './utils/domainFilter';
 import { CanvasDisplayOptions } from './ui/CanvasDisplayOptions';
+import { CanvasSearchBar } from './ui/CanvasSearchBar';
 import { PlannerModeSwitch } from './ui/PlannerModeSwitch';
 import { PlanViewSwitch } from './ui/PlanViewSwitch';
 import { ZoneBandNode } from './ui/ZoneBandNode';
 import { withFunctionalZoneBands, ZONE_BAND_NODE_TYPE } from './utils/zoneBands';
 import type { SingleLineProjection } from './utils/singleLineProjection';
-import { markErrorEdgesZIndex } from './utils/errorEdges';
+import { edgeUsesEndpointDistanceFallback, markErrorEdgesZIndex } from './utils/errorEdges';
 import { useTouchContextMenu } from './hooks/useTouchContextMenu';
 import { applyCircuitTrace, circuitTraceLabel, traceCircuit } from './utils/circuitTrace';
 import { collidingNodeIds, findNearestFreePosition } from './utils/collision';
@@ -163,20 +166,23 @@ function canvasOverlayBottom(bounds: DOMRect): number | null {
   let found = false;
   const midX = bounds.left + bounds.width / 2;
   for (const selector of [
+    '.planner-canvas-hud__switches',
+    '.planner-canvas-hud__tools',
     '.planner-mode-switch-panel',
     '.planner-display-options-panel',
     '.planner-entry-notice',
   ]) {
-    const node = document.querySelector(selector);
-    if (!(node instanceof HTMLElement)) continue;
-    const style = getComputedStyle(node);
-    if (style.display === 'none' || style.visibility === 'hidden') continue;
-    const rect = node.getBoundingClientRect();
-    if (rect.height < 8 || rect.width < 8) continue;
-    if (rect.bottom <= bounds.top || rect.top >= bounds.top + bounds.height * 0.6) continue;
-    if (rect.right < midX - 24 || rect.left > midX + 24) continue;
-    bottom = Math.max(bottom, rect.bottom);
-    found = true;
+    for (const node of document.querySelectorAll(selector)) {
+      if (!(node instanceof HTMLElement)) continue;
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.height < 8 || rect.width < 8) continue;
+      if (rect.bottom <= bounds.top || rect.top >= bounds.top + bounds.height * 0.6) continue;
+      if (rect.right < midX - 24 || rect.left > midX + 24) continue;
+      bottom = Math.max(bottom, rect.bottom);
+      found = true;
+    }
   }
   return found ? bottom : null;
 }
@@ -184,29 +190,71 @@ function canvasOverlayBottom(bounds: DOMRect): number | null {
 const HANDLE_SIDES = ['left', 'right', 'top', 'bottom'] as const;
 type HandleSide = (typeof HANDLE_SIDES)[number];
 
+function setStylePropertyIfChanged(style: CSSStyleDeclaration, property: string, value: string) {
+  if (style.getPropertyValue(property) !== value) {
+    style.setProperty(property, value);
+  }
+}
+
+function removeStylePropertyIfPresent(style: CSSStyleDeclaration, property: string) {
+  if (style.getPropertyValue(property) !== '') {
+    style.removeProperty(property);
+  }
+}
+
+function setAttributeIfChanged(element: Element, name: string, value: string) {
+  if (element.getAttribute(name) !== value) {
+    element.setAttribute(name, value);
+  }
+}
+
+function removeAttributeIfPresent(element: Element, name: string) {
+  if (element.hasAttribute(name)) {
+    element.removeAttribute(name);
+  }
+}
+
+function setTabIndexIfChanged(element: HTMLElement, value: number) {
+  if (element.getAttribute('tabindex') !== String(value)) {
+    element.tabIndex = value;
+  }
+}
+
 /**
  * Legt den Bildschirmraum-Trefferbereich außerhalb der unveränderten
  * React-Flow-Port-Geometrie ab. Mehrere Ports derselben Kartenseite werden
  * entlang ihrer Kante auseinandergeschoben, wenn sie bei kleinem Zoom näher
  * als ein Zielmaß zusammenrücken.
+ *
+ * Alle Layout-Messungen (`getBoundingClientRect`) laufen in einem reinen
+ * Lese-Durchgang vor allen Inline-Style-Schreibzugriffen, damit sich keine
+ * erzwungenen Style-Neuberechnungen pro Handle aufstauen. Die Variablen
+ * `--planner-hit-offset-x/y` wirken laut `planner.css` ausschließlich auf
+ * `::before`-Transforms und beeinflussen die Handle-Box selbst nicht.
  */
 function updateHandleHitTargetOffsets(root: ParentNode, viewportZoom: number) {
   const zoom = Number.isFinite(viewportZoom) && viewportZoom > 0 ? viewportZoom : 1;
+  const ungroupedHandles: HTMLElement[] = [];
   const groups = new Map<
     string,
     { side: HandleSide; handles: Array<{ element: HTMLElement; center: number }> }
   >();
 
+  // Pass 1 (read-only): measure all connectable handle positions without mutating styles.
   root.querySelectorAll<HTMLElement>('.react-flow__handle').forEach((handle) => {
-    handle.style.removeProperty('--planner-hit-offset-x');
-    handle.style.removeProperty('--planner-hit-offset-y');
-    if (!handle.classList.contains('connectable')) return;
+    if (!handle.classList.contains('connectable')) {
+      ungroupedHandles.push(handle);
+      return;
+    }
 
     const side = HANDLE_SIDES.find((candidate) =>
       handle.classList.contains(`react-flow__handle-${candidate}`)
     );
     const nodeId = handle.dataset.nodeid;
-    if (!side || !nodeId) return;
+    if (!side || !nodeId) {
+      ungroupedHandles.push(handle);
+      return;
+    }
 
     const rect = handle.getBoundingClientRect();
     const center =
@@ -217,66 +265,121 @@ function updateHandleHitTargetOffsets(root: ParentNode, viewportZoom: number) {
     groups.set(key, group);
   });
 
+  // Pass 2 (write-only): clear stale offsets and apply only changed values.
+  ungroupedHandles.forEach((handle) => {
+    removeStylePropertyIfPresent(handle.style, '--planner-hit-offset-x');
+    removeStylePropertyIfPresent(handle.style, '--planner-hit-offset-y');
+  });
+
   groups.forEach(({ side, handles }) => {
     const offsets = separateHandleHitTargets(
       handles.map(({ center }) => center),
       HANDLE_HIT_TARGET_SCREEN_PX
     );
-    const offsetProperty =
-      side === 'left' || side === 'right' ? '--planner-hit-offset-y' : '--planner-hit-offset-x';
+    const isVerticalSide = side === 'left' || side === 'right';
+    const offsetProperty = isVerticalSide ? '--planner-hit-offset-y' : '--planner-hit-offset-x';
+    const orthogonalProperty = isVerticalSide ? '--planner-hit-offset-x' : '--planner-hit-offset-y';
     offsets.forEach((offset, index) => {
       const handle = handles[index]?.element;
-      if (!handle || Math.abs(offset) < 0.5) return;
+      if (!handle) return;
+      removeStylePropertyIfPresent(handle.style, orthogonalProperty);
+      if (Math.abs(offset) < 0.5) {
+        removeStylePropertyIfPresent(handle.style, offsetProperty);
+        return;
+      }
       // CSS dimensions and offsets live inside React Flow's scaled viewport;
       // divide by zoom so the visible displacement remains screen-space px.
-      handle.style.setProperty(offsetProperty, `${offset / zoom}px`);
+      setStylePropertyIfChanged(handle.style, offsetProperty, `${offset / zoom}px`);
     });
   });
 }
 
+/**
+ * Ermittelt den semantischen deutschen Anschlussnamen für Screenreader:
+ * 1. Explizites `data-handle-label` (gesetzt von `ElectricTerminal`).
+ * 2. Fallback über `handleDomain` (liest den Knotentyp vom umschließenden
+ *    `.react-flow__node`-Element), damit Alt- oder Fremd-Handles nie als
+ *    „Plus" angekündigt werden, wenn sie 230 V führen.
+ * 3. Legacy-Fallback nach Handle-ID für Wasser- oder generische Handles.
+ */
+export function resolveHandleAccessibleName(handle: HTMLElement): string {
+  const explicit = handle.dataset.handleLabel?.trim();
+  if (explicit) return explicit;
+
+  const id = handle.dataset.handleid || '';
+  const handleType: HandleType = handle.classList.contains('source') ? 'source' : 'target';
+  const nodeElement = handle.closest<HTMLElement>('.react-flow__node');
+  const nodeTypeClass = nodeElement
+    ? Array.from(nodeElement.classList).find((cls) => cls.startsWith('react-flow__node-'))
+    : undefined;
+  const nodeType = nodeElement?.dataset.nodeType ?? nodeTypeClass?.slice('react-flow__node-'.length);
+
+  if (nodeType) {
+    if (nodeType === 'transferSwitch') {
+      if (id === 'ac_shore_in') return 'Land – Landstrom 230V';
+      if (id === 'ac_inv_in') return 'WR – Wechselrichter 230V';
+      if (id === 'ac_out') return '230V';
+    }
+    const domain = handleDomain(nodeType, id, handleType);
+    if (domain === 'AC_230V') {
+      if (nodeType === 'inverter' && id === 'ac_in' && handleType === 'target') {
+        return '230V Landstrom';
+      }
+      return '230V';
+    }
+    if (domain === 'Solar') {
+      return id.includes('minus') ? 'PV− Solar Minus' : 'PV+ Solar Plus';
+    }
+    if (nodeType === 'ground') return 'GND Masse';
+  }
+
+  return id.includes('plus')
+    ? 'Plus'
+    : id.includes('minus')
+      ? 'Minus'
+      : id.includes('ac')
+        ? '230V'
+        : id === 'in'
+          ? 'Wassereingang'
+          : id === 'out'
+            ? 'Wasserausgang'
+            : id;
+}
+
 function useAccessibleHandles(viewportZoom: number) {
   const viewportZoomRef = useRef(viewportZoom);
+  const frameScheduledRef = useRef(false);
+  const pendingFrameRef = useRef<number | null>(null);
+  const needsEnhanceRef = useRef(false);
+  const needsHitTargetUpdateRef = useRef(false);
+  const scheduleRef = useRef<(kind: 'enhance' | 'hitTargets') => void>(() => {});
 
   React.useEffect(() => {
-    let frame = 0;
     // Scope: der ReactFlow-Root, sofern vorhanden — Tests rendern gemockte
     // Canvasse ohne diesen; dann auf das Dokument ausweichen.
     const scope = (): ParentNode => document.querySelector('.react-flow') ?? document;
-    const enhance = () => {
-      frame = 0;
-      const root = scope();
+    const enhanceAttributes = (root: ParentNode) => {
       root.querySelectorAll<HTMLElement>('.react-flow__handle').forEach((handle) => {
         // Invisible, non-connectable geometry handles (e.g. conduit anchors)
         // are implementation details, not buttons or tab stops.
         if (!handle.classList.contains('connectable')) {
-          handle.tabIndex = -1;
-          handle.removeAttribute('role');
-          handle.removeAttribute('aria-label');
-          handle.setAttribute('aria-hidden', 'true');
+          setTabIndexIfChanged(handle, -1);
+          removeAttributeIfPresent(handle, 'role');
+          removeAttributeIfPresent(handle, 'aria-label');
+          setAttributeIfChanged(handle, 'aria-hidden', 'true');
           return;
         }
-        handle.removeAttribute('aria-hidden');
-        handle.tabIndex = 0;
-        handle.setAttribute('role', 'button');
-        const id = handle.dataset.handleid || '';
+        removeAttributeIfPresent(handle, 'aria-hidden');
+        setTabIndexIfChanged(handle, 0);
+        setAttributeIfChanged(handle, 'role', 'button');
         const direction = handle.classList.contains('source') ? 'Ausgang' : 'Eingang';
-        const name = id.includes('plus')
-          ? 'Plus'
-          : id.includes('minus')
-            ? 'Minus'
-            : id.includes('ac')
-              ? '230 Volt'
-              : id === 'in'
-                ? 'Wassereingang'
-                : id === 'out'
-                  ? 'Wasserausgang'
-                  : id;
-        handle.setAttribute(
+        const name = resolveHandleAccessibleName(handle);
+        setAttributeIfChanged(
+          handle,
           'aria-label',
           `${direction}: ${name}. Eingabetaste oder Leertaste drücken, um eine Verbindung zu beginnen oder abzuschließen.`
         );
       });
-      updateHandleHitTargetOffsets(root, viewportZoomRef.current);
       // React Flow exposes these control labels through ariaLabelConfig, but
       // keep the DOM labels explicit for German screen-reader users as well.
       const controlLabels = [
@@ -286,20 +389,55 @@ function useAccessibleHandles(viewportZoom: number) {
       ] as const;
       controlLabels.forEach(([selector, label]) => {
         root.querySelectorAll<HTMLElement>(selector).forEach((control) => {
-          control.setAttribute('aria-label', label);
-          control.setAttribute('title', label);
+          setAttributeIfChanged(control, 'aria-label', label);
+          setAttributeIfChanged(control, 'title', label);
         });
       });
     };
-    enhance();
+    const flush = () => {
+      const shouldEnhance = needsEnhanceRef.current;
+      const shouldUpdateHitTargets = needsHitTargetUpdateRef.current;
+      needsEnhanceRef.current = false;
+      needsHitTargetUpdateRef.current = false;
+      if (!shouldEnhance && !shouldUpdateHitTargets) return;
+      const root = shouldEnhance ? scope() : document.querySelector('.react-flow');
+      if (!root) return;
+      // Measure and update hit-target offsets before writing ARIA attributes
+      // so DOM attribute mutations cannot dirty style before getBoundingClientRect().
+      updateHandleHitTargetOffsets(root, viewportZoomRef.current);
+      if (shouldEnhance) {
+        enhanceAttributes(root);
+      }
+    };
+    const schedule = (kind: 'enhance' | 'hitTargets') => {
+      if (kind === 'enhance') {
+        needsEnhanceRef.current = true;
+      }
+      needsHitTargetUpdateRef.current = true;
+      if (frameScheduledRef.current) return;
+      frameScheduledRef.current = true;
+      const frameId = window.requestAnimationFrame(() => {
+        frameScheduledRef.current = false;
+        pendingFrameRef.current = null;
+        flush();
+      });
+      if (frameScheduledRef.current) {
+        pendingFrameRef.current = frameId;
+      }
+    };
+    scheduleRef.current = schedule;
+
+    const initialRoot = scope();
+    updateHandleHitTargetOffsets(initialRoot, viewportZoomRef.current);
+    enhanceAttributes(initialRoot);
+
     // Der Observer befeuert enhance() während Node-Drags pro Frame mit allen
     // Handles — ohne Rasterung kostet das bei 100+ Bauteilen messbar Frame-
-    // zeit (M11-9). Mutationen pro Frame zu einem Durchlauf bündeln.
+    // zeit (M11-9). Mutationen und Zoom-Ticks pro Frame zu einem Durchlauf bündeln.
     const observer = new MutationObserver(() => {
-      if (frame) return;
-      frame = window.requestAnimationFrame(enhance);
+      schedule('enhance');
     });
-    observer.observe(scope(), { childList: true, subtree: true });
+    observer.observe(initialRoot, { childList: true, subtree: true });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       const handle = (event.target as HTMLElement)?.closest<HTMLElement>('.react-flow__handle');
@@ -310,7 +448,14 @@ function useAccessibleHandles(viewportZoom: number) {
     document.addEventListener('keydown', onKeyDown);
     return () => {
       observer.disconnect();
-      if (frame) window.cancelAnimationFrame(frame);
+      if (pendingFrameRef.current !== null) {
+        window.cancelAnimationFrame(pendingFrameRef.current);
+        pendingFrameRef.current = null;
+      }
+      frameScheduledRef.current = false;
+      needsEnhanceRef.current = false;
+      needsHitTargetUpdateRef.current = false;
+      scheduleRef.current = () => {};
       document.removeEventListener('keydown', onKeyDown);
     };
   }, []);
@@ -319,10 +464,8 @@ function useAccessibleHandles(viewportZoom: number) {
   // verschiebt alle Handles gleich und ändert ihre gegenseitige Distanz nicht.
   React.useEffect(() => {
     viewportZoomRef.current = viewportZoom;
-    const root = document.querySelector('.react-flow');
-    if (!root) return;
-    const frame = window.requestAnimationFrame(() => updateHandleHitTargetOffsets(root, viewportZoom));
-    return () => window.cancelAnimationFrame(frame);
+    if (!document.querySelector('.react-flow')) return;
+    scheduleRef.current('hitTargets');
   }, [viewportZoom]);
 }
 
@@ -458,22 +601,105 @@ export function FlowCanvas() {
         : { top: '128px' as const, right: '24px' as const, bottom: '84px' as const, left: '24px' as const },
     [phoneChrome]
   );
-  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const readOnlyShare = capabilities.isReadOnly;
   const interaction = useMemo(
     () => getFlowInteractionProps(pointerModeFromCoarse(coarsePointer), { readOnly: readOnlyShare }),
     [coarsePointer, readOnlyShare]
   );
-  const armedNodeId = useLongPressNodeDrag(interaction.requiresDragHandle);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [collidingNodeId, setCollidingNodeId] = useState<string | null>(null);
-  /**
-   * Hinweis „Dachplaner-Daten erkannt“ (Designkonzept 2026-10, Regel 6):
-   * Das war ein Dauerpanel über der Zeichenfläche — auf dem Telefon lag es
-   * über den Trassen und blieb stehen, auch wenn man es gelesen hatte. Jetzt
-   * ein Hinweis mit Schließen, der die Fläche freigibt.
-   */
-  const [handoffDismissed, setHandoffDismissed] = useState(false);
   const connectionAttempt = useRef(false);
+  const reconnectingEdgeRef = useRef<Edge | null>(null);
+  const reconnectSucceededRef = useRef(false);
+  const [pendingFocus, setPendingFocus] = useState<{
+    id: string;
+    elementType: 'node' | 'edge';
+    since: number;
+  } | null>(null);
+  const isCircuitsViewRef = useRef(false);
+  const focusEpochRef = useRef(0);
+  const singleLineProjectorRef = useRef<
+    typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
+  >(null);
+
+  const tryFocusTarget = React.useCallback(
+    (target: { id: string; elementType: 'node' | 'edge' }, requireMeasured: boolean): Promise<boolean> => {
+      if (target.elementType === 'node') {
+        const node = getNode(target.id);
+        if (!node) return Promise.resolve(false);
+        if (requireMeasured && (measuredWidth(node) === undefined || measuredHeight(node) === undefined)) {
+          return Promise.resolve(false);
+        }
+        // Messgrenze (RF 12): gemessene Größe steht in `measured`.
+        const width = nodeWidth(node, 200);
+        const height = nodeHeight(node, 120);
+        return Promise.resolve(
+          setCenter(node.position.x + width / 2, node.position.y + height / 2, {
+            zoom: PLANNER_FOCUS_MAX_ZOOM,
+            duration: 450,
+          })
+        ).then((moved) => moved !== false);
+      }
+      const focusEdgeById = (
+        state: ReturnType<typeof usePlannerStore.getState>,
+        resolvedEdgeId: string
+      ): Promise<boolean> => {
+        const edge = [...state.edges, ...state.waterEdges].find((item) => item.id === resolvedEdgeId);
+        if (!edge) return Promise.resolve(false);
+        const source = getNode(edge.source);
+        const targetNode = getNode(edge.target);
+        if (!source || !targetNode) return Promise.resolve(false);
+        if (
+          requireMeasured &&
+          (measuredWidth(source) === undefined ||
+            measuredHeight(source) === undefined ||
+            measuredWidth(targetNode) === undefined ||
+            measuredHeight(targetNode) === undefined)
+        ) {
+          return Promise.resolve(false);
+        }
+        return Promise.resolve(
+          setCenter(
+            (source.position.x + targetNode.position.x) / 2 + 100,
+            (source.position.y + targetNode.position.y) / 2 + 60,
+            { zoom: 1.05, duration: 450 }
+          )
+        ).then((moved) => moved !== false);
+      };
+
+      const state = usePlannerStore.getState();
+      const isElectricSingleLine = state.viewMode === 'electric' && state.planView === 'single-line';
+      if (!isElectricSingleLine) {
+        return focusEdgeById(state, target.id);
+      }
+      const projector = singleLineProjectorRef.current;
+      if (projector) {
+        const resolvedEdgeId =
+          projector(state.nodes, state.edges, state.electricalRevision ?? 0).edgeIdToPrimaryId.get(
+            target.id
+          ) ?? target.id;
+        return focusEdgeById(state, resolvedEdgeId);
+      }
+      return import('./utils/singleLineProjection').then((mod) => {
+        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
+        const latestState = usePlannerStore.getState();
+        const latestIsElectricSingleLine =
+          latestState.viewMode === 'electric' && latestState.planView === 'single-line';
+        const resolvedEdgeId = latestIsElectricSingleLine
+          ? (mod
+              .getMemoizedSingleLineProjection(
+                latestState.nodes,
+                latestState.edges,
+                latestState.electricalRevision ?? 0
+              )
+              .edgeIdToPrimaryId.get(target.id) ?? target.id)
+          : target.id;
+        return focusEdgeById(latestState, resolvedEdgeId);
+      });
+    },
+    [getNode, setCenter]
+  );
 
   const showConnectionFeedback = React.useCallback((message: string, timeout = 0) => {
     // EIN Meldungsplatz für alle Hinweise (Overlay-Regel 3). Der Verbindungs-
@@ -495,12 +721,9 @@ export function FlowCanvas() {
   React.useEffect(() => {
     const onInputError = (event: Event) =>
       showConnectionFeedback((event as CustomEvent<string>).detail || 'Ungültiger Wert.');
-    const onNodeArmed = (event: Event) => showConnectionFeedback((event as CustomEvent<string>).detail);
     window.addEventListener('planner-input-error', onInputError);
-    window.addEventListener('planner-node-armed', onNodeArmed);
     return () => {
       window.removeEventListener('planner-input-error', onInputError);
-      window.removeEventListener('planner-node-armed', onNodeArmed);
     };
   }, [showConnectionFeedback]);
 
@@ -522,31 +745,26 @@ export function FlowCanvas() {
       });
     };
     const handleFocusElement = (event: Event) => {
-      const { id, elementType } = (event as CustomEvent<{ id: string; elementType: 'node' | 'edge' }>).detail;
-      if (elementType === 'node') {
-        const node = getNode(id);
-        if (node) {
-          // Messgrenze (RF 12): gemessene Größe steht in `measured`.
-          const width = nodeWidth(node, 200);
-          const height = nodeHeight(node, 120);
-          void setCenter(node.position.x + width / 2, node.position.y + height / 2, {
-            zoom: PLANNER_FOCUS_MAX_ZOOM,
-            duration: 450,
-          });
-        }
+      const detail = (event as CustomEvent<{ id: string; elementType: 'node' | 'edge' }>).detail;
+      if (!detail?.id) return;
+      const since = currentUserViewportGeneration();
+      const epoch = focusEpochRef.current;
+      if (isCircuitsViewRef.current) {
+        setPendingFocus({ id: detail.id, elementType: detail.elementType, since });
         return;
       }
-      const state = usePlannerStore.getState();
-      const edge = [...state.edges, ...state.waterEdges].find((item) => item.id === id);
-      const source = edge ? getNode(edge.source) : undefined;
-      const target = edge ? getNode(edge.target) : undefined;
-      if (source && target) {
-        void setCenter(
-          (source.position.x + target.position.x) / 2 + 100,
-          (source.position.y + target.position.y) / 2 + 60,
-          { zoom: 1.05, duration: 450 }
-        );
+      if (detail.elementType === 'node' && !getNode(detail.id)) {
+        setPendingFocus({ id: detail.id, elementType: detail.elementType, since });
+        return;
       }
+      void tryFocusTarget(detail, false).then((moved) => {
+        if (focusEpochRef.current !== epoch) return;
+        if (moved) {
+          setPendingFocus(null);
+        } else if (!isCircuitsViewRef.current && currentUserViewportGeneration() === since) {
+          setPendingFocus({ id: detail.id, elementType: detail.elementType, since });
+        }
+      });
     };
     /**
      * Zoom aus der Handy-Werkzeugzone (Spec §6.2).
@@ -562,6 +780,8 @@ export function FlowCanvas() {
       // einen Schritt (gemessen: ×1,25 statt ×1,5625). Ohne Animation ist der
       // Stand nach jeder Eingabe der echte Stand — kein Zustand, der veralten
       // kann. Gleiches Muster wie `TouchZoomFix` für Touch und Stift.
+      focusEpochRef.current += 1;
+      setPendingFocus(null);
       noteUserViewportChange();
       const current = getViewport().zoom;
       void zoomTo(clampZoom(current * factor), { duration: 0 });
@@ -578,7 +798,7 @@ export function FlowCanvas() {
       window.removeEventListener('planner-zoom-in', handleZoomIn);
       window.removeEventListener('planner-zoom-out', handleZoomOut);
     };
-  }, [fitView, getNode, setCenter, fitMinZoom, fitPanelPadding, getViewport, zoomTo, clampZoom]);
+  }, [fitView, getNode, tryFocusTarget, fitMinZoom, fitPanelPadding, getViewport, zoomTo, clampZoom]);
 
   const {
     viewMode,
@@ -592,6 +812,7 @@ export function FlowCanvas() {
     onWaterNodesChange,
     onWaterEdgesChange,
     onConnect,
+    reconnectEdge,
     evaluateConnection,
     isValidConnection,
     onSelectionChange,
@@ -601,6 +822,8 @@ export function FlowCanvas() {
     selectedEdges,
     setSelectedNodes,
     setSelectedEdges,
+    alignSelectedNodes,
+    distributeSelectedNodes,
     highlightedNodeId,
     highlightedEdgeId,
     setHighlightedNodeId,
@@ -615,6 +838,7 @@ export function FlowCanvas() {
     setPlannerMode,
     planView,
     setPlanView,
+    focusMode,
     electricalRevision,
     plannerErrors,
     isLayoutPending,
@@ -634,6 +858,7 @@ export function FlowCanvas() {
       onWaterNodesChange: state.onWaterNodesChange,
       onWaterEdgesChange: state.onWaterEdgesChange,
       onConnect: state.onConnect,
+      reconnectEdge: state.reconnectEdge,
       evaluateConnection: state.evaluateConnection,
       isValidConnection: state.isValidConnection,
       onSelectionChange: state.onSelectionChange,
@@ -643,6 +868,8 @@ export function FlowCanvas() {
       selectedEdges: state.selectedEdges,
       setSelectedNodes: state.setSelectedNodes,
       setSelectedEdges: state.setSelectedEdges,
+      alignSelectedNodes: state.alignSelectedNodes,
+      distributeSelectedNodes: state.distributeSelectedNodes,
       highlightedNodeId: state.highlightedNodeId,
       highlightedEdgeId: state.highlightedEdgeId,
       setHighlightedNodeId: state.setHighlightedNodeId,
@@ -657,6 +884,7 @@ export function FlowCanvas() {
       setPlannerMode: state.setPlannerMode,
       planView: state.planView ?? 'detail',
       setPlanView: state.setPlanView,
+      focusMode: state.focusMode ?? false,
       electricalRevision: state.electricalRevision ?? 0,
       plannerErrors: state.plannerErrors,
       isLayoutPending: state.isLayoutPending,
@@ -864,43 +1092,12 @@ export function FlowCanvas() {
     };
   }, [screenToFlowPosition, showConnectionFeedback, fitView, getViewport]);
 
-  const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts);
-  const sizingHandoff = useAppStore((state) => state.sizingHandoff) ?? EMPTY_SIZING_HANDOFF;
-  const hasPendingHandoff =
-    countPendingHandoffs(sizingHandoff) > 0 || (calculatedSolarWatts > 0 && !handoffDismissed);
-
-  const handleApplySizingHandoff = React.useCallback(() => {
-    const planner = usePlannerStore.getState();
-    const result = planner.applySizingHandoff?.(sizingHandoff, handoffDismissed ? 0 : calculatedSolarWatts);
-    useAppStore.getState().clearSizingHandoff?.();
-    setHandoffDismissed(true);
-    if (!result) return;
-    if (result.undersizedMppt.length > 0) {
-      const first = result.undersizedMppt[0]!;
-      planner.setPlannerMessage?.({
-        type: 'error',
-        message: `Werte übernommen — Achtung: ${first.label} (${first.ratedAmps} A) ist unterdimensioniert (mind. ${first.requiredAmps} A).`,
-      });
-    } else if (result.appliedCount > 0) {
-      planner.setPlannerMessage?.({
-        type: 'success',
-        message:
-          result.appliedCount === 1
-            ? '1 Bauteil aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).'
-            : `${result.appliedCount} Bauteile aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).`,
-      });
-    } else {
-      planner.setPlannerMessage?.({
-        type: 'info',
-        message: 'Leitungsreferenz aus dem Rechner zur Kenntnis genommen.',
-      });
-    }
-  }, [calculatedSolarWatts, handoffDismissed, sizingHandoff]);
-
-  const handleDismissSizingHandoff = React.useCallback(() => {
-    useAppStore.getState().clearSizingHandoff?.();
-    setHandoffDismissed(true);
-  }, []);
+  const arrangeableSelectedCount = useMemo(() => {
+    const domainNodes = viewMode === 'water' ? waterNodes : nodes;
+    const domainIds = new Set(domainNodes.map((node) => node.id));
+    return selectedNodes.filter((node) => domainIds.has(node.id) && !isPresentationOnlyNode(node)).length;
+  }, [viewMode, waterNodes, nodes, selectedNodes]);
+  const showSelectionArrangeBar = !phoneChrome && !readOnlyShare && arrangeableSelectedCount >= 2;
   const { onDragOver, onDrop } = usePlannerDragDrop(screenToFlowPosition);
   useSequentialTapConnect(showConnectionFeedback);
 
@@ -932,12 +1129,9 @@ export function FlowCanvas() {
     };
   }, [coarsePointer]);
 
-  const [lastCanvasView, setLastCanvasView] = useState<'detail' | 'single-line'>('detail');
+  const lastCanvasView = usePlannerStore((state) => state.lastCanvasView ?? 'detail');
   const handleSelectPlanView = React.useCallback(
     (next: 'detail' | 'single-line' | 'circuits') => {
-      if (next === 'detail' || next === 'single-line') {
-        setLastCanvasView(next);
-      }
       setPlanView?.(next);
     },
     [setPlanView]
@@ -945,6 +1139,58 @@ export function FlowCanvas() {
 
   const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const [prevIsCircuitsView, setPrevIsCircuitsView] = useState(isCircuitsView);
+  if (prevIsCircuitsView !== isCircuitsView) {
+    setPrevIsCircuitsView(isCircuitsView);
+    if (!prevIsCircuitsView && isCircuitsView && pendingFocus !== null) {
+      setPendingFocus(null);
+    }
+  }
+
+  React.useEffect(() => {
+    const wasCircuits = isCircuitsViewRef.current;
+    isCircuitsViewRef.current = isCircuitsView;
+    if (!wasCircuits && isCircuitsView) {
+      focusEpochRef.current += 1;
+    }
+  }, [isCircuitsView]);
+
+  React.useEffect(() => {
+    if (!pendingFocus || isCircuitsView) return;
+    let cancelled = false;
+    let rafId = 0;
+    let frames = 0;
+    const step = () => {
+      if (cancelled) return;
+      if (isCircuitsViewRef.current || currentUserViewportGeneration() !== pendingFocus.since) {
+        setPendingFocus(null);
+        return;
+      }
+      const requireMeasured = frames < 2;
+      void tryFocusTarget(pendingFocus, requireMeasured).then((moved) => {
+        if (cancelled) return;
+        if (isCircuitsViewRef.current || currentUserViewportGeneration() !== pendingFocus.since) {
+          setPendingFocus(null);
+          return;
+        }
+        if (moved) {
+          setPendingFocus(null);
+          return;
+        }
+        frames += 1;
+        if (frames < PANE_WAIT_FRAMES) {
+          rafId = window.requestAnimationFrame(step);
+        } else {
+          setPendingFocus(null);
+        }
+      });
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [pendingFocus, isCircuitsView, planView, nodes, waterNodes, allNodesMeasured, tryFocusTarget]);
 
   const [singleLineProjector, setSingleLineProjector] = useState<
     typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
@@ -955,6 +1201,7 @@ export function FlowCanvas() {
     let cancelled = false;
     void import('./utils/singleLineProjection').then((mod) => {
       if (!cancelled) {
+        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
         setSingleLineProjector(() => mod.getMemoizedSingleLineProjection);
       }
     });
@@ -980,7 +1227,8 @@ export function FlowCanvas() {
   // Über den Strukturschlüssel aus IDs und Typen bleibt die Map-Referenz
   // bei reinen Positions-Drags und Daten-Edits identisch, sodass
   // React.memo auf allen 12 Elektro-Knoten greift.
-  const designatorStructureKey = JSON.stringify(rawNodes.map((node) => [node.id, node.type ?? null]));
+  const canonicalNodes = viewMode === 'water' ? waterNodes : nodes;
+  const designatorStructureKey = JSON.stringify(canonicalNodes.map((node) => [node.id, node.type ?? null]));
   const designators = React.useMemo(() => {
     const pairs = JSON.parse(designatorStructureKey) as Array<[string, string | null]>;
     return designatorMapFor(pairs.map(([id, type]) => ({ id, type })));
@@ -1031,8 +1279,33 @@ export function FlowCanvas() {
   // müssen dieselben Schalter bedienen. Der Canvas liest nur noch.
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomainStore = usePlannerStore((state) => state.toggleDomain);
+  const isKabelplanOpen = usePlannerStore((state) => Boolean(state.isKabelplanOpen));
   const activeDomains = React.useMemo(() => new Set<Domain>(activeDomainList), [activeDomainList]);
   const [minimapOpen, setMinimapOpen] = useState(false);
+  const [isShortCanvas, setIsShortCanvas] = useState(false);
+  React.useEffect(() => {
+    const el = canvasWrapperRef.current;
+    if (!el) return;
+    const update = () => {
+      const height = el.clientHeight;
+      if (height > 0) setIsShortCanvas(height < 480);
+    };
+    update();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const compactCanvasControls =
+    !phoneChrome &&
+    ((isKabelplanOpen && viewMode === 'electric' && planView !== 'circuits') || isShortCanvas);
+  const [prevCompactControls, setPrevCompactControls] = useState(compactCanvasControls);
+  if (prevCompactControls !== compactCanvasControls) {
+    setPrevCompactControls(compactCanvasControls);
+    if (compactCanvasControls) {
+      setMinimapOpen(false);
+    }
+  }
   React.useEffect(() => {
     const handleToggleMinimap = () => setMinimapOpen((open) => !open);
     window.addEventListener('planner-toggle-minimap', handleToggleMinimap);
@@ -1069,18 +1342,34 @@ export function FlowCanvas() {
   }, [viewMode, waterNodes, waterEdges, nodes, edges, selectedNodes, selectedEdges, singleLineProjection]);
   const focusSeedIds = selectedTrace ? null : hoverSeedIds;
 
+  const hasEndpointDistanceFallbackEdge = useMemo(() => {
+    if (viewMode !== 'electric') return false;
+    return rawEdges.some((edge) => edgeUsesEndpointDistanceFallback(edge, cableRoutes));
+  }, [viewMode, rawEdges, cableRoutes]);
+
+  // Nur wenn mindestens eine elektrische Kante weder gespeicherte noch
+  // geroutete Länge besitzt, hängt der Spannungsfall von Live-Node-Positionen ab.
+  const endpointGeometryNodes = hasEndpointDistanceFallbackEdge ? nodes : null;
+
   // Fehler-Kanten oberhalb der Nodes rendern — getrennt von Hover-/Fokus-
-  // Updates (`focusSeedIds`), damit ein Hover nicht für alle Kanten den
-  // Spannungsfall neu berechnet.
+  // Updates (`focusSeedIds`) und von reinen Drag-Positions-Updates (`nodes`),
+  // indem auf `electricalRevision`, `singleLineProjection`, `rawEdges` und
+  // `cableRoutes` gekeyt wird.
   const errorMarkedEdges = useMemo(() => {
     if (viewMode !== 'electric') return rawEdges;
+    void electricalRevision;
+    void singleLineProjection;
+    const state = usePlannerStore.getState();
+    const modelNodes = endpointGeometryNodes ?? state.nodes;
+    const modelEdges = state.edges;
     return markErrorEdgesZIndex(
       rawEdges,
-      rawNodes,
-      (sourceId) => usePlannerStore.getState().calculatePathVoltageDrop(sourceId, nodes, edges),
-      (edgeId) => cableRoutes.get(edgeId)?.length
+      modelNodes,
+      (sourceId) => state.calculatePathVoltageDrop(sourceId, modelNodes, modelEdges),
+      (edgeId) => cableRoutes.get(edgeId)?.length,
+      modelEdges
     );
-  }, [viewMode, rawEdges, rawNodes, nodes, edges, cableRoutes]);
+  }, [viewMode, electricalRevision, singleLineProjection, rawEdges, cableRoutes, endpointGeometryNodes]);
 
   const { nodes: displayedNodes, edges: displayedEdges } = useMemo(() => {
     const focused = selectedTrace
@@ -1150,18 +1439,16 @@ export function FlowCanvas() {
       const collision = rawNode.id === collidingNodeId;
       const mitInteraktion = !interaction.requiresDragHandle
         ? withNodeInteractionState(rawNode, { collision, dragHandle: 'inherit' })
-        : rawNode.id === armedNodeId
-          ? withNodeInteractionState(rawNode, { collision, dragHandle: 'armed' })
-          : withNodeInteractionState(rawNode, {
-              collision,
-              dragHandle: 'handle',
-              handleSelector: NODE_DRAG_HANDLE_SELECTOR,
-            });
+        : withNodeInteractionState(rawNode, {
+            collision,
+            dragHandle: 'handle',
+            handleSelector: NODE_DRAG_HANDLE_SELECTOR,
+          });
       // §3.6: Name und Rollenbeschreibung sitzen am Knotenobjekt, weil React
       // Flow sie auf den echten Node-Wrapper legt — nicht auf die Karte.
       return withBauteilAria(mitInteraktion, designators.get(rawNode.id));
     });
-  }, [groupedNodes, collidingNodeId, interaction.requiresDragHandle, armedNodeId, designators]);
+  }, [groupedNodes, collidingNodeId, interaction.requiresDragHandle, designators]);
 
   const reviewNodes = useMemo(() => {
     if (!reviewActive) return interactiveNodes;
@@ -1203,18 +1490,21 @@ export function FlowCanvas() {
       targetId?: string,
       label?: string
     ) => {
-      // Nur für präzise Zeiger: auf Touch löst „langes Drücken“ im Browser
-      // ebenfalls contextmenu aus und würde mit dem Long-Press-Drag kollidieren.
-      if (coarsePointer) return;
       event.preventDefault();
       setContextMenu({ x: event.clientX, y: event.clientY, targetType, targetId, label });
     },
-    [coarsePointer]
+    []
   );
 
   const handleNodeContextMenu = React.useCallback(
-    (event: React.MouseEvent, node: { id: string; data?: { label?: string } }) =>
-      openContextMenu(event, 'node', node.id, String(node.data?.label || 'Bauteil')),
+    (event: React.MouseEvent, node: { id: string; type?: string | null; data?: Record<string, unknown> }) => {
+      if (isPresentationOnlyNode(node)) {
+        openContextMenu(event, 'pane');
+        return;
+      }
+      const label = typeof node.data?.label === 'string' && node.data.label ? node.data.label : 'Bauteil';
+      openContextMenu(event, 'node', node.id, label);
+    },
     [openContextMenu]
   );
   const handleEdgeContextMenu = React.useCallback(
@@ -1292,19 +1582,118 @@ export function FlowCanvas() {
     };
   }, [isDarkPlanner]);
 
+  const canConnectNodes = interaction.nodesConnectable && capabilities.canEditDetailTopology;
+  const canReconnectEdges = interaction.edgesReconnectable && !isSingleLineView;
+
+  const handleIsValidConnection = React.useCallback(
+    (connection: Connection | Edge) => {
+      if (readOnlyShare || isSingleLineView) return false;
+      const ignoreEdgeId =
+        reconnectingEdgeRef.current?.id ??
+        ('id' in connection && typeof connection.id === 'string' ? connection.id : undefined);
+      if (ignoreEdgeId) {
+        return evaluateConnection(connection, { ignoreEdgeId }).allowed;
+      }
+      return isValidConnection(connection);
+    },
+    [readOnlyShare, isSingleLineView, evaluateConnection, isValidConnection]
+  );
+
+  const handleReconnectStart = React.useCallback(
+    (_event: React.MouseEvent, edge: Edge, _handleType: HandleType) => {
+      if (!canReconnectEdges) return;
+      reconnectingEdgeRef.current = edge;
+      reconnectSucceededRef.current = false;
+      showConnectionFeedback('Verbindung umhängen: Ziehe das Kabelende auf einen passenden Anschluss.', 0);
+    },
+    [canReconnectEdges, showConnectionFeedback]
+  );
+
+  const handleReconnect = React.useCallback(
+    (oldEdge: Edge, newConnection: Connection) => {
+      reconnectSucceededRef.current = true;
+      if (!canReconnectEdges) return;
+      const result = reconnectEdge(oldEdge.id, newConnection);
+      if (result.status === 'reconnected') {
+        showConnectionFeedback(
+          result.unlockedRoute
+            ? 'Verbindung umgehängt. Die Routen-Fixierung wurde gelöst.'
+            : 'Verbindung umgehängt.',
+          3000
+        );
+      } else if (result.status === 'rejected') {
+        showConnectionFeedback(connectionRejectionMessage(result.reason), 4000);
+      }
+    },
+    [canReconnectEdges, reconnectEdge, showConnectionFeedback]
+  );
+
+  const handleReconnectEnd = React.useCallback(
+    (
+      _event: MouseEvent | TouchEvent,
+      edge: Edge,
+      _handleType: HandleType,
+      connectionState: FinalConnectionState
+    ) => {
+      reconnectingEdgeRef.current = null;
+      if (!canReconnectEdges) {
+        reconnectSucceededRef.current = false;
+        return;
+      }
+      if (reconnectSucceededRef.current) {
+        reconnectSucceededRef.current = false;
+        return;
+      }
+
+      // Abbruch auf freier Zeichenfläche: ursprüngliche Leitung bleibt unverändert.
+      if (!connectionState?.toNode) return;
+
+      const { fromNode, toNode, fromHandle, toHandle } = connectionState;
+      if (fromNode) {
+        const isReversed = fromHandle?.type === 'target' && toHandle?.type === 'source';
+        const candidate: Connection = isReversed
+          ? {
+              source: toNode.id,
+              target: fromNode.id,
+              sourceHandle: toHandle?.id ?? null,
+              targetHandle: fromHandle?.id ?? null,
+            }
+          : {
+              source: fromNode.id,
+              target: toNode.id,
+              sourceHandle: fromHandle?.id ?? null,
+              targetHandle: toHandle?.id ?? null,
+            };
+
+        const evaluation = evaluateConnection(candidate, { ignoreEdgeId: edge.id });
+        if (!evaluation.allowed) {
+          showConnectionFeedback(connectionRejectionMessage(evaluation.reason), 4000);
+          return;
+        }
+        if (fromHandle?.type && toHandle?.type && fromHandle.type === toHandle.type) {
+          showConnectionFeedback(sameHandleDirectionMessage(toHandle.type), 3000);
+          return;
+        }
+      }
+
+      showConnectionFeedback(GENERIC_CONNECTION_ERROR, 4000);
+    },
+    [canReconnectEdges, evaluateConnection, showConnectionFeedback]
+  );
+
   const handleConnect = React.useCallback(
     (connection: Connection) => {
       connectionAttempt.current = false;
-      if (readOnlyShare) return;
+      if (readOnlyShare || isSingleLineView) return;
       onConnect(connection);
       showConnectionFeedback('Verbindung erstellt.', 2200);
     },
-    [onConnect, readOnlyShare, showConnectionFeedback]
+    [isSingleLineView, onConnect, readOnlyShare, showConnectionFeedback]
   );
 
   const handleConnectEnd = React.useCallback<OnConnectEnd>(
     (_event, connectionState) => {
-      if (readOnlyShare) {
+      if (readOnlyShare || isSingleLineView) {
         connectionAttempt.current = false;
         return;
       }
@@ -1344,7 +1733,7 @@ export function FlowCanvas() {
 
       showConnectionFeedback(GENERIC_CONNECTION_ERROR, 4000);
     },
-    [evaluateConnection, readOnlyShare, showConnectionFeedback]
+    [evaluateConnection, isSingleLineView, readOnlyShare, showConnectionFeedback]
   );
 
   // AUDIT D3: Ein voller/blockierter localStorage brach den Debounce-Flush
@@ -1377,43 +1766,73 @@ export function FlowCanvas() {
       {viewMode === 'electric' && nodes.length === 0 && (
         <EmptyState
           className="pb-44 sm:pb-28 lg:pb-0"
-          title="Fang mit deiner Batterie an"
-          description="Jede Anlage startet mit der Aufbaubatterie. Danach führt dich der Planer Schritt für Schritt weiter."
-          actionLabel="Batterie hinzufügen"
-          onAction={() => {
-            addNode('battery', 'Batterie', { x: 0, y: 0 });
-            requestAutoFit();
-          }}
+          title={
+            capabilities.canMutatePlan ? 'Fang mit deiner Batterie an' : 'Keine Bauteile im geteilten Plan'
+          }
+          description={
+            capabilities.canMutatePlan
+              ? 'Jede Anlage startet mit der Aufbaubatterie. Danach führt dich der Planer Schritt für Schritt weiter.'
+              : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile in dieser Ansicht.'
+          }
+          actionLabel={capabilities.canMutatePlan ? 'Batterie hinzufügen' : undefined}
+          onAction={
+            capabilities.canMutatePlan
+              ? () => {
+                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+                  addNode('battery', 'Batterie', { x: 0, y: 0 });
+                  requestAutoFit();
+                }
+              : undefined
+          }
         />
       )}
       {viewMode === 'water' && waterNodes.length === 0 && (
         <EmptyState
           className="pb-44 sm:pb-28 lg:pb-0"
-          title="Starte mit dem Frischwassertank"
+          title={
+            capabilities.canMutatePlan
+              ? 'Starte mit dem Frischwassertank'
+              : 'Keine Bauteile im geteilten Wasserplan'
+          }
           // AUD-019: Der Wassermodus ist eine Zeichenfläche ohne Fachprüfung.
           // Das muss hier stehen, nicht nur im Prüfbericht — sonst wirkt er
           // wie der geprüfte Elektrik-Teil.
-          description="Dein Wassersystem beginnt beim Frischwassertank. Danach folgen Pumpe, Filter und Entnahmestellen. Der Wasserplan wird nicht fachlich geprüft: Druck, Durchfluss und Schlauchquerschnitte legst du selbst aus. Die Prüfregeln des Planers gelten für die Elektrik."
-          actionLabel="Frischwassertank hinzufügen"
-          onAction={() => {
-            addNode('freshWaterTank', 'Frischwassertank', { x: 0, y: 0 });
-            requestAutoFit();
-          }}
+          description={
+            capabilities.canMutatePlan
+              ? 'Dein Wassersystem beginnt beim Frischwassertank. Danach folgen Pumpe, Filter und Entnahmestellen. Der Wasserplan wird nicht fachlich geprüft: Druck, Durchfluss und Schlauchquerschnitte legst du selbst aus. Die Prüfregeln des Planers gelten für die Elektrik.'
+              : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile im Wasserplan.'
+          }
+          actionLabel={capabilities.canMutatePlan ? 'Frischwassertank hinzufügen' : undefined}
+          onAction={
+            capabilities.canMutatePlan
+              ? () => {
+                  if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+                  addNode('freshWaterTank', 'Frischwassertank', { x: 0, y: 0 });
+                  requestAutoFit();
+                }
+              : undefined
+          }
         />
       )}
 
       <DesignatorContext.Provider value={designators}>
         {isCircuitsView ? (
-          <DynamicCircuitTableView
-            returnCanvasView={lastCanvasView}
-            headerControls={
-              !phoneChrome ? <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} /> : undefined
-            }
-          />
+          <>
+            <DynamicCircuitTableView
+              returnCanvasView={lastCanvasView}
+              headerControls={
+                !phoneChrome || focusMode ? (
+                  <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
+                ) : undefined
+              }
+            />
+            <CanvasSearchBar />
+          </>
         ) : (
           <div
             ref={canvasWrapperRef}
-            className="de-canvas relative h-full w-full flex-1"
+            tabIndex={-1}
+            className="de-canvas relative h-full w-full flex-1 focus-visible:outline-offset-[-2px]"
             data-planner-mode={plannerMode}
             data-plan-view={viewMode === 'electric' ? planView : 'water'}
           >
@@ -1425,13 +1844,17 @@ export function FlowCanvas() {
               onMoveStart={(event) => {
                 // Nur echte Nutzergesten zählen (Pinch, Wheel, Ziehen); programmatische
                 // Bewegungen kommen ohne Ereignis und dürfen den Einpass nicht verwerfen.
-                if (event) noteUserViewportChange();
+                if (event) {
+                  focusEpochRef.current += 1;
+                  setPendingFocus(null);
+                  noteUserViewportChange();
+                }
               }}
               onNodesChange={viewMode === 'water' ? onWaterNodesChange : onNodesChange}
               onEdgesChange={viewMode === 'water' ? onWaterEdgesChange : onEdgesChange}
               onConnect={handleConnect}
               onConnectStart={() => {
-                if (readOnlyShare) return;
+                if (readOnlyShare || isSingleLineView || reconnectingEdgeRef.current) return;
                 connectionAttempt.current = true;
                 showConnectionFeedback(
                   'Verbindung gestartet: Ziehe zum passenden Anschluss oder tippe ihn an.',
@@ -1439,7 +1862,13 @@ export function FlowCanvas() {
                 );
               }}
               onConnectEnd={handleConnectEnd}
-              isValidConnection={isValidConnection}
+              edgesReconnectable={canReconnectEdges}
+              elevateEdgesOnSelect
+              reconnectRadius={interaction.reconnectRadius}
+              onReconnectStart={canReconnectEdges ? handleReconnectStart : undefined}
+              onReconnect={canReconnectEdges ? handleReconnect : undefined}
+              onReconnectEnd={canReconnectEdges ? handleReconnectEnd : undefined}
+              isValidConnection={handleIsValidConnection}
               onSelectionChange={onSelectionChange}
               onNodeMouseEnter={(_, node) => setHighlightedNodeId(node.id)}
               onNodeMouseLeave={() => setHighlightedNodeId(null)}
@@ -1447,7 +1876,7 @@ export function FlowCanvas() {
               onEdgeMouseLeave={() => setHighlightedEdgeId(null)}
               onDragOver={readOnlyShare ? undefined : onDragOver}
               onDrop={readOnlyShare ? undefined : onDrop}
-              fitView
+              fitView={pendingFocus === null}
               fitViewOptions={{ padding: fitPanelPadding, minZoom: fitMinZoom }}
               minZoom={PLANNER_MIN_ZOOM}
               maxZoom={PLANNER_MAX_ZOOM}
@@ -1473,7 +1902,7 @@ export function FlowCanvas() {
               preventScrolling={interaction.preventScrolling}
               connectionRadius={interaction.connectionRadius}
               nodesDraggable={interaction.nodesDraggable}
-              nodesConnectable={interaction.nodesConnectable}
+              nodesConnectable={canConnectNodes}
               nodeDragThreshold={interaction.nodeDragThreshold}
               selectionOnDrag={interaction.selectionOnDrag}
               selectionKeyCode={interaction.selectionKeyCode}
@@ -1534,14 +1963,47 @@ export function FlowCanvas() {
               {!phoneChrome && (
                 <Controls
                   showInteractive={false}
-                  className="planner-controls !bottom-32 overflow-hidden rounded border border-border md:!bottom-14"
+                  position={compactCanvasControls ? 'bottom-right' : 'bottom-left'}
+                  orientation={compactCanvasControls ? 'horizontal' : 'vertical'}
+                  className={
+                    compactCanvasControls
+                      ? 'planner-controls planner-controls--compact !right-12 !bottom-3 !left-auto !m-0 overflow-hidden rounded border border-border'
+                      : 'planner-controls !bottom-32 overflow-hidden rounded border border-border md:!bottom-14'
+                  }
                 />
               )}
+              {!phoneChrome && compactCanvasControls && rawNodes.length > 0 && (
+                <Panel
+                  position="bottom-right"
+                  className="planner-minimap-toggle-panel !right-[192px] !bottom-3 !left-auto !m-0"
+                >
+                  <button
+                    type="button"
+                    data-testid="minimap-toggle"
+                    aria-expanded={minimapOpen}
+                    aria-label={minimapOpen ? 'Übersicht ausblenden' : 'Übersicht einblenden'}
+                    title="Übersicht"
+                    onClick={() => setMinimapOpen((open) => !open)}
+                    className={`inline-flex !h-9 !min-h-9 items-center gap-1.5 rounded border px-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
+                      minimapOpen
+                        ? 'border-copper bg-copper/10 text-copper'
+                        : 'border-border bg-surface-raised text-foreground hover:bg-surface-hover'
+                    }`}
+                  >
+                    <MapIcon size={14} aria-hidden="true" />
+                    <span>Übersicht</span>
+                  </button>
+                </Panel>
+              )}
               <TouchZoomFix />
-              {!phoneChrome && rawNodes.length > 0 && (
+              {!phoneChrome && rawNodes.length > 0 && (!compactCanvasControls || minimapOpen) && (
                 <MiniMap
-                  position="bottom-left"
-                  className={`planner-minimap !bottom-32 !left-16 hidden overflow-hidden rounded border border-border lg:!bottom-14 lg:block ${minimapOpen ? 'planner-minimap--open' : ''}`}
+                  position={compactCanvasControls ? 'bottom-right' : 'bottom-left'}
+                  className={
+                    compactCanvasControls
+                      ? 'planner-minimap planner-minimap--compact planner-minimap--open !right-12 !bottom-14 !left-auto !m-0 overflow-hidden rounded border border-border'
+                      : `planner-minimap !bottom-32 !left-16 hidden overflow-hidden rounded border border-border lg:!bottom-14 lg:block ${minimapOpen ? 'planner-minimap--open' : ''}`
+                  }
                   ariaLabel="Miniaturübersicht des Plans"
                   nodeColor={(node) =>
                     isPresentationOnlyNode(node)
@@ -1560,62 +2022,104 @@ export function FlowCanvas() {
                 />
               )}
 
-              {/* V2-UX-001: Der Arbeitsmodus steht VOR den Anzeigefiltern — er
-              beantwortet, welche Frage gerade bearbeitet wird.
-              In der Handy-Hülle liegt er in der Werkzeugzone im Fluss
-              (Spec §6.2). Hier wäre er ein zweiter Satz Knöpfe über derselben
-              Fläche — und mit doppelten `data-testid`s. */}
-              {!phoneChrome && viewMode === 'electric' && (
-                <Panel position="top-center" className="planner-mode-switch-panel m-2 sm:m-3">
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
-                    <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+              {/* Koordinierte obere Canvas-HUD-Leiste: Darstellungsart, Arbeitsmodus,
+              Anzeigeoptionen, Energiebilanz und Plan-Suche teilen sich feste
+              Flex-Slots über zwei Zeilen ohne Überlappung. Leerräume bleiben
+              `pointer-events-none`, damit die Zeichenfläche darunter verschiebbar
+              bleibt. In der Handy-Hülle liegen Modus und Darstellung stattdessen
+              im Fluss in der Werkzeugzone (Spec §6.2). */}
+              <Panel
+                position="top-left"
+                data-testid="canvas-top-hud"
+                className="planner-canvas-hud pointer-events-none z-popover flex flex-col gap-2 p-2 sm:p-3"
+              >
+                {!phoneChrome && viewMode === 'electric' && (
+                  <div className="pointer-events-none flex flex-wrap items-start justify-between gap-2">
+                    <div className="planner-canvas-hud__switches pointer-events-auto flex flex-col items-start gap-1.5">
+                      <PlanViewSwitch view={planView} onSelect={handleSelectPlanView} />
+                      {isSingleLineView && (
+                        <div
+                          role="status"
+                          data-testid="single-line-view-notice"
+                          className="flex flex-wrap items-center gap-2 border border-rule-strong bg-surface-raised px-2.5 py-1 font-sans text-xs text-ink-soft"
+                        >
+                          <span>
+                            <strong className="font-medium text-ink">Einlinien-Übersicht:</strong>{' '}
+                            Detailbearbeitung im Detailplan.
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="single-line-return-to-detail"
+                            onClick={() => handleSelectPlanView('detail')}
+                            className="cad-btn cad-btn--line min-h-8 shrink-0 px-2.5 text-xs font-medium text-ink"
+                          >
+                            Zum Detailplan
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="planner-canvas-hud__tools pointer-events-none ml-auto flex flex-wrap items-center justify-end gap-2">
+                      <div className="pointer-events-auto relative z-popover">
+                        <CanvasDisplayOptions
+                          activeDomains={activeDomains}
+                          onToggleDomain={toggleDomain}
+                          trunkMode={trunkMode}
+                          onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
+                          backboneGrouping={backboneGrouping}
+                          onToggleBackboneGrouping={() => {
+                            if (
+                              !selectPlannerCapabilities(usePlannerStore.getState()).canToggleBackboneGrouping
+                            ) {
+                              return;
+                            }
+                            setBackboneGrouping(!backboneGrouping);
+                          }}
+                          backboneGroupingDisabled={!capabilities.canToggleBackboneGrouping}
+                          backboneGroupingDisabledReason={
+                            isSingleLineView ? 'Nur im Detailplan verfügbar' : undefined
+                          }
+                          detailLevel={detailLevel}
+                          onSelectDetailLevel={setDetailLevel}
+                        />
+                      </div>
+                      <FloatingMetricsCard />
+                    </div>
                   </div>
-                  {/* Nachtest Bug 16: Der aktive Modus erklärt sich sichtbar —
-                    vorher wechselten die Knöpfe ohne erkennbaren Effekt. */}
-                  <p
-                    data-testid="planner-mode-caption"
-                    title={
-                      plannerMode === 'physisch'
-                        ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
-                        : plannerMode === 'pruefung'
-                          ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
-                          : 'Planung: Was gehört elektrisch zusammen?'
-                    }
-                    className="planner-mode-caption mx-auto mt-1 max-w-[min(92vw,30rem)] border border-rule-strong bg-surface-panel px-2 py-1 text-center text-xs leading-snug text-ink-soft"
-                  >
-                    {plannerMode === 'physisch'
-                      ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
-                      : plannerMode === 'pruefung'
-                        ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
-                        : 'Planung: Was gehört elektrisch zusammen?'}
-                  </p>
-                </Panel>
-              )}
+                )}
 
-              {/* Wie der Modusschalter: In der Handy-Hülle liegt „Darstellung“
-                in der Werkzeugzone (Spec §6.2), im Fluss über der Fläche.
-                Hier wäre sie ein zweites Klapp-Popover mit derselben Kennung. */}
-              {!phoneChrome && viewMode === 'electric' && (
-                <Panel
-                  position="top-right"
-                  className="planner-display-options-panel pointer-events-none z-popover m-2 flex flex-col items-end gap-1.5 sm:m-3 2xl:flex-row-reverse 2xl:items-start"
-                >
-                  <div className="pointer-events-auto relative z-overlay">
-                    <CanvasDisplayOptions
-                      activeDomains={activeDomains}
-                      onToggleDomain={toggleDomain}
-                      trunkMode={trunkMode}
-                      onToggleTrunkMode={() => setTrunkMode(!trunkMode)}
-                      backboneGrouping={backboneGrouping}
-                      onToggleBackboneGrouping={() => setBackboneGrouping(!backboneGrouping)}
-                      detailLevel={detailLevel}
-                      onSelectDetailLevel={setDetailLevel}
-                    />
+                {!phoneChrome && viewMode === 'electric' && (
+                  <div className="pointer-events-none flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                    <div className="planner-canvas-hud__switches pointer-events-none flex min-w-0 flex-1 flex-col items-start">
+                      <div className="pointer-events-auto">
+                        <PlannerModeSwitch mode={plannerMode} onSelect={setPlannerMode} />
+                      </div>
+                      {/* Nachtest Bug 16: Der aktive Modus erklärt sich sichtbar —
+                        vorher wechselten die Knöpfe ohne erkennbaren Effekt. */}
+                      <p
+                        data-testid="planner-mode-caption"
+                        title={
+                          plannerMode === 'physisch'
+                            ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
+                            : plannerMode === 'pruefung'
+                              ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
+                              : 'Planung: Was gehört elektrisch zusammen?'
+                        }
+                        className="planner-mode-caption pointer-events-none mt-1 max-w-[min(92vw,30rem)] border border-rule-strong bg-surface-panel px-2 py-1 text-left text-xs leading-snug text-ink-soft"
+                      >
+                        {plannerMode === 'physisch'
+                          ? 'Physisch: Wo liegt es? Leitungslängen sind eingeblendet (Schätzmaßstab 100 px = 1 m).'
+                          : plannerMode === 'pruefung'
+                            ? 'Prüfung: Stimmt es? Bauteile und Leitungen mit Befunden sind markiert, unauffällige abgedunkelt.'
+                            : 'Planung: Was gehört elektrisch zusammen?'}
+                      </p>
+                    </div>
                   </div>
-                  <FloatingMetricsCard />
-                </Panel>
-              )}
+                )}
+
+                <div className="planner-canvas-hud__search pointer-events-none flex w-full max-w-full justify-start md:w-auto">
+                  <CanvasSearchBar variant="slot" />
+                </div>
+              </Panel>
 
               {traceLabel && (
                 <Panel
@@ -1638,15 +2142,18 @@ export function FlowCanvas() {
                 </Panel>
               )}
 
-              {viewMode === 'electric' && hasPendingHandoff && (
-                <Panel position="bottom-center" className="mb-4 w-[min(36rem,calc(100vw-2rem))]">
-                  <SizingHandoffBar
-                    handoff={sizingHandoff}
-                    calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
-                    nodes={nodes}
-                    onApply={handleApplySizingHandoff}
-                    onDismiss={handleDismissSizingHandoff}
-                  />
+              {showSelectionArrangeBar && (
+                <Panel
+                  position="bottom-center"
+                  className="pointer-events-none mb-4 flex flex-col items-center gap-2"
+                >
+                  <div className="pointer-events-auto">
+                    <SelectionArrangeBar
+                      selectedCount={arrangeableSelectedCount}
+                      onAlign={alignSelectedNodes}
+                      onDistribute={distributeSelectedNodes}
+                    />
+                  </div>
                 </Panel>
               )}
             </ReactFlow>

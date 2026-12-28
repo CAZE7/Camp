@@ -1,20 +1,38 @@
 import { useEffect } from 'react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { type Connection } from '@xyflow/react';
-import { connectionRejectionMessage, sameHandleDirectionMessage } from '../utils/connectionFeedback';
+import {
+  SINGLE_LINE_WIRING_HINT,
+  connectionRejectionMessage,
+  sameHandleDirectionMessage,
+} from '../utils/connectionFeedback';
 
 export function useSequentialTapConnect(onFeedback?: (message: string, timeout?: number) => void) {
   const onConnect = usePlannerStore((state) => state.onConnect);
   const evaluateConnection = usePlannerStore((state) => state.evaluateConnection);
   const setFirstTappedHandle = usePlannerStore((state) => state.setFirstTappedHandle);
-  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const { isReadOnly, canEditDetailTopology } = capabilities;
 
   useEffect(() => {
-    if (readOnlyShare) return;
+    if (!canEditDetailTopology) {
+      setFirstTappedHandle(null);
+    }
+  }, [canEditDetailTopology, setFirstTappedHandle]);
+
+  useEffect(() => {
+    if (isReadOnly) return;
     const handleGlobalClick = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       const handleElement = target.closest<HTMLElement>('.react-flow__handle');
       if (handleElement) {
+        if (!canEditDetailTopology) {
+          setFirstTappedHandle(null);
+          onFeedback?.(SINGLE_LINE_WIRING_HINT, 3500);
+          return;
+        }
+        if (!handleElement.classList.contains('connectable')) return;
         const nodeId = handleElement.getAttribute('data-nodeid');
         const handleId = handleElement.getAttribute('data-handleid');
         const handleType = handleElement.classList.contains('source') ? 'source' : 'target';
@@ -54,12 +72,15 @@ export function useSequentialTapConnect(onFeedback?: (message: string, timeout?:
           // compatible second terminal without restarting the two-tap flow.
           return previous;
         });
-      } else if (!target.closest('button, input, select, textarea, [role="dialog"]')) {
+      } else if (
+        canEditDetailTopology &&
+        !target.closest('button, input, select, textarea, [role="dialog"]')
+      ) {
         setFirstTappedHandle(null);
       }
     };
 
     document.addEventListener('click', handleGlobalClick);
     return () => document.removeEventListener('click', handleGlobalClick);
-  }, [evaluateConnection, onConnect, onFeedback, readOnlyShare, setFirstTappedHandle]);
+  }, [canEditDetailTopology, evaluateConnection, isReadOnly, onConnect, onFeedback, setFirstTappedHandle]);
 }

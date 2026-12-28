@@ -246,10 +246,53 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await expect(templateMenu).toBeHidden();
     await expect(templateTrigger).toBeFocused();
 
-    // 2. PlannerMenubar (Ansicht enthält Standard- und menuitemcheckbox-Einträge)
+    // 2. PlannerMenubar (Roving tabIndex, Pfeiltasten auf Leiste & im offenen Dropdown)
+    const menubar = page.getByRole('menubar', { name: 'Hauptmenü des Planers' });
+    const menubarTriggers = menubar.getByRole('menuitem');
+    await expect(menubarTriggers).toHaveCount(7);
+    await expect(menubar.locator('[role="menuitem"][tabindex="0"]')).toHaveCount(1);
+    await expect(menubar.locator('[role="menuitem"][tabindex="-1"]')).toHaveCount(6);
+
+    const projekteTrigger = page.getByTestId('menubar-projekte');
+    const dateiTrigger = page.getByTestId('menubar-datei');
+    const bearbeitenTrigger = page.getByTestId('menubar-bearbeiten');
     const ansichtTrigger = page.getByTestId('menubar-ansicht');
-    await ansichtTrigger.click();
+    const hilfeTrigger = page.getByTestId('menubar-hilfe');
+
+    await projekteTrigger.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(dateiTrigger).toBeFocused();
+    await expect(dateiTrigger).toHaveAttribute('tabindex', '0');
+    await expect(projekteTrigger).toHaveAttribute('tabindex', '-1');
+
+    await page.keyboard.press('End');
+    await expect(hilfeTrigger).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(projekteTrigger).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(projekteTrigger).toBeFocused();
+
+    // ArrowDown öffnet Datei auf dem ersten Eintrag; ArrowRight wechselt ins Nachbarmenü Bearbeiten
+    await page.keyboard.press('ArrowRight');
+    await expect(dateiTrigger).toBeFocused();
+    await page.keyboard.press('ArrowDown');
     const menubarDropdown = page.getByRole('menu', { name: 'Menü' });
+    await expect(menubarDropdown).toBeVisible();
+    await expect(dateiTrigger).toHaveAttribute('aria-expanded', 'true');
+
+    await page.keyboard.press('ArrowRight');
+    await expect(bearbeitenTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(menubarDropdown).toBeVisible();
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(dateiTrigger).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('ArrowLeft');
+    await expect(menubarDropdown).toBeHidden();
+    await expect(projekteTrigger).toBeFocused();
+
+    // Ansicht enthält Standard- und menuitemcheckbox-Einträge; ArrowUp öffnet auf letztem Eintrag
+    await ansichtTrigger.focus();
+    await page.keyboard.press('ArrowUp');
     await expect(menubarDropdown).toBeVisible();
     await expectNoBlockingAxe(page);
 
@@ -259,6 +302,8 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     const checkboxes = menubarDropdown.getByRole('menuitemcheckbox');
     expect(await checkboxes.count()).toBeGreaterThan(0);
     await expect(checkboxes.first()).toHaveAttribute('aria-checked', /true|false/);
+    await expect(allMenubarItems.last()).toBeFocused();
+    await page.keyboard.press('Home');
     await expect(allMenubarItems.first()).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(allMenubarItems.nth(1)).toBeFocused();
@@ -305,17 +350,18 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await expectNoBlockingAxe(page);
 
     const items = contextMenu.getByRole('menuitem');
+    const enabledItems = contextMenu.locator('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])');
     expect(await items.count()).toBeGreaterThanOrEqual(7);
-    await expect(items.first()).toBeFocused();
+    await expect(enabledItems.first()).toBeFocused();
 
     await page.keyboard.press('ArrowDown');
-    await expect(items.nth(1)).toBeFocused();
+    await expect(enabledItems.nth(1)).toBeFocused();
 
     await page.keyboard.press('End');
-    await expect(items.last()).toBeFocused();
+    await expect(enabledItems.last()).toBeFocused();
 
     await page.keyboard.press('Home');
-    await expect(items.first()).toBeFocused();
+    await expect(enabledItems.first()).toBeFocused();
 
     await page.keyboard.press('Escape');
     await expect(contextMenu).toBeHidden();
@@ -354,6 +400,49 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     await page.keyboard.press('PageDown');
     await expect.poll(() => scrollBody.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+
+  test('ShortcutOverlay-Scrollbereich ist bei 1280x600 per Tastatur fokussierbar, scrollbar und ohne axe-Verstöße', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 768, 'Desktop-Viewport 1280x600 wird nur in Desktop-Projekten geprüft.');
+
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await openExamplePlanner(page);
+
+    await page.keyboard.press('Control+/');
+
+    const dialog = page.getByRole('dialog', { name: 'Tastaturkürzel' });
+    await expect(dialog).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    const scrollRegion = dialog.getByRole('region', { name: 'Liste der Tastaturkürzel' });
+    await expect(scrollRegion).toHaveAttribute('tabindex', '0');
+
+    const closeButton = dialog.getByRole('button', { name: 'Tastaturkürzel schließen' });
+    await expect(closeButton).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(scrollRegion).toBeFocused();
+
+    const metrics = await scrollRegion.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    }));
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.scrollTop).toBe(0);
+
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => scrollRegion.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    await page.keyboard.press('Tab');
+    await expect(closeButton).toBeFocused();
 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
@@ -513,7 +602,7 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     await expect(trigger).toBeFocused();
   });
 
-  test('Mobiles Fachwissen-Blatt setzt Fokus, fängt Tab ein und gibt Fokus bei Escape zurück', async ({
+  test('Mobiles Fachwissen-Blatt öffnet als nicht-modales Blatt ohne inert auf Kopf/Fuß und gibt Fokus bei Escape zurück', async ({
     page,
   }) => {
     const width = page.viewportSize()?.width ?? 0;
@@ -529,22 +618,363 @@ test.describe('Tastaturfokus: Planer-Overlays (WCAG 2.2 SC 2.4.3 / SC 4.1.2)', (
     await helpTrigger.focus();
     await page.keyboard.press('Enter');
 
-    const dialog = page.getByTestId('expert-panel-open');
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toHaveAttribute('role', 'dialog');
-    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const sheet = page.getByTestId('expert-panel-open');
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute('role', 'region');
+    await expect(sheet).not.toHaveAttribute('aria-modal', 'true');
+    await expect(page.getByTestId('planner-bottom-nav')).not.toHaveAttribute('inert');
+    await expect(page.getByTestId('planner-phone-header')).not.toHaveAttribute('inert');
+    await expect(page.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
 
-    await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-
-    await dialog.focus();
-    await page.keyboard.press('Shift+Tab');
-    const trappedAfterShiftTab = await dialog.evaluate(
-      (el) => el.contains(document.activeElement) && document.activeElement !== el
-    );
-    expect(trappedAfterShiftTab).toBe(true);
+    await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 
     await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await expect(sheet).toHaveCount(0);
     await expect(helpTrigger).toBeFocused();
+  });
+});
+
+test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Schalter-Name, Zielgrößen, Abstand und Badge-Kontrast (${colorScheme})`, async ({ page }) => {
+      // reducedMotion deaktiviert die 150-ms-transition-colors (globals.css),
+      // damit axe-core nach Preset-Wechseln stets den Ruhezustand statt eines
+      // Zwischenframes der Farbinterpolation misst.
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/planer/?template=kastenwagen');
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('.react-flow__node').first()).toBeAttached({ timeout: 30_000 });
+
+      const width = page.viewportSize()?.width ?? 0;
+      let region = page.getByRole('region', { name: 'Energiebilanz' });
+
+      if (width < 768) {
+        await page.getByTestId('nav-tab-mehr').click();
+        await page.getByTestId('phone-energy-balance').click();
+        region = page.getByTestId('phone-energy-balance-sheet');
+      } else {
+        await page.getByRole('button', { name: /Energiebilanz/ }).click();
+      }
+      await expect(region).toBeVisible();
+
+      // WCAG 2.2 SC 2.5.8: Zielgrößen >= 24x24 px für Reiseregion, Manuell-Toggle und Landstrom-Schalter
+      const regionSelect = region.getByRole('combobox', { name: 'Reiseregion' });
+      const regionSelectBox = await regionSelect.boundingBox();
+      expect(regionSelectBox).not.toBeNull();
+      expect(regionSelectBox!.width).toBeGreaterThanOrEqual(24);
+      expect(regionSelectBox!.height).toBeGreaterThanOrEqual(24);
+
+      const monthButtons = region
+        .getByRole('group', { name: 'Jahresverlauf Januar bis Dezember' })
+        .getByRole('button');
+      expect(await monthButtons.count()).toBe(12);
+
+      const manualToggle = region.getByRole('button', { name: 'Manuell' });
+      await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+      const manualBox = await manualToggle.boundingBox();
+      expect(manualBox).not.toBeNull();
+      expect(manualBox!.width).toBeGreaterThanOrEqual(24);
+      expect(manualBox!.height).toBeGreaterThanOrEqual(24);
+      await manualToggle.click();
+      const regionToggle = region.getByRole('button', { name: 'Region' });
+      await expect(regionToggle).toHaveAttribute('aria-expanded', 'true');
+      await regionToggle.click();
+      await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+
+      // WCAG 2.2 SC 4.1.2 (stabiler Name, Zustand über aria-checked) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
+      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom' });
+      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+      await expect(shoreSwitch).toContainText('Aus');
+
+      const switchBox = await shoreSwitch.boundingBox();
+      const sliderBox = await region.locator('#eb-shore-hours').boundingBox();
+      expect(switchBox).not.toBeNull();
+      expect(sliderBox).not.toBeNull();
+      expect(switchBox!.width).toBeGreaterThanOrEqual(24);
+      expect(switchBox!.height).toBeGreaterThanOrEqual(24);
+      expect(switchBox!.y + switchBox!.height).toBeLessThanOrEqual(sliderBox!.y);
+
+      await shoreSwitch.click();
+      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+      await expect(shoreSwitch).toContainText('Aktiv');
+      await shoreSwitch.click();
+      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
+
+      const expectNoAxeViolations = async (label: string) => {
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .exclude('.react-flow')
+          .analyze();
+        const blocking = results.violations.filter(
+          (v) => v.impact === 'critical' || v.impact === 'serious' || v.id === 'color-contrast'
+        );
+        expect(
+          blocking,
+          `[${colorScheme} / ${label}]\n` +
+            blocking
+              .map(
+                (v) =>
+                  `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes.map((n) => String(n.target).slice(0, 120)).join('\n  → ')}`
+              )
+              .join('\n')
+        ).toEqual([]);
+      };
+
+      // Zustand 1: Selbsttragend (über Juni + Fahrzeit absichern)
+      await region.getByTestId('eb-month-6').click();
+      const netRow = region.getByTestId('eb-net-row');
+      if (!(await netRow.textContent())?.includes('Selbsttragend')) {
+        await region.locator('#eb-driving-hours').fill('6');
+      }
+      await expect(netRow).toContainText('Autarkie: Selbsttragend');
+      await expectNoAxeViolations('self_sustaining');
+
+      // Zustand 2: Defizit (Dezember Flachdach ohne Fahrt/Landstrom)
+      await region.locator('#eb-driving-hours').fill('0');
+      await region.getByTestId('eb-month-12').click();
+      await expect(netRow).toContainText(/Autarkie: .* Tage/);
+      await expectNoAxeViolations('deficit');
+    });
+  }
+});
+
+const FOCUS_VISIBILITY_ROUTES = [
+  '/',
+  '/beispiele/',
+  '/guides/ausbau-fahrplan/',
+  '/camper-elektrik/',
+  '/heizung-daemmung/diesel-standheizung/',
+] as const;
+
+test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2.2 SC 2.4.11)', () => {
+  test('berechnet scrollPaddingTop = 65px auf html im hellen Schema', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('65px');
+  });
+
+  test('berechnet scrollPaddingTop = 65px auf html im dunklen Schema', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('65px');
+  });
+
+  test('setzt kein scrollPaddingTop auf /planer/ ohne sticky SiteHeader', async ({ page }) => {
+    await page.goto('/planer/');
+    const scrollPaddingTop = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingTop
+    );
+    expect(scrollPaddingTop).toBe('auto');
+  });
+
+  for (const route of FOCUS_VISIBILITY_ROUTES) {
+    test(`Shift+Tab vom Footer verdeckt keine fokussierten Elemente unter SiteHeader (${route})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(route);
+      await expect(page.getByRole('banner')).toBeVisible();
+      await expect(page.getByRole('contentinfo')).toBeVisible();
+
+      const lastFooterFocusable = page
+        .getByRole('contentinfo')
+        .locator('a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])')
+        .last();
+      await lastFooterFocusable.scrollIntoViewIfNeeded();
+      await lastFooterFocusable.focus();
+
+      const obscured: Array<{ label: string; top: number; headerBottom: number }> = [];
+      let checked = 0;
+      let reachedHeader = false;
+
+      for (let step = 0; step < 150; step += 1) {
+        await page.keyboard.press('Shift+Tab');
+        const info = await page.evaluate(() => {
+          const active = document.activeElement;
+          const header = document.querySelector('header.sticky');
+          if (!active || !header) return null;
+          if (header.contains(active)) {
+            return { inHeader: true, isBody: false, visible: false, top: 0, headerBottom: 0, label: '' };
+          }
+          if (active === document.body || active === document.documentElement) {
+            return { inHeader: false, isBody: true, visible: false, top: 0, headerBottom: 0, label: '' };
+          }
+          const rect = active.getBoundingClientRect();
+          const headerRect = header.getBoundingClientRect();
+          const label =
+            active.getAttribute('aria-label') || active.textContent?.trim().slice(0, 60) || active.tagName;
+          return {
+            inHeader: false,
+            isBody: false,
+            visible: rect.width > 0 && rect.height > 0,
+            top: rect.top,
+            headerBottom: headerRect.bottom,
+            label,
+          };
+        });
+
+        if (!info || info.isBody) break;
+        if (info.inHeader) {
+          reachedHeader = true;
+          break;
+        }
+        if (info.visible) {
+          checked += 1;
+          if (info.top < info.headerBottom - 0.5) {
+            obscured.push({ label: info.label, top: info.top, headerBottom: info.headerBottom });
+          }
+        }
+      }
+
+      expect(checked).toBeGreaterThan(0);
+      expect(reachedHeader).toBe(true);
+      expect(
+        obscured,
+        obscured
+          .map((o) => `${o.label}: top=${o.top.toFixed(1)} < headerBottom=${o.headerBottom.toFixed(1)}`)
+          .join('\n')
+      ).toEqual([]);
+    });
+  }
+
+  test('Mobilnavigation schließt mit Escape und gibt Fokus an den Menü-Toggle zurück', async ({ page }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 768, 'Mobilnavigation ist nur unter 768 px (md) aktiv.');
+
+    await page.goto('/');
+    const toggle = page.getByRole('banner').locator('button[aria-controls="site-mobile-nav"]');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-label', 'Menü öffnen');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAttribute('aria-controls', 'site-mobile-nav');
+
+    await toggle.click();
+    const mobileNav = page.locator('#site-mobile-nav');
+    await expect(mobileNav).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toHaveAttribute('aria-label', 'Menü schließen');
+
+    await page.keyboard.press('Tab');
+    await expect.poll(() => mobileNav.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(mobileNav).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveAttribute('aria-label', 'Menü öffnen');
+    await expect(toggle).toBeFocused();
+  });
+
+  test('Tab hinter dem letzten Link der Mobilnavigation fokussiert <main> und schließt #site-mobile-nav', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 768, 'Mobilnavigation ist nur unter 768 px (md) aktiv.');
+
+    await page.goto('/');
+    const toggle = page.getByRole('banner').locator('button[aria-controls="site-mobile-nav"]');
+    await toggle.click();
+
+    const mobileNav = page.locator('#site-mobile-nav');
+    await expect(mobileNav).toBeVisible();
+
+    const lastLink = mobileNav.getByRole('link', { name: 'Planer öffnen' });
+    await lastLink.focus();
+    await expect(lastLink).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(mobileNav).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    const focusedInMain = await page.evaluate(() => Boolean(document.activeElement?.closest('main')));
+    expect(focusedInMain).toBe(true);
+  });
+});
+
+test.describe('axe & Tastatur: CustomPresetManagerModal', () => {
+  test('CustomPresetManagerModal erfüllt Fokus, Listbox-Semantik und axe-Gate leer und befüllt', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await dismissOnboarding(page);
+
+    const width = page.viewportSize()?.width ?? 0;
+    if (width < 768) {
+      await page.getByTestId('nav-tab-bauteile').click();
+      const phoneAdd = page.getByTestId('phone-add');
+      if (await phoneAdd.isVisible()) {
+        await phoneAdd.click();
+      } else {
+        await page.getByTestId('phone-add-battery').click();
+      }
+      await expect(page.getByTestId('sidebar')).toBeVisible();
+    }
+
+    const manageBtn = page.getByTestId('sidebar-manage-custom-presets');
+    await manageBtn.scrollIntoViewIfNeeded();
+    await manageBtn.click();
+
+    const modal = page.getByTestId('custom-preset-manager-modal');
+    await expect(modal).toBeVisible();
+
+    // Initial focus must land on the first visible control, not the hidden file input
+    await expect(page.getByTestId('custom-preset-import-btn')).toBeFocused();
+    await expect(modal.getByRole('listbox')).toHaveCount(0);
+
+    const expectNoBlockingModalAxe = async () => {
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .exclude('.react-flow')
+        .analyze();
+      const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+      expect(
+        blocking,
+        blocking
+          .map(
+            (v) =>
+              `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                .map((n) => String(n.target).slice(0, 120))
+                .join('\n  → ')}`
+          )
+          .join('\n')
+      ).toEqual([]);
+    };
+
+    // Empty state axe check
+    await expectNoBlockingModalAxe();
+
+    // Populate two presets and verify listbox semantics + arrow-key navigation
+    await page.getByTestId('custom-preset-label').fill('Alpha 280Ah');
+    await page.getByTestId('custom-preset-save').click();
+    await expect(modal.getByRole('status')).toContainText('gespeichert');
+
+    await page.getByTestId('custom-preset-new').click();
+    await page.getByTestId('custom-preset-label').fill('Beta 100Ah');
+    await page.getByTestId('custom-preset-save').click();
+    await expect(modal.getByRole('status')).toContainText('gespeichert');
+
+    const listbox = modal.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+    await expect(listbox).toBeVisible();
+    const options = listbox.getByRole('option');
+    await expect(options).toHaveCount(2);
+
+    await options.first().focus();
+    await expect(options.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(1)).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(options.first()).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(options.nth(1)).toBeFocused();
+
+    // Populated state axe check
+    await expectNoBlockingModalAxe();
   });
 });

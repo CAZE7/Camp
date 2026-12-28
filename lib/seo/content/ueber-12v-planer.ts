@@ -120,7 +120,7 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
       heading: 'Autor: Jonas Rieckhoff',
       body: [
         'Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Die Erfahrungswerte auf diesen Seiten stammen aus meinem eigenen Ausbau eines Ducato L2H2 — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.',
-        'Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das als Annahme oder [PRÜFEN] daneben.',
+        'Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.',
       ],
     },
     {
@@ -166,6 +166,22 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
       label: 'Prüfungen der Auslieferung',
       detail:
         'Der gebaute Export wird maschinell auf Kopfdaten, Verlinkung und strukturierte Daten geprüft; die elektrischen Invarianten laufen in der Test-Suite derselben Auslieferung.',
+    },
+    {
+      label: 'Zitierte Normen und Bezugsrahmen',
+      detail:
+        'Primäre Normseiten zu den im Abschnitt „Quellen und Bezugsrahmen“ genannten Regelwerken für 12-V-, Solar- und 230-V-Prüfungen.',
+      normId: [
+        'din-vde-0298-4',
+        'din-vde-0100-430',
+        'din-vde-0100-520',
+        'din-vde-0100-721',
+        'iso-13297-2020',
+        'iec-60364-5-54',
+        'iec-60898-1',
+        'iec-60364-4-41',
+        'nec-690',
+      ],
     },
   ],
   assumptions: [

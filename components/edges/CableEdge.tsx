@@ -2,31 +2,38 @@ import React, { useMemo, useRef, useState } from 'react';
 import { BaseEdge, type Edge, type EdgeProps, EdgeLabelRenderer, useReactFlow } from '@xyflow/react';
 import { usePlannerStore, getDerivedSystemState, plannerGraphSignature } from '../../store/usePlannerStore';
 import { useShallow } from 'zustand/react/shallow';
-import { edgeLabelNudge } from './utils/pathUtils';
-import { findCablePath, nodesToObstacles } from './utils/pathfinding';
+import { edgeLabelNudge, waypointsToPath } from './utils/pathUtils';
+import { findCablePath, nodesToObstacles, ROUTE_BORDER_RADIUS, type Point } from './utils/pathfinding';
 import { fanOutLanesForEdge } from './utils/routeAll';
 import { useCableRoute } from './utils/cableRouteStore';
 import { crossingSegmentsNear } from './utils/routingCache';
 import { cableStrokeWidth } from './utils/cableStyle';
+import {
+  extractDraggableSegments,
+  moveOrthogonalSegment,
+  waypointsEqual,
+  type SegmentOrientation,
+} from './utils/segmentDrag';
+import { PLANNER_SNAP_GRID } from '../planner/grid';
 import { useMediaQuery, MOBILE_QUERY } from '../planner/hooks/useMediaCapabilities';
 import { isBackboneConnection } from '../planner/utils/backbone';
 import { routeStatusDetailsFor } from '../planner/utils/leitungAria';
 import { getWireColor } from './utils/edgeColors';
-import { hasVoltageDropError, resolveCableLength } from './utils/voltageDrop';
+import { evaluateCableEdge, hasVoltageDropError } from './utils/voltageDrop';
 import {
-  assessCableSelection,
-  calculateCableIz,
   calculateStrokeWidth,
   evaluateCableProtection,
   fuseLimitForInstalledCrossSection,
-  getEdgeDomain,
   maxFuseForDisplay,
-  thermalCrossSectionFor,
+  voltageDropLimitPercent,
   FUSE_MAX_UNPROTECTED_LENGTH_M,
   FUSE_MAX_UNPROTECTED_SOURCE,
+  MAX_MODELED_CROSS_SECTION_MM2,
 } from '../../lib/electrical';
-import { AC_SYSTEM_VOLTAGE, getSystemVoltage } from '../../lib/vde-standards';
+import { cableSizingFor } from '../../lib/cableConditions';
+import { getSystemVoltage } from '../../lib/vde-standards';
 import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
+import { wireIdForEdge } from '../../lib/domain/terminals';
 
 /** Wie lange ein angetipptes Kabel sein Label als Tooltip zeigt (Touch). */
 export const TAP_LABEL_TIMEOUT_MS = 5000;
@@ -124,6 +131,8 @@ export type EdgeErrorRule =
   | 'fuse-offset'
   | 'fuse-offset-missing'
   | 'current-undetermined'
+  /** Ungültige gespeicherte Verlegebedingungen (Regel M — kein stiller Rückfall auf Referenz). */
+  | 'invalid-cable-conditions'
   /** Kein Tabellenwert für diesen Strom (Auftrag Phase 5) — Datenlücke, kein Verstoß. */
   | 'ampacity-outside-model';
 
@@ -211,22 +220,29 @@ export const collectEdgeErrors = (input: {
     });
   }
 
-  // AUDIT ELE-002: Thermische Sättigung sichtbar machen. lookupThermalCross
-  // Section saturiert bei 70 mm²; oberhalb von Iz_design des gewählten
-  // Querschnitts ist die Leitung nach dem eigenen Modell überlastet —
-  // vorher geschah das komplett still (Fenster 120–160 A ohne jedes Signal).
-  // Geprüft wird der tatsächlich vorhandene Nutzer-Querschnitt, falls
-  // gesetzt (die Empfehlung ist immer passend dimensioniert).
+  const sizing = cableSizingFor(data ?? {});
+  if (!sizing.valid) {
+    errors.push({
+      ruleId: 'invalid-cable-conditions',
+      severity: 'critical',
+      message: `Ungültige Verlegebedingungen: ${sizing.error ?? 'Kabelbedingungen nicht prüfbar'}!`,
+      source:
+        'Modell: Verlegebedingungen (lib/cableConditions.ts) — kein stiller Rückfall auf Referenzmodell',
+    });
+  }
+
+  // AUDIT ELE-002: Thermische Sättigung sichtbar machen — gilt für DC, Solar
+  // UND 230V AC. Die Belastbarkeit Iz berücksichtigt dabei die jeweiligen
+  // Verlegebedingungen der Kante (z. B. Motorraum / Bündelung) statt pauschal
+  // das Referenzmodell zu nutzen. Bei ungültigen Verlegebedingungen erfolgt
+  // KEIN stiller Rückfall auf Referenz-Iz.
   const csForThermalCheck = data?.crossSection ?? crossSection;
   let ampacityOfCableA: number | null = null;
-  if (edgeDomain !== 'AC_230V' && csForThermalCheck !== undefined) {
-    // I_z kommt aus der EINEN Funktion (Auftrag Phase 6) — dieselbe Zahl, die
-    // Engine und Dimensionierung sehen; hier wird nichts mehr eigenständig
-    // aus VDE_AMPACITY × DERATE_FACTOR zusammengerechnet.
-    const boundary = thermalCrossSectionFor(I);
+  if (sizing.valid && csForThermalCheck !== undefined) {
+    const boundary = sizing.thermalCrossSection(I);
     let iz: number | null;
     try {
-      iz = calculateCableIz({ crossSectionMm2: csForThermalCheck }).correctedIz;
+      iz = sizing.iz(csForThermalCheck);
     } catch {
       iz = null;
     }
@@ -256,9 +272,37 @@ export const collectEdgeErrors = (input: {
         measuredValue: Number(I.toFixed(1)),
         expectedValue: Number(boundary.maximumModeledCurrentA.toFixed(1)),
         unit: 'A',
-        source:
-          'Modellgrenze: Belastbarkeitstabelle endet bei 70 mm² (VDE_AMPACITY); für höhere Ströme ist eine Leitungsteilung/-parallelführung oder eine andere Spannungsebene zu planen.',
+        source: `Modellgrenze: Belastbarkeitstabelle endet bei ${MAX_MODELED_CROSS_SECTION_MM2} mm² (VDE_AMPACITY); für höhere Ströme ist eine Leitungsteilung/-parallelführung oder eine andere Spannungsebene zu planen.`,
       });
+    }
+  }
+
+  // Bei gültigen nicht-Referenz-Verlegebedingungen die Sicherungsgrenzen
+  // gegen die abgewertete Grenze der Kante kappen, damit direkte Aufrufer von
+  // `collectEdgeErrors` ebenfalls die derateten Grenzwerte durchsetzen.
+  // Bei ungültigen Verlegebedingungen kein Rückfall auf Referenz-Grenzen.
+  let effectiveMaxFuse = sizing.valid ? maxFuse : 0;
+  let effectiveProvableMaxFuse = sizing.valid ? provableMaxFuse : 0;
+  if (sizing.valid && !sizing.isReference && csForThermalCheck !== undefined && csForThermalCheck > 0) {
+    const deratedFuseLimit = fuseLimitForInstalledCrossSection(csForThermalCheck, data);
+    if (deratedFuseLimit.status === 'modelCapped') {
+      effectiveMaxFuse =
+        effectiveMaxFuse > 0
+          ? Math.min(effectiveMaxFuse, deratedFuseLimit.maxFuse)
+          : deratedFuseLimit.maxFuse;
+      effectiveProvableMaxFuse =
+        effectiveProvableMaxFuse > 0
+          ? Math.min(effectiveProvableMaxFuse, deratedFuseLimit.conservativeMaxFuse)
+          : deratedFuseLimit.conservativeMaxFuse;
+    } else if (deratedFuseLimit.status === 'noModelAbove') {
+      effectiveMaxFuse = 0;
+      effectiveProvableMaxFuse =
+        effectiveProvableMaxFuse > 0
+          ? Math.min(effectiveProvableMaxFuse, deratedFuseLimit.conservativeMaxFuse)
+          : deratedFuseLimit.conservativeMaxFuse;
+    } else {
+      effectiveMaxFuse = 0;
+      effectiveProvableMaxFuse = 0;
     }
   }
 
@@ -283,17 +327,18 @@ export const collectEdgeErrors = (input: {
     });
   }
 
-  // Spannungsfall gilt für DC- UND AC-Leitungen (3 % von 230 V = 6,9 V).
-  // Nur die Sicherungslogik darunter ist DC-spezifisch.
-  if (totalDropPercentage > 3) {
+  // Spannungsfall gilt für DC- UND AC-Leitungen über dieselbe Quelle wie
+  // `hasVoltageDropError` und `calculateCrossSection` (3 % DC, 2 % AC).
+  const dropLimitPct = voltageDropLimitPercent(edgeDomain === 'AC_230V' ? 'AC_230V' : 'DC_12V');
+  if (totalDropPercentage > dropLimitPct) {
     errors.push({
       ruleId: 'drop-exceeded',
       severity: 'critical',
-      message: `Gesamt-Drop! (${totalDropPercentage.toFixed(1).replace('.', ',')}% > 3%)`,
+      message: `Gesamt-Drop! (${totalDropPercentage.toFixed(1).replace('.', ',')}% > ${dropLimitPct}%)`,
       measuredValue: Number(totalDropPercentage.toFixed(1)),
-      expectedValue: 3,
+      expectedValue: dropLimitPct,
       unit: '%',
-      source: 'Modellannahme Planungsbudget: max. 3 % Gesamt-Spannungsfall',
+      source: `Modellannahme Planungsbudget: max. ${dropLimitPct} % Gesamt-Spannungsfall`,
     });
   }
 
@@ -338,7 +383,12 @@ export const collectEdgeErrors = (input: {
         unit: 'A',
         source: 'Modell: Quellschutz auf DC-Plus-Kanten',
       });
-    } else if (maxFuse === 0 && provableMaxFuse === 0 && data?.fuseSize === undefined) {
+    } else if (
+      sizing.valid &&
+      effectiveMaxFuse === 0 &&
+      effectiveProvableMaxFuse === 0 &&
+      data?.fuseSize === undefined
+    ) {
       errors.push({
         ruleId: 'fuse-no-recommendation',
         severity: 'warning',
@@ -349,30 +399,30 @@ export const collectEdgeErrors = (input: {
       // Gesetzte Sicherung (0/undefined = nicht gesetzt — das gehört oben
       // zu fehlendem Quellschutz, nicht hierher; Bug-7-Pin). ELE-011:
       // kritisches „Sicherung zu groß“ nur gegen die aus der Tabelle
-      // entscheidbare Grenze (`maxFuse > 0`). Für Nicht-Norm oberhalb des
-      // Modellrands ist `maxFuse` 0 — dort gilt höchstens der Lückenbefund
-      // (info) gegen `provableMaxFuse`.
-      if (maxFuse > 0 && data.fuseSize > maxFuse) {
+      // entscheidbare Grenze (`effectiveMaxFuse > 0`). Für Nicht-Norm oberhalb
+      // des Modellrands ist `effectiveMaxFuse` 0 — dort gilt höchstens der
+      // Lückenbefund (info) gegen `effectiveProvableMaxFuse`.
+      if (effectiveMaxFuse > 0 && data.fuseSize > effectiveMaxFuse) {
         errors.push({
           ruleId: 'fuse-too-large',
           severity: 'critical',
           message: 'Sicherung zu groß!',
           measuredValue: data.fuseSize,
-          expectedValue: maxFuse,
+          expectedValue: effectiveMaxFuse,
           unit: 'A',
           source: 'Modell: I_n ≤ FUSE_MAP[querschnitt] = 0,7 × Ampacity',
         });
-      } else if (provableMaxFuse > 0 && data.fuseSize > provableMaxFuse) {
+      } else if (effectiveProvableMaxFuse > 0 && data.fuseSize > effectiveProvableMaxFuse) {
         // ELE-011: Nicht-Normquerschnitt ohne Tabellenzeile — die geklemmte
-        // Zeile (provableMaxFuse) ist nur eine Untergrenze. Dazwischen
+        // Zeile (effectiveProvableMaxFuse) ist nur eine Untergrenze. Dazwischen
         // entscheidet das Modell nicht: Lückenbefund wie bei
         // `ampacity-outside-model`, kein Verstoß.
         errors.push({
           ruleId: 'fuse-undetermined',
           severity: 'info',
-          message: `Sicherung ${data.fuseSize} A — keine Tabellenzeile für ${crossSection} mm² (beweisbar bis ${provableMaxFuse} A).`,
+          message: `Sicherung ${data.fuseSize} A — keine Tabellenzeile für ${crossSection} mm² (beweisbar bis ${effectiveProvableMaxFuse} A).`,
           measuredValue: data.fuseSize,
-          expectedValue: provableMaxFuse,
+          expectedValue: effectiveProvableMaxFuse,
           unit: 'A',
           source:
             'Modellgrenze: Belastbarkeitstabelle ohne Zeile für diesen Nicht-Normquerschnitt — Datenlücke, kein Verstoß (ELE-011).',
@@ -483,8 +533,15 @@ const CableEdge = function ({
 }: CableEdgeProps) {
   const resolvedSourceHandle = sourceHandle ?? sourceHandleId;
   const resolvedTargetHandle = targetHandle ?? targetHandleId;
-  const { getNode } = useReactFlow();
+  const { getNode, screenToFlowPosition } = useReactFlow();
   const [isHovered, setIsHovered] = useState(false);
+  const [segmentDrag, setSegmentDrag] = useState<{
+    segmentIndex: number;
+    orientation: SegmentOrientation;
+    originalWaypoints: readonly Point[];
+    previewWaypoints: readonly Point[];
+  } | null>(null);
+  const segmentDragCleanupRef = useRef<(() => void) | null>(null);
   // Auf schmalen Displays sind Kabel-Labels der größte Störfaktor: sie
   // überdecken bei 375 px mehr Fläche als der Plan selbst. Deshalb dort
   // ausgeblendet und erst bei Tap auf das Kabel als Tooltip eingeblendet.
@@ -501,6 +558,8 @@ const CableEdge = function ({
   React.useEffect(
     () => () => {
       if (tapTimer.current) clearTimeout(tapTimer.current);
+      segmentDragCleanupRef.current?.();
+      segmentDragCleanupRef.current = null;
     },
     []
   );
@@ -518,6 +577,7 @@ const CableEdge = function ({
     electricalVersion,
     modelCurrent,
     dcSystemVoltage,
+    wireId,
   } = usePlannerStore(
     useShallow((state) => {
       const { nodesMap, waterNodesMap, totalWatts } = getDerivedSystemState(state.nodes, state.waterNodes);
@@ -544,15 +604,18 @@ const CableEdge = function ({
         // unbeteiligte Kanten daher auch nicht neu.
         modelCurrent: getCableCurrents(state.nodes, state.edges).byEdgeId.get(id)?.operatingCurrent ?? null,
         dcSystemVoltage: getSystemVoltage(state.nodes),
+        wireId: wireIdForEdge(state.edges, id),
       };
     })
   );
 
   const trunkMode = usePlannerStore((state) => state.trunkMode);
+  const readOnlyShare = usePlannerStore((state) => state.readOnlyShare);
   const globalRoute = useCableRoute(id);
 
   const {
     path: edgePath,
+    waypoints: routeWaypoints,
     labelX,
     labelY,
     routeLengthPx,
@@ -574,6 +637,7 @@ const CableEdge = function ({
     if (globalRoute) {
       return {
         path: globalRoute.path,
+        waypoints: globalRoute.waypoints,
         labelX: globalRoute.labelX,
         labelY: globalRoute.labelY,
         routeLengthPx: globalRoute.length,
@@ -627,6 +691,7 @@ const CableEdge = function ({
     });
     return {
       path: routed.path,
+      waypoints: routed.waypoints,
       labelX: routed.labelX,
       labelY: routed.labelY,
       routeLengthPx: routed.length,
@@ -694,39 +759,10 @@ const CableEdge = function ({
     edgeDomain,
     sysVoltage,
   } = useMemo(() => {
-    // Gemeinsame Auflösung mit der Fehlerkanten-Berechnung: gespeicherte
-    // Länge, gerouteter Verlegeweg, Luftlinie. Null bleibt ein gültiger Wert;
-    // negative und nicht-endliche Altdaten fallen auf die Schätzung zurück.
-    const lengthResolution = resolveCableLength(
-      data?.length,
-      { x: sourceX, y: sourceY },
-      { x: targetX, y: targetY },
-      routeLengthPx
-    );
-    const { length } = lengthResolution;
-    // Ohne gespeicherte Länge ist der Wert eine Schätzung, die sich aus der
-    // Route (oder bis zur ersten Route aus der Luftlinie) ergeben kann.
-    const lengthIsEstimated = lengthResolution.estimated;
-    // Drei Zustände, nicht zwei (dreißigste Fassung): Eine Vorlagen-Annahme ist
-    // kein Messwert des Nutzers. Vorher stand für sie „(eingetragen)" im
-    // Tooltip — dieselbe Sorte stiller Behauptung wie ein erfundener
-    // Datenblattwert.
-    const lengthIsAssumption = data?.lengthIsAssumption === true;
     const sourceNode = getNode(source);
     const targetNode = getNode(target);
+    const { nodes: storeNodes, edges: storeEdges } = usePlannerStore.getState();
 
-    let edgeDomain =
-      data?.edgeDomain ??
-      getEdgeDomain(sourceNode?.type, targetNode?.type, resolvedSourceHandle, resolvedTargetHandle);
-    if (
-      ['solar', 'roofSolar'].includes(sourceNode?.type || '') ||
-      ['solar', 'roofSolar'].includes(targetNode?.type || '')
-    ) {
-      edgeDomain = 'Solar';
-    }
-
-    const isAC = edgeDomain === 'AC_230V';
-    const sysVoltage = isAC ? AC_SYSTEM_VOLTAGE : dcSystemVoltage;
     // Topologieabhängiger Betriebsstrom aus dem gemeinsamen Strommodell
     // (`modelCurrent` aus dem Store-Selektor — dieselbe Quelle wie Engine und
     // Live-Validierung). `null` = nicht bestimmbar (Datenlücke): Die Anzeige
@@ -735,25 +771,48 @@ const CableEdge = function ({
     const I = modelCurrent ?? 0;
     const currentUndetermined = modelCurrent === null;
 
-    // AUDIT ELE-001: Anzeige/Prüfung rechnen mit dem VERLEGTEN Querschnitt,
-    // nicht mit der Empfehlung. `calculateCrossSection(…, data.crossSection)`
-    // liefert das Maximum aus beidem — bei einer zu dünn gespeicherten Leitung
-    // (2,5 mm² gespeichert, 10 mm² gerechnet) zeigte die Kante „10 mm²“,
-    // 2,87 % Spannungsfall und 32 A Maximalsicherung, obwohl real 2,5 mm² mit
-    // 11,49 % und höchstens 16 A verlegt sind.
-    const selection = assessCableSelection(I, length, data?.crossSection, isAC ? 'AC_230V' : 'DC_12V');
-    const crossSection = selection.installedCrossSection;
-    const recommendedCrossSection = selection.recommendedCrossSection;
-    const crossSectionUndersized = selection.undersized;
-    // maxFuseForDisplay statt calculateMaxFuse: Nicht-Normquerschnitte
+    // Gemeinsame Kanten-Auswertung (Domäne, Länge, Solar-String-Vmp,
+    // Verlegebedingungen, verlegter vs. empfohlener Querschnitt).
+    const evaluation = evaluateCableEdge({
+      edge: {
+        id,
+        source,
+        target,
+        sourceHandle: resolvedSourceHandle,
+        targetHandle: resolvedTargetHandle,
+        data,
+      },
+      sourceNode,
+      targetNode,
+      nodes: storeNodes,
+      edges: storeEdges,
+      routeLengthPx,
+      sourcePosition: { x: sourceX, y: sourceY },
+      targetPosition: { x: targetX, y: targetY },
+      operatingCurrent: I,
+      dcSystemVoltage,
+      fallbackLengthMeters: 1,
+    });
+
+    const {
+      length,
+      lengthIsEstimated,
+      crossSection,
+      recommendedCrossSection,
+      undersized: crossSectionUndersized,
+      edgeDomain,
+      sysVoltage,
+    } = evaluation;
+    // Drei Zustände, nicht zwei (dreißigste Fassung): Eine Vorlagen-Annahme ist
+    // kein Messwert des Nutzers. Vorher stand für sie „(eingetragen)" im
+    // Tooltip — dieselbe Sorte stiller Behauptung wie ein erfundener
+    // Datenblattwert.
+    const lengthIsAssumption = data?.lengthIsAssumption === true;
+    // maxFuseForDisplay mit Verlegebedingungen: Nicht-Normquerschnitte
     // (importierte 95 mm²) dürfen das Edge-Rendering nicht mit RangeError
     // crashen — für Label/Metrics wird auf die größte Normstufe ≤ cs
     // geklemmt, gewarnt wird separat über collectEdgeErrors.
-    // Auch AC-Kanten bekommen hier eine Kabelträgheitsgrenze: eine manuell
-    // gesetzte AC-Sicherung wird damit geprüft (AUDIT ELE-008). Eine fehlende
-    // AC-Sicherung bleibt bewusst unbestraft (FI/LS-Schutz), die vorhandene
-    // Sicherung darf nur nicht über der Kabelträgheit liegen.
-    const maxFuse = maxFuseForDisplay(crossSection);
+    const maxFuse = maxFuseForDisplay(crossSection, data);
     const strokeWidth = calculateStrokeWidth(crossSection);
     const animationDuration = calculateAnimationDuration(I);
 
@@ -780,6 +839,7 @@ const CableEdge = function ({
     // dagegen als Werte aus dem Selektor und hängen an KEINER handgepflegten Feldliste.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    id,
     getNode,
     modelCurrent,
     dcSystemVoltage,
@@ -787,6 +847,11 @@ const CableEdge = function ({
     data?.lengthIsAssumption,
     data?.crossSection,
     data?.edgeDomain,
+    data?.installationCondition,
+    data?.ambientC,
+    data?.bundledCircuits,
+    data?.cableInsulation,
+    data?.manufacturerIzA,
     routeLengthPx,
     source,
     target,
@@ -814,10 +879,20 @@ const CableEdge = function ({
     });
 
     // ELE-007: Solar-Zuleitungen brauchen eine Sicherung ≥ 1,56 × Isc —
-    // der Floor wird aus dem Panel-Endpunkt der Kante abgeleitet (0 bei Nicht-Solar).
+    // der Floor wird topologiebewusst über alle speisenden Parallel-Strings abgeleitet (0 bei Nicht-Solar).
     const fuseFloor =
       edgeDomain === 'Solar' && sourceNode && targetNode
-        ? solarEdgeFuseFloorOf(usePlannerStore.getState().nodes, { source, target })
+        ? solarEdgeFuseFloorOf(
+            usePlannerStore.getState().nodes,
+            {
+              id,
+              source,
+              target,
+              sourceHandle: resolvedSourceHandle,
+              targetHandle: resolvedTargetHandle,
+            },
+            usePlannerStore.getState().edges
+          )
         : undefined;
 
     // ELE-011: Die PRÜFUNG nutzt die zweistufige Grenze des verlegten
@@ -833,7 +908,7 @@ const CableEdge = function ({
     // (kritisch, da die Empfehlung nie unter 1,5 mm² liegt) und die Engine
     // UNVERIFIABLE — dieselbe Datenlage, ein Urteil. Label „Max: … A“ bleibt
     // über `maxFuseForDisplay` = 0 verborgen.
-    const fuseLimit = fuseLimitForInstalledCrossSection(crossSection);
+    const fuseLimit = fuseLimitForInstalledCrossSection(crossSection, data);
     const collectedErrors = collectEdgeErrors({
       edgeDomain,
       data,
@@ -946,8 +1021,88 @@ const CableEdge = function ({
     ? `Querschnitt zu klein: verlegt ${crossSectionToken} mm², gefordert ${recommendedToken} mm² (Spannungsfall/Thermik)`
     : undefined;
   const labelTitle = labelCompact
-    ? [undersizedTitle, `Länge ${lengthToken} m`].filter(Boolean).join(' · ')
+    ? [wireId, undersizedTitle, `Länge ${lengthToken} m`].filter(Boolean).join(' · ')
     : undersizedTitle;
+
+  const canDragSegments = Boolean(selected && !readOnlyShare && !isSingleLine);
+  const activeWaypoints = segmentDrag ? segmentDrag.previewWaypoints : routeWaypoints;
+  const previewPath = useMemo(
+    () => (segmentDrag ? waypointsToPath([...segmentDrag.previewWaypoints], ROUTE_BORDER_RADIUS) : null),
+    [segmentDrag]
+  );
+  const activeEdgePath = previewPath ?? edgePath;
+  const draggableSegments = useMemo(
+    () => (canDragSegments ? extractDraggableSegments(activeWaypoints) : []),
+    [canDragSegments, activeWaypoints]
+  );
+
+  const startSegmentDrag = React.useCallback(
+    (event: React.PointerEvent<SVGGElement>, segmentIndex: number, orientation: SegmentOrientation) => {
+      if (readOnlyShare || isSingleLine) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.stopPropagation();
+      event.preventDefault();
+
+      segmentDragCleanupRef.current?.();
+      const startWaypoints = routeWaypoints.map((point) => ({ x: point.x, y: point.y }));
+      let latestWaypoints: Point[] = startWaypoints;
+
+      setSegmentDrag({
+        segmentIndex,
+        orientation,
+        originalWaypoints: startWaypoints,
+        previewWaypoints: startWaypoints,
+      });
+
+      const toFlowPoint = (clientX: number, clientY: number): Point =>
+        typeof screenToFlowPosition === 'function'
+          ? screenToFlowPosition({ x: clientX, y: clientY })
+          : { x: clientX, y: clientY };
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        const flowPoint = toFlowPoint(moveEvent.clientX, moveEvent.clientY);
+        const nextWaypoints = moveOrthogonalSegment(
+          startWaypoints,
+          segmentIndex,
+          flowPoint,
+          PLANNER_SNAP_GRID
+        );
+        if (waypointsEqual(latestWaypoints, nextWaypoints)) return;
+        latestWaypoints = nextWaypoints;
+        setSegmentDrag((prev) => (prev ? { ...prev, previewWaypoints: nextWaypoints } : null));
+      };
+
+      const cleanup = () => {
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('pointermove', handlePointerMove);
+          window.removeEventListener('pointerup', handlePointerUp);
+          window.removeEventListener('pointercancel', handlePointerCancel);
+        }
+        segmentDragCleanupRef.current = null;
+      };
+
+      const handlePointerUp = () => {
+        cleanup();
+        setSegmentDrag(null);
+        if (!waypointsEqual(startWaypoints, latestWaypoints)) {
+          usePlannerStore.getState().setEdgeLockedWaypoints(id, latestWaypoints);
+        }
+      };
+
+      const handlePointerCancel = () => {
+        cleanup();
+        setSegmentDrag(null);
+      };
+
+      segmentDragCleanupRef.current = cleanup;
+      if (typeof window !== 'undefined') {
+        window.addEventListener('pointermove', handlePointerMove);
+        window.addEventListener('pointerup', handlePointerUp);
+        window.addEventListener('pointercancel', handlePointerCancel);
+      }
+    },
+    [id, isSingleLine, readOnlyShare, routeWaypoints, screenToFlowPosition]
+  );
 
   return (
     <>
@@ -961,7 +1116,7 @@ const CableEdge = function ({
           Der Halo liegt UNTER der Leitung und ändert weder Pfad noch Trefferzone. */}
       {(routeInvalid || routeTight) && (
         <path
-          d={edgePath}
+          d={activeEdgePath}
           fill="none"
           stroke={routeInvalid ? 'var(--error)' : 'var(--text-high)'}
           strokeWidth={renderedStrokeWidth + 6}
@@ -972,9 +1127,22 @@ const CableEdge = function ({
           aria-hidden="true"
         />
       )}
+      {segmentDrag && (
+        <path
+          data-testid="cable-segment-drag-ghost"
+          d={edgePath}
+          fill="none"
+          stroke={stroke}
+          strokeWidth={Math.max(1.5, renderedStrokeWidth - 0.5)}
+          strokeDasharray="5 4"
+          opacity={0.45}
+          style={{ pointerEvents: 'none' }}
+          aria-hidden="true"
+        />
+      )}
       <BaseEdge
         id={id}
-        path={edgePath}
+        path={activeEdgePath}
         markerEnd={markerEnd}
         interactionWidth={44}
         style={{
@@ -996,7 +1164,7 @@ const CableEdge = function ({
                 : undefined,
           animation: hasDropError ? 'wire-error-dash 1s linear infinite' : undefined,
           filter: emphasized ? 'drop-shadow(0 0 4px var(--edge-glow))' : undefined,
-          transition: 'stroke-width 0.3s ease, stroke 0.3s ease',
+          transition: segmentDrag ? undefined : 'stroke-width 0.3s ease, stroke 0.3s ease',
           cursor: 'pointer',
         }}
       />
@@ -1083,6 +1251,11 @@ const CableEdge = function ({
                 Inspector). In der Kurzform (`labelCompact`) bleibt nur der
                 Querschnitt — Länge und Domain stehen dann im `title`. */}
             <span className="edge-label-main">
+              {!labelCompact && wireId && (
+                <span className="edge-label__wire-id" data-testid="edge-wire-id">
+                  {wireId}
+                </span>
+              )}
               {!labelCompact && (
                 <span className="edge-label__domain">
                   {edgeDomain === 'AC_230V'
@@ -1151,7 +1324,7 @@ const CableEdge = function ({
       <path
         id={id + '_interaction'}
         className="planner-edge-hit-target"
-        d={edgePath}
+        d={activeEdgePath}
         fill="none"
         stroke="transparent"
         strokeOpacity={0}
@@ -1168,6 +1341,68 @@ const CableEdge = function ({
           {`${length.toFixed(2).replace('.', ',')} m${lengthIsAssumption ? ' (Planungsannahme aus der Vorlage — im Inspektor überschreibbar)' : lengthIsEstimated ? ' (Schätzung: gerouteter Verlegeweg)' : ' (eingetragen)'} | ${String(crossSection).replace('.', ',')} mm²${routeCrossings > 0 ? ` | ${routeCrossings} Kreuzung(en)` : ''}${routeStatusDetails.length > 0 ? ` | ${routeStatusDetails.join('; ')}` : ''}`}
         </title>
       </path>
+
+      {draggableSegments.map((segment) => {
+        const isDraggingThis = segmentDrag?.segmentIndex === segment.index;
+        const isHorizontal = segment.orientation === 'horizontal';
+        const cursor = isHorizontal ? 'ns-resize' : 'ew-resize';
+        const handleTitle = isHorizontal ? 'Segment vertikal verschieben' : 'Segment horizontal verschieben';
+        const iconStroke = isDraggingThis ? 'var(--surface-canvas)' : stroke;
+        return (
+          <g
+            key={`${segment.index}-${segment.orientation}`}
+            transform={`translate(${segment.midpoint.x}, ${segment.midpoint.y})`}
+            className="nodrag nopan cable-segment-handle"
+            data-testid={`cable-segment-handle-${segment.index}`}
+            data-orientation={segment.orientation}
+            data-dragging={isDraggingThis ? 'true' : 'false'}
+            style={{ cursor, pointerEvents: 'all' }}
+            onPointerDown={(event) => startSegmentDrag(event, segment.index, segment.orientation)}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <g style={{ transform: 'scale(calc(1 / max(0.25, var(--planner-viewport-zoom, 1))))' }}>
+              <title>{handleTitle}</title>
+              <circle
+                r={14}
+                fill="transparent"
+                style={{ pointerEvents: 'all' }}
+                data-testid={`cable-segment-handle-hit-${segment.index}`}
+              />
+              <circle
+                r={isDraggingThis ? 11 : 9}
+                fill={isDraggingThis ? stroke : 'var(--surface-panel)'}
+                stroke={isDraggingThis ? 'var(--text-high)' : stroke}
+                strokeWidth={isDraggingThis ? 2 : 1.5}
+                style={{ pointerEvents: 'all' }}
+              />
+              {isHorizontal ? (
+                <path
+                  d="M 0 -5 L 0 5 M -2.5 -2.5 L 0 -5 L 2.5 -2.5 M -2.5 2.5 L 0 5 L 2.5 2.5"
+                  fill="none"
+                  stroke={iconStroke}
+                  strokeWidth={1.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  style={{ pointerEvents: 'none' }}
+                  aria-hidden="true"
+                />
+              ) : (
+                <path
+                  d="M -5 0 L 5 0 M -2.5 -2.5 L -5 0 L -2.5 2.5 M 2.5 -2.5 L 5 0 L 2.5 2.5"
+                  fill="none"
+                  stroke={iconStroke}
+                  strokeWidth={1.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  style={{ pointerEvents: 'none' }}
+                  aria-hidden="true"
+                />
+              )}
+            </g>
+          </g>
+        );
+      })}
     </>
   );
 };

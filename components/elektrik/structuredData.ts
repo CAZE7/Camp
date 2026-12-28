@@ -12,6 +12,8 @@
  * steht auch in der strukturierten Beschreibung.
  */
 
+import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
+import { bildZuSchemaKnoten, freigegebeneBilder } from '@/lib/seo/bildSitemap';
 import { pageByPath } from '@/lib/seo/inventory';
 import {
   breadcrumbNode,
@@ -22,12 +24,12 @@ import {
   webApplicationNode,
   webPageNode,
 } from '@/lib/seo/jsonLd';
-import type { JsonLdGraph, JsonLdNode } from '@/lib/seo/jsonLd';
+import type { JsonLdGraph } from '@/lib/seo/jsonLd';
 import { siteUrl } from '@/lib/site';
 
 import { APPLICATION_FEATURES, ELEKTRIK_FAQ, PAGE_DESCRIPTION, PAGE_H1 } from './electricContent';
 
-export type { JsonLdGraph, JsonLdNode };
+export type { JsonLdGraph };
 export { serializeJsonLd };
 
 /** Pfad der Seite innerhalb der Auslieferung. */
@@ -39,7 +41,12 @@ export function buildElektrikPlanungJsonLd(): JsonLdGraph {
   const applicationId = pageNodeId(ELEKTRIK_PLANUNG_PATH, 'webapplication');
   const faqId = pageNodeId(ELEKTRIK_PLANUNG_PATH, 'faq');
   const breadcrumbId = pageNodeId(ELEKTRIK_PLANUNG_PATH, 'breadcrumb');
-  const contentRevision = pageByPath(ELEKTRIK_PLANUNG_PATH)?.contentRevision;
+  const page = pageByPath(ELEKTRIK_PLANUNG_PATH);
+  const contentRevision = page?.contentRevision;
+  const bilder = freigegebeneBilder().filter((bild) => bild.seite === ELEKTRIK_PLANUNG_PATH);
+  const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
+  const screenshot =
+    bildKnoten.length > 0 ? bildKnoten : siteUrl(page?.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
 
   return jsonLdGraph([
     webPageNode({
@@ -65,10 +72,10 @@ export function buildElektrikPlanungJsonLd(): JsonLdGraph {
       subCategory: 'Elektroplanung',
       browserRequirements: 'HTML5, JavaScript',
       features: APPLICATION_FEATURES,
+      pageId,
+      ...(contentRevision ? { dateModified: contentRevision } : {}),
+      screenshot,
     }),
     faqNode({ path: ELEKTRIK_PLANUNG_PATH, entries: ELEKTRIK_FAQ, pageId }),
   ]);
 }
-
-/** Adresse der Seite — bleibt als Re-Export erhalten (Aufrufer von außen). */
-export const ELEKTRIK_PLANUNG_URL = siteUrl(ELEKTRIK_PLANUNG_PATH);

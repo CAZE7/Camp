@@ -1,0 +1,164 @@
+import type { CustomHardwarePreset } from '../../../lib/domain/customPresets';
+import type { PlannerState } from '../../../store/slices/types';
+import type { PlannerValidationState } from '../hooks/usePlannerValidation';
+import {
+  buildBom,
+  computeForumMetrics,
+  type BomData,
+  type ForumMarkdownMetrics,
+  type ForumMarkdownWarning,
+} from './bom';
+import { buildDomainWarnings } from './domainWarnings';
+import { assessRelease, DOCUMENT_STATUS_LABEL, type ReleaseAssessment } from './releaseStatus';
+import {
+  verificationReportFor,
+  verificationSummary,
+  verificationWarnings,
+  type VerificationSummary,
+} from './verificationWarnings';
+
+export type PlanExportStateInput = Pick<
+  PlannerState,
+  | 'nodes'
+  | 'edges'
+  | 'waterNodes'
+  | 'waterEdges'
+  | 'viewMode'
+  | 'season'
+  | 'lockedMutationErrors'
+  | 'waterWarning'
+> &
+  Partial<Pick<PlannerState, 'energyBalanceRegionId' | 'energyBalanceMonth'>>;
+
+export type SharedValidationInput = Pick<
+  PlannerValidationState,
+  'verificationSummary' | 'domainWarnings'
+> | null;
+
+export interface PlanExportSnapshot {
+  bom: BomData;
+  metrics: ForumMarkdownMetrics;
+  summary: VerificationSummary | null;
+  assessment: ReleaseAssessment;
+  warnings: ForumMarkdownWarning[];
+  componentCount: number;
+  empty: boolean;
+  viewMode: 'electric' | 'water';
+  planFingerprint: string;
+  hasCriticalFindings: boolean;
+}
+
+function buildWaterDraftAssessment(
+  componentCount: number,
+  warnings: ReadonlyArray<{ type: 'critical' | 'warning' | 'info' }>
+): ReleaseAssessment {
+  let critical = 0;
+  let warning = 0;
+  let info = 0;
+  for (const item of warnings) {
+    if (item.type === 'critical') critical += 1;
+    else if (item.type === 'warning') warning += 1;
+    else info += 1;
+  }
+  const total = critical + warning + info;
+  const empty = componentCount === 0;
+  return {
+    status: 'entwurf',
+    label: DOCUMENT_STATUS_LABEL.entwurf,
+    explanation: empty
+      ? 'Der Wasserplan ist leer. Es gibt nichts zu dokumentieren.'
+      : 'Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach Herstellerangaben selbst auslegen.',
+    blockers: [],
+    openPoints: total,
+    counts: { critical, warning, info, total },
+    canExportDocument: !empty,
+    planFingerprintHash: null,
+  };
+}
+
+/** Pure snapshot builder shared by `BOMModal` and `SharePlanModal`. */
+export function buildPlanExportSnapshot(
+  state: PlanExportStateInput,
+  sharedValidation: SharedValidationInput = null,
+  customPresets?: readonly CustomHardwarePreset[]
+): PlanExportSnapshot {
+  const {
+    nodes,
+    edges,
+    waterNodes,
+    waterEdges,
+    lockedMutationErrors,
+    waterWarning,
+    season,
+    energyBalanceRegionId,
+    energyBalanceMonth,
+  } = state;
+  const solarScenario = {
+    regionId: energyBalanceRegionId,
+    month: energyBalanceMonth,
+  };
+  const viewMode: 'electric' | 'water' = state.viewMode === 'water' ? 'water' : 'electric';
+
+  if (viewMode === 'water') {
+    const bom = buildBom({ nodes: [], edges: [], waterNodes, waterEdges, customPresets });
+    const componentCount = waterNodes.length;
+    const empty = componentCount === 0;
+    const unifiedFindings = buildDomainWarnings({
+      viewMode: 'water',
+      nodes: [],
+      edges: [],
+      waterNodes,
+      waterEdges,
+      liveWarnings: [],
+      lockedMutationErrors: [],
+      waterWarning,
+    });
+    const assessment = buildWaterDraftAssessment(componentCount, unifiedFindings);
+    return {
+      bom,
+      metrics: computeForumMetrics([], season, solarScenario),
+      summary: null,
+      assessment,
+      warnings: unifiedFindings.map(({ severity, message }) => ({ severity, message })),
+      componentCount,
+      empty,
+      viewMode,
+      planFingerprint: 'kein-planstand',
+      hasCriticalFindings: false,
+    };
+  }
+
+  const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [], customPresets });
+  const report = verificationReportFor(nodes, edges);
+  const rawSummary = verificationSummary(report);
+  const componentCount = nodes.length;
+  const empty = componentCount === 0;
+  const unifiedFindings =
+    sharedValidation !== null &&
+    sharedValidation.verificationSummary.planFingerprintHash === rawSummary.planFingerprintHash
+      ? sharedValidation.domainWarnings
+      : buildDomainWarnings({
+          viewMode,
+          nodes,
+          edges,
+          waterNodes: [],
+          waterEdges: [],
+          liveWarnings: verificationWarnings(report),
+          lockedMutationErrors,
+          waterWarning: null,
+        });
+  const summary = componentCount > 0 ? rawSummary : null;
+  const assessment = assessRelease(summary, componentCount, unifiedFindings);
+  return {
+    bom,
+    metrics: computeForumMetrics(nodes, season, solarScenario),
+    summary,
+    assessment,
+    warnings: unifiedFindings.map(({ severity, message }) => ({ severity, message })),
+    componentCount,
+    empty,
+    viewMode,
+    planFingerprint: assessment.planFingerprintHash ?? 'kein-planstand',
+    hasCriticalFindings: !assessment.canExportDocument && !empty,
+  };
+}

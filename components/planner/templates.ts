@@ -3,6 +3,12 @@ import { type CableEdgeData } from '../edges/CableEdge';
 import { nodesWithUniqueDesignators } from '../nodes/designatorModel';
 import { getNodeLayoutSize } from './utils/layout';
 import { performAutoWiring } from '../../lib/autoWire';
+import { ELECTROBLOCK_DEFAULTS } from '../../lib/domain/electroblock';
+import { DEFAULT_EBL_RETROFIT_CONFIG, EBL_MODELS } from '../../lib/eblRetrofit';
+import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
+
+const DEFAULT_EBL_MODEL =
+  EBL_MODELS.find((m) => m.id === DEFAULT_EBL_RETROFIT_CONFIG.eblModelId) ?? EBL_MODELS[0]!;
 
 /**
  * Konventioneller Auslösestrom der in den Vorlagen verwendeten 40-A-MIDI-
@@ -167,8 +173,18 @@ export const TEMPLATE_ALLROUNDER = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster', amps: 30 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 440 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 620 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 440 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 620 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -250,7 +266,7 @@ export const TEMPLATE_ALLROUNDER = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 5, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+      data: { length: 5, crossSection: 25, fuseSize: 40, fuseType: 'classT' },
     },
     {
       id: 'e-dcdc-busbar',
@@ -386,8 +402,18 @@ export const TEMPLATE_AUTARK = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -476,7 +502,7 @@ export const TEMPLATE_AUTARK = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 5, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+      data: { length: 5, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
     },
     {
       id: 'e-dcdc-busbar',
@@ -604,7 +630,7 @@ const KASTENWAGEN_EDGE_DATA: Record<string, CableEdgeData> = {
   'e-batt-minus': { crossSection: 70 },
   'e-solar-charger': { fuseSize: 20, fuseType: 'ato' },
   'e-charger-busbar': { fuseSize: 30, fuseType: 'ato' },
-  'e-starter-dcdc': { fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+  'e-starter-dcdc': { fuseSize: 40, fuseType: 'classT' },
   'e-dcdc-busbar': { fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
   'e-busbar-fuse': { fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
   'e-fuse-fridge': { fuseSize: 10, fuseType: 'ato' },
@@ -635,7 +661,7 @@ export const TEMPLATE_KASTENWAGEN = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 620 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
   ] as Node[],
   edges: [
@@ -718,7 +744,7 @@ export const TEMPLATE_AUTARK_24V = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 688 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
     {
       id: 'charger-1',
@@ -732,8 +758,18 @@ export const TEMPLATE_AUTARK_24V = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster 24V', amps: 20 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -979,7 +1015,7 @@ export const TEMPLATE_AUTARK_48V = {
       id: 'shunt-1',
       type: 'shunt',
       position: { x: 230, y: 688 },
-      data: { label: 'Smart Shunt' },
+      data: { label: 'Smart Shunt', rating: 500 },
     },
     {
       id: 'charger-1',
@@ -993,8 +1029,18 @@ export const TEMPLATE_AUTARK_48V = {
       position: { x: 380, y: 240 },
       data: { label: 'DC-DC Ladebooster 48V', amps: 15 },
     },
-    { id: 'busbar-plus', type: 'busbar', position: { x: 380, y: 496 }, data: { label: 'Plus Busbar' } },
-    { id: 'busbar-minus', type: 'busbar', position: { x: 380, y: 688 }, data: { label: 'Minus Busbar' } },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
     {
       id: 'fusebox-1',
       type: 'fuse',
@@ -1183,6 +1229,680 @@ export const TEMPLATE_AUTARK_48V = {
   ] as Edge<CableEdgeData>[],
 };
 
+/**
+ * 230-V-Vorlage mit verriegelter Netzvorrangschaltung (NVS / ATS):
+ * Landstrom (TN-S, 30-mA-FI) speist ein 230-V-Ladegerät VOR der Umschaltung
+ * (kein Eigenladekreis im Wechselrichterbetrieb) und den Landstrom-Eingang der
+ * verriegelten 16-A-NVS. Der 600-W-Wechselrichter speist den zweiten Eingang;
+ * dahinter hängt der gemeinsame 230-V-Steckdosenkreis.
+ */
+export const TEMPLATE_NVS_230V = {
+  nodes: [
+    {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 80, y: 120 },
+      data: {
+        label: 'Landstrom (CEE 16 A)',
+        hasRcd: true,
+        rating: 16,
+        systemForm: 'TN-S',
+        prospectiveIkA: 1500,
+      },
+    },
+    {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 80, y: 420 },
+      data: {
+        label: '200Ah Lithium',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        hasInternalBms: true,
+        bmsContinuousDischarge: 150,
+        internalResistance: 15,
+      },
+    },
+    {
+      id: 'ac-charger-1',
+      type: 'acBatteryCharger',
+      position: { x: 380, y: 60 },
+      data: { label: '230-V-Ladegerät 20 A', amps: 20 },
+    },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 380, y: 340 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 380, y: 520 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
+    {
+      id: 'inverter-1',
+      type: 'inverter',
+      position: { x: 680, y: 380 },
+      data: { label: '600W Wechselrichter', watts: 600, continuousPower: 600, idleWatts: 10, hasRcd: true },
+    },
+    {
+      id: 'ats-1',
+      type: 'transferSwitch',
+      position: { x: 680, y: 120 },
+      data: { label: 'Netzvorrangschaltung 16 A', transferSwitchAmps: 16, interlocked: true },
+    },
+    {
+      id: 'cons-230v',
+      type: 'consumer230v',
+      position: { x: 980, y: 120 },
+      data: { label: '230-V-Steckdosenkreis', watts: 500, hours: 1 },
+    },
+  ] as Node[],
+  edges: [
+    {
+      id: 'e-batt-plus',
+      source: 'battery-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70, fuseSize: 100, fuseType: 'classT' },
+    },
+    {
+      id: 'e-batt-minus',
+      source: 'battery-1',
+      sourceHandle: 'minus',
+      target: 'busbar-minus',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70 },
+    },
+    {
+      id: 'e-charger-busbar-plus',
+      source: 'ac-charger-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 25, fuseType: 'ato' },
+    },
+    {
+      id: 'e-charger-busbar-minus',
+      source: 'ac-charger-1',
+      sourceHandle: 'minus',
+      target: 'busbar-minus',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10 },
+    },
+    {
+      id: 'e-busbar-inv-plus',
+      source: 'busbar-plus',
+      sourceHandle: 'plus',
+      target: 'inverter-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 35, fuseSize: 60, fuseType: 'classT' },
+    },
+    {
+      id: 'e-busbar-inv-minus',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'inverter-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 35 },
+    },
+    {
+      id: 'e-shore-charger',
+      source: 'shore-1',
+      sourceHandle: 'plus',
+      target: 'ac-charger-1',
+      targetHandle: 'ac_in',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 10,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+      },
+    },
+    {
+      id: 'e-shore-ats',
+      source: 'shore-1',
+      sourceHandle: 'plus',
+      target: 'ats-1',
+      targetHandle: 'ac_shore_in',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 16,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+      },
+    },
+    {
+      id: 'e-inv-ats',
+      source: 'inverter-1',
+      sourceHandle: 'plus',
+      target: 'ats-1',
+      targetHandle: 'ac_inv_in',
+      type: 'cableEdge',
+      data: {
+        length: 1.5,
+        crossSection: 2.5,
+        fuseSize: 10,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+    {
+      id: 'e-ats-load',
+      source: 'ats-1',
+      sourceHandle: 'ac_out',
+      target: 'cons-230v',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 10,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+      },
+    },
+  ] as Edge<CableEdgeData>[],
+};
+
+export const TEMPLATE_EBL_RETROFIT = {
+  nodes: [
+    {
+      id: 'solar-1',
+      type: 'solar',
+      position: { x: 80, y: 60 },
+      data: { label: '200W Solar', watts: 200, voltage: 18, amps: 11.1, voc: 22, isc: 11.7 },
+    },
+    {
+      id: 'starter-1',
+      type: 'battery',
+      position: { x: 80, y: 240 },
+      data: {
+        label: 'Starterbatterie',
+        role: 'starter',
+        capacity: 90,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+        alternatorAmps: 150,
+      },
+    },
+    {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 80, y: 420 },
+      data: {
+        label: 'Landstrom (CEE 230V)',
+        hasRcd: true,
+        rating: 16,
+        systemForm: 'TN-S',
+        prospectiveIkA: 1500,
+      },
+    },
+    {
+      id: 'battery-1',
+      type: 'battery',
+      position: { x: 80, y: 600 },
+      data: {
+        label: '200Ah LiFePO4',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        hasInternalBms: true,
+        bmsContinuousDischarge: 150,
+        internalResistance: 15,
+      },
+    },
+    {
+      id: 'shunt-1',
+      type: 'shunt',
+      position: { x: 230, y: 688 },
+      data: { label: 'Smart Shunt', rating: 500 },
+    },
+    {
+      id: 'charger-1',
+      type: 'mpptController',
+      position: { x: 380, y: 60 },
+      data: { label: 'MPPT Solarregler', amps: 20, maxPvVoltage: 75, maxPvIsc: 30 },
+    },
+    {
+      id: 'charger-2',
+      type: 'dcdcCharger',
+      position: { x: 380, y: 240 },
+      data: { label: 'DC-DC Ladebooster (30A)', amps: 30 },
+    },
+    {
+      id: 'charger-ac-1',
+      type: 'acBatteryCharger',
+      position: { x: 380, y: 420 },
+      data: { label: '230V LiFePO4-Ladegerät (20A)', amps: 20 },
+    },
+    {
+      id: 'busbar-plus',
+      type: 'busbar',
+      position: { x: 640, y: 496 },
+      data: { label: 'Plus Busbar', rating: 250 },
+    },
+    {
+      id: 'busbar-minus',
+      type: 'busbar',
+      position: { x: 640, y: 688 },
+      data: { label: 'Minus Busbar', rating: 250 },
+    },
+    {
+      id: 'ebl-block',
+      type: 'electroblock',
+      position: { x: 900, y: 240 },
+      data: {
+        label: DEFAULT_EBL_MODEL.label,
+        presetId: DEFAULT_EBL_MODEL.id,
+        manufacturer: DEFAULT_EBL_MODEL.manufacturer,
+        model: DEFAULT_EBL_MODEL.shortName,
+        eblModel: DEFAULT_EBL_MODEL.id,
+        amps: DEFAULT_EBL_MODEL.chargerAmps,
+        efficiency: ELECTROBLOCK_DEFAULTS.efficiency,
+        hasInternalTrennrelais: DEFAULT_EBL_MODEL.hasInternalTrennrelais,
+        trennrelaisMode: DEFAULT_EBL_RETROFIT_CONFIG.trennrelaisMode,
+        trennrelaisDisabled: DEFAULT_EBL_RETROFIT_CONFIG.trennrelaisMode !== 'active',
+        hasInternalShunt: DEFAULT_EBL_MODEL.hasInternalShunt,
+        shuntRouting: DEFAULT_EBL_RETROFIT_CONFIG.shuntMode,
+      },
+    },
+    {
+      id: 'cons-fridge',
+      type: 'consumer',
+      position: { x: 1180, y: 80 },
+      data: { label: 'Kompressorkühlschrank', watts: 60, hours: 8 },
+    },
+    {
+      id: 'cons-heat',
+      type: 'consumer',
+      position: { x: 1180, y: 240 },
+      data: { label: 'Standheizung', watts: 40, hours: 4 },
+    },
+    {
+      id: 'cons-light',
+      type: 'consumer',
+      position: { x: 1180, y: 400 },
+      data: { label: 'LED-Licht & Wasserpumpe', watts: 35, hours: 4 },
+    },
+  ] as Node[],
+  edges: [
+    {
+      id: 'e-batt-plus',
+      source: 'battery-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70, fuseSize: 100, fuseType: 'classT' },
+    },
+    {
+      id: 'e-batt-shunt',
+      source: 'battery-1',
+      sourceHandle: 'minus',
+      target: 'shunt-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.2, crossSection: 70 },
+    },
+    {
+      id: 'e-batt-minus',
+      source: 'shunt-1',
+      sourceHandle: 'minus',
+      target: 'busbar-minus',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 0.5, crossSection: 70 },
+    },
+    {
+      id: 'e-solar-charger',
+      source: 'solar-1',
+      sourceHandle: 'plus',
+      target: 'charger-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 6, fuseSize: 20, fuseType: 'ato', edgeDomain: 'Solar' },
+    },
+    {
+      id: 'e-charger-busbar',
+      source: 'charger-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 30, fuseType: 'ato' },
+    },
+    {
+      id: 'e-starter-dcdc',
+      source: 'starter-1',
+      sourceHandle: 'plus',
+      target: 'charger-2',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 25, fuseSize: 50, fuseType: 'classT' },
+    },
+    {
+      id: 'e-dcdc-busbar',
+      source: 'charger-2',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+    },
+    {
+      id: 'e-shore-ac',
+      source: 'shore-1',
+      sourceHandle: 'plus',
+      target: 'charger-ac-1',
+      targetHandle: 'ac_in',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 16,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+    {
+      id: 'e-ac-busbar',
+      source: 'charger-ac-1',
+      sourceHandle: 'plus',
+      target: 'busbar-plus',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 25, fuseType: 'ato' },
+    },
+    {
+      id: 'e-busbar-ebl',
+      source: 'busbar-plus',
+      sourceHandle: 'plus',
+      target: 'ebl-block',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+    },
+    {
+      id: 'e-ebl-fridge',
+      source: 'ebl-block',
+      sourceHandle: 'plus',
+      target: 'cons-fridge',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 4, fuseSize: 10, fuseType: 'ato' },
+    },
+    {
+      id: 'e-ebl-heat',
+      source: 'ebl-block',
+      sourceHandle: 'plus',
+      target: 'cons-heat',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 4, fuseSize: 15, fuseType: 'ato' },
+    },
+    {
+      id: 'e-ebl-light',
+      source: 'ebl-block',
+      sourceHandle: 'plus',
+      target: 'cons-light',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'ato' },
+    },
+  ] as Edge<CableEdgeData>[],
+};
+
+export const TEMPLATE_POWERSTATION_HYBRID = {
+  nodes: [
+    {
+      id: 'solar-1',
+      type: 'solar',
+      position: { x: 80, y: 60 },
+      data: {
+        label: '200 W Solarmodul',
+        watts: 200,
+        voltage: 31.5,
+        vmp: 31.5,
+        amps: 6.35,
+        voc: 38,
+        isc: 6.8,
+      },
+    },
+    {
+      id: 'starter-1',
+      type: 'battery',
+      position: { x: 80, y: 240 },
+      data: {
+        label: 'Starterbatterie',
+        role: 'starter',
+        capacity: 90,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+        alternatorAmps: 150,
+      },
+    },
+    {
+      id: 'dcdc-1',
+      type: 'dcdcCharger',
+      position: { x: 320, y: 240 },
+      data: {
+        label: 'EcoFlow 800W Alternator Charger',
+        presetId: 'ecoflow-alternator-charger-800w',
+        manufacturer: 'EcoFlow',
+        model: 'Alternator Charger 800W',
+        amps: 50,
+        efficiency: 93,
+        controlSignal: 'voltage',
+      },
+    },
+    {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 80, y: 420 },
+      data: {
+        label: 'Landstrom (CEE 16 A)',
+        hasRcd: true,
+        rcdType: 'A',
+        rating: 16,
+        systemForm: 'TN-S',
+        prospectiveIkA: 1500,
+      },
+    },
+    {
+      id: 'ps-1',
+      type: 'powerstation',
+      position: { x: 600, y: 180 },
+      data: {
+        label: 'EcoFlow DELTA 2 Max',
+        presetId: 'ecoflow-delta-2-max',
+        manufacturer: 'EcoFlow',
+        model: 'DELTA 2 Max (2048 Wh · 2400 W)',
+        capacityWh: 2048,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        continuousPower: 2400,
+        surgePower: 4800,
+        idleWatts: 25,
+        efficiency: 88,
+        maxPvVoltage: 60,
+        maxPvIsc: 15,
+        maxDcInAmps: 60,
+        maxDcOutAmps: 30,
+        neutralEarthBond: 'never',
+        hasRcd: false,
+        hasTransferSwitch: true,
+        transferSwitchAmps: 16,
+        acInputLimitAmps: 16,
+        chargerAmps: 100,
+      },
+    },
+    {
+      id: 'fusebox-1',
+      type: 'busbar',
+      position: { x: 960, y: 140 },
+      data: {
+        label: '12 V Sicherungskasten',
+        rating: 30,
+        fused: true,
+        fuseSlots: 6,
+        branchFuseRating: 15,
+        fuseType: 'ato',
+      },
+    },
+    {
+      id: 'cons-fridge',
+      type: 'consumer',
+      position: { x: 1220, y: 140 },
+      data: { label: 'Kompressor-Kühlbox', watts: 45, hours: 10 },
+    },
+    {
+      id: 'cons-coffee',
+      type: 'consumer230v',
+      position: { x: 960, y: 340 },
+      data: { label: 'Kaffeemaschine 230 V', watts: 1200, hours: 0.3, loadClass: 'II', acSourceId: 'ps-1' },
+    },
+  ] as Node[],
+  edges: [
+    {
+      id: 'e-solar-ps-plus',
+      source: 'solar-1',
+      sourceHandle: 'plus',
+      target: 'ps-1',
+      targetHandle: 'pv_plus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 6, fuseSize: 15, fuseType: 'ato', edgeDomain: 'Solar' },
+    },
+    {
+      id: 'e-solar-ps-minus',
+      source: 'solar-1',
+      sourceHandle: 'minus',
+      target: 'ps-1',
+      targetHandle: 'pv_minus',
+      type: 'cableEdge',
+      data: { length: 4, crossSection: 6, edgeDomain: 'Solar' },
+    },
+    {
+      id: 'e-starter-dcdc-plus',
+      source: 'starter-1',
+      sourceHandle: 'plus',
+      target: 'dcdc-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 35, fuseSize: 60, fuseType: 'classT' },
+    },
+    {
+      id: 'e-starter-dcdc-minus',
+      source: 'starter-1',
+      sourceHandle: 'minus',
+      target: 'dcdc-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 3, crossSection: 35 },
+    },
+    {
+      id: 'e-dcdc-ps-plus',
+      source: 'dcdc-1',
+      sourceHandle: 'plus',
+      target: 'ps-1',
+      targetHandle: 'dc_in_plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'midi' },
+    },
+    {
+      id: 'e-dcdc-ps-minus',
+      source: 'dcdc-1',
+      sourceHandle: 'minus',
+      target: 'ps-1',
+      targetHandle: 'dc_in_minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 25 },
+    },
+    {
+      id: 'e-shore-ps',
+      source: 'shore-1',
+      sourceHandle: 'plus',
+      target: 'ps-1',
+      targetHandle: 'ac_in',
+      type: 'cableEdge',
+      data: {
+        length: 2,
+        crossSection: 2.5,
+        fuseSize: 16,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+    {
+      id: 'e-ps-fusebox-plus',
+      source: 'ps-1',
+      sourceHandle: 'dc_out_plus',
+      target: 'fusebox-1',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10, fuseSize: 30, fuseType: 'ato' },
+    },
+    {
+      id: 'e-ps-fusebox-minus',
+      source: 'ps-1',
+      sourceHandle: 'dc_out_minus',
+      target: 'fusebox-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 10 },
+    },
+    {
+      id: 'e-fusebox-fridge-plus',
+      source: 'fusebox-1',
+      sourceHandle: 'plus',
+      target: 'cons-fridge',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: { length: 2.5, crossSection: 2.5, fuseSize: 10, fuseType: 'ato' },
+    },
+    {
+      id: 'e-fusebox-fridge-minus',
+      source: 'fusebox-1',
+      sourceHandle: 'minus',
+      target: 'cons-fridge',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 2.5, crossSection: 2.5 },
+    },
+    {
+      id: 'e-ps-coffee',
+      source: 'ps-1',
+      sourceHandle: 'ac_out',
+      target: 'cons-coffee',
+      targetHandle: 'plus',
+      type: 'cableEdge',
+      data: {
+        length: 1.5,
+        crossSection: 2.5,
+        fuseSize: 10,
+        edgeDomain: 'AC_230V',
+        acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
+      },
+    },
+  ] as Edge<CableEdgeData>[],
+};
+
 for (const template of [
   TEMPLATE_MINIMALIST,
   TEMPLATE_ALLROUNDER,
@@ -1190,6 +1910,9 @@ for (const template of [
   TEMPLATE_KASTENWAGEN,
   TEMPLATE_AUTARK_24V,
   TEMPLATE_AUTARK_48V,
+  TEMPLATE_NVS_230V,
+  TEMPLATE_EBL_RETROFIT,
+  TEMPLATE_POWERSTATION_HYBRID,
 ]) {
   template.nodes = nodesWithUniqueDesignators(template.nodes);
 }
@@ -1201,6 +1924,9 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   kastenwagen: TEMPLATE_KASTENWAGEN,
   'autark-24v': TEMPLATE_AUTARK_24V,
   'autark-48v': TEMPLATE_AUTARK_48V,
+  'nvs-230v': TEMPLATE_NVS_230V,
+  'ebl-retrofit': TEMPLATE_EBL_RETROFIT,
+  'powerstation-hybrid': TEMPLATE_POWERSTATION_HYBRID,
   // Deep-Link-Aliasse (Ratgeber, SEO-Text unter dem Planer, Foren-Links):
   // Dieselben Pläne unter den Namen, unter denen sie verlinkt werden.
   wochenende: TEMPLATE_MINIMALIST,
@@ -1214,70 +1940,15 @@ export const TEMPLATES_DICT: Record<string, { nodes: Node[]; edges: Edge<CableEd
   '48v': TEMPLATE_AUTARK_48V,
   'expedition-48v': TEMPLATE_AUTARK_48V,
   '48v-autark': TEMPLATE_AUTARK_48V,
+  nvs: TEMPLATE_NVS_230V,
+  netzvorrangschaltung: TEMPLATE_NVS_230V,
+  ebl: TEMPLATE_EBL_RETROFIT,
+  'schaudt-ebl': TEMPLATE_EBL_RETROFIT,
+  powerstation: TEMPLATE_POWERSTATION_HYBRID,
+  ecoflow: TEMPLATE_POWERSTATION_HYBRID,
 };
 
-/** Eine anwählbare Vorlage: kanonische Kennung plus alle Deep-Link-Namen. */
-export type PlannerTemplate = {
-  /** Kanonische Kennung in `TEMPLATES_DICT` (wird auch persistiert/verlinkt). */
-  id: string;
-  /** Sichtbarer Name, z. B. in der Toolbar-Auswahl „Vorlage laden“. */
-  label: string;
-  /** Ein Satz, was die Vorlage enthält — ehrlich zu den Werten im Graphen. */
-  description: string;
-  /** Alle Namen, die `?template=` zusätzlich zur Kennung akzeptiert. */
-  aliases: readonly string[];
-  /** Fertiger Deep-Link auf den Planer mit genau dieser Vorlage. */
-  href: string;
-};
-
-/**
- * Die Ausbaustufen der Vorlagen-Auswahl (12 V, 24 V und 48 V) — EINE Liste für
- * Toolbar, Onboarding, Deep-Links aus dem Ratgeber und den SEO-Text unter dem
- * Planer. Zwei Listen wären zwei Gelegenheiten, einen Namen zu verlinken, den
- * der Planer nicht kennt.
- */
-export const PLANNER_TEMPLATES: readonly PlannerTemplate[] = [
-  {
-    id: 'minimalist',
-    label: 'Wochenend-Camper',
-    description:
-      'Minicamper und Bulli ohne 230 V: Batterie, Sicherungskasten, LED-Licht, USB-Anschlüsse und Kühlbox.',
-    aliases: ['wochenende', 'wochenend-camper', 'minimal'],
-    href: '/planer/?template=wochenende',
-  },
-  {
-    id: 'kastenwagen',
-    label: 'Autarker Kastenwagen',
-    description:
-      'Sprinter und Ducato: 100 Ah LiFePO4, 200 W Solar mit MPPT, 30 A Ladebooster, Sicherungskasten und 500 W Wechselrichter.',
-    aliases: ['ladebooster-solar', 'autarker-kastenwagen', 'allrounder'],
-    href: '/planer/?template=kastenwagen',
-  },
-  {
-    id: 'autark',
-    label: 'Großes Autark-Setup',
-    description:
-      'Für lange Standzeiten und Winter: 200 Ah LiFePO4, 400 W Solar, Ladebooster, Landstrom, Standheizung und 600 W Wechselrichter für 230-V-Verbraucher.',
-    aliases: ['winter-autark', 'grosses-autark-setup'],
-    href: '/planer/?template=autark',
-  },
-  {
-    id: 'autark-24v',
-    label: 'Autark 24 V',
-    description:
-      '24-V-Bordnetz für große Camper: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter.',
-    aliases: ['24v', '24v-autark'],
-    href: '/planer/?template=autark-24v',
-  },
-  {
-    id: 'autark-48v',
-    label: 'Expedition 48 V',
-    description:
-      '48-V-Bordnetz für maximale Leistung bei dünneren Kabeln: 100 Ah LiFePO4 (51,2 V), 800 W Solar, 15 A Ladebooster, Landstrom und 2000 W Wechselrichter.',
-    aliases: ['48v', 'expedition-48v', '48v-autark'],
-    href: '/planer/?template=autark-48v',
-  },
-];
+export { PLANNER_TEMPLATES };
 
 /**
  * Vorlage des ersten Starts. Wer noch keinen eigenen Plan gespeichert hat,

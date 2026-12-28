@@ -1,11 +1,12 @@
 'use client';
 import React, { useContext } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type TransferSwitchNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
+import { ElectricTerminal } from './ElectricTerminal';
 
 function shownTransferAmps(value: unknown): number | null {
   const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
@@ -54,87 +55,30 @@ const TransferSwitchNode = function ({
         <div>{isInterlocked ? 'Verriegelt (ATS)' : 'Nicht verriegelt'}</div>
       </div>
 
-      <Handle
+      <ElectricTerminal
+        nodeType="transferSwitch"
         type="target"
         position={Position.Left}
         id="ac_shore_in"
+        top="30%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-ac)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="transferSwitch"
         type="target"
         position={Position.Left}
         id="ac_inv_in"
+        top="70%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-ac)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="transferSwitch"
         type="source"
         position={Position.Right}
         id="ac_out"
+        top="50%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-ac)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </div>
   );
 };

@@ -15,6 +15,8 @@
  * (ARCHITECTURE-RULES Rule A).
  */
 
+import type { NormId } from './normCatalog';
+
 /** Art der Seite — entscheidet über Mindestumfang und Rolle im Topic-Graph. */
 export type PageKind =
   | 'start'
@@ -89,9 +91,9 @@ export type ContentFormula = {
   caption?: RichText;
 };
 
-/** Hinweisbox. `warning` ist für Sicherheits- und Normgrenzen reserviert. */
+/** Hinweisbox. `warning` ist für Sicherheits- und Normgrenzen reserviert, `experience` für eigene Praxiserfahrungen. */
 export type ContentCallout = {
-  tone: 'info' | 'warning';
+  tone: 'info' | 'warning' | 'experience';
   text: RichText;
 };
 
@@ -100,6 +102,8 @@ export type ContentLink = {
   href: string;
   label: string;
   description?: RichText;
+  /** Optionale Darstellung als primärer Handlungsbutton statt Fließtext-Link. */
+  variant?: 'default' | 'primary';
 };
 
 /** Ein Abschnitt der Seite: genau eine `h2`, wahlweise mit Inhaltsteilen. */
@@ -126,7 +130,12 @@ export type ContentSection = {
 
 /** Kennung der eingebauten Rechner (Zuordnung erfolgt in `components/rechner`). */
 export type CalculatorId =
-  'spannungsabfall' | 'batteriekapazitaet' | 'solaranlage' | 'kabelquerschnitt' | 'wechselrichter';
+  | 'spannungsabfall'
+  | 'batteriekapazitaet'
+  | 'solaranlage'
+  | 'kabelquerschnitt'
+  | 'wechselrichter'
+  | 'ladebooster';
 
 /** Frage/Antwort-Paar — dieselbe Zeichenkette für Anzeige und strukturierte Daten. */
 export type FaqEntry = {
@@ -138,6 +147,8 @@ export type FaqEntry = {
 export type ContentSource = {
   label: string;
   detail: RichText;
+  /** Optionale Verknüpfung in den Normen-Katalog (`lib/seo/normCatalog.ts`) für Primärquellen-Links und `TechArticle.citation`. */
+  normId?: NormId | readonly NormId[];
 };
 
 /**
@@ -179,6 +190,12 @@ export type SeoPageContent = {
    * `CollectionPage` und die Liste ein `ItemList` aus denselben Namen und Pfaden.
    */
   collection?: readonly { name: string; path: string }[];
+  /**
+   * Geordnete Liste sichtbarer Zielseiten eines Hubs (`ItemList` zusätzlich zu
+   * `WebPage` + `TechArticle`, ohne die Seite zu einer `CollectionPage` zu machen).
+   * Jeder Eintrag muss einem sichtbaren Link der Seite entsprechen.
+   */
+  itemList?: readonly { name: string; path: string }[];
   /** Stand der fachlichen Durchsicht als ISO-Monat (`2026-10`) oder ISO-Datum (`2026-10-15`). */
   contentRevision: string;
   /** Änderungsfrequenz für die Sitemap (nur indexierbare Seiten). */

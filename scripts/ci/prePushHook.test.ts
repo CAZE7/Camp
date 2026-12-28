@@ -38,6 +38,12 @@ describe('Pre-Push-Hook und Quality Gate', () => {
     });
   }
 
+  it('prüft eingecheckte LLMs-Artefakte schreibfrei über `npm run check` (`seo:llms:check`)', () => {
+    expect(pkg.scripts?.['seo:llms:check']).toBe('tsx scripts/seo/generateLlms.ts --check');
+    expect(pkg.scripts?.check).toContain('npm run seo:llms:check');
+    expect(hook).toContain('run check');
+  });
+
   it('behauptet keine unzutreffende CI-Parität (CI prüft zusätzlich Build/E2E/M-13)', () => {
     expect(hook).not.toContain('exakt dasselbe Gate wie die CI');
   });

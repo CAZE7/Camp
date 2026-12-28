@@ -180,8 +180,11 @@ jobs:
         run: npm run test:gates
 
       - name: Perf-Gate Kanten-Routing (WP-11 / #400)
-        # Harter Budget-Check: Median ≤ 16 ms Main-Thread pro Frame am
-        # 100+-Kanten-Referenzplan (Begründung: docs/adr/0012-perf-budget-16ms-pro-frame.md).
+        # Harter Budget-Check (isoliert ohne V8-Coverage): Median ≤ 16 ms
+        # Main-Thread pro Frame am 100+-Kanten-Referenzplan (Begründung:
+        # docs/adr/0012-perf-budget-16ms-pro-frame.md), Live-Pfad-Ratchet
+        # sowie sub-quadratisches Skalierungs-Gate (3x/1x < 4.5 für
+        # validateFinalRouting, measureRoutingQuality, nudgeOrthogonalPaths).
         # Überschreitung ⇒ Exit-Code 1 ⇒ Gate rot.
         run: npm run perf:edge-routing
 
@@ -192,6 +195,23 @@ jobs:
         # identischem Doppellauf Exit-Code 1. Damit gehört die Forderung zum
         # Gate statt zur Goodwill-Liste.
         run: npm run routing:audit
+
+      - name: LLMs-Artefakte synchron?
+        # Prüft vor `npm run build` (das `public/llms*.txt` überschreibt)
+        # schreibfrei, ob `public/llms.txt`, `public/llms-full.txt` und alle
+        # `public/llms-*.txt`-Themenpakete dem Generator-Stand entsprechen —
+        # bei Drift lokal `npm run seo:llms` ausführen.
+        run: npm run seo:llms:check
+
+      - name: Pinterest-Pins synchron & Layout-Clearance?
+        # Prüft schreibfrei, ob alle Pin-PNGs unter `public/pins/` byte-identisch
+        # zur deterministischen Pipeline in `scripts/design/buildPinImages.py` sind
+        # und alle Blueprint-Header mindestens 36 px Abstand über der Trennlinie
+        # halten — bei Drift lokal `npm run design:pins` ausführen.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pin-venv"
+          "$RUNNER_TEMP/pin-venv/bin/pip" install --quiet pillow fonttools brotli
+          PATH="$RUNNER_TEMP/pin-venv/bin:$PATH" npm run design:pins:check
 
       - name: Build (Static Export)
         run: npm run build
@@ -242,6 +262,37 @@ jobs:
           name: static-export
           path: ./out
           retention-days: 7
+
+  # ── Workflow- & Shell-Lint (actionlint + shellcheck) ────────────────────────
+  # Prüft alle Workflow-Dateien (Ausdrücke, Action-Schemas, eingebettete
+  # run:-Skripte über shellcheck) sowie alle Shell-Skripte im Repository.
+  # Blockierend auf PRs (`ci.yml`) und Main-Deploys (`deploy.yml`).
+  workflow-lint:
+    name: Workflow & Shell Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: GitHub-Actions-Workflows prüfen (actionlint + shellcheck)
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+        with:
+          shellcheck: true
+          pyflakes: false
+          fail-on-error: true
+          files: .github/workflows/*.yml
+
+      - name: Shell-Skripte prüfen (shellcheck)
+        run: |
+          shellcheck \
+            scripts/git-hooks/pre-commit \
+            scripts/git-hooks/pre-push \
+            scripts/maintenance/cleanup-merged-branches.sh
 
   # ── Requirements-Matrix Konsistenzcheck ─────────────────────────────────────
   # Prueft die vollstaendige Traceability-Kette (Requirement -> Basis -> Implementierung -> Test -> Ergebnis -> Claim -> Risk)

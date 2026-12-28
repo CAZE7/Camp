@@ -58,9 +58,9 @@ describe('BusbarNode Component', () => {
     expect(screen.getByText('Custom Busbar')).toBeInTheDocument();
   });
 
-  it('renders default rating when no rating is provided', () => {
+  it('renders unset rating message when no rating is provided (no silent 250 A fallback)', () => {
     render(<BusbarNode id="1" data={{}} />);
-    expect(screen.getByText('Max Strom: 250 A')).toBeInTheDocument();
+    expect(screen.getByText('Max Strom: nicht angegeben')).toBeInTheDocument();
   });
 
   it('renders custom rating when provided in data', () => {
@@ -208,6 +208,35 @@ describe('BusbarNode Component', () => {
       fireEvent.blur(input);
 
       expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('dual-pole and integrated fuses', () => {
+    it('renders dual-pole badge, fuse summary, rail indicators, and both plus/minus handles', () => {
+      render(
+        <BusbarNode
+          id="lynx-1"
+          data={{
+            label: 'Victron Lynx Distributor',
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            fuseSlots: 4,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          }}
+          isConnectable={true}
+        />
+      );
+
+      expect(screen.getByTestId('busbar-role-badge')).toHaveTextContent('Zweipolig (+/-) · Abgesichert');
+      expect(screen.getByTestId('busbar-fuse-summary')).toHaveTextContent('Sicherungen: 4× 100 A MEGA');
+      expect(screen.getByTestId('busbar-dual-rails')).toBeInTheDocument();
+
+      const handles = screen.getAllByTestId('react-flow-handle');
+      expect(handles).toHaveLength(4);
+      expect(handles.filter((h) => h.getAttribute('id') === 'plus')).toHaveLength(2);
+      expect(handles.filter((h) => h.getAttribute('id') === 'minus')).toHaveLength(2);
     });
   });
 });

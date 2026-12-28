@@ -145,9 +145,10 @@ test.describe('Nachtest Desktop', () => {
 
     const autoWire = page.getByTestId('action-autowire');
     if ((await autoWire.count()) > 0 && (await autoWire.isVisible())) {
-      await autoWire.click();
-      // Eine erklärende Rückmeldung statt einer stillen Elektro-Änderung.
-      await expect(page.locator('body')).toContainText(/Wasser|Elektrik/);
+      // Im Wasserplan sperrt der gemeinsame Fähigkeitsvertrag die Aktion und
+      // erklärt die Einschränkung direkt über zugänglichen Namen und Tooltip.
+      await expect(autoWire).toBeDisabled();
+      await expect(autoWire).toHaveAccessibleName(/Elektrikplan/);
     }
 
     await page.getByRole('tab', { name: 'Elektrikplan anzeigen' }).click();
@@ -290,7 +291,8 @@ for (const viewport of MOBILE_VIEWPORTS) {
         await expect(panel).toBeVisible();
         await expectWithinViewport(page, panel, 'Prüfbericht-Panel');
         await expectNotCovered(panel, 'Prüfbericht-Panel');
-        await seal.click();
+        await page.getByTestId('verification-seal-close').click();
+        await expect(panel).toBeHidden();
       }
 
       // Ansicht-Popover (N8): im Bild und schließt nach Detail-Wahl.
@@ -394,7 +396,7 @@ for (const viewport of MOBILE_VIEWPORTS) {
       const preview = page.getByRole('dialog', { name: /Automatisch verbinden/ });
       await expect(preview).toBeVisible();
       await expectWithinViewport(page, preview, 'Auto-verbinden-Vorschau');
-      await page.getByRole('button', { name: 'Vorschlag auf den Plan anwenden' }).click();
+      await preview.getByRole('button', { name: /^(Vorschlag|Trotzdem) anwenden$/ }).click();
       await expect(preview).toBeHidden();
       await expect.poll(async () => edgeCount(page)).toBeGreaterThan(0);
       await showCanvas(page);

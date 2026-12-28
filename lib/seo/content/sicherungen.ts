@@ -229,14 +229,22 @@ export const SICHERUNGEN_CONTENT: SeoPageContent = {
     {
       label: 'DIN VDE 0100-430',
       detail: 'Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit.',
+      normId: 'din-vde-0100-430',
     },
     {
       label: 'DIN VDE 0298-4',
       detail: 'Strombelastbarkeit der Leitungen (Verlegeart B2, Derating 0,7 im Modell).',
+      normId: 'din-vde-0298-4',
+    },
+    {
+      label: 'DIN VDE 0100-721',
+      detail: 'Elektrische Anlagen in Caravans und Motorcaravans — Überstromschutz nahe der Stromquelle.',
+      normId: 'din-vde-0100-721',
     },
     {
       label: 'ISO 13297:2020 Clause 12.1',
       detail: `ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe. Der Planer prüft ${FUSE_MAX_UNPROTECTED_LENGTH_M * 100} cm; für Caravans ist die Anwendbarkeit nicht nachgewiesen.`,
+      normId: 'iso-13297-2020',
     },
     {
       label: 'Abschaltvermögen in der Auslieferung',

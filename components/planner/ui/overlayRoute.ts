@@ -60,17 +60,6 @@ export function canOpenOverlay(current: PlannerOverlay | null, next: PlannerOver
   return overlayPriority(next) >= overlayPriority(current.id);
 }
 
-/** Verlangt diese Ebene, dass der Inhalt darunter `inert` ist? */
-export function overlayBlocksInteraction(route: PlannerOverlay | null): boolean {
-  if (!route) return false;
-  return route.id !== 'menu' && route.id !== 'report' && route.id !== 'more';
-}
-
-/** Ist diese Ebene sichtbar, solange `route` offen ist? */
-export function overlayIsActive(route: PlannerOverlay | null, id: PlannerOverlayId): boolean {
-  return route?.id === id;
-}
-
 /**
  * Die modalen Dialoge (AccessibleDialog/ConfirmDialog) melden sich NICHT über
  * die Route an: Sie öffnen aus jeder Ebene heraus (auch aus dem Detail) und

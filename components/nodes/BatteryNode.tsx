@@ -1,6 +1,6 @@
 'use client';
 import React, { useContext } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type BatteryNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
@@ -8,15 +8,50 @@ import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
 import { normalizeBatteryChemistry } from '../../lib/peukert';
+import { ElectricTerminal } from './ElectricTerminal';
 
 const BATTERY_INLINE_OPTIONS = {
   enumFields: { chemistry: BATTERY_CHEMISTRIES },
 } as const;
 
+function positiveFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function positiveSafeInt(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function formatBankTopology(data: BatteryNodeData): string | null {
+  switch (data.bankTopology) {
+    case 'single':
+      return 'Einzeln';
+    case 'parallel':
+      return 'Parallel';
+    case 'series':
+      return 'Reihe';
+    case 'series-parallel': {
+      const series = positiveSafeInt(data.bankSeries);
+      const parallel = positiveSafeInt(data.bankParallel);
+      return series !== null && parallel !== null
+        ? `Reihe-Parallel (${series}S${parallel}P)`
+        : 'Reihe-Parallel';
+    }
+    default:
+      return null;
+  }
+}
+
 const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BatteryNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
     useInlineNodeEditing(id, BATTERY_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
+  const nominalVoltage = positiveFiniteNumber(data.nominalVoltage);
+  const batteryRole = data.role === 'starter' || data.role === 'house' ? data.role : null;
+  const bankId = typeof data.bankId === 'string' && data.bankId.trim() !== '' ? data.bankId.trim() : null;
+  const bankTopologyLabel = formatBankTopology(data);
+  const bmsContinuousDischarge = positiveFiniteNumber(data.bmsContinuousDischarge);
+  const bmsContinuousCharge = positiveFiniteNumber(data.bmsContinuousCharge);
 
   return (
     <div
@@ -40,6 +75,27 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           title={data.label || 'Batterie'}
         >
           {data.label || 'Batterie'}
+        </div>
+      )}
+      {(nominalVoltage !== null || batteryRole !== null) && (
+        <div className="mb-1.5 flex flex-wrap justify-center gap-1">
+          {nominalVoltage !== null && (
+            <span
+              data-testid="battery-voltage-badge"
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+            >
+              {formatNumberDe(nominalVoltage)} V
+            </span>
+          )}
+          {batteryRole !== null && (
+            <span
+              data-testid="battery-role-badge"
+              data-battery-role={batteryRole}
+              className="inline-flex items-center rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground"
+            >
+              {batteryRole === 'starter' ? 'Starterbatterie' : 'Aufbaubatterie'}
+            </span>
+          )}
         </div>
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
@@ -93,115 +149,55 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
             Chemie: {data.chemistry || 'LiFePO4'}{' '}
           </div>
         )}
+        {bankId !== null && (
+          <div data-testid="battery-bank-id" className="truncate" title={bankId}>
+            Bank: {bankId}
+          </div>
+        )}
+        {bankTopologyLabel !== null && (
+          <div data-testid="battery-bank-topology">Verschaltung: {bankTopologyLabel}</div>
+        )}
+        {bmsContinuousDischarge !== null && (
+          <div data-testid="battery-bms-discharge">
+            BMS Entladen: {formatNumberDe(bmsContinuousDischarge)} A
+          </div>
+        )}
+        {bmsContinuousCharge !== null && (
+          <div data-testid="battery-bms-charge">BMS Laden: {formatNumberDe(bmsContinuousCharge)} A</div>
+        )}
       </div>
-      <Handle
+      <ElectricTerminal
+        nodeType="battery"
         type="source"
         position={Position.Right}
         id="plus"
+        top="30%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="battery"
         type="source"
         position={Position.Right}
         id="minus"
+        top="70%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="battery"
         type="target"
         position={Position.Left}
         id="plus"
+        top="30%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '30%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="battery"
         type="target"
         position={Position.Left}
         id="minus"
+        top="70%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '70%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </div>
   );
 };

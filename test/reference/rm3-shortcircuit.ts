@@ -204,6 +204,168 @@ export function refBreakingCapacitySufficient(
   return prospectiveIkA <= breakingCapacityKA * 1000;
 }
 
+// ============================================================================
+// Erweiterung RM-3: Serien- und Serien-Parallel-Bänke (24 V / 48 V)
+// sowie DC-Sicherungsspannungsgrenzen & MRBF-Spannungsbänder (unabhängig)
+// ============================================================================
+
+export type RefBankTopology = 'single' | 'parallel' | 'series' | 'series-parallel';
+
+export interface RefBankConfig {
+  topology: RefBankTopology;
+  seriesCount: number;
+  parallelCount: number;
+}
+
+const REF_RI_UNIFORM_EPSILON = 1e-6;
+const REF_VOLTAGE_UNIFORM_EPSILON = 0.01;
+
+/**
+ * Unabhängige Berechnung des Ersatz-Innenwiderstands [mΩ] für `single`,
+ * `parallel`, `series` und `series-parallel` (24 V / 48 V).
+ *
+ * - `single`: R_i,0
+ * - `parallel`: 1 / Σ(1 / R_i,k)
+ * - `series`: Σ R_i,k
+ * - `series-parallel`: (N_s / N_p) · R_i,Block bei einheitlichem Block-R_i,
+ *   sonst `null` (nicht schätzbar).
+ */
+export function refTopologyBankRi(blocks: readonly RefBatteryBlock[], config: RefBankConfig): number | null {
+  const house = refHouseBlocks(blocks);
+  if (house.length === 0) return null;
+
+  const ris: number[] = [];
+  for (const block of house) {
+    const ri = refBlockRi(block);
+    if (ri === null || !(ri > 0)) return null;
+    ris.push(ri);
+  }
+
+  switch (config.topology) {
+    case 'single':
+      return ris.length === 1 ? ris[0]! : null;
+    case 'parallel': {
+      let conductance = 0;
+      for (const ri of ris) conductance += 1 / ri;
+      return conductance > 0 ? 1 / conductance : null;
+    }
+    case 'series':
+      if (config.seriesCount < 1 || ris.length !== config.seriesCount) return null;
+      return ris.reduce((sum, ri) => sum + ri, 0);
+    case 'series-parallel': {
+      if (
+        config.seriesCount < 1 ||
+        config.parallelCount < 1 ||
+        ris.length !== config.seriesCount * config.parallelCount
+      ) {
+        return null;
+      }
+      const ref = ris[0]!;
+      if (!ris.every((ri) => Math.abs(ri - ref) <= REF_RI_UNIFORM_EPSILON)) {
+        return null;
+      }
+      return (config.seriesCount / config.parallelCount) * ref;
+    }
+  }
+}
+
+/**
+ * Unabhängige Berechnung der Bank-Nennspannung [V]:
+ * `U_bank = N_s · U_block` für `series` und `series-parallel`, sonst `U_block`.
+ * Uneinheitliche Blockspannungen liefern `null`.
+ */
+export function refTopologyBankVoltage(
+  blocks: readonly RefBatteryBlock[],
+  systemVoltageV: number,
+  config: RefBankConfig
+): number | null {
+  const house = refHouseBlocks(blocks);
+  if (house.length === 0) return null;
+  const voltages = house.map((b) => b.nominalVoltageV ?? systemVoltageV);
+  const ref = voltages[0]!;
+  if (!voltages.every((v) => Math.abs(v - ref) <= REF_VOLTAGE_UNIFORM_EPSILON)) {
+    return null;
+  }
+  if (config.topology === 'series' || config.topology === 'series-parallel') {
+    return config.seriesCount * ref;
+  }
+  return ref;
+}
+
+/** Kurzschlussstrom an den Polklemmen [A] für beliebige deklarierte Banktopologie. */
+export function refTopologyBankShortCircuitCurrent(
+  blocks: readonly RefBatteryBlock[],
+  systemVoltageV: number,
+  config: RefBankConfig
+): number | null {
+  const ri = refTopologyBankRi(blocks, config);
+  const voltage = refTopologyBankVoltage(blocks, systemVoltageV, config);
+  if (ri === null || voltage === null) return null;
+  return voltage / (ri / 1000);
+}
+
+/** Kurzschlussstrom am Sicherungseinbauort [A] für beliebige deklarierte Banktopologie. */
+export function refTopologyShortCircuitAtFuse(
+  blocks: readonly RefBatteryBlock[],
+  fuseOffsetM: number | undefined,
+  crossSectionMm2: number | undefined,
+  systemVoltageV: number,
+  config: RefBankConfig,
+  fallbackCrossSectionMm2 = 16
+): number | null {
+  const ri = refTopologyBankRi(blocks, config);
+  const voltage = refTopologyBankVoltage(blocks, systemVoltageV, config);
+  if (ri === null || voltage === null) return null;
+  const length = typeof fuseOffsetM === 'number' && fuseOffsetM > 0 ? fuseOffsetM : 0;
+  const section =
+    typeof crossSectionMm2 === 'number' && crossSectionMm2 > 0 ? crossSectionMm2 : fallbackCrossSectionMm2;
+  return voltage / (ri / 1000 + refCableLoopResistance(length, section));
+}
+
+export type RefFuseType = 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT';
+
+/** Unabhängige DC-Spannungsgrenzen je Sicherungsbauform [V] (Littelfuse + Blue Sea). */
+export const REF_FUSE_MAX_VOLTAGE_V: Readonly<Record<RefFuseType, number>> = {
+  ato: 32,
+  midi: 32,
+  mega: 32,
+  anl: 32,
+  mrbf: 58,
+  classT: 160,
+};
+
+/** Unabhängiges Abschaltvermögen je Bauform und Spannungsband [A]. */
+export const REF_FUSE_BREAKING_BANDS: Readonly<
+  Record<RefFuseType, readonly { readonly maxVolts: number; readonly capacityA: number }[]>
+> = {
+  ato: [{ maxVolts: 32, capacityA: 1_000 }],
+  midi: [{ maxVolts: 32, capacityA: 2_000 }],
+  mega: [{ maxVolts: 32, capacityA: 2_000 }],
+  anl: [{ maxVolts: 32, capacityA: 6_000 }],
+  mrbf: [
+    { maxVolts: 16, capacityA: 10_000 },
+    { maxVolts: 32, capacityA: 5_000 },
+    { maxVolts: 58, capacityA: 2_000 },
+  ],
+  classT: [{ maxVolts: 160, capacityA: 20_000 }],
+};
+
+export function refFuseMaxVoltageV(fuseType: RefFuseType): number {
+  return REF_FUSE_MAX_VOLTAGE_V[fuseType];
+}
+
+export function refIsFuseRatedForVoltage(fuseType: RefFuseType, systemVoltageV: number): boolean {
+  if (!Number.isFinite(systemVoltageV) || systemVoltageV <= 0) return false;
+  return systemVoltageV <= REF_FUSE_MAX_VOLTAGE_V[fuseType];
+}
+
+export function refFuseBreakingCapacityA(fuseType: RefFuseType, systemVoltageV: number): number | null {
+  if (!Number.isFinite(systemVoltageV) || systemVoltageV <= 0) return null;
+  if (systemVoltageV > REF_FUSE_MAX_VOLTAGE_V[fuseType]) return null;
+  const band = REF_FUSE_BREAKING_BANDS[fuseType].find((entry) => systemVoltageV <= entry.maxVolts);
+  return band ? band.capacityA : null;
+}
+
 /**
  * Alle Permutationen einer Liste — die Prüfmaschine für I-E-11.
  * Bewusst als Generator über Indizes statt Rekursion über Werte (Batterien

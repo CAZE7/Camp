@@ -27,8 +27,8 @@ describe('Layout-Ports (Finding 2026-09-27)', () => {
   it('Seiten folgen der Konvention: Eingänge WEST, Ausgänge EAST, `ac_in` NORTH', () => {
     for (const spec of BUILTIN_COMPONENT_SPECS) {
       for (const port of portSpecsForKind(spec.id)) {
-        if (spec.id === 'inverter' && port.handle === 'ac_in') {
-          expect(port.side, 'Wechselrichter-Netzeingang liegt oben').toBe('NORTH');
+        if ((spec.id === 'inverter' || spec.id === 'electroblock') && port.handle === 'ac_in') {
+          expect(port.side, `${spec.id}-Netzeingang liegt oben`).toBe('NORTH');
         } else if (port.role === 'target') {
           expect(port.side, `${spec.id}:${port.handle} ist Eingang`).toBe('WEST');
         } else {
@@ -43,6 +43,7 @@ describe('Layout-Ports (Finding 2026-09-27)', () => {
     expect(battery.find((port) => port.role === 'target' && port.handle === 'plus')?.index).toBe(0);
     expect(battery.find((port) => port.role === 'target' && port.handle === 'minus')?.index).toBe(1);
     expect(portSpecsForKind('roofWindow')).toEqual([]);
+    expect(portSpecsForKind('conduit')).toEqual([]);
     expect(portSpecsForKind('unbekannt')).toEqual([]);
     expect(portSpecsForKind(undefined)).toEqual([]);
   });
@@ -65,6 +66,8 @@ describe('Layout-Ports (Finding 2026-09-27)', () => {
     expect(layoutPortForHandle('n1', 'battery', 'source', 'gibtsNicht')).toBeUndefined();
     expect(layoutPortForHandle('n1', 'battery', 'source', null)).toBeUndefined();
     expect(layoutPortForHandle('n1', 'roofWindow', 'target', 'plus')).toBeUndefined();
+    expect(layoutPortForHandle('n1', 'conduit', 'target', 'in')).toBeUndefined();
+    expect(layoutPortForHandle('n1', 'conduit', 'source', 'out')).toBeUndefined();
   });
 
   /**

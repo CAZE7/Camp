@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 /**
  * Routing-Diagnostic: Typdefinitionen für die 5-State-Analyse.
  *
@@ -12,7 +11,7 @@
  * Alle Snapshots sind unveränderlich und frei von Store-Referenzen.
  */
 
-import type { Point, Rect, Segment } from '../geometry/types';
+import type { Point } from '../geometry/types';
 
 // ── Schema-Version ──────────────────────────────────────────────────────────
 
@@ -315,10 +314,3 @@ export interface DiagnosticConfig {
   /** Numerische Toleranz für Geometrie-Vergleiche. */
   geometryTolerance: number;
 }
-
-export const DEFAULT_DIAGNOSTIC_CONFIG: DiagnosticConfig = {
-  enabled: false,
-  maxSessions: 5,
-  shortSegmentThresholds: [8, 16, 24],
-  geometryTolerance: 1e-4,
-};

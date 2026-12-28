@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { acEndpointRole, buildAcSystem, resolveAcSourceForLoad } from './acSystem';
+import {
+  acEndpointRole,
+  buildAcSystem,
+  findAcBackfeedFindings,
+  isInterlockedTransferSwitch,
+  resolveAcSourceForLoad,
+} from './acSystem';
 import type { Edge, Node } from '../domain/graph';
 import {
   AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
@@ -48,6 +54,15 @@ describe('V2-AC — mehrere Quellen, Kreise und Verbraucher', () => {
       }
       expect(acEndpointRole('acBatteryCharger', 'plus', 'source')).toBe('pass');
       expect(acEndpointRole('acBatteryCharger', 'minus', 'source')).toBe('pass');
+    });
+
+    it('transferSwitch: Eingänge verbrauchen, ac_out emittiert für source und target', () => {
+      expect(acEndpointRole('transferSwitch', 'ac_shore_in', 'target')).toBe('consume');
+      expect(acEndpointRole('transferSwitch', 'ac_inv_in', 'target')).toBe('consume');
+      expect(acEndpointRole('transferSwitch', 'ac_out', 'source')).toBe('emit');
+      expect(acEndpointRole('transferSwitch', 'ac_out', 'target')).toBe('emit');
+      expect(acEndpointRole('transferSwitch', 'ac_shore_in', 'source')).toBe('pass');
+      expect(acEndpointRole('transferSwitch', null, 'target')).toBe('pass');
     });
 
     it('alles andere leitet nur durch', () => {
@@ -102,8 +117,20 @@ describe('V2-AC — mehrere Quellen, Kreise und Verbraucher', () => {
     expect(resolveAcSourceForLoad('tv', model)).toBeUndefined();
   });
 
-  it('ausdrückliche Zuordnung (acSourceId) löst den Konflikt auf', () => {
-    const model = buildAcSystem(
+  it('ausdrückliche Zuordnung (acSourceId) wählt eine Quelle vor der Verdrahtung, überdeckt aber keine physische Paralleleinspeisung', () => {
+    const unwired = buildAcSystem(
+      [
+        node('shore', 'shorePower'),
+        node('inv', 'inverter'),
+        node('tv', 'consumer230v', { acSourceId: 'inv' }),
+      ],
+      []
+    );
+    expect(unwired.sourceOfLoad.get('tv')).toBe('inv');
+    expect(resolveAcSourceForLoad('tv', unwired)).toBe('inv');
+    expect(unwired.conflicts.some((entry) => entry.loadId === 'tv')).toBe(false);
+
+    const dualWired = buildAcSystem(
       [
         node('shore', 'shorePower'),
         node('inv', 'inverter'),
@@ -111,9 +138,11 @@ describe('V2-AC — mehrere Quellen, Kreise und Verbraucher', () => {
       ],
       [acEdge('e1', 'shore', 'tv'), acEdge('e2', 'inv', 'tv')]
     );
-    expect(model.sourceOfLoad.get('tv')).toBe('inv');
-    expect(resolveAcSourceForLoad('tv', model)).toBe('inv');
-    expect(model.conflicts.some((entry) => entry.loadId === 'tv')).toBe(false);
+    expect(dualWired.sourceOfLoad.get('tv')).toBeNull();
+    expect(resolveAcSourceForLoad('tv', dualWired)).toBeUndefined();
+    const conflict = dualWired.conflicts.find((entry) => entry.loadId === 'tv');
+    expect(conflict?.kind).toBe('multiple-sources');
+    expect(conflict?.sourceIds).toEqual(['inv', 'shore']);
   });
 
   it('eine Zuordnung auf eine nicht existierende Quelle wird gemeldet, nicht ignoriert', () => {
@@ -249,12 +278,51 @@ describe('V2-AC — mehrere Quellen, Kreise und Verbraucher', () => {
       expect(conflict?.sourceIds).toEqual(['ats', 'inv']);
     });
 
-    it('nicht verriegelte Netzvorrangschaltung (interlocked: false) meldet multiple-sources', () => {
-      const model = buildAcSystem(
+    it('nicht verriegelte Netzvorrangschaltung (interlocked: false oder fehlend) meldet multiple-sources (fail-closed)', () => {
+      expect(isInterlockedTransferSwitch(node('ats-true', 'transferSwitch', { interlocked: true }))).toBe(
+        true
+      );
+      expect(isInterlockedTransferSwitch(node('ats-false', 'transferSwitch', { interlocked: false }))).toBe(
+        false
+      );
+      expect(isInterlockedTransferSwitch(node('ats-omitted', 'transferSwitch', {}))).toBe(false);
+
+      for (const atsData of [{ transferSwitchAmps: 16, interlocked: false }, { transferSwitchAmps: 16 }]) {
+        const model = buildAcSystem(
+          [
+            node('shore', 'shorePower'),
+            node('inv', 'inverter'),
+            node('ats', 'transferSwitch', atsData),
+            node('tv', 'consumer230v'),
+          ],
+          [
+            acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+            acEdge('e2', 'inv', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_inv_in' }),
+            acEdge('e3', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+          ]
+        );
+        const conflict = model.conflicts.find((c) => c.loadId === 'tv');
+        expect(conflict?.kind).toBe('multiple-sources');
+        expect(conflict?.sourceIds).toEqual(['inv', 'shore']);
+      }
+    });
+
+    it('findAcBackfeedFindings erkennt parallele Lasten, Verteiler und direkte Quell-Kopplung, lässt aber verriegelte ATS & Kombi-WR passieren', () => {
+      // Direkte Paralleleinspeisung auf shared AC-Verteiler (ohne Last)
+      const sharedBusFindings = findAcBackfeedFindings(
+        [node('shore', 'shorePower'), node('inv', 'inverter'), node('bus', 'fuse')],
+        [acEdge('e1', 'shore', 'bus'), acEdge('e2', 'inv', 'bus')]
+      );
+      expect(sharedBusFindings).toEqual([
+        { nodeId: 'bus', nodeLabel: 'bus', kind: 'distribution', sourceIds: ['inv', 'shore'] },
+      ]);
+
+      // Verriegelte ATS: 0 Befunde
+      const validAtsFindings = findAcBackfeedFindings(
         [
           node('shore', 'shorePower'),
           node('inv', 'inverter'),
-          node('ats', 'transferSwitch', { transferSwitchAmps: 16, interlocked: false }),
+          node('ats', 'transferSwitch', { transferSwitchAmps: 16, interlocked: true }),
           node('tv', 'consumer230v'),
         ],
         [
@@ -263,9 +331,116 @@ describe('V2-AC — mehrere Quellen, Kreise und Verbraucher', () => {
           acEdge('e3', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
         ]
       );
-      const conflict = model.conflicts.find((c) => c.loadId === 'tv');
-      expect(conflict?.kind).toBe('multiple-sources');
-      expect(conflict?.sourceIds).toEqual(['inv', 'shore']);
+      expect(validAtsFindings).toEqual([]);
+
+      // Kombi-Wechselrichter (shore → ac_in → tv): 0 Befunde
+      const validCombiFindings = findAcBackfeedFindings(
+        [
+          node('shore', 'shorePower'),
+          node('mp', 'inverter', { hasTransferSwitch: true }),
+          node('tv', 'consumer230v'),
+        ],
+        [
+          acEdge('e1', 'shore', 'mp', { targetHandle: 'ac_in' }),
+          acEdge('e2', 'mp', 'tv', { sourceHandle: 'plus' }),
+        ]
+      );
+      expect(validCombiFindings).toEqual([]);
+    });
+
+    it('meldet Backfeed bei zwei Quellen auf derselben ATS-Eingangsklemme (ac_shore_in, ac_inv_in direkt & über getrennte Sicherungen)', () => {
+      const baseNodes = [
+        node('shore', 'shorePower'),
+        node('inv', 'inverter'),
+        node('ats', 'transferSwitch', { transferSwitchAmps: 16, interlocked: true }),
+        node('tv', 'consumer230v'),
+      ];
+
+      // 1. Zwei Quellen direkt auf ats:ac_shore_in
+      const sharedShoreIn = findAcBackfeedFindings(baseNodes, [
+        acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+        acEdge('e2', 'inv', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+        acEdge('e3', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+      ]);
+      expect(sharedShoreIn).toEqual([
+        { nodeId: 'ats', nodeLabel: 'ats', kind: 'distribution', sourceIds: ['inv', 'shore'] },
+      ]);
+
+      // 2. Zwei Quellen direkt auf ats:ac_inv_in
+      const sharedInvInDirect = findAcBackfeedFindings(baseNodes, [
+        acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_inv_in' }),
+        acEdge('e2', 'inv', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_inv_in' }),
+        acEdge('e3', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+      ]);
+      expect(sharedInvInDirect).toEqual([
+        { nodeId: 'ats', nodeLabel: 'ats', kind: 'distribution', sourceIds: ['inv', 'shore'] },
+      ]);
+
+      // 3. Zwei Quellen über getrennte Sicherungen auf ats:ac_inv_in
+      const fuseNodes = [...baseNodes, node('f1', 'fuse'), node('f2', 'fuse')];
+      const fuseEdges = [
+        acEdge('e1', 'shore', 'f1', { sourceHandle: 'plus', targetHandle: 'plus' }),
+        acEdge('e2', 'f1', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_inv_in' }),
+        acEdge('e3', 'inv', 'f2', { sourceHandle: 'plus', targetHandle: 'plus' }),
+        acEdge('e4', 'f2', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_inv_in' }),
+        acEdge('e5', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+      ];
+      const sharedInvViaFuses = findAcBackfeedFindings(fuseNodes, fuseEdges);
+      expect(sharedInvViaFuses).toEqual([
+        { nodeId: 'ats', nodeLabel: 'ats', kind: 'distribution', sourceIds: ['inv', 'shore'] },
+      ]);
+
+      // Determinismus bei umgekehrter Knoten-/Kantenreihenfolge
+      expect(findAcBackfeedFindings([...fuseNodes].reverse(), [...fuseEdges].reverse())).toEqual(
+        sharedInvViaFuses
+      );
+    });
+
+    it('meldet Backfeed bei Rückspeisung einer externen Quelle auf ats:ac_out und gruppiert fehlende/unbekannte Zielhandles fail-closed', () => {
+      const baseNodes = [
+        node('shore', 'shorePower'),
+        node('inv', 'inverter'),
+        node('ats', 'transferSwitch', { transferSwitchAmps: 16, interlocked: true }),
+        node('tv', 'consumer230v'),
+      ];
+
+      // 1. Externe Quelle direkt auf ats:ac_out (beide Quellen speisen sich gegenseitig zurück)
+      const acOutBackfeed = findAcBackfeedFindings(baseNodes, [
+        acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_out' }),
+      ]);
+      expect(acOutBackfeed).toEqual([
+        { nodeId: 'ats', nodeLabel: 'ats', kind: 'source', sourceIds: ['ats', 'shore'] },
+        { nodeId: 'shore', nodeLabel: 'shore', kind: 'source', sourceIds: ['ats', 'shore'] },
+      ]);
+
+      // 2. Externe Quelle über Sicherung auf ats:ac_out
+      const viaFuse = findAcBackfeedFindings(
+        [...baseNodes, node('f1', 'fuse')],
+        [
+          acEdge('e1', 'inv', 'f1', { sourceHandle: 'plus', targetHandle: 'plus' }),
+          acEdge('e2', 'f1', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_out' }),
+        ]
+      );
+      expect(viaFuse).toEqual([
+        { nodeId: 'f1', nodeLabel: 'f1', kind: 'distribution', sourceIds: ['ats', 'inv'] },
+      ]);
+
+      // 3. Fehlende oder unbekannte Zielhandles an verriegelter ATS → gemeinsamer Fail-Closed-Bucket
+      const unknownHandles = findAcBackfeedFindings(baseNodes, [
+        acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: null }),
+        acEdge('e2', 'inv', 'ats', { sourceHandle: 'plus', targetHandle: 'mystery_port' }),
+      ]);
+      expect(unknownHandles).toEqual([
+        { nodeId: 'ats', nodeLabel: 'ats', kind: 'distribution', sourceIds: ['inv', 'shore'] },
+      ]);
+
+      // 4. Keine Falschmeldung, wenn EINE einzelne Quelle beide Eingänge speist
+      const singleSourceBothInputs = findAcBackfeedFindings(baseNodes, [
+        acEdge('e1', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_shore_in' }),
+        acEdge('e2', 'shore', 'ats', { sourceHandle: 'plus', targetHandle: 'ac_inv_in' }),
+        acEdge('e3', 'ats', 'tv', { sourceHandle: 'ac_out', targetHandle: 'plus' }),
+      ]);
+      expect(singleSourceBothInputs).toEqual([]);
     });
   });
 });

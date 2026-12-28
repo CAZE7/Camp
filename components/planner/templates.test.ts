@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { verifyPlan } from '../../lib/verify';
+import { buildAcSystem } from '../../lib/electricalGraph/acSystem';
 import { classifySystemVoltage } from '../../lib/electricalGraph/powerSystem';
 import { volts } from '../../lib/units';
 import { parsePlannerProject, serializePlannerProject } from '../../store/projectFile';
@@ -20,7 +21,9 @@ import {
   TEMPLATE_ALLROUNDER,
   TEMPLATE_AUTARK_24V,
   TEMPLATE_AUTARK_48V,
+  TEMPLATE_EBL_RETROFIT,
   TEMPLATE_KASTENWAGEN,
+  TEMPLATE_NVS_230V,
   templateIdFromSearch,
   TEMPLATES_DICT,
 } from './templates';
@@ -33,6 +36,9 @@ describe('PLANNER_TEMPLATES', () => {
       'autark',
       'autark-24v',
       'autark-48v',
+      'nvs-230v',
+      'ebl-retrofit',
+      'powerstation-hybrid',
     ]);
     for (const template of PLANNER_TEMPLATES) {
       expect(TEMPLATES_DICT[template.id], `Vorlage fehlt: ${template.id}`).toBeDefined();
@@ -94,6 +100,14 @@ describe('resolvePlannerTemplateId', () => {
     expect(resolvePlannerTemplateId('allrounder')).toBe('kastenwagen');
     expect(resolvePlannerTemplateId('24v')).toBe('autark-24v');
     expect(resolvePlannerTemplateId('48v')).toBe('autark-48v');
+    expect(resolvePlannerTemplateId('nvs-230v')).toBe('nvs-230v');
+    expect(resolvePlannerTemplateId('nvs')).toBe('nvs-230v');
+    expect(resolvePlannerTemplateId('Netzvorrangschaltung')).toBe('nvs-230v');
+    expect(resolvePlannerTemplateId('ebl-retrofit')).toBe('ebl-retrofit');
+    expect(resolvePlannerTemplateId('ebl')).toBe('ebl-retrofit');
+    expect(resolvePlannerTemplateId('schaudt-ebl')).toBe('ebl-retrofit');
+    expect(templateIdFromSearch('?template=ebl-retrofit')).toBe('ebl-retrofit');
+    expect(templateIdFromSearch('?template=ebl')).toBe('ebl-retrofit');
   });
 
   it('lehnt unbekannte Werte ausdrücklich ab statt still eine Vorlage zu laden', () => {
@@ -397,7 +411,7 @@ describe('Starter-Erkennung — Schutz gegen manuelle Positionsänderungen (Regr
  * Aliasse im Dict zeigen auf dieselben Graphen und werden nicht doppelt geprüft.
  */
 describe('Vorlagen tragen vollständige Startwerte (Nachtest)', () => {
-  const entries = (['minimalist', 'kastenwagen', 'autark'] as const).map((name) => {
+  const entries = (['minimalist', 'kastenwagen', 'autark', 'ebl-retrofit'] as const).map((name) => {
     const template = TEMPLATES_DICT[name];
     if (!template) throw new Error(`Vorlage fehlt: ${name}`);
     return [name, template] as const;
@@ -488,7 +502,10 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
     expect(starter.filter((value) => value === 'G5')).toHaveLength(1);
     expect(starter.filter((value) => value === 'W1')).toHaveLength(1);
     expect(starter.filter((value) => value === 'E1')).toHaveLength(1);
-    expect(starter).toEqual(expect.arrayContaining(['G1.2', 'G4', 'G5', 'W1.2', 'E1.2', 'E1.3']));
+    expect(starter).toEqual(
+      expect.arrayContaining(['G1', 'G2', 'G3', 'G4', 'G5', 'W1', 'W2', 'T1', 'E1', 'E2', 'E3', 'E4'])
+    );
+    expect(starter.every((value) => !value.includes('.'))).toBe(true);
   });
 
   it('besteht den eigenen Prüfbericht ohne Fehlschlag und ohne Sicherung 0 auf allen Vorlagen (H1/H6/H7/M13)', () => {
@@ -574,6 +591,119 @@ describe('Beispielplan des Erststarts (Nachtest live)', () => {
       ).toHaveLength(0);
       expect(wiredReport.verdict, `${templateId} wired verdict`).not.toBe('NON_COMPLIANT');
       expect(wiredReport.coverage.failed, `${templateId} wired failed rules`).toBe(0);
+    }
+  });
+
+  it('NVS-Vorlage (nvs-230v) trennt Landstrom, Ladegerät und Wechselrichter ohne AC-Quellenkonflikt und ohne VDE-Verstöße', () => {
+    const acModel = buildAcSystem(TEMPLATE_NVS_230V.nodes, TEMPLATE_NVS_230V.edges);
+    expect(acModel.conflicts).toEqual([]);
+    expect(acModel.sourceOfLoad.get('ac-charger-1')).toBe('shore-1');
+    expect(acModel.sourceOfLoad.get('cons-230v')).toBe('ats-1');
+
+    const rawReport = verifyPlan({
+      nodes: TEMPLATE_NVS_230V.nodes,
+      edges: TEMPLATE_NVS_230V.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(rawReport.events.filter((event) => event.kind === 'VIOLATION')).toHaveLength(0);
+    expect(rawReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(rawReport.coverage.failed).toBe(0);
+
+    usePlannerStore.getState().clearPlan();
+    expect(usePlannerStore.getState().applyTemplate('nvs-230v')).toBe(true);
+    const state = usePlannerStore.getState();
+    expect(state.autoWireReport?.questions ?? []).toHaveLength(0);
+
+    const wiredAc = buildAcSystem(state.nodes, state.edges);
+    expect(wiredAc.conflicts).toEqual([]);
+    expect(state.edges.some((e) => e.source === 'ats-1' && e.sourceHandle === 'plus')).toBe(false);
+    expect(state.edges.some((e) => e.source === 'shore-1' && e.target === 'inverter-1')).toBe(false);
+
+    const wiredReport = verifyPlan({
+      nodes: state.nodes,
+      edges: state.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(wiredReport.events.filter((event) => event.kind === 'VIOLATION')).toHaveLength(0);
+    expect(wiredReport.events.filter((event) => event.ruleId === 'SYN-003-unknown-port')).toHaveLength(0);
+    expect(wiredReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(wiredReport.coverage.failed).toBe(0);
+  });
+
+  it('EBL-Nachrüstung (ebl-retrofit) besteht verifyPlan ohne Verstöße und lädt über applyTemplate sauber', () => {
+    const eblNode = TEMPLATE_EBL_RETROFIT.nodes.find((node) => node.type === 'electroblock');
+    expect(eblNode).toBeDefined();
+    expect(eblNode?.id).toBe('ebl-block');
+    const eblData = eblNode?.data as {
+      label?: string;
+      eblModel?: string;
+      manufacturer?: string;
+      model?: string;
+      hasInternalTrennrelais?: boolean;
+      trennrelaisMode?: string;
+      hasInternalShunt?: boolean;
+      shuntRouting?: string;
+    };
+    expect(eblData.label).toContain('EBL');
+    expect(eblData.eblModel).toBe('schaudt-ebl-99');
+    expect(eblData.manufacturer).toBe('Schaudt / Lippert');
+    expect(eblData.model).toBe('EBL 99');
+    expect(eblData.hasInternalTrennrelais).toBe(true);
+    expect(eblData.trennrelaisMode).toBe('disabled');
+    expect(eblData.hasInternalShunt).toBe(true);
+    expect(eblData.shuntRouting).toBe('external');
+
+    const rawReport = verifyPlan({
+      nodes: TEMPLATE_EBL_RETROFIT.nodes,
+      edges: TEMPLATE_EBL_RETROFIT.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      rawReport.events.filter((event) => event.kind === 'VIOLATION'),
+      'ebl-retrofit raw VDE violations'
+    ).toHaveLength(0);
+    expect(rawReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(rawReport.coverage.failed).toBe(0);
+
+    usePlannerStore.getState().clearPlan();
+    expect(usePlannerStore.getState().applyTemplate('ebl-retrofit')).toBe(true);
+    const state = usePlannerStore.getState();
+    expect(state.autoWireReport?.questions ?? []).toHaveLength(0);
+
+    const wiredReport = verifyPlan({
+      nodes: state.nodes,
+      edges: state.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
+    expect(
+      wiredReport.events.filter((event) => event.kind === 'VIOLATION'),
+      'ebl-retrofit wired VDE violations'
+    ).toHaveLength(0);
+    expect(wiredReport.verdict).not.toBe('NON_COMPLIANT');
+    expect(wiredReport.coverage.failed).toBe(0);
+  });
+
+  it('alle eingebauten Vorlagen tragen explizite Busbar- und Shunt-Ratings und erzeugen keine AMP-010/AMP-011-Lücken', () => {
+    for (const template of PLANNER_TEMPLATES) {
+      const plan = TEMPLATES_DICT[template.id]!;
+      for (const node of plan.nodes) {
+        if (node.type === 'busbar' || node.type === 'shunt') {
+          const rating = (node.data as { rating?: unknown }).rating;
+          expect(
+            typeof rating === 'number' && rating > 0,
+            `${template.id}/${node.id} fehlt explizites rating`
+          ).toBe(true);
+        }
+      }
+      const report = verifyPlan({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        options: { profile: 'PRACTICE', context: 'VEHICLE' },
+      });
+      const ampBusbarShunt = report.events.filter(
+        (ev) => ev.ruleId === 'AMP-010-busbar-ampacity' || ev.ruleId === 'AMP-011-shunt-ampacity'
+      );
+      expect(ampBusbarShunt, `${template.id} AMP-010/011 Befunde`).toEqual([]);
     }
   });
 });

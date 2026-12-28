@@ -6,7 +6,6 @@ import {
   waypointsToSegments,
   type Point,
   type Rect,
-  type Segment,
 } from './pathfinding';
 import { hasMinimumStubs, pathLength } from '../../../lib/routing/geometry';
 import {
@@ -916,6 +915,3 @@ export function countClearanceViolations(
     .map((path) => makeWorking(path, clearance));
   return collectViolations(working, constantPairClearance(clearance)).length;
 }
-
-/** Nur für Tests/Diagnose: die Segmentliste eines Pfades als Tupel. */
-export const segmentsOfPath = (waypoints: readonly Point[]): Segment[] => waypointsToSegments(waypoints);

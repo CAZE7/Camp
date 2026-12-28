@@ -1,91 +1,45 @@
 'use client';
 import React from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type ChargerNodeData, type PlannerNodeProps } from './types';
 import { ChargerNodeShell } from './ChargerNodeShell';
-
-const HANDLE_BASE_STYLE: React.CSSProperties = {
-  background: 'transparent',
-  border: 'none',
-  width: '24px',
-  height: '24px',
-  zIndex: 10,
-  display: 'flex',
-  justifyContent: 'center',
-  alignItems: 'center',
-};
+import { ElectricTerminal } from './ElectricTerminal';
 
 const ChargerNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<ChargerNodeData>) {
   return (
     <ChargerNodeShell id={id} data={data} selected={selected} symbolKind="charger" defaultLabel="Ladequelle">
-      <Handle
+      <ElectricTerminal
+        nodeType="charger"
         type="source"
         position={Position.Right}
         id="plus"
+        top="30%"
         isConnectable={isConnectable}
-        style={{ ...HANDLE_BASE_STYLE, top: '30%' }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="charger"
         type="source"
         position={Position.Right}
         id="minus"
+        top="70%"
         isConnectable={isConnectable}
-        style={{ ...HANDLE_BASE_STYLE, top: '70%' }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="charger"
         type="target"
         position={Position.Left}
         id="plus"
+        top="30%"
         isConnectable={isConnectable}
-        style={{ ...HANDLE_BASE_STYLE, top: '30%' }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="charger"
         type="target"
         position={Position.Left}
         id="minus"
+        top="70%"
         isConnectable={isConnectable}
-        style={{ ...HANDLE_BASE_STYLE, top: '70%' }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </ChargerNodeShell>
   );
 };

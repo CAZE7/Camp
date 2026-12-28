@@ -112,8 +112,3 @@ export function planCaptureIdentity(state: GraphLike): string {
     })
   );
 }
-
-/** Welches Gewerk zeigt das aufgenommene Bild? */
-export function capturedTrade(viewMode: 'electric' | 'water'): 'Elektrik' | 'Wasser' {
-  return viewMode === 'water' ? 'Wasser' : 'Elektrik';
-}

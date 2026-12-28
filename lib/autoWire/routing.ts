@@ -1,4 +1,13 @@
 import type { Node } from '../domain/graph'; // ARCH-001
+import { createCableEdge } from '../domain/cableEdgeData';
+import { BUILTIN_COMPONENT_DEFAULTS } from '../domain/componentDefaults';
+import {
+  FUSED_BUSBAR_SLOTS,
+  parseFusedBusbarSlotHandle,
+  readFusedBusbarSlot,
+  type FusedBusbarSlotConfig,
+  type FusedBusbarSlotNumber,
+} from '../domain/fusedBusbar';
 import { type Meters, type Mm2 } from '../units';
 import { safeText } from '../safeText'; // AUDIT T1
 import {
@@ -11,8 +20,23 @@ import {
 } from './primitives';
 import { isStarterBattery, looksLikeMinusBusbar, looksLikePlusBusbar } from './validation';
 import { isIntentPinned } from '../electricalGraph/intent';
+import { isInterlockedTransferSwitch } from '../electricalGraph/acSystem';
+import { handleDomain } from '../domain/handleDomains';
+import { portSpecsForKind } from '../planner/layout-engine/ports';
 import { compareIds } from '../sortOrder';
 import type { ConflictCollector } from './conflicts';
+
+/**
+ * Leitet das kanonische 230-V-Quell-Handle eines Bauteiltyps aus dem
+ * Port-Register (`portSpecsForKind`) ab (z. B. `ac_out` für `transferSwitch`,
+ * `plus` für `shorePower` und `inverter`).
+ */
+export function acSourceHandleFor(nodeType: string | undefined): string {
+  const match = portSpecsForKind(nodeType).find(
+    (spec) => spec.role === 'source' && handleDomain(nodeType, spec.handle, 'source') === 'AC_230V'
+  );
+  return match?.handle ?? 'plus';
+}
 
 // lib/autoWire/routing.ts — Rails, Node-/Edge-Erzeugung, Nutzerkanten-Heilung (M6-6).
 
@@ -88,6 +112,8 @@ function nextAutoEdgeId(edgeIdRef: AutoEdgeIdRef, prefix: 'e-auto-' | 'e-auto-ac
   return id;
 }
 
+export type DcEdgeHandleSpec = 'plus' | 'minus' | { sourceHandle: string; targetHandle: string };
+
 export function addDcEdge(
   newEdges: CableEdge[],
   dcEdges: CableEdge[],
@@ -95,20 +121,21 @@ export function addDcEdge(
   existingConnections: Set<string>,
   sourceId: string,
   targetId: string,
-  handle: 'plus' | 'minus',
+  handle: DcEdgeHandleSpec,
   length: Meters,
   domain: 'DC_12V' | 'Solar' = 'DC_12V'
 ): CableEdge | null {
-  const key = `${sourceId}|${targetId}|${handle}|${handle}`;
+  const sourceHandle = typeof handle === 'string' ? handle : handle.sourceHandle;
+  const targetHandle = typeof handle === 'string' ? handle : handle.targetHandle;
+  const key = `${sourceId}|${targetId}|${sourceHandle}|${targetHandle}`;
   if (existingConnections.has(key)) return null;
   existingConnections.add(key);
-  const edge: CableEdge = {
+  const edge: CableEdge = createCableEdge({
     id: nextAutoEdgeId(edgeIdRef, 'e-auto-'),
     source: sourceId,
     target: targetId,
-    sourceHandle: handle,
-    targetHandle: handle,
-    type: 'cableEdge',
+    sourceHandle,
+    targetHandle,
     // AUDIT D2: Herkunft als DATENFELD, nicht als ID-Präfix — AutoWire
     // erkennt seine eigenen Kanten am Flag wieder und ersetzt nur die.
     //
@@ -117,10 +144,146 @@ export function addDcEdge(
     // Messwert. Sie muss als solche erkennbar sein — sonst zeigt der Inspector
     // sie wie eine Nutzereingabe an.
     data: { length, lengthIsAssumption: true, edgeDomain: domain, autoWired: true },
-  };
+  });
   newEdges.push(edge);
   dcEdges.push(edge);
   return edge;
+}
+
+export type FusedBusbarBranchRole = 'inverter' | 'dcdcCharger' | 'mpptController' | 'charger' | 'fuse';
+
+const FUSED_BUSBAR_ROLE_LABEL_PATTERNS: Readonly<Record<FusedBusbarBranchRole, RegExp>> = {
+  inverter: /wechselrichter|inverter|\bwr\b/i,
+  dcdcCharger: /ladebooster|booster|dc.?dc|b2b/i,
+  mpptController: /mppt|solar|laderegler|lader|charger/i,
+  charger: /mppt|solar|laderegler|lader|charger/i,
+  fuse: /verbraucher|verteiler|sicherung|fuse|bordnetz|12v|24v|48v/i,
+};
+
+const FUSED_BUSBAR_DEFAULT_SLOT_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, FusedBusbarSlotNumber>> = {
+  inverter: 1,
+  dcdcCharger: 2,
+  mpptController: 3,
+  charger: 3,
+  fuse: 4,
+};
+
+const FUSED_BUSBAR_DEFAULT_RATING_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, number>> = {
+  inverter: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot1Rating,
+  dcdcCharger: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot2Rating,
+  mpptController: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot3Rating,
+  charger: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot3Rating,
+  fuse: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot4Rating,
+};
+
+function labelMatchesOtherRole(label: string, role: FusedBusbarBranchRole): boolean {
+  if (!label) return false;
+  for (const [otherRole, pattern] of Object.entries(FUSED_BUSBAR_ROLE_LABEL_PATTERNS) as Array<
+    [FusedBusbarBranchRole, RegExp]
+  >) {
+    if (otherRole === role) continue;
+    if (
+      (role === 'mpptController' && otherRole === 'charger') ||
+      (role === 'charger' && otherRole === 'mpptController')
+    ) {
+      continue;
+    }
+    if (pattern.test(label)) return true;
+  }
+  return false;
+}
+
+/**
+ * Deterministischer Slot-Vergeber für zweipolige Sicherungsverteiler (`fusedBusbar`).
+ *
+ * - Reserviert nutzerbelegte Plätze (`userEdges`) über `parseFusedBusbarSlotHandle`
+ *   auf Quell- und Zielseite, damit manuelle Verkabelung nie überschrieben wird.
+ * - Ordnet freie Plätze 1–4 rollen- und nennstromgerecht zu (`Wechselrichter`,
+ *   `Ladebooster`, `MPPT Solar`, `12V Verbraucher` nach `BUILTIN_COMPONENT_DEFAULTS.fusedBusbar`).
+ * - Gibt `null` zurück, wenn alle vier Plätze belegt sind (Überlauf auf Durchgangsklemme).
+ */
+export class FusedBusbarSlotAllocator {
+  private readonly slots: readonly FusedBusbarSlotConfig[];
+  private readonly occupiedSlots = new Set<FusedBusbarSlotNumber>();
+  private readonly nodeToSlot = new Map<string, FusedBusbarSlotNumber>();
+
+  constructor(fusedBusbarNode: Node, userEdges: readonly CableEdge[]) {
+    const data = fusedBusbarNode.data as Record<string, unknown> | undefined;
+    this.slots = FUSED_BUSBAR_SLOTS.map((slot) => readFusedBusbarSlot(data, slot));
+
+    // Sort user edges deterministically so multiple user-wired slots for the
+    // same peer always resolve to the lowest slot number.
+    const sortedEdges = [...userEdges].sort((left, right) => compareIds(left.id, right.id));
+    for (const edge of sortedEdges) {
+      if (edge.source === fusedBusbarNode.id) {
+        const parsed = parseFusedBusbarSlotHandle(edge.sourceHandle);
+        if (parsed) {
+          this.occupiedSlots.add(parsed.slot);
+          const existing = this.nodeToSlot.get(edge.target);
+          if (existing === undefined || parsed.slot < existing) {
+            this.nodeToSlot.set(edge.target, parsed.slot);
+          }
+        }
+      }
+      if (edge.target === fusedBusbarNode.id) {
+        const parsed = parseFusedBusbarSlotHandle(edge.targetHandle);
+        if (parsed) {
+          this.occupiedSlots.add(parsed.slot);
+          const existing = this.nodeToSlot.get(edge.source);
+          if (existing === undefined || parsed.slot < existing) {
+            this.nodeToSlot.set(edge.source, parsed.slot);
+          }
+        }
+      }
+    }
+  }
+
+  /** Gibt den bereits zugewiesenen oder neu vergebenen Slot (1–4) zurück, sonst `null`. */
+  allocate(nodeId: string, role: FusedBusbarBranchRole): FusedBusbarSlotNumber | null {
+    const existing = this.nodeToSlot.get(nodeId);
+    if (existing !== undefined) return existing;
+
+    const freeSlots = this.slots.filter((cfg) => !this.occupiedSlots.has(cfg.slot));
+    if (freeSlots.length === 0) return null;
+
+    const labelPattern = FUSED_BUSBAR_ROLE_LABEL_PATTERNS[role];
+    const defaultSlot = FUSED_BUSBAR_DEFAULT_SLOT_BY_ROLE[role];
+    const targetRating = FUSED_BUSBAR_DEFAULT_RATING_BY_ROLE[role];
+
+    const byRatingDistance = (left: FusedBusbarSlotConfig, right: FusedBusbarSlotConfig): number => {
+      const leftDist = left.rating !== null ? Math.abs(left.rating - targetRating) : Number.POSITIVE_INFINITY;
+      const rightDist =
+        right.rating !== null ? Math.abs(right.rating - targetRating) : Number.POSITIVE_INFINITY;
+      return leftDist - rightDist || left.slot - right.slot;
+    };
+
+    // 1. Expliziter Label-Treffer für die Zweig-Rolle
+    const labelMatches = freeSlots.filter((cfg) => cfg.label !== '' && labelPattern.test(cfg.label));
+    if (labelMatches.length > 0) {
+      const chosen = [...labelMatches].sort(byRatingDistance)[0]!;
+      return this.claim(nodeId, chosen.slot);
+    }
+
+    // 2. Kanonischer Standard-Slot für die Rolle (falls frei und nicht explizit anderweitig beschriftet)
+    const canonical = freeSlots.find(
+      (cfg) => cfg.slot === defaultSlot && !labelMatchesOtherRole(cfg.label, role)
+    );
+    if (canonical) {
+      return this.claim(nodeId, canonical.slot);
+    }
+
+    // 3. Nächstliegender Nennstrom zum Standard-Slot der Rolle (bevorzugt unbeschriftete/passende Plätze)
+    const unlabeledOrNeutral = freeSlots.filter((cfg) => !labelMatchesOtherRole(cfg.label, role));
+    const ratingPool = unlabeledOrNeutral.length > 0 ? unlabeledOrNeutral : freeSlots;
+    const chosen = [...ratingPool].sort(byRatingDistance)[0]!;
+    return this.claim(nodeId, chosen.slot);
+  }
+
+  private claim(nodeId: string, slot: FusedBusbarSlotNumber): FusedBusbarSlotNumber {
+    this.occupiedSlots.add(slot);
+    this.nodeToSlot.set(nodeId, slot);
+    return slot;
+  }
 }
 
 export function addDcSeriesEdge(
@@ -136,15 +299,14 @@ export function addDcSeriesEdge(
   const reverseKey = `${targetId}|${sourceId}|minus|plus`;
   if (existingConnections.has(forwardKey) || existingConnections.has(reverseKey)) return null;
   existingConnections.add(forwardKey);
-  const edge: CableEdge = {
+  const edge: CableEdge = createCableEdge({
     id: nextAutoEdgeId(edgeIdRef, 'e-auto-'),
     source: sourceId,
     target: targetId,
     sourceHandle: 'plus',
     targetHandle: 'minus',
-    type: 'cableEdge',
     data: { length, lengthIsAssumption: true, edgeDomain: 'DC_12V', autoWired: true },
-  };
+  });
   newEdges.push(edge);
   dcEdges.push(edge);
   return edge;
@@ -164,17 +326,18 @@ export function addAcEdge(
   const key = `${sourceId}|${targetId}|${sourceHandle}|${targetHandle}`;
   if (existingConnections.has(key)) return;
   existingConnections.add(key);
-  newEdges.push({
-    id: nextAutoEdgeId(edgeIdRef, 'e-auto-ac-'),
-    source: sourceId,
-    target: targetId,
-    sourceHandle,
-    targetHandle,
-    type: 'cableEdge',
-    // AUDIT D2: s. addDcEdge — Flag statt String-Präfix.
-    // `lengthIsAssumption`: s. addDcEdge.
-    data: { length, lengthIsAssumption: true, crossSection, edgeDomain: 'AC_230V', autoWired: true },
-  });
+  newEdges.push(
+    createCableEdge({
+      id: nextAutoEdgeId(edgeIdRef, 'e-auto-ac-'),
+      source: sourceId,
+      target: targetId,
+      sourceHandle,
+      targetHandle,
+      // AUDIT D2: s. addDcEdge — Flag statt String-Präfix.
+      // `lengthIsAssumption`: s. addDcEdge.
+      data: { length, lengthIsAssumption: true, crossSection, edgeDomain: 'AC_230V', autoWired: true },
+    })
+  );
 }
 
 export type Rails = { plus: Node; minus: Node };
@@ -188,6 +351,14 @@ export function resolveRails(
   batteryNode: Node,
   autoCreatedNodeIds: Set<string>
 ): Rails {
+  const fusedBusbars = nodesByType['fusedBusbar'] || [];
+  const primaryFusedBusbar = fusedBusbars[0];
+  if (primaryFusedBusbar) {
+    // Ein zweipoliger Sicherungsverteiler (z. B. Lynx Distributor) führt
+    // Plus- und Minus-Schiene intern getrennt in einem Gehäuse.
+    return { plus: primaryFusedBusbar, minus: primaryFusedBusbar };
+  }
+
   const busbars = nodesByType['busbar'] || [];
   const plusByRole = busbars.find(looksLikePlusBusbar);
   const minusByRole = busbars.find(looksLikeMinusBusbar);
@@ -205,7 +376,7 @@ export function resolveRails(
       role === 'positive' ? 'Plus-Schiene' : 'Minus-Schiene',
       role === 'positive' ? 280 : 560,
       role === 'positive' ? -120 : 80,
-      { role }
+      { role, rating: BUILTIN_COMPONENT_DEFAULTS.busbar.rating }
     );
     autoCreatedNodeIds.add(node.id);
     return node;
@@ -275,13 +446,15 @@ export function findOrCreate(
 
 export function retargetEdge(
   edge: CableEdge,
-  next: { source?: string; target?: string },
+  next: { source?: string; target?: string; sourceHandle?: string; targetHandle?: string },
   existingConnections: Set<string>
 ): 'ok' | 'drop' {
   const oldKey = connectionKey(edge);
   const newSource = next.source ?? edge.source;
   const newTarget = next.target ?? edge.target;
-  const newKey = `${newSource}|${newTarget}|${edge.sourceHandle || ''}|${edge.targetHandle || ''}`;
+  const newSourceHandle = next.sourceHandle ?? edge.sourceHandle;
+  const newTargetHandle = next.targetHandle ?? edge.targetHandle;
+  const newKey = `${newSource}|${newTarget}|${newSourceHandle || ''}|${newTargetHandle || ''}`;
   if (newKey === oldKey) return 'ok';
   if (existingConnections.has(newKey)) {
     existingConnections.delete(oldKey);
@@ -290,6 +463,8 @@ export function retargetEdge(
   existingConnections.delete(oldKey);
   edge.source = newSource;
   edge.target = newTarget;
+  if (next.sourceHandle !== undefined) edge.sourceHandle = next.sourceHandle;
+  if (next.targetHandle !== undefined) edge.targetHandle = next.targetHandle;
   existingConnections.add(newKey);
   return 'ok';
 }
@@ -360,7 +535,7 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
       ruleId: string,
       what: string,
       severityWhenPinned: 'warning' | 'critical',
-      action: 'drop' | { source?: string; target?: string }
+      action: 'drop' | { source?: string; target?: string; sourceHandle?: string; targetHandle?: string }
     ): void => {
       if (pinned) {
         report?.add({
@@ -568,8 +743,16 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
       if (
         targetNode?.type === 'consumer230v' ||
         targetNode?.type === 'shorePower' ||
-        targetNode?.type === 'acBatteryCharger'
+        targetNode?.type === 'acBatteryCharger' ||
+        targetNode?.type === 'transferSwitch'
       ) {
+        const transferSwitches = [...nodeMap.values()]
+          .filter((nd) => nd.type === 'transferSwitch')
+          .sort((left, right) => compareIds(left.id, right.id));
+        const singleInterlockedAts =
+          transferSwitches.length === 1 && isInterlockedTransferSwitch(transferSwitches[0])
+            ? transferSwitches[0]
+            : undefined;
         // V2-AUTO-002: `find()` nahm den ERSTEN Wechselrichter im Array —
         // bei zwei Geräten entschied die Einfügereihenfolge. Jetzt gilt die
         // kleinste ID (stabil), und bei Mehrdeutigkeit wird gefragt.
@@ -577,6 +760,23 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
           .filter((nd) => nd.type === 'inverter')
           .sort((left, right) => compareIds(left.id, right.id));
         const inverter = inverters[0];
+
+        if (targetNode.type === 'consumer230v' && singleInterlockedAts) {
+          heal(
+            'ELE-AC-DIRECT',
+            '230-V-Gerät direkt an der 12-V-Batterie — die Verbindung gehört an den Ausgang der Netzvorrangschaltung.',
+            'critical',
+            {
+              source: singleInterlockedAts.id,
+              sourceHandle: acSourceHandleFor(singleInterlockedAts.type),
+            }
+          );
+          if (!pinned && !dropIds.has(edge.id)) {
+            edge.data = { ...edge.data, edgeDomain: 'AC_230V' };
+          }
+          continue;
+        }
+
         if (inverters.length > 1) {
           report?.add({
             kind: 'ambiguous-ac-source',
@@ -593,8 +793,15 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
             'ELE-AC-DIRECT',
             '230-V-Gerät direkt an der 12-V-Batterie — die Verbindung gehört an den Wechselrichter-Ausgang.',
             'critical',
-            { source: inverter.id }
+            {
+              source: inverter.id,
+              sourceHandle: acSourceHandleFor(inverter.type),
+              ...(targetNode.type === 'transferSwitch' ? { targetHandle: 'ac_inv_in' } : {}),
+            }
           );
+          if (!pinned && !dropIds.has(edge.id)) {
+            edge.data = { ...edge.data, edgeDomain: 'AC_230V' };
+          }
         } else {
           heal(
             'ELE-AC-DIRECT',

@@ -14,20 +14,39 @@
  * - Legt alle aktiven Modellannahmen explizit offen (Regel M).
  */
 
+import {
+  converterEfficiencyFraction,
+  DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
+  resolveConsumer230vEfficiency,
+} from './domain/converterEfficiency';
 import type { Edge, Node } from './domain/graph';
-import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from './peukert';
+import { isHeaterConsumer } from './domain/heater';
+import { DEFAULT_MPPT_EFFICIENCY } from './domain/solarDefaults';
+import { summarizeHouseBankCapacity } from './electricalGraph/houseBankCapacity';
 import { safeText } from './safeText';
 import { solarVmpOf } from './solar';
 import {
-  isStarterBatteryNode,
-  VDE_BATTERY_DOD,
-  VDE_CHARGE_DERATING_FACTOR,
-  VDE_DOD_REFERENCE,
-  VDE_INVERTER_EFFICIENCY,
-} from './vde-standards';
+  DEFAULT_SOLAR_REGION_ID,
+  DEFAULT_SUMMER_MONTH,
+  getMonthlyFlatRoofYield,
+  getSolarRegion,
+  isWinterMonth,
+  MONTH_INITIALS_DE,
+  MONTH_LABELS_DE,
+  MONTH_SHORT_LABELS_DE,
+  SOLAR_MONTHS,
+  type SolarMonth,
+  type SolarRegionId,
+} from './solarIrradiance';
+import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR } from './vde-standards';
+import {
+  isElectricBoilerHeatSource,
+  isLikelyElectricBoilerConsumer,
+  isLikelyWaterPumpConsumer,
+  syncedWaterNodeDailyAh,
+} from './water';
 
-/** Standard-MPPT-Wirkungsgrad, wenn kein expliziter Wert am Regler gepflegt ist. */
-export const DEFAULT_MPPT_EFFICIENCY = 0.95;
+export { DEFAULT_MPPT_EFFICIENCY, isHeaterConsumer };
 
 /** Referenz-Systemspannung als sicherer Fallback bei fehlender Batterieangabe. */
 const FALLBACK_SYSTEM_VOLTAGE = 12.8;
@@ -100,9 +119,49 @@ export function defaultPresetForSeason(season: 'summer' | 'winter'): SolarYieldP
   return season === 'winter' ? 'winter_flat_roof' : 'summer_central_eu';
 }
 
+/**
+ * Relativer Solar-Ertragsfaktor eines Presets bezogen auf den Sommer-Referenzertrag
+ * (`summer_central_eu` = 1,0; `winter_flat_roof` = 0,15).
+ */
+export function solarFactorForPreset(presetId: SolarYieldPresetId): number {
+  const summerYield = getSolarYieldPreset('summer_central_eu').yieldKwhPerKwpDay;
+  const activeYield = getSolarYieldPreset(presetId).yieldKwhPerKwpDay;
+  if (!(summerYield > 0) || !(activeYield >= 0)) return 1;
+  return Math.min(1, activeYield / summerYield);
+}
+
+function regionAndMonthForPreset(presetId: SolarYieldPresetId): {
+  regionId: SolarRegionId;
+  month: SolarMonth;
+} {
+  switch (presetId) {
+    case 'winter_flat_roof':
+      return { regionId: 'central_europe', month: 12 };
+    case 'winter_southern_eu':
+      return { regionId: 'southern_europe', month: 12 };
+    case 'transition_central_eu':
+      return { regionId: 'central_europe', month: 3 };
+    case 'summer_central_eu':
+    default:
+      return { regionId: 'central_europe', month: 6 };
+  }
+}
+
+function presetForRegionMonth(regionId: SolarRegionId, month: SolarMonth): SolarYieldPresetId {
+  if (regionId === 'southern_europe' && isWinterMonth(month)) return 'winter_southern_eu';
+  if (isWinterMonth(month)) return 'winter_flat_roof';
+  if (month >= 5 && month <= 8) return 'summer_central_eu';
+  return 'transition_central_eu';
+}
+
 export interface EnergyBalanceScenario {
-  solarPresetId: SolarYieldPresetId;
-  /** Optionaler manueller Tagesertrag in kWh/kWp/Tag (überschreibt das Preset). */
+  /** Optionales Legacy-Preset (Fallback, wenn `regionId` und `month` nicht gesetzt sind). */
+  solarPresetId?: SolarYieldPresetId;
+  /** Europäische Reiseregion (Standard: `'central_europe'`). */
+  regionId?: SolarRegionId;
+  /** Ausgewählter Monat 1–12 (Standard: aus `solarPresetId` oder 6 = Juni). */
+  month?: SolarMonth;
+  /** Optionaler manueller Tagesertrag in kWh/kWp/Tag (überschreibt Region/Monat). */
   manualYieldKwhPerKwpDay?: number;
   /** Optionale globale Fahrzeit in h/Tag für B2B-Ladebooster (undefined → Node-Feld `hours`). */
   drivingHoursOverride?: number;
@@ -112,13 +171,45 @@ export interface EnergyBalanceScenario {
   shoreHoursOverride?: number;
 }
 
+export interface ConsumptionComputationResult {
+  breakdown: DailyConsumptionBreakdown;
+  winterHeaterFactorApplied: boolean;
+  effectiveInverterEfficiency: number;
+  duplicateWaterLoads: DuplicateWaterLoadNotice[];
+}
+
+export interface BatteryStatsResult {
+  nominalCapacityAh: number;
+  usableCapacityAh: number;
+  effectiveDod: number;
+  batterySummary: string;
+}
+
+export interface EnergyBalancePrecomputed {
+  /** Ob die vorab berechneten Lasten mit Winter-Heizfaktor (2×) ermittelt wurden. */
+  isWinter: boolean;
+  consumption: ConsumptionComputationResult;
+  battery: BatteryStatsResult;
+}
+
 export interface EnergyBalanceInput {
   nodes: readonly Node[];
   edges: readonly Edge[];
+  /** Optionale Wasser-Knoten für gekoppelte Pumpen- und E-Boiler-Lasten. */
+  waterNodes?: readonly Node[];
   systemVoltage: number;
   /** Fallback-Solarleistung in Wp aus dem Dachplaner, wenn keine Solar-Nodes im Plan liegen. */
   calculatedSolarWatts?: number;
   scenario: EnergyBalanceScenario;
+  /** Optionale vorab berechnete Verbrauchs- und Batterie-Kennzahlen aus den geteilten Basis-Metriken. */
+  precomputed?: EnergyBalancePrecomputed;
+}
+
+export interface DuplicateWaterLoadNotice {
+  waterNodeId: string;
+  waterNodeType: 'pump' | 'boiler';
+  waterNodeLabel: string;
+  matchingElectricNodeIds: readonly string[];
 }
 
 export interface DailyConsumptionBreakdown {
@@ -128,6 +219,10 @@ export interface DailyConsumptionBreakdown {
   acConsumersWh: number;
   inverterIdleAh: number;
   inverterIdleWh: number;
+  /** Gekoppelte Wasserpumpen- und E-Boiler-Lasten aus dem Wasserplan (Ah/Tag). */
+  waterLoadsAh: number;
+  /** Gekoppelte Wasserpumpen- und E-Boiler-Lasten aus dem Wasserplan (Wh/Tag). */
+  waterLoadsWh: number;
   totalAh: number;
   totalWh: number;
 }
@@ -155,10 +250,36 @@ export interface DaySocPoint {
 
 export type EnergyBalanceStatus = 'no_consumption' | 'self_sustaining' | 'deficit';
 
+export interface MonthlyAutonomyEntry {
+  month: SolarMonth;
+  monthLabel: string;
+  monthShortLabel: string;
+  monthInitial: string;
+  /** Flachdach-Ertrag in kWh/kWp/Tag für diesen Monat in der aktiven Region. */
+  yieldKwhPerKwpDay: number;
+  dailySolarWh: number;
+  dailySolarAh: number;
+  dailyConsumptionAh: number;
+  dailyRechargeAh: number;
+  netBalanceAh: number;
+  netBalanceWh: number;
+  status: EnergyBalanceStatus;
+  isSelfSustaining: boolean;
+  /** Effektive Netto-Autarkietage (null bei fehlendem Verbrauch oder selbsttragender Bilanz). */
+  autonomyDays: number | null;
+}
+
 export interface EnergyBalanceAssumptions {
   presetId: SolarYieldPresetId;
   presetLabel: string;
   presetCaption: string;
+  regionId: SolarRegionId;
+  regionLabel: string;
+  regionLatitudeLabel: string;
+  month: SolarMonth;
+  monthLabel: string;
+  monthShortLabel: string;
+  mountingType: 'Flachdach';
   yieldKwhPerKwpDay: number;
   isManualYield: boolean;
   installedSolarWp: number;
@@ -199,6 +320,10 @@ export interface EnergyBalanceResult {
   fiveDaySoc: readonly [DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint];
   /** Erster Tag (1–5), an dem die DoD-Grenze erreicht/unterschritten wird, oder null. */
   firstDodBreachDay: number | null;
+  /** 12-Monats-Autarkieübersicht (Jan–Dez) für die aktive europäische Reiseregion. */
+  monthlyAutonomy: readonly MonthlyAutonomyEntry[];
+  /** Hinweise auf mögliche Doppelzählung gekoppelter Wasserlasten mit manuellen E-Verbrauchern. */
+  duplicateWaterLoads: readonly DuplicateWaterLoadNotice[];
   /** Transparente Modellannahmen (Regel M). */
   assumptions: EnergyBalanceAssumptions;
 }
@@ -215,28 +340,38 @@ function readOptionalHours(value: unknown): number | undefined {
   return Math.min(24, num);
 }
 
-function isHeaterConsumer(node: Node): boolean {
-  const label = safeText((node.data as Record<string, unknown> | undefined)?.label).toLowerCase();
-  return (
-    node.type === 'heater' || label.includes('heiz') || label.includes('heater') || label.includes('autoterm')
-  );
-}
-
 function computeConsumption(
   nodes: readonly Node[],
+  edges: readonly Edge[],
+  waterNodes: readonly Node[],
   sysVoltage: number,
   isWinter: boolean
-): { breakdown: DailyConsumptionBreakdown; winterHeaterFactorApplied: boolean } {
+): {
+  breakdown: DailyConsumptionBreakdown;
+  winterHeaterFactorApplied: boolean;
+  effectiveInverterEfficiency: number;
+  duplicateWaterLoads: DuplicateWaterLoadNotice[];
+} {
   let dcConsumersAh = 0;
   let acConsumersAh = 0;
+  let rawAcConsumersWh = 0;
   let inverterIdleAh = 0;
+  let waterLoadsAh = 0;
   let maxAcHours = 0;
   let winterHeaterFactorApplied = false;
 
   const inverters: Node[] = [];
+  const manualPumpConsumerIds: string[] = [];
+  const manualBoilerConsumerIds: string[] = [];
 
   for (const node of nodes) {
     const data = node.data as Record<string, unknown> | undefined;
+    if (isLikelyWaterPumpConsumer(node)) {
+      manualPumpConsumerIds.push(node.id);
+    }
+    if (isLikelyElectricBoilerConsumer(node)) {
+      manualBoilerConsumerIds.push(node.id);
+    }
     if (node.type === 'consumer') {
       const watts = readNonNegativeNumber(data?.watts);
       const hours = readNonNegativeNumber(data?.hours);
@@ -252,8 +387,10 @@ function computeConsumption(
       if (watts > 0 && hours > maxAcHours) {
         maxAcHours = hours;
       }
-      acConsumersAh += ((watts / sysVoltage) * hours) / VDE_INVERTER_EFFICIENCY;
-    } else if (node.type === 'inverter') {
+      const inverterEff = resolveConsumer230vEfficiency(node, nodes, edges).fraction;
+      rawAcConsumersWh += watts * hours;
+      acConsumersAh += ((watts / sysVoltage) * hours) / inverterEff;
+    } else if (node.type === 'inverter' || node.type === 'powerstation') {
       inverters.push(node);
     }
   }
@@ -268,70 +405,127 @@ function computeConsumption(
     inverterIdleAh += (idleWatts * activeHours) / sysVoltage;
   }
 
-  const totalAh = dcConsumersAh + acConsumersAh + inverterIdleAh;
+  let effectiveInverterEfficiency = DEFAULT_CONVERTER_EFFICIENCY_FRACTION.inverter;
+  const acConsumersWh = acConsumersAh * sysVoltage;
+  if (rawAcConsumersWh > 0 && acConsumersWh > 0) {
+    effectiveInverterEfficiency = rawAcConsumersWh / acConsumersWh;
+  } else if (inverters.length > 0) {
+    let weightedSum = 0;
+    let totalPower = 0;
+    let fallbackSum = 0;
+    for (const inv of inverters) {
+      const data = inv.data as Record<string, unknown> | undefined;
+      const eff = converterEfficiencyFraction('inverter', data?.efficiency);
+      const power = readNonNegativeNumber(data?.continuousPower ?? data?.watts);
+      fallbackSum += eff;
+      if (power > 0) {
+        weightedSum += power * eff;
+        totalPower += power;
+      }
+    }
+    effectiveInverterEfficiency = totalPower > 0 ? weightedSum / totalPower : fallbackSum / inverters.length;
+  }
+
+  const duplicateWaterLoads: DuplicateWaterLoadNotice[] = [];
+  for (const wNode of waterNodes) {
+    const wData = wNode.data as Record<string, unknown> | undefined;
+    if (wData?.syncToEnergyBalance !== true) continue;
+    const ah = syncedWaterNodeDailyAh(wNode, sysVoltage);
+    if (ah > 0) {
+      waterLoadsAh += ah;
+    }
+    const label = safeText(wData.label) || (wNode.type === 'boiler' ? 'Boiler' : 'Wasserpumpe');
+    if (wNode.type === 'pump' && manualPumpConsumerIds.length > 0) {
+      duplicateWaterLoads.push({
+        waterNodeId: wNode.id,
+        waterNodeType: 'pump',
+        waterNodeLabel: label,
+        matchingElectricNodeIds: [...manualPumpConsumerIds],
+      });
+    } else if (
+      wNode.type === 'boiler' &&
+      isElectricBoilerHeatSource(wData.boilerHeatSource) &&
+      manualBoilerConsumerIds.length > 0
+    ) {
+      duplicateWaterLoads.push({
+        waterNodeId: wNode.id,
+        waterNodeType: 'boiler',
+        waterNodeLabel: label,
+        matchingElectricNodeIds: [...manualBoilerConsumerIds],
+      });
+    }
+  }
+
+  const totalAh = dcConsumersAh + acConsumersAh + inverterIdleAh + waterLoadsAh;
 
   return {
     breakdown: {
       dcConsumersAh,
       dcConsumersWh: dcConsumersAh * sysVoltage,
       acConsumersAh,
-      acConsumersWh: acConsumersAh * sysVoltage,
+      acConsumersWh,
       inverterIdleAh,
       inverterIdleWh: inverterIdleAh * sysVoltage,
+      waterLoadsAh,
+      waterLoadsWh: waterLoadsAh * sysVoltage,
       totalAh,
       totalWh: totalAh * sysVoltage,
     },
     winterHeaterFactorApplied,
+    effectiveInverterEfficiency,
+    duplicateWaterLoads,
   };
 }
 
-function computeBatteryStats(
+export function computeBatteryStats(
   nodes: readonly Node[],
-  dailyConsumptionAh: number
-): {
-  nominalCapacityAh: number;
-  usableCapacityAh: number;
-  effectiveDod: number;
-  batterySummary: string;
-} {
-  // Starterbatterien strikt ausschließen (K1).
-  const houseBatteries = nodes.filter((n) => n.type === 'battery' && !isStarterBatteryNode(n));
-  if (houseBatteries.length === 0) {
+  dailyConsumptionAh: number,
+  sysVoltage: number,
+  precomputedHouseBank?: ReturnType<typeof summarizeHouseBankCapacity>
+): BatteryStatsResult {
+  const averageSystemCurrentA = dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0;
+  const base = precomputedHouseBank ?? summarizeHouseBankCapacity(nodes, { averageSystemCurrentA });
+
+  let psNominalAh = 0;
+  let psUsableAh = 0;
+  let psWeightedDod = 0;
+  let psTotalWh = 0;
+  const psChemistries = new Set<string>();
+
+  for (const node of nodes) {
+    if (node.type !== 'powerstation') continue;
+    const data = node.data as Record<string, unknown> | undefined;
+    const wh = readNonNegativeNumber(data?.capacityWh);
+    if (wh <= 0) continue;
+    const chem =
+      typeof data?.chemistry === 'string' && data.chemistry in VDE_BATTERY_DOD ? data.chemistry : 'LiFePO4';
+    const dod = VDE_BATTERY_DOD[chem as keyof typeof VDE_BATTERY_DOD] ?? 0.9;
+    const ah = wh / sysVoltage;
+    psTotalWh += wh;
+    psNominalAh += ah;
+    psUsableAh += ah * dod;
+    psWeightedDod += ah * dod;
+    psChemistries.add(chem);
+  }
+
+  if (psNominalAh <= 0) {
     return {
-      nominalCapacityAh: 0,
-      usableCapacityAh: 0,
-      effectiveDod: VDE_DOD_REFERENCE,
-      batterySummary: 'Keine Aufbaubatterie',
+      nominalCapacityAh: base.nominalCapacityAh,
+      usableCapacityAh: base.usableCapacityAh,
+      effectiveDod: base.effectiveDod,
+      batterySummary: base.batterySummary,
     };
   }
 
-  const averageSystemCurrentA = dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0;
-  const shareA = averageSystemCurrentA / houseBatteries.length;
-
-  let nominalCapacityAh = 0;
-  let usableCapacityAh = 0;
-  let weightedDodSum = 0;
-  const chemistries = new Set<string>();
-
-  for (const batteryNode of houseBatteries) {
-    const data = batteryNode.data as Record<string, unknown> | undefined;
-    const capacityAh = readNonNegativeNumber(data?.capacity);
-    const chemistry = normalizeBatteryChemistry(data?.chemistry) ?? 'LiFePO4';
-    const dod = VDE_BATTERY_DOD[chemistry] ?? VDE_DOD_REFERENCE;
-
-    nominalCapacityAh += capacityAh;
-    weightedDodSum += capacityAh * dod;
-    usableCapacityAh += usableCapacityWithPeukertAh(capacityAh, dod, shareA, peukertExponentOf(data));
-    if (capacityAh > 0) {
-      chemistries.add(chemistry);
-    }
-  }
-
-  const effectiveDod = nominalCapacityAh > 0 ? weightedDodSum / nominalCapacityAh : VDE_DOD_REFERENCE;
-  const chemistryLabel =
-    chemistries.size === 1 ? Array.from(chemistries)[0]! : chemistries.size > 1 ? 'Mix' : 'LiFePO4';
-  const roundedCap = Math.round(nominalCapacityAh);
-  const batterySummary = roundedCap > 0 ? `${roundedCap} Ah ${chemistryLabel}` : 'Keine Aufbaubatterie';
+  const nominalCapacityAh = base.nominalCapacityAh + psNominalAh;
+  const usableCapacityAh = base.usableCapacityAh + psUsableAh;
+  const effectiveDod =
+    nominalCapacityAh > 0
+      ? (base.nominalCapacityAh * base.effectiveDod + psWeightedDod) / nominalCapacityAh
+      : base.effectiveDod;
+  const psChemLabel = psChemistries.size === 1 ? Array.from(psChemistries)[0]! : 'Mix';
+  const psLabel = `${Math.round(psTotalWh)} Wh ${psChemLabel} (Powerstation)`;
+  const batterySummary = base.nominalCapacityAh > 0 ? `${base.batterySummary} + ${psLabel}` : psLabel;
 
   return {
     nominalCapacityAh,
@@ -348,11 +542,13 @@ function computeMpptEfficiency(nodes: readonly Node[]): number {
   let mpptCount = 0;
 
   for (const node of nodes) {
-    if (node.type !== 'mpptController') continue;
+    if (node.type !== 'mpptController' && node.type !== 'powerstation') continue;
     const data = node.data as Record<string, unknown> | undefined;
-    const rawEff = readNonNegativeNumber(data?.efficiency);
-    const eff = rawEff > 0 ? Math.min(1, rawEff / 100) : DEFAULT_MPPT_EFFICIENCY;
-    const amps = readNonNegativeNumber(data?.amps);
+    const eff =
+      node.type === 'powerstation'
+        ? DEFAULT_MPPT_EFFICIENCY
+        : converterEfficiencyFraction('mpptController', data?.efficiency);
+    const amps = readNonNegativeNumber(data?.amps ?? data?.maxPvIsc);
     mpptCount += 1;
     fallbackEffSum += eff;
     if (amps > 0) {
@@ -393,7 +589,33 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       ? input.systemVoltage
       : FALLBACK_SYSTEM_VOLTAGE;
 
-  const preset = getSolarYieldPreset(input.scenario.solarPresetId);
+  const usesRegionalMonth = input.scenario.regionId !== undefined || input.scenario.month !== undefined;
+  let regionId: SolarRegionId;
+  let month: SolarMonth;
+  let preset: SolarYieldPreset;
+  let baseYieldKwhPerKwpDay: number;
+  let isWinter: boolean;
+
+  if (usesRegionalMonth) {
+    regionId = input.scenario.regionId ?? DEFAULT_SOLAR_REGION_ID;
+    month =
+      input.scenario.month ??
+      (input.scenario.solarPresetId
+        ? regionAndMonthForPreset(input.scenario.solarPresetId).month
+        : DEFAULT_SUMMER_MONTH);
+    preset = getSolarYieldPreset(input.scenario.solarPresetId ?? presetForRegionMonth(regionId, month));
+    baseYieldKwhPerKwpDay = getMonthlyFlatRoofYield(regionId, month);
+    isWinter = regionId !== 'southern_europe' && isWinterMonth(month);
+  } else {
+    preset = getSolarYieldPreset(input.scenario.solarPresetId ?? 'summer_central_eu');
+    const mapped = regionAndMonthForPreset(preset.id);
+    regionId = mapped.regionId;
+    month = mapped.month;
+    baseYieldKwhPerKwpDay = preset.yieldKwhPerKwpDay;
+    isWinter = preset.isWinter;
+  }
+
+  const regionProfile = getSolarRegion(regionId);
   const manualYield =
     input.scenario.manualYieldKwhPerKwpDay !== undefined &&
     Number.isFinite(input.scenario.manualYieldKwhPerKwpDay) &&
@@ -401,15 +623,22 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       ? input.scenario.manualYieldKwhPerKwpDay
       : undefined;
   const isManualYield = manualYield !== undefined;
-  const effectiveYieldKwhPerKwpDay = isManualYield ? manualYield : preset.yieldKwhPerKwpDay;
+  const effectiveYieldKwhPerKwpDay = isManualYield ? manualYield : baseYieldKwhPerKwpDay;
 
-  const { breakdown: consumption, winterHeaterFactorApplied } = computeConsumption(
-    input.nodes,
-    sysVoltage,
-    preset.isWinter
-  );
+  const canReusePrecomputed = input.precomputed !== undefined && input.precomputed.isWinter === isWinter;
 
-  const battery = computeBatteryStats(input.nodes, consumption.totalAh);
+  const {
+    breakdown: consumption,
+    winterHeaterFactorApplied,
+    effectiveInverterEfficiency,
+    duplicateWaterLoads,
+  } = canReusePrecomputed
+    ? input.precomputed!.consumption
+    : computeConsumption(input.nodes, input.edges, input.waterNodes ?? [], sysVoltage, isWinter);
+
+  const battery = canReusePrecomputed
+    ? input.precomputed!.battery
+    : computeBatteryStats(input.nodes, consumption.totalAh, sysVoltage);
   const dodLimitPercent = Math.round(battery.effectiveDod * 100);
   const dodFloorPercent = Math.max(0, Math.min(100, 100 - dodLimitPercent));
 
@@ -419,10 +648,11 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
   const solarWh = installedSolarWp * effectiveYieldKwhPerKwpDay * mpptEfficiency;
   const solarAh = solarWh / sysVoltage;
 
-  // B2B-Fahrtladung (dcdcCharger) & AC-Landstrom (acBatteryCharger / charger)
+  // B2B-Fahrtladung (dcdcCharger) & AC-Landstrom (acBatteryCharger / Kombi-WR)
   const drivingOverride = readOptionalHours(input.scenario.drivingHoursOverride);
   const shoreOverride = readOptionalHours(input.scenario.shoreHoursOverride);
   const shoreEnabled = input.scenario.shoreChargingEnabled !== false;
+  const hasShorePowerNode = input.nodes.some((n) => n.type === 'shorePower');
 
   let b2bDrivingAh = 0;
   let shoreAcAh = 0;
@@ -440,7 +670,7 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       if (nodeHours > maxNodeDrivingHours) maxNodeDrivingHours = nodeHours;
       const effectiveHours = drivingOverride !== undefined ? drivingOverride : nodeHours;
       b2bDrivingAh += (amps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
-    } else if (node.type === 'acBatteryCharger' || node.type === 'charger') {
+    } else if (node.type === 'acBatteryCharger') {
       hasShoreCharger = true;
       const amps = readNonNegativeNumber(data?.amps);
       const nodeHours = readOptionalHours(data?.hours) ?? 0;
@@ -451,13 +681,45 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
       }
     } else if (node.type === 'inverter') {
       const chargerAmps = readNonNegativeNumber(data?.chargerAmps);
-      if (chargerAmps > 0) {
+      if (chargerAmps > 0 && hasShorePowerNode) {
         hasShoreCharger = true;
-        const nodeHours = readOptionalHours(data?.hours) ?? 0;
-        if (nodeHours > maxNodeShoreHours) maxNodeShoreHours = nodeHours;
+        // Dediziertes `shoreHours`-Feld nutzen — `data.hours` sind die Leerlauf-/Betriebsstunden des Wechselrichters.
+        const nodeShoreHours = readOptionalHours(data?.shoreHours) ?? 0;
+        if (nodeShoreHours > maxNodeShoreHours) maxNodeShoreHours = nodeShoreHours;
         if (shoreEnabled) {
-          const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeHours;
+          const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeShoreHours;
           shoreAcAh += (chargerAmps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+        }
+      }
+    } else if (node.type === 'electroblock') {
+      const amps = readNonNegativeNumber(data?.amps);
+      if (amps > 0 && hasShorePowerNode) {
+        hasShoreCharger = true;
+        const nodeShoreHours = readOptionalHours(data?.shoreHours) ?? readOptionalHours(data?.hours) ?? 0;
+        if (nodeShoreHours > maxNodeShoreHours) maxNodeShoreHours = nodeShoreHours;
+        if (shoreEnabled) {
+          const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeShoreHours;
+          shoreAcAh += (amps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+        }
+      }
+    } else if (node.type === 'powerstation') {
+      if (hasShorePowerNode) {
+        const chargerAmps = readNonNegativeNumber(data?.chargerAmps);
+        const acInAmps = readNonNegativeNumber(data?.acInputLimitAmps);
+        const dcChargeAmps =
+          chargerAmps > 0
+            ? chargerAmps
+            : acInAmps > 0
+              ? (acInAmps * 230 * 0.9) / sysVoltage
+              : readNonNegativeNumber(data?.maxDcInAmps);
+        if (dcChargeAmps > 0) {
+          hasShoreCharger = true;
+          const nodeShoreHours = readOptionalHours(data?.shoreHours) ?? 0;
+          if (nodeShoreHours > maxNodeShoreHours) maxNodeShoreHours = nodeShoreHours;
+          if (shoreEnabled) {
+            const effectiveHours = shoreOverride !== undefined ? shoreOverride : nodeShoreHours;
+            shoreAcAh += (dcChargeAmps * effectiveHours) / VDE_CHARGE_DERATING_FACTOR;
+          }
         }
       }
     }
@@ -535,6 +797,61 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
     };
   }) as [DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint, DaySocPoint];
 
+  // 12-Monats-Autarkieübersicht (Jan–Dez) für die aktive Reiseregion
+  const altConsumptionData = computeConsumption(
+    input.nodes,
+    input.edges,
+    input.waterNodes ?? [],
+    sysVoltage,
+    !isWinter
+  );
+  const altBattery = computeBatteryStats(input.nodes, altConsumptionData.breakdown.totalAh, sysVoltage);
+
+  const monthlyAutonomy: MonthlyAutonomyEntry[] = SOLAR_MONTHS.map((m) => {
+    const mIsWinter = regionId !== 'southern_europe' && isWinterMonth(m);
+    const mConsumption = mIsWinter === isWinter ? consumption : altConsumptionData.breakdown;
+    const mBattery = mIsWinter === isWinter ? battery : altBattery;
+    const mYield = getMonthlyFlatRoofYield(regionId, m);
+    const mSolarWh = installedSolarWp * mYield * mpptEfficiency;
+    const mSolarAh = mSolarWh / sysVoltage;
+    const mTotalRechargeAh = mSolarAh + b2bDrivingAh + shoreAcAh;
+    const mNetAh = mTotalRechargeAh - mConsumption.totalAh;
+    const mNetWh = mNetAh * sysVoltage;
+
+    let mStatus: EnergyBalanceStatus;
+    let mAutonomyDays: number | null;
+    if (mConsumption.totalAh <= 0) {
+      mStatus = 'no_consumption';
+      mAutonomyDays = null;
+    } else if (mNetAh >= 0) {
+      mStatus = 'self_sustaining';
+      mAutonomyDays = null;
+    } else {
+      mStatus = 'deficit';
+      mAutonomyDays = mBattery.usableCapacityAh > 0 ? mBattery.usableCapacityAh / -mNetAh : 0;
+    }
+
+    return {
+      month: m,
+      monthLabel: MONTH_LABELS_DE[m],
+      monthShortLabel: MONTH_SHORT_LABELS_DE[m],
+      monthInitial: MONTH_INITIALS_DE[m],
+      yieldKwhPerKwpDay: mYield,
+      dailySolarWh: mSolarWh,
+      dailySolarAh: mSolarAh,
+      dailyConsumptionAh: mConsumption.totalAh,
+      dailyRechargeAh: mTotalRechargeAh,
+      netBalanceAh: mNetAh,
+      netBalanceWh: mNetWh,
+      status: mStatus,
+      isSelfSustaining: mStatus === 'self_sustaining',
+      autonomyDays: mAutonomyDays,
+    };
+  });
+
+  const activeMonthLabel = MONTH_LABELS_DE[month];
+  const activeMonthShortLabel = MONTH_SHORT_LABELS_DE[month];
+
   return {
     status,
     consumption,
@@ -547,15 +864,32 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
     batterySummary: battery.batterySummary,
     fiveDaySoc: socPoints,
     firstDodBreachDay,
+    monthlyAutonomy,
+    duplicateWaterLoads,
     assumptions: {
       presetId: preset.id,
-      presetLabel: isManualYield ? 'Manueller Ertrag' : preset.label,
-      presetCaption: isManualYield ? 'Benutzerdefiniert' : preset.caption,
+      presetLabel: isManualYield
+        ? 'Manueller Ertrag'
+        : usesRegionalMonth
+          ? `${regionProfile.label} · ${activeMonthLabel}`
+          : preset.label,
+      presetCaption: isManualYield
+        ? 'Manuell'
+        : usesRegionalMonth
+          ? `${activeMonthLabel} · Flachdach`
+          : preset.caption,
+      regionId,
+      regionLabel: regionProfile.label,
+      regionLatitudeLabel: regionProfile.latitudeLabel,
+      month,
+      monthLabel: activeMonthLabel,
+      monthShortLabel: activeMonthShortLabel,
+      mountingType: 'Flachdach',
       yieldKwhPerKwpDay: effectiveYieldKwhPerKwpDay,
       isManualYield,
       installedSolarWp,
       mpptEfficiency,
-      inverterEfficiency: VDE_INVERTER_EFFICIENCY,
+      inverterEfficiency: effectiveInverterEfficiency,
       chargeDeratingFactor: VDE_CHARGE_DERATING_FACTOR,
       drivingHours: effectiveDrivingHours,
       shoreHours: effectiveShoreHours,

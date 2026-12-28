@@ -136,4 +136,31 @@ describe('RecoverySnapshotsPanel', () => {
     act(() => undefined);
     expect(screen.queryByTestId('recovery-snapshots')).toBeNull();
   });
+
+  it('lässt sich über einen 44x44-Schließen-Knopf ausblenden und erscheint bei einer neuen Sicherung automatisch wieder', () => {
+    writePlannerRecovery(KEY, plan('a'), 'conflict');
+    const { rerender } = render(<RecoverySnapshotsPanel />);
+
+    const panel = screen.getByTestId('recovery-snapshots');
+    expect(panel.className).toContain('right-4');
+    expect(panel.className).not.toContain('left-1/2');
+    const list = panel.querySelector('ul');
+    expect(list?.className).toContain('max-h-[40dvh]');
+    expect(list?.className).toContain('overflow-y-auto');
+
+    const closeBtn = screen.getByRole('button', { name: 'Gesicherte Stände schließen' });
+    expect(closeBtn.className).toContain('h-11');
+    expect(closeBtn.className).toContain('w-11');
+
+    fireEvent.click(closeBtn);
+    expect(screen.queryByTestId('recovery-snapshots')).toBeNull();
+
+    // Neue Sicherung trifft später ein → Panel erscheint automatisch wieder.
+    act(() => {
+      writePlannerRecovery(KEY, plan('b'), 'write-failed');
+    });
+    rerender(<RecoverySnapshotsPanel />);
+    expect(screen.getByTestId('recovery-snapshots')).toBeInTheDocument();
+    expect(screen.getByText(/nach Schreibfehler/)).toBeInTheDocument();
+  });
 });

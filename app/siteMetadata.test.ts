@@ -20,7 +20,31 @@ describe('pageMetadata', () => {
 
   it('verweist auf die eigene Adresse', () => {
     expect(minimal.alternates?.canonical).toBe(siteUrl('/tools/dach/'));
+    expect(minimal.alternates?.types?.['text/markdown']).toEqual([
+      {
+        url: siteUrl('/tools/dach.md'),
+        title: 'Dach-Planer (Markdown)',
+      },
+    ]);
     expect(minimal.openGraph?.url).toBe(siteUrl('/tools/dach/'));
+  });
+
+  it('setzt keinen text/markdown-Verweis für noindex- oder Weiterleitungsseiten', () => {
+    const noindex = pageMetadata({
+      title: 'Intern',
+      description: 'Nicht indexierbar.',
+      path: '/ki-assistent/',
+      index: false,
+    });
+    expect(noindex.alternates?.types).toBeUndefined();
+
+    const alias = pageMetadata({
+      title: 'Alias',
+      description: 'Weiterleitung.',
+      path: '/ueber-werft/',
+      canonicalPath: '/ueber-12v-planer/',
+    });
+    expect(alias.alternates?.types).toBeUndefined();
   });
 
   it('gibt ein vollständiges Vorschaubild an, wenn keines übergeben wird', () => {

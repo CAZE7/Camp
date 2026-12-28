@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatNumberDe } from './formatNumber';
+import { formatFixedComma, formatFixedDe, formatNumberDe } from './formatNumber';
 
 /**
  * L18 (Layout-Runde 27.10.2026): Die Bauteilkarten renderten Rohwerte
@@ -38,5 +38,32 @@ describe('formatNumberDe (L18 — deutsche Zahlen auf Bauteilkarten)', () => {
     expect(formatNumberDe(Number.NaN)).toBe('—');
     expect(formatNumberDe(Number.POSITIVE_INFINITY)).toBe('—');
     expect(formatNumberDe(undefined, 2, 'nicht angegeben')).toBe('nicht angegeben');
+  });
+});
+
+describe('formatFixedDe', () => {
+  it('behält feste Nachkommastellen inklusive führender/nachfolgender Nullen bei', () => {
+    expect(formatFixedDe(6, 1)).toBe('6,0');
+    expect(formatFixedDe(23, 1)).toBe('23,0');
+    expect(formatFixedDe(0, 2)).toBe('0,00');
+    expect(formatFixedDe(12, 0)).toBe('12');
+  });
+
+  it('gruppiert Tausender in deutscher Schreibweise und rundet korrekt', () => {
+    expect(formatFixedDe(1500, 0)).toBe('1.500');
+    expect(formatFixedDe(93520, 0)).toBe('93.520');
+    expect(formatFixedDe(1234.5, 2)).toBe('1.234,50');
+    expect(formatFixedDe(1.006, 2)).toBe('1,01');
+  });
+});
+
+describe('formatFixedComma', () => {
+  it('formatiert ICU-unabhängig mit Dezimalkomma und ohne Tausendergruppen', () => {
+    expect(formatFixedComma(1500, 1)).toBe('1500,0');
+    expect(formatFixedComma(1500, 0)).toBe('1500');
+    expect(formatFixedComma(6)).toBe('6,0');
+    expect(formatFixedComma(2.5)).toBe('2,5');
+    expect(formatFixedComma(0.36, 2)).toBe('0,36');
+    expect(formatFixedComma(0, 1)).toBe('0,0');
   });
 });

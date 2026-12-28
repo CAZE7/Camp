@@ -17,7 +17,7 @@ const cleanSource = '<p>Speicherdauer: 14 Monate.</p>';
 const placeholderSource = '<p>Sie wird vor dem Livegang hier ergänzt.</p>';
 
 describe('checkPrivacyNotice', () => {
-  it('akzeptiert eine echte Frist, Rechtsprüfung und platzhalterfreien Text als released', () => {
+  it('klassifiziert eine echte Frist, Rechtsprüfung und platzhalterfreien Text als released', () => {
     const result = checkPrivacyNotice(released, cleanSource);
     expect(result.status).toBe('released');
     expect(result.ok).toBe(true);

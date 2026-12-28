@@ -1436,6 +1436,150 @@ describe('Wechselrichter-Anlaufspitze (ELE-011)', () => {
     expect(unknown?.focusId).toBe('inv-1');
     expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge')).toBe(false);
   });
+
+  it('warnt an einer Powerstation bei überschrittener surgePower und meldet fehlende surgePower als ungeprüft', () => {
+    const nodes: Node[] = [
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'EcoFlow DELTA 2',
+          continuousPower: 1800,
+          surgePower: 2700,
+          concurrentDevices: ['compressor', 'kettle'],
+        },
+      },
+      {
+        id: 'compressor',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Klimagerät', watts: 500, loadCategory: 'compressor' },
+      },
+      {
+        id: 'kettle',
+        type: 'consumer230v',
+        position: { x: 300, y: 120 },
+        data: { label: 'Wasserkocher', watts: 500, loadCategory: 'resistive' },
+      },
+    ];
+
+    // Anlaufspitze: 500 * 5 + 500 = 3000 W > 2700 W
+    const { result } = renderHook(() => useLiveValidation(nodes, []));
+    const surgeWarning = result.current.find(
+      (w) => w.ruleId === 'ELE-011-inverter-surge' && w.focusId === 'ps-1'
+    );
+    expect(surgeWarning).toBeDefined();
+    expect(surgeWarning?.type).toBe('warning');
+    expect(surgeWarning?.measuredValue).toBe('3000 W');
+    expect(surgeWarning?.expectedValue).toBe('max. 2700 W');
+    expect(surgeWarning?.title).toContain('Powerstation');
+
+    // Fehlende surgePower -> ELE-011-inverter-surge-unknown
+    const nodesMissingSurge: Node[] = nodes.map((n) =>
+      n.id === 'ps-1' ? { ...n, data: { ...n.data, surgePower: undefined } } : n
+    );
+    const { result: missingResult } = renderHook(() => useLiveValidation(nodesMissingSurge, []));
+    const unknown = missingResult.current.find(
+      (w) => w.ruleId === 'ELE-011-inverter-surge-unknown' && w.focusId === 'ps-1'
+    );
+    expect(unknown).toBeDefined();
+    expect(unknown?.unverified).toBe(true);
+    expect(unknown?.status).toBe('incomplete');
+    expect(unknown?.title).toContain('Powerstation');
+  });
+
+  it('prüft AMP-008 & AMP-009 auf Powerstation-Knoten, dedupliziert gegen verificationWarnings und ignoriert reine maxDcInAmps-Powerstations', () => {
+    const nodes: Node[] = [
+      {
+        id: 'shore-1',
+        type: 'shorePower',
+        position: { x: 0, y: 0 },
+        data: { label: 'Landstrom', rating: 16, hasRcd: true, rcdType: 'A', systemForm: 'TN-S' },
+      },
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 300, y: 0 },
+        data: {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          continuousPower: 2400,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 10,
+          acInputLimitAmps: 10,
+          chargerAmps: 100,
+        },
+      },
+      {
+        id: 'coffee-1',
+        type: 'consumer230v',
+        position: { x: 600, y: 0 },
+        data: { label: 'Kaffeemaschine', watts: 1200 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-in',
+        source: 'shore-1',
+        sourceHandle: 'plus',
+        target: 'ps-1',
+        targetHandle: 'ac_in',
+        type: 'cableEdge',
+        data: { length: 2, crossSection: 2.5, fuseSize: 16, edgeDomain: 'AC_230V' },
+      },
+      {
+        id: 'e-out',
+        source: 'ps-1',
+        sourceHandle: 'ac_out',
+        target: 'coffee-1',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1.5, crossSection: 2.5, fuseSize: 10, edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    // Mit regulärer Verifikation: genau eine AMP-008- und genau eine AMP-009-Warnung (keine Duplikate)
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const amp008 = result.current.filter(
+      (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ps-1'
+    );
+    const amp009 = result.current.filter(
+      (w) => w.ruleId === 'AMP-009-ac-input-limit' && w.focusId === 'ps-1'
+    );
+    expect(amp008).toHaveLength(1);
+    expect(amp008[0]?.category).toBe('safety');
+    expect(amp009).toHaveLength(1);
+    expect(amp009[0]?.category).toBe('safety');
+
+    // Ohne Kombi-Felder (nur maxDcInAmps gesetzt) darf AMP-009 NICHT ausgelöst werden
+    const dcOnlyNodes: Node[] = nodes.map((n) =>
+      n.id === 'ps-1'
+        ? {
+            ...n,
+            data: {
+              label: 'DC-Only Powerstation',
+              capacityWh: 1024,
+              chemistry: 'LiFePO4',
+              nominalVoltage: 12,
+              continuousPower: 1800,
+              maxDcInAmps: 60,
+              hasTransferSwitch: false,
+            },
+          }
+        : n
+    );
+    const { result: dcOnlyResult } = renderHook(() => useLiveValidation(dcOnlyNodes, edges));
+    expect(
+      dcOnlyResult.current.some(
+        (w) =>
+          (w.ruleId === 'AMP-008-transfer-switch-ampacity' || w.ruleId === 'AMP-009-ac-input-limit') &&
+          w.focusId === 'ps-1'
+      )
+    ).toBe(false);
+  });
 });
 
 describe('Lichtmaschine & Euro-6-Steuerung (ALT-001 / ALT-002)', () => {
@@ -1778,5 +1922,184 @@ describe('Netzvorrangschaltung (ATS) & Kombi-Wechselrichter AC-Grenzen im Live-R
     );
     expect(atsWarnings).toHaveLength(1);
     expect(inputWarnings).toHaveLength(1);
+  });
+});
+
+describe('NET-004-ac-backfeed im manuellen Live-Report ohne AutoWireReport', () => {
+  it('zeigt eine kritische Sicherheitswarnung bei paralleler Einspeisung von Landstrom und Wechselrichter auf einen consumer230v', () => {
+    const nodes: Node[] = [
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 0, y: 160 },
+        data: { label: 'Wechselrichter', continuousPower: 1500 },
+      },
+      {
+        id: 'tv',
+        type: 'consumer230v',
+        position: { x: 320, y: 80 },
+        data: { label: 'Steckdose', watts: 800 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-shore-tv',
+        source: 'shore',
+        target: 'tv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+      {
+        id: 'e-inv-tv',
+        source: 'inv',
+        target: 'tv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const backfeedWarnings = result.current.filter((w) => w.ruleId === 'NET-004-ac-backfeed');
+    expect(backfeedWarnings).toHaveLength(1);
+    expect(backfeedWarnings[0]).toMatchObject({
+      type: 'critical',
+      category: 'safety',
+      severity: 'critical',
+      status: 'violated',
+      focusId: 'tv',
+      focusType: 'node',
+    });
+  });
+
+  it('zeigt keine NET-004-ac-backfeed Warnung bei verriegelter Netzvorrangschaltung (interlocked: true)', () => {
+    const nodes: Node[] = [
+      { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 0, y: 160 },
+        data: { label: 'Wechselrichter', continuousPower: 1500 },
+      },
+      {
+        id: 'ats',
+        type: 'transferSwitch',
+        position: { x: 200, y: 80 },
+        data: { label: 'ATS', transferSwitchAmps: 16, interlocked: true },
+      },
+      {
+        id: 'tv',
+        type: 'consumer230v',
+        position: { x: 400, y: 80 },
+        data: { label: 'Steckdose', watts: 800 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'shore',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_shore_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+      {
+        id: 'e2',
+        source: 'inv',
+        target: 'ats',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_inv_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+      {
+        id: 'e3',
+        source: 'ats',
+        target: 'tv',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    expect(result.current.filter((w) => w.ruleId === 'NET-004-ac-backfeed')).toEqual([]);
+  });
+});
+
+describe('AMP-010 & AMP-011 Live-Validierung für Sammelschienen und Batterie-Shunts', () => {
+  it('meldet fehlende Ratings als ungeprüft und Überlastung als kritisch ohne Duplikate zu Pass 3', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', role: 'house', capacity: 200, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bus-plus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus Busbar', role: 'positive', rating: 50 },
+      },
+      {
+        id: 'shunt-1',
+        type: 'shunt',
+        position: { x: 200, y: 120 },
+        data: { label: 'Smart Shunt' },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 420, y: 0 },
+        data: { label: 'Großlast', watts: 1200, hours: 1 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'bus-plus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 35, fuseSize: 125 },
+      },
+      {
+        id: 'e2',
+        source: 'bus-plus',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35, fuseSize: 125 },
+      },
+      {
+        id: 'e3',
+        source: 'bat',
+        target: 'shunt-1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 0.5, crossSection: 35 },
+      },
+      {
+        id: 'e4',
+        source: 'shunt-1',
+        target: 'load',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const busWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-plus'
+    );
+    const shuntWarnings = result.current.filter(
+      (w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-1'
+    );
+    expect(busWarnings).toHaveLength(1);
+    expect(shuntWarnings).toHaveLength(1);
+    expect(shuntWarnings[0]!.unverified).toBe(true);
   });
 });

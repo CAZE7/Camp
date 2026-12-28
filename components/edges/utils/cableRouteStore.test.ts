@@ -1,8 +1,12 @@
+import React from 'react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Position, type Edge, type Node } from '@xyflow/react';
+import { Position, ReactFlowProvider, useStoreApi, type Edge, type Node } from '@xyflow/react';
 import {
+  CableRouteSync,
   clearCableRoutes,
   computeCableRouteFinalValidation,
+  createCableRouteSignatureSelector,
   createThrottledRunner,
   edgeTopologySignature,
   getCableRoute,
@@ -10,8 +14,11 @@ import {
   nodeLayoutSignature,
   publishCableRoutes,
   publishCableRouteFinalValidation,
+  requestCableRouteOptimization,
   ROUTE_THROTTLE_MS,
+  type CableRouteSignatureSelectorState,
 } from './cableRouteStore';
+import { ROUTING_DEBUG_GLOBAL } from './routingDebug';
 import { collectRoutableNodes } from './routableNodes';
 import type { RouteEdgeRef } from './routeAll';
 import type { RoutableNode } from './nodeGeometry';
@@ -486,5 +493,250 @@ describe('cableRouteStore-Publikation (R-9)', () => {
     publishCableRoutes(new Map());
     expect(getCableRoute('e1')).toBeUndefined();
     clearCableRoutes();
+  });
+
+  it('requestCableRouteOptimization meldet bei null Kanten kein „Kabelführung verbessert.“', () => {
+    clearCableRoutes();
+    const feedbackSpy = vi.fn();
+    window.addEventListener('planner-action-feedback', feedbackSpy);
+    try {
+      render(
+        React.createElement(ReactFlowProvider, {
+          initialNodes: [],
+          initialEdges: [],
+          children: React.createElement(CableRouteSync),
+        })
+      );
+      requestCableRouteOptimization();
+      expect(feedbackSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('planner-action-feedback', feedbackSpy);
+      cleanup();
+      clearCableRoutes();
+    }
+  });
+});
+
+type TestInternalNode = {
+  id: string;
+  type: string;
+  position: { x: number; y: number };
+  measured: { width: number; height: number };
+  data: Record<string, unknown>;
+  internals: {
+    positionAbsolute: { x: number; y: number };
+    handleBounds: {
+      source?: { id: string; x: number; y: number; width: number; height: number; position: Position }[];
+      target?: { id: string; x: number; y: number; width: number; height: number; position: Position }[];
+    };
+  };
+};
+
+const makeInternalNode = (id: string, x: number, y: number): TestInternalNode => ({
+  id,
+  type: 'battery',
+  position: { x, y },
+  measured: { width: 192, height: 120 },
+  data: {},
+  internals: {
+    positionAbsolute: { x, y },
+    handleBounds: {
+      source: [{ id: 'plus', x: 192, y: 24, width: 10, height: 10, position: Position.Right }],
+      target: [{ id: 'minus', x: 0, y: 24, width: 10, height: 10, position: Position.Left }],
+    },
+  },
+});
+
+describe('createCableRouteSignatureSelector Memoisierung', () => {
+  const debugGlobal = globalThis as Record<string, unknown>;
+
+  afterEach(() => {
+    delete debugGlobal[ROUTING_DEBUG_GLOBAL];
+    vi.restoreAllMocks();
+  });
+
+  it('verwendet den Cache bei unveränderten Graph-Referenzen (Pan/Zoom) ohne JSON.stringify', () => {
+    const selector = createCableRouteSignatureSelector();
+    const nodeA = makeInternalNode('a', 0, 0);
+    const nodeB = makeInternalNode('b', 300, 0);
+    const nodeLookup = new Map<string, TestInternalNode>([
+      ['a', nodeA],
+      ['b', nodeB],
+    ]);
+    const edges = [makeEdge('e1', 'a', 'b')];
+    const state: CableRouteSignatureSelectorState = { nodeLookup, edges };
+
+    const first = selector(state);
+    expect(first.diagnosticGeometry).toBe('');
+
+    const stringifySpy = vi.spyOn(JSON, 'stringify');
+    for (let frame = 0; frame < 60; frame += 1) {
+      // Simuliert Viewport-Updates: neues Store-Objekt mit denselben Graph-Referenzen.
+      const next = selector({ nodeLookup, edges });
+      expect(next).toBe(first);
+    }
+    expect(stringifySpy).not.toHaveBeenCalled();
+  });
+
+  it('invalidiert bei in-place-Ersetzung eines Eintrags in nodeLookup', () => {
+    const selector = createCableRouteSignatureSelector();
+    const nodeLookup = new Map<string, TestInternalNode>([
+      ['a', makeInternalNode('a', 0, 0)],
+      ['b', makeInternalNode('b', 300, 0)],
+    ]);
+    const edges = [makeEdge('e1', 'a', 'b')];
+
+    const before = selector({ nodeLookup, edges });
+    nodeLookup.set('a', makeInternalNode('a', 80, 40));
+    const after = selector({ nodeLookup, edges });
+
+    expect(after).not.toBe(before);
+    expect(after.routing).not.toBe(before.routing);
+  });
+
+  it('invalidiert bei in-place-Größenänderung von nodeLookup (Add/Delete)', () => {
+    const selector = createCableRouteSignatureSelector();
+    const nodeLookup = new Map<string, TestInternalNode>([
+      ['a', makeInternalNode('a', 0, 0)],
+      ['b', makeInternalNode('b', 300, 0)],
+    ]);
+    const edges = [makeEdge('e1', 'a', 'b')];
+
+    const before = selector({ nodeLookup, edges });
+    nodeLookup.set('c', makeInternalNode('c', 600, 0));
+    const added = selector({ nodeLookup, edges });
+    expect(added.routing).not.toBe(before.routing);
+
+    nodeLookup.delete('c');
+    const removed = selector({ nodeLookup, edges });
+    expect(removed.routing).toBe(before.routing);
+  });
+
+  it('invalidiert bei in-place-Update von internals.positionAbsolute', () => {
+    const selector = createCableRouteSignatureSelector();
+    const nodeA = makeInternalNode('a', 0, 0);
+    const nodeLookup = new Map<string, TestInternalNode>([['a', nodeA]]);
+    const edges: Edge[] = [];
+
+    const before = selector({ nodeLookup, edges });
+    nodeA.internals.positionAbsolute = { x: 45, y: 90 };
+    const after = selector({ nodeLookup, edges });
+
+    expect(after).not.toBe(before);
+    expect(after.routing).not.toBe(before.routing);
+  });
+
+  it('invalidiert bei in-place-Update von internals.handleBounds', () => {
+    const selector = createCableRouteSignatureSelector();
+    const nodeA = makeInternalNode('a', 0, 0);
+    const nodeLookup = new Map<string, TestInternalNode>([['a', nodeA]]);
+    const edges: Edge[] = [];
+
+    const before = selector({ nodeLookup, edges });
+    nodeA.internals.handleBounds = {
+      ...nodeA.internals.handleBounds,
+      source: [{ id: 'plus', x: 192, y: 64, width: 10, height: 10, position: Position.Right }],
+    };
+    const after = selector({ nodeLookup, edges });
+
+    expect(after).not.toBe(before);
+    expect(after.routing).not.toBe(before.routing);
+  });
+
+  it('invalidiert bei in-place-Update von node.measured', () => {
+    const selector = createCableRouteSignatureSelector();
+    const nodeA = makeInternalNode('a', 0, 0);
+    const nodeLookup = new Map<string, TestInternalNode>([['a', nodeA]]);
+    const edges: Edge[] = [];
+
+    const before = selector({ nodeLookup, edges });
+    nodeA.measured = { width: 260, height: 150 };
+    const after = selector({ nodeLookup, edges });
+
+    expect(after).not.toBe(before);
+    expect(after.routing).not.toBe(before.routing);
+  });
+
+  it('invalidiert bei Änderung der edges-Referenz', () => {
+    const selector = createCableRouteSignatureSelector();
+    const nodeLookup = new Map<string, TestInternalNode>([
+      ['a', makeInternalNode('a', 0, 0)],
+      ['b', makeInternalNode('b', 300, 0)],
+    ]);
+    const edgesBefore = [makeEdge('e1', 'a', 'b')];
+    const edgesAfter = [makeEdge('e1', 'a', 'b'), makeEdge('e2', 'b', 'a')];
+
+    const before = selector({ nodeLookup, edges: edgesBefore });
+    const after = selector({ nodeLookup, edges: edgesAfter });
+
+    expect(after).not.toBe(before);
+    expect(after.routing).not.toBe(before.routing);
+  });
+
+  it('invalidiert sofort beim Umschalten von globalThis.__PLANNER_ROUTING_DEBUG__', () => {
+    const selector = createCableRouteSignatureSelector();
+    const nodeLookup = new Map<string, TestInternalNode>([['a', makeInternalNode('a', 0, 0)]]);
+    const edges: Edge[] = [];
+
+    const debugOff = selector({ nodeLookup, edges });
+    expect(debugOff.diagnosticGeometry).toBe('');
+
+    debugGlobal[ROUTING_DEBUG_GLOBAL] = true;
+    const debugOn = selector({ nodeLookup, edges });
+    expect(debugOn).not.toBe(debugOff);
+    expect(debugOn.routing).toBe(debugOff.routing);
+    expect(debugOn.diagnosticGeometry.length).toBeGreaterThan(0);
+
+    debugGlobal[ROUTING_DEBUG_GLOBAL] = false;
+    const debugOffAgain = selector({ nodeLookup, edges });
+    expect(debugOffAgain).not.toBe(debugOn);
+    expect(debugOffAgain.diagnosticGeometry).toBe('');
+  });
+
+  it('trennt Caches zwischen unabhängigen Selektor-Instanzen', () => {
+    const firstSelector = createCableRouteSignatureSelector();
+    const secondSelector = createCableRouteSignatureSelector();
+    const nodeLookup = new Map<string, TestInternalNode>([['a', makeInternalNode('a', 0, 0)]]);
+    const edges: Edge[] = [];
+
+    const a = firstSelector({ nodeLookup, edges });
+    const b = secondSelector({ nodeLookup, edges });
+
+    expect(a).toEqual(b);
+    expect(a).not.toBe(b);
+  });
+
+  it('CableRouteSync führt bei reinen Viewport-Transform-Updates kein JSON.stringify aus', () => {
+    clearCableRoutes();
+    let capturedStore: ReturnType<typeof useStoreApi> | null = null;
+    function StoreProbe() {
+      capturedStore = useStoreApi();
+      return null;
+    }
+
+    try {
+      render(
+        React.createElement(ReactFlowProvider, {
+          initialNodes: [makeNode('a', 0, 0), makeNode('b', 300, 0)],
+          initialEdges: [makeEdge('e1', 'a', 'b')],
+          children: React.createElement(
+            React.Fragment,
+            null,
+            React.createElement(StoreProbe),
+            React.createElement(CableRouteSync)
+          ),
+        })
+      );
+
+      expect(capturedStore).not.toBeNull();
+      const stringifySpy = vi.spyOn(JSON, 'stringify');
+      for (let frame = 1; frame <= 10; frame += 1) {
+        capturedStore!.setState({ transform: [frame * 12, frame * -8, 1 + frame * 0.05] });
+      }
+      expect(stringifySpy).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      clearCableRoutes();
+    }
   });
 });

@@ -1,18 +1,16 @@
 'use client';
 import React from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type DcdcChargerNodeData, type PlannerNodeProps } from './types';
 import { ChargerNodeShell } from './ChargerNodeShell';
+import { ElectricTerminal } from './ElectricTerminal';
+import { isDcdcControlSignal, type DcdcControlSignal } from '../../lib/alternator';
 
-const HANDLE_BASE_STYLE: React.CSSProperties = {
-  background: 'transparent',
-  border: 'none',
-  width: '24px',
-  height: '24px',
-  zIndex: 10,
-  display: 'flex',
-  justifyContent: 'center',
-  alignItems: 'center',
+const DCDC_CONTROL_SIGNAL_LABELS: Record<DcdcControlSignal, string> = {
+  dplus: 'D+ (Lichtmaschine)',
+  ign: 'Zündplus (IGN)',
+  voltage: 'Spannungserkennung',
+  none: 'Kein Steuersignal',
 };
 
 const DcdcChargerNode = function ({
@@ -21,6 +19,12 @@ const DcdcChargerNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<DcdcChargerNodeData>) {
+  const extraMetrics = isDcdcControlSignal(data.controlSignal) ? (
+    <div data-testid="dcdc-control-signal">
+      Steuersignal: {DCDC_CONTROL_SIGNAL_LABELS[data.controlSignal]}
+    </div>
+  ) : null;
+
   return (
     <ChargerNodeShell
       id={id}
@@ -28,75 +32,40 @@ const DcdcChargerNode = function ({
       selected={selected}
       symbolKind="dcdcCharger"
       defaultLabel="Ladebooster (DC-DC)"
+      extraMetrics={extraMetrics}
     >
-      <Handle
+      <ElectricTerminal
+        nodeType="dcdcCharger"
         type="source"
         position={Position.Right}
         id="plus"
+        top="30%"
         isConnectable={isConnectable}
-        style={{ ...HANDLE_BASE_STYLE, top: '30%' }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="dcdcCharger"
         type="source"
         position={Position.Right}
         id="minus"
+        top="70%"
         isConnectable={isConnectable}
-        style={{ ...HANDLE_BASE_STYLE, top: '70%' }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="dcdcCharger"
         type="target"
         position={Position.Left}
         id="plus"
+        top="30%"
         isConnectable={isConnectable}
-        style={{ ...HANDLE_BASE_STYLE, top: '30%' }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
-      <Handle
+      />
+      <ElectricTerminal
+        nodeType="dcdcCharger"
         type="target"
         position={Position.Left}
         id="minus"
+        top="70%"
         isConnectable={isConnectable}
-        style={{ ...HANDLE_BASE_STYLE, top: '70%' }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </ChargerNodeShell>
   );
 };

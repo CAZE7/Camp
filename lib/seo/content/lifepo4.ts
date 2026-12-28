@@ -130,7 +130,7 @@ export const LIFEPO4_CONTENT: SeoPageContent = {
       },
       callout: {
         tone: 'info',
-        text: 'Ladespannung, Temperaturfenster und Zyklenzahlen sind Produktdaten. Der 12V-Planer gibt sie nicht als eigene Werte aus — die Datenblattangabe des Herstellers ist die Quelle.',
+        text: 'Ladespannung, Temperaturfenster und Zyklenzahlen sind Produktdaten. Der 12V-Planer gibt sie nicht als eigene Werte aus — die Datenblattangabe des Herstellers ist die Quelle. Für den konkreten Umbau von AGM auf Lithium, BMS-Abschaltungen und SmartShunt-Verkabelung siehe [Auf LiFePO4 umrüsten](/camper-elektrik/lifepo4-umruesten/).',
       },
     },
     {
@@ -150,6 +150,10 @@ export const LIFEPO4_CONTENT: SeoPageContent = {
       id: 'naechster-schritt',
       heading: 'Nächster Schritt',
       links: [
+        {
+          href: '/camper-elektrik/lifepo4-umruesten/',
+          label: 'Auf LiFePO4 umrüsten: Checkliste, BMS & SmartShunt',
+        },
         { href: '/camper-elektrik/batterie/', label: 'Camper-Batterie dimensionieren' },
         { href: '/camper-elektrik/agm/', label: 'AGM und Gel im Vergleich' },
         { href: '/camper-elektrik/mppt/', label: 'MPPT-Laderegler auslegen' },
@@ -177,6 +181,7 @@ export const LIFEPO4_CONTENT: SeoPageContent = {
   ],
   related: [
     { href: '/camper-elektrik/', label: 'Camper-Elektrik planen — Überblick' },
+    { href: '/camper-elektrik/lifepo4-umruesten/', label: 'Auf LiFePO4 umrüsten: BMS & SmartShunt' },
     { href: '/camper-elektrik/batterie/', label: 'Batterie dimensionieren' },
     { href: '/camper-elektrik/agm/', label: 'AGM und Gel im Camper' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },

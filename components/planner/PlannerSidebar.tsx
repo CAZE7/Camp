@@ -1,6 +1,7 @@
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { Sidebar } from '../Sidebar';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { useShallow } from 'zustand/react/shallow';
 
 interface PlannerSidebarProps {
@@ -21,16 +22,16 @@ interface PlannerSidebarProps {
  * `--planner-sidebar-w` (siehe globals.css), die dieselben Breakpoints kennt.
  */
 export function PlannerSidebar({ onMobileAdd, onCloseMobile }: PlannerSidebarProps) {
-  const { viewMode, isSidebarOpen, toggleSidebar, readOnlyShare } = usePlannerStore(
+  const { viewMode, isSidebarOpen, toggleSidebar } = usePlannerStore(
     useShallow((state) => ({
       viewMode: state.viewMode,
       isSidebarOpen: state.isSidebarOpen,
       toggleSidebar: state.toggleSidebar,
-      readOnlyShare: state.readOnlyShare,
     }))
   );
+  const { canUseComponentPalette } = usePlannerStore(selectPlannerCapabilities);
 
-  if (readOnlyShare) return null;
+  if (!canUseComponentPalette) return null;
 
   return (
     <>

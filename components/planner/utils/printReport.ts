@@ -13,8 +13,15 @@
  *  - Jeder Bericht trägt Entwurf/Softwareprüfung-Status, Planstand, Engine-Version,
  *    Modellgrenzen und den Hinweis, dass dies keine normative Abnahme ist.
  */
+import { formatFixedComma } from '../../nodes/formatNumber';
 import type { BomData } from './bom';
-import { componentTypeInfo, formatCrossSectionDe, lengthsDiverge, sortedCableEntries } from './bom';
+import {
+  componentTypeInfo,
+  formatCrossSectionDe,
+  formatScheduleEndpoint,
+  lengthsDiverge,
+  sortedCableEntries,
+} from './bom';
 import type { ReleaseAssessment } from './releaseStatus';
 import type { VerificationSummary } from './verificationWarnings';
 import { toPlainGerman } from './plainGerman';
@@ -77,12 +84,11 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function num(value: number): string {
-  return value.toFixed(1).replace('.', ',');
-}
-
 const DISCLAIMER =
   'Dieser Bericht ist eine Software-Auswertung des Planungsstands. Er ersetzt keine Prüfung durch eine qualifizierte Elektrofachkraft, keine normative Abnahme und keine Herstellerfreigabe. Offene Angaben und Modellgrenzen sind unten ausgewiesen.';
+
+const WATER_DISCLAIMER =
+  'Dieser Bericht ist eine Planungsübersicht für das Wasser-Gewerk. Er enthält keine fachliche Hydraulik- oder Trinkwasserprüfung — Druck, Durchfluss, Leitungsquerschnitte und Trinkwasserhygiene sind nach Herstellerangaben selbst auszulegen und zu prüfen.';
 
 function statusBlock(assessment: ReleaseAssessment): string {
   const cls = assessment.status === 'gesperrt' ? 'status status-blocked' : 'status';
@@ -101,12 +107,23 @@ function blockersBlock(assessment: ReleaseAssessment): string {
 }
 
 function bomBlock(bom: BomData): string {
-  const components = Object.entries(bom.counts)
-    .map(
-      ([type, count]) =>
-        `<tr><td>${escapeHtml(componentTypeInfo(type).label)}</td><td class="num">${count}</td><td>Stk</td></tr>`
-    )
-    .join('');
+  const components =
+    bom.componentItems && bom.componentItems.length > 0
+      ? bom.componentItems
+          .map((item) => {
+            const meta =
+              item.manufacturer || item.model
+                ? `<br><span class="meta">${escapeHtml([item.manufacturer, item.model].filter(Boolean).join(' · '))}</span>`
+                : '';
+            return `<tr><td>${escapeHtml(item.label)}${meta}</td><td class="num">${item.count}</td><td>Stk</td></tr>`;
+          })
+          .join('')
+      : Object.entries(bom.counts)
+          .map(
+            ([type, count]) =>
+              `<tr><td>${escapeHtml(componentTypeInfo(type).label)}</td><td class="num">${count}</td><td>Stk</td></tr>`
+          )
+          .join('');
   const fuses = (bom.fuses ?? [])
     .map(
       (fuse) => `<tr><td>${escapeHtml(fuse.label)}</td><td class="num">${fuse.count}</td><td>Stk</td></tr>`
@@ -118,16 +135,16 @@ function bomBlock(bom: BomData): string {
       const ret = dcReturn[cs] ?? 0;
       const label =
         ret > 0
-          ? `Leitung ${formatCrossSectionDe(cs)} mm² (inkl. ${num(ret)} m Minus-Rückleitung)`
+          ? `Leitung ${formatCrossSectionDe(cs)} mm² (inkl. ${formatFixedComma(ret)} m Minus-Rückleitung)`
           : `Leitung ${formatCrossSectionDe(cs)} mm²`;
-      return `<tr><td>${escapeHtml(label)}</td><td class="num">${num(meters + ret)}</td><td>m</td></tr>`;
+      return `<tr><td>${escapeHtml(label)}</td><td class="num">${formatFixedComma(meters + ret)}</td><td>m</td></tr>`;
     })
     .join('');
   const acCables = bom.acCableLengths
     ? sortedCableEntries(bom.acCableLengths)
         .map(
           ([cs, meters]) =>
-            `<tr><td>230-V-Mantelleitung 3G ${escapeHtml(formatCrossSectionDe(cs))} mm²</td><td class="num">${num(meters)}</td><td>m</td></tr>`
+            `<tr><td>230-V-Mantelleitung 3G ${escapeHtml(formatCrossSectionDe(cs))} mm²</td><td class="num">${formatFixedComma(meters)}</td><td>m</td></tr>`
         )
         .join('')
     : '';
@@ -140,19 +157,44 @@ function bomBlock(bom: BomData): string {
         `<tr><td>${escapeHtml(item.label)} (Empfehlung)</td><td class="num">${item.count}</td><td>Stk</td></tr>`
     )
     .join('');
-  const pipes = Object.entries(bom.pipeLengths)
-    .map(
-      ([type, meters]) =>
-        `<tr><td>${type === 'gray' ? 'Abwasserrohr' : 'Frischwasserrohr'}</td><td class="num">${num(meters)}</td><td>m</td></tr>`
+  const conduits = (bom.conduits ?? [])
+    .map((entry) =>
+      entry.estimatedLengthM !== null
+        ? `<tr><td>${escapeHtml(entry.label)} (aus Kabelstrecken geschätzt)</td><td class="num">${formatFixedComma(entry.estimatedLengthM)}</td><td>m</td></tr>`
+        : `<tr><td>${escapeHtml(entry.label)}</td><td class="num">${entry.count}</td><td>Stk</td></tr>`
     )
     .join('');
-  const rows = components + fuses + cables + acCables + lugs + recommended + pipes;
+  const pipes =
+    bom.waterPipes && bom.waterPipes.length > 0
+      ? bom.waterPipes
+          .map(
+            (pipe) =>
+              `<tr><td>${escapeHtml(pipe.label)}</td><td class="num">${formatFixedComma(pipe.meters)}</td><td>m</td></tr>`
+          )
+          .join('')
+      : Object.entries(bom.pipeLengths)
+          .map(
+            ([type, meters]) =>
+              `<tr><td>${type === 'gray' ? 'Abwasserrohr' : type === 'hot' ? 'Warmwasserrohr' : 'Frischwasserrohr'}</td><td class="num">${formatFixedComma(meters)}</td><td>m</td></tr>`
+          )
+          .join('');
+  const waterFittings = (bom.waterFittings ?? [])
+    .map((fitting) => {
+      const dim = fitting.innerDiameterMm !== null ? `Ø ${fitting.innerDiameterMm} mm` : 'Ø nicht angegeben';
+      return `<tr><td>Schlauchschellen (W4) &amp; ${fitting.fittingCount} × Fittings (${escapeHtml(dim)})</td><td class="num">${fitting.clampCount}</td><td>Stk</td></tr>`;
+    })
+    .join('');
+  const rows = components + fuses + cables + acCables + conduits + lugs + recommended + pipes + waterFittings;
   const assumptions = bom.lengthAssumptions
     .map((entry) => {
       const text =
         entry.source === 'fallback'
-          ? `${num(entry.meters)} m Platzhalter (keine Länge eingetragen, keine Route)`
-          : `${num(entry.meters)} m verwendet (eingetragen ${entry.storedM !== undefined ? num(entry.storedM) : '–'} m, geroutet ${entry.routedM !== undefined ? num(entry.routedM) : '–'} m${lengthsDiverge(entry) ? ', Abweichung > 10 %' : ''})`;
+          ? entry.meters === 0
+            ? 'keine Kabellängen vorhanden'
+            : `${formatFixedComma(entry.meters)} m Platzhalter (keine Länge eingetragen, keine Route)`
+          : entry.source === 'assumed' && entry.storedM === undefined && entry.routedM === undefined
+            ? `ca. ${formatFixedComma(entry.meters)} m (aus Kabelstrecken geschätzt)`
+            : `${formatFixedComma(entry.meters)} m verwendet (eingetragen ${entry.storedM !== undefined ? formatFixedComma(entry.storedM) : '–'} m, geroutet ${entry.routedM !== undefined ? formatFixedComma(entry.routedM) : '–'} m${lengthsDiverge(entry) ? ', Abweichung > 10 %' : ''})`;
       return `<li><strong>${escapeHtml(entry.label)}</strong>: ${escapeHtml(text)}</li>`;
     })
     .join('');
@@ -160,6 +202,93 @@ function bomBlock(bom: BomData): string {
     <h2>Stückliste</h2>
     ${rows ? `<table><thead><tr><th>Position</th><th class="num">Menge</th><th>Einheit</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>Keine Bauteile oder Leitungen im Plan.</p>'}
     ${assumptions ? `<h3>Längenhinweise</h3><ul>${assumptions}</ul>` : ''}
+  </section>`;
+}
+
+function cableScheduleBlock(bom: BomData): string {
+  const schedule = bom.cableSchedule ?? [];
+  if (schedule.length === 0) return '';
+  const rows = schedule
+    .map((row) => {
+      const dcVoltage = row.displayVoltageV ?? bom.systemVoltageV;
+      const domainLabel =
+        row.domain === 'AC_230V'
+          ? '230 V AC'
+          : row.domain === 'Solar'
+            ? 'Solar'
+            : dcVoltage !== undefined
+              ? `${dcVoltage} V DC`
+              : 'DC';
+      const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
+      const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
+      const dropText = `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %${row.hasDropError ? ' (!)' : ''}`;
+      return `<tr>
+        <td class="mono"><strong>${escapeHtml(row.wireId)}</strong></td>
+        <td>${escapeHtml(fromText)}</td>
+        <td>${escapeHtml(toText)}</td>
+        <td>${escapeHtml(domainLabel)}</td>
+        <td class="num mono">${escapeHtml(formatFixedComma(row.currentA))} A</td>
+        <td class="num mono">${escapeHtml(formatFixedComma(row.lengthM))} m</td>
+        <td class="num mono">${escapeHtml(formatCrossSectionDe(row.crossSectionMm2))} mm²</td>
+        <td class="num mono">${escapeHtml(dropText)}</td>
+        <td class="mono">${escapeHtml(row.fuseLabel)}</td>
+        <td>${escapeHtml(row.terminationSummary)}</td>
+      </tr>`;
+    })
+    .join('');
+  return `<section class="cable-schedule-sheet">
+    <h2>Kabelplan (Punkt-zu-Punkt)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Kabel-ID</th>
+          <th>Von</th>
+          <th>Nach</th>
+          <th>Domäne</th>
+          <th class="num">Strom</th>
+          <th class="num">Länge</th>
+          <th class="num">Querschnitt</th>
+          <th class="num">ΔU</th>
+          <th>Sicherung</th>
+          <th>Anschlüsse (Von / Nach)</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </section>`;
+}
+
+function cableMarkersBlock(bom: BomData): string {
+  const schedule = bom.cableSchedule ?? [];
+  if (schedule.length === 0) return '';
+  const cards = schedule
+    .map((row) => {
+      const cs = `${formatCrossSectionDe(row.crossSectionMm2)} mm²`;
+      const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
+      const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
+      const endAHeader = row.fromPolarity
+        ? `${row.wireId} · Ende A (${row.fromPolarity})`
+        : `${row.wireId} · Ende A`;
+      const endBHeader = row.toPolarity
+        ? `${row.wireId} · Ende B (${row.toPolarity})`
+        : `${row.wireId} · Ende B`;
+      const endA = `<div class="marker-strip">
+        <div class="marker-id">${escapeHtml(endAHeader)}</div>
+        <div class="marker-route">${escapeHtml(fromText)} → ${escapeHtml(toText)}</div>
+        <div class="marker-meta">${escapeHtml(cs)} · ${escapeHtml(row.fromTermination)}</div>
+      </div>`;
+      const endB = `<div class="marker-strip">
+        <div class="marker-id">${escapeHtml(endBHeader)}</div>
+        <div class="marker-route">${escapeHtml(toText)} ← ${escapeHtml(fromText)}</div>
+        <div class="marker-meta">${escapeHtml(cs)} · ${escapeHtml(row.toTermination)}</div>
+      </div>`;
+      return `<div class="marker-pair">${endA}${endB}</div>`;
+    })
+    .join('');
+  return `<section class="markers-sheet">
+    <h2>Kabelmarker (beidseitig zum Ausschneiden)</h2>
+    <p class="meta">Jede Leitung erhält zwei Markierungsstreifen (Ende A am Abgang, Ende B am Ziel) für die eindeutige Zuordnung bei Montage und Wartung.</p>
+    <div class="marker-grid">${cards}</div>
   </section>`;
 }
 
@@ -214,10 +343,8 @@ function planImageBlock(
     const alt = isWater
       ? 'Übersicht der geplanten Wasserinstallation'
       : 'Schaltplan der geplanten Elektroinstallation';
-    // Im Wassermodus darf der Bericht nicht den Eindruck erwecken, die
-    // Wasserplanung sei geprüft. Der Prüfbericht unten betrifft die Elektrik.
     const scopeNote = isWater
-      ? '<p class="meta"><strong>Achtung — unterschiedliche Gewerke:</strong> Diese Übersicht zeigt das <strong>Wasser</strong>-Gewerk. Der Prüfbericht weiter unten bewertet ausschließlich die <strong>Elektrik</strong>. Für die Wasserinstallation (Druck, Durchfluss, Querschnitte) gibt es keine Prüfung; sie ist selbst auszulegen und fachlich abzunehmen.</p>'
+      ? '<p class="meta">Übersicht der geplanten Wasserinstallation (ohne fachliche Hydraulikprüfung).</p>'
       : '<p class="meta">Aufnahme desselben Planstands wie Stückliste und Prüfbericht.</p>';
     return `<section class="plan-sheet">
     <h2>${escapeHtml(heading)}</h2>
@@ -225,13 +352,16 @@ function planImageBlock(
     <img class="plan-image" src="${escapeHtml(image.dataUrl)}" alt="${escapeHtml(alt)}" width="${image.width}" height="${image.height}" style="max-height:${maxHeightMm}mm">
   </section>`;
   }
+  const isWater = viewMode === 'water';
   const reason =
     error ??
-    'Der Schaltplan konnte nicht eingebettet werden. Erzeuge ihn zusätzlich über „Plan als Bild exportieren".';
+    (isWater
+      ? 'Der Wasserplan konnte nicht eingebettet werden. Erzeuge ihn zusätzlich über „Plan als Bild exportieren".'
+      : 'Der Schaltplan konnte nicht eingebettet werden. Erzeuge ihn zusätzlich über „Plan als Bild exportieren".');
   return `<section class="plan-sheet">
-    <h2>Schaltplan</h2>
-    <p><strong>Kein Schaltplanbild in diesem Bericht.</strong> ${escapeHtml(reason)}</p>
-    <p class="meta">Stückliste und Prüfbericht beziehen sich dennoch auf den oben genannten Planstand.</p>
+    <h2>${isWater ? 'Wasserplan (Übersicht)' : 'Schaltplan'}</h2>
+    <p><strong>${isWater ? 'Kein Wasserplanbild in diesem Bericht.' : 'Kein Schaltplanbild in diesem Bericht.'}</strong> ${escapeHtml(reason)}</p>
+    <p class="meta">${isWater ? 'Die Stückliste bezieht sich dennoch auf den aktuellen Wasserplan.' : 'Stückliste und Prüfbericht beziehen sich dennoch auf den oben genannten Planstand.'}</p>
   </section>`;
 }
 
@@ -241,25 +371,41 @@ function planImageBlock(
  */
 export function buildPrintReportHtml(input: PrintReportInput): string {
   const { assessment, bom, summary } = input;
-  const blocked = assessment.status === 'gesperrt';
+  const isWater = input.planViewMode === 'water';
+  const blocked = !isWater && assessment.status === 'gesperrt';
   const planRef = assessment.planFingerprintHash ?? 'kein Planstand (leerer Plan)';
-  const body = [
-    statusBlock(assessment),
-    blockersBlock(assessment),
-    blocked
-      ? '<section><p><strong>Stückliste und Dokument werden nicht ausgegeben, solange kritische Befunde offen sind.</strong></p></section>'
-      : // AUD-004: Plan vor die Stückliste — der Leser sieht zuerst die Anlage,
-        // dann die Materialliste. Bei gesperrtem Plan kein Bild (wie keine BOM).
-        planImageBlock(input.planImage, input.planImageError, input.planViewMode),
-    blocked ? '' : bomBlock(bom),
-    verificationBlock(summary),
-  ].join('\n');
+  const body = isWater
+    ? [
+        statusBlock(assessment),
+        planImageBlock(input.planImage, input.planImageError, 'water'),
+        bomBlock(bom),
+      ].join('\n')
+    : [
+        statusBlock(assessment),
+        blockersBlock(assessment),
+        blocked
+          ? '<section><p><strong>Stückliste und Dokument werden nicht ausgegeben, solange kritische Befunde offen sind.</strong></p></section>'
+          : // AUD-004: Plan vor die Stückliste — der Leser sieht zuerst die Anlage,
+            // dann die Materialliste. Bei gesperrtem Plan kein Bild (wie keine BOM).
+            planImageBlock(input.planImage, input.planImageError, input.planViewMode),
+        blocked ? '' : bomBlock(bom),
+        blocked ? '' : cableScheduleBlock(bom),
+        blocked ? '' : cableMarkersBlock(bom),
+        verificationBlock(summary),
+      ].join('\n');
+  const reportTitle = isWater
+    ? `${input.projectName} – Planungsbericht (Wasser)`
+    : `${input.projectName} – Planungsbericht`;
+  const metaLine = isWater
+    ? `Erzeugt: ${escapeHtml(formatReportTimestamp(input.generatedAt))} · Gewerk: Wasser`
+    : `Erzeugt: ${escapeHtml(formatReportTimestamp(input.generatedAt))} · Planstand: <code>${escapeHtml(planRef)}</code>${summary ? ` · Engine ${escapeHtml(summary.engineVersion)} · Zertifikat ${escapeHtml(summary.certificateHash)}` : ''}`;
+  const disclaimerText = isWater ? WATER_DISCLAIMER : DISCLAIMER;
 
   return `<!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>${escapeHtml(input.projectName)} – Planungsbericht</title>
+<title>${escapeHtml(reportTitle)}</title>
 <style>
   /* Monochromer Druckstil: Der Bericht läuft in einem eigenen Fenster ohne
      App-CSS und ist für Schwarz-Weiß-Druck gedacht. Farbliterale sind hier
@@ -274,6 +420,7 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
   th, td { border: 1px solid gray; padding: 3pt 5pt; text-align: left; vertical-align: top; }
   th { background: whitesmoke; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.5pt; }
   .meta { color: dimgray; font-size: 9pt; }
   .status { border: 1px solid black; padding: 6pt 8pt; margin-top: 8pt; }
   .status-blocked { border: 4px double black; }
@@ -293,14 +440,22 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
      wird — ein unvollständiger Plan ist schlechter als ein kleinerer. */
   .plan-sheet { break-before: page; }
   .plan-image { display: block; width: 100%; height: auto; object-fit: contain; border: 1px solid gray; }
+  .cable-schedule-sheet table { font-size: 9pt; }
+  .markers-sheet { break-before: page; }
+  .marker-grid { display: grid; grid-template-columns: 1fr; gap: 6pt; margin-top: 6pt; }
+  .marker-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6pt; break-inside: avoid-page; }
+  .marker-strip { border: 1px dashed black; padding: 4pt 6pt; }
+  .marker-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 10pt; }
+  .marker-route { font-size: 8.5pt; margin-top: 1pt; }
+  .marker-meta { font-size: 8pt; color: dimgray; margin-top: 1pt; }
   @media print { .print-actions { display: none; } }
 </style>
 </head>
 <body>
-<h1>${escapeHtml(input.projectName)} – Planungsbericht</h1>
-<p class="meta">Erzeugt: ${escapeHtml(formatReportTimestamp(input.generatedAt))} · Planstand: <code>${escapeHtml(planRef)}</code>${summary ? ` · Engine ${escapeHtml(summary.engineVersion)} · Zertifikat ${escapeHtml(summary.certificateHash)}` : ''}</p>
+<h1>${escapeHtml(reportTitle)}</h1>
+<p class="meta">${metaLine}</p>
 ${body}
-<p class="disclaimer">${escapeHtml(DISCLAIMER)}</p>
+<p class="disclaimer">${escapeHtml(disclaimerText)}</p>
 <div class="print-actions"><button type="button" onclick="window.print()">Diesen Bericht drucken / als PDF speichern</button></div>
 </body>
 </html>`;

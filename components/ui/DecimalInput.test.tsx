@@ -1,3 +1,4 @@
+import { createRef } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { DecimalInput, normalizeDecimalInput } from './DecimalInput';
@@ -35,5 +36,12 @@ describe('DecimalInput', () => {
     fireEvent.change(input, { target: { value: '12,5' } });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.results[0]?.value).toBe(12.5);
+  });
+
+  it('reicht ref an das gerenderte input-Element weiter', () => {
+    const ref = createRef<HTMLInputElement>();
+    render(<DecimalInput ref={ref} aria-label="Strom" />);
+    expect(ref.current).not.toBeNull();
+    expect(ref.current?.tagName.toLowerCase()).toBe('input');
   });
 });

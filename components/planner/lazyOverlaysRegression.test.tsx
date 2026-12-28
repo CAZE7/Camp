@@ -6,7 +6,7 @@ import {
   ensureShareModalOpenPending,
   hasPendingShareModalOpen,
   requestShareModalOpen,
-} from './utils/shareModalEvents';
+} from './utils/modalEvents';
 import { SharePlanModal } from './ui/SharePlanModal';
 import { ProjectImportDialogHost } from '../ui/ProjectImportDialog';
 import { getPendingProjectImport, requestProjectImportChoice } from '../ui/projectImportEvents';

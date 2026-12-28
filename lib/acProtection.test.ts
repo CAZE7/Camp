@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AC_MODEL_VOLTAGE_V,
+  STANDARD_MCB_RATINGS_A,
   UPSTREAM_IMPEDANCE_ASSUMPTION_OHM,
   UPSTREAM_IMPEDANCE_MIN_OHM,
   acCableComposition,
@@ -87,10 +88,11 @@ describe('cableLoopContributionOhm — Phase hin, PE zurück', () => {
 });
 
 describe('acSourceKindOf', () => {
-  it('Wechselrichter ist elektronisch begrenzt, Landstrom ist TN-Referenz', () => {
+  it('Wechselrichter ist elektronisch begrenzt, Landstrom und Netzvorrangschaltung sind TN-Referenz', () => {
     expect(acSourceKindOf('inverter')).toBe('inverter');
     expect(acSourceKindOf('shorePower')).toBe('shore');
     expect(acSourceKindOf('acdcCharger')).toBe('shore');
+    expect(acSourceKindOf('transferSwitch')).toBe('shore');
     expect(acSourceKindOf('busbar')).toBe('unknown');
     expect(acSourceKindOf(undefined)).toBe('unknown');
   });
@@ -249,6 +251,57 @@ describe('evaluateAcEdgeProtection — Abschaltbedingung (TN, konservativ)', () 
       'not-modeled'
     );
   });
+
+  it('addiert vorgelagerten AC-Leitungswiderstand (upstreamCableLoopOhm) zu Zs und zur Borderline-Grenze', () => {
+    const shortBranch = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: b16,
+      lengthM: 10,
+      crossSection: 2.5,
+      sourceKind: 'shore',
+    });
+    expect(shortBranch.verdict).toBe('ok-with-assumption');
+
+    // Mit 1,1 Ω vorgelagerter Zuleitung: 0,8 + 1,1 + 0,14 = 2,04 Ω > 1,9167 Ω → fail
+    const withLongFeeder = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: b16,
+      lengthM: 10,
+      crossSection: 2.5,
+      sourceKind: 'shore',
+      upstreamCableLoopOhm: 1.1,
+    });
+    expect(withLongFeeder.verdict).toBe('fail');
+    expect(withLongFeeder.cableLoopOhm).toBeCloseTo(shortBranch.cableLoopOhm, 9);
+    expect(withLongFeeder.zsEstimateOhm).toBeCloseTo(
+      UPSTREAM_IMPEDANCE_ASSUMPTION_OHM + 1.1 + shortBranch.cableLoopOhm,
+      9
+    );
+
+    // Mit 0,9 Ω vorgelagerter Zuleitung: Leitungsanteil 1,04 Ω > 0,5 × 1,9167 Ω, Gesamt 1,84 Ω ≤ 1,9167 Ω → borderline
+    const borderlineWithFeeder = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: b16,
+      lengthM: 10,
+      crossSection: 2.5,
+      sourceKind: 'shore',
+      upstreamCableLoopOhm: 0.9,
+    });
+    expect(borderlineWithFeeder.verdict).toBe('borderline');
+
+    // Ungültige Werte (0, negativ, NaN) werden wie 0 Ω behandelt
+    for (const ignored of [0, -0.5, Number.NaN]) {
+      const res = evaluateAcEdgeProtection({
+        ratedCurrentA: 16,
+        descriptor: b16,
+        lengthM: 10,
+        crossSection: 2.5,
+        sourceKind: 'shore',
+        upstreamCableLoopOhm: ignored,
+      });
+      expect(res.zsEstimateOhm).toBeCloseTo(shortBranch.zsEstimateOhm!, 9);
+    }
+  });
 });
 
 /**
@@ -376,5 +429,15 @@ describe('describeAcProtection', () => {
     );
     expect(describeAcProtection(undefined)).toBe('nicht angegeben');
     expect(describeAcProtection({ kind: 'mcb' })).toBe('nicht angegeben');
+  });
+});
+
+describe('STANDARD_MCB_RATINGS_A (IEC 60898-1)', () => {
+  it('enthält ausschließlich gängige europäische LS-Nennströme in streng aufsteigender Reihenfolge', () => {
+    expect(STANDARD_MCB_RATINGS_A).toEqual([6, 10, 13, 16, 20, 25, 32, 40, 50, 63]);
+    expect(STANDARD_MCB_RATINGS_A).not.toContain(15);
+    for (let i = 1; i < STANDARD_MCB_RATINGS_A.length; i += 1) {
+      expect(STANDARD_MCB_RATINGS_A[i]!).toBeGreaterThan(STANDARD_MCB_RATINGS_A[i - 1]!);
+    }
   });
 });

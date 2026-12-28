@@ -1,9 +1,10 @@
 'use client';
 import React, { useContext } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Position } from '@xyflow/react';
 import { type GroundNodeData, type PlannerNodeProps } from './types';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
+import { ElectricTerminal } from './ElectricTerminal';
 
 const GroundNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<GroundNodeData>) {
   const designators = useContext(DesignatorContext);
@@ -19,61 +20,23 @@ const GroundNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
       <div className="measure mb-2 text-xs text-muted-foreground">(Karosserie)</div>
 
       {/* Target handle for connecting to consumers or battery */}
-      <Handle
+      <ElectricTerminal
+        nodeType="ground"
         type="target"
         position={Position.Left}
         id="minus"
+        top="50%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
       {/* Source handle for continuing ground connection */}
-      <Handle
+      <ElectricTerminal
+        nodeType="ground"
         type="source"
         position={Position.Right}
         id="minus"
+        top="50%"
         isConnectable={isConnectable}
-        style={{
-          background: 'transparent',
-          border: 'none',
-          width: '24px',
-          height: '24px',
-          zIndex: 10,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          top: '50%',
-        }}
-      >
-        <div
-          style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--wire-dc-minus)',
-            pointerEvents: 'none',
-          }}
-        />
-      </Handle>
+      />
     </div>
   );
 };

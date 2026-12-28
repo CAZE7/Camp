@@ -73,6 +73,16 @@ describe('RootLayout', () => {
     expect(consentIndex).toBeLessThan(darkModeIndex);
     expect(inlineScripts[consentIndex]).toContain("analytics_storage:'denied'");
 
+    const rssLink = headChildren.find(
+      (child) =>
+        React.isValidElement(child) &&
+        child.type === 'link' &&
+        (child.props as { rel?: string; type?: string }).rel === 'alternate' &&
+        (child.props as { type?: string }).type === 'application/rss+xml'
+    );
+    expect(rssLink).toBeDefined();
+    expect((rssLink as React.ReactElement<{ href: string }>).props.href).toBe('/rss.xml');
+
     // Body enthält SystemThemeSync, den Skip-Link (a) und die Children —
     // gesucht wird per Typ/Props, nicht per Index.
     const bodyChildren = React.Children.toArray(bodyElement!.props.children);
@@ -90,10 +100,13 @@ describe('RootLayout', () => {
     expect(childElement).toBeDefined();
     expect(childElement?.props.children).toBe('Test Child');
 
+    const skipLinkIndex = bodyChildren.indexOf(skipLink!);
+    const childIndex = bodyChildren.indexOf(childElement!);
     const analyticsIndex = bodyChildren.findIndex(
       (child) => React.isValidElement(child) && child.type === Analytics
     );
-    expect(analyticsIndex).toBeGreaterThan(bodyChildren.indexOf(childElement!));
+    expect(analyticsIndex).toBeGreaterThan(skipLinkIndex);
+    expect(analyticsIndex).toBeLessThan(childIndex);
   });
 
   it('liefert nur globale Standards; Canonical und Vorschaukarten gehören zur jeweiligen Route', () => {

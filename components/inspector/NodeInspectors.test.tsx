@@ -1,5 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ReactFlowProvider } from '@xyflow/react';
 import {
   BatteryInspector,
   ChargerInspector,
@@ -7,9 +8,14 @@ import {
   ConduitInspector,
   Consumer230VInspector,
   ConsumerInspector,
+  ElectroblockInspector,
+  FusedBusbarInspector,
   FuseInspector,
   InverterInspector,
+  MainSwitchInspector,
+  PowerstationInspector,
   RoofSolarInspector,
+  RoofWindowInspector,
   ShorePowerInspector,
   SolarInspector,
   TransferSwitchInspector,
@@ -27,6 +33,11 @@ import { checkIslandFaultLoop } from '../../lib/verify/protection';
 import { voltageDropBudgetPercent } from '../../lib/verify/physics';
 import { VDE_CONDUIT_INNER_DIAMETERS } from '../../lib/vde-standards';
 import { HARDWARE_PRESETS } from '../registry/hardwarePresets';
+import ElectroblockNode from '../nodes/ElectroblockNode';
+import PowerstationNode from '../nodes/PowerstationNode';
+import { TEMPLATE_POWERSTATION_HYBRID } from '../planner/templates';
+import { computeCableCurrents } from '../../lib/electricalGraph/currentFlow';
+import { usePlannerStore } from '../../store/usePlannerStore';
 
 /**
  * AUDIT S1 — die Naht zwischen Anzeige und Modell.
@@ -313,7 +324,7 @@ describe('ShorePowerInspector — I_k der Einspeisung (AUDIT N1)', () => {
   });
 });
 
-describe('InverterInspector — Leistungs-Label & 100-A-Modellgrenze (H2 / M7 / M3)', () => {
+describe('InverterInspector — Leistungs-Label & abgeleitete 185-mm²-Modellgrenze (H2 / M7 / M3)', () => {
   it('aktualisiert automatische Leistungslabels („500W Inverter“ → „2000W Inverter“), lässt eigene Namen aber stehen', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     const invNode: InspectorNode<'inverter'> = {
@@ -339,12 +350,59 @@ describe('InverterInspector — Leistungs-Label & 100-A-Modellgrenze (H2 / M7 / 
         onUpdateNodeData={onUpdateNodeData}
       />
     );
-    expect(screen.getByText(/Modellgrenze Einzelader/)).toBeInTheDocument();
+    // 2000 W bei 12 V (≈ 196,1 A) liegt unter der abgeleiteten 185-mm²-Grenze (205,8 A) → keine Warnung
+    expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Dauerleistung \(W\)/), { target: { value: '1200' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-1', {
       continuousPower: 1200,
       watts: 1200,
+    });
+  });
+
+  it('zeigt bei 12 V 1600 W (~157 A) keine Modellgrenze-Warnung, aber oberhalb von 205,8 A die abgeleitete 185-mm²-Warnung', () => {
+    const inv1600: InspectorNode<'inverter'> = {
+      id: 'inv-1600',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: '1600W Inverter', continuousPower: 1600, watts: 1600 },
+    };
+
+    const { rerender } = render(<InverterInspector node={inv1600} />);
+    expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
+
+    // 2400 W bei 12,8 V * 0,9375 * 0,85 ≈ 235,3 A > 205,8 A → Warnung mit 185 mm² / 205,8 A / 200 A Sicherung
+    rerender(
+      <InverterInspector
+        node={{ ...inv1600, data: { label: 'MultiPlus 12/3000', continuousPower: 2400, watts: 2400 } }}
+      />
+    );
+    const warning = screen.getByText(/Modellgrenze Einzelader/);
+    expect(warning).toHaveTextContent('185 mm²');
+    expect(warning).toHaveTextContent('205,8 A');
+    expect(warning).toHaveTextContent('200 A Sicherung');
+  });
+
+  it('pflegt Nennspannung (V) im InverterInspector und erlaubt das Leeren auf undefined', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const invNode: InspectorNode<'inverter'> = {
+      id: 'inv-voltage',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { label: 'MultiPlus 24/3000', continuousPower: 2400, nominalVoltage: 24 },
+    };
+
+    render(<InverterInspector node={invNode} onUpdateNodeData={onUpdateNodeData} />);
+    const voltageInput = screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement;
+    expect(voltageInput.value).toBe('24');
+
+    fireEvent.change(voltageInput, { target: { value: '48' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', { nominalVoltage: 48, systemVoltageV: 48 });
+
+    fireEvent.change(voltageInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-voltage', {
+      nominalVoltage: undefined,
+      systemVoltageV: undefined,
     });
   });
 });
@@ -375,6 +433,24 @@ describe('ShorePowerInspector — Netzform der Einspeisung', () => {
 
     fireEvent.change(screen.getByLabelText(/Netzform der Einspeisung/i), { target: { value: 'TN-S' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { systemForm: 'TN-S' });
+  });
+
+  it('zeigt FI-Typ-Auswahl nur bei installiertem RCD und schreibt rcdType', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const { rerender } = render(
+      <ShorePowerInspector node={shorePowerNode({ hasRcd: false })} onUpdateNodeData={onUpdateNodeData} />
+    );
+    expect(screen.queryByLabelText(/FI-Typ \(RCD\)/i)).not.toBeInTheDocument();
+
+    rerender(
+      <ShorePowerInspector node={shorePowerNode({ hasRcd: true })} onUpdateNodeData={onUpdateNodeData} />
+    );
+    const select = screen.getByLabelText(/FI-Typ \(RCD\)/i);
+    fireEvent.change(select, { target: { value: 'B' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { rcdType: 'B' });
+
+    fireEvent.change(select, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { rcdType: undefined });
   });
 });
 
@@ -500,6 +576,72 @@ describe('InverterInspector — AUD-005 Gleichzeitigkeit ist eine Überlast-Prü
   });
 });
 
+describe('PowerstationInspector — Gleichzeitige 230-V-Verbraucher & Anlaufspitze', () => {
+  const powerstation = (data: Record<string, unknown>): InspectorNode<'powerstation'> => ({
+    id: 'ps-1',
+    type: 'powerstation',
+    position: { x: 0, y: 0 },
+    data: {
+      label: 'EcoFlow DELTA 2',
+      capacityWh: 1024,
+      chemistry: 'LiFePO4',
+      continuousPower: 1800,
+      surgePower: 2700,
+      ...data,
+    },
+  });
+
+  const acConsumer = (
+    id: string,
+    label: string,
+    watts: number,
+    loadCategory?: 'resistive' | 'compressor'
+  ) => ({
+    id,
+    type: 'consumer230v' as const,
+    position: { x: 0, y: 0 },
+    data: { label, watts, ...(loadCategory ? { loadCategory } : {}) },
+  });
+
+  it('erlaubt Auswahl von concurrentDevices, persistiert sie via onUpdateNodeData und zeigt Anlaufspitze an', () => {
+    const onUpdateNodeData = vi.fn();
+    const consumerNodes = [
+      acConsumer('ac-comp', 'Klimagerät', 500, 'compressor'),
+      acConsumer('ac-coffee', 'Kaffeemaschine', 500, 'resistive'),
+    ];
+
+    const { rerender } = render(
+      <PowerstationInspector
+        node={powerstation({ concurrentDevices: [] })}
+        nodes={consumerNodes}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const compCheckbox = screen.getByLabelText(/Klimagerät/i);
+    fireEvent.click(compCheckbox);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { concurrentDevices: ['ac-comp'] });
+
+    // Mit beiden Geräten ausgewählt: Dauerlast 1000 W, Anlaufspitze 500 * 5 + 500 = 3000 W > 2700 W
+    rerender(
+      <PowerstationInspector
+        node={powerstation({ concurrentDevices: ['ac-comp', 'ac-coffee'] })}
+        nodes={consumerNodes}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    expect(screen.getByTestId('powerstation-concurrent-watts').textContent).toContain('1000 W');
+    expect(screen.getByTestId('powerstation-concurrent-surge').textContent).toContain('3000 W');
+    expect(screen.getByTestId('powerstation-concurrent-surge').textContent).toContain('2700 W');
+    expect(screen.getByText(/überschreitet die Spitzenleistung der Powerstation/i)).toBeInTheDocument();
+
+    // Abwählen entfernt den Verbraucher aus concurrentDevices
+    fireEvent.click(screen.getByLabelText(/Kaffeemaschine/i));
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('ps-1', { concurrentDevices: ['ac-comp'] });
+  });
+});
+
 describe('Consumer230VInspector — Lastkategorie und Anlauffaktor', () => {
   it('speichert loadCategory und eine optionale surgeMultiplier-Überschreibung', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
@@ -607,8 +749,8 @@ describe('InverterInspector — neutralEarthBond (NET-002), hours und acSourceId
   });
 });
 
-describe('AC-Quellenzuordnung (acSourceId) — multiple-sources Konflikt lösen', () => {
-  it('löst einen multiple-sources Konflikt in analyzeAcSystem über Consumer230VInspector', () => {
+describe('AC-Quellenzuordnung (acSourceId) — logische Auswahl vs. physischer Konflikt', () => {
+  it('weist über Consumer230VInspector acSourceId zu, überdeckt aber keine physische Paralleleinspeisung', () => {
     let assignedSourceId: string | undefined;
     const shore = {
       id: 'shore-1',
@@ -644,13 +786,22 @@ describe('AC-Quellenzuordnung (acSourceId) — multiple-sources Konflikt lösen'
     fireEvent.change(screen.getByLabelText(/Speisende 230-V-Quelle/i), { target: { value: 'inv-1' } });
     expect(assignedSourceId).toBe('inv-1');
 
-    // Nach Auswahl: Konflikt gelöst, eindeutige Quelle
-    const after = buildAcSystem(
+    // Ohne physische Doppelverdrahtung löst acSourceId die Zuordnung eindeutig auf
+    const unwired = buildAcSystem(
+      [shore, inv, { ...load, data: { ...load.data, acSourceId: assignedSourceId } }],
+      []
+    );
+    expect(unwired.conflicts).toEqual([]);
+    expect(unwired.sourceOfLoad.get('load-1')).toBe('inv-1');
+
+    // Mit physischer Paralleleinspeisung bleibt multiple-sources aktiv (fail-closed)
+    const stillDualWired = buildAcSystem(
       [shore, inv, { ...load, data: { ...load.data, acSourceId: assignedSourceId } }],
       edges
     );
-    expect(after.conflicts).toEqual([]);
-    expect(after.sourceOfLoad.get('load-1')).toBe('inv-1');
+    expect(stillDualWired.conflicts.some((c) => c.kind === 'multiple-sources' && c.loadId === 'load-1')).toBe(
+      true
+    );
   });
 
   it('zeigt acSourceId im ChargerInspector nur bei acBatteryCharger', () => {
@@ -747,6 +898,49 @@ describe('FuseInspector — fuseType, i2A und fuseBreakingCapacity', () => {
     expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { i2A: undefined });
     expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseBreakingCapacity: undefined });
   });
+
+  it('zeigt DC-Spannungsgrenzen, warnt bei 32-V-Bauform auf 51,2 V und pflegt fuseMaxVoltageV', () => {
+    const patchLog: Record<string, unknown> = { rating: 100, fuseType: 'anl' };
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>((_id, patch) => {
+      Object.assign(patchLog, patch);
+    });
+
+    const { rerender } = render(
+      <FuseInspector
+        node={fuseNode({ fuseType: 'anl' })}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const select = screen.getByLabelText(/Sicherungs-Bauform/i) as HTMLSelectElement;
+    const optionTexts = Array.from(select.options).map((o) => o.text);
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('bis 32 V DC');
+    expect(optionTexts.find((t) => t.includes('ANL'))).toContain('nicht für 51,2 V geeignet');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).toContain('2 kA @ 48 V');
+    expect(optionTexts.find((t) => t.includes('Class T'))).toContain('bis 160 V DC');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/32 V DC/i);
+
+    const maxVInput = screen.getByLabelText(/Max\. DC-Spannung/i) as HTMLInputElement;
+    fireEvent.change(maxVInput, { target: { value: '70' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-1', { fuseMaxVoltageV: 70 });
+
+    const behavior = componentBehavior(fuseNode(patchLog));
+    expect(behavior).toMatchObject({
+      kind: 'PROTECTION',
+      device: { variant: 'anl', maxVoltageV: 70 },
+    });
+
+    rerender(
+      <FuseInspector
+        node={fuseNode({ fuseType: 'anl', fuseMaxVoltageV: 70 })}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
 describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSolar', () => {
@@ -827,6 +1021,43 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
     expect(screen.getByRole('status')).toHaveTextContent(
       /1 nicht passende Leitung wurde beim Polaritätswechsel getrennt/i
     );
+  });
+
+  it('zeigt fehlenden busbar.rating im ComponentInfoInspector leer statt stillem 250-A-Fallback', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const busbarNode = {
+      id: 'bus-legacy',
+      type: 'busbar',
+      position: { x: 0, y: 0 },
+      data: { label: 'Alt-Schiene' },
+    };
+    render(<ComponentInfoInspector node={busbarNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    const input = screen.getByLabelText(/Maximaler Strom in Ampere/i) as HTMLInputElement;
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '300' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-legacy', { rating: 300 });
+  });
+
+  it('pflegt shunt.rating im ComponentInfoInspector mit strikt positiver Validierung', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const shuntNode = {
+      id: 'shunt-1',
+      type: 'shunt',
+      position: { x: 0, y: 0 },
+      data: { label: 'Smart Shunt' },
+    };
+    render(<ComponentInfoInspector node={shuntNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    const input = screen.getByLabelText(/Dauerstrom \(A\)/i) as HTMLInputElement;
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shunt-1', { rating: 500 });
   });
 
   it('setzt shorePower.acCurrentA optional und prüft die Obergrenze (1000 A)', () => {
@@ -1103,9 +1334,9 @@ describe('ChargerInspector & SolarInspector — optionale Datenblattfelder (maxP
     expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-1', { startupVoltageOffset: undefined });
   });
 
-  it('zeigt vorkonfigurierte maxPvIsc- und startupVoltageOffset-Werte für alle 6 MPPT-Presets', () => {
+  it('zeigt vorkonfigurierte maxPvIsc- und startupVoltageOffset-Werte für alle MPPT-Presets', () => {
     const mpptPresets = HARDWARE_PRESETS.filter((preset) => preset.type === 'mpptController');
-    expect(mpptPresets).toHaveLength(6);
+    expect(mpptPresets.length).toBeGreaterThanOrEqual(8);
 
     for (const preset of mpptPresets) {
       const { unmount } = render(
@@ -1233,6 +1464,190 @@ describe('ConduitInspector — VDE-Rohrgrößen und ungesetzter Typ', () => {
     fireEvent.change(select, { target: { value: 'EN 50' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { conduitType: 'EN 50' });
   });
+
+  it('zeigt Wiederherstellungs-Banner bei veralteten/doppelten IDs, bereinigt per Klick und übernimmt keine Alt-IDs beim Umschalten', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const nodes = [
+      { id: 'bat', type: 'battery' as const, position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      { id: 'fuse', type: 'fuse' as const, position: { x: 100, y: 0 }, data: { label: 'Sicherungskasten' } },
+      {
+        id: 'led',
+        type: 'consumer' as const,
+        position: { x: 200, y: 0 },
+        data: { label: 'LED-Beleuchtung' },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'fuse',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 6, length: 2.5 },
+      },
+      {
+        id: 'e2',
+        source: 'fuse',
+        target: 'led',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1.5 },
+      },
+    ];
+
+    render(
+      <ConduitInspector
+        node={conduitNode({ conduitType: 'EN 20', assignedEdges: ['e1', 'deleted-edge', 'e1'] })}
+        onUpdateNodeData={onUpdateNodeData}
+        nodes={nodes}
+        edges={edges}
+      />
+    );
+
+    const recoveryBanner = screen.getByTestId('conduit-stale-recovery');
+    expect(recoveryBanner).toHaveTextContent(/2 veraltete\/ungültige Kabelzuordnungen erkannt/i);
+
+    // Endpunkte, Polarität und ehrliche fehlende Werte ohne 3m/2.5mm² Fallback
+    expect(screen.getByText('Batterie → Sicherungskasten')).toBeInTheDocument();
+    expect(screen.getByText('DC 12V +')).toBeInTheDocument();
+    expect(screen.getByText('6 mm² · 2,5 m')).toBeInTheDocument();
+
+    expect(screen.getByText('Sicherungskasten → LED-Beleuchtung')).toBeInTheDocument();
+    expect(screen.getByText('DC 12V −')).toBeInTheDocument();
+    expect(screen.getByText('Querschnitt nicht angegeben · 1,5 m')).toBeInTheDocument();
+
+    // Ein-Klick-Bereinigung entfernt veraltete und doppelte IDs
+    fireEvent.click(screen.getByRole('button', { name: /Veraltete entfernen/i }));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('conduit-1', { assignedEdges: ['e1'] });
+
+    // Umschalten einer Checkbox darf niemals veraltete/doppelte IDs mitnehmen
+    const secondCheckbox = screen.getByRole('checkbox', { name: /Sicherungskasten → LED-Beleuchtung/i });
+    fireEvent.click(secondCheckbox);
+    expect(onUpdateNodeData).toHaveBeenLastCalledWith('conduit-1', { assignedEdges: ['e1', 'e2'] });
+  });
+
+  it('zeigt Häufungs-Hinweis bei mehreren Stromkreisen, wendet Faktor explizit an und zeigt Stückliste-Vorschau', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const onChangeCableConditions = vi.fn();
+    const nodes = [
+      { id: 'bat', type: 'battery' as const, position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+      { id: 'fuse', type: 'fuse' as const, position: { x: 100, y: 0 }, data: { label: 'Sicherungskasten' } },
+      {
+        id: 'fridge',
+        type: 'consumer' as const,
+        position: { x: 200, y: 0 },
+        data: { label: 'Kompressorkühlbox' },
+      },
+      {
+        id: 'mppt',
+        type: 'mpptController' as const,
+        position: { x: 0, y: 100 },
+        data: { label: 'Solarregler' },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'fuse',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 6, length: 2.5 },
+      },
+      {
+        id: 'e2',
+        source: 'fuse',
+        target: 'fridge',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5, length: 4.0 },
+      },
+      {
+        id: 'e3',
+        source: 'mppt',
+        target: 'bat',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'Solar', crossSection: 6, length: 2.5 },
+      },
+    ];
+
+    render(
+      <ConduitInspector
+        node={conduitNode({ conduitType: 'EN 20', assignedEdges: ['e1', 'e2', 'e3'] })}
+        onUpdateNodeData={onUpdateNodeData}
+        onChangeCableConditions={onChangeCableConditions}
+        nodes={nodes}
+        edges={edges}
+      />
+    );
+
+    const advisory = screen.getByTestId('conduit-bundling-advisory');
+    expect(advisory).toHaveTextContent('Thermische Häufung prüfen');
+    expect(advisory).toHaveTextContent('3 Stromkreise im Leerrohr werden derzeit einzeln bewertet (n = 1).');
+
+    // Keine stille Mutation vor dem Klick
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Häufungsfaktor anwenden/i }));
+    expect(onChangeCableConditions).toHaveBeenCalledTimes(3);
+    expect(onChangeCableConditions).toHaveBeenCalledWith('e1', { installationCondition: 'interior-bundle' });
+    expect(onChangeCableConditions).toHaveBeenCalledWith('e2', { installationCondition: 'interior-bundle' });
+    expect(onChangeCableConditions).toHaveBeenCalledWith('e3', { installationCondition: 'interior-bundle' });
+
+    const preview = screen.getByTestId('conduit-bom-preview');
+    expect(preview).toHaveTextContent('Leerrohr EN 20 · ca. 4,0 m (aus Kabelstrecken geschätzt)');
+  });
+
+  it('zeigt Häufungs-Hinweis auch bei unterbewerteter Häufung (n = 2 bei 5 Stromkreisen) und hebt auf n = 5 an', () => {
+    const onChangeCableConditions = vi.fn();
+    const nodes = [
+      { id: 'fuse', type: 'fuse' as const, position: { x: 0, y: 0 }, data: { label: 'Sicherungskasten' } },
+      ...[1, 2, 3, 4, 5].map((i) => ({
+        id: `c${i}`,
+        type: 'consumer' as const,
+        position: { x: 100 * i, y: 0 },
+        data: { label: `Last ${i}` },
+      })),
+    ];
+    const edges = [1, 2, 3, 4, 5].map((i) => ({
+      id: `e${i}`,
+      source: 'fuse',
+      target: `c${i}`,
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: {
+        edgeDomain: 'DC_12V' as const,
+        crossSection: 2.5,
+        length: 2,
+        installationCondition: 'custom' as const,
+        bundledCircuits: 2,
+      },
+    }));
+
+    render(
+      <ConduitInspector
+        node={conduitNode({ conduitType: 'EN 32', assignedEdges: ['e1', 'e2', 'e3', 'e4', 'e5'] })}
+        onChangeCableConditions={onChangeCableConditions}
+        nodes={nodes}
+        edges={edges}
+      />
+    );
+
+    const advisory = screen.getByTestId('conduit-bundling-advisory');
+    expect(advisory).toHaveTextContent(/weniger als n = 5/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /Häufungsfaktor anwenden/i }));
+    expect(onChangeCableConditions).toHaveBeenCalledTimes(5);
+    expect(onChangeCableConditions).toHaveBeenCalledWith(
+      'e1',
+      expect.objectContaining({
+        installationCondition: 'custom',
+        bundledCircuits: 5,
+      })
+    );
+  });
 });
 
 describe('BatteryInspector & ChargerInspector — Lichtmaschine, Euro 6 D+ & Ein-/Ausgangsstrom', () => {
@@ -1349,6 +1764,10 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
     fireEvent.change(screen.getByLabelText(/Integrierter Ladestrom/i), { target: { value: '70' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerAmps: 70 });
 
+    const shoreHoursInput = screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i);
+    fireEvent.change(shoreHoursInput, { target: { value: '3.5' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { shoreHours: 3.5 });
+
     fireEvent.change(screen.getByLabelText(/Lade-Wirkungsgrad/i), { target: { value: '90' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-combi', { chargerEfficiency: 90 });
 
@@ -1365,7 +1784,7 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
       id: 'inv-preset',
       type: 'inverter',
       position: { x: 0, y: 0 },
-      data: { continuousPower: 1300, chargerAmps: 70, chargerEfficiency: 90 },
+      data: { continuousPower: 1300, chargerAmps: 70, chargerEfficiency: 90, shoreHours: 3.5 },
     };
     render(<InverterInspector node={inv} onUpdateNodeData={onUpdateNodeData} />);
     fireEvent.click(screen.getByRole('button', { name: /Kombi: Ladegerät & Netzvorrang/i }));
@@ -1374,6 +1793,11 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
     expect(effInput.value).toBe('90');
     fireEvent.change(effInput, { target: { value: '' } });
     expect(onUpdateNodeData).toHaveBeenCalledWith('inv-preset', { chargerEfficiency: undefined });
+
+    const shoreHoursInput = screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i) as HTMLInputElement;
+    expect(shoreHoursInput.value).toBe('3.5');
+    fireEvent.change(shoreHoursInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-preset', { shoreHours: undefined });
   });
 
   it('pflegt transferSwitchAmps und interlocked im TransferSwitchInspector', () => {
@@ -1391,5 +1815,900 @@ describe('InverterInspector (Kombi-Felder) & TransferSwitchInspector', () => {
 
     fireEvent.click(screen.getByLabelText(/Gegeneinander verriegelte Umschaltung/i));
     expect(onUpdateNodeData).toHaveBeenCalledWith('ats-1', { interlocked: false });
+  });
+
+  it('pflegt Landstrom-Ladezeit (shoreHours) im ElectroblockInspector', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const ebl: InspectorNode<'electroblock'> = {
+      id: 'ebl-1',
+      type: 'electroblock',
+      position: { x: 0, y: 0 },
+      data: { amps: 18, shoreHours: 2.5 },
+    };
+    render(<ElectroblockInspector node={ebl} onUpdateNodeData={onUpdateNodeData} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /230-V-Landstrom & Hinweis/i }));
+    const shoreHoursInput = screen.getByLabelText(/Landstrom-Ladezeit \(h\/Tag\)/i) as HTMLInputElement;
+    expect(shoreHoursInput.value).toBe('2.5');
+
+    fireEvent.change(shoreHoursInput, { target: { value: '4' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ebl-1', { shoreHours: 4 });
+
+    fireEvent.change(shoreHoursInput, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ebl-1', { shoreHours: undefined });
+  });
+
+  it('InverterInspector normalisiert Legacy-Bruch 0.85 als 85 %, erlaubt Bearbeitung und aktualisiert DC-Eingangsstrom', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const legacyInv: InspectorNode<'inverter'> = {
+      id: 'inv-eff',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: { continuousPower: 1000, watts: 1000, efficiency: 0.85 },
+    };
+    const { rerender } = render(
+      <InverterInspector node={legacyInv} nodes={[legacyInv]} onUpdateNodeData={onUpdateNodeData} />
+    );
+
+    const effInput = screen.getByLabelText(/Effizienz DC→AC \(%\)/i) as HTMLInputElement;
+    expect(effInput.value).toBe('85');
+    // 1000 W / (12.8 * 0.9375 * 0.85) = 98.0 A
+    expect(screen.getByText(/DC-Eingangsstrom ≈ 98,0 A/)).toBeInTheDocument();
+
+    fireEvent.change(effInput, { target: { value: '92' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-eff', { efficiency: 92 });
+
+    rerender(
+      <InverterInspector
+        node={{ ...legacyInv, data: { ...legacyInv.data, efficiency: 92 } }}
+        nodes={[{ ...legacyInv, data: { ...legacyInv.data, efficiency: 92 } }]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    // 1000 W / (12.8 * 0.9375 * 0.92) = 90.6 A
+    expect(screen.getByText(/DC-Eingangsstrom ≈ 90,6 A/)).toBeInTheDocument();
+  });
+
+  it('ChargerInspector zeigt denselben 90-%-Standard für DC-DC wie dcdcReadout samt Regel-M-Hinweis', () => {
+    const dcdcNode: InspectorNode<'dcdcCharger'> = {
+      id: 'dcdc-1',
+      type: 'dcdcCharger',
+      position: { x: 0, y: 0 },
+      data: { amps: 30 },
+    };
+    render(<ChargerInspector node={dcdcNode} nodes={[dcdcNode]} edges={[]} onUpdateNodeData={vi.fn()} />);
+
+    const effInput = screen.getByLabelText(/Effizienz in %/i) as HTMLInputElement;
+    expect(effInput.value).toBe('90');
+    expect(screen.getByText(/Standardwert \(90 %\)/i)).toBeInTheDocument();
+    // 30 A / 0.90 = 33,3 A Eingangsstrom im dcdcReadout
+    expect(screen.getByTestId('dcdc-current-readout')).toHaveTextContent('33,3 A');
+  });
+});
+
+describe('Schema-abgeleitete Obergrenzen in allen 9 Inspectoren & 100.000-W-Leistungsgrenze', () => {
+  it('lehnt Werte oberhalb der NODE_DATA_SCHEMA-Obergrenzen in allen 9 Inspectoren ab und akzeptiert das exakte Maximum', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    // 1. BusbarInspector (rating <= 10.000 A)
+    const busbar = render(
+      <ComponentInfoInspector
+        node={{ id: 'bus-max', type: 'busbar', position: { x: 0, y: 0 }, data: { rating: 250 } }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    const busInput = screen.getByLabelText(/Maximaler Strom in Ampere/i) as HTMLInputElement;
+    fireEvent.focus(busInput);
+    fireEvent.change(busInput, { target: { value: '10001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/10\.000 A/);
+    fireEvent.blur(busInput);
+    expect(busInput.value).toBe('250');
+    fireEvent.change(busInput, { target: { value: '10000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-max', { rating: 10_000 });
+    busbar.unmount();
+
+    // 2. BatteryInspector (capacity <= 100.000 Ah, nominalVoltage <= 1.000 V, BMS <= 10.000 A, internalResistance <= 10.000 mΩ)
+    onUpdateNodeData.mockClear();
+    const battery = render(
+      <BatteryInspector
+        node={{ id: 'bat-max', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 200 } }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Kapazität \(Ah\)/i), { target: { value: '100001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/100\.000 Ah/);
+    fireEvent.change(screen.getByLabelText(/Kapazität \(Ah\)/i), { target: { value: '100000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-max', { capacity: 100_000 });
+
+    onUpdateNodeData.mockClear();
+    fireEvent.change(screen.getByLabelText(/Nennspannung \(V\)/i), { target: { value: '1001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/1\.000 V/);
+    fireEvent.change(screen.getByLabelText(/Nennspannung \(V\)/i), { target: { value: '1000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bat-max', { nominalVoltage: 1_000 });
+
+    fireEvent.click(screen.getByRole('button', { name: /Anschluss/i }));
+    onUpdateNodeData.mockClear();
+    fireEvent.change(screen.getByLabelText(/BMS Dauerentladung/i), { target: { value: '10001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/BMS Peak-Entladung/i), { target: { value: '10001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Berechnung/i }));
+    fireEvent.change(screen.getByLabelText(/Innenwiderstand/i), { target: { value: '10001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/BMS Dauer-Ladestrom/i), { target: { value: '10001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    battery.unmount();
+
+    // 3. ChargerInspector (mpptController: maxPvVoltage <= 1.500 V, amps <= 10.000 A)
+    onUpdateNodeData.mockClear();
+    const charger = render(
+      <ChargerInspector
+        node={{ id: 'mppt-max', type: 'mpptController', position: { x: 0, y: 0 }, data: { amps: 30 } }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Max\. PV-Eingangsspannung/i), { target: { value: '1501' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/1\.500 V/);
+    fireEvent.change(screen.getByLabelText(/Max\. PV-Eingangsspannung/i), { target: { value: '1500' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-max', { maxPvVoltage: 1_500 });
+
+    onUpdateNodeData.mockClear();
+    fireEvent.change(screen.getByLabelText(/Ladeleistung \(A\)/i), { target: { value: '10001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Ladeleistung \(A\)/i), { target: { value: '10000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('mppt-max', { amps: 10_000 });
+    charger.unmount();
+
+    // 4. FuseInspector (rating <= 10.000 A, i2A <= 100.000 A, fuseBreakingCapacity <= 1.000.000 A)
+    onUpdateNodeData.mockClear();
+    const fuse = render(
+      <FuseInspector
+        node={{ id: 'fuse-max', type: 'fuse', position: { x: 0, y: 0 }, data: { rating: 100 } }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/^Sicherung \(A\)$/i), { target: { value: '10001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Prüfstrom I₂/i), { target: { value: '100001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Abschaltvermögen/i), { target: { value: '1000001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Abschaltvermögen/i), { target: { value: '1000000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fuse-max', { fuseBreakingCapacity: 1_000_000 });
+    fuse.unmount();
+
+    // 5. MainSwitchInspector (rating <= 10.000 A)
+    onUpdateNodeData.mockClear();
+    const mainSwitch = render(
+      <MainSwitchInspector
+        node={{ id: 'sw-max', type: 'mainSwitch', position: { x: 0, y: 0 }, data: { rating: 250 } }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Dauerstrom \(A\)/i), { target: { value: '10001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/10\.000 A/);
+    fireEvent.change(screen.getByLabelText(/Dauerstrom \(A\)/i), { target: { value: '10000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('sw-max', { rating: 10_000 });
+    mainSwitch.unmount();
+
+    // 6. ShorePowerInspector (rating <= 10.000 A, prospectiveIkA <= 100.000 A)
+    onUpdateNodeData.mockClear();
+    const shore = render(
+      <ShorePowerInspector node={shorePowerNode({ rating: 16 })} onUpdateNodeData={onUpdateNodeData} />
+    );
+    fireEvent.change(screen.getByLabelText(/Absicherung des Anschlusses/i), { target: { value: '10001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Berechnung/i }));
+    fireEvent.change(screen.getByLabelText(IK_LABEL), { target: { value: '100001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(IK_LABEL), { target: { value: '100000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('shore-1', { prospectiveIkA: 100_000 });
+    shore.unmount();
+
+    // 7. SolarInspector (watts <= 100.000, vmp <= 1.500, amps <= 1.000, isc <= 1.000, voc <= 1.500)
+    onUpdateNodeData.mockClear();
+    const solar = render(
+      <SolarInspector
+        node={solarNode({ watts: 200, vmp: 20, amps: 10 })}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Leistung \(W\)/i), { target: { value: '100001' } });
+    fireEvent.change(screen.getByLabelText(/Arbeitsspannung \(V\)/i), { target: { value: '1501' } });
+    fireEvent.change(screen.getByLabelText(/Strom \(A\)/i), { target: { value: '1001' } });
+    fireEvent.click(screen.getByRole('button', { name: /Berechnung/i }));
+    fireEvent.change(screen.getByLabelText(/Kurzschlussstrom Isc/i), { target: { value: '1001' } });
+    fireEvent.change(screen.getByLabelText(/Leerlaufspannung Voc/i), { target: { value: '1501' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Leerlaufspannung Voc/i), { target: { value: '1500' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('solar-1', { voc: 1_500 });
+    solar.unmount();
+
+    // 8. RoofWindowInspector (width <= 50.000 cm, height <= 50.000 cm)
+    onUpdateNodeData.mockClear();
+    const roofWin = render(
+      <RoofWindowInspector
+        node={{ id: 'rw-max', type: 'roofWindow', position: { x: 0, y: 0 }, data: { width: 40, height: 40 } }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Breite \(cm\)/i), { target: { value: '50001' } });
+    fireEvent.change(screen.getByLabelText(/Länge \(cm\)/i), { target: { value: '50001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Breite \(cm\)/i), { target: { value: '50000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('rw-max', { width: 50_000 });
+    roofWin.unmount();
+
+    // 9. RoofSolarInspector (width/height <= 50.000, watts <= 100.000, vmp/voc <= 1.500, isc <= 1.000)
+    onUpdateNodeData.mockClear();
+    const roofSol = render(
+      <RoofSolarInspector
+        node={{
+          id: 'rs-max',
+          type: 'roofSolar',
+          position: { x: 0, y: 0 },
+          data: { width: 100, height: 150, watts: 200 },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Breite \(cm\)/i), { target: { value: '50001' } });
+    fireEvent.change(screen.getByLabelText(/Länge \(cm\)/i), { target: { value: '50001' } });
+    fireEvent.change(screen.getByLabelText(/Leistung \(Wp\)/i), { target: { value: '100001' } });
+    fireEvent.change(screen.getByLabelText(/Arbeitsspannung Vmp/i), { target: { value: '1501' } });
+    fireEvent.click(screen.getByRole('button', { name: /Berechnung/i }));
+    fireEvent.change(screen.getByLabelText(/Kurzschlussstrom Isc/i), { target: { value: '1001' } });
+    fireEvent.change(screen.getByLabelText(/Leerlaufspannung Voc/i), { target: { value: '1501' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Leistung \(Wp\)/i), { target: { value: '100000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('rs-max', { watts: 100_000 });
+    roofSol.unmount();
+  });
+
+  it('akzeptiert Leistungen zwischen 50.000 W und 100.000 W in Consumer-, Consumer230V- und InverterInspector', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const consumer = render(
+      <ConsumerInspector
+        node={{ id: 'c-hi', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 100 } }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Leistung \(W\)/i), { target: { value: '75000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('c-hi', { watts: 75_000 });
+    onUpdateNodeData.mockClear();
+    fireEvent.change(screen.getByLabelText(/Leistung \(W\)/i), { target: { value: '100001' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/100\.000 W/);
+    consumer.unmount();
+
+    onUpdateNodeData.mockClear();
+    const consumer230 = render(
+      <Consumer230VInspector
+        node={{ id: 'c230-hi', type: 'consumer230v', position: { x: 0, y: 0 }, data: { watts: 1000 } }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Leistung 230V \(W\)/i), { target: { value: '100000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('c230-hi', { watts: 100_000 });
+    consumer230.unmount();
+
+    onUpdateNodeData.mockClear();
+    const inv = render(
+      <InverterInspector
+        node={{ id: 'inv-hi', type: 'inverter', position: { x: 0, y: 0 }, data: { continuousPower: 2000 } }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/Dauerleistung \(W\)/i), { target: { value: '80000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-hi', { continuousPower: 80_000, watts: 80_000 });
+    fireEvent.change(screen.getByLabelText(/Spitzenleistung \(W\)/i), { target: { value: '100000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('inv-hi', { surgePower: 100_000 });
+    inv.unmount();
+  });
+
+  it('bietet Datenblatt-Felder für Max. DC-Spannung und Abschaltvermögen in FusedBusbarInspector und abgesicherter Busbar', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const fb = render(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-1',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 125,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    const slot1MaxV = document.getElementById('fb-1-slot1MaxVoltageV') as HTMLInputElement;
+    const slot1Breaking = document.getElementById('fb-1-slot1BreakingCapacityA') as HTMLInputElement;
+    expect(slot1MaxV).not.toBeNull();
+    expect(slot1Breaking).not.toBeNull();
+
+    fireEvent.change(slot1MaxV, { target: { value: '58' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-1', { slot1MaxVoltageV: 58 });
+    fireEvent.change(slot1Breaking, { target: { value: '2000' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-1', { slot1BreakingCapacityA: 2000 });
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-1',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 125,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+            slot1MaxVoltageV: 58,
+            slot1BreakingCapacityA: 2000,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(slot1MaxV, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-1', { slot1MaxVoltageV: undefined });
+    fb.unmount();
+
+    onUpdateNodeData.mockClear();
+    const bus = render(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-1',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    const busMaxV = document.getElementById('bus-1-fuseMaxVoltageV') as HTMLInputElement;
+    const busBreaking = document.getElementById('bus-1-fuseBreakingCapacity') as HTMLInputElement;
+    expect(busMaxV).not.toBeNull();
+    expect(busBreaking).not.toBeNull();
+
+    fireEvent.change(busMaxV, { target: { value: '70' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseMaxVoltageV: 70 });
+    fireEvent.change(busBreaking, { target: { value: '2500' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseBreakingCapacity: 2500 });
+    bus.rerender(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-1',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+            fuseMaxVoltageV: 70,
+            fuseBreakingCapacity: 2500,
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    fireEvent.change(busBreaking, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { fuseBreakingCapacity: undefined });
+    bus.unmount();
+  });
+
+  it('erlaubt das Leeren von Abgangssicherungen im FusedBusbarInspector, lehnt 0 ab und übernimmt max="10000" aus dem Schema', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const fb = render(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-clear',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 125,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+            slot2Rating: 60,
+            slot2FuseType: 'midi',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    const busbarRating = document.getElementById('fb-clear-rating') as HTMLInputElement;
+    const slot1Rating = document.getElementById('fb-clear-slot1Rating') as HTMLInputElement;
+    const slot1Label = document.getElementById('fb-clear-slot1Label') as HTMLInputElement;
+    const slot1FuseType = document.getElementById('fb-clear-slot1FuseType') as HTMLSelectElement;
+
+    expect(busbarRating).toHaveAttribute('max', '10000');
+    expect(slot1Rating).toHaveAttribute('max', '10000');
+    expect(slot1Rating).toHaveAttribute('placeholder', 'offen');
+    expect(slot1Rating.value).toBe('125');
+
+    // 0 must fail strictlyPositive and revert on blur instead of clearing the slot
+    fireEvent.focus(slot1Rating);
+    fireEvent.change(slot1Rating, { target: { value: '0' } });
+    expect(onUpdateNodeData).not.toHaveBeenCalled();
+    expect(slot1Rating).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.blur(slot1Rating);
+    expect(slot1Rating.value).toBe('125');
+    expect(slot1Rating).not.toHaveAttribute('aria-invalid', 'true');
+
+    // Clearing slot1Rating emits { slot1Rating: undefined } and stays empty after blur
+    fireEvent.focus(slot1Rating);
+    fireEvent.change(slot1Rating, { target: { value: '' } });
+    expect(onUpdateNodeData).toHaveBeenCalledTimes(1);
+    expect(onUpdateNodeData).toHaveBeenCalledWith('fb-clear', { slot1Rating: undefined });
+    expect(slot1Rating).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.blur(slot1Rating);
+    expect(slot1Rating.value).toBe('');
+
+    // Re-rendering with cleared rating shows 'offen' and preserves sibling fields
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-clear',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: undefined,
+            slot1FuseType: 'mega',
+            slot1Label: 'Wechselrichter',
+            slot2Rating: 60,
+            slot2FuseType: 'midi',
+          },
+        }}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(slot1Rating.value).toBe('');
+    expect(screen.getByTestId('inspector-fused-slot-1')).toHaveTextContent('offen · MEGA-Sicherung');
+    expect(slot1Label.value).toBe('Wechselrichter');
+    expect(slot1FuseType.value).toBe('mega');
+    fb.unmount();
+  });
+
+  it('zeigt 48-V-Spannungsgrenzen, formatierte Slot-Header und Inline-Warnungen in FusedBusbarInspector und abgesicherter Busbar', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+
+    const fb = render(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-48',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 200,
+            slot1FuseType: 'classT',
+            slot3Rating: 60,
+            slot3FuseType: 'mega',
+          },
+        }}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    // Slot header badges formatted via FUSE_TYPE_LABELS and null-safe
+    expect(screen.getByTestId('inspector-fused-slot-1')).toHaveTextContent('200 A · Class T');
+    expect(screen.getByTestId('inspector-fused-slot-3')).toHaveTextContent('60 A · MEGA-Sicherung');
+    expect(screen.getByTestId('inspector-fused-slot-4')).toHaveTextContent('offen');
+    expect(screen.getByTestId('inspector-fused-slot-4')).not.toHaveTextContent('— A');
+
+    // Dropdown uses formatFuseTypeOption with 48V incompatibility text
+    const slot3Select = document.getElementById('fb-48-slot3FuseType') as HTMLSelectElement;
+    const optionTexts = Array.from(slot3Select.options).map((o) => o.text);
+    expect(optionTexts.find((t) => t.includes('MEGA'))).toContain('nicht für 51,2 V geeignet');
+    expect(optionTexts.find((t) => t.includes('MRBF'))).toContain('bis 58 V DC');
+    expect(optionTexts.find((t) => t.includes('Class T'))).toContain('bis 160 V DC');
+
+    // Inline alert shown for under-rated 32V MEGA on 51.2V system
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent(/32 V DC/i);
+    expect(alerts[0]).toHaveTextContent(/Lichtbogengefahr/i);
+
+    // Clearing alert with explicit datasheet maxVoltageV override (58 V >= 51.2 V)
+    fb.rerender(
+      <FusedBusbarInspector
+        node={{
+          id: 'fb-48',
+          type: 'fusedBusbar',
+          position: { x: 0, y: 0 },
+          data: {
+            rating: 1000,
+            slot1Rating: 200,
+            slot1FuseType: 'classT',
+            slot3Rating: 60,
+            slot3FuseType: 'mega',
+            slot3MaxVoltageV: 58,
+          },
+        }}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fb.unmount();
+
+    // Fused busbar in ComponentInfoInspector
+    const bus = render(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-48',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mega',
+          },
+        }}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    const busSelect = document.getElementById('bus-48-fuseType') as HTMLSelectElement;
+    const busOptions = Array.from(busSelect.options).map((o) => o.text);
+    expect(busOptions.find((t) => t.includes('MEGA'))).toContain('nicht für 51,2 V geeignet');
+    expect(screen.getByRole('alert')).toHaveTextContent(/32 V DC/i);
+
+    // Clearing alert with 58V+ fuse type (mrbf)
+    bus.rerender(
+      <ComponentInfoInspector
+        node={{
+          id: 'bus-48',
+          type: 'busbar',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'dual',
+            rating: 1000,
+            fused: true,
+            branchFuseRating: 100,
+            fuseType: 'mrbf',
+          },
+        }}
+        systemVoltage={51.2}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    bus.unmount();
+  });
+});
+
+describe('ElectroblockInspector — kanonischer Enum-Vertrag, Gruppen-Steuerung und Wirkungsgrad', () => {
+  beforeEach(() => {
+    usePlannerStore.getState().clearPlan();
+  });
+
+  function seedElectroblockInStore(data: Record<string, unknown> = {}) {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'ebl-1',
+          type: 'electroblock',
+          position: { x: 100, y: 100 },
+          data: {
+            label: 'Schaudt EBL 99',
+            eblModel: 'schaudt-ebl-99',
+            amps: 18,
+            efficiency: 88,
+            hasInternalTrennrelais: true,
+            trennrelaisMode: 'active',
+            trennrelaisDisabled: false,
+            hasInternalShunt: true,
+            shuntRouting: 'external',
+            ...data,
+          },
+        },
+      ],
+      edges: [],
+    });
+  }
+
+  function currentEblNode(): InspectorNode<'electroblock'> {
+    const found = usePlannerStore.getState().nodes.find((n) => n.id === 'ebl-1');
+    if (!found) throw new Error('ebl-1 not found in store');
+    return found as InspectorNode<'electroblock'>;
+  }
+
+  it('schreibt booster-loop und internal über updateNodeData in den Store und rendert passende Badges auf ElectroblockNode', () => {
+    seedElectroblockInStore();
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    const { rerender } = render(
+      <ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />
+    );
+
+    const relaySelect = screen.getByLabelText(/^Internes Trennrelais$/i) as HTMLSelectElement;
+    const shuntSelect = screen.getByLabelText(/Minus- \/ Shunt-Führung/i) as HTMLSelectElement;
+
+    fireEvent.change(relaySelect, { target: { value: 'booster-loop' } });
+    fireEvent.change(shuntSelect, { target: { value: 'internal' } });
+
+    const updated = currentEblNode();
+    expect(updated.data.trennrelaisMode).toBe('booster-loop');
+    expect(updated.data.trennrelaisDisabled).toBe(true);
+    expect(updated.data.shuntRouting).toBe('internal');
+
+    rerender(<ElectroblockInspector node={updated} onUpdateNodeData={updateNodeData} />);
+    expect((screen.getByLabelText(/^Internes Trennrelais$/i) as HTMLSelectElement).value).toBe(
+      'booster-loop'
+    );
+    expect((screen.getByLabelText(/Minus- \/ Shunt-Führung/i) as HTMLSelectElement).value).toBe('internal');
+
+    render(
+      <ReactFlowProvider>
+        <ElectroblockNode
+          id={updated.id}
+          type="electroblock"
+          data={updated.data}
+          selected={false}
+          dragging={false}
+          zIndex={0}
+          isConnectable
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          selectable
+          deletable
+          draggable
+        />
+      </ReactFlowProvider>
+    );
+    expect(screen.getByText('Booster eingeschleift')).toBeInTheDocument();
+    expect(screen.getByText('Interner Shunt aktiv')).toBeInTheDocument();
+  });
+
+  it('deaktiviert die gekoppelten Dropdowns beim Abwählen von Trennrelais/Shunt und aktualisiert ElectroblockNode', () => {
+    seedElectroblockInStore({ trennrelaisMode: 'booster-loop', shuntRouting: 'internal' });
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    const { rerender } = render(
+      <ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />
+    );
+
+    const relayCheckbox = screen.getByLabelText(/EBL besitzt internes Trennrelais/i) as HTMLInputElement;
+    const shuntCheckbox = screen.getByLabelText(/EBL besitzt internen Mess-Shunt/i) as HTMLInputElement;
+    expect(relayCheckbox.checked).toBe(true);
+    expect(shuntCheckbox.checked).toBe(true);
+
+    fireEvent.click(relayCheckbox);
+    fireEvent.click(shuntCheckbox);
+
+    const updated = currentEblNode();
+    expect(updated.data.hasInternalTrennrelais).toBe(false);
+    expect(updated.data.hasInternalShunt).toBe(false);
+
+    rerender(<ElectroblockInspector node={updated} onUpdateNodeData={updateNodeData} />);
+    expect(screen.getByLabelText(/^Internes Trennrelais$/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Minus- \/ Shunt-Führung/i)).toBeDisabled();
+
+    render(
+      <ReactFlowProvider>
+        <ElectroblockNode
+          id={updated.id}
+          type="electroblock"
+          data={updated.data}
+          selected={false}
+          dragging={false}
+          zIndex={0}
+          isConnectable
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          selectable
+          deletable
+          draggable
+        />
+      </ReactFlowProvider>
+    );
+    expect(screen.getByText('Kein Trennrelais')).toBeInTheDocument();
+    expect(screen.getByText('Ohne internen Shunt')).toBeInTheDocument();
+  });
+
+  it('aktualisiert efficiency im Store und speist die AC-Stromberechnung (acLoadDemandOf)', () => {
+    seedElectroblockInStore({ amps: 18, efficiency: 88 });
+    const updateNodeData = usePlannerStore.getState().updateNodeData;
+
+    render(<ElectroblockInspector node={currentEblNode()} onUpdateNodeData={updateNodeData} />);
+    const effInput = screen.getByLabelText(/Wirkungsgrad \(%\)/i) as HTMLInputElement;
+    expect(effInput.value).toBe('88');
+
+    fireEvent.change(effInput, { target: { value: '75' } });
+    const updated = currentEblNode();
+    expect(updated.data.efficiency).toBe(75);
+
+    const basePlan = (eff: number) =>
+      computeCableCurrents({
+        nodes: [
+          { id: 'shore-1', type: 'shorePower', position: { x: 0, y: 0 }, data: { rating: 16 } },
+          {
+            id: 'ebl-1',
+            type: 'electroblock',
+            position: { x: 200, y: 0 },
+            data: { amps: 18, efficiency: eff },
+          },
+          {
+            id: 'bat-1',
+            type: 'battery',
+            position: { x: 400, y: 0 },
+            data: { capacity: 200, nominalVoltage: 12.8 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e-ac',
+            source: 'shore-1',
+            sourceHandle: 'plus',
+            target: 'ebl-1',
+            targetHandle: 'ac_in',
+            data: { edgeDomain: 'AC_230V' },
+          },
+          {
+            id: 'e-dc',
+            source: 'ebl-1',
+            sourceHandle: 'plus',
+            target: 'bat-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V' },
+          },
+        ],
+      });
+
+    const acAt88 = basePlan(88).byEdgeId.get('e-ac')?.operatingCurrent ?? 0;
+    const acAt75 = basePlan(75).byEdgeId.get('e-ac')?.operatingCurrent ?? 0;
+    expect(acAt75).toBeGreaterThan(acAt88);
+  });
+});
+
+describe('PowerstationInspector, AcSourceSelector & PowerstationNode Parität', () => {
+  it('bietet alle 8 bisher fehlenden elektrischen Felder und persistiert Änderungen', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const shoreNode: InspectorNode<'shorePower'> = {
+      id: 'shore-1',
+      type: 'shorePower',
+      position: { x: 0, y: 0 },
+      data: { label: 'Landstrom 16 A', rating: 16 },
+    };
+    const psNode: InspectorNode<'powerstation'> = {
+      id: 'ps-1',
+      type: 'powerstation',
+      position: { x: 200, y: 0 },
+      data: {
+        label: 'EcoFlow DELTA 2 Max',
+        capacityWh: 2048,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        continuousPower: 2400,
+        hasRcd: true,
+        rcdType: 'A',
+        rcdProofNoSmoothDc: false,
+        hasTransferSwitch: true,
+        transferSwitchAmps: 10,
+        acInputLimitAmps: 10,
+        chargerAmps: 100,
+        chargerEfficiency: 88,
+        hours: 4,
+        shoreHours: 2,
+      },
+    };
+
+    render(
+      <PowerstationInspector
+        node={psNode}
+        nodes={[shoreNode, psNode]}
+        edges={[]}
+        onUpdateNodeData={onUpdateNodeData}
+      />
+    );
+
+    // 1. Nennspannung
+    fireEvent.change(screen.getByLabelText(/Nennspannung \(V\)/i), { target: { value: '25.6' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { nominalVoltage: 25.6 });
+
+    // 2. Speisende 230-V-Quelle
+    fireEvent.change(screen.getByLabelText(/Speisende 230-V-Quelle/i), { target: { value: 'shore-1' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { acSourceId: 'shore-1' });
+
+    // 3. AC-Betriebszeit (h/Tag)
+    fireEvent.change(screen.getByLabelText(/AC-Betriebszeit \(h\/Tag\)/i), { target: { value: '6' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { hours: 6 });
+
+    // 4. Herstellernachweis: keine glatten Gleichfehlerströme
+    fireEvent.click(screen.getByLabelText(/Herstellernachweis: keine glatten Gleichfehlerströme/i));
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { rcdProofNoSmoothDc: true });
+
+    // 5. Transferschalter-Nennstrom (A)
+    fireEvent.change(screen.getByLabelText(/Transferschalter-Nennstrom \(A\)/i), {
+      target: { value: '16' },
+    });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { transferSwitchAmps: 16 });
+
+    // 6. AC-Eingangslimit (A)
+    fireEvent.change(screen.getByLabelText(/AC-Eingangslimit \(A\)/i), { target: { value: '12' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { acInputLimitAmps: 12 });
+
+    // 7. Integrierter Ladestrom (A)
+    fireEvent.change(screen.getByLabelText(/Integrierter Ladestrom \(A\)/i), { target: { value: '80' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { chargerAmps: 80 });
+
+    // 8. Lade-Wirkungsgrad (%)
+    fireEvent.change(screen.getByLabelText(/Lade-Wirkungsgrad \(%\)/i), { target: { value: '92' } });
+    expect(onUpdateNodeData).toHaveBeenCalledWith('ps-1', { chargerEfficiency: 92 });
+  });
+
+  it('listet Powerstations in AcSourceSelector auf und löst TEMPLATE_POWERSTATION_HYBRID ohne Unbekannte Quelle auf', () => {
+    const coffeeNode = TEMPLATE_POWERSTATION_HYBRID.nodes.find((n) => n.id === 'cons-coffee') as
+      InspectorNode<'consumer230v'> | undefined;
+    expect(coffeeNode).toBeDefined();
+    if (!coffeeNode) return;
+
+    render(
+      <Consumer230VInspector
+        node={coffeeNode}
+        nodes={TEMPLATE_POWERSTATION_HYBRID.nodes}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    const acSourceSelect = screen.getByLabelText(/Speisende 230-V-Quelle/i) as HTMLSelectElement;
+    expect(acSourceSelect.value).toBe('ps-1');
+    expect(screen.getByRole('option', { name: 'EcoFlow DELTA 2 Max (Powerstation)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Unbekannte Quelle/i })).not.toBeInTheDocument();
+  });
+
+  it('rendert auf PowerstationNode die aufgelöste Nennspannung statt hartcodiertem 12 V Out', () => {
+    render(
+      <ReactFlowProvider>
+        <PowerstationNode
+          id="ps-24"
+          type="powerstation"
+          data={{
+            label: '24V Powerstation',
+            capacityWh: 3072,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 25.6,
+            maxDcOutAmps: 30,
+            continuousPower: 3000,
+            neutralEarthBond: 'dynamic',
+          }}
+          isConnectable
+          selected={false}
+          dragging={false}
+          zIndex={0}
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          selectable
+          deletable
+          draggable
+        />
+      </ReactFlowProvider>
+    );
+    expect(screen.getByText('25,6 V Out (≤30 A)')).toBeInTheDocument();
   });
 });

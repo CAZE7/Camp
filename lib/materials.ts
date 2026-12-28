@@ -38,18 +38,9 @@ export const COPPER_CONDUCTIVITY_MS_PER_MM2 = 58;
  */
 export const COPPER_RESISTIVITY_OHM_MM2_PER_M = 0.0175;
 
-/** Exakter Kehrwert der modellierten Leitfähigkeit — für Konsistenzprüfungen. */
-export const COPPER_RESISTIVITY_FROM_CONDUCTIVITY_OHM_MM2_PER_M = 1 / COPPER_CONDUCTIVITY_MS_PER_MM2;
-
 /**
  * Temperaturkoeffizient von Kupfer in 1/K (lineare Näherung, 0…100 °C).
  * Nur für die Dokumentation/Konsistenzprüfung — kein Recheneingang der
  * Planungsfunktionen.
  */
 export const COPPER_TEMPERATURE_COEFFICIENT_PER_K = 0.00393;
-
-/** Widerstands-Aufschlag bei Betriebstemperatur T gegenüber 20 °C. */
-export const copperResistanceRiseFactor = (
-  operatingTemperatureC: number,
-  referenceTemperatureC = 20
-): number => 1 + COPPER_TEMPERATURE_COEFFICIENT_PER_K * (operatingTemperatureC - referenceTemperatureC);

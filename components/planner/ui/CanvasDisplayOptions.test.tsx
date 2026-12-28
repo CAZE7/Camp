@@ -49,23 +49,23 @@ describe('CanvasDisplayOptions', () => {
 
     const trigger = await screen.findByTestId('canvas-display-options');
     expect(trigger).toHaveClass('min-h-11');
+    expect(trigger).toHaveTextContent('Darstellung');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
-    // Die Schalter hinter dem Auslöser müssen wirklich verdrahtet sein. Diese
-    // Trassen-Assertion stand bis 2026-11-06 in einem Test, der den compact-
-    // Pfad über `guidedMode` erzwang. Das Flag steuert keine Oberfläche mehr;
-    // der Pfad selbst lebt über die Breite weiter und behält seine Prüfung.
+    // Mehrere Umschalter lassen sich in einer Popover-Sitzung schalten, ohne
+    // dass das Panel nach jedem Klick zufällt.
     fireEvent.click(screen.getByRole('button', { name: 'Trassen' }));
     expect(handlers.onToggleTrunkMode).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
-    fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('button', { name: '12V' }));
     expect(handlers.onToggleDomain).toHaveBeenCalledWith('DC_12V');
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
-    // B-22: Die Auswahl hat das Popover bereits geschlossen.
+    fireEvent.click(screen.getByRole('button', { name: 'Ansichtsoptionen schließen' }));
     expect(screen.queryByRole('button', { name: 'Ansichtsoptionen schließen' })).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     matchMediaSpy.mockRestore();
@@ -86,14 +86,39 @@ describe('CanvasDisplayOptions', () => {
     fireEvent.click(screen.getByTestId('detail-level-overview'));
     expect(handlers.onSelectDetailLevel).toHaveBeenCalledWith('overview');
   });
+
+  it('sperrt Hauptstromkreis mit Hinweis und lässt Domänenfilter sowie Detailgrad aktiv', () => {
+    const handlers = props();
+    render(
+      <CanvasDisplayOptions
+        {...handlers}
+        variant="flow"
+        backboneGroupingDisabled
+        backboneGroupingDisabledReason="Nur im Detailplan verfügbar"
+      />
+    );
+
+    const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+    expect(backboneBtn).toBeDisabled();
+    expect(backboneBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
+    expect(backboneBtn).toHaveAttribute('aria-label', 'Hauptstromkreis — Nur im Detailplan verfügbar');
+    expect(screen.getByTestId('backbone-grouping-disabled-note')).toHaveTextContent(
+      'Nur im Detailplan verfügbar'
+    );
+
+    fireEvent.click(backboneBtn);
+    expect(handlers.onToggleBackboneGrouping).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '12V' }));
+    expect(handlers.onToggleDomain).toHaveBeenCalledWith('DC_12V');
+
+    fireEvent.click(screen.getByTestId('detail-level-overview'));
+    expect(handlers.onSelectDetailLevel).toHaveBeenCalledWith('overview');
+  });
 });
 
-/**
- * QA B-22: Eine Auswahl im Ansicht-Popover schließt es. Vorher blieb es offen
- * über dem Umschalter stehen und verdeckte die Planfläche.
- */
-describe('CanvasDisplayOptions · Popover schließt nach Auswahl (B-22)', () => {
-  it('schließt das Popover, sobald eine Anzeige gewählt wurde', () => {
+describe('CanvasDisplayOptions · Mehrfach-Umschalter und Schließen', () => {
+  it('hält das Popover über mehrere Filter-Klicks offen und schließt per Escape oder Klick außerhalb', () => {
     const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
       (query: string) =>
         ({
@@ -109,12 +134,85 @@ describe('CanvasDisplayOptions · Popover schließt nach Auswahl (B-22)', () => 
     render(<CanvasDisplayOptions {...handlers} />);
 
     const trigger = screen.getByTestId('canvas-display-options');
+    expect(trigger).toHaveTextContent('Darstellung');
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: '12V' }));
-    expect(handlers.onToggleDomain).toHaveBeenCalledWith('DC_12V');
+    fireEvent.click(screen.getByRole('button', { name: '230V' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hauptstromkreis' }));
+    expect(handlers.onToggleDomain).toHaveBeenCalledTimes(2);
+    expect(handlers.onToggleBackboneGrouping).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.pointerDown(document.body);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    matchMediaSpy.mockRestore();
+  });
+
+  it('stellt den Fokus beim Schließen per Escape, Schließen-Knopf oder Detailgrad-Wahl wieder her, nicht aber bei Klick außerhalb', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 2047.98px)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          onchange: null,
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+    const handlers = props();
+    render(
+      <div>
+        <CanvasDisplayOptions {...handlers} />
+        <button type="button" data-testid="outside-canvas-btn">
+          Außen
+        </button>
+      </div>
+    );
+
+    const trigger = screen.getByTestId('canvas-display-options');
+
+    // 1. Escape while focused inside panel restores focus to trigger.
+    fireEvent.click(trigger);
+    const domainBtn = screen.getByRole('button', { name: '12V' });
+    domainBtn.focus();
+    expect(document.activeElement).toBe(domainBtn);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+
+    // 2. Close button restores focus to trigger.
+    fireEvent.click(trigger);
+    const closeBtn = screen.getByRole('button', { name: 'Ansichtsoptionen schließen' });
+    closeBtn.focus();
+    fireEvent.click(closeBtn);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+
+    // 3. Detail-level selection closes popover and restores focus to trigger.
+    fireEvent.click(trigger);
+    const detailBtn = screen.getByTestId('detail-level-overview');
+    detailBtn.focus();
+    fireEvent.click(detailBtn);
+    expect(handlers.onSelectDetailLevel).toHaveBeenCalledWith('overview');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+
+    // 4. Outside pointer click dismisses without pulling focus back to trigger.
+    fireEvent.click(trigger);
+    const outsideBtn = screen.getByTestId('outside-canvas-btn');
+    outsideBtn.focus();
+    fireEvent.pointerDown(outsideBtn);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(outsideBtn);
+
     matchMediaSpy.mockRestore();
   });
 });

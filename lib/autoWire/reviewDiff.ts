@@ -53,9 +53,9 @@ export interface AutoWireEdgeDiff {
 }
 
 const ASSESSMENT_LABEL: Readonly<Record<string, string>> = Object.freeze({
-  'reference-model': 'Referenzmodell (0,7-Pauschale)',
-  'assumption-based': 'eigene Annahmen (f₁/f₂)',
-  'manufacturer-data': 'Datenblatt (Hersteller-I_z)',
+  'reference-model': '0,7-Pauschale',
+  'assumption-based': 'eigene Annahmen, f₁/f₂',
+  'manufacturer-data': 'Hersteller-I_z aus Datenblatt',
 });
 
 const DOMAIN_LABEL: Readonly<Record<string, string>> = Object.freeze({
@@ -91,7 +91,7 @@ function valuesOf(edge: Edge<CableEdgeData>): AutoWireEdgeValues {
     assessment: ASSESSMENT_LABEL[sizing.conditions.assessment] ?? sizing.conditions.assessment,
     valid: sizing.valid,
     ...(sizing.error !== undefined ? { error: sizing.error } : {}),
-    domainLabel: DOMAIN_LABEL[data.edgeDomain ?? ''] ?? 'Domäne nicht angegeben',
+    domainLabel: DOMAIN_LABEL[data.edgeDomain ?? ''] ?? 'Stromkreis nicht angegeben',
     basis: sizing.conditions.explanation,
   };
 }

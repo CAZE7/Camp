@@ -17,26 +17,6 @@ export const FUNCTIONAL_ZONES: readonly {
   { id: 'verbrauchen', label: 'Verbrauchen' },
 ];
 
-const SOURCE_TYPES = new Set(['solar', 'roofSolar', 'shorePower']);
-const CHARGER_TYPES = new Set(['mpptController', 'dcdcCharger', 'acBatteryCharger', 'charger']);
-const STORAGE_TYPES = new Set(['battery', 'shunt', 'mainSwitch']);
-const DISTRIBUTION_TYPES = new Set(['busbar', 'fuse', 'conduit', 'ground']);
-const CONSUMER_TYPES = new Set(['consumer', 'consumer230v', 'inverter']);
-
-/** Ordnet einen Bauteilknoten einem der fünf Funktionsbänder zu. */
-export function functionalZoneForNode(node: Node): FunctionalZoneId {
-  const type = node.type ?? '';
-  if (type === 'battery' && (node.data as { role?: unknown } | undefined)?.role === 'starter') {
-    return 'quellen';
-  }
-  if (SOURCE_TYPES.has(type)) return 'quellen';
-  if (CHARGER_TYPES.has(type)) return 'laden';
-  if (STORAGE_TYPES.has(type)) return 'speichern';
-  if (DISTRIBUTION_TYPES.has(type)) return 'verteilen';
-  if (CONSUMER_TYPES.has(type)) return 'verbrauchen';
-  return 'verteilen';
-}
-
 const BAND_PADDING_X = 36;
 const BAND_PADDING_TOP = 56;
 const BAND_PADDING_BOTTOM = 40;

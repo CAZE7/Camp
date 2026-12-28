@@ -23,11 +23,11 @@ export const WOCHENEND_CAMPER_CONTENT: SeoPageContent = {
   sections: [
     {
       id: 'oeffnen',
-      heading: 'Im Planer öffnen',
+      heading: 'Vorlage direkt im Planer nutzen',
       body: [
         'Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Plan wird nicht still überschrieben, der Planer fragt vorher nach.',
       ],
-      links: [{ href: '/planer/?template=wochenende', label: 'Im Planer öffnen' }],
+      links: [{ href: '/planer/?template=wochenende', label: 'Im Planer öffnen', variant: 'primary' }],
     },
     {
       id: 'bauteile',
@@ -91,6 +91,14 @@ export const WOCHENEND_CAMPER_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/schaltplan/', label: 'Schaltplan aufbauen und prüfen' },
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen dimensionieren' },
     { href: '/planer/?template=wochenende', label: 'Wochenend-Camper im Planer öffnen' },
+  ],
+  sources: [
+    {
+      label: 'ISO 13297:2020 Clause 12.1',
+      detail:
+        'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.',
+      normId: 'iso-13297-2020',
+    },
   ],
   assumptions: [
     'Nutzungsdauer der Verbraucher sind Annahmen für einen sinnvollen Erststart, keine Produktdaten.',

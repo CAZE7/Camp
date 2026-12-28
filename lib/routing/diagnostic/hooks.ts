@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 /**
  * Routing-Diagnostic: Instrumentierungs-Hooks.
  *
@@ -10,7 +9,6 @@
  * Routing-Ergebnis. Sie lesen nur Daten und übergeben sie an die Session.
  */
 
-import type { Point } from '../geometry/types';
 import { getActiveDiagnosticSession, isRoutingDiagnosticsEnabled } from './index';
 import {
   captureStateSnapshot,

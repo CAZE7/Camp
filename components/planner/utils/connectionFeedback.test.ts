@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { ConnectionRejectionReason } from '../../../lib/connectionRules';
 import {
   CONNECTION_REJECTION_MESSAGES,
+  SINGLE_LINE_WIRING_HINT,
   connectionRejectionMessage,
   sameHandleDirectionMessage,
 } from './connectionFeedback';
@@ -17,6 +18,7 @@ const ALL_REASONS: readonly ConnectionRejectionReason[] = [
   'solar-requires-mppt',
   'incompatible-battery-chemistry',
   'busbar-short-circuit',
+  'ac-dual-source-backfeed',
   'duplicate-edge',
 ];
 
@@ -39,5 +41,10 @@ describe('connectionFeedback', () => {
     expect(sameHandleDirectionMessage('source')).toContain('Eingang');
     expect(sameHandleDirectionMessage('target')).toContain('Eingang');
     expect(sameHandleDirectionMessage('target')).toContain('Ausgang');
+  });
+
+  it('verweist im Einlinien-Hinweis auf den Detailplan', () => {
+    expect(SINGLE_LINE_WIRING_HINT.trim().length).toBeGreaterThan(10);
+    expect(SINGLE_LINE_WIRING_HINT).toContain('Detailplan');
   });
 });

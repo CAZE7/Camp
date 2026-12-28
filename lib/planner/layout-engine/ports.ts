@@ -23,7 +23,7 @@ import type { LayoutPort, LayoutPortSide } from './contract';
  *  - Innerhalb einer Seite: `plus` 0, `minus` 1 (im Markup 30 %/70 %) — die
  *    Reihenfolge ist der `index` in `FIXED_ORDER`.
  *  - Wechselrichter: `ac_in` oben (NORTH) — die dokumentierte Ausnahme.
- *  - Wasser und Leerrohr: `in` links, `out` rechts, je Index 0.
+ *  - Wasser: `in` links, `out` rechts, je Index 0.
  *
  * Konvention (vertikale Lage im Markup, `top`-Werte der `<Handle>`):
  *  - DC-Paare: `plus` 30 %, `minus` 70 % — so bleiben Plus/Minus-Paare achsen-
@@ -33,7 +33,7 @@ import type { LayoutPort, LayoutPortSide } from './contract';
  *    werden dürfen: ShorePower (Quelle `plus` @ 50 %, AC-Ausgang),
  *    Consumer230V (Ziel `plus` @ 50 %, AC-Eingang), Inverter (`ac_in` oben,
  *    DC links, AC-Ausgang als Quelle `plus` @ 50 %), Ground (nur `minus` @ 50 %),
- *    Water (`in`/`out` @ 50 %), Conduit (Dummy-Handles ohne Verbindungsfunktion).
+ *    Water (`in`/`out` @ 50 %). Leerrohre (`conduit`) besitzen keine Handles.
  *    Die Handle-IDs sind Teil des Auto-Wire-/`getHandleDomain`-Vertrags und
  *    dürfen sich nicht ändern.
  *
@@ -84,8 +84,40 @@ const waterPassThrough: readonly LayoutPortSpec[] = [
 const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
   // Strom speichern / verteilen / laden
   battery: dcPassThrough,
+  powerstation: [
+    spec('target', 'pv_plus', 'WEST', 0),
+    spec('target', 'pv_minus', 'WEST', 1),
+    spec('target', 'dc_in_plus', 'WEST', 2),
+    spec('target', 'dc_in_minus', 'WEST', 3),
+    spec('target', 'ac_in', 'WEST', 4),
+    spec('source', 'dc_out_plus', 'EAST', 0),
+    spec('source', 'dc_out_minus', 'EAST', 1),
+    spec('source', 'ac_out', 'EAST', 2),
+  ],
   shunt: [spec('target', 'minus', 'WEST', 0), spec('source', 'minus', 'EAST', 0)],
   busbar: dcPassThrough,
+  fusedBusbar: [
+    spec('target', 'plus', 'WEST', 0),
+    spec('target', 'minus', 'WEST', 1),
+    spec('target', 'slot-1-plus', 'WEST', 2),
+    spec('target', 'slot-1-minus', 'WEST', 3),
+    spec('target', 'slot-2-plus', 'WEST', 4),
+    spec('target', 'slot-2-minus', 'WEST', 5),
+    spec('target', 'slot-3-plus', 'WEST', 6),
+    spec('target', 'slot-3-minus', 'WEST', 7),
+    spec('target', 'slot-4-plus', 'WEST', 8),
+    spec('target', 'slot-4-minus', 'WEST', 9),
+    spec('source', 'plus', 'EAST', 0),
+    spec('source', 'minus', 'EAST', 1),
+    spec('source', 'slot-1-plus', 'EAST', 2),
+    spec('source', 'slot-1-minus', 'EAST', 3),
+    spec('source', 'slot-2-plus', 'EAST', 4),
+    spec('source', 'slot-2-minus', 'EAST', 5),
+    spec('source', 'slot-3-plus', 'EAST', 6),
+    spec('source', 'slot-3-minus', 'EAST', 7),
+    spec('source', 'slot-4-plus', 'EAST', 8),
+    spec('source', 'slot-4-minus', 'EAST', 9),
+  ],
   fuse: [spec('target', 'plus', 'WEST', 0), spec('source', 'plus', 'EAST', 0)],
   charger: dcPassThrough,
   mpptController: dcPassThrough,
@@ -113,16 +145,26 @@ const PORTS_BY_KIND: Readonly<Record<string, readonly LayoutPortSpec[]>> = {
     spec('target', 'ac_inv_in', 'WEST', 1),
     spec('source', 'ac_out', 'EAST', 0),
   ],
+  electroblock: [
+    spec('target', 'ac_in', 'NORTH', 0),
+    spec('target', 'plus', 'WEST', 0),
+    spec('target', 'minus', 'WEST', 1),
+    spec('source', 'plus', 'EAST', 0),
+    spec('source', 'minus', 'EAST', 1),
+  ],
   consumer230v: [spec('target', 'plus', 'WEST', 0)],
   ground: [spec('target', 'minus', 'WEST', 0), spec('source', 'minus', 'EAST', 0)],
   mainSwitch: [spec('target', 'plus', 'WEST', 0), spec('source', 'plus', 'EAST', 0)],
-  conduit: [spec('target', 'in', 'WEST', 0), spec('source', 'out', 'EAST', 0)],
   // Wasser
   freshWaterTank: waterPassThrough,
   grayWaterTank: waterPassThrough,
   pump: waterPassThrough,
   accumulator: waterPassThrough,
   preFilter: waterPassThrough,
+  boiler: waterPassThrough,
+  mixingValve: waterPassThrough,
+  drinkingFilter: waterPassThrough,
+  frostDrain: waterPassThrough,
   sink: waterPassThrough,
   shower: waterPassThrough,
 };

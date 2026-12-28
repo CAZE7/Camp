@@ -1,11 +1,19 @@
 'use client';
 import React, { useContext, useEffect, useRef } from 'react';
-import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
+import { Position, useUpdateNodeInternals } from '@xyflow/react';
 import { type BusbarNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { busbarRoleOf } from '../../lib/domain/connectionPolicy';
+import { ElectricTerminal } from './ElectricTerminal';
+
+/** 0 und negative Angaben sind fehlende Dauerströme, keine Schiene „0 A“. */
+function shownBusbarRating(rating: unknown): number | null {
+  const numeric =
+    typeof rating === 'number' ? rating : typeof rating === 'string' ? Number(rating) : Number.NaN;
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
 
 const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BusbarNodeData>) {
   const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
@@ -15,8 +23,28 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
   const role = busbarRoleOf(data as Record<string, unknown>);
   const showPlus = role !== 'negative';
   const showMinus = role !== 'positive';
-  const plusTop = role === 'unknown' ? '30%' : '50%';
-  const minusTop = role === 'unknown' ? '70%' : '50%';
+  const plusTop = role === 'dual' || role === 'unknown' ? '30%' : '50%';
+  const minusTop = role === 'dual' || role === 'unknown' ? '70%' : '50%';
+  const isFused = data.fused === true;
+  const fuseSummary = isFused
+    ? [
+        typeof data.fuseSlots === 'number' && data.fuseSlots > 0 ? `${data.fuseSlots}×` : '',
+        typeof data.branchFuseRating === 'number' && data.branchFuseRating > 0
+          ? `${data.branchFuseRating} A`
+          : '',
+        typeof data.fuseType === 'string' && data.fuseType ? data.fuseType.toUpperCase() : '',
+      ]
+        .filter(Boolean)
+        .join(' ') || 'Abgesichert'
+    : null;
+  const roleLabel =
+    role === 'positive'
+      ? 'Plus (+)'
+      : role === 'negative'
+        ? 'Minus (−)'
+        : role === 'dual'
+          ? 'Zweipolig (+/-)'
+          : 'Polung offen';
 
   // Only refresh handle geometry when the busbar's polarity role actually
   // changes after mount; calling updateNodeInternals on initial mount measures
@@ -33,6 +61,7 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
     <div
       data-selected={selected || undefined}
       data-busbar-role={role}
+      data-busbar-fused={isFused || undefined}
       className={`node-card de-node-card custom-drag-handle w-48 p-3 ${selected ? 'node-card--selected' : ''} ${selected ? 'de-node-card--selected' : ''}`}
     >
       <NodeSymbol kind="busbar" dinCode={resolvedDesignator(designators, id, data)} />
@@ -67,21 +96,42 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
                 : undefined
           }
         >
-          <span
-            aria-hidden="true"
-            style={{
-              width: '6px',
-              height: '6px',
-              borderRadius: '50%',
-              background:
-                role === 'positive'
-                  ? 'var(--wire-dc)'
-                  : role === 'negative'
-                    ? 'var(--wire-dc-minus)'
-                    : 'currentColor',
-            }}
-          />
-          {role === 'positive' ? 'Plus (+)' : role === 'negative' ? 'Minus (−)' : 'Polung offen'}
+          {role === 'dual' ? (
+            <span aria-hidden="true" className="inline-flex items-center gap-0.5">
+              <span
+                style={{
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '50%',
+                  background: 'var(--wire-dc)',
+                }}
+              />
+              <span
+                style={{
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '50%',
+                  background: 'var(--wire-dc-minus)',
+                }}
+              />
+            </span>
+          ) : (
+            <span
+              aria-hidden="true"
+              style={{
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                background:
+                  role === 'positive'
+                    ? 'var(--wire-dc)'
+                    : role === 'negative'
+                      ? 'var(--wire-dc-minus)'
+                      : 'currentColor',
+              }}
+            />
+          )}
+          {isFused ? `${roleLabel} · Abgesichert` : roleLabel}
         </span>
       </div>
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
@@ -100,126 +150,66 @@ const BusbarNode = function ({ id, data, isConnectable, selected }: PlannerNodeP
             <span>A</span>
           </div>
         ) : (
-          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating || 250)}>
-            Max Strom: {data.rating || 250} A
+          <div className="cursor-text" onDoubleClick={() => handleDoubleClick('rating', data.rating ?? '')}>
+            {shownBusbarRating(data.rating) !== null
+              ? `Max Strom: ${shownBusbarRating(data.rating)} A`
+              : 'Max Strom: nicht angegeben'}
+          </div>
+        )}
+        {fuseSummary && (
+          <div data-testid="busbar-fuse-summary" className="font-mono text-[11px] text-foreground/80">
+            Sicherungen: {fuseSummary}
+          </div>
+        )}
+        {role === 'dual' && (
+          <div
+            data-testid="busbar-dual-rails"
+            className="mt-1 flex items-center justify-between border-t border-border/60 pt-1 font-mono text-[10px] font-semibold"
+          >
+            <span style={{ color: 'var(--wire-dc)' }}>+ DC</span>
+            <span style={{ color: 'var(--wire-dc-minus)' }}>− DC</span>
           </div>
         )}
       </div>
       {showPlus && (
-        <Handle
+        <ElectricTerminal
+          nodeType="busbar"
           type="target"
           position={Position.Left}
           id="plus"
+          top={plusTop}
           isConnectable={isConnectable}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            width: '24px',
-            height: '24px',
-            zIndex: 10,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            top: plusTop,
-          }}
-        >
-          <div
-            style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: 'var(--wire-dc)',
-              pointerEvents: 'none',
-            }}
-          />
-        </Handle>
+        />
       )}
       {showMinus && (
-        <Handle
+        <ElectricTerminal
+          nodeType="busbar"
           type="target"
           position={Position.Left}
           id="minus"
+          top={minusTop}
           isConnectable={isConnectable}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            width: '24px',
-            height: '24px',
-            zIndex: 10,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            top: minusTop,
-          }}
-        >
-          <div
-            style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: 'var(--wire-dc-minus)',
-              pointerEvents: 'none',
-            }}
-          />
-        </Handle>
+        />
       )}
       {showPlus && (
-        <Handle
+        <ElectricTerminal
+          nodeType="busbar"
           type="source"
           position={Position.Right}
           id="plus"
+          top={plusTop}
           isConnectable={isConnectable}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            width: '24px',
-            height: '24px',
-            zIndex: 10,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            top: plusTop,
-          }}
-        >
-          <div
-            style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: 'var(--wire-dc)',
-              pointerEvents: 'none',
-            }}
-          />
-        </Handle>
+        />
       )}
       {showMinus && (
-        <Handle
+        <ElectricTerminal
+          nodeType="busbar"
           type="source"
           position={Position.Right}
           id="minus"
+          top={minusTop}
           isConnectable={isConnectable}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            width: '24px',
-            height: '24px',
-            zIndex: 10,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            top: minusTop,
-          }}
-        >
-          <div
-            style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: 'var(--wire-dc-minus)',
-              pointerEvents: 'none',
-            }}
-          />
-        </Handle>
+        />
       )}
     </div>
   );

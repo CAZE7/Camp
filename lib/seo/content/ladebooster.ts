@@ -18,6 +18,7 @@
  *      Produktdaten dort aus Datenblättern und stehen nicht im Modell.
  */
 
+import { formatCrossSectionRange } from '@/lib/ampacityFormat';
 import { sizeCable } from '@/lib/cableSizing';
 import {
   DERATE_FACTOR,
@@ -33,6 +34,7 @@ const de = (value: number, digits = 1): string => value.toFixed(digits).replace(
 
 /** Derating als Text — die Konstante selbst trägt einen Punkt als Dezimaltrenner. */
 const DERATING_DE = DERATE_FACTOR.toFixed(1).replace('.', ',');
+const CROSS_SECTION_RANGE = formatCrossSectionRange();
 
 /** Beschriftung des bestimmenden Kriteriums aus `sizeCable`. */
 const CRITERION_LABELS: Record<string, string> = {
@@ -169,7 +171,7 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
           'Bemessung der Zuleitung bei 12 V, einfache Länge (Batterie → Booster), gerechnet mit dem Modell dieser Auslieferung',
         head: ['Ladestrom', 'Länge (einfach)', 'Querschnitt', 'Spannungsfall', 'Sicherung', 'Bestimmt durch'],
         rows: KABEL_ROWS,
-        note: `Fortsetzung: Bei 30 A über 8 m fordert die Rechnung ${de(sizeCable(30, 8).crossSectionMm2)} mm², bei 50 A über 8 m ${de(sizeCable(50, 8).crossSectionMm2)} mm². Alle Werte sind Normgrößen der Reihe 1,5 bis 70 mm²; ist mehr nötig, meldet der Planer das statt zu runden.`,
+        note: `Fortsetzung: Bei 30 A über 8 m fordert die Rechnung ${de(sizeCable(30, 8).crossSectionMm2)} mm², bei 50 A über 8 m ${de(sizeCable(50, 8).crossSectionMm2)} mm². Alle Werte sind Normgrößen der Reihe ${CROSS_SECTION_RANGE}; ist mehr nötig, meldet der Planer das statt zu runden.`,
       },
       subsections: [
         {
@@ -272,6 +274,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
           label: 'Ladebooster und Zweitbatterie im VW T6 / T6.1',
           description: 'Euro-6-Rekuperation, Trennrelais ersetzen und Kabelwege KR/LR.',
         },
+        {
+          href: '/camper-elektrik/mercedes-sprinter/',
+          label: 'Ladebooster, EK1 und PSM im Mercedes Sprinter',
+          description: 'Sitzkasten, D+-Signal, Lichtmaschinenreserve und Leitungslängen L1–L4.',
+        },
+        {
+          href: '/camper-elektrik/ford-transit-crafter/',
+          label: 'Ladebooster im Ford Transit, VW Crafter & MAN TGE',
+          description: 'Euro 6d-Temp, CBE DS300-TR, CAN-Bus-Ruhestrom und Kabelquerschnitte.',
+        },
       ],
     },
     {
@@ -368,6 +380,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
     },
     { href: '/camper-elektrik/batterie/', label: 'Batteriekapazität bestimmen' },
     {
+      href: '/camper-elektrik/ebl-integration/',
+      label: 'EBL im Wohnmobil mit Ladebooster und LiFePO4 erweitern',
+      description: 'Bypass-Verdrahtung, Shunt-Platzierung und Vorlage für Schaudt EBL, CBE & Co.',
+    },
+    {
+      href: '/planer/?template=ebl-retrofit',
+      label: 'EBL-Nachrüstung im 12V-Planer öffnen',
+      description: 'Vorkonfigurierte Vorlage mit Ladebooster, MPPT, Sammelschiene und EBL-Verteilung.',
+    },
+    {
       href: '/camper-elektrik/fiat-ducato/',
       label: 'Fiat Ducato Elektrik planen',
       description: 'Sitzkonsole, D+-Signal, EBL und Leitungslängen L1–L4.',
@@ -376,6 +398,16 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
       href: '/camper-elektrik/vw-t6/',
       label: 'VW T6 & T6.1 Elektrik planen',
       description: 'Zweitbatterie unter dem Fahrersitz, SmartShunt und Euro-6-Booster.',
+    },
+    {
+      href: '/camper-elektrik/mercedes-sprinter/',
+      label: 'Mercedes Sprinter Elektrik planen',
+      description: 'Sitzkasten, EK1-Klemmleiste, PSM/D+ und Leitungslängen L1–L4.',
+    },
+    {
+      href: '/camper-elektrik/ford-transit-crafter/',
+      label: 'Ford Transit, VW Crafter & MAN TGE Elektrik',
+      description: 'Euro 6d-Temp, CBE DS300-TR, L2H2/L3H3-Tabellen und CAN-Bus-Ruhestrom.',
     },
     {
       href: '/planer/',
@@ -393,21 +425,25 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
       label: 'DIN VDE 0298-4',
       detail:
         'Strombelastbarkeit der Leitungen — die Tabelle dieser Seite rechnet mit dem Modellwert der Auslieferung (Verlegeart B2, Derating für Bündelung und Umgebung).',
+      normId: 'din-vde-0298-4',
     },
     {
       label: 'DIN VDE 0100-430',
       detail:
         'Schutz bei Überstrom: Koordination von Betriebsstrom, Sicherungsgröße und Leitungsbelastbarkeit.',
+      normId: 'din-vde-0100-430',
     },
     {
       label: 'ISO 13297:2020 Clause 12.1',
       detail:
         'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe.',
+      normId: 'iso-13297-2020',
     },
     {
       label: 'DIN VDE 0100-721',
       detail:
         'Elektrische Anlagen in Caravans und Motorcaravans: Bezugsrahmen für Absicherung und Leitungsschutz in dieser Auslieferung.',
+      normId: 'din-vde-0100-721',
     },
   ],
   assumptions: [
@@ -418,6 +454,6 @@ export const LADEBOOSTER_CONTENT: SeoPageContent = {
   limits: [
     'Der Rechenteil nennt keine Produkte; der Vergleichsabschnitt nennt Geräte, Preise und Forenstimmen als redaktionelle Einordnung. Er ersetzt keine Messung am Fahrzeug.',
     'Wirkungsgrad, Temperaturregelung und Kennlinien konkreter Geräte sind Datenblattangaben und nicht im Modell.',
-    'Fahrzeugspezifische Anschlüsse (D+-Signal, Klemmenbelegung, Absicherung ab Werk) stehen hier nicht.',
+    'Fahrzeugspezifische Anschlüsse (D+-Signal, Klemmenbelegung, Absicherung ab Werk) stehen hier nicht; für den Umbau bestehender Serienfahrzeuge mit Elektroblock siehe den Leitfaden zur [EBL-Integration im Wohnmobil](/camper-elektrik/ebl-integration/) und die [Vorlage „EBL-Nachrüstung“ im Planer](/planer/?template=ebl-retrofit).',
   ],
 };

@@ -197,7 +197,7 @@ function internalBankConnections(banks: readonly BatteryBank[]): ElectricalConne
     const ids = bank.batteryIds;
     if (bank.topology === 'series') {
       for (let index = 0; index < ids.length - 1; index++) {
-        add(bank, `series:0:${index}`, ids[index]!, 'minus', ids[index + 1]!, 'plus', 'series');
+        add(bank, `series:0:${index}`, ids[index]!, 'plus', ids[index + 1]!, 'minus', 'series');
       }
       continue;
     }
@@ -213,6 +213,8 @@ function internalBankConnections(banks: readonly BatteryBank[]): ElectricalConne
     if (bank.topology !== 'series-parallel') continue;
 
     // Row-major layout: each parallel string contains `seriesCount` batteries.
+    // Chains `plus` -> `minus` (matching `addDcSeriesEdge` in `lib/autoWire/routing.ts`),
+    // leaving `ids[start].minus` and `ids[start + seriesCount - 1].plus` as free outer terminals.
     for (let stringIndex = 0; stringIndex < bank.parallelCount; stringIndex++) {
       const start = stringIndex * bank.seriesCount;
       for (let seriesIndex = 0; seriesIndex < bank.seriesCount - 1; seriesIndex++) {
@@ -220,9 +222,9 @@ function internalBankConnections(banks: readonly BatteryBank[]): ElectricalConne
           bank,
           `series:${stringIndex}:${seriesIndex}`,
           ids[start + seriesIndex]!,
-          'minus',
-          ids[start + seriesIndex + 1]!,
           'plus',
+          ids[start + seriesIndex + 1]!,
+          'minus',
           'series'
         );
       }

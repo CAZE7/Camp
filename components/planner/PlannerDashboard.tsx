@@ -6,6 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { track } from '@/components/analytics/Analytics';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { selectActiveProjectTitle, useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import type { ValidationWarning } from './hooks/useLiveValidation';
 import { WithPlannerValidation, type PlannerValidationState } from './hooks/usePlannerValidation';
@@ -18,10 +19,10 @@ import { PlannerMessageSlot, type PlannerMessage } from './ui/PlannerMessageSlot
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
 import { canOpenOverlay } from './ui/overlayRoute';
 import { VerificationSeal } from './ui/VerificationSeal';
-import { buildDomainWarnings, warningDedupeKey, warningToPlannerError } from './utils/domainWarnings';
+import { warningDedupeKey } from './utils/domainWarnings';
 import { isStarterPlan } from './templates';
 
-export { buildDomainWarnings, warningDedupeKey, warningToPlannerError };
+export { warningDedupeKey };
 
 /**
  * Chrome-Leiste des Planers: Menüleiste + Werkzeugleiste + geführte Schrittleiste.
@@ -36,15 +37,34 @@ export { buildDomainWarnings, warningDedupeKey, warningToPlannerError };
 /** Eine Meldung im Meldungsplatz (siehe `ui/PlannerMessageSlot.tsx`). */
 type ActionFeedback = PlannerMessage;
 
-export function PlannerDashboard() {
+export interface PlannerDashboardProps {
+  domainPanelId?: string;
+  onActiveDomainTabIdChange?: (tabId: string | null) => void;
+}
+
+export function PlannerDashboard({ domainPanelId, onActiveDomainTabIdChange }: PlannerDashboardProps = {}) {
   return (
     <WithPlannerValidation>
-      {(validation) => <PlannerDashboardContent validation={validation} />}
+      {(validation) => (
+        <PlannerDashboardContent
+          validation={validation}
+          domainPanelId={domainPanelId}
+          onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+        />
+      )}
     </WithPlannerValidation>
   );
 }
 
-function PlannerDashboardContent({ validation }: { validation: PlannerValidationState }) {
+function PlannerDashboardContent({
+  validation,
+  domainPanelId,
+  onActiveDomainTabIdChange,
+}: {
+  validation: PlannerValidationState;
+  domainPanelId?: string;
+  onActiveDomainTabIdChange?: (tabId: string | null) => void;
+}) {
   // EINE Meldung für den ganzen Planer (Meldungsplatz): Aktionsmeldungen und
   // Einstiegstext schreiben in denselben Store-Eintrag. Kein zweiter Kanal.
   const feedback = usePlannerStore((state) => state.plannerMessage) as ActionFeedback | null;
@@ -84,10 +104,10 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
   const {
     viewMode,
     setViewMode,
-    nodes,
-    edges,
-    waterNodes,
-    waterEdges,
+    planView,
+    planNodeCount,
+    planEdgeCount,
+    hasElectricNodes,
     undo,
     redo,
     canUndo,
@@ -95,24 +115,29 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     clearPlan,
     focusMode,
     setFocusMode,
-    readOnlyShare,
+    isKabelplanOpen,
+    isCanvasSearchOpen,
   } = usePlannerStore(
-    useShallow((state) => ({
-      viewMode: state.viewMode,
-      setViewMode: state.setViewMode,
-      nodes: state.nodes,
-      edges: state.edges,
-      waterNodes: state.waterNodes,
-      waterEdges: state.waterEdges,
-      undo: state.undo,
-      redo: state.redo,
-      canUndo: state.canUndo,
-      canRedo: state.canRedo,
-      clearPlan: state.clearPlan,
-      focusMode: state.focusMode,
-      setFocusMode: state.setFocusMode,
-      readOnlyShare: state.readOnlyShare,
-    }))
+    useShallow((state) => {
+      const isWater = state.viewMode === 'water';
+      return {
+        viewMode: state.viewMode,
+        setViewMode: state.setViewMode,
+        planView: state.planView ?? 'detail',
+        planNodeCount: isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0),
+        planEdgeCount: isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0),
+        hasElectricNodes: (state.nodes?.length ?? 0) > 0,
+        undo: state.undo,
+        redo: state.redo,
+        canUndo: state.canUndo,
+        canRedo: state.canRedo,
+        clearPlan: state.clearPlan,
+        focusMode: state.focusMode,
+        setFocusMode: state.setFocusMode,
+        isKabelplanOpen: state.isKabelplanOpen,
+        isCanvasSearchOpen: state.isCanvasSearchOpen ?? false,
+      };
+    })
   );
 
   // Eigene Pläne starten beim ersten echten Graph-Edit. Das Microtask lässt
@@ -121,6 +146,17 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
   useEffect(() => {
     return usePlannerStore.subscribe((state, previousState) => {
       if (state.readOnlyShare || previousState.readOnlyShare) return;
+      const hasRevisionTracking =
+        typeof state.contentRevision === 'number' &&
+        typeof previousState.contentRevision === 'number' &&
+        typeof state.saveRevision === 'number' &&
+        typeof previousState.saveRevision === 'number';
+      if (hasRevisionTracking) {
+        const revisionChanged =
+          state.contentRevision !== previousState.contentRevision ||
+          state.saveRevision !== previousState.saveRevision;
+        if (!revisionChanged) return;
+      }
       const graphChanged = state.nodes !== previousState.nodes || state.edges !== previousState.edges;
       if (
         !graphChanged ||
@@ -143,18 +179,28 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
     }
   }, []);
 
+  const handleFeedback = useCallback(
+    (next: ActionFeedback | null) => {
+      setFeedback(next);
+    },
+    [setFeedback]
+  );
+
+  const handleRequestReset = useCallback(() => {
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) return;
+    setResetOpen(true);
+  }, [setResetOpen]);
+
   // Der Kanal für `planner-action-feedback` / `planner-save` und die
   // Befund-Synchronisation (`plannerErrors`) liegen in `PlannerInner` — die
   // Shell lebt auf beiden Geräteklassen, diese Leiste nicht (Handy-Hülle,
   // Spec §5). Zweite Kopien hier würden dieselbe Meldung doppelt schreiben.
   const actions = usePlannerActions({
     warnings,
-    onFeedback: (next) => setFeedback(next),
-    onRequestReset: () => {
-      if (usePlannerStore.getState().readOnlyShare) return;
-      setResetOpen(true);
-    },
+    onFeedback: handleFeedback,
+    onRequestReset: handleRequestReset,
   });
+  const capabilities = actions.capabilities;
 
   useEffect(() => {
     if (!feedback || feedback.persistent) return;
@@ -184,9 +230,6 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
 
   const criticalCount = validation.findingCounts.critical;
   const projectName = activeProjectTitle ?? (viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan');
-  const planNodeCount = viewMode === 'water' ? waterNodes.length : nodes.length;
-  const planEdgeCount = viewMode === 'water' ? waterEdges.length : edges.length;
-  const planRevision = [nodes, edges, waterNodes, waterEdges];
 
   return (
     <div data-testid="planner-dashboard" className="flex shrink-0 flex-col">
@@ -197,7 +240,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         openMenu={typeof openMenu === 'string' && openMenu !== 'more' ? openMenu : null}
         onOpenMenu={(menu) => setOpenMenu(menu)}
         onOpenProjects={openProjectsModal}
-        projectsDisabled={readOnlyShare}
+        projectsDisabled={!capabilities.canSwitchProject}
         status={
           <span className="hidden items-center gap-2 sm:flex">
             {/* B-12 (QA-Bericht): Die Kopfzeile zählt die Ansicht, die offen ist —
@@ -220,16 +263,26 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         onUndo={undo}
         onRedo={redo}
         onAutoWire={actions.runAutoWire}
+        autoWireDisabled={actions.autoWireDisabled}
         onCheck={actions.runCheck}
         onBom={actions.openBom}
+        isKabelplanOpen={isKabelplanOpen}
+        onToggleKabelplan={actions.toggleKabelplan}
         onExport={() => void actions.exportImage()}
+        exportDisabled={actions.exportDisabled}
         onShare={() => void actions.sharePlan()}
         onLoadTemplate={actions.loadTemplate}
-        readOnly={readOnlyShare}
+        onOpenEblWizard={actions.openEblWizard}
+        readOnly={!capabilities.canMutatePlan}
         viewMode={viewMode}
         onSelectViewMode={setViewMode}
+        domainPanelId={domainPanelId}
+        onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+        planView={planView}
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode(!focusMode)}
+        onSearch={actions.toggleSearch}
+        isSearchOpen={isCanvasSearchOpen}
         overflow={actions.overflow}
         openMenu={openMenu}
         onOpenMenu={setOpenMenu}
@@ -237,7 +290,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
           <PlannerPhoneMenu
             menus={actions.menus}
             onOpenProjects={openProjectsModal}
-            projectsDisabled={readOnlyShare}
+            projectsDisabled={!capabilities.canSwitchProject}
           />
         }
         statusArea={
@@ -275,8 +328,8 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
                                    Satz steht im `aria-label`.
           */
           <>
-            <SaveIndicator revision={planRevision} />
-            {viewMode === 'electric' && nodes.length > 0 && (
+            <SaveIndicator readOnly={!capabilities.canSaveLocally} />
+            {viewMode === 'electric' && hasElectricNodes && (
               <span className="inline-flex" data-testid="verification-seal-mobile-access">
                 <VerificationSeal summary={verification} nextStep={nextStep} />
               </span>
@@ -303,7 +356,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
       />
 
       <AccessibleDialog
-        open={resetOpen}
+        open={resetOpen && capabilities.canResetPlan}
         onClose={() => setResetOpen(false)}
         title="Neuen leeren Plan starten?"
         description="Alle Komponenten und Leitungen werden entfernt. Du kannst die Aktion mit Strg+Z oder dem Rückgängig-Button rückgängig machen."
@@ -320,14 +373,18 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
           <button
             type="button"
             onClick={() => {
-              if (usePlannerStore.getState().readOnlyShare) {
+              if (!selectPlannerCapabilities(usePlannerStore.getState()).canResetPlan) {
                 setResetOpen(false);
                 return;
               }
               clearPlan?.();
               setResetOpen(false);
               const after = usePlannerStore.getState();
-              if (!after.readOnlyShare && after.nodes.length === 0 && after.waterNodes.length === 0) {
+              if (
+                selectPlannerCapabilities(after).canResetPlan &&
+                after.nodes.length === 0 &&
+                after.waterNodes.length === 0
+              ) {
                 setFeedback({
                   type: 'success',
                   message: 'Leerer Plan gestartet.',

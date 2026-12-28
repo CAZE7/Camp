@@ -163,6 +163,11 @@ export const ELEKTRIK_FEHLER_CONTENT: SeoPageContent = {
           label: 'Ladebooster: Größe, Anschluss, Absicherung',
           description: 'Hauptseite zum Laden über die Lichtmaschine.',
         },
+        {
+          href: '/camper-elektrik/lifepo4-umruesten/',
+          label: 'Auf LiFePO4 umrüsten: Checkliste, BMS und SmartShunt',
+          description: 'EBL-Ladekennlinie, Booster, BMS-OVP und korrekte Shunt-Einbindung.',
+        },
       ],
     },
     {
@@ -179,7 +184,7 @@ export const ELEKTRIK_FEHLER_CONTENT: SeoPageContent = {
       body: [
         'Landstrom-Einspeisung, Wechselrichter mit Steckdosen und FI-Schutz sind keine Heimwerkerarbeit. Eine falsch installierte 230-V-Anlage ist lebensgefährlich und versicherungstechnisch nicht gedeckt.',
         'Gegenmaßnahme: Die 230-V-Anlage errichtet, ändert und prüft eine Elektrofachkraft nach DIN VDE 0100-721.',
-        '[Erfahrung] Ich habe anfangs versucht, den Wechselrichter mit einer einfachen Steckdose an die 12-V-Anlage zu koppeln. Ein Elektriker hat mich darauf hingewiesen, dass das ohne FI-Schutz und ohne ordnungsgemäße Trennung nicht zulässig ist. Seitdem lasse ich alle 230-V-Arbeiten von einer Fachkraft machen.',
+        'Aus dem eigenen Ausbau: Ich habe anfangs versucht, den Wechselrichter mit einer einfachen Steckdose an die 12-V-Anlage zu koppeln. Ein Elektriker hat mich darauf hingewiesen, dass das ohne FI-Schutz und ohne ordnungsgemäße Trennung nicht zulässig ist. Seitdem lasse ich alle 230-V-Arbeiten von einer Fachkraft machen.',
       ],
       callout: {
         tone: 'warning',
@@ -209,13 +214,15 @@ export const ELEKTRIK_FEHLER_CONTENT: SeoPageContent = {
     { href: '/camper-elektrik/sicherungen/', label: 'Sicherungen im Camper' },
     { href: '/camper-elektrik/kabelquerschnitt/', label: 'Kabelquerschnitt berechnen' },
     { href: '/camper-elektrik/lifepo4/', label: 'LiFePO4 im Camper' },
+    { href: '/camper-elektrik/lifepo4-umruesten/', label: 'Auf LiFePO4 umrüsten: BMS & SmartShunt' },
     { href: '/planer/', label: '12V-Planer öffnen' },
   ],
   sources: [
     {
       label: 'Normen und Modellwerte',
       detail:
-        'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall).',
+        'ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe · DIN VDE 0298-4 (Strombelastbarkeit, Derating 0,7 als Modellannahme) · DIN VDE 0100-721 (230-V-Anlagen in Caravans) · 12v-planer.de-Modell (κ = 58, 3 % Spannungsfall).',
+      normId: ['iso-13297-2020', 'din-vde-0298-4', 'din-vde-0100-721'],
     },
   ],
   assumptions: [

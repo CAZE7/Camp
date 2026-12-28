@@ -12,7 +12,6 @@ import { createContext } from 'react';
  */
 
 export {
-  NODE_TYPE_DESIGNATOR_BASE,
   designatorForIndex,
   designatorMapFor,
   nodesWithUniqueDesignators,

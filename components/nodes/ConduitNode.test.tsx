@@ -14,6 +14,7 @@ vi.mock('@xyflow/react', async () => {
       const { type, position, id, style } = props;
       return (
         <div
+          className="react-flow__handle"
           data-testid={testId || 'react-flow-handle'}
           data-type={type}
           data-position={position}
@@ -179,11 +180,9 @@ describe('ConduitNode Component', () => {
     expect(mainDiv.className).toContain('node-card--selected de-node-card--selected');
   });
 
-  it('renders Handle components properly', () => {
-    render(<ConduitNode id="1" data={{ conduitType: 'EN 20' }} />);
-    const handles = screen.getAllByTestId('react-flow-handle');
-    expect(handles.length).toBe(2);
-    expect(handles[0]).toHaveAttribute('data-type', 'source');
-    expect(handles[1]).toHaveAttribute('data-type', 'target');
+  it('renders no React Flow Handle elements', () => {
+    const { container } = render(<ConduitNode id="1" data={{ conduitType: 'EN 20' }} />);
+    expect(screen.queryAllByTestId('react-flow-handle')).toHaveLength(0);
+    expect(container.querySelectorAll('.react-flow__handle')).toHaveLength(0);
   });
 });
