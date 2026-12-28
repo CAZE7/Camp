@@ -30,14 +30,15 @@ import {
   getSingleConductorModelLimit,
   groupFactor,
 } from '../../lib/electrical';
+import type { DcVoltageIslandModel } from '../../lib/electricalGraph/dcVoltageIslands';
 import { formatFixedComma } from '../nodes/formatNumber';
-import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { buildSchemaRules, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorSection } from './InspectorSection';
 import { formatFuseTypeOption, RcdTypeSelectField } from './ProtectionControls';
 import { BatteryBankSection } from './BatteryBankSection'; // AUD-001: Bank-Erklärung
+import { resolveInspectorEdgeDcDisplayVoltage, useDcIslandVoltage } from './useDcIslandVoltage';
 import {
   calculateBoosterInputCurrent,
   DEFAULT_VEHICLE_BASE_LOAD_AMPS,
@@ -2465,12 +2466,14 @@ export function ConduitInspector({
   onChangeCableConditions,
   nodes,
   edges,
+  dcIslandModel,
 }: {
   node: InspectorNode<'conduit'>;
   onUpdateNodeData?: InspectorUpdate;
   onChangeCableConditions?: (id: string, patch: CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
+  dcIslandModel?: DcVoltageIslandModel;
 }) {
   const storedConduitType = typeof node.data?.conduitType === 'string' ? node.data.conduitType : '';
   const hasKnownConduitType = Object.prototype.hasOwnProperty.call(
@@ -2480,6 +2483,7 @@ export function ConduitInspector({
 
   const safeEdges = edges ?? [];
   const safeNodes = nodes ?? [];
+  const effectiveIslandModel = useDcIslandVoltage(nodes, edges, dcIslandModel);
   const presentEdgeIds = new Set(safeEdges.map((edge) => edge.id));
   const analysis = analyzeConduitAssignments(node.data?.assignedEdges, presentEdgeIds);
   const assignedEdgesSet = new Set(analysis.validEdgeIds);
@@ -2489,7 +2493,6 @@ export function ConduitInspector({
     const label = nodeById.get(nodeId)?.data?.label;
     return typeof label === 'string' && label.trim() !== '' ? label.trim() : nodeId;
   };
-  const systemVoltage = safeNodes.length > 0 ? getDisplaySystemVoltage(safeNodes) : 12;
 
   const domainPolarityBadge = (edge: Edge): { label: string; toneClass: string } => {
     const edgeData = edge.data as CableEdgeData | undefined;
@@ -2506,8 +2509,9 @@ export function ConduitInspector({
     if (domain === 'Solar') {
       return { label: `Solar${sign}`, toneClass: 'bg-warn-warning-bg text-warn-warning' };
     }
+    const edgeDisplayVoltage = resolveInspectorEdgeDcDisplayVoltage(edge.id, effectiveIslandModel);
     return {
-      label: `DC ${systemVoltage}V${sign}`,
+      label: edgeDisplayVoltage !== undefined ? `DC ${edgeDisplayVoltage}V${sign}` : `DC${sign}`,
       toneClass: polarity === 'minus' ? 'bg-muted text-muted-foreground' : 'bg-accent text-primary',
     };
   };
