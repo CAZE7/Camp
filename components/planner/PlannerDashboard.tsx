@@ -15,7 +15,7 @@ import { PlannerMenubar, PlannerPhoneMenu } from './ui/PlannerMenubar';
 import { PlannerToolbar } from './ui/PlannerToolbar';
 import { SaveIndicator } from './ui/SaveIndicator';
 import { WarningCenter } from './ui/WarningCenter';
-import { PlannerMessageSlot, type PlannerMessage } from './ui/PlannerMessageSlot';
+import { PlannerMessageSlot, useDialogOpen, type PlannerMessage } from './ui/PlannerMessageSlot';
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
 import { canOpenOverlay } from './ui/overlayRoute';
 import { VerificationSeal } from './ui/VerificationSeal';
@@ -211,19 +211,10 @@ function PlannerDashboardContent({
   /**
    * Ein sichtbarer modaler Dialog hat Vorrang (Overlay-Regel 1 und 3): Der
    * Meldungsplatz zeichnet dann nichts, damit kein Toast über einem
-   * Bestätigungsdialog klebt. Beobachtet wird das DOM — Dialoge kommen aus
-   * vielen Komponenten (`AccessibleDialog`, `ConfirmDialog`, BoM, Review) und
-   * melden sich bewusst nicht über die Route, weil sie ihre Vorgängerebene
-   * beim Schließen wiederherstellen.
+   * Bestätigungsdialog klebt. Der Zustand kommt direkt aus dem gemeinsamen
+   * `AccessibleDialog`-Stapel über `useDialogOpen()`.
    */
-  const [dialogOpen, setDialogOpen] = useState(false);
-  useEffect(() => {
-    const sync = () => setDialogOpen(document.querySelector('[role="dialog"]') !== null);
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: false });
-    return () => observer.disconnect();
-  }, []);
+  const dialogOpen = useDialogOpen();
 
   const activeProjectTitle = useProjectLibraryStore(selectActiveProjectTitle);
   const openProjectsModal = useProjectLibraryStore((state) => state.openModal);
