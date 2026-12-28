@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
+import { PLANNER_DISABLED_COPY } from '../../../store/plannerCapabilities';
 import { CanvasContextMenu } from './CanvasContextMenu';
 
 const store = vi.hoisted(() => {
@@ -770,6 +771,7 @@ describe('CanvasContextMenu', () => {
       expect(btn).toHaveAttribute('aria-disabled', 'true');
       expect(btn).not.toHaveFocus();
     }
+    expect(pasteBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyClipboardReason);
 
     const menu = screen.getByRole('menu', { name: 'Kontextmenü der Arbeitsfläche' });
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
@@ -778,7 +780,8 @@ describe('CanvasContextMenu', () => {
     expect(clearBtn).not.toHaveFocus();
   });
 
-  it('disables Paste when readOnlyShare is true or clipboard belongs to another domain', () => {
+  it('hides Paste and pane separator when readOnlyShare is true and explains disabled Paste for another domain', () => {
+    store.nodes = [{ id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } }];
     store.clipboardNodes = [
       { id: 'pump-1', type: 'pump', position: { x: 0, y: 0 }, data: { label: 'Pumpe' } },
     ];
@@ -792,14 +795,27 @@ describe('CanvasContextMenu', () => {
     const wrongDomainPaste = screen.getByRole('menuitem', { name: 'Einfügen' });
     expect(wrongDomainPaste).toBeDisabled();
     expect(wrongDomainPaste).toHaveAttribute('aria-disabled', 'true');
+    expect(wrongDomainPaste).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyClipboardReason);
+    expect(screen.getByRole('separator')).toBeInTheDocument();
 
     store.clipboardDomain = 'electric';
     store.readOnlyShare = true;
     rerender(<CanvasContextMenu state={{ x: 120, y: 120, targetType: 'pane' }} onClose={vi.fn()} />);
 
-    const readOnlyPaste = screen.getByRole('menuitem', { name: 'Einfügen' });
-    expect(readOnlyPaste).toBeDisabled();
-    expect(readOnlyPaste).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('menuitem', { name: 'Einfügen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toHaveFocus();
+
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 120, y: 120, targetType: 'node', targetId: 'bat-1', label: 'Batterie' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByRole('menuitem', { name: 'Einfügen' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ansehen und markieren' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ganzen Plan einpassen' })).toBeInTheDocument();
   });
 
   it('hides duplicate, copy, and delete and disables paste with a Detailplan hint in single-line view', () => {
