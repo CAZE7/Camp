@@ -237,6 +237,7 @@ export function EnergyBalanceView({
     activeRegionId,
     setSelectedRegionId,
     activeMonth,
+    selectedMonth,
     setSelectedMonth,
     manualYieldOpen,
     setManualYieldOpen,
@@ -377,6 +378,17 @@ export function EnergyBalanceView({
               ? `Manuell · ${balance.assumptions.monthLabel}`
               : `${balance.assumptions.monthLabel} · Flachdach`}
           </span>
+          {selectedMonth !== null && (
+            <button
+              type="button"
+              data-testid="eb-unpin-month"
+              onClick={() => setSelectedMonth(null)}
+              aria-label={`${balance.assumptions.monthLabel} fixiert – Fixierung aufheben und zur Saison zurückkehren`}
+              className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-oxide/40 bg-oxide/10 px-2 py-0.5 font-mono text-[11px] font-medium text-oxide transition-colors hover:bg-oxide/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <span>{balance.assumptions.monthLabel} fixiert</span> <span aria-hidden="true">×</span>
+            </button>
+          )}
         </div>
 
         {manualYieldOpen && (
@@ -455,7 +467,7 @@ export function EnergyBalanceView({
                 aria-label={`${entry.monthLabel}: ${formatFixedComma(entry.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag, ${statusText}`}
                 title={`${entry.monthLabel}: ${formatFixedComma(entry.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag · ${formatFixedComma(entry.dailySolarAh, 1)} Ah Solar`}
                 onClick={() => {
-                  setSelectedMonth(entry.month);
+                  setSelectedMonth(selectedMonth === entry.month ? null : entry.month);
                   setManualYieldOpen(false);
                 }}
                 style={{ minWidth: 0 }}
@@ -825,6 +837,10 @@ export function EnergyBalanceView({
           </dl>
         )}
       </div>
+
+      <p className="border-t border-rule/60 pt-1.5 text-[11px] leading-snug text-ink-soft">
+        Region und Monat werden mit Plan, Link und Export gespeichert.
+      </p>
     </>
   );
 }

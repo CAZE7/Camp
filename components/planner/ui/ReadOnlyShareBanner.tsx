@@ -89,6 +89,8 @@ export function ReadOnlyShareBanner() {
         currentAfter.importProject({
           viewMode: sharedPlan.viewMode,
           season: sharedPlan.season,
+          energyBalanceRegionId: sharedPlan.energyBalanceRegionId,
+          energyBalanceMonth: sharedPlan.energyBalanceMonth,
           nodes: sharedPlan.nodes as PlannerFlowNode[],
           edges: sharedPlan.edges as Edge<CableEdgeData>[],
           waterNodes: sharedPlan.waterNodes as PlannerFlowNode[],
