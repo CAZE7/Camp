@@ -18,13 +18,15 @@ import {
 } from '@/lib/sizingHandoff';
 import { MAX_STANDARD_CROSS_SECTION_MM2 } from '@/lib/cableSizing';
 import {
+  batteryHandoffCapacityWh,
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
 } from '@/lib/sizingHandoffPlanner';
+import { cn } from '@/lib/utils';
 import { getSystemVoltage } from '@/lib/vde-standards';
 import type { PlannerFlowNode } from '@/components/nodes/types';
-import type { ApplySizingHandoffOptions } from '@/store/slices/types';
+import type { ApplySizingHandoffOptions, PowerstationHandoffTarget } from '@/store/slices/types';
 
 /**
  * components/planner/ui/SizingHandoffBar.tsx — kompakte Übergabe-Leiste am
@@ -62,6 +64,7 @@ export function SizingHandoffBar({
 }: SizingHandoffBarProps) {
   const [voltagePolicy, setVoltagePolicy] = useState<VoltageConflictPolicy>('keep-schematic');
   const [userPickedEdgeId, setUserPickedEdgeId] = useState<string | undefined>(undefined);
+  const [powerstationTarget, setPowerstationTarget] = useState<PowerstationHandoffTarget>('powerstation');
 
   const solarTarget = useMemo(
     () => effectiveSolarHandoff(handoff, calculatedSolarWatts),
@@ -112,6 +115,32 @@ export function SizingHandoffBar({
     return resolveEdgeFuseUpdate(selectedTargetEdge.data?.fuseSize, cableTarget);
   }, [cableTarget, selectedTargetEdge]);
 
+  const existingPowerstation = useMemo(() => nodes.find((n) => n.type === 'powerstation'), [nodes]);
+  const existingHouseBattery = useMemo(
+    () => nodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter'),
+    [nodes]
+  );
+  const existingInverter = useMemo(() => nodes.find((n) => n.type === 'inverter'), [nodes]);
+
+  const canTargetPowerstationForBattery = Boolean(
+    resolvedHandoff.battery && !existingHouseBattery && existingPowerstation
+  );
+  const canTargetPowerstationForInverter = Boolean(
+    handoff.inverter && !existingInverter && existingPowerstation
+  );
+  const showPowerstationTargetToggle = canTargetPowerstationForBattery || canTargetPowerstationForInverter;
+
+  const powerstationDisplayName = useMemo(() => {
+    const rawLabel =
+      typeof existingPowerstation?.data?.label === 'string' && existingPowerstation.data.label.trim() !== ''
+        ? existingPowerstation.data.label.trim()
+        : typeof existingPowerstation?.data?.model === 'string' &&
+            existingPowerstation.data.model.trim() !== ''
+          ? existingPowerstation.data.model.trim()
+          : '';
+    return rawLabel ? `Powerstation (${rawLabel})` : 'Powerstation';
+  }, [existingPowerstation]);
+
   const nodePreviewItems = useMemo(() => {
     const items: Array<{
       key: string;
@@ -121,22 +150,52 @@ export function SizingHandoffBar({
       isNew: boolean;
     }> = [];
 
+    const targetPowerstationForBattery =
+      canTargetPowerstationForBattery && powerstationTarget === 'powerstation';
+    const targetPowerstationForInverter =
+      canTargetPowerstationForInverter && powerstationTarget === 'powerstation';
+
     if (resolvedHandoff.battery) {
       const bat = resolvedHandoff.battery;
-      const existingBattery = nodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter');
-      const currentAh =
-        typeof existingBattery?.data?.capacity === 'number' ? existingBattery.data.capacity : null;
-      const nextText = `${formatFixedDe(bat.effectiveNominalAh, 0)} Ah ${bat.chemistry}`;
-      const suffix = bat.converted
-        ? `(${formatFixedDe(bat.effectiveVoltageV, 1)} V · umgerechnet aus ${formatFixedDe(bat.sourceNominalAh, 0)} Ah @ ${formatFixedDe(bat.sourceVoltageV, 0)} V)`
-        : `(${formatFixedDe(bat.effectiveVoltageV, 0)} V)`;
-      items.push({
-        key: 'battery',
-        label: 'Batterie',
-        detail: currentAh !== null ? `${formatFixedDe(currentAh, 0)} Ah → ${nextText}` : `neu: ${nextText}`,
-        suffix,
-        isNew: !existingBattery,
-      });
+      if (targetPowerstationForBattery && existingPowerstation) {
+        const currentWh =
+          typeof existingPowerstation.data?.capacityWh === 'number' &&
+          Number.isFinite(existingPowerstation.data.capacityWh) &&
+          existingPowerstation.data.capacityWh > 0
+            ? existingPowerstation.data.capacityWh
+            : null;
+        const nextWh = batteryHandoffCapacityWh(bat);
+        const nextText = `${formatFixedDe(nextWh, 0)} Wh ${bat.chemistry}`;
+        const suffix = bat.converted
+          ? `(${formatFixedDe(bat.effectiveNominalAh, 0)} Ah @ ${formatFixedDe(bat.effectiveVoltageV, 1)} V · umgerechnet aus ${formatFixedDe(bat.sourceNominalAh, 0)} Ah @ ${formatFixedDe(bat.sourceVoltageV, 0)} V)`
+          : `(${formatFixedDe(bat.effectiveNominalAh, 0)} Ah @ ${formatFixedDe(bat.effectiveVoltageV, 0)} V)`;
+        items.push({
+          key: 'battery',
+          label: `${powerstationDisplayName} · Kapazität`,
+          detail:
+            currentWh !== null
+              ? `${formatFixedDe(currentWh, 0)} Wh → ${nextText}`
+              : `aktualisieren → ${nextText}`,
+          suffix,
+          isNew: false,
+        });
+      } else {
+        const currentAh =
+          typeof existingHouseBattery?.data?.capacity === 'number'
+            ? existingHouseBattery.data.capacity
+            : null;
+        const nextText = `${formatFixedDe(bat.effectiveNominalAh, 0)} Ah ${bat.chemistry}`;
+        const suffix = bat.converted
+          ? `(${formatFixedDe(bat.effectiveVoltageV, 1)} V · umgerechnet aus ${formatFixedDe(bat.sourceNominalAh, 0)} Ah @ ${formatFixedDe(bat.sourceVoltageV, 0)} V)`
+          : `(${formatFixedDe(bat.effectiveVoltageV, 0)} V)`;
+        items.push({
+          key: 'battery',
+          label: 'Batterie',
+          detail: currentAh !== null ? `${formatFixedDe(currentAh, 0)} Ah → ${nextText}` : `neu: ${nextText}`,
+          suffix,
+          isNew: !existingHouseBattery,
+        });
+      }
     }
 
     if (solarTarget) {
@@ -154,29 +213,51 @@ export function SizingHandoffBar({
     }
 
     if (handoff.inverter) {
-      const existingInverter = nodes.find((n) => n.type === 'inverter');
-      const currentWatts =
-        typeof existingInverter?.data?.continuousPower === 'number' &&
-        Number.isFinite(existingInverter.data.continuousPower) &&
-        existingInverter.data.continuousPower > 0
-          ? existingInverter.data.continuousPower
-          : typeof existingInverter?.data?.watts === 'number' &&
-              Number.isFinite(existingInverter.data.watts) &&
-              existingInverter.data.watts > 0
-            ? existingInverter.data.watts
-            : null;
       const nextText = `${formatFixedDe(handoff.inverter.continuousWatts, 0)} W (${formatFixedDe(handoff.inverter.peakSurgeWatts, 0)} W Spitze)`;
-      items.push({
-        key: 'inverter',
-        label: 'Wechselrichter',
-        detail: existingInverter
-          ? currentWatts !== null
-            ? `${formatFixedDe(currentWatts, 0)} W → ${nextText}`
-            : `aktualisieren → ${nextText}`
-          : `neu: ${nextText}`,
-        suffix: `(${formatFixedDe(handoff.inverter.systemVoltageV, 0)} V)`,
-        isNew: !existingInverter,
-      });
+      if (targetPowerstationForInverter && existingPowerstation) {
+        const currentWatts =
+          typeof existingPowerstation.data?.continuousPower === 'number' &&
+          Number.isFinite(existingPowerstation.data.continuousPower) &&
+          existingPowerstation.data.continuousPower > 0
+            ? existingPowerstation.data.continuousPower
+            : typeof existingPowerstation.data?.watts === 'number' &&
+                Number.isFinite(existingPowerstation.data.watts) &&
+                existingPowerstation.data.watts > 0
+              ? existingPowerstation.data.watts
+              : null;
+        items.push({
+          key: 'inverter',
+          label: `${powerstationDisplayName} · AC`,
+          detail:
+            currentWatts !== null
+              ? `${formatFixedDe(currentWatts, 0)} W → ${nextText}`
+              : `aktualisieren → ${nextText}`,
+          suffix: `(${formatFixedDe(handoff.inverter.systemVoltageV, 0)} V)`,
+          isNew: false,
+        });
+      } else {
+        const currentWatts =
+          typeof existingInverter?.data?.continuousPower === 'number' &&
+          Number.isFinite(existingInverter.data.continuousPower) &&
+          existingInverter.data.continuousPower > 0
+            ? existingInverter.data.continuousPower
+            : typeof existingInverter?.data?.watts === 'number' &&
+                Number.isFinite(existingInverter.data.watts) &&
+                existingInverter.data.watts > 0
+              ? existingInverter.data.watts
+              : null;
+        items.push({
+          key: 'inverter',
+          label: 'Wechselrichter',
+          detail: existingInverter
+            ? currentWatts !== null
+              ? `${formatFixedDe(currentWatts, 0)} W → ${nextText}`
+              : `aktualisieren → ${nextText}`
+            : `neu: ${nextText}`,
+          suffix: `(${formatFixedDe(handoff.inverter.systemVoltageV, 0)} V)`,
+          isNew: !existingInverter,
+        });
+      }
     }
 
     if (handoff.heater) {
@@ -215,7 +296,19 @@ export function SizingHandoffBar({
     }
 
     return items;
-  }, [handoff, nodes, resolvedHandoff.battery, solarTarget]);
+  }, [
+    canTargetPowerstationForBattery,
+    canTargetPowerstationForInverter,
+    existingHouseBattery,
+    existingInverter,
+    existingPowerstation,
+    handoff,
+    nodes,
+    powerstationDisplayName,
+    powerstationTarget,
+    resolvedHandoff.battery,
+    solarTarget,
+  ]);
 
   const cableReferenceItems = useMemo(() => {
     const items: Array<{ key: string; label: string; detail: string }> = [];
@@ -301,6 +394,7 @@ export function SizingHandoffBar({
     onApply({
       ...(!voltageCompatibility.compatible ? { voltagePolicy } : {}),
       ...(willUpdateCableEdge ? { targetEdgeId: selectedTargetEdgeId } : { targetEdgeId: null }),
+      ...(showPowerstationTargetToggle ? { powerstationTarget } : {}),
     });
   };
 
@@ -364,6 +458,48 @@ export function SizingHandoffBar({
           Auf {targetVoltageDisplay} V umstellen
         </button>
       </div>
+    </div>
+  ) : null;
+
+  const powerstationTargetControls = showPowerstationTargetToggle ? (
+    <div
+      data-testid="sizing-handoff-powerstation-target"
+      role="group"
+      aria-label="Ziel für Powerstation-Übergabe wählen"
+      className={
+        isDockedDesktop
+          ? 'inline-flex flex-wrap items-center gap-1'
+          : 'mx-3.5 mt-2 flex flex-wrap items-center gap-1.5'
+      }
+    >
+      <button
+        type="button"
+        data-testid="powerstation-target-update"
+        aria-pressed={powerstationTarget === 'powerstation'}
+        onClick={() => setPowerstationTarget('powerstation')}
+        className={cn(
+          'inline-flex min-h-11 items-center rounded border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
+          powerstationTarget === 'powerstation'
+            ? 'border-ink bg-ink text-paper'
+            : 'border-control-border bg-surface-raised text-ink hover:border-ink'
+        )}
+      >
+        Powerstation aktualisieren
+      </button>
+      <button
+        type="button"
+        data-testid="powerstation-target-discrete"
+        aria-pressed={powerstationTarget === 'discrete'}
+        onClick={() => setPowerstationTarget('discrete')}
+        className={cn(
+          'inline-flex min-h-11 items-center rounded border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide',
+          powerstationTarget === 'discrete'
+            ? 'border-ink bg-ink text-paper'
+            : 'border-control-border bg-surface-raised text-ink hover:border-ink'
+        )}
+      >
+        Getrennte Bauteile ergänzen
+      </button>
     </div>
   ) : null;
 
@@ -471,6 +607,7 @@ export function SizingHandoffBar({
                 : `${totalItemCount} vorgemerkte Werte bereit`}
             </span>
             {voltageConflictControls}
+            {powerstationTargetControls}
           </div>
           <button
             type="button"
@@ -637,6 +774,9 @@ export function SizingHandoffBar({
 
       {/* Inline Voltage-Conflict Strip */}
       {voltageConflictControls}
+
+      {/* Inline Powerstation Target Toggle */}
+      {powerstationTargetControls}
 
       {/* Node Updates List */}
       {nodePreviewItems.length > 0 && (

@@ -973,4 +973,125 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(inverter?.data.systemVoltageV).toBe(24);
     expect(inverter?.data.continuousPower).toBe(2000);
   });
+
+  it('updates an existing powerstation in place for battery and inverter handoffs in one undo step without duplicating nodes', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'ps-1',
+          type: 'powerstation',
+          position: { x: 300, y: 120 },
+          data: {
+            label: 'EcoFlow DELTA 2 Max',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            continuousPower: 2400,
+            watts: 2400,
+            maxPvVoltage: 60,
+            maxDcOutAmps: 30,
+          },
+        },
+        {
+          id: 'starter-1',
+          type: 'battery',
+          position: { x: 0, y: 120 },
+          data: { label: 'Starterbatterie', capacity: 90, nominalVoltage: 12, role: 'starter' },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      battery: {
+        recommendedNominalAh: 250,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 50,
+        dailyEnergyWh: 1800,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      inverter: {
+        continuousWatts: 3000,
+        peakSurgeWatts: 6000,
+        dcInputAmps: 270,
+        systemVoltageV: 12,
+        updatedAt: 1001,
+      },
+    });
+
+    expect(result.updatedNodeIds).toEqual(['ps-1']);
+    expect(result.createdNodeIds).toEqual([]);
+    expect(usePlannerStore.getState().nodes).toHaveLength(2);
+
+    const ps = usePlannerStore.getState().nodes.find((n) => n.id === 'ps-1');
+    expect(ps?.data.capacityWh).toBe(3000);
+    expect(ps?.data.chemistry).toBe('LiFePO4');
+    expect(ps?.data.continuousPower).toBe(3000);
+    expect(ps?.data.watts).toBe(3000);
+    expect(ps?.data.surgePower).toBe(6000);
+    expect(ps?.data.nominalVoltage).toBe(12.8);
+
+    // One-step undo restores previous capacityWh and continuousPower
+    usePlannerStore.getState().undo();
+    const revertedPs = usePlannerStore.getState().nodes.find((n) => n.id === 'ps-1');
+    expect(revertedPs?.data.capacityWh).toBe(2048);
+    expect(revertedPs?.data.continuousPower).toBe(2400);
+  });
+
+  it('creates discrete battery and inverter nodes on a powerstation plan when powerstationTarget is discrete', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'ps-1',
+          type: 'powerstation',
+          position: { x: 300, y: 120 },
+          data: {
+            label: 'EcoFlow DELTA 2 Max',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            continuousPower: 2400,
+            watts: 2400,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff(
+      {
+        battery: {
+          recommendedNominalAh: 200,
+          chemistry: 'LiFePO4',
+          systemVoltageV: 12,
+          chargeCurrentA: 40,
+          dailyEnergyWh: 1500,
+          autonomyDays: 2,
+          updatedAt: 1000,
+        },
+        inverter: {
+          continuousWatts: 1600,
+          peakSurgeWatts: 3200,
+          dcInputAmps: 150,
+          systemVoltageV: 12,
+          updatedAt: 1001,
+        },
+      },
+      0,
+      { powerstationTarget: 'discrete' }
+    );
+
+    expect(result.updatedNodeIds).toEqual([]);
+    expect(result.createdNodeIds).toHaveLength(2);
+    expect(usePlannerStore.getState().nodes).toHaveLength(3);
+    const ps = usePlannerStore.getState().nodes.find((n) => n.id === 'ps-1');
+    expect(ps?.data.capacityWh).toBe(2048);
+    expect(ps?.data.continuousPower).toBe(2400);
+    expect(
+      usePlannerStore.getState().nodes.some((n) => n.type === 'battery' && n.data?.role === 'house')
+    ).toBe(true);
+    expect(usePlannerStore.getState().nodes.some((n) => n.type === 'inverter')).toBe(true);
+  });
 });

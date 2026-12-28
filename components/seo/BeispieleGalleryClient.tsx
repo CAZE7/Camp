@@ -8,7 +8,7 @@ import { FilterStatusLiveRegion } from '@/components/ui/FilterStatusLiveRegion';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-export type BeispieleFilterId = 'all' | '12v' | '24v' | '48v' | '230v' | 'ebl';
+export type BeispieleFilterId = 'all' | '12v' | '24v' | '48v' | '230v' | 'ebl' | 'powerstation';
 
 export type BeispieleCardLink = {
   href: string;
@@ -26,6 +26,7 @@ export type BeispieleCardItem = {
   systemVoltage: 12 | 24 | 48;
   has230v: boolean;
   isEbl: boolean;
+  isPowerstation: boolean;
   guideLinks: readonly BeispieleCardLink[];
 };
 
@@ -43,6 +44,8 @@ function matchesFilter(item: BeispieleCardItem, filter: BeispieleFilterId): bool
       return item.has230v;
     case 'ebl':
       return item.isEbl;
+    case 'powerstation':
+      return item.isPowerstation;
   }
 }
 
@@ -57,6 +60,7 @@ export function BeispieleGalleryClient({ items }: { items: readonly BeispieleCar
     { id: '48v', label: '48 V', announcementLabel: '48 V' },
     { id: '230v', label: 'Mit 230 V', announcementLabel: 'Mit 230 V' },
     { id: 'ebl', label: 'EBL-Nachrüstung', announcementLabel: 'EBL-Nachrüstung' },
+    { id: 'powerstation', label: 'Powerstation', announcementLabel: 'Powerstation' },
   ];
 
   const visibleItems = items.filter((item) => matchesFilter(item, activeFilter));

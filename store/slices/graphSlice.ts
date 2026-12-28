@@ -48,6 +48,7 @@ import {
 } from '../../lib/sizingHandoff';
 import { MAX_STANDARD_CROSS_SECTION_MM2 } from '../../lib/cableSizing';
 import {
+  batteryHandoffCapacityWh,
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
@@ -2684,6 +2685,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return newNode;
     };
 
+    const preferPowerstationTarget = options?.powerstationTarget !== 'discrete';
+    const existingPowerstation = nextNodes.find((n) => n.type === 'powerstation');
+    const recordUpdatedNode = (nodeId: string) => {
+      if (!updatedNodeIds.includes(nodeId)) {
+        updatedNodeIds.push(nodeId);
+      }
+    };
+
     if (resolved.battery) {
       const { effectiveNominalAh, chemistry, nextNodeVoltageV, newNodeVoltageV } = resolved.battery;
       const existingBattery = nextNodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter');
@@ -2701,7 +2710,25 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
               }
             : n
         );
-        updatedNodeIds.push(existingBattery.id);
+        recordUpdatedNode(existingBattery.id);
+      } else if (preferPowerstationTarget && existingPowerstation) {
+        const nextCapacityWh = batteryHandoffCapacityWh(resolved.battery);
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingPowerstation.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  capacityWh: nextCapacityWh,
+                  chemistry,
+                  ...(shouldConvertVoltage && nextNodeVoltageV !== undefined
+                    ? { nominalVoltage: nextNodeVoltageV }
+                    : {}),
+                },
+              }
+            : n
+        );
+        recordUpdatedNode(existingPowerstation.id);
       } else {
         const created = buildElectricNode(
           'battery',
@@ -2832,7 +2859,23 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
               }
             : n
         );
-        updatedNodeIds.push(existingInverter.id);
+        recordUpdatedNode(existingInverter.id);
+      } else if (preferPowerstationTarget && existingPowerstation) {
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingPowerstation.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  continuousPower: continuousWatts,
+                  watts: continuousWatts,
+                  surgePower: peakSurgeWatts,
+                  ...(shouldConvertVoltage ? { nominalVoltage: nextInverterVoltage } : {}),
+                },
+              }
+            : n
+        );
+        recordUpdatedNode(existingPowerstation.id);
       } else {
         const created = buildElectricNode(
           'inverter',
