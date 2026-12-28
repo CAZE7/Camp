@@ -595,10 +595,7 @@ const CableEdge = function ({
         systemLoad: totalWatts,
         cumulativeDrop,
         electricalVersion,
-        // Als WERT gewählt, nicht über `electricalVersion` getriggert: Die
-        // Signatur ist eine handgepflegte Feldliste und kennt z. B. weder den
-        // Wechselrichter-Wirkungsgrad noch die Batterierolle — die Kante zeigte
-        // nach einer solchen Änderung einen veralteten Strom. Über die
+        // Direkt als WERT aus der kanonischen Stromrechnung gewählt: Über die
         // kanonischen Store-Arrays teilen sich alle Kanten EINE gecachte
         // Rechnung je Planstand; ein Drag ändert den Wert nicht und rendert
         // unbeteiligte Kanten daher auch nicht neu.
