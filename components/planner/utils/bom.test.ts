@@ -450,6 +450,18 @@ describe('bomToForumMarkdown', () => {
     expect(md).toContain('[WARNUNG] Spannungsfall prüfen');
     expect(md).toContain('https://camper-elektrik.de/planer/#plan=z.abc&view=ro');
     expect(md).toContain('12345678');
+
+    const regionalMetrics = computeForumMetrics(
+      [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 200 } },
+        { id: 's1', type: 'solar', position: { x: 0, y: 0 }, data: { watts: 400 } },
+        { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 45, hours: 8 } },
+      ],
+      'summer',
+      { regionId: 'southern_europe', month: 3 }
+    );
+    const regionalMd = bomToForumMarkdown(bom, { metrics: regionalMetrics });
+    expect(regionalMd).toContain('Szenario: **März · Südeuropa**');
   });
 
   it('markiert den Entwurfsstatus bei kritischen Befunden ausdrücklich', () => {
@@ -2232,5 +2244,174 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     const row2 = schedule.find((r) => r.edgeId === 'e-slot2-target-stale');
     expect(row2?.fuseSizeA).toBe(50);
     expect(row2?.fuseLabel).toBe('50 A MEGA');
+  });
+
+  it('begrenzt den kumulierten DC-Spannungsfall auf DC-Kanten und überträgt ihn nicht auf AC_230V-Kanten hinter einem Wechselrichter', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie 12V', capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'inv-2000',
+        type: 'inverter',
+        position: { x: 250, y: 0 },
+        data: { label: 'Wechselrichter 2000W', continuousPower: 2000, watts: 2000 },
+      },
+      {
+        id: 'ac-load',
+        type: 'consumer230v',
+        position: { x: 500, y: 0 },
+        data: { label: 'Induktionskochfeld', watts: 2000 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      // Hoher DC-Spannungsfall auf der Zuleitung zum 2000-W-Wechselrichter
+      {
+        id: 'e-dc-in',
+        source: 'bat-12',
+        target: 'inv-2000',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 5, crossSection: 6, fuseSize: 250, fuseType: 'mega' },
+      } as Edge<CableEdgeData>,
+      // Normkonforme 2-m-, 2,5-mm²-AC-Abgangsleitung (≈ 0,24 V / 0,10 % Eigenabfall)
+      {
+        id: 'e-ac-out',
+        source: 'inv-2000',
+        target: 'ac-load',
+        sourceHandle: 'ac_out',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: {
+          edgeDomain: 'AC_230V',
+          length: 2,
+          crossSection: 2.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+        },
+      } as Edge<CableEdgeData>,
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+
+    const dcRow = schedule.find((r) => r.edgeId === 'e-dc-in');
+    const acRow = schedule.find((r) => r.edgeId === 'e-ac-out');
+    const bomDcRow = bom.cableSchedule?.find((r) => r.edgeId === 'e-dc-in');
+    const bomAcRow = bom.cableSchedule?.find((r) => r.edgeId === 'e-ac-out');
+
+    expect(dcRow?.hasDropError).toBe(true);
+    expect(bomDcRow?.hasDropError).toBe(true);
+
+    expect(acRow?.hasDropError).toBe(false);
+    expect(acRow?.voltageDropPercent).toBeCloseTo(0.1, 2);
+    expect(bomAcRow?.hasDropError).toBe(false);
+    expect(bomAcRow?.voltageDropPercent).toBeCloseTo(0.1, 2);
+
+    // Auch bei injiziertem pathDropVoltsOf darf kein DC-Drop auf AC_230V landen
+    const withCustomDrop = buildCableSchedule(nodes, edges, {
+      routeOf: noRoute,
+      pathDropVoltsOf: () => 10,
+    });
+    const acRowCustom = withCustomDrop.find((r) => r.edgeId === 'e-ac-out');
+    expect(acRowCustom?.hasDropError).toBe(false);
+    expect(acRowCustom?.voltageDropPercent).toBeCloseTo(0.1, 2);
+  });
+
+  it('akkumuliert DC-Spannungsfall weiterhin über mehrstufige DC_12V-Ketten und übergibt 0 V an Solar-Kanten', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'bus-12',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Plus Busbar', polarity: 'plus' },
+      },
+      {
+        id: 'dc-load',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        data: { label: 'Kühlbox', watts: 128 }, // 10 A bei 12,8 V
+      },
+      {
+        id: 'pv-1',
+        type: 'solar',
+        position: { x: 0, y: 200 },
+        data: { label: 'Solarmodul 400W', watts: 400, vmp: 36 },
+      },
+      {
+        id: 'mppt-1',
+        type: 'mpptController',
+        position: { x: 200, y: 200 },
+        data: { label: 'MPPT 100/30', amps: 30 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      // DC Hop 1: 10 A, 4 m, 2,5 mm² → ΔU = 0,552 V (> 3 %)
+      {
+        id: 'e-dc-hop1',
+        source: 'bat-12',
+        target: 'bus-12',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 4, crossSection: 2.5, fuseSize: 20, fuseType: 'ato' },
+      } as Edge<CableEdgeData>,
+      // DC Hop 2: 10 A, 1 m, 6 mm² → eigener Drop 0,057 V (0,45 %), kumuliert > 4,7 % (> 3 %)
+      {
+        id: 'e-dc-hop2',
+        source: 'bus-12',
+        target: 'dc-load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 6, fuseSize: 20, fuseType: 'ato' },
+      } as Edge<CableEdgeData>,
+      // Solar-Leitung: eigene Domäne, darf auch bei pathDropVoltsOf keinen DC-Drop erhalten
+      {
+        id: 'e-solar',
+        source: 'pv-1',
+        target: 'mppt-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { edgeDomain: 'Solar', length: 2, crossSection: 6 },
+      } as Edge<CableEdgeData>,
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    const hop2 = schedule.find((r) => r.edgeId === 'e-dc-hop2');
+    const solarRow = schedule.find((r) => r.edgeId === 'e-solar');
+
+    expect(hop2?.hasDropError).toBe(true);
+    expect(hop2?.voltageDropPercent).toBeGreaterThan(3);
+
+    expect(solarRow?.hasDropError).toBe(false);
+
+    // Mit pathDropVoltsOf: Solar erhält 0 V (keine Veränderung), DC Hop 2 übernimmt den injizierten Wert
+    const calledForNodes: string[] = [];
+    const customSchedule = buildCableSchedule(nodes, edges, {
+      routeOf: noRoute,
+      pathDropVoltsOf: (nodeId) => {
+        calledForNodes.push(nodeId);
+        return 5;
+      },
+    });
+    const solarCustom = customSchedule.find((r) => r.edgeId === 'e-solar');
+    const hop2Custom = customSchedule.find((r) => r.edgeId === 'e-dc-hop2');
+    expect(calledForNodes).not.toContain('pv-1');
+    expect(solarCustom?.voltageDropPercent).toBe(solarRow?.voltageDropPercent);
+    expect(solarCustom?.hasDropError).toBe(false);
+    expect(hop2Custom?.voltageDropPercent).toBeGreaterThan(35);
+    expect(hop2Custom?.hasDropError).toBe(true);
   });
 });

@@ -22,10 +22,11 @@ import {
 
 export interface EffectiveCableCrossSectionHandoff {
   source: 'cable' | 'voltageDrop';
-  crossSectionMm2: number;
+  crossSectionMm2: number | null;
   currentA: number;
   lengthM: number;
   fuseA: number | null;
+  exceedsStandardRange: boolean;
   systemVoltageV?: number;
 }
 
@@ -45,16 +46,18 @@ export function effectiveCableCrossSectionHandoff(
         currentA: cable.currentA,
         lengthM: cable.lengthM,
         fuseA: cable.fuseA,
+        exceedsStandardRange: false,
         ...(cable.systemVoltageV !== undefined ? { systemVoltageV: cable.systemVoltageV } : {}),
       }
     : null;
   const dropEntry = drop
     ? {
         source: 'voltageDrop' as const,
-        crossSectionMm2: drop.recommendedCrossSectionMm2 ?? drop.crossSectionMm2,
+        crossSectionMm2: drop.recommendedCrossSectionMm2,
         currentA: drop.currentA,
         lengthM: drop.lengthM,
         fuseA: null,
+        exceedsStandardRange: drop.recommendedCrossSectionMm2 === null,
         ...(drop.systemVoltageV !== undefined ? { systemVoltageV: drop.systemVoltageV } : {}),
       }
     : null;
@@ -78,11 +81,11 @@ export interface ResolvedBatteryHandoff {
 
 export interface ResolvedCableHandoff {
   source: 'cable' | 'voltageDrop';
-  sourceCrossSectionMm2: number;
+  sourceCrossSectionMm2: number | null;
   sourceVoltageV?: number;
   currentA: number;
   lengthM: number;
-  crossSectionMm2: number;
+  crossSectionMm2: number | null;
   fuseA: number | null;
   maxFuseA: number | null;
   effectiveVoltageV?: number;
@@ -109,8 +112,8 @@ export interface ResolvedSizingHandoff {
   cable: ResolvedCableHandoff | null;
 }
 
-function safeMaxFuseForCrossSection(crossSectionMm2: number): number | null {
-  if (!Number.isFinite(crossSectionMm2) || crossSectionMm2 <= 0) return null;
+function safeMaxFuseForCrossSection(crossSectionMm2: number | null): number | null {
+  if (crossSectionMm2 === null || !Number.isFinite(crossSectionMm2) || crossSectionMm2 <= 0) return null;
   try {
     return calculateMaxFuse(crossSectionMm2);
   } catch {
@@ -186,7 +189,43 @@ export function resolveSizingHandoffForSchematic(
       cableTarget.systemVoltageV !== undefined &&
       voltageCompatibility.conflicts.some((c) => c.source === cableTarget.source);
     const shouldRecomputeCable = appliedVoltagePolicy === 'keep-schematic' && cableConflicts;
-    if (shouldRecomputeCable) {
+    if (cableTarget.exceedsStandardRange || cableTarget.crossSectionMm2 === null) {
+      const referenceVoltageV = shouldRecomputeCable
+        ? voltageCompatibility.schematicVoltageV
+        : (cableTarget.systemVoltageV ?? effectiveSchematicVoltageV);
+      let requiredCrossSectionMm2: number | undefined;
+      if (
+        Number.isFinite(cableTarget.currentA) &&
+        cableTarget.currentA > 0 &&
+        Number.isFinite(cableTarget.lengthM) &&
+        cableTarget.lengthM > 0 &&
+        Number.isFinite(referenceVoltageV) &&
+        referenceVoltageV > 0
+      ) {
+        const sizing = sizeCable(cableTarget.currentA, cableTarget.lengthM, referenceVoltageV);
+        if (sizing.exceedsStandardRange) {
+          requiredCrossSectionMm2 = sizing.requiredCrossSectionMm2;
+        }
+      }
+      cable = {
+        source: cableTarget.source,
+        sourceCrossSectionMm2: null,
+        ...(cableTarget.systemVoltageV !== undefined ? { sourceVoltageV: cableTarget.systemVoltageV } : {}),
+        currentA: cableTarget.currentA,
+        lengthM: cableTarget.lengthM,
+        crossSectionMm2: null,
+        fuseA: null,
+        maxFuseA: null,
+        ...(shouldRecomputeCable
+          ? { effectiveVoltageV: voltageCompatibility.schematicVoltageV }
+          : cableTarget.systemVoltageV !== undefined
+            ? { effectiveVoltageV: cableTarget.systemVoltageV }
+            : {}),
+        recomputed: shouldRecomputeCable,
+        exceedsStandardRange: true,
+        ...(requiredCrossSectionMm2 !== undefined ? { requiredCrossSectionMm2 } : {}),
+      };
+    } else if (shouldRecomputeCable) {
       const sizing = sizeCable(
         cableTarget.currentA,
         cableTarget.lengthM,

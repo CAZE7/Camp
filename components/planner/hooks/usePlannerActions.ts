@@ -689,6 +689,8 @@ export function usePlannerActions({
     const text = serializePlannerProject({
       viewMode: state.viewMode,
       season: state.season,
+      energyBalanceRegionId: state.energyBalanceRegionId,
+      energyBalanceMonth: state.energyBalanceMonth,
       nodes: state.nodes,
       edges: state.edges,
       waterNodes: state.waterNodes,
@@ -776,6 +778,8 @@ export function usePlannerActions({
     const applied = latest.importProject({
       viewMode: result.plan.viewMode,
       season: result.plan.season,
+      energyBalanceRegionId: result.plan.energyBalanceRegionId,
+      energyBalanceMonth: result.plan.energyBalanceMonth,
       nodes: result.plan.nodes as PlannerFlowNode[],
       edges: result.plan.edges as Edge<CableEdgeData>[],
       waterNodes: result.plan.waterNodes as PlannerFlowNode[],
@@ -935,30 +939,33 @@ export function usePlannerActions({
           items: [
             {
               label: 'Duplizieren',
-              hint: 'Strg + D',
+              hint: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Strg + D',
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               icon: CopyPlus,
               run: () => {
                 executePlannerEditCommand('duplicate', { onFeedback });
               },
-              disabled: !capabilities.canMutatePlan || !hasSelectedNodes,
+              disabled: !capabilities.canEditGraphElements || !hasSelectedNodes,
             },
             {
               label: 'Kopieren',
-              hint: 'Strg + C',
+              hint: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Strg + C',
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               icon: Copy,
               run: () => {
                 executePlannerEditCommand('copy', { onFeedback });
               },
-              disabled: !capabilities.canMutatePlan || !hasSelectedNodes,
+              disabled: !capabilities.canEditGraphElements || !hasSelectedNodes,
             },
             {
               label: 'Einfügen',
-              hint: 'Strg + V',
+              hint: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Strg + V',
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               icon: ClipboardPaste,
               run: () => {
                 executePlannerEditCommand('paste', { onFeedback });
               },
-              disabled: !capabilities.canMutatePlan || !canPaste,
+              disabled: !capabilities.canEditGraphElements || !canPaste,
             },
           ],
         },
@@ -966,10 +973,11 @@ export function usePlannerActions({
           items: [
             {
               label: 'Auswahl löschen',
-              hint: 'Entf',
+              hint: isNonDetailElectricView ? DETAIL_PLAN_ONLY_HINT : 'Entf',
+              title: isNonDetailElectricView ? DETAIL_PLAN_ONLY_TOOLTIP : undefined,
               icon: Trash2,
               danger: true,
-              disabled: !capabilities.canMutatePlan || !hasSelection,
+              disabled: !capabilities.canEditGraphElements || !hasSelection,
               run: () => {
                 void confirmDeleteSelection();
               },
@@ -1530,8 +1538,8 @@ export function usePlannerActions({
     duplicateSelected: () => {
       executePlannerEditCommand('duplicate', { onFeedback });
     },
-    copyDisabled: !capabilities.canMutatePlan || !hasSelectedNodes,
-    pasteDisabled: !capabilities.canMutatePlan || !canPaste,
-    duplicateDisabled: !capabilities.canMutatePlan || !hasSelectedNodes,
+    copyDisabled: !capabilities.canEditGraphElements || !hasSelectedNodes,
+    pasteDisabled: !capabilities.canEditGraphElements || !canPaste,
+    duplicateDisabled: !capabilities.canEditGraphElements || !hasSelectedNodes,
   };
 }

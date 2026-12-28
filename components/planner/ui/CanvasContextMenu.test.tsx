@@ -802,7 +802,7 @@ describe('CanvasContextMenu', () => {
     expect(readOnlyPaste).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('shows bundled conductor count in menu item and delete confirmation in single-line view', async () => {
+  it('hides duplicate, copy, and delete and disables paste with a Detailplan hint in single-line view', () => {
     store.nodes = [
       { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
       { id: 'inv-1', type: 'inverter', position: { x: 300, y: 0 }, data: { label: 'WR' } },
@@ -825,25 +825,35 @@ describe('CanvasContextMenu', () => {
         data: { edgeDomain: 'DC_12V' },
       },
     ];
+    store.clipboardNodes = [store.nodes[0]!];
+    store.clipboardDomain = 'electric';
     store.electricalRevision = 42;
     store.planView = 'single-line';
-    requestConfirmMock.mockResolvedValueOnce(false);
 
-    render(
+    const { rerender } = render(
       <CanvasContextMenu
         state={{ x: 100, y: 100, targetType: 'edge', targetId: 'e-plus', label: 'Leitung' }}
         onClose={vi.fn()}
       />
     );
 
-    const deleteItem = screen.getByRole('menuitem', { name: 'Bündel löschen (2 Leiter)' });
-    expect(deleteItem).toBeInTheDocument();
-    fireEvent.click(deleteItem);
+    expect(screen.queryByRole('menuitem', { name: /löschen/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Ansehen und markieren' })).toBeInTheDocument();
 
-    await waitFor(() => {
-      expect(requestConfirmMock).toHaveBeenCalledWith(
-        'Dieses Leitungsbündel (2 Leiter) wirklich löschen? Alle gebündelten Leiter werden gemeinsam entfernt. Du kannst die Aktion anschließend rückgängig machen.'
-      );
-    });
+    rerender(
+      <CanvasContextMenu
+        state={{ x: 100, y: 100, targetType: 'node', targetId: 'bat-1', label: 'Batterie' }}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByRole('menuitem', { name: /duplizieren/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /kopieren/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /löschen/i })).not.toBeInTheDocument();
+
+    const pasteBtn = screen.getByRole('menuitem', { name: 'Einfügen' });
+    expect(pasteBtn).toBeDisabled();
+    expect(pasteBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(pasteBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
   });
 });

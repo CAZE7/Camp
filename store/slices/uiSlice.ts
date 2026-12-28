@@ -13,6 +13,7 @@ import { nodesWithUniqueDesignators } from '../../components/nodes/designatorMod
 import type { CableEdgeData } from '../../lib/domain/cableEdgeData';
 import { setReadOnlyPersistenceSuppressed } from '../readOnlyPersistenceGuard';
 import { withHistory } from './graphInternals';
+import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 
 function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   if (a === b) return true;
@@ -211,7 +212,7 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
           : state.lockedMutationErrors.filter((error) => !error.edgeIds.includes(edgeId)),
     })),
   season: 'summer',
-  setSeason: (season) => set({ season }),
+  setSeason: (season) => set({ season, energyBalanceMonth: null }),
   energyBalancePresetId: null,
   setEnergyBalancePresetId: (presetId) =>
     set((state) => (state.energyBalancePresetId === presetId ? state : { energyBalancePresetId: presetId })),
@@ -353,6 +354,8 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         ? (state.readOnlyShareBackup ?? {
             viewMode: state.viewMode,
             season: state.season,
+            energyBalanceRegionId: state.energyBalanceRegionId,
+            energyBalanceMonth: state.energyBalanceMonth,
             nodes: state.nodes,
             edges: state.edges,
             waterNodes: state.waterNodes,
@@ -366,6 +369,8 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         : {
             viewMode: state.viewMode,
             season: state.season,
+            energyBalanceRegionId: state.energyBalanceRegionId,
+            energyBalanceMonth: state.energyBalanceMonth,
             nodes: state.nodes,
             edges: state.edges,
             waterNodes: state.waterNodes,
@@ -383,6 +388,10 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         readOnlyShareBackup: backup,
         viewMode: plan.viewMode,
         season: plan.season,
+        energyBalanceRegionId: isSolarRegionId(plan.energyBalanceRegionId)
+          ? plan.energyBalanceRegionId
+          : DEFAULT_SOLAR_REGION_ID,
+        energyBalanceMonth: isSolarMonth(plan.energyBalanceMonth) ? plan.energyBalanceMonth : null,
         nodes: nodesWithUniqueDesignators(plan.nodes as PlannerFlowNode[]),
         edges: plan.edges as Edge<CableEdgeData>[],
         electricalRevision: state.electricalRevision + 1,
@@ -420,6 +429,8 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         ? {
             viewMode: backup.viewMode,
             season: backup.season,
+            energyBalanceRegionId: backup.energyBalanceRegionId,
+            energyBalanceMonth: backup.energyBalanceMonth,
             nodes: backup.nodes,
             edges: backup.edges,
             waterNodes: backup.waterNodes,
@@ -456,6 +467,8 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
             ...state,
             viewMode: backup.viewMode,
             season: backup.season,
+            energyBalanceRegionId: backup.energyBalanceRegionId,
+            energyBalanceMonth: backup.energyBalanceMonth,
             nodes: backup.nodes,
             edges: backup.edges,
             waterNodes: backup.waterNodes,
@@ -489,6 +502,16 @@ export const createUiSlice: PlannerSlice<UiSlice> = (set, get) => ({
         readOnlyShareBackup: null,
         viewMode: sharedPlan ? sharedPlan.viewMode : state.viewMode,
         season: sharedPlan ? sharedPlan.season : state.season,
+        energyBalanceRegionId: sharedPlan
+          ? isSolarRegionId(sharedPlan.energyBalanceRegionId)
+            ? sharedPlan.energyBalanceRegionId
+            : DEFAULT_SOLAR_REGION_ID
+          : state.energyBalanceRegionId,
+        energyBalanceMonth: sharedPlan
+          ? isSolarMonth(sharedPlan.energyBalanceMonth)
+            ? sharedPlan.energyBalanceMonth
+            : null
+          : state.energyBalanceMonth,
         selectedNodes: [],
         selectedEdges: [],
         highlightedNodeId: null,

@@ -186,6 +186,7 @@ export const NODE_DATA_SCHEMA: Record<string, Record<string, NodeDataFieldSpec>>
     transferSwitchAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     acInputLimitAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
     chargerAmps: { type: 'number', allowZero: true, min: 0, max: 1_000 },
+    chargerEfficiency: { type: 'number', min: 1, max: 100 },
     hours: { type: 'number', allowZero: true, min: 0, max: 24 },
     shoreHours: { type: 'number', allowZero: true, min: 0, max: 24 },
     acSourceId: { type: 'string', instanceScoped: true },

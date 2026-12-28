@@ -1014,4 +1014,31 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       'Schaltplan, 9+ vorgemerkte Übergaben, genau 12'
     );
   });
+
+  it('Mehr: deaktiviert Kopieren, Einfügen und Duplizieren in Einlinien- und Stromkreise-Ansicht mit Detailplan-Hinweis', () => {
+    for (const planView of ['single-line', 'circuits'] as const) {
+      planState.viewMode = 'electric';
+      planState.planView = planView;
+      actionSpies.copyDisabled = false;
+      actionSpies.pasteDisabled = false;
+      actionSpies.duplicateDisabled = false;
+
+      const { unmount } = render(
+        <PlannerPhoneLayer
+          view="mehr"
+          onSelectView={vi.fn()}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+      );
+
+      for (const testId of ['action-copy', 'action-paste', 'action-duplicate']) {
+        const button = screen.getByTestId(testId);
+        expect(button).toBeDisabled();
+        expect(button).toHaveTextContent('Nur im Detailplan verfügbar');
+      }
+
+      unmount();
+    }
+  });
 });

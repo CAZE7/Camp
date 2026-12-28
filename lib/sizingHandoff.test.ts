@@ -112,6 +112,54 @@ describe('lib/sizingHandoff', () => {
       expect(sanitizeSizingHandoff(malformed)).toEqual({});
     });
 
+    it('validates optional regionId and month on solar handoff and strips invalid values', () => {
+      const withRegionMonth = sanitizeSizingHandoff({
+        solar: {
+          recommendedPeakWatts: 400,
+          panelWatts: 200,
+          panelCount: 2,
+          expectedChargeCurrentA: 24,
+          winterDesign: true,
+          regionId: 'scandinavia',
+          month: 1,
+          updatedAt: 2000,
+        },
+      });
+      expect(withRegionMonth.solar).toEqual({
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: true,
+        regionId: 'scandinavia',
+        month: 1,
+        updatedAt: 2000,
+      });
+
+      const withInvalidRegionMonth = sanitizeSizingHandoff({
+        solar: {
+          recommendedPeakWatts: 400,
+          panelWatts: 200,
+          panelCount: 2,
+          expectedChargeCurrentA: 24,
+          winterDesign: false,
+          regionId: 'atlantis',
+          month: 13,
+          updatedAt: 2000,
+        },
+      });
+      expect(withInvalidRegionMonth.solar).toEqual({
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 24,
+        winterDesign: false,
+        updatedAt: 2000,
+      });
+      expect(withInvalidRegionMonth.solar?.regionId).toBeUndefined();
+      expect(withInvalidRegionMonth.solar?.month).toBeUndefined();
+    });
+
     it('rejects non-positive, non-finite, and malformed inverter payloads', () => {
       const base = {
         continuousWatts: 1200,
@@ -718,6 +766,34 @@ describe('lib/sizingHandoff', () => {
       expect(exceeds.cable?.exceedsStandardRange).toBe(true);
     });
 
+    it('marks voltageDrop handoff with null recommendedCrossSectionMm2 as exceedsStandardRange without falling back to input gauge', () => {
+      const resolved = resolveSizingHandoffForSchematic(
+        {
+          voltageDrop: {
+            currentA: 200,
+            lengthM: 10,
+            crossSectionMm2: 2.5,
+            dropV: 28.57,
+            dropPercent: 238.1,
+            recommendedCrossSectionMm2: null,
+            verdict: 'kritisch',
+            systemVoltageV: 12,
+            updatedAt: 100,
+          },
+        },
+        12.8
+      );
+
+      expect(resolved.cable).not.toBeNull();
+      expect(resolved.cable?.source).toBe('voltageDrop');
+      expect(resolved.cable?.crossSectionMm2).toBeNull();
+      expect(resolved.cable?.sourceCrossSectionMm2).toBeNull();
+      expect(resolved.cable?.fuseA).toBeNull();
+      expect(resolved.cable?.maxFuseA).toBeNull();
+      expect(resolved.cable?.exceedsStandardRange).toBe(true);
+      expect(resolved.cable?.requiredCrossSectionMm2).toBeGreaterThan(185);
+    });
+
     it('clamps oversized existing edge fuseSize to calculateMaxFuse when shrinking wire gauge', () => {
       const clamped = resolveEdgeFuseUpdate(40, {
         crossSectionMm2: 10,
@@ -768,11 +844,11 @@ describe('lib/sizingHandoff', () => {
       expect(
         effectiveCableCrossSectionHandoff({
           voltageDrop: {
-            currentA: 10,
-            lengthM: 5,
-            crossSectionMm2: 70,
-            dropV: 2,
-            dropPercent: 16,
+            currentA: 200,
+            lengthM: 10,
+            crossSectionMm2: 2.5,
+            dropV: 28.57,
+            dropPercent: 238.1,
             recommendedCrossSectionMm2: null,
             verdict: 'kritisch',
             updatedAt: 300,
@@ -788,7 +864,7 @@ describe('lib/sizingHandoff', () => {
             updatedAt: 200,
           },
         })
-      ).toMatchObject({ source: 'voltageDrop', crossSectionMm2: 70 });
+      ).toMatchObject({ source: 'voltageDrop', crossSectionMm2: null, exceedsStandardRange: true });
 
       expect(
         effectiveCableCrossSectionHandoff({

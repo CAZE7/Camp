@@ -14,6 +14,7 @@ import {
   type SnappedPosition,
 } from '../../lib/planner/alignDistribute';
 import { normalizeLegacyChargerEdges, stripNodeMeasurement } from './persistence';
+import { selectPlannerCapabilities } from '../plannerCapabilities';
 import { applyAdvancedLayout } from '../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
 import {
   clearStarterAutoLayoutAnchor,
@@ -35,6 +36,7 @@ import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
 import { solarVmpOf } from '../../lib/solar';
+import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { pruneConduitNodes } from '../../lib/conduitAssignments';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
@@ -974,7 +976,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   },
   deleteSelected: () => {
     const current = get();
-    if (current.readOnlyShare) return;
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     // Nichts markiert ⇒ nichts zu löschen (Rule Q): vorher entstand ein
     // Undo-Schritt ohne Wirkung und ein neuer Zustand ohne Änderung.
     if (current.selectedNodes.length === 0 && current.selectedEdges.length === 0) return;
@@ -1058,6 +1060,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     });
   },
   copySelected: () => {
+    const current = get();
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     set((state) => {
       const domainNodes = state.viewMode === 'water' ? state.waterNodes : state.nodes;
       const selectedIds = new Set(state.selectedNodes.map((node) => node.id));
@@ -1073,7 +1077,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   },
   duplicateSelected: () => {
     const current = get();
-    if (current.readOnlyShare) return;
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     const domainNodes = current.viewMode === 'water' ? current.waterNodes : current.nodes;
     const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
     const sources = domainNodes.filter((node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node));
@@ -1082,7 +1086,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   },
   pasteClipboard: () => {
     const current = get();
-    if (current.readOnlyShare) return;
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     if (current.clipboardNodes.length === 0) return;
     if (current.clipboardDomain !== null && current.clipboardDomain !== current.viewMode) return;
     const sources = current.clipboardNodes.filter((node) => !isPresentationOnlyNode(node));
@@ -2874,27 +2878,33 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     if (resolvedCable && targetEdgeId) {
       const eligibleIds = new Set(listEligibleDcCableEdges(currentEdges, currentNodes).map((e) => e.id));
       if (eligibleIds.has(targetEdgeId)) {
-        if (resolvedCable.exceedsStandardRange) {
+        if (resolvedCable.exceedsStandardRange || resolvedCable.crossSectionMm2 === null) {
           cableSkippedExceedsStandardRange = true;
+          const warningVoltageV = resolvedCable.recomputed
+            ? keptSchematicVoltage
+            : (resolvedCable.effectiveVoltageV ?? keptSchematicVoltage);
           get().addPlannerError(
             createPlannerError({
               code: 'CABLE_OVERLOAD',
               severity: 'warning',
               category: 'cable',
               edgeIds: [targetEdgeId],
-              message: `Kabelübergabe übersprungen: Bei ${keptSchematicVoltage} V überschreitet die Leitung (${resolvedCable.currentA} A, ${resolvedCable.lengthM} m) die ${MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe.`,
-              explanation: `Die Neuberechnung des Kabelquerschnitts für die beibehaltene Bordnetzspannung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`,
+              message: `Kabelübergabe übersprungen: Bei ${warningVoltageV} V überschreitet die Leitung (${resolvedCable.currentA} A, ${resolvedCable.lengthM} m) die ${MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe.`,
+              explanation: resolvedCable.recomputed
+                ? `Die Neuberechnung des Kabelquerschnitts für die beibehaltene Bordnetzspannung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`
+                : `Die übergebene Leitung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`,
               suggestedFix:
                 'Leitung aufteilen, Strecke verkürzen oder den Schaltplan auf die höhere Spannungsebene umstellen.',
               details: {
                 currentA: resolvedCable.currentA,
                 lengthM: resolvedCable.lengthM,
-                schematicVoltageV: keptSchematicVoltage,
+                schematicVoltageV: warningVoltageV,
                 requiredCrossSectionMm2: resolvedCable.requiredCrossSectionMm2,
               },
             })
           );
         } else {
+          const nextCrossSectionMm2 = resolvedCable.crossSectionMm2;
           const targetEdge = currentEdges.find((edge) => edge.id === targetEdgeId);
           const fuseUpdate = resolveEdgeFuseUpdate(targetEdge?.data?.fuseSize, resolvedCable);
           nextEdges = currentEdges.map((edge) =>
@@ -2903,7 +2913,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                   ...edge,
                   data: {
                     ...edge.data,
-                    crossSection: resolvedCable.crossSectionMm2,
+                    crossSection: nextCrossSectionMm2,
                     ...(fuseUpdate.nextFuseSize !== null
                       ? {
                           fuseSize: fuseUpdate.nextFuseSize,
@@ -2927,10 +2937,21 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
+    const solarScenarioPatch: Partial<PlannerState> = handoff.solar
+      ? {
+          season: handoff.solar.winterDesign ? 'winter' : 'summer',
+          ...(isSolarRegionId(handoff.solar.regionId)
+            ? { energyBalanceRegionId: handoff.solar.regionId }
+            : {}),
+          energyBalanceMonth: isSolarMonth(handoff.solar.month) ? handoff.solar.month : null,
+        }
+      : {};
+
     const statePatch: Partial<PlannerState> = {
       nodes: nextNodes,
       ...(updatedEdgeIds.length > 0 ? { edges: nextEdges } : {}),
       ...(preservedVehicleId !== null ? { vehicleTemplateId: preservedVehicleId } : {}),
+      ...solarScenarioPatch,
     };
     set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, statePatch)));
 
@@ -3197,9 +3218,16 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         activeTemplateId: null,
       });
     });
-    // Jahreszeit und Ansichtsmodus gehören zur Projektdatei, aber nicht zur
+    // Jahreszeit, Solar-Szenario und Ansichtsmodus gehören zur Projektdatei, aber nicht zur
     // Graph-Historie: Sie werden nach dem undo-fähigen Graph-Austausch gesetzt.
-    set({ season: plan.season, viewMode: plan.viewMode });
+    set({
+      season: plan.season,
+      viewMode: plan.viewMode,
+      energyBalanceRegionId: isSolarRegionId(plan.energyBalanceRegionId)
+        ? plan.energyBalanceRegionId
+        : DEFAULT_SOLAR_REGION_ID,
+      energyBalanceMonth: isSolarMonth(plan.energyBalanceMonth) ? plan.energyBalanceMonth : null,
+    });
     return true;
   },
   calculatePathVoltageDrop: (targetNodeId, customNodes, customEdges) => {

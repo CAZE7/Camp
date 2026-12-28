@@ -383,4 +383,49 @@ describe('Projektdatei — Bereinigung bekannter Felder', () => {
       expect(ebl?.data.shuntRouting).toBe('internal');
     }
   });
+
+  it('erhält energyBalanceRegionId und energyBalanceMonth im Round-trip, lässt Defaults weg und warnt bei ungültigen Werten', () => {
+    const withScenario = serializePlannerProject(
+      {
+        ...samplePlan(),
+        energyBalanceRegionId: 'southern_europe',
+        energyBalanceMonth: 3,
+      },
+      '2026-10-12T10:00:00.000Z'
+    );
+    const parsed = parsePlannerProject(withScenario);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.warnings).toEqual([]);
+      expect(parsed.plan.energyBalanceRegionId).toBe('southern_europe');
+      expect(parsed.plan.energyBalanceMonth).toBe(3);
+    }
+
+    // Default-Region und null-Monat werden kompakt ausgelassen.
+    const withDefaults = serializePlannerProject(
+      {
+        ...samplePlan(),
+        energyBalanceRegionId: 'central_europe',
+        energyBalanceMonth: null,
+      },
+      '2026-10-12T10:00:00.000Z'
+    );
+    const defaultDoc = JSON.parse(withDefaults) as { plan: Record<string, unknown> };
+    expect(defaultDoc.plan).not.toHaveProperty('energyBalanceRegionId');
+    expect(defaultDoc.plan).not.toHaveProperty('energyBalanceMonth');
+
+    // Ungültige Werte werden mit Warnung verworfen.
+    const withInvalid = parsePlannerProject(
+      docWith((doc) => {
+        (doc.plan as Record<string, unknown>).energyBalanceRegionId = 'mars';
+        (doc.plan as Record<string, unknown>).energyBalanceMonth = 15;
+      })
+    );
+    expect(withInvalid.ok).toBe(true);
+    if (withInvalid.ok) {
+      expect(withInvalid.plan.energyBalanceRegionId).toBeUndefined();
+      expect(withInvalid.plan.energyBalanceMonth).toBeUndefined();
+      expect(withInvalid.warnings).toHaveLength(2);
+    }
+  });
 });

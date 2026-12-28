@@ -555,6 +555,8 @@ export interface PlannerState {
 export interface ReadOnlyShareBackup {
   viewMode: 'electric' | 'water';
   season: 'summer' | 'winter';
+  energyBalanceRegionId: SolarRegionId;
+  energyBalanceMonth: SolarMonth | null;
   nodes: PlannerFlowNode[];
   edges: Edge<CableEdgeData>[];
   waterNodes: PlannerFlowNode[];
@@ -570,6 +572,8 @@ export interface ReadOnlyShareBackup {
 export interface ImportedProjectPlan {
   viewMode: 'electric' | 'water';
   season: 'summer' | 'winter';
+  energyBalanceRegionId?: SolarRegionId;
+  energyBalanceMonth?: SolarMonth | null;
   nodes: PlannerFlowNode[];
   edges: Edge<CableEdgeData>[];
   waterNodes: PlannerFlowNode[];
