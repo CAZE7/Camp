@@ -1042,6 +1042,13 @@ function PhoneMoreView({
             actions.exportDisabled
           )}
           {row(
+            'Pinterest-Pin exportieren (2:3, 1000 × 1500)',
+            isCircuitsView ? 'Nur im Schaltplan' : 'Hochformat-Karte zum Teilen oder Hochladen',
+            () => void actions.exportPinterest(),
+            'action-export-pinterest',
+            actions.exportDisabled
+          )}
+          {row(
             'Teilen & Forum-Export…',
             'Nur-Lese-Link & Forum-Markdown',
             () => void actions.sharePlan(),

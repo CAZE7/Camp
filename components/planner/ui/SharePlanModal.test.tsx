@@ -4,13 +4,25 @@ import { SharePlanModal } from './SharePlanModal';
 import { requestShareModalOpen } from '../utils/modalEvents';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 
+const exportPlanImageMock = vi.hoisted(() =>
+  vi.fn<
+    (format?: 'png' | 'svg' | 'pinterest') => Promise<{ type: 'success' | 'error' | 'info'; message: string }>
+  >()
+);
+
+vi.mock('../utils/exportPlanImage', () => ({
+  exportPlanImage: (format?: 'png' | 'svg' | 'pinterest') => exportPlanImageMock(format),
+}));
+
 describe('SharePlanModal', () => {
   beforeEach(() => {
+    exportPlanImageMock.mockReset();
     usePlannerStore.setState({
       readOnlyShare: false,
       readOnlySharePlan: null,
       readOnlyShareBackup: null,
       viewMode: 'electric',
+      planView: 'detail',
       season: 'summer',
       nodes: [
         {
@@ -178,5 +190,92 @@ describe('SharePlanModal', () => {
     fireEvent.keyDown(roRadio, { key: 'End' });
     expect(editRadio).toHaveFocus();
     expect(editRadio).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('bietet den Pinterest-Pin-Export an, meldet Fortschritt und Ergebnis über die Live-Region und behandelt Abbruch ohne Fehler', async () => {
+    let resolveExport: ((value: { type: 'success' | 'error' | 'info'; message: string }) => void) | null =
+      null;
+    exportPlanImageMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveExport = resolve;
+        })
+    );
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const pinterestBtn = await screen.findByTestId('share-export-pinterest');
+    expect(pinterestBtn).not.toBeDisabled();
+
+    fireEvent.click(pinterestBtn);
+
+    const statusRegion = screen.getByTestId('share-copy-status');
+    expect(statusRegion.textContent).toBe('Pinterest-Pin wird erstellt…');
+    expect(pinterestBtn).toBeDisabled();
+
+    await waitFor(() => expect(exportPlanImageMock).toHaveBeenCalledWith('pinterest'));
+
+    await act(async () => {
+      resolveExport?.({
+        type: 'success',
+        message: 'Pinterest-Pin (1000 × 1500 px, 2:3) über das Teilen-Menü übergeben.',
+      });
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(statusRegion.textContent).toBe(
+        'Pinterest-Pin (1000 × 1500 px, 2:3) über das Teilen-Menü übergeben.'
+      )
+    );
+    expect(screen.getByTestId('share-pinterest-feedback')).toHaveTextContent(
+      'Pinterest-Pin (1000 × 1500 px, 2:3) über das Teilen-Menü übergeben.'
+    );
+    expect(pinterestBtn).not.toBeDisabled();
+
+    // Neutraler Abbruch (AbortError -> info) erzeugt keinen Fehler-Alert
+    exportPlanImageMock.mockResolvedValueOnce({
+      type: 'info',
+      message: 'Teilen des Pinterest-Pins abgebrochen.',
+    });
+    fireEvent.click(pinterestBtn);
+    await waitFor(() => expect(statusRegion.textContent).toBe('Teilen des Pinterest-Pins abgebrochen.'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('sperrt den Pinterest-Pin-Export in der Stromkreise-Ansicht mit deutschem Hinweis', async () => {
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits' });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const pinterestBtn = await screen.findByTestId('share-export-pinterest');
+    expect(pinterestBtn).toBeDisabled();
+    expect(pinterestBtn).toHaveAttribute(
+      'title',
+      'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).'
+    );
+    expect(screen.getByTestId('share-pinterest-circuits-hint')).toHaveTextContent(
+      'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).'
+    );
+    fireEvent.click(pinterestBtn);
+    expect(exportPlanImageMock).not.toHaveBeenCalled();
+  });
+
+  it('blendet den Pinterest-Pin-Export bei leerem Plan aus', async () => {
+    usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], waterEdges: [] });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    await screen.findByText(/Der Plan ist noch leer/);
+    expect(screen.queryByTestId('share-export-pinterest')).not.toBeInTheDocument();
   });
 });

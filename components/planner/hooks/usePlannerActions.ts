@@ -1398,6 +1398,7 @@ export function usePlannerActions({
           menus.datei[0]!.items[0]!,
           menus.ansicht[menus.ansicht.length - 1]!.items[2]!,
           menus.datei[0]!.items[1]!,
+          menus.datei[0]!.items[3]!,
           menus.datei[0]!.items[4]!,
           {
             label: 'Gesamtübersicht',
