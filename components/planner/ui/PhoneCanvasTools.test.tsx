@@ -6,6 +6,7 @@ import { PhoneCanvasTools } from './PhoneCanvasTools';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { PHONE_LANDSCAPE_QUERY } from './breakpoints';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { PLANNER_DISABLED_COPY } from '../../../store/plannerCapabilities';
 import type { PlannerFlowNode } from '../../../store/slices/types';
 import type { Domain } from '../utils/domainFilter';
 
@@ -546,12 +547,50 @@ describe('PhoneCanvasTools — Stromkreise-Ansicht', () => {
     const displayOptions = screen.getByTestId('phone-display-options');
     const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
     expect(backboneBtn).toBeDisabled();
-    expect(backboneBtn.getAttribute('aria-label')).toContain('Hauptstromkreis');
-    expect(displayOptions).toHaveTextContent('Nur im Detailplan verfügbar');
+    expect(backboneBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(backboneBtn).toHaveAttribute(
+      'aria-label',
+      `Hauptstromkreis — ${PLANNER_DISABLED_COPY.detailPlanOnlyReason}`
+    );
+    expect(displayOptions).toHaveTextContent(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
 
     fireEvent.click(backboneBtn);
     expect(usePlannerStore.getState().backboneGrouping).toBe(true);
     expect(screen.getByRole('button', { name: '12V' })).not.toBeDisabled();
+  });
+
+  it('zeigt im schreibgeschützten Teilen-Modus den Schreibschutz-Hinweis statt des Detailplan-Hinweises für Hauptstromkreis', () => {
+    for (const planView of ['detail', 'single-line'] as const) {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        planView,
+        readOnlyShare: true,
+        backboneGrouping: true,
+      });
+      const { unmount } = renderPhoneCanvasTools();
+
+      fireEvent.click(screen.getByTestId('phone-controls-toggle'));
+
+      const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+      expect(backboneBtn).toBeDisabled();
+      expect(backboneBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+      expect(backboneBtn).toHaveAttribute(
+        'aria-label',
+        `Hauptstromkreis — ${PLANNER_DISABLED_COPY.readOnlyReason}`
+      );
+      expect(screen.getByTestId('backbone-grouping-disabled-note')).toHaveTextContent(
+        PLANNER_DISABLED_COPY.readOnlyReason
+      );
+      expect(screen.getByTestId('backbone-grouping-disabled-note')).not.toHaveTextContent(
+        PLANNER_DISABLED_COPY.detailPlanOnlyReason
+      );
+
+      fireEvent.click(backboneBtn);
+      expect(usePlannerStore.getState().backboneGrouping).toBe(true);
+      unmount();
+    }
+
+    usePlannerStore.setState({ readOnlyShare: false, planView: 'detail' });
   });
 });
 
