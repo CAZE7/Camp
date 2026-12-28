@@ -12,6 +12,7 @@ import { buildPortGraph } from './verify/topology';
 import { computeCableCurrents, getCableCurrents } from './electricalGraph/currentFlow';
 import { calculateEnergyBalance } from './energyBalance';
 import { NODE_DATA_SCHEMA, sanitizeNodeDataBySchema } from './nodeSchema';
+import { SOLAR_FUSE_ISC_FACTOR } from './solar';
 
 describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () => {
   it('enthält alle 6 unterstützten OEM-EBL-Modelle mit eindeutigen IDs', () => {
@@ -517,5 +518,60 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     expect(nvs?.data?.transferSwitchAmps).toBe(16);
     expect(nvs?.data?.interlocked).toBe(true);
     expect('amps' in (nvs?.data ?? {})).toBe(false);
+  });
+
+  it('setzt edgeDomain Solar und dimensioniert die PV-Sicherung aus Isc für 200, 300 und 400 Wp', () => {
+    const cases: ReadonlyArray<{
+      solarWp: EblRetrofitConfig['solarWp'];
+      expectedFuse: number;
+      expectedCrossSection: number;
+    }> = [
+      { solarWp: 200, expectedFuse: 20, expectedCrossSection: 10 },
+      { solarWp: 300, expectedFuse: 30, expectedCrossSection: 10 },
+      { solarWp: 400, expectedFuse: 40, expectedCrossSection: 16 },
+    ];
+
+    for (const { solarWp, expectedFuse, expectedCrossSection } of cases) {
+      const plan = buildEblRetrofitPlan({
+        ...DEFAULT_EBL_RETROFIT_CONFIG,
+        solarWp,
+      });
+
+      const solarNode = plan.nodes.find((n) => n.id === 'ebl-solar');
+      expect(solarNode, `Solar-Knoten für ${solarWp} Wp`).toBeDefined();
+      const isc = solarNode?.data?.isc as number;
+      expect(isc).toBeGreaterThan(0);
+
+      const solarPlus = plan.edges.find((e) => e.id === 'e-solar-to-mppt-plus');
+      const solarMinus = plan.edges.find((e) => e.id === 'e-solar-to-mppt-minus');
+      const mpptPlus = plan.edges.find((e) => e.id === 'e-mppt-to-busplus');
+      const mpptMinus = plan.edges.find((e) => e.id === 'e-mppt-to-busminus');
+
+      expect(solarPlus?.data?.edgeDomain, `Plus-Domäne für ${solarWp} Wp`).toBe('Solar');
+      expect(solarMinus?.data?.edgeDomain, `Minus-Domäne für ${solarWp} Wp`).toBe('Solar');
+      expect(solarPlus?.data?.crossSection).toBe(expectedCrossSection);
+      expect(solarMinus?.data?.crossSection).toBe(expectedCrossSection);
+      expect(solarPlus?.data?.fuseSize, `PV-Sicherung für ${solarWp} Wp`).toBe(expectedFuse);
+      expect(solarPlus?.data?.fuseSize as number).toBeGreaterThanOrEqual(isc * SOLAR_FUSE_ISC_FACTOR);
+
+      // MPPT-Ausgang bleibt 12-V-DC-Domäne
+      expect(mpptPlus?.data?.edgeDomain).toBe('DC_12V');
+      expect(mpptMinus?.data?.edgeDomain).toBe('DC_12V');
+
+      const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+      expect(
+        report.events.filter((e) => e.severity === 'CRITICAL_SAFETY' || e.severity === 'CODE_VIOLATION'),
+        `Sicherheitsverstöße für ${solarWp} Wp`
+      ).toEqual([]);
+    }
+
+    // Bei 0 Wp werden weder Solar-Knoten noch Solar-Leitungen erzeugt
+    const noSolarPlan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      solarWp: 0,
+    });
+    expect(noSolarPlan.nodes.find((n) => n.id === 'ebl-solar')).toBeUndefined();
+    expect(noSolarPlan.edges.find((e) => e.id === 'e-solar-to-mppt-plus')).toBeUndefined();
+    expect(noSolarPlan.edges.find((e) => e.id === 'e-solar-to-mppt-minus')).toBeUndefined();
   });
 });
