@@ -222,12 +222,12 @@ export const LLMS_DATA_DATASETS = [
     file: 'battery-solar-constants.json',
     label: 'Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)',
     description:
-      'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung, Standardertrag, Ladefenster und Wechselrichter-Faktoren.',
+      'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, regionale 12-Monats-Solar-Flachdachkurven (5 Regionen), MPP-Spannung, Ladefenster und Wechselrichter-Faktoren.',
     variableMeasured: [
       'Entladetiefe DoD (%)',
       'Peukert-Exponent',
       'Ladezeit-Derating-Faktor',
-      'Solar-Winterfaktor',
+      'Regionale 12-Monats-Solar-Flachdachkurven (kWh/kWp/Tag)',
       'MPP-Nennspannung (V)',
       'Standard-Solarertrag (kWh/kWp/Tag)',
       'Wechselrichter-Wirkungsgrad',

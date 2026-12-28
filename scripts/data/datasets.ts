@@ -91,6 +91,15 @@ import {
   type ToolDeepLinkId,
 } from '../../lib/seo/toolDeepLinks';
 import { SITE_NAME, SITE_ORIGIN, siteUrl } from '../../lib/site';
+import {
+  DEFAULT_SOLAR_REGION_ID,
+  DEFAULT_SUMMER_MONTH,
+  DEFAULT_WINTER_MONTH,
+  REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY,
+  SOLAR_MONTHS,
+  SOLAR_REGIONS,
+  SOLAR_REGION_IDS,
+} from '../../lib/solarIrradiance';
 import { DEFAULT_YIELD_KWH_PER_KWP_DAY, KWP_REFERENCE_WATTS } from '../../lib/solarSizing';
 import {
   VDE_BATTERY_DOD,
@@ -98,7 +107,6 @@ import {
   VDE_DISCHARGE_VOLTAGE_FACTOR,
   VDE_INVERTER_EFFICIENCY,
   VDE_SOLAR_VMP_VOLTAGE,
-  VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
 import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates } from '../../lib/vehicleTemplates';
 import { RULE_MATRIX } from '../../lib/verify/rules';
@@ -246,7 +254,7 @@ export function buildCapabilitiesDataset(buildId: string) {
       ),
       datasetEntry(
         'battery-solar-constants.json',
-        'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, Solar-Winterfaktor, MPP-Spannung und Wechselrichter-Kennwerte.'
+        'Entladetiefen (DoD), Peukert-Exponenten, Ladezeit-Derating, regionale 12-Monats-Solar-Flachdachkurven (5 Regionen), MPP-Spannung und Wechselrichter-Kennwerte.'
       ),
       datasetEntry(
         'heater-catalog.json',
@@ -496,13 +504,34 @@ export function buildCapabilitiesDataset(buildId: string) {
             description: 'Täglicher Energiebedarf in Wattstunden.',
           },
           {
+            name: 'region',
+            type: 'string',
+            unit: 'regionId',
+            required: false,
+            default: DEFAULT_SOLAR_REGION_ID,
+            enum: [...SOLAR_REGION_IDS],
+            description:
+              'Europäische Reiseregion für die statische 12-Monats-Flachdachkurve (0° Dachneigung).',
+          },
+          {
+            name: 'month',
+            type: 'number',
+            unit: 'Monat (1–12)',
+            required: false,
+            default: DEFAULT_SUMMER_MONTH,
+            enum: [...SOLAR_MONTHS],
+            description:
+              'Zielmonat 1–12 für die regionale Flachdachkurve (Standard: 6 = Juni; bei winterDesign=true ohne month: 12 = Dezember).',
+          },
+          {
             name: 'yieldKwhPerKwpDay',
             type: 'number',
             unit: 'kWh/(kWp·Tag)',
             required: false,
             default: DEFAULT_YIELD_KWH_PER_KWP_DAY,
             bounds: SOLAR_BOUNDS.yieldKwhPerKwpDay,
-            description: 'Spezifischer Tagesertrag pro kWp.',
+            description:
+              'Optionaler manueller Tagesertrag pro kWp; überschreibt die regionale Flachdachkurve vollständig.',
           },
           {
             name: 'systemVoltageV',
@@ -527,7 +556,7 @@ export function buildCapabilitiesDataset(buildId: string) {
             unit: 'boolean',
             required: false,
             default: false,
-            description: `Winterauslegung mit Faktor ${VDE_SOLAR_WINTER_REDUCTION} (35 % des Sommerertrags).`,
+            description: `Legacy-Schalter für Abwärtskompatibilität: wählt Monat ${DEFAULT_WINTER_MONTH} (Dezember) der gewählten Region (Standard Mitteleuropa: 0,63 kWh/kWp/Tag = 15 % des Juni-Referenzwerts), sofern weder month noch yieldKwhPerKwpDay gesetzt sind.`,
           },
           {
             name: 'deratePercent',
@@ -540,21 +569,26 @@ export function buildCapabilitiesDataset(buildId: string) {
           },
         ],
         outputs: [
+          { name: 'regionId', unit: 'regionId' },
+          { name: 'month', unit: 'Monat (1–12)' },
+          { name: 'seasonFactor', unit: '1' },
           { name: 'effectiveYieldKwhPerKwpDay', unit: 'kWh/(kWp·Tag)' },
           { name: 'requiredPeakWatts', unit: 'Wp' },
           { name: 'recommendedPeakWatts', unit: 'Wp' },
           { name: 'panelCount', unit: 'Stück' },
           { name: 'expectedChargeCurrentA', unit: 'A' },
           { name: 'coverageFactor', unit: '1' },
+          { name: 'monthlyCoverage', unit: '12-Monats-Liste' },
         ],
         formulas: {
-          effectiveYield: `E_eff = yieldKwhPerKwpDay * (winterDesign ? ${VDE_SOLAR_WINTER_REDUCTION} : 1) * (1 - deratePercent / 100)`,
+          effectiveYield: `E_eff = (yieldKwhPerKwpDay ?? SOLAR_REGIONS[region].monthlyYieldKwhPerKwpDay[(month ?? (winterDesign ? ${DEFAULT_WINTER_MONTH} : ${DEFAULT_SUMMER_MONTH})) - 1]) * (1 - deratePercent / 100)`,
+          seasonFactor: `f_saison = baseYieldKwhPerKwpDay / ${REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY}`,
           requiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
           effectiveChargeVoltageV: 'U_bat = 12.8 * (systemVoltageV / 12)',
           expectedChargeCurrentA: 'I_bat = (recommendedPeakWatts * 0.95) / U_bat',
         },
         modelLimits: [
-          'Standort-, Neigungs- und Verschattungseinflüsse müssen über yieldKwhPerKwpDay und deratePercent abgebildet werden.',
+          'Fünf europäische Reiseregionen (SOLAR_REGIONS) bilden statische 12-Monats-Flachdachwerte (0° Dachneigung) ab; lokale Neigung, Azimut und Verschattung werden über yieldKwhPerKwpDay und deratePercent abgebildet.',
           'Batterieseitiger MPPT-Ladestrom rechnet mit 12,8 V Nennspannung je 12-V-Systemstufe und 95 % MPPT-Wirkungsgrad.',
         ],
         disclaimer: PLANNING_AID_DISCLAIMER,
@@ -1028,15 +1062,23 @@ export function buildBatterySolarConstantsDataset(buildId: string) {
       'Keine Alterungs-, Temperatur- oder Zyklenmodellierung für Batterien (über optionalen Reservezuschlag 0–50 % abzubilden).',
       'Peukert-Exponenten sind chemiespezifische Faustwerte; Hersteller-Datenblätter haben Vorrang.',
       'Der Peukert-Faktor ist nach oben auf 1,0 gedeckelt (kleine Lasten erhöhen die Nennkapazität im Modell nicht).',
-      `Solarertrag hängt von Standort, Neigung und Verschattung ab (Standardwert ${DEFAULT_YIELD_KWH_PER_KWP_DAY} kWh/(kWp·Tag) ist ein Eingabestandard, keine Messung).`,
+      `Solarertrag basiert auf statischen 12-Monats-Flachdachkurven (0° Dachneigung) für fünf europäische Reiseregionen (Referenz Mitteleuropa Juni: ${REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY} kWh/(kWp·Tag), Dezember: 0,63 kWh/(kWp·Tag) = 15 %); lokale Neigung, Azimut und Verschattung werden nicht einzeln gemessen und über optionalen manuellen yieldKwhPerKwpDay oder deratePercent abgebildet.`,
     ],
     constants: {
       VDE_BATTERY_DOD: { ...VDE_BATTERY_DOD },
       PEUKERT_EXPONENT: { ...PEUKERT_EXPONENT },
       VDE_CHARGE_DERATING_FACTOR,
-      VDE_SOLAR_WINTER_REDUCTION,
       VDE_SOLAR_VMP_VOLTAGE: Number(VDE_SOLAR_VMP_VOLTAGE),
       DEFAULT_YIELD_KWH_PER_KWP_DAY,
+      SOLAR_REGIONS: SOLAR_REGIONS.map((region) => ({
+        ...region,
+        monthlyYieldKwhPerKwpDay: [...region.monthlyYieldKwhPerKwpDay],
+      })),
+      SOLAR_REGION_IDS: [...SOLAR_REGION_IDS],
+      DEFAULT_SOLAR_REGION_ID,
+      DEFAULT_SUMMER_MONTH,
+      DEFAULT_WINTER_MONTH,
+      REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY,
       DEFAULT_CHARGE_WINDOW_HOURS,
       BATTERY_CHEMISTRIES: [...BATTERY_CHEMISTRIES],
       KWP_REFERENCE_WATTS,
@@ -1050,7 +1092,8 @@ export function buildBatterySolarConstantsDataset(buildId: string) {
         'C_erf = (dailyEnergyWh * autonomyDays) / (systemVoltageV * VDE_BATTERY_DOD[chemistry])',
       batteryPeukertFactor: 'f_P = min(1, ((C_20 / 20) / I_ref)^(PEUKERT_EXPONENT[chemistry] - 1))',
       batteryChargeCurrentA: `I_lade = (dailyEnergyWh / (systemVoltageV * chargeWindowHours)) * ${VDE_CHARGE_DERATING_FACTOR}`,
-      solarEffectiveYieldKwhPerKwpDay: `E_eff = yieldKwhPerKwpDay * (winterDesign ? ${VDE_SOLAR_WINTER_REDUCTION} : 1) * (1 - deratePercent / 100)`,
+      solarEffectiveYieldKwhPerKwpDay: `E_eff = (yieldKwhPerKwpDay ?? SOLAR_REGIONS[region].monthlyYieldKwhPerKwpDay[(month ?? (winterDesign ? ${DEFAULT_WINTER_MONTH} : ${DEFAULT_SUMMER_MONTH})) - 1]) * (1 - deratePercent / 100)`,
+      solarSeasonFactor: `f_saison = baseYieldKwhPerKwpDay / ${REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY}`,
       solarRequiredPeakWatts: `P_erf = (dailyEnergyWh / (E_eff * 1000)) * ${KWP_REFERENCE_WATTS} * ${VDE_CHARGE_DERATING_FACTOR}`,
       solarEffectiveMppVoltageV: `U_mpp = ${VDE_SOLAR_VMP_VOLTAGE} * (systemVoltageV / 12)`,
       inverterDcInputAmps: `I_dc = continuousWatts / (systemVoltageV * ${VDE_DISCHARGE_VOLTAGE_FACTOR} * ${VDE_INVERTER_EFFICIENCY})`,
