@@ -168,7 +168,7 @@ function buildSolaranlageSummary(): CalculatorSummary {
     title: 'Solaranlage-Rechner (Wp & Modulanzahl)',
     subtitle: 'Referenzauslegung für mitteleuropäischen Sommerertrag mit Ladezeit-Aufschlag.',
     formula: `P_erf = (E_Tag / Ertrag_kWh/kWp/Tag) · ${formatDe(VDE_CHARGE_DERATING_FACTOR, 2)}`,
-    formulaNote: `Standardertrag ${formatDe(DEFAULT_YIELD_KWH_PER_KWP_DAY, 1)} kWh/kWp/Tag (Winterfaktor 0,35 separat zuschaltbar).`,
+    formulaNote: `Flachdach-Referenz Mitteleuropa: ${formatDe(DEFAULT_YIELD_KWH_PER_KWP_DAY, 2)} kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag (15 %) im Dezember (5 Reiseregionen, 12 Monate).`,
     defaultInputs: [
       { label: 'Tagesbedarf', value: `${formatDe(dailyEnergyWh, 0)} Wh/Tag` },
       { label: 'Spezifischer Ertrag', value: `${formatDe(DEFAULT_YIELD_KWH_PER_KWP_DAY, 1)} kWh/kWp/Tag` },

@@ -67,13 +67,17 @@ import {
   type PlannerCapabilityId,
 } from '../../lib/seo/plannerCapabilities';
 import { SITE_ORIGIN } from '../../lib/site';
-import { DEFAULT_YIELD_KWH_PER_KWP_DAY } from '../../lib/solarSizing';
 import {
-  VDE_BATTERY_DOD,
-  VDE_CHARGE_DERATING_FACTOR,
-  VDE_SOLAR_VMP_VOLTAGE,
-  VDE_SOLAR_WINTER_REDUCTION,
-} from '../../lib/vde-standards';
+  DEFAULT_SOLAR_REGION_ID,
+  DEFAULT_SUMMER_MONTH,
+  DEFAULT_WINTER_MONTH,
+  REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY,
+  SOLAR_MONTHS,
+  SOLAR_REGIONS,
+  SOLAR_REGION_IDS,
+} from '../../lib/solarIrradiance';
+import { DEFAULT_YIELD_KWH_PER_KWP_DAY } from '../../lib/solarSizing';
+import { VDE_BATTERY_DOD, VDE_CHARGE_DERATING_FACTOR, VDE_SOLAR_VMP_VOLTAGE } from '../../lib/vde-standards';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import { checkPowerstationDcOutAmpacity } from '../../lib/verify/ampacity';
 import { buildConductionGraph } from '../../lib/verify/graph';
@@ -239,6 +243,31 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(cableLengthInput && 'bounds' in cableLengthInput ? cableLengthInput.bounds : undefined).toEqual(
       CABLE_SIZING_BOUNDS.lengthM
     );
+
+    const solarCalc = cap.calculators.find((entry) => entry.id === 'solar-sizing');
+    expect(solarCalc).toBeDefined();
+    expect(solarCalc?.deepLink.queryParams).toEqual(expect.arrayContaining(['region', 'month']));
+    const solarRegionInput = solarCalc?.inputs.find((input) => input.name === 'region');
+    const solarMonthInput = solarCalc?.inputs.find((input) => input.name === 'month');
+    expect(solarRegionInput).toMatchObject({
+      name: 'region',
+      type: 'string',
+      required: false,
+      default: DEFAULT_SOLAR_REGION_ID,
+      enum: [...SOLAR_REGION_IDS],
+    });
+    expect(solarMonthInput).toMatchObject({
+      name: 'month',
+      type: 'number',
+      required: false,
+      default: DEFAULT_SUMMER_MONTH,
+      enum: [...SOLAR_MONTHS],
+    });
+    expect(solarCalc?.outputs.map((output) => output.name)).toEqual(
+      expect.arrayContaining(['regionId', 'month', 'seasonFactor', 'monthlyCoverage'])
+    );
+    expect(JSON.stringify(solarCalc)).not.toContain('0.35');
+    expect(JSON.stringify(solarCalc)).not.toContain('35 %');
 
     const inverterCalc = cap.calculators.find((entry) => entry.id === 'inverter-sizing');
     expect(inverterCalc).toBeDefined();
@@ -415,15 +444,30 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     }
   });
 
-  it('battery-solar-constants.json stimmt exakt mit lib/vde-standards.ts, lib/peukert.ts, lib/batterySizing.ts und lib/solarSizing.ts überein', () => {
+  it('battery-solar-constants.json stimmt exakt mit lib/vde-standards.ts, lib/peukert.ts, lib/batterySizing.ts, lib/solarIrradiance.ts und lib/solarSizing.ts überein', () => {
     const dataset = buildBatterySolarConstantsDataset('abc1234');
     expect(dataset.constants.VDE_BATTERY_DOD).toEqual(VDE_BATTERY_DOD);
     expect(dataset.constants.PEUKERT_EXPONENT).toEqual(PEUKERT_EXPONENT);
     expect(dataset.constants.VDE_CHARGE_DERATING_FACTOR).toBe(VDE_CHARGE_DERATING_FACTOR);
-    expect(dataset.constants.VDE_SOLAR_WINTER_REDUCTION).toBe(VDE_SOLAR_WINTER_REDUCTION);
+    expect('VDE_SOLAR_WINTER_REDUCTION' in dataset.constants).toBe(false);
     expect(dataset.constants.VDE_SOLAR_VMP_VOLTAGE).toBe(Number(VDE_SOLAR_VMP_VOLTAGE));
     expect(dataset.constants.DEFAULT_YIELD_KWH_PER_KWP_DAY).toBe(DEFAULT_YIELD_KWH_PER_KWP_DAY);
+    expect(dataset.constants.SOLAR_REGIONS).toEqual(
+      SOLAR_REGIONS.map((region) => ({
+        ...region,
+        monthlyYieldKwhPerKwpDay: [...region.monthlyYieldKwhPerKwpDay],
+      }))
+    );
+    expect(dataset.constants.SOLAR_REGION_IDS).toEqual([...SOLAR_REGION_IDS]);
+    expect(dataset.constants.DEFAULT_SOLAR_REGION_ID).toBe(DEFAULT_SOLAR_REGION_ID);
+    expect(dataset.constants.DEFAULT_SUMMER_MONTH).toBe(DEFAULT_SUMMER_MONTH);
+    expect(dataset.constants.DEFAULT_WINTER_MONTH).toBe(DEFAULT_WINTER_MONTH);
+    expect(dataset.constants.REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY).toBe(
+      REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY
+    );
     expect(dataset.constants.DEFAULT_CHARGE_WINDOW_HOURS).toBe(DEFAULT_CHARGE_WINDOW_HOURS);
+    expect(dataset.formulas.solarEffectiveYieldKwhPerKwpDay).toContain('SOLAR_REGIONS');
+    expect(dataset.formulas.solarEffectiveYieldKwhPerKwpDay).not.toContain('0.35');
   });
 
   it('heater-catalog.json stimmt exakt mit lib/heaterCatalog.ts, lib/vehicleTemplates.ts und lib/heizlast.ts überein', () => {

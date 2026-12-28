@@ -59,7 +59,7 @@ export const UEBER_12V_PLANER_CONTENT: SeoPageContent = {
           'Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C, zwei belastete Adern) mit einem dokumentierten Derating von 0,7 als Modellannahme für Bündelung und höhere Umgebungstemperatur.',
           `Sicherungen nach der Kette I_B ≤ I_n ≤ I_z: Die größte zulässige Sicherung folgt der belastbaren Leitung, nicht dem Verbraucher. Bündel bis ${VDE_GROUP_FACTORS_MAX_N} Stromkreise werden über Häufungsfaktoren des Modells abgebildet.`,
           'Kapazität über Entladetiefe je Chemie und den Peukert-Effekt — beides als Modellgröße benannt, nicht als Messung ausgegeben.',
-          'Solar über spezifischen Ertrag, Winterfaktor (35 % des Sommerwerts als Modellwert für gut geneigte Südlage; flaches Dach 10–20 %) und Ladezeit-Aufschlag (1,15).',
+          'Solar über statische 12-Monats-Flachdachkurven für fünf europäische Reiseregionen (Mitteleuropa: 4,20 kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag bzw. 15 % im Dezember), optionalen manuellen Ertrag und Ladezeit-Aufschlag (1,15).',
         ],
       },
       body: [
