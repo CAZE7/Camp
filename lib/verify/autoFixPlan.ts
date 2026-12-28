@@ -20,7 +20,14 @@ import type { CableEdgeData } from '../domain/cableEdgeData';
 import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
 import type { Node } from '../domain/graph';
 import { findingDedupeKey, type PlannerErrorSeverity } from '../planner/plannerError';
-import { FUSE_TYPE_LABELS, isFuseType, maxCurrentAOfFuseType, maxVoltageVOfFuseType } from '../shortCircuit';
+import {
+  FUSE_SPECS,
+  FUSE_TYPE_LABELS,
+  isFuseType,
+  isFuseTypeRatedForCurrent,
+  maxCurrentAOfFuseType,
+  maxVoltageVOfFuseType,
+} from '../shortCircuit';
 import { mm2 } from '../units';
 
 import {
@@ -32,7 +39,7 @@ import {
 } from './context';
 import { isOvercurrentProtection } from './deviceClasses';
 import { isCoverageEvent } from './events';
-import { buildConductionGraph, labelOfNode, type PlanEdge } from './graph';
+import { buildConductionGraph, labelOfNode, nominalVoltageOfCable, type PlanEdge } from './graph';
 import { sortedCables, upstreamChain, type OvercurrentPlacement, type UpstreamDevice } from './pathSearch';
 import { SELECTIVITY_RATIO_HEURISTIC, effectiveAmpacityA } from './physics';
 import { verifyPlan } from './pipeline';
@@ -40,6 +47,7 @@ import { findLowestDropPathToComponent } from './powerPath';
 import { buildPortGraph, type PortGraph } from './topology';
 import type {
   AuditEvent,
+  CableModel,
   EntityKind,
   FindingKind,
   RuleId,
@@ -160,13 +168,42 @@ type FuseCatalogResult =
       ratings: readonly number[];
       isAc: boolean;
       fuseTypeLabel: string | null;
+      minCurrentA: number | null;
       maxCurrentA: number | null;
     }
   | {
       kind: 'voltage-exceeded';
       fuseTypeLabel: string;
       maxVoltageV: number;
-      systemVoltageV: number;
+      edgeVoltageV: number;
+    }
+  | {
+      kind: 'unresolved-voltage';
+      fuseTypeLabel: string | null;
+      status: CableModel['dcIslandStatus'];
+    };
+
+type FuseCoordinationResult =
+  | {
+      kind: 'matched';
+      rating: number;
+    }
+  | {
+      kind: 'below-min-current';
+      fuseTypeLabel: string;
+      minCurrentA: number;
+      minRequiredA: number;
+      maxAllowedA: number;
+    }
+  | {
+      kind: 'above-max-current';
+      fuseTypeLabel: string;
+      maxCurrentA: number;
+      minRequiredA: number;
+    }
+  | {
+      kind: 'no-coordinated-rating';
+      minStandardFuse: number | null;
     };
 
 function formatDe(value: number, decimals = 1): string {
@@ -364,8 +401,10 @@ function smallestVdeCrossSectionAtLeast(currentMm2: number, requiredMm2: number)
 /**
  * Bestimmt den zulässigen Nennstrom-Katalog für eine Kante:
  * - 230-V-AC-Leitungen: IEC 60898-1 (`STANDARD_MCB_RATINGS_A`)
- * - DC-/Solar-Leitungen: `STANDARD_FUSE_SIZES`, begrenzt durch Bauform-Nennstrom
- *   und Bauform-Spannungsgrenze (`FUSE_SPECS` / `fuseMaxVoltageV`).
+ * - DC-/Solar-Leitungen: `STANDARD_FUSE_SIZES`, begrenzt durch den vollen
+ *   Bauform-Nennstrombereich (`minCurrentA`–`maxCurrentA` aus `FUSE_SPECS`)
+ *   und die Bauform-Spannungsgrenze gegen die kantenspezifische Inselspannung
+ *   (`nominalVoltageOfCable`, ohne stillen Rückfall bei ungelösten DC-Inseln).
  */
 function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogResult {
   const cable = context.graph.cableById.get(edge.id);
@@ -375,6 +414,7 @@ function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogRe
       ratings: STANDARD_MCB_RATINGS_A,
       isAc: true,
       fuseTypeLabel: null,
+      minCurrentA: null,
       maxCurrentA: null,
     };
   }
@@ -382,6 +422,32 @@ function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogRe
   const rawFuseType = edge.data?.fuseType;
   const validFuseType = isFuseType(rawFuseType) ? rawFuseType : null;
   const fuseTypeLabel = validFuseType ? FUSE_TYPE_LABELS[validFuseType] : null;
+
+  if (
+    cable &&
+    (cable.dcIslandStatus === 'voltage-conflict' ||
+      cable.dcIslandStatus === 'unassigned-bank-topology' ||
+      cable.dcIslandVoltageV === null)
+  ) {
+    return {
+      kind: 'unresolved-voltage',
+      fuseTypeLabel,
+      status: cable.dcIslandStatus,
+    };
+  }
+
+  const edgeVoltageV = cable
+    ? nominalVoltageOfCable(cable, context.graph.systemVoltageV)
+    : context.graph.systemVoltageV;
+
+  if (!Number.isFinite(edgeVoltageV) || edgeVoltageV <= 0) {
+    return {
+      kind: 'unresolved-voltage',
+      fuseTypeLabel,
+      status: cable?.dcIslandStatus,
+    };
+  }
+
   const explicitMaxV =
     typeof edge.data?.fuseMaxVoltageV === 'number' &&
     Number.isFinite(edge.data.fuseMaxVoltageV) &&
@@ -389,28 +455,28 @@ function fuseCatalogForEdge(context: PassContext, edge: PlanEdge): FuseCatalogRe
       ? edge.data.fuseMaxVoltageV
       : null;
   const maxVoltageV = explicitMaxV ?? (validFuseType ? maxVoltageVOfFuseType(validFuseType) : null);
-  const systemVoltageV = context.graph.systemVoltageV;
 
-  if (maxVoltageV !== null && systemVoltageV > maxVoltageV + EPSILON) {
+  if (maxVoltageV !== null && edgeVoltageV > maxVoltageV + EPSILON) {
     return {
       kind: 'voltage-exceeded',
       fuseTypeLabel: fuseTypeLabel ?? 'Gewählte Sicherungsbauform',
       maxVoltageV,
-      systemVoltageV,
+      edgeVoltageV,
     };
   }
 
+  const minCurrentA = validFuseType ? FUSE_SPECS[validFuseType].minCurrentA : null;
   const maxCurrentA = validFuseType ? maxCurrentAOfFuseType(validFuseType) : null;
-  const ratings =
-    maxCurrentA !== null
-      ? STANDARD_FUSE_SIZES.filter((rating) => rating <= maxCurrentA + EPSILON)
-      : STANDARD_FUSE_SIZES;
+  const ratings = validFuseType
+    ? STANDARD_FUSE_SIZES.filter((rating) => isFuseTypeRatedForCurrent(validFuseType, rating))
+    : STANDARD_FUSE_SIZES;
 
   return {
     kind: 'ok',
     ratings,
     isAc: false,
     fuseTypeLabel,
+    minCurrentA,
     maxCurrentA,
   };
 }
@@ -437,6 +503,76 @@ function smallestRatingAtLeast(ratings: readonly number[], minRequiredA: number)
     }
   }
   return null;
+}
+
+/**
+ * Prüft, ob im zulässigen Bauform-Katalog ein koordinierbarer Sicherungswert
+ * existiert, und liefert andernfalls einen strukturierten Eskalationsgrund
+ * (z. B. Unterschreitung von `minCurrentA` oder Überschreitung von `maxCurrentA`).
+ */
+function selectCoordinatedFuseFromCatalog(
+  catalog: Extract<FuseCatalogResult, { kind: 'ok' }>,
+  minRequiredA: number,
+  maxAllowedA: number
+): FuseCoordinationResult {
+  const matched = coordinatedOvercurrentRating(catalog.ratings, minRequiredA, maxAllowedA);
+  if (matched !== null) {
+    return { kind: 'matched', rating: matched };
+  }
+  const requiredStandardRating = catalog.isAc
+    ? smallestRatingAtLeast(STANDARD_MCB_RATINGS_A, minRequiredA)
+    : smallestRatingAtLeast(STANDARD_FUSE_SIZES, minRequiredA);
+  if (
+    catalog.minCurrentA !== null &&
+    requiredStandardRating !== null &&
+    requiredStandardRating < catalog.minCurrentA - EPSILON &&
+    maxAllowedA < catalog.minCurrentA - EPSILON
+  ) {
+    return {
+      kind: 'below-min-current',
+      fuseTypeLabel: catalog.fuseTypeLabel ?? 'Gewählte Sicherungsbauform',
+      minCurrentA: catalog.minCurrentA,
+      minRequiredA,
+      maxAllowedA,
+    };
+  }
+  const minStandardFuse = smallestRatingAtLeast(catalog.ratings, minRequiredA);
+  if (minStandardFuse === null && catalog.fuseTypeLabel !== null && catalog.maxCurrentA !== null) {
+    return {
+      kind: 'above-max-current',
+      fuseTypeLabel: catalog.fuseTypeLabel,
+      maxCurrentA: catalog.maxCurrentA,
+      minRequiredA,
+    };
+  }
+  return { kind: 'no-coordinated-rating', minStandardFuse };
+}
+
+function formatVoltageExceededNote(
+  catalog: Extract<FuseCatalogResult, { kind: 'voltage-exceeded' }>
+): string {
+  return `Bauform-Spannungsgrenze überschritten: ${catalog.fuseTypeLabel} ist nur bis ${formatDe(catalog.maxVoltageV, 0)} V DC zugelassen (Inselspannung ${formatDe(catalog.edgeVoltageV)} V). Bitte Sicherungsbauform manuell wechseln (z. B. MRBF oder Class T).`;
+}
+
+function formatUnresolvedVoltageNote(
+  catalog: Extract<FuseCatalogResult, { kind: 'unresolved-voltage' }>
+): string {
+  if (catalog.status === 'voltage-conflict') {
+    return 'Inselspannung nicht eindeutig (Spannungskonflikt): Automatische Sicherungsanpassung wurde blockiert. Bitte Batterien unterschiedlicher Nennspannung über einen spannungstrennenden Wandler trennen oder eine einheitliche Nennspannung festlegen.';
+  }
+  return 'Inselspannung nicht eindeutig (Banktopologie unentschieden): Automatische Sicherungsanpassung wurde blockiert. Bitte die Batteriebank-Topologie (parallel, seriell oder seriell-parallel) im Batterie-Inspektor festlegen.';
+}
+
+function formatMinCurrentEscalationNote(
+  escalation: Extract<FuseCoordinationResult, { kind: 'below-min-current' }>
+): string {
+  return `Bauform-Mindeststrom unterschritten: ${escalation.fuseTypeLabel} beginnt im Katalog erst ab ${escalation.minCurrentA} A, die Leitung erlaubt hier jedoch nur ${formatDe(escalation.minRequiredA)} A bis ${formatDe(escalation.maxAllowedA)} A. Bitte Sicherungsbauform manuell auf eine für kleinere Ströme geeignete Bauform umstellen (z. B. ATO / Flachsicherung).`;
+}
+
+function formatMaxCurrentEscalationNote(
+  escalation: Extract<FuseCoordinationResult, { kind: 'above-max-current' }>
+): string {
+  return `Bauform-Stromgrenze überschritten: ${escalation.fuseTypeLabel} ist auf maximal ${escalation.maxCurrentA} A begrenzt, der benötigte Betriebsstrom beträgt jedoch ${formatDe(escalation.minRequiredA)} A. Bitte Sicherungsbauform manuell auf eine höher belastbare Bauform umstellen (z. B. MIDI, MEGA, ANL, MRBF oder Class T).`;
 }
 
 /**
@@ -911,47 +1047,50 @@ export function computeAutoFixPlan(
         if (!hasOwnFuse) continue;
         const catalog = fuseCatalogForEdge(context, edge);
         if (catalog.kind === 'voltage-exceeded') {
-          manualNotes.set(
-            manualNoteKey(event.ruleId, 'edge', edge.id),
-            `Bauform-Spannungsgrenze überschritten: ${catalog.fuseTypeLabel} ist nur bis ${formatDe(catalog.maxVoltageV, 0)} V DC zugelassen (Systemspannung ${formatDe(catalog.systemVoltageV)} V). Bitte Sicherungsbauform manuell wechseln (z. B. MRBF oder Class T).`
-          );
+          manualNotes.set(manualNoteKey(event.ruleId, 'edge', edge.id), formatVoltageExceededNote(catalog));
+          continue;
+        }
+        if (catalog.kind === 'unresolved-voltage') {
+          manualNotes.set(manualNoteKey(event.ruleId, 'edge', edge.id), formatUnresolvedVoltageNote(catalog));
           continue;
         }
 
-        const nextFuse = coordinatedOvercurrentRating(catalog.ratings, ib, currentIz);
-        if (nextFuse !== null) {
-          if (edge.data.fuseSize !== nextFuse) {
+        const coordination = selectCoordinatedFuseFromCatalog(catalog, ib, currentIz);
+        if (coordination.kind === 'matched') {
+          if (edge.data.fuseSize !== coordination.rating) {
             const mutation: CandidateMutation = {
-              key: `amp001-fuse-up:${edge.id}:${nextFuse}`,
+              key: `amp001-fuse-up:${edge.id}:${coordination.rating}`,
               ruleId: event.ruleId,
               entityKind: 'edge',
               entityId: edge.id,
               steps: [
                 {
                   edgeId: edge.id,
-                  fuseSize: nextFuse,
+                  fuseSize: coordination.rating,
                   clearI2A: true,
                   ruleId: event.ruleId,
-                  reason: `Koordiniert Sicherungsschutz: ${nextFuse}-A-Sicherung deckt den Betriebsstrom von ${formatDe(ib)} A ab.`,
+                  reason: `Koordiniert Sicherungsschutz: ${coordination.rating}-A-Sicherung deckt den Betriebsstrom von ${formatDe(ib)} A ab.`,
                 },
               ],
             };
             recordAndApply(mutation);
           }
-        } else {
+        } else if (coordination.kind === 'below-min-current') {
+          manualNotes.set(
+            manualNoteKey(event.ruleId, 'edge', edge.id),
+            formatMinCurrentEscalationNote(coordination)
+          );
+          continue;
+        } else if (coordination.kind === 'above-max-current') {
+          manualNotes.set(
+            manualNoteKey(event.ruleId, 'edge', edge.id),
+            formatMaxCurrentEscalationNote(coordination)
+          );
+          continue;
+        } else if (coordination.minStandardFuse !== null) {
           // Falls kein passender Sicherungswert ≤ I_z existiert: Querschnitt + Sicherung gemeinsam anheben,
           // aber nur innerhalb des zulässigen Katalogs der installierten Bauform.
-          const minStandardFuse = smallestRatingAtLeast(catalog.ratings, ib);
-          if (minStandardFuse === null) {
-            if (catalog.fuseTypeLabel !== null && catalog.maxCurrentA !== null) {
-              manualNotes.set(
-                manualNoteKey(event.ruleId, 'edge', edge.id),
-                `Bauform-Stromgrenze überschritten: ${catalog.fuseTypeLabel} ist auf maximal ${catalog.maxCurrentA} A begrenzt, der benötigte Betriebsstrom beträgt jedoch ${formatDe(ib)} A. Bitte Sicherungsbauform manuell auf eine höher belastbare Bauform umstellen (z. B. MIDI, MEGA, ANL, MRBF oder Class T).`
-              );
-            }
-            continue;
-          }
-
+          const minStandardFuse = coordination.minStandardFuse;
           const targetCross = smallestVdeCrossSectionForCurrent(
             context,
             edge.id,
@@ -985,30 +1124,52 @@ export function computeAutoFixPlan(
 
         if (hasOwnFuse && ib <= currentIz + EPSILON) {
           const catalog = fuseCatalogForEdge(context, edge);
-          if (catalog.kind === 'ok') {
-            const selectivityFloorA = getSelectivityFloorA(edge.id);
-            const minFuseA = Math.max(ib, selectivityFloorA);
-            const reducedFuse = coordinatedOvercurrentRating(catalog.ratings, minFuseA, currentIz);
-            if (reducedFuse !== null && reducedFuse !== edge.data.fuseSize) {
-              const mutation: CandidateMutation = {
-                key: `amp001-fuse-down:${edge.id}:${reducedFuse}`,
-                ruleId: event.ruleId,
-                entityKind: 'edge',
-                entityId: edge.id,
-                steps: [
-                  {
-                    edgeId: edge.id,
-                    fuseSize: reducedFuse,
-                    clearI2A: true,
-                    ruleId: event.ruleId,
-                    reason: `Koordiniert Sicherungsschutz: ${reducedFuse}-A-Sicherung bleibt unter der zulässigen Belastbarkeit von ${formatDe(currentIz)} A.`,
-                  },
-                ],
-              };
-              if (recordAndApply(mutation)) {
-                continue;
-              }
+          if (catalog.kind === 'voltage-exceeded') {
+            manualNotes.set(manualNoteKey(event.ruleId, 'edge', edge.id), formatVoltageExceededNote(catalog));
+            continue;
+          }
+          if (catalog.kind === 'unresolved-voltage') {
+            manualNotes.set(
+              manualNoteKey(event.ruleId, 'edge', edge.id),
+              formatUnresolvedVoltageNote(catalog)
+            );
+            continue;
+          }
+
+          const selectivityFloorA = getSelectivityFloorA(edge.id);
+          const minFuseA = Math.max(ib, selectivityFloorA);
+          const coordination = selectCoordinatedFuseFromCatalog(catalog, minFuseA, currentIz);
+          if (coordination.kind === 'matched' && coordination.rating !== edge.data.fuseSize) {
+            const mutation: CandidateMutation = {
+              key: `amp001-fuse-down:${edge.id}:${coordination.rating}`,
+              ruleId: event.ruleId,
+              entityKind: 'edge',
+              entityId: edge.id,
+              steps: [
+                {
+                  edgeId: edge.id,
+                  fuseSize: coordination.rating,
+                  clearI2A: true,
+                  ruleId: event.ruleId,
+                  reason: `Koordiniert Sicherungsschutz: ${coordination.rating}-A-Sicherung bleibt unter der zulässigen Belastbarkeit von ${formatDe(currentIz)} A.`,
+                },
+              ],
+            };
+            if (recordAndApply(mutation)) {
+              continue;
             }
+          } else if (coordination.kind === 'below-min-current') {
+            manualNotes.set(
+              manualNoteKey(event.ruleId, 'edge', edge.id),
+              formatMinCurrentEscalationNote(coordination)
+            );
+            continue;
+          } else if (coordination.kind === 'above-max-current') {
+            manualNotes.set(
+              manualNoteKey(event.ruleId, 'edge', edge.id),
+              formatMaxCurrentEscalationNote(coordination)
+            );
+            continue;
           }
         }
 
