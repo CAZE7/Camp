@@ -6,6 +6,7 @@ import { ArrowRight, Check, Link2 } from 'lucide-react';
 import { useClipboardCopy } from '@/components/planner/hooks/useClipboardCopy';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 
 /**
  * components/rechner/SizingHandoffFooter.tsx — einheitliche Übergabe-Fußzeile
@@ -37,6 +38,12 @@ export interface SizingHandoffFooterProps {
   shareQuery?: string;
 }
 
+const HANDOFF_WRAP = 'h-auto min-h-11 max-w-full gap-1.5 py-2 text-left whitespace-normal';
+const PRIMARY_CLASS = cn(buttonVariants({ size: 'sm' }), HANDOFF_WRAP);
+const OUTLINE_CLASS = cn(buttonVariants({ variant: 'outline', size: 'sm' }), HANDOFF_WRAP);
+const ICON_CLASS = 'size-4 shrink-0';
+const ARROW_ICON = <ArrowRight className={ICON_CLASS} aria-hidden="true" />;
+
 export function SizingHandoffFooter({
   onTransfer,
   summary,
@@ -64,14 +71,11 @@ export function SizingHandoffFooter({
     });
   };
 
-  const primaryClass = buttonVariants({ variant: 'default', size: 'sm', className: 'gap-1.5' });
-  const outlineClass = buttonVariants({ variant: 'outline', size: 'sm', className: 'gap-1.5' });
-  const arrowIcon = <ArrowRight className="size-4" aria-hidden="true" />;
   const CopyIcon = copied ? Check : Link2;
   const primaryContent = (
     <>
       {primaryLabel}
-      {arrowIcon}
+      {ARROW_ICON}
     </>
   );
 
@@ -83,11 +87,11 @@ export function SizingHandoffFooter({
       <p className="caption-xs text-ink-soft">{summary}</p>
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         {transferDisabled ? (
-          <button type="button" disabled className={primaryClass}>
+          <button type="button" disabled className={PRIMARY_CLASS}>
             {primaryContent}
           </button>
         ) : (
-          <Link href="/planer/" onClick={onTransfer} className={primaryClass}>
+          <Link href="/planer/" onClick={onTransfer} className={PRIMARY_CLASS}>
             {primaryContent}
           </Link>
         )}
@@ -95,16 +99,16 @@ export function SizingHandoffFooter({
           <Link
             href={secondaryAction.href}
             onClick={secondaryAction.onTransfer ?? onTransfer}
-            className={outlineClass}
+            className={OUTLINE_CLASS}
           >
             {secondaryAction.label}
-            {arrowIcon}
+            {ARROW_ICON}
           </Link>
         )}
         {shareQuery !== undefined && (
-          <button type="button" onClick={handleCopyLink} className={outlineClass}>
-            <CopyIcon className="size-4" aria-hidden="true" />
-            {copied ? 'Link kopiert' : 'Link kopieren'}
+          <button type="button" onClick={handleCopyLink} className={OUTLINE_CLASS}>
+            <CopyIcon className={ICON_CLASS} aria-hidden="true" />
+            {`Link kopier${copied ? 't' : 'en'}`}
           </button>
         )}
       </div>

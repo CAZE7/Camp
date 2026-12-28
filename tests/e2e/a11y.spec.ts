@@ -1193,3 +1193,65 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
     await expect(handoffBtn).toBeFocused();
   });
 });
+
+const CALCULATOR_SHELL_REFLOW_ROUTES = [
+  '/rechner/spannungsabfall-12v/',
+  '/camper-elektrik/kabelquerschnitt/',
+  '/elektrik-planung/',
+  '/rechner/ladebooster/',
+  '/rechner/batteriekapazitaet/',
+  '/rechner/solaranlage/',
+  '/rechner/wechselrichter/',
+] as const;
+
+test.describe('Reflow bei 320x640 (WCAG 2.2 SC 1.4.10): CalculatorShell & SizingHandoffFooter', () => {
+  for (const route of CALCULATOR_SHELL_REFLOW_ROUTES) {
+    test(`kein horizontaler Überlauf und kein Ausbruch aus CalculatorShell (${route})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'mobile-375',
+        '320x640-Reflow wird einmalig im mobilen Projekt geprüft.'
+      );
+
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto(route);
+      await expect(page.locator('main')).toBeVisible();
+
+      const primaryCta = page
+        .locator('main a[href="/planer/"]')
+        .filter({ hasText: /Für Schaltplan-Kabel vormerken|In den Schaltplan übernehmen/ })
+        .first();
+      await expect(primaryCta).toBeVisible({ timeout: 15_000 });
+
+      const metrics = await primaryCta.evaluate((ctaEl) => {
+        const doc = document.documentElement;
+        const panel = ctaEl.closest('[role="status"]');
+        const shell = panel?.parentElement ?? null;
+        const panelRect = panel?.getBoundingClientRect() ?? null;
+        const shellRect = shell?.getBoundingClientRect() ?? null;
+        const ctaRect = ctaEl.getBoundingClientRect();
+        const arrowRect = ctaEl.querySelector('svg')?.getBoundingClientRect() ?? null;
+
+        return {
+          scrollWidth: doc.scrollWidth,
+          clientWidth: doc.clientWidth,
+          panelRight: panelRect?.right ?? null,
+          shellRight: shellRect?.right ?? null,
+          ctaRight: ctaRect.right,
+          ctaHeight: ctaRect.height,
+          arrowWidth: arrowRect?.width ?? null,
+        };
+      });
+
+      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+      expect(metrics.panelRight).not.toBeNull();
+      expect(metrics.shellRight).not.toBeNull();
+      expect(metrics.panelRight!).toBeLessThanOrEqual(metrics.shellRight! + 0.5);
+      expect(metrics.ctaRight).toBeLessThanOrEqual(metrics.panelRight! + 0.5);
+      expect(metrics.ctaHeight).toBeGreaterThanOrEqual(44);
+      expect(metrics.arrowWidth).not.toBeNull();
+      expect(metrics.arrowWidth!).toBeGreaterThanOrEqual(15.5);
+    });
+  }
+});
