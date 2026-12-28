@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { buildPinterestSaveUrl, type PinCard } from '../../lib/seo/pinCards';
 import {
   calculatorBundlesLoaded,
   checkCalculatorBundles,
@@ -18,6 +19,7 @@ import {
   checkLlmsFullPriorityOrder,
   checkMarkdownNonStub,
   checkPage,
+  checkRenderedPinCards,
   checkSitemap,
   checkStructuredData,
   checkUnexpandedTemplateTokens,
@@ -2022,5 +2024,62 @@ describe('checkUnexpandedTemplateTokens & checkEmptyMarkdownTables', () => {
     ]);
     expect(findings[0]?.message).toContain('Zeile 3');
     expect(findings[1]?.message).toContain('Zeile 8');
+  });
+});
+
+describe('checkRenderedPinCards', () => {
+  const TEST_PIN: PinCard = {
+    id: 'guide-holzausbau',
+    filename: 'guide-holzausbau.png',
+    layout: 'cheatsheet',
+    route: '/guides/holzausbau/',
+    eyebrow: '12V-PLANER · MÖBELBAU',
+    title: 'Holzausbau im Camper: 6 Schritte',
+    subtitle: 'Möbelbau kompakt.',
+    alt: 'Spickzettel Holzausbau im Camper',
+    caption: 'Die 6 Schritte auf einen Blick.',
+    pinDescription: 'Holzausbau im Camper in 6 Schritten — 12v-planer.de.',
+  };
+
+  const escapeAttr = (value: string) => value.replaceAll('&', '&amp;');
+
+  it('meldet bei leerer Pin-Liste keinen Befund', () => {
+    expect(checkRenderedPinCards('out/impressum/index.html', '<main></main>', [], '')).toEqual([]);
+  });
+
+  it('akzeptiert gerenderte Pin-Bilder und HTML-maskierte Pinterest-Save-Links ohne und mit SITE_BASE_PATH', () => {
+    const saveUrlRoot = buildPinterestSaveUrl(TEST_PIN, '');
+    const htmlRoot = `<main><img src="/pins/${TEST_PIN.filename}" alt="${TEST_PIN.alt}" /><a href="${escapeAttr(saveUrlRoot)}">Merken</a></main>`;
+    expect(checkRenderedPinCards('out/guides/holzausbau/index.html', htmlRoot, [TEST_PIN], '')).toEqual([]);
+
+    const saveUrlPrefixed = buildPinterestSaveUrl(TEST_PIN, '/Camp');
+    const htmlPrefixed = `<main><img src="/Camp/pins/${TEST_PIN.filename}" alt="${TEST_PIN.alt}" /><a href="${escapeAttr(saveUrlPrefixed)}">Merken</a></main>`;
+    expect(
+      checkRenderedPinCards('out/guides/holzausbau/index.html', htmlPrefixed, [TEST_PIN], '/Camp')
+    ).toEqual([]);
+  });
+
+  it('meldet fehlende Pin-Bilder und fehlende Pinterest-Save-Links als Fehler', () => {
+    const findings = checkRenderedPinCards(
+      'out/guides/holzausbau/index.html',
+      '<main><h1>Ohne Pin</h1></main>',
+      [TEST_PIN],
+      ''
+    );
+    expect(findings).toHaveLength(2);
+    expect(findings.every((finding) => finding.severity === 'fehler')).toBe(true);
+    expect(findings.map((finding) => finding.rule)).toEqual(['pin-karte-bild', 'pin-karte-save-link']);
+  });
+
+  it('erkennt fehlenden SITE_BASE_PATH-Präfix bei Pin-Bild und Pinterest-Save-Link', () => {
+    const unprefixedSaveUrl = buildPinterestSaveUrl(TEST_PIN, '');
+    const htmlWithoutBase = `<main><img src="/pins/${TEST_PIN.filename}" alt="${TEST_PIN.alt}" /><a href="${escapeAttr(unprefixedSaveUrl)}">Merken</a></main>`;
+    const findings = checkRenderedPinCards(
+      'out/guides/holzausbau/index.html',
+      htmlWithoutBase,
+      [TEST_PIN],
+      '/Camp'
+    );
+    expect(findings.map((finding) => finding.rule)).toEqual(['pin-karte-bild', 'pin-karte-save-link']);
   });
 });

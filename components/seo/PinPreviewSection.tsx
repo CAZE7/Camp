@@ -24,7 +24,7 @@ export function PinPreviewSection({
 }: {
   pins: readonly PinCard[];
   className?: string;
-  headingAs?: 'h2' | 'p';
+  headingAs?: 'h2' | 'h3' | 'p';
 }) {
   if (pins.length === 0) return null;
 

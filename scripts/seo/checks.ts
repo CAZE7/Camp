@@ -33,6 +33,7 @@ import {
   LLMS_TOPIC_BUNDLE_MAX_BYTES,
 } from '../../lib/seo/llms';
 import { findUnlinkedSourceNorms, NORM_PUBLISHER_ORIGINS } from '../../lib/seo/normCatalog';
+import { buildPinterestSaveUrl, type PinCard } from '../../lib/seo/pinCards';
 import type { CalculatorId, PageKind, SeoPageContent } from '../../lib/seo/types';
 import { DEPRECATED_SITE_HOSTS, SITE_HOST } from '../../lib/site';
 
@@ -2326,6 +2327,61 @@ export function checkEditorialMarkers(file: string, html: string): Finding[] {
       });
     }
   }
+  return findings;
+}
+
+/**
+ * Prüft, dass jede für diese Route im Manifest (`lib/seo/pins.manifest.json`)
+ * definierte Pinterest-Merkkarte im ausgelieferten HTML sowohl als Bild
+ * (`<img src="…/pins/<datei>">`) als auch mit ihrer cookiefreien
+ * Pinterest-Save-Intent-URL (`<a href="https://www.pinterest.com/pin/create/button/…">`)
+ * gerendert wird.
+ */
+export function checkRenderedPinCards(
+  file: string,
+  html: string,
+  pins: readonly PinCard[],
+  basePath = ''
+): Finding[] {
+  if (pins.length === 0) return [];
+
+  const normalizedBase = basePath.replace(/\/+$/, '');
+  const findings: Finding[] = [];
+  const dom = new JSDOM(html);
+  try {
+    const doc = dom.window.document;
+    const imgSrcs = new Set(
+      [...doc.querySelectorAll('img[src]')].map((img) => img.getAttribute('src') ?? '')
+    );
+    const linkHrefs = new Set(
+      [...doc.querySelectorAll('a[href]')].map((link) => link.getAttribute('href') ?? '')
+    );
+
+    for (const pin of pins) {
+      const expectedPinSrc = `${normalizedBase}/pins/${pin.filename}`;
+      if (!imgSrcs.has(expectedPinSrc)) {
+        findings.push({
+          severity: 'fehler',
+          file,
+          rule: 'pin-karte-bild',
+          message: `Pin-Karte "${pin.id}" (${expectedPinSrc}) wird nicht als Bild im HTML gerendert.`,
+        });
+      }
+
+      const expectedSaveUrl = buildPinterestSaveUrl(pin, normalizedBase);
+      if (!linkHrefs.has(expectedSaveUrl)) {
+        findings.push({
+          severity: 'fehler',
+          file,
+          rule: 'pin-karte-save-link',
+          message: `Pinterest-Save-Link für Pin-Karte "${pin.id}" fehlt im HTML.`,
+        });
+      }
+    }
+  } finally {
+    dom.window.close();
+  }
+
   return findings;
 }
 
