@@ -104,7 +104,7 @@ export default function HolzausbauGuide() {
           </div>
         </section>
 
-        <PinPreviewSection pins={pinCards} headingAs="p" />
+        <PinPreviewSection pins={pinCards} headingAs="h3" />
 
         <ContentRevisionStamp path="/guides/holzausbau/" className="border-t border-rule pt-4" />
       </div>

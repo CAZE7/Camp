@@ -18,7 +18,12 @@ import {
 import { Button } from '@/components/ui/button';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import {
+  resolvePlannerDisabledReasons,
+  selectDomainCapabilities,
+  selectPlannerCapabilities,
+  selectPlannerContentCapabilities,
+} from '../../../store/plannerCapabilities';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { useAppStore } from '../../../lib/store';
 import { SaveIndicator } from './SaveIndicator';
@@ -814,6 +819,7 @@ function PhoneMoreView({
   const setSeason = usePlannerStore((state) => state.setSeason);
   const storeCapabilities = usePlannerStore(selectPlannerCapabilities);
   const storeDomainCapabilities = usePlannerStore(selectDomainCapabilities);
+  const storeContentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
   const storePlanView = usePlannerStore((state) => state.planView ?? 'detail');
   const capabilities = actions.capabilities ?? storeCapabilities;
   const domainCapabilities = actions.domainCapabilities ?? storeDomainCapabilities;
@@ -822,6 +828,17 @@ function PhoneMoreView({
     (domainCapabilities.viewMode === 'electric' && storePlanView === 'single-line');
   const isCircuitsView =
     actions.isCircuitsView ?? (domainCapabilities.viewMode === 'electric' && storePlanView === 'circuits');
+  const planView = isCircuitsView ? 'circuits' : isSingleLineView ? 'single-line' : 'detail';
+  const disabledReasons =
+    actions.disabledReasons ??
+    resolvePlannerDisabledReasons({
+      readOnlyShare: capabilities.isReadOnly,
+      viewMode: domainCapabilities.viewMode,
+      planView,
+      hasActiveNodes: storeContentCapabilities.hasActiveNodes,
+      hasRoutableEdges: storeContentCapabilities.hasRoutableEdges,
+      busy: actions.busy,
+    });
   const automationHints =
     actions.automationHints ??
     getAutomationHints({
@@ -1038,21 +1055,27 @@ function PhoneMoreView({
           )}
           {row(
             'Plan als Bild exportieren',
-            'PNG, für Foren und Doku',
+            actions.exportDisabled
+              ? (disabledReasons.exportPlanHint ?? 'PNG, für Foren und Doku')
+              : 'PNG, für Foren und Doku',
             () => void actions.exportImage(),
             'action-export-image',
             actions.exportDisabled
           )}
           {row(
             'Plan als Vektorgrafik exportieren (SVG)',
-            'Skalierbarer Schaltplan für Druck & Doku',
+            actions.exportDisabled
+              ? (disabledReasons.exportPlanHint ?? 'Skalierbarer Schaltplan für Druck & Doku')
+              : 'Skalierbarer Schaltplan für Druck & Doku',
             () => void actions.exportSvg(),
             'action-export-svg',
             actions.exportDisabled
           )}
           {row(
             'Pinterest-Pin exportieren (2:3, 1000 × 1500)',
-            isCircuitsView ? 'Nur im Schaltplan' : 'Hochformat-Karte zum Teilen oder Hochladen',
+            actions.exportDisabled
+              ? (disabledReasons.exportPlanHint ?? 'Hochformat-Karte zum Teilen oder Hochladen')
+              : 'Hochformat-Karte zum Teilen oder Hochladen',
             () => void actions.exportPinterest(),
             'action-export-pinterest',
             actions.exportDisabled
@@ -1078,7 +1101,7 @@ function PhoneMoreView({
             {domainCapabilities.hasCardDetailLevel &&
               row(
                 detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
-                isCircuitsView ? 'Nur im Detailplan' : 'Detailgrad der Bauteilkarte',
+                isCircuitsView ? disabledReasons.schematicViewOnly : 'Detailgrad der Bauteilkarte',
                 () => {
                   if (isCircuitsView) return;
                   setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail');

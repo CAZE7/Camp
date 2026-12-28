@@ -1,6 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { BaseEdge, type Edge, type EdgeProps, EdgeLabelRenderer, useReactFlow } from '@xyflow/react';
-import { usePlannerStore, getDerivedSystemState, plannerGraphSignature } from '../../store/usePlannerStore';
+import {
+  usePlannerStore,
+  getElectricalSnapshot,
+  getSnapshotCumulativeDrop,
+} from '../../store/usePlannerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { edgeLabelNudge, waypointsToPath } from './utils/pathUtils';
 import { findCablePath, nodesToObstacles, ROUTE_BORDER_RADIUS, type Point } from './utils/pathfinding';
@@ -31,9 +35,6 @@ import {
   MAX_MODELED_CROSS_SECTION_MM2,
 } from '../../lib/electrical';
 import { cableSizingFor } from '../../lib/cableConditions';
-import { getSystemVoltage } from '../../lib/vde-standards';
-import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
-import { wireIdForEdge } from '../../lib/domain/terminals';
 
 /** Wie lange ein angetipptes Kabel sein Label als Tooltip zeigt (Touch). */
 export const TAP_LABEL_TIMEOUT_MS = 5000;
@@ -580,28 +581,25 @@ const CableEdge = function ({
     wireId,
   } = usePlannerStore(
     useShallow((state) => {
-      const { nodesMap, waterNodesMap, totalWatts } = getDerivedSystemState(state.nodes, state.waterNodes);
-
-      const s = nodesMap.get(source) || waterNodesMap.get(source);
-      const t = nodesMap.get(target) || waterNodesMap.get(target);
-      const electricalVersion = plannerGraphSignature(state.nodes, state.edges);
-      const cumulativeDrop = state.calculatePathVoltageDrop(source, state.nodes, state.edges);
+      const snapshot = getElectricalSnapshot(state);
+      const s = snapshot.nodesMap.get(source) || snapshot.waterNodesMap.get(source);
+      const t = snapshot.nodesMap.get(target) || snapshot.waterNodesMap.get(target);
+      const cumulativeDrop = getSnapshotCumulativeDrop(snapshot, source);
 
       return {
         sourceNodeType: s?.type,
         targetNodeType: t?.type,
         sNodeData: s?.data,
         tNodeData: t?.data,
-        systemLoad: totalWatts,
+        systemLoad: snapshot.totalWatts,
         cumulativeDrop,
-        electricalVersion,
-        // Direkt als WERT aus der kanonischen Stromrechnung gewählt: Über die
-        // kanonischen Store-Arrays teilen sich alle Kanten EINE gecachte
-        // Rechnung je Planstand; ein Drag ändert den Wert nicht und rendert
-        // unbeteiligte Kanten daher auch nicht neu.
-        modelCurrent: getCableCurrents(state.nodes, state.edges).byEdgeId.get(id)?.operatingCurrent ?? null,
-        dcSystemVoltage: getSystemVoltage(state.nodes),
-        wireId: wireIdForEdge(state.edges, id),
+        electricalVersion: snapshot.electricalVersion,
+        // Direkt als WERT aus dem revisions-gecachten Snapshot (getCableCurrents)
+        // gewählt: Alle Kanten teilen sich EINE Ableitung je electricalRevision;
+        // ein Drag ändert den Wert nicht und rendert unbeteiligte Kanten nicht neu.
+        modelCurrent: snapshot.currentModel.byEdgeId.get(id)?.operatingCurrent ?? null,
+        dcSystemVoltage: snapshot.dcSystemVoltage,
+        wireId: snapshot.wireIdByEdgeId.get(id),
       };
     })
   );

@@ -17,7 +17,11 @@ import {
 } from 'lucide-react';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import {
+  resolvePlannerDisabledReasons,
+  selectDomainCapabilities,
+  selectPlannerCapabilities,
+} from '../../../store/plannerCapabilities';
 import { useMediaQuery } from '../hooks/useMediaCapabilities';
 import { PHONE_LANDSCAPE_QUERY } from './breakpoints';
 import { CanvasDisplayOptions } from './CanvasDisplayOptions';
@@ -105,6 +109,11 @@ export function PhoneCanvasTools({
 
   const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const disabledReasons = resolvePlannerDisabledReasons({
+    readOnlyShare: capabilities.isReadOnly,
+    viewMode,
+    planView,
+  });
   const showElectricDisplayControls = !isCircuitsView && domainCapabilities.hasElectricDisplayControls;
   const canOpenSheet = isLandscape ? showElectricDisplayControls : true;
 
@@ -326,9 +335,7 @@ export function PhoneCanvasTools({
           setBackboneGrouping(!backboneGrouping);
         }}
         backboneGroupingDisabled={!capabilities.canToggleBackboneGrouping}
-        backboneGroupingDisabledReason={
-          isSingleLineView ? 'Nur im Detailplan verfügbar — Einlinien nutzt Funktionszonen' : undefined
-        }
+        backboneGroupingDisabledReason={disabledReasons.backboneGrouping}
         detailLevel={detailLevel}
         onSelectDetailLevel={setDetailLevel}
       />
