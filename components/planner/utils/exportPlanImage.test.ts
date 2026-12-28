@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ELECTRIC_NODE_TYPES, WATER_NODE_TYPES } from '../../../lib/domain/connectionPolicy';
 import {
   buildPinterestSummaryItems,
   exportPlanImage,
@@ -11,6 +12,7 @@ import {
   resolvePinterestPlanTitle,
   watermarkBadgeLayout,
 } from './exportPlanImage';
+import { PINTEREST_ELECTRIC_SUMMARY_NODE_TYPES, PINTEREST_WATER_SUMMARY_NODE_TYPES } from './planSummary';
 
 const toPngMock = vi.fn((..._args: unknown[]): Promise<string> => Promise.resolve(''));
 const toSvgMock = vi.fn((..._args: unknown[]): Promise<string> => Promise.resolve(''));
@@ -330,7 +332,7 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
     const waterSummary = buildPinterestSummaryItems(
       [
         { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacity: 100 } },
-        { id: 'w2', type: 'waterPump', position: { x: 100, y: 0 }, data: {} },
+        { id: 'w2', type: 'pump', position: { x: 100, y: 0 }, data: {} },
         { id: 'w3', type: 'grayWaterTank', position: { x: 200, y: 0 }, data: { capacity: 80 } },
       ],
       [],
@@ -342,6 +344,95 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
       { label: 'Grauwasser', value: '80 L' },
       { label: 'Bauteile', value: '3 Bauteile' },
     ]);
+  });
+
+  it('zählt kanonische pump- und boiler-Knoten in der Wasser-Übersichtsleiste', () => {
+    const waterSummary = buildPinterestSummaryItems(
+      [
+        { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacity: 120 } },
+        { id: 'w2', type: 'pump', position: { x: 100, y: 0 }, data: {} },
+        { id: 'w3', type: 'grayWaterTank', position: { x: 200, y: 0 }, data: { capacity: 90 } },
+        { id: 'w4', type: 'boiler', position: { x: 300, y: 0 }, data: {} },
+      ],
+      [],
+      'water'
+    );
+    expect(waterSummary).toEqual([
+      { label: 'Frischwasser', value: '120 L' },
+      { label: 'Pumpe', value: '1× Pumpe' },
+      { label: 'Grauwasser', value: '90 L' },
+      { label: 'Boiler', value: '1× Boiler' },
+    ]);
+  });
+
+  it('aggregiert roofSolar, dcdcCharger, belegte fusedBusbar-Slots und AC-Schutzorgane ohne Doppelzählung', () => {
+    const electricSummary = buildPinterestSummaryItems(
+      [
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 280, chemistry: 'LiFePO4' },
+        },
+        { id: 's1', type: 'solar', position: { x: 120, y: 0 }, data: { watts: 200 } },
+        { id: 's2', type: 'roofSolar', position: { x: 240, y: 0 }, data: { watts: 350 } },
+        { id: 'dc1', type: 'dcdcCharger', position: { x: 360, y: 0 }, data: { amps: 50 } },
+        {
+          id: 'fb1',
+          type: 'fusedBusbar',
+          position: { x: 480, y: 0 },
+          data: { slot1Rating: 100, slot2Rating: 60, slot3Rating: 30 },
+        },
+        { id: 'c1', type: 'consumer', position: { x: 600, y: 0 }, data: { watts: 120 } },
+        { id: 'c230', type: 'consumer230v', position: { x: 720, y: 0 }, data: { watts: 600 } },
+      ],
+      [
+        // Belegter Slot 1 mit gesetzter Kanten-Sicherung zählt nur einmal (kein Doppelzählen)
+        {
+          id: 'e-slot1',
+          source: 'fb1',
+          target: 'c1',
+          sourceHandle: 'slot-1-plus',
+          targetHandle: 'plus',
+          data: { fuseSize: 100 },
+        },
+        // Belegter Slot 2 zählt einmal; unbelegter Slot 3 zählt nicht
+        {
+          id: 'e-slot2',
+          source: 'fb1',
+          target: 'dc1',
+          sourceHandle: 'slot-2-plus',
+          targetHandle: 'plus',
+          data: {},
+        },
+        // AC-Schutzorgan aus edge.data.acProtection zählt einmal
+        {
+          id: 'e-ac',
+          source: 'b1',
+          target: 'c230',
+          data: {
+            edgeDomain: 'AC_230V',
+            fuseSize: 16,
+            acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ],
+      'electric'
+    );
+
+    expect(electricSummary).toEqual([
+      { label: 'Batterie', value: '280 Ah LiFePO4' },
+      { label: 'Solar', value: '550 Wp' },
+      { label: 'Sicherungen', value: '3 Stück' },
+      { label: 'Ladebooster', value: '50 A' },
+    ]);
+  });
+
+  it('referenziert in den Pinterest-Zusammenfassungen nur kanonische Registry-Typen aus connectionPolicy', () => {
+    expect(
+      PINTEREST_ELECTRIC_SUMMARY_NODE_TYPES.filter((type) => !ELECTRIC_NODE_TYPES.includes(type))
+    ).toEqual([]);
+    expect(PINTEREST_WATER_SUMMARY_NODE_TYPES.filter((type) => !WATER_NODE_TYPES.includes(type))).toEqual([]);
   });
 
   it('komponiert eine 1000×1500-Pinterest-Karte mit Kopfzeile, Schaltplan, Übersicht und Fußzeile', async () => {
@@ -406,7 +497,7 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
     storeState.viewMode = 'water';
     storeState.waterNodes = [
       { id: 'w1', type: 'freshWaterTank', position: { x: 0, y: 0 }, data: { capacity: 100 } },
-      { id: 'w2', type: 'waterPump', position: { x: 200, y: 0 }, data: {} },
+      { id: 'w2', type: 'pump', position: { x: 200, y: 0 }, data: {} },
     ];
 
     let capturedTitle: string | null = null;
