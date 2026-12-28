@@ -28,6 +28,7 @@ import {
   VDE_SIZES,
   calculateMaxFuse,
   designAmpacity,
+  isFuseFeasible,
   selectFuseSize,
   thermalCrossSectionFor,
 } from './electrical';
@@ -158,18 +159,33 @@ export function sizeCable(
     : thermalBoundary.crossSectionMm2;
 
   const requiredCrossSectionMm2 = Math.max(MIN_STANDARD_CROSS_SECTION_MM2, dropArea, thermalArea);
-  const exceedsStandardRange =
+  let exceedsStandardRange =
     beyondModeledRange || requiredCrossSectionMm2 > MAX_STANDARD_CROSS_SECTION_MM2 + 1e-9;
 
-  const criterion: SizingCriterion =
+  let criterion: SizingCriterion =
     dropArea >= thermalArea && dropArea > MIN_STANDARD_CROSS_SECTION_MM2
       ? 'voltageDrop'
       : thermalArea > MIN_STANDARD_CROSS_SECTION_MM2
         ? 'ampacity'
         : 'standardMinimum';
 
-  const crossSectionMm2 =
+  let crossSectionMm2 =
     VDE_SIZES.find((size) => size >= requiredCrossSectionMm2) ?? MAX_STANDARD_CROSS_SECTION_MM2;
+
+  // Sicherungs-Koordination I_b ≤ I_n ≤ I_z: Reicht der gewählte Querschnitt
+  // thermisch, aber keine Normsicherung erfüllt current ≤ I_n ≤ maxFuse
+  // (Totzonen zwischen FUSE_MAP und designAmpacity), auf die kleinste
+  // realisierbare Normstufe anheben — sonst ehrlich als Überlauf markieren.
+  if (!exceedsStandardRange && !isFuseFeasible(current, crossSectionMm2)) {
+    const feasibleSize = VDE_SIZES.find((size) => size > crossSectionMm2 && isFuseFeasible(current, size));
+    if (feasibleSize !== undefined) {
+      crossSectionMm2 = feasibleSize;
+      criterion = 'ampacity';
+    } else {
+      exceedsStandardRange = true;
+    }
+  }
+
   const drop = voltageDrop(current, length, mm2(crossSectionMm2), COPPER_CONDUCTIVITY_MS_PER_MM2);
 
   return {

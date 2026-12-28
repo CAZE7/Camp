@@ -266,7 +266,7 @@ export const TEMPLATE_ALLROUNDER = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 5, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+      data: { length: 5, crossSection: 25, fuseSize: 40, fuseType: 'classT' },
     },
     {
       id: 'e-dcdc-busbar',
