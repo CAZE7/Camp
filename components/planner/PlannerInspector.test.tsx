@@ -21,6 +21,7 @@ const mockPlannerStoreState = {
   updateNodeData: vi.fn(),
   isInspectorOpen: true,
   toggleInspector: mockToggleInspector,
+  autoWireSystem: vi.fn(),
 };
 
 vi.mock('../../store/usePlannerStore', () => ({
@@ -57,6 +58,7 @@ type InspectorMockProps = {
   edges?: unknown[];
   viewMode?: 'electric' | 'water';
   hideHeader?: boolean;
+  onRecalculateCableLengths?: () => void;
 };
 
 // Mock Inspector component
@@ -73,6 +75,9 @@ vi.mock('../Inspector', () => ({
       <span data-testid="prop-edgesLength">{props.edges?.length || 0}</span>
       <span data-testid="prop-viewMode">{props.viewMode}</span>
       <span data-testid="prop-hideHeader">{String(Boolean(props.hideHeader))}</span>
+      <span data-testid="prop-hasRecalculateCableLengths">
+        {String(typeof props.onRecalculateCableLengths === 'function')}
+      </span>
     </div>
   ),
 }));
@@ -211,5 +216,39 @@ describe('PlannerInspector', () => {
     expect(screen.getByTestId('prop-selectedEdgeId')).toHaveTextContent('water-edge-1');
     expect(screen.getByTestId('prop-selectedNodesCount')).toHaveTextContent('1');
     expect(screen.getByTestId('prop-selectedEdgesCount')).toHaveTextContent('1');
+  });
+
+  it('passes onRecalculateCableLengths only when canAutoWirePlan is true and omits it in single-line, circuits, water, and read-only views', async () => {
+    const { usePlannerStore } = await import('../../store/usePlannerStore');
+
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...mockPlannerStoreState,
+        viewMode: 'electric' as const,
+        planView: 'detail' as const,
+        readOnlyShare: false,
+      }) as typeof usePlannerStore
+    );
+    const { rerender } = render(<PlannerInspector />);
+    expect(screen.getByTestId('prop-hasRecalculateCableLengths')).toHaveTextContent('true');
+
+    const blockedStates = [
+      { viewMode: 'electric' as const, planView: 'single-line' as const, readOnlyShare: false },
+      { viewMode: 'electric' as const, planView: 'circuits' as const, readOnlyShare: false },
+      { viewMode: 'water' as const, planView: 'detail' as const, readOnlyShare: false },
+      { viewMode: 'electric' as const, planView: 'detail' as const, readOnlyShare: true },
+      { viewMode: 'electric' as const, planView: 'detail' as const, readOnlyShare: false, nodes: [] },
+    ];
+
+    for (const patch of blockedStates) {
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector({
+          ...mockPlannerStoreState,
+          ...patch,
+        }) as typeof usePlannerStore
+      );
+      rerender(<PlannerInspector />);
+      expect(screen.getByTestId('prop-hasRecalculateCableLengths')).toHaveTextContent('false');
+    }
   });
 });

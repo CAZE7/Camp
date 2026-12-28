@@ -33,6 +33,7 @@ import { EINSATZFAELLE, GERAETE, PREISSTAND_LABEL } from './ladeboosterGeraete';
 import {
   CALCULATOR_DEEP_LINKS,
   generateLlmsAusbauTxt,
+  generateLlmsBeispieleTxt,
   generateLlmsElektrikPraxisTxt,
   generateLlmsElektrikTxt,
   generateLlmsFullTxt,
@@ -470,6 +471,7 @@ describe('generateLlmsTopicBundles', () => {
       '/llms-tools.txt',
       '/llms-elektrik.txt',
       '/llms-elektrik-praxis.txt',
+      '/llms-beispiele.txt',
       '/llms-ausbau.txt',
     ]);
 
@@ -516,28 +518,37 @@ describe('generateLlmsTopicBundles', () => {
     }
   });
 
-  it('deckt in /llms-elektrik.txt und /llms-elektrik-praxis.txt alle Camper-Elektrik- und Beispiel-Seiten ab', () => {
+  it('deckt in /llms-elektrik.txt und /llms-elektrik-praxis.txt alle Camper-Elektrik-Seiten und in /llms-beispiele.txt alle Beispiel-Seiten ab', () => {
     const elektrik = generateLlmsElektrikTxt('');
     const praxis = generateLlmsElektrikPraxisTxt('');
+    const beispiele = generateLlmsBeispieleTxt('');
 
     expect(elektrik).toContain(`- **URL:** ${siteUrl('/camper-elektrik/kabelquerschnitt/', '')}`);
     expect(elektrik).toContain(`- **URL:** ${siteUrl('/camper-elektrik/lifepo4-umruesten/', '')}`);
     expect(elektrik).toContain(`- **URL:** ${siteUrl('/camper-elektrik/mppt/', '')}`);
-    expect(elektrik).toContain(`- **URL:** ${siteUrl('/beispiele/autarker-kastenwagen/', '')}`);
+    expect(elektrik).not.toContain(`- **URL:** ${siteUrl('/beispiele/autarker-kastenwagen/', '')}`);
 
     expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/ladebooster/', '')}`);
     expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/ebl-integration/', '')}`);
     expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/fiat-ducato/', '')}`);
     expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/mercedes-sprinter/', '')}`);
 
-    // Jede /camper-elektrik/- und /beispiele/-Route liegt in mindestens einem der beiden Elektrik-Pakete
+    expect(beispiele).toContain(`- **URL:** ${siteUrl('/beispiele/', '')}`);
+    expect(beispiele).toContain(`- **URL:** ${siteUrl('/beispiele/autarker-kastenwagen/', '')}`);
+    expect(beispiele).not.toContain(`- **URL:** ${siteUrl('/camper-elektrik/kabelquerschnitt/', '')}`);
+
+    // Jede /camper-elektrik/-Route liegt in einem der beiden Elektrik-Pakete, jede /beispiele/-Route in llms-beispiele.txt
     for (const route of SITEMAP_ROUTES) {
-      if (route.path.startsWith('/camper-elektrik/') || route.path.startsWith('/beispiele/')) {
-        const marker = `- **URL:** ${siteUrl(route.path, '')}`;
+      const marker = `- **URL:** ${siteUrl(route.path, '')}`;
+      if (route.path.startsWith('/camper-elektrik/')) {
         expect(
           elektrik.includes(marker) || praxis.includes(marker),
           `Route ${route.path} fehlt in beiden Elektrik-Paketen`
         ).toBe(true);
+      }
+      if (route.path.startsWith('/beispiele/')) {
+        expect(beispiele, `Route ${route.path} fehlt in llms-beispiele.txt`).toContain(marker);
+        expect(elektrik, `Route ${route.path} darf nicht in llms-elektrik.txt liegen`).not.toContain(marker);
       }
     }
   });
@@ -717,6 +728,23 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
           capability.intentKeyword
         );
       }
+    }
+
+    const dcIslandsCapability = PLANNER_CAPABILITIES.find((entry) => entry.id === 'dc-voltage-islands');
+    const regionalSolarCapability = PLANNER_CAPABILITIES.find(
+      (entry) => entry.id === 'regional-solar-energy-balance'
+    );
+    expect(dcIslandsCapability, 'dc-voltage-islands fehlt in PLANNER_CAPABILITIES').toBeDefined();
+    expect(
+      regionalSolarCapability,
+      'regional-solar-energy-balance fehlt in PLANNER_CAPABILITIES'
+    ).toBeDefined();
+
+    for (const capability of [dcIslandsCapability!, regionalSolarCapability!]) {
+      expect(planerInventory!.webApplication!.features).toContain(capability.manifestLabel);
+      expect(planerMd!.content).toContain(capability.staticDescription);
+      expect(llmsFull).toContain(capability.staticDescription);
+      expect(llms).toContain(capability.intentKeyword!);
     }
 
     expect(PLANNER_CAPABILITY_INTENT_KEYWORDS.length).toBeGreaterThanOrEqual(8);
@@ -921,15 +949,22 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
     }
   });
 
-  it('hydriert alle 8 Beispielseiten in llms-full.txt, llms-elektrik.txt und /beispiele/*.md ohne Platzhalter oder leere Tabellen', () => {
+  it('hydriert alle 8 Beispielseiten in llms-full.txt, llms-beispiele.txt und /beispiele/*.md ohne Platzhalter oder leere Tabellen', () => {
     const fullHydrated = generateLlmsFullTxt('', hydrateBeispielPage);
     const bundlesHydrated = generateLlmsTopicBundles('', hydrateBeispielPage);
     const elektrikHydrated = generateLlmsElektrikTxt('', hydrateBeispielPage);
+    const beispieleHydrated = generateLlmsBeispieleTxt('', hydrateBeispielPage);
     const markdownHydrated = generatePageMarkdownFiles('', hydrateBeispielPage);
 
     const elektrikBundle = bundlesHydrated.find((bundle) => bundle.id === 'elektrik');
     expect(elektrikBundle).toBeDefined();
     expect(elektrikBundle!.content).toBe(elektrikHydrated);
+    expect(Buffer.byteLength(elektrikHydrated, 'utf8')).toBeLessThan(195_000);
+
+    const beispieleBundle = bundlesHydrated.find((bundle) => bundle.id === 'beispiele');
+    expect(beispieleBundle).toBeDefined();
+    expect(beispieleBundle!.content).toBe(beispieleHydrated);
+    expect(Buffer.byteLength(beispieleHydrated, 'utf8')).toBeLessThan(75_000);
 
     // Alle Themenpakete bleiben auch nach vollständiger Hydrierung unter dem 250-KB-Budget.
     for (const bundle of bundlesHydrated) {
@@ -968,7 +1003,7 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
         expect(mdEntry!.content, `${template.detailPath} vermisst Zeile ${firstCell}`).toContain(
           `| ${firstCell} |`
         );
-        expect(elektrikHydrated, `llms-elektrik.txt vermisst Zeile ${firstCell}`).toContain(
+        expect(beispieleHydrated, `llms-beispiele.txt vermisst Zeile ${firstCell}`).toContain(
           `| ${firstCell} |`
         );
         expect(fullHydrated, `llms-full.txt vermisst Zeile ${firstCell}`).toContain(`| ${firstCell} |`);

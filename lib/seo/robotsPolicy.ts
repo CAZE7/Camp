@@ -30,6 +30,7 @@ export const ROBOTS_ALLOW = [
   '/llms-tools.txt',
   '/llms-elektrik.txt',
   '/llms-elektrik-praxis.txt',
+  '/llms-beispiele.txt',
   '/llms-ausbau.txt',
   '/.well-known/llms.txt',
   '/robots.txt',
@@ -138,6 +139,7 @@ export function robotsExportViolations(
       path === '/llms-tools.txt' ||
       path === '/llms-elektrik.txt' ||
       path === '/llms-elektrik-praxis.txt' ||
+      path === '/llms-beispiele.txt' ||
       path === '/llms-ausbau.txt' ||
       path === '/.well-known/llms.txt'
     ) {
@@ -170,6 +172,7 @@ export function robotsExportViolations(
   consider('/llms-tools.txt', true, 'LLMs-Themenpaket (Werkzeuge)');
   consider('/llms-elektrik.txt', true, 'LLMs-Themenpaket (Elektrik)');
   consider('/llms-elektrik-praxis.txt', true, 'LLMs-Themenpaket (Elektrik-Praxis)');
+  consider('/llms-beispiele.txt', true, 'LLMs-Themenpaket (Beispiele)');
   consider('/llms-ausbau.txt', true, 'LLMs-Themenpaket (Ausbau)');
   consider('/rss.xml', true, 'RSS-Feed');
   consider('/pins/rss.xml', true, 'Pinterest-RSS-Feed');
