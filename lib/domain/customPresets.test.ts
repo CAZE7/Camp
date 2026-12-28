@@ -546,6 +546,13 @@ describe('lib/domain/customPresets', () => {
       [12]
     );
     expect(summary).toBe('2048 Wh · LiFePO4 · 2400 W AC · 60 V PV · 12 V');
+    expect(
+      deriveSpecsSummary('powerstation', {
+        capacityWh: 1024,
+        chemistry: 'LiFePO4',
+        continuousPower: 1800,
+      })
+    ).toBe('1024 Wh · LiFePO4 · 1800 W AC');
 
     const draft12 = buildCustomPresetDraftFromNode({
       type: 'powerstation',
