@@ -360,6 +360,126 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
       expect(topo.byMpptId.get('m2')?.totalWatts).toBe(175);
     });
 
+    it('kreuzt nicht über gemeinsame DC-Minus-Sammelschienen oder DC-fusedBusbars zu fremden Panels', () => {
+      const negBusbar: Node = { id: 'neg-bus', type: 'busbar', position: { x: 400, y: 100 }, data: {} };
+      const fusedBus: Node = { id: 'fbus', type: 'fusedBusbar', position: { x: 400, y: 200 }, data: {} };
+      const nodes = [panel175('p1'), panel175('p2'), mpptNode('m1'), mpptNode('m2'), negBusbar, fusedBus];
+      const edges = [
+        wiredEdge('e1', 'p1', 'plus', 'm1', 'plus'),
+        wiredEdge('e2', 'p2', 'plus', 'm2', 'plus'),
+        wiredEdge('bm1', 'm1', 'minus', 'neg-bus', 'minus'),
+        wiredEdge('bm2', 'm2', 'minus', 'neg-bus', 'minus'),
+        wiredEdge('fb1', 'm1', 'plus', 'fbus', 'slot1_plus'),
+        wiredEdge('fb2', 'm2', 'plus', 'fbus', 'slot2_plus'),
+        // Selbst wenn ein fremdes Panel fälschlich an der DC-Minusschiene hängt, darf m1 nicht über den DC-Ausgang kreuzen.
+        wiredEdge('rogue', 'p2', 'minus', 'neg-bus', 'minus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      expect(topo.byMpptId.get('m1')?.notation).toBe('1s1p');
+      expect(topo.byMpptId.get('m1')?.totalWatts).toBe(175);
+      expect(topo.byMpptId.get('m2')?.notation).toBe('1s1p');
+      expect(topo.byMpptId.get('m2')?.totalWatts).toBe(175);
+    });
+
+    it('traversiert 2s1p über PV-Combiner-Sammelschienen (busbar) korrekt', () => {
+      const p1 = panel('p1', { watts: 200, voc: 45, vmp: 37, isc: 6, tempCoefficient: -0.0035 });
+      const p2 = panel('p2', { watts: 200, voc: 45, vmp: 37, isc: 6, tempCoefficient: -0.0035 });
+      const pvPlusBus: Node = { id: 'pv-bus-p', type: 'busbar', position: { x: 100, y: 0 }, data: {} };
+      const pvMinusBus: Node = { id: 'pv-bus-m', type: 'busbar', position: { x: 100, y: 80 }, data: {} };
+      const mppt = mpptNode('m1', { maxPvVoltage: 75, maxPvIsc: 15 });
+      const nodes = [p1, p2, pvPlusBus, pvMinusBus, mppt];
+      const edges = [
+        wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+        wiredEdge('pv-p1', 'p2', 'plus', 'pv-bus-p', 'plus'),
+        wiredEdge('pv-m1', 'p1', 'minus', 'pv-bus-m', 'minus'),
+        wiredEdge('pv-p2', 'pv-bus-p', 'plus', 'm1', 'plus'),
+        wiredEdge('pv-m2', 'pv-bus-m', 'minus', 'm1', 'minus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const mpptTopo = topo.byMpptId.get('m1')!;
+      expect(mpptTopo.notation).toBe('2s1p');
+      expect(mpptTopo.parallelCount).toBe(1);
+      expect(mpptTopo.seriesCounts).toEqual([2]);
+      expect(mpptTopo.maxColdVoc).toBeCloseTo(104.175, 3);
+      expect(mpptTopo.operatingVmp).toBeCloseTo(74, 3);
+      expect(mpptTopo.combinedIsc).toBeCloseTo(6, 3);
+      expect(mpptTopo.totalWatts).toBe(400);
+    });
+
+    it('erkennt 2s2p über busbar- und fusedBusbar-Combiner ohne Serien-Verschmelzung', () => {
+      for (const combinerType of ['busbar', 'fusedBusbar'] as const) {
+        const combiner: Node = { id: 'comb', type: combinerType, position: { x: 120, y: 0 }, data: {} };
+        const mppt = mpptNode('m1');
+        const nodes = [panel175('p1'), panel175('p2'), panel175('p3'), panel175('p4'), combiner, mppt];
+        const edges = [
+          wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
+          wiredEdge('s2', 'p3', 'plus', 'p4', 'minus'),
+          wiredEdge('c1', 'p2', 'plus', 'comb', combinerType === 'fusedBusbar' ? 'slot1_plus' : 'plus'),
+          wiredEdge('c2', 'p4', 'plus', 'comb', combinerType === 'fusedBusbar' ? 'slot2_plus' : 'plus'),
+          wiredEdge('cm1', 'p1', 'minus', 'comb', combinerType === 'fusedBusbar' ? 'slot1_minus' : 'minus'),
+          wiredEdge('cm2', 'p3', 'minus', 'comb', combinerType === 'fusedBusbar' ? 'slot2_minus' : 'minus'),
+          wiredEdge('out-p', 'comb', 'plus', 'm1', 'plus'),
+          wiredEdge('out-m', 'comb', 'minus', 'm1', 'minus'),
+        ];
+        const topo = solarArrayTopologyOf(nodes, edges);
+        const mpptTopo = topo.byMpptId.get('m1')!;
+        expect(mpptTopo.notation).toBe('2s2p');
+        expect(mpptTopo.parallelCount).toBe(2);
+        expect(mpptTopo.seriesCounts).toEqual([2, 2]);
+        expect(mpptTopo.operatingVmp).toBeCloseTo(38.8, 2);
+        expect(mpptTopo.combinedImp).toBeCloseTo(18.06, 2);
+        expect(mpptTopo.combinedIsc).toBeCloseTo(19.78, 2);
+        expect(mpptTopo.maxColdVoc).toBeCloseTo(54.8655, 2);
+        expect(mpptTopo.totalWatts).toBe(700);
+        expect(mpptTopo.hasParallelMismatch).toBe(false);
+        // Auch solarEdgeFuseFloorOf traversiert fusedBusbar wie busbar
+        expect(solarEdgeFuseFloorOf(nodes, edges[6]!, edges)).toBeCloseTo(19.78 * SOLAR_FUSE_ISC_FACTOR, 2);
+      }
+    });
+
+    it('trennt Powerstation-PV-Combiner (pv_plus/pv_minus) von DC-Sammelschienen (dc_in/dc_out)', () => {
+      const pvBus: Node = { id: 'pv-bus', type: 'busbar', position: { x: 100, y: 0 }, data: {} };
+      const dcBus: Node = { id: 'dc-bus', type: 'busbar', position: { x: 300, y: 0 }, data: {} };
+      const ps: Node = {
+        id: 'ps1',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: { maxPvVoltage: 60, maxPvIsc: 15 },
+      };
+      const nodes = [panel175('p1'), panel175('p2'), pvBus, dcBus, ps];
+      const edges = [
+        wiredEdge('pv1', 'p1', 'plus', 'pv-bus', 'plus'),
+        wiredEdge('pv2', 'pv-bus', 'plus', 'ps1', 'pv_plus'),
+        wiredEdge('dc-in', 'dc-bus', 'plus', 'ps1', 'dc_in_plus'),
+        wiredEdge('dc-out', 'ps1', 'dc_out_plus', 'dc-bus', 'plus'),
+        wiredEdge('rogue', 'p2', 'plus', 'dc-bus', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      const psTopo = topo.byMpptId.get('ps1')!;
+      expect(psTopo.notation).toBe('1s1p');
+      expect(psTopo.totalWatts).toBe(175);
+      expect(psTopo.strings.map((s) => s.id)).toEqual(['p1']);
+    });
+
+    it('bewahrt rückwärts gerichtete Direktkanten und Legacy-charger ohne Solar-Handle-Namen', () => {
+      const mppt = mpptNode('m1');
+      const legacyCharger: Node = { id: 'ch1', type: 'charger', position: { x: 200, y: 100 }, data: {} };
+      const pvBus: Node = { id: 'pv-bus', type: 'busbar', position: { x: 100, y: 100 }, data: {} };
+      const nodes = [panel175('p1'), panel175('p2'), mppt, legacyCharger, pvBus];
+      const edges = [
+        // Direkte rückwärts gerichtete Kante MPPT -> Panel
+        wiredEdge('rev', 'm1', 'plus', 'p1', 'plus'),
+        // Legacy-Charger hinter Sammelschiene ohne Solar-Handle-Namen
+        wiredEdge('ch-in', 'p2', 'plus', 'pv-bus', 'plus'),
+        wiredEdge('ch-out', 'pv-bus', 'plus', 'ch1', 'plus'),
+      ];
+      const topo = solarArrayTopologyOf(nodes, edges);
+      expect(topo.byMpptId.get('m1')?.notation).toBe('1s1p');
+      expect(topo.byMpptId.get('m1')?.totalWatts).toBe(175);
+      expect(topo.byMpptId.get('ch1')?.notation).toBe('1s1p');
+      expect(topo.byMpptId.get('ch1')?.totalWatts).toBe(175);
+    });
+
     it('solarEdgeFuseFloorOf summiert Isc paralleler Strings, traversiert Leerrohre/Sicherungen/Sammelschienen und schützt vor Doppelzählung in Reihe', () => {
       const p1 = panel('p1', { watts: 200, isc: 10 });
       const p2 = panel('p2', { watts: 200, isc: 10 });
