@@ -987,7 +987,7 @@ function buildFlowNet(
   solarGraph: SolarGraph,
   dcIslands: DcVoltageIslandModel,
   hasExplicitVoltageOverride: boolean,
-  dcdcSideVoltagesCache: Map<string, { vIn: number; vOut: number }>
+  dcdcSideVoltagesCache: Map<string, { vIn: number; vOut: number } | undefined>
 ): FlowNet {
   const nodeDcVoltageOf = (nodeId: string, converterSide?: 'input' | 'output'): number | null => {
     if (hasExplicitVoltageOverride) return systemVoltageV;
@@ -1278,8 +1278,10 @@ function buildFlowNet(
           let loadDemand: number | null = null;
           if (supply !== null && !hasSolarFeed) {
             if (type === 'dcdcCharger') {
-              let sideVoltages = dcdcSideVoltagesCache.get(node.id);
-              if (!sideVoltages) {
+              let sideVoltages: { vIn: number; vOut: number } | undefined;
+              if (dcdcSideVoltagesCache.has(node.id)) {
+                sideVoltages = dcdcSideVoltagesCache.get(node.id);
+              } else {
                 sideVoltages = resolveDcdcSideVoltages(
                   node.id,
                   index.sortedNodes,
@@ -1289,10 +1291,12 @@ function buildFlowNet(
                 );
                 dcdcSideVoltagesCache.set(node.id, sideVoltages);
               }
-              const { vIn, vOut } = sideVoltages;
-              loadDemand = roundCurrent(
-                calculateBoosterInputCurrent({ outputAmps: supply, efficiency, vIn, vOut })
-              );
+              if (sideVoltages !== undefined) {
+                const { vIn, vOut } = sideVoltages;
+                loadDemand = roundCurrent(
+                  calculateBoosterInputCurrent({ outputAmps: supply, efficiency, vIn, vOut })
+                );
+              }
             } else {
               loadDemand = roundCurrent(supply / eta);
             }
@@ -1555,7 +1559,8 @@ function canReach(
   start: string,
   isTerminus: (nodeId: string) => boolean,
   canPass: (nodeId: string) => boolean,
-  excludedEdgeId?: string
+  excludedEdgeId?: string,
+  allowFirstEdge?: (edgeId: string) => boolean
 ): boolean {
   if (isTerminus(start)) return false;
   const isInterlockedAts = (nodeId: string): boolean =>
@@ -1574,6 +1579,7 @@ function canReach(
     const enteredInput = current.atsInputs.get(current.nodeId) ?? null;
     for (const edge of net.adjacency.get(current.nodeId) ?? []) {
       if (excludedEdgeId !== undefined && edge.edgeId === excludedEdgeId) continue;
+      if (current.nodeId === start && allowFirstEdge && !allowFirstEdge(edge.edgeId)) continue;
       if (isBlockedNetTransferSwitchTransition(net, current.nodeId, enteredInput, edge.fromHandle)) {
         continue;
       }
@@ -2302,9 +2308,22 @@ function undeterminedEdge(net: FlowNet, edgeId: string): boolean {
   };
 
   for (const sinkId of nullSinks) {
+    const sinkMember = net.members.get(sinkId);
+    let allowFirstEdge: ((eid: string) => boolean) | undefined;
+    if (
+      sinkMember &&
+      DIRECTED_CONVERTER_TYPES.has(sinkMember.nodeType) &&
+      !((sinkMember.nodeType === 'inverter' || sinkMember.nodeType === 'powerstation') && net.kind !== 'ac')
+    ) {
+      const incidentEdges = net.adjacency.get(sinkId) ?? [];
+      const hasInputEdge = incidentEdges.some((e) => net.planEnds.get(e.edgeId)?.target === sinkMember.node);
+      if (hasInputEdge || (sinkMember.nodeType === 'powerstation' && net.kind === 'ac')) {
+        allowFirstEdge = (eid: string) => net.planEnds.get(eid)?.target === sinkMember.node;
+      }
+    }
     const isTarget = (nodeId: string): boolean => nodeId !== sinkId && isSource(nodeId);
-    if (!canReach(net, sinkId, isTarget, canPass)) continue;
-    const anySourceReachable = canReach(net, sinkId, isTarget, canPass, edgeId);
+    if (!canReach(net, sinkId, isTarget, canPass, undefined, allowFirstEdge)) continue;
+    const anySourceReachable = canReach(net, sinkId, isTarget, canPass, edgeId, allowFirstEdge);
     if (!anySourceReachable) return true;
   }
   return false;
@@ -2338,7 +2357,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   const acIslandWattsOf = buildAcIslandWatts(index);
   const solarGraph = buildSolarGraph(index);
   const solarTopology = solarArrayTopologyOf(index.sortedNodes, index.validEdges);
-  const dcdcSideVoltagesCache = new Map<string, { vIn: number; vOut: number }>();
+  const dcdcSideVoltagesCache = new Map<string, { vIn: number; vOut: number } | undefined>();
   const plusNet = buildFlowNet(
     index,
     'plus',

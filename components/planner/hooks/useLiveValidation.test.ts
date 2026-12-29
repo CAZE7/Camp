@@ -1854,6 +1854,90 @@ describe('Lichtmaschine & Euro-6-Steuerung (ALT-001 / ALT-002)', () => {
       expect(result.current.some((w) => w.ruleId === 'ALT-002-euro6-dplus-missing')).toBe(false);
     }
   });
+
+  it('überspringt Lichtmaschinen-Auslastung und meldet unverified Info-Hinweis bei mehrdeutiger Booster-Inselspannung', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Starterbatterie',
+          role: 'starter',
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          alternatorAmps: 90,
+          vehicleBaseLoadAmps: 20,
+        },
+      },
+      {
+        id: 'booster',
+        type: 'dcdcCharger',
+        position: { x: 200, y: 0 },
+        data: { label: 'Ladebooster 30A', amps: 30, efficiency: 92 },
+      },
+      {
+        id: 'bus',
+        type: 'busbar',
+        position: { x: 350, y: 0 },
+        data: { label: 'Aufbau Plus', role: 'positive' },
+      },
+      {
+        id: 'h1',
+        type: 'battery',
+        position: { x: 500, y: 0 },
+        data: { label: 'Aufbau 1', role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'h2',
+        type: 'battery',
+        position: { x: 500, y: 120 },
+        data: { label: 'Aufbau 2', role: 'house', chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-in',
+        source: 'starter',
+        target: 'booster',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 2 },
+      },
+      {
+        id: 'e-out',
+        source: 'booster',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 2 },
+      },
+      {
+        id: 'e-h1',
+        source: 'bus',
+        target: 'h1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 1 },
+      },
+      {
+        id: 'e-h2',
+        source: 'bus',
+        target: 'h2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 1 },
+      },
+    ];
+
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const ambiguous = result.current.find((w) => w.ruleId === 'ALT-001-alternator-voltage-ambiguous');
+    expect(ambiguous).toBeDefined();
+    expect(ambiguous?.type).toBe('info');
+    expect(ambiguous?.unverified).toBe(true);
+    expect(result.current.some((w) => w.ruleId === 'ALT-001-alternator-overload')).toBe(false);
+    expect(result.current.some((w) => w.ruleId === 'ALT-001-alternator-high-load')).toBe(false);
+  });
 });
 
 describe('ELE-012: Einpolige Anschlüsse und Altplan-Kompatibilität', () => {
