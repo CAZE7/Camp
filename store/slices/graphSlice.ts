@@ -62,7 +62,7 @@ import {
 } from '../../lib/domain/cableEdgeData';
 import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
 import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
-import { getComponentDefaults } from '../../lib/domain/componentDefaults';
+import { getPlacementDefaults } from '../../lib/domain/componentDefaults';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
 import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
@@ -2584,23 +2584,17 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
 
     const resolvedWatts =
       watts ?? (typeof sanitizedInitial?.watts === 'number' ? sanitizedInitial.watts : undefined);
-    const defaults = getComponentDefaults(type, resolvedWatts);
+    const hasPresetId =
+      typeof sanitizedInitial?.presetId === 'string' && sanitizedInitial.presetId.trim() !== '';
+    const defaults = getPlacementDefaults(type, sanitizedInitial, resolvedWatts);
     if (defaults) {
-      if (type === 'busbar') {
+      if (type === 'busbar' && !hasPresetId) {
         const inferredRole = busbarRoleOf({ ...newNode.data, label });
         newNode.data = {
           ...defaults,
           ...(inferredRole !== 'unknown' ? { role: inferredRole } : {}),
           ...newNode.data,
         };
-      } else if (
-        type === 'solar' &&
-        sanitizedInitial?.vmp === undefined &&
-        typeof sanitizedInitial?.voltage === 'number' &&
-        sanitizedInitial.voltage > 0
-      ) {
-        const { vmp: _defaultVmp, ...restDefaults } = defaults;
-        newNode.data = { ...restDefaults, ...newNode.data };
       } else {
         newNode.data = { ...defaults, ...newNode.data };
       }
