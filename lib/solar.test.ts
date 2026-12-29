@@ -7,6 +7,7 @@ import {
   SOLAR_ISC_IMPFALLBACK_FACTOR,
   SOLAR_STC_TEMPERATURE_C,
   SOLAR_VOC_TEMP_COEFF_PER_KELVIN,
+  hasImplausibleSolarIsc,
   solarArrayTopologyOf,
   solarColdVocOf,
   solarDropBasisVoltageOf,
@@ -57,6 +58,26 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
     // Ungültige Eingaben (Text, negativ) fallen auf die Schätzung zurück.
     expect(solarIscOf(panel('p', { watts: 200, isc: 'viel' }))).toBeCloseTo((200 / 18) * 1.25, 10);
     expect(solarIscOf(panel('p', { watts: 200, isc: -5 }))).toBeCloseTo((200 / 18) * 1.25, 10);
+  });
+
+  it('Isc-Plausibilitätsgrenze: gespeichertes Isc < Imp fällt auf 1,25 × Imp zurück', () => {
+    // Altplan nach Handoff-Upgrade: 400 W / 21,1 A Imp mit veraltetem 115-W-Isc (6,61 A).
+    const stale = panel('p-stale', { watts: 400, vmp: 19.0, amps: 21.1, isc: 6.61 });
+    expect(hasImplausibleSolarIsc(stale)).toBe(true);
+    expect(solarIscOf(stale)).toBeCloseTo(21.1 * SOLAR_ISC_IMPFALLBACK_FACTOR, 10);
+    expect(solarDesignCurrentOf(stale)).toBeCloseTo(21.1 * 1.25 * SOLAR_CABLE_ISC_FACTOR, 10);
+    expect(solarFuseFloorOf(stale)).toBeCloseTo(21.1 * 1.25 * SOLAR_FUSE_ISC_FACTOR, 10);
+
+    // Grenzfall Isc === Imp ist physikalisch zulässig und wird nicht als unplausibel gemeldet.
+    const exactBoundary = panel('p-boundary', { watts: 200, amps: 10, isc: 10 });
+    expect(hasImplausibleSolarIsc(exactBoundary)).toBe(false);
+    expect(solarIscOf(exactBoundary)).toBeCloseTo(10, 10);
+
+    // Plausibler Datenblattwert (Isc > Imp) und fehlender Isc lösen keinen Befund aus.
+    expect(hasImplausibleSolarIsc(panel('p-ok', { watts: 115, vmp: 19.0, amps: 6.04, isc: 6.61 }))).toBe(
+      false
+    );
+    expect(hasImplausibleSolarIsc(panel('p-none', { watts: 400, amps: 21.1 }))).toBe(false);
   });
 
   it('Thermischer Designstrom ≥ 1,25 × Isc (IEC-62548-Kontext Stringkabel)', () => {
@@ -481,8 +502,8 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
     });
 
     it('solarEdgeFuseFloorOf summiert Isc paralleler Strings, traversiert Leerrohre/Sicherungen/Sammelschienen und schützt vor Doppelzählung in Reihe', () => {
-      const p1 = panel('p1', { watts: 200, isc: 10 });
-      const p2 = panel('p2', { watts: 200, isc: 10 });
+      const p1 = panel('p1', { watts: 200, vmp: 22, isc: 10 });
+      const p2 = panel('p2', { watts: 200, vmp: 22, isc: 10 });
       const conduit: Node = { id: 'c1', type: 'conduit', position: { x: 100, y: 0 }, data: {} };
       const fuse: Node = { id: 'f1', type: 'fuse', position: { x: 150, y: 0 }, data: {} };
       const pvBus: Node = { id: 'bus', type: 'busbar', position: { x: 120, y: 0 }, data: {} };
@@ -533,8 +554,8 @@ describe('ELE-007 — Solar-Auslegungsmodell (lib/solar.ts)', () => {
       expect(solarEdgeFuseFloorOf([p1, p2, mppt], seriesEdges[1]!, seriesEdges)).toBeCloseTo(15.625, 4);
 
       // 5) 2s2p Zweileiter-Plan (plus + minus Rückleiter): beide Sammelleitungen tragen 2 × String-Isc
-      const p3 = panel('p3', { watts: 200, isc: 10 });
-      const p4 = panel('p4', { watts: 200, isc: 10 });
+      const p3 = panel('p3', { watts: 200, vmp: 22, isc: 10 });
+      const p4 = panel('p4', { watts: 200, vmp: 22, isc: 10 });
       const twoWire2s2p = [
         wiredEdge('s1', 'p1', 'plus', 'p2', 'minus'),
         wiredEdge('s2', 'p3', 'plus', 'p4', 'minus'),

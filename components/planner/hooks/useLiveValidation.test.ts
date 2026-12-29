@@ -470,6 +470,65 @@ describe('useLiveValidation', () => {
       expect(iscWarning?.measuredValue).toContain('39.6 A');
     });
 
+    it('meldet MPPT-Isc-Überschreitung kritisch nach 400-W-Upgrade und warnt bei Altplan mit Isc < Imp', () => {
+      // 1) Nach 400-W-Upgrade (isc geleert): Isc = 1,25 * 21,1 A = 26,375 A > 20 A maxPvIsc
+      const upgradedNodes: Node[] = [
+        panel('p-upgraded', { label: 'Solar 400W', watts: 400, vmp: 19.0, amps: 21.1 }),
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'MPPT 20A Isc', amps: 30, maxPvVoltage: 100, maxPvIsc: 20 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const upgradedEdges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'p-upgraded', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result: upgradedResult } = renderHook(() => useLiveValidation(upgradedNodes, upgradedEdges));
+      const upgradedIscLimit = upgradedResult.current.find((w) => w.ruleId === 'ELE-007-isc-limit');
+      expect(upgradedIscLimit).toEqual(
+        expect.objectContaining({
+          category: 'safety',
+          type: 'critical',
+          focusId: 'm1',
+        })
+      );
+      expect(upgradedResult.current.some((w) => w.ruleId === 'ELE-007-isc-implausible')).toBe(false);
+
+      // 2) Altplan mit veraltetem isc: 6.61 < amps: 21.1: Selbstheilung schlägt trotzdem auf maxPvIsc an + Datenblatt-Warnung
+      const legacyNodes: Node[] = [
+        panel('p-legacy', { label: 'Altplan 400W', watts: 400, vmp: 19.0, amps: 21.1, isc: 6.61 }),
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'MPPT 20A Isc', amps: 30, maxPvVoltage: 100, maxPvIsc: 20 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const legacyEdges: Edge<CableEdgeData>[] = [
+        { id: 'e1', source: 'p-legacy', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result: legacyResult } = renderHook(() => useLiveValidation(legacyNodes, legacyEdges));
+      const legacyIscLimit = legacyResult.current.find((w) => w.ruleId === 'ELE-007-isc-limit');
+      expect(legacyIscLimit).toEqual(
+        expect.objectContaining({
+          category: 'safety',
+          type: 'critical',
+          focusId: 'm1',
+        })
+      );
+      const implausibleWarning = legacyResult.current.find((w) => w.ruleId === 'ELE-007-isc-implausible');
+      expect(implausibleWarning).toEqual(
+        expect.objectContaining({
+          category: 'estimation',
+          type: 'warning',
+          focusId: 'p-legacy',
+          focusType: 'node',
+        })
+      );
+      expect(implausibleWarning?.message).toContain('Datenblatt');
+    });
+
     it('meldet fehlendes maxPvIsc am benutzerdefinierten MPPT als unbewertet (ELE-007-isc-limit-unknown)', () => {
       const nodes: Node[] = [
         panel('p1', { label: 'Panel 1', watts: 175, vmp: 19.4, voc: 23.7, isc: 9.89 }),

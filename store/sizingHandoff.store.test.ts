@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { usePlannerStore } from './usePlannerStore';
 import type { SizingHandoffState } from '../lib/sizingHandoff';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../lib/domain/converterEfficiency';
+import { solarDesignCurrentOf, solarFuseFloorOf, solarIscOf } from '../lib/solar';
 
 describe('usePlannerStore.applySizingHandoff', () => {
   beforeEach(() => {
@@ -1093,5 +1094,159 @@ describe('usePlannerStore.applySizingHandoff', () => {
       usePlannerStore.getState().nodes.some((n) => n.type === 'battery' && n.data?.role === 'house')
     ).toBe(true);
     expect(usePlannerStore.getState().nodes.some((n) => n.type === 'inverter')).toBe(true);
+  });
+
+  it('clears stale preset datasheet fields when upgrading victron-bluesolar-115w-mono to 400 W', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'sol-victron',
+          type: 'solar',
+          position: { x: 100, y: 40 },
+          data: {
+            label: 'Victron BlueSolar 115W Mono',
+            presetId: 'victron-bluesolar-115w-mono',
+            watts: 115,
+            vmp: 19.0,
+            amps: 6.04,
+            voc: 23.32,
+            isc: 6.61,
+            tempCoefficient: -0.0035,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      solar: {
+        recommendedPeakWatts: 400,
+        panelWatts: 200,
+        panelCount: 2,
+        expectedChargeCurrentA: 25,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+    });
+
+    expect(result.appliedCount).toBe(1);
+    expect(result.updatedNodeIds).toEqual(['sol-victron']);
+    expect(result.createdNodeIds).toEqual([]);
+
+    const updated = usePlannerStore.getState().nodes.find((n) => n.id === 'sol-victron');
+    expect(updated?.data.watts).toBe(400);
+    expect(updated?.data.vmp).toBe(19.0);
+    expect(updated?.data.amps).toBe(21.1);
+    expect(updated?.data.isc).toBeUndefined();
+    expect(updated?.data.voc).toBeUndefined();
+    expect(updated?.data.tempCoefficient).toBeUndefined();
+    expect(updated?.data.presetId).toBeUndefined();
+
+    // Downstream conservative sizing: Isc = 1.25 * 21.1 = 26.375 A,
+    // design current = 1.25 * Isc ≈ 32.97 A, fuse floor = 1.5625 * Isc ≈ 41.21 A.
+    expect(Number(solarIscOf(updated))).toBeCloseTo(21.1 * 1.25, 4);
+    expect(Number(solarDesignCurrentOf(updated))).toBeGreaterThanOrEqual(32.9);
+    expect(Number(solarFuseFloorOf(updated))).toBeGreaterThanOrEqual(41.1);
+
+    // Single-step undo restores original preset datasheet values
+    usePlannerStore.getState().undo();
+    const reverted = usePlannerStore.getState().nodes.find((n) => n.id === 'sol-victron');
+    expect(reverted?.data.watts).toBe(115);
+    expect(reverted?.data.isc).toBe(6.61);
+    expect(reverted?.data.voc).toBe(23.32);
+    expect(reverted?.data.tempCoefficient).toBe(-0.0035);
+    expect(reverted?.data.presetId).toBe('victron-bluesolar-115w-mono');
+  });
+
+  it('preserves preset datasheet fields when re-applying the same solar wattage', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'sol-victron',
+          type: 'solar',
+          position: { x: 100, y: 40 },
+          data: {
+            label: 'Victron BlueSolar 115W Mono',
+            presetId: 'victron-bluesolar-115w-mono',
+            watts: 115,
+            vmp: 19.0,
+            amps: 6.04,
+            voc: 23.32,
+            isc: 6.61,
+            tempCoefficient: -0.0035,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      solar: {
+        recommendedPeakWatts: 115,
+        panelWatts: 115,
+        panelCount: 1,
+        expectedChargeCurrentA: 8,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+    });
+
+    expect(result.updatedNodeIds).toEqual(['sol-victron']);
+    const unchanged = usePlannerStore.getState().nodes.find((n) => n.id === 'sol-victron');
+    expect(unchanged?.data.watts).toBe(115);
+    expect(unchanged?.data.amps).toBe(6.04);
+    expect(unchanged?.data.isc).toBe(6.61);
+    expect(unchanged?.data.voc).toBe(23.32);
+    expect(unchanged?.data.tempCoefficient).toBe(-0.0035);
+    expect(unchanged?.data.presetId).toBe('victron-bluesolar-115w-mono');
+  });
+
+  it('updates an existing roofSolar node in place and clears stale datasheet fields instead of creating a duplicate solar node', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'roof-sol-1',
+          type: 'roofSolar',
+          position: { x: 120, y: 60 },
+          data: {
+            label: 'Dach-Solarmodul',
+            presetId: 'renogy-100w-mono',
+            watts: 100,
+            vmp: 20.4,
+            amps: 4.91,
+            voc: 24.3,
+            isc: 5.21,
+            tempCoefficient: -0.003,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      solar: {
+        recommendedPeakWatts: 300,
+        panelWatts: 150,
+        panelCount: 2,
+        expectedChargeCurrentA: 20,
+        winterDesign: false,
+        updatedAt: 1000,
+      },
+    });
+
+    expect(result.appliedCount).toBe(1);
+    expect(result.updatedNodeIds).toEqual(['roof-sol-1']);
+    expect(result.createdNodeIds).toEqual([]);
+
+    const state = usePlannerStore.getState();
+    expect(state.nodes).toHaveLength(1);
+    expect(state.nodes[0]?.type).toBe('roofSolar');
+    expect(state.nodes[0]?.data.watts).toBe(300);
+    expect(state.nodes[0]?.data.vmp).toBe(20.4);
+    expect(state.nodes[0]?.data.amps).toBe(14.7);
+    expect(state.nodes[0]?.data.isc).toBeUndefined();
+    expect(state.nodes[0]?.data.voc).toBeUndefined();
+    expect(state.nodes[0]?.data.tempCoefficient).toBeUndefined();
+    expect(state.nodes[0]?.data.presetId).toBeUndefined();
   });
 });

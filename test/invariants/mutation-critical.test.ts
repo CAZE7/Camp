@@ -1502,6 +1502,7 @@ describe('G4 — Post-617710da Sicherheitsregeln (DC-Inseln, ATS, FusedBusbar, P
     const panelNode = fixtureNode('p-cold', 'solar', {
       label: 'PV',
       watts: 400,
+      vmp: 40,
       voc: 48,
       isc: 10,
       tempCoefficient: -0.3,

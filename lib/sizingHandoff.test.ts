@@ -17,6 +17,7 @@ import {
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
+  resolveSolarHandoffTarget,
 } from './sizingHandoffPlanner';
 import { PLANNER_STORAGE_KEY } from './storageKeys';
 
@@ -1275,6 +1276,92 @@ describe('lib/sizingHandoff', () => {
       ).toBeNull();
       expect(readPersistedSchematicSolarWatts({ getItem: () => null })).toBeNull();
       expect(readPersistedSchematicSolarWatts(null)).toBeNull();
+    });
+  });
+
+  describe('resolveSolarHandoffTarget', () => {
+    it('clears stale preset datasheet fields when wattage changes on a solar node', () => {
+      const presetNode = {
+        id: 'sol-preset',
+        type: 'solar',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron BlueSolar 115W Mono',
+          presetId: 'victron-bluesolar-115w-mono',
+          watts: 115,
+          vmp: 19.0,
+          amps: 6.04,
+          voc: 23.32,
+          isc: 6.61,
+          tempCoefficient: -0.0035,
+        },
+      };
+
+      const resolved = resolveSolarHandoffTarget([presetNode], 400);
+      expect(resolved.targetNode?.id).toBe('sol-preset');
+      expect(resolved.wattsChanged).toBe(true);
+      expect(resolved.willClearDatasheetFields).toBe(true);
+      expect(resolved.vmp).toBe(19.0);
+      expect(resolved.amps).toBe(21.1);
+      expect(resolved.dataPatch).toEqual({
+        watts: 400,
+        vmp: 19.0,
+        voltage: undefined,
+        amps: 21.1,
+        isc: undefined,
+        voc: undefined,
+        tempCoefficient: undefined,
+        presetId: undefined,
+      });
+    });
+
+    it('keeps existing datasheet fields and amps intact on idempotent same-wattage re-apply', () => {
+      const presetNode = {
+        id: 'sol-preset',
+        type: 'solar',
+        position: { x: 0, y: 0 },
+        data: {
+          presetId: 'victron-bluesolar-115w-mono',
+          watts: 115,
+          vmp: 19.0,
+          amps: 6.04,
+          voc: 23.32,
+          isc: 6.61,
+          tempCoefficient: -0.0035,
+        },
+      };
+
+      const resolved = resolveSolarHandoffTarget([presetNode], 115);
+      expect(resolved.targetNode?.id).toBe('sol-preset');
+      expect(resolved.wattsChanged).toBe(false);
+      expect(resolved.willClearDatasheetFields).toBe(false);
+      expect(resolved.amps).toBe(6.04);
+      expect('isc' in resolved.dataPatch).toBe(false);
+      expect('voc' in resolved.dataPatch).toBe(false);
+      expect('tempCoefficient' in resolved.dataPatch).toBe(false);
+      expect('presetId' in resolved.dataPatch).toBe(false);
+    });
+
+    it('resolves roofSolar when no solar node exists and does not flag datasheet reset without datasheet fields', () => {
+      const roofNode = {
+        id: 'roof-sol-1',
+        type: 'roofSolar',
+        position: { x: 0, y: 0 },
+        data: { watts: 200, vmp: 18, amps: 11.1 },
+      };
+
+      const resolved = resolveSolarHandoffTarget([roofNode], 400);
+      expect(resolved.targetNode?.id).toBe('roof-sol-1');
+      expect(resolved.wattsChanged).toBe(true);
+      expect(resolved.willClearDatasheetFields).toBe(false);
+      expect(resolved.dataPatch.isc).toBeUndefined();
+      expect('isc' in resolved.dataPatch).toBe(true);
+
+      const emptyResolved = resolveSolarHandoffTarget([], 300);
+      expect(emptyResolved.targetNode).toBeNull();
+      expect(emptyResolved.vmp).toBe(18);
+      expect(emptyResolved.amps).toBe(16.7);
+      expect(emptyResolved.willClearDatasheetFields).toBe(false);
     });
   });
 });

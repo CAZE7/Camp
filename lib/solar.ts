@@ -123,12 +123,25 @@ export function solarImpOf(node: Node | undefined): Amps {
 }
 
 /**
- * Isc: Datenblattwert (solar.data.isc) wenn vorhanden und > 0,
- * sonst konservative Schätzung 1,25 × Imp (Begründung s. Konstante).
+ * Isc: Datenblattwert (solar.data.isc) wenn vorhanden, > 0 und physikalisch
+ * plausibel (Isc ≥ Imp), sonst konservative Schätzung 1,25 × Imp (Begründung s. Konstante).
  */
 export function solarIscOf(node: Node | undefined): Amps {
+  const imp = solarImpOf(node);
   const isc = quantityOr(dataOf(node)?.isc, amps, amps(0));
-  return isc > 0 ? isc : amps(solarImpOf(node) * SOLAR_ISC_IMPFALLBACK_FACTOR);
+  return isc > 0 && isc >= imp ? isc : amps(imp * SOLAR_ISC_IMPFALLBACK_FACTOR);
+}
+
+/**
+ * Prüft, ob ein Solarmodul einen gespeicherten positiven Kurzschlussstrom (Isc)
+ * unterhalb seines Betriebsstroms (Imp) trägt — physikalisch unmöglich
+ * (z. B. veralteter Datenblattwert nach einer Leistungsänderung).
+ */
+export function hasImplausibleSolarIsc(node: Node | undefined): boolean {
+  const isc = quantityOr(dataOf(node)?.isc, amps, amps(0));
+  if (isc <= 0) return false;
+  const imp = solarImpOf(node);
+  return imp > 0 && isc < imp;
 }
 
 /** Thermischer Dimensionierungsstrom der Panel-Zuleitung (≥ 1,25 × Isc). */

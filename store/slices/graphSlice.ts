@@ -35,7 +35,6 @@ import {
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
-import { solarVmpOf } from '../../lib/solar';
 import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { pruneConduitNodes } from '../../lib/conduitAssignments';
@@ -52,6 +51,7 @@ import {
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
+  resolveSolarHandoffTarget,
 } from '../../lib/sizingHandoffPlanner';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import {
@@ -2776,34 +2776,30 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         ? solarTarget.vehicleId
         : null;
     if (solarTarget) {
-      const existingSolar = nextNodes.find((n) => n.type === 'solar');
-      if (existingSolar) {
-        const vmp = Number(solarVmpOf(existingSolar));
-        const amps = Math.round((solarTarget.watts / vmp) * 10) / 10;
+      const solarResolution = resolveSolarHandoffTarget(nextNodes, solarTarget.watts);
+      if (solarResolution.targetNode) {
+        const targetId = solarResolution.targetNode.id;
         nextNodes = nextNodes.map((n) =>
-          n.id === existingSolar.id
+          n.id === targetId
             ? {
                 ...n,
                 data: {
                   ...n.data,
-                  watts: solarTarget.watts,
-                  vmp,
-                  voltage: undefined,
-                  amps,
+                  ...solarResolution.dataPatch,
                 },
               }
             : n
         );
-        updatedNodeIds.push(existingSolar.id);
+        updatedNodeIds.push(targetId);
       } else {
         const created = buildElectricNode(
           'solar',
           'Solarmodul',
           { x: 100, y: 40 },
           {
-            watts: solarTarget.watts,
-            vmp: 18,
-            amps: Math.round((solarTarget.watts / 18) * 10) / 10,
+            watts: solarResolution.watts,
+            vmp: solarResolution.vmp,
+            amps: solarResolution.amps,
           }
         );
         nextNodes = nextNodes.concat(created);
