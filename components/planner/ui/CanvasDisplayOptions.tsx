@@ -257,6 +257,9 @@ function CanvasDisplayOptionsInline(props: CanvasDisplayOptionsProps) {
   useDismissableLayer({
     open,
     refs: [popoverRef],
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
     returnFocusTo: triggerRef,
     ignoreWhenModalOpen: true,
     onDismiss: () => setOpen(false),

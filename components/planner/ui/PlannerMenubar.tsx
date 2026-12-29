@@ -394,7 +394,11 @@ export function PlannerMenubar({
   useDismissableLayer({
     open: Boolean(openMenu),
     refs: [barRef],
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
     respectDefaultPrevented: true,
+    ignoreWhenModalOpen: true,
     onDismiss: (reason) => closeMenu(reason === 'escape'),
   });
 

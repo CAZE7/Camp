@@ -374,4 +374,119 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('canvas-search-bar')).toBeHidden();
   });
+
+  test('Escape schließt nur offene Popover oder Menüleiste und bewahrt Auswahl, Kabelplan und Fokusmodus', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Die gestaffelte Escape-Schließung wird einmal im Desktop-Projekt geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+
+    // Load the Wochenend template so nodes, cables, Energiebilanz, and Kabelplan are available.
+    await page.getByRole('button', { name: /Feste Vorlagen ansehen/i }).click();
+    await page
+      .getByRole('button', { name: /Wochenend/i })
+      .first()
+      .click();
+    await expect.poll(() => page.locator(NODE_SELECTOR).count()).toBeGreaterThan(2);
+
+    // 1. Active node selection must survive Escape dismissal of Energiebilanz, Darstellung, and Menubar.
+    const firstNode = page.locator(NODE_SELECTOR).first();
+    await firstNode.click();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    const metricsTrigger = page.getByRole('button', { name: /Energiebilanz/ });
+    const metricsRegion = page.getByRole('region', { name: 'Energiebilanz' });
+    await metricsTrigger.click();
+    await expect(metricsRegion).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(metricsRegion).toBeHidden();
+    await expect(metricsTrigger).toBeFocused();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    const displayTrigger = page.getByTestId('canvas-display-options');
+    await displayTrigger.click();
+    await expect(displayTrigger).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(displayTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(displayTrigger).toBeFocused();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    const dateiTrigger = page.getByTestId('menubar-datei');
+    const openMenu = page.locator('.cad-menu[role="menu"]');
+    await dateiTrigger.click();
+    await expect(openMenu).toBeVisible();
+    await dateiTrigger.focus();
+    await page.keyboard.press('Escape');
+    await expect(openMenu).toBeHidden();
+    await expect(dateiTrigger).toBeFocused();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    // Modal stacking: Control+/ over open Energiebilanz closes only the modal on first Escape,
+    // then closes Energiebilanz on second Escape while still keeping node selection intact.
+    await metricsTrigger.click();
+    await expect(metricsRegion).toBeVisible();
+    await page.keyboard.press('Control+/');
+    const shortcutHelp = page.getByRole('dialog', { name: 'Tastaturkürzel' });
+    await expect(shortcutHelp).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(shortcutHelp).toBeHidden();
+    await expect(metricsRegion).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(metricsRegion).toBeHidden();
+    await expect(firstNode).toHaveClass(/selected/);
+
+    // 2. Open KabelplanDrawer must stay open when Escape closes Energiebilanz, Darstellung, or Menubar.
+    await page.getByTestId('action-kabelplan').click();
+    const kabelplanDrawer = page.getByTestId('kabelplan-drawer');
+    await expect(kabelplanDrawer).toBeVisible();
+
+    await metricsTrigger.click();
+    await expect(metricsRegion).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(metricsRegion).toBeHidden();
+    await expect(kabelplanDrawer).toBeVisible();
+
+    await displayTrigger.click();
+    await expect(displayTrigger).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(displayTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(kabelplanDrawer).toBeVisible();
+
+    await dateiTrigger.click();
+    await expect(openMenu).toBeVisible();
+    await dateiTrigger.focus();
+    await page.keyboard.press('Escape');
+    await expect(openMenu).toBeHidden();
+    await expect(kabelplanDrawer).toBeVisible();
+
+    // Next Escape closes KabelplanDrawer itself.
+    await page.keyboard.press('Escape');
+    await expect(kabelplanDrawer).toBeHidden();
+
+    // 3. Focus mode stays active when Escape closes a canvas overlay, and exits on the next Escape.
+    await page.getByTestId('menubar-ansicht').click();
+    await expect(openMenu).toBeVisible();
+    await openMenu.getByRole('menuitemcheckbox', { name: 'Fokusmodus' }).click();
+    const exitFocusBtn = page.getByRole('button', { name: 'Fokusmodus verlassen' });
+    await expect(exitFocusBtn).toBeVisible();
+
+    await firstNode.click({ button: 'right' });
+    const contextMenu = page.getByRole('menu');
+    await expect(contextMenu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(contextMenu).toBeHidden();
+    await expect(exitFocusBtn).toBeVisible();
+
+    // Next Escape exits focus mode.
+    await page.keyboard.press('Escape');
+    await expect(exitFocusBtn).toBeHidden();
+  });
 });

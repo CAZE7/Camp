@@ -388,4 +388,83 @@ describe('PlannerMenubar', () => {
     expect(shiftTabNotCanceled).toBe(true);
     expect(screen.queryByRole('menu', { name: 'Menü' })).not.toBeInTheDocument();
   });
+
+  it('preempts a mount-time document bubble Escape listener when focus is on the trigger or inside the dropdown, and yields to an open modal', () => {
+    const bubbleEscapeSpy = vi.fn();
+    const bubbleListener = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        bubbleEscapeSpy(event.defaultPrevented);
+        event.preventDefault();
+      }
+    };
+    document.addEventListener('keydown', bubbleListener);
+
+    try {
+      render(<StatefulMenubar onOpenProjects={vi.fn()} />);
+
+      // 1. Focus on menubar trigger while dropdown is open: capture-phase Escape closes menu without reaching bubble listener.
+      const dateiTrigger = screen.getByTestId('menubar-datei');
+      fireEvent.click(dateiTrigger);
+      expect(screen.getByRole('menu', { name: 'Menü' })).toBeInTheDocument();
+      act(() => {
+        dateiTrigger.focus();
+      });
+
+      const triggerEscapeEvent = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      fireEvent(dateiTrigger, triggerEscapeEvent);
+
+      expect(screen.queryByRole('menu', { name: 'Menü' })).not.toBeInTheDocument();
+      expect(triggerEscapeEvent.defaultPrevented).toBe(true);
+      expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+      expect(dateiTrigger).toHaveFocus();
+
+      // 2. Focus inside MenuDropdown: capture-phase Escape closes menu once, stops propagation, and restores focus to trigger.
+      const ansichtTrigger = screen.getByTestId('menubar-ansicht');
+      fireEvent.click(ansichtTrigger);
+      const dropdown = screen.getByRole('menu', { name: 'Menü' });
+      const firstItem = within(dropdown).getByRole('menuitemcheckbox', { name: 'Fokusmodus' });
+      expect(firstItem).toHaveFocus();
+
+      const dropdownEscapeEvent = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      fireEvent(firstItem, dropdownEscapeEvent);
+
+      expect(screen.queryByRole('menu', { name: 'Menü' })).not.toBeInTheDocument();
+      expect(dropdownEscapeEvent.defaultPrevented).toBe(true);
+      expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+      expect(ansichtTrigger).toHaveFocus();
+
+      // 3. Open modal dialog: menubar yields completely so the modal's bubble Escape handler runs.
+      fireEvent.click(dateiTrigger);
+      expect(screen.getByRole('menu', { name: 'Menü' })).toBeInTheDocument();
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        const modalEscapeEvent = new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        });
+        fireEvent(modal, modalEscapeEvent);
+
+        expect(screen.getByRole('menu', { name: 'Menü' })).toBeInTheDocument();
+        expect(bubbleEscapeSpy).toHaveBeenCalledTimes(1);
+        expect(bubbleEscapeSpy).toHaveBeenCalledWith(false);
+        expect(modalEscapeEvent.defaultPrevented).toBe(true);
+      } finally {
+        modal.remove();
+      }
+    } finally {
+      document.removeEventListener('keydown', bubbleListener);
+    }
+  });
 });
