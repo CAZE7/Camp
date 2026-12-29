@@ -610,8 +610,9 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
     }
 
     // AUDIT ELE-002: Solar-Kanten nur zwischen Panels (String) oder Panel
-    // → Laderegler/MPPT. Direktverbindungen zu Batterie/Verbraucher sind
-    // fachlich falsch und werden beim AutoWire-Lauf entfernt.
+    // → Laderegler/MPPT bzw. Powerstation-PV-Eingang (`pv_plus`/`pv_minus`).
+    // Direktverbindungen zu Batterie/Verbraucher sowie Nicht-PV-Ports einer
+    // Powerstation sind fachlich falsch und werden beim AutoWire-Lauf entfernt.
     const isSolarType = (type?: string): boolean => type === 'solar' || type === 'roofSolar';
     const sourceSolar = isSolarType(sourceNode?.type);
     const targetSolar = isSolarType(targetNode?.type);
@@ -619,7 +620,11 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
       const other = sourceSolar ? targetNode : sourceNode;
       const solarPair = sourceSolar && targetSolar;
       const otherIsController = other?.type === 'mpptController' || other?.type === 'charger';
-      if (!solarPair && !otherIsController) {
+      const powerstationPvTarget =
+        sourceSolar &&
+        targetNode?.type === 'powerstation' &&
+        handleDomain('powerstation', edge.targetHandle, 'target') === 'Solar';
+      if (!solarPair && !otherIsController && !powerstationPvTarget) {
         heal(
           'ELE-002',
           'Solarmodul ohne Laderegler verbunden — die Modulspannung liegt ungeregelt am Ziel an.',

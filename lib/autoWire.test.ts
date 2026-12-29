@@ -1297,6 +1297,134 @@ describe('autoWire — healUserEdges', () => {
     expect(healed.length).toBe(1);
     expect(healed[0]?.source).toBe('b1');
   });
+
+  it('erhält gültige Solar-/roofSolar→Powerstation-PV-Kanten (pv_plus/pv_minus, gepinnt und ungepinnt) ohne ELE-002', () => {
+    const nodes = [
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps1', 'powerstation', { label: 'Powerstation' }),
+      n('s1', 'solar', { label: 'Solar 1', watts: 200 }),
+      n('s2', 'roofSolar', { label: 'Dachpanel', watts: 150 }),
+    ];
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-pv-plus',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { length: 3, edgeDomain: 'Solar' },
+      }),
+      e({
+        id: 'u-pv-minus',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'minus',
+        targetHandle: 'pv_minus',
+        data: { length: 3, edgeDomain: 'Solar', intent: 'user' },
+      }),
+      e({
+        id: 'u-roof-pv-plus',
+        source: 's2',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { length: 4, edgeDomain: 'Solar', intent: 'user' },
+      }),
+    ];
+    const connections = new Set(userEdges.map((ee) => connectionKey(ee)));
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: connections,
+      report,
+    });
+
+    expect(healed.map((ed) => ed.id)).toEqual(['u-pv-plus', 'u-pv-minus', 'u-roof-pv-plus']);
+    expect(report.report().conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+  });
+
+  it('verwirft bzw. markiert ungültige Solar→Powerstation-Nicht-PV-Handles und Powerstation→Solar unter ELE-002', () => {
+    const nodes = [
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps1', 'powerstation', { label: 'Powerstation' }),
+      n('s1', 'solar', { label: 'Solar 1', watts: 200 }),
+    ];
+    const unpinnedBad: Edge<CableEdgeData>[] = [
+      e({
+        id: 'bad-dc-in',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: { length: 3 },
+      }),
+      e({
+        id: 'bad-dc-out',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_out_plus',
+        data: { length: 3 },
+      }),
+      e({
+        id: 'bad-ac-in',
+        source: 's1',
+        target: 'ps1',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 3 },
+      }),
+      e({
+        id: 'bad-reversed',
+        source: 'ps1',
+        target: 's1',
+        sourceHandle: 'pv_plus',
+        targetHandle: 'plus',
+        data: { length: 3 },
+      }),
+    ];
+    const unpinnedReport = createConflictCollector();
+    const healedUnpinned = healUserEdges(unpinnedBad, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(unpinnedBad.map((ee) => connectionKey(ee))),
+      report: unpinnedReport,
+    });
+
+    expect(healedUnpinned).toEqual([]);
+    expect(unpinnedReport.report().conflicts.filter((c) => c.ruleId === 'ELE-002')).toHaveLength(4);
+
+    const pinnedBad: Edge<CableEdgeData>[] = unpinnedBad.map((ed) => ({
+      ...ed,
+      data: { ...ed.data, intent: 'user' as const },
+    }));
+    const pinnedReport = createConflictCollector();
+    const healedPinned = healUserEdges(pinnedBad, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(pinnedBad.map((ee) => connectionKey(ee))),
+      report: pinnedReport,
+    });
+
+    // Gepinnte Kanten bleiben im Plan, erzeugen aber kritische ELE-002-Konflikte.
+    expect(healedPinned).toHaveLength(4);
+    const ele002Pinned = pinnedReport.report().conflicts.filter((c) => c.ruleId === 'ELE-002');
+    expect(ele002Pinned).toHaveLength(4);
+    expect(ele002Pinned.every((c) => c.severity === 'critical')).toBe(true);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -3211,5 +3339,202 @@ describe('autoWire — veraltete Sicherungs-Metadaten bei erneutem Auto-Wire (i2
     expect(again.data?.fuseType).toBe('mrbf');
     expect(again.data?.fuseMaxVoltageV).toBe(58);
     expect(again.data?.fuseBreakingCapacity).toBe(10_000);
+  });
+});
+
+describe('autoWire — Hybrid-Pläne (Aufbaubatterie + Powerstation + Solar-PV)', () => {
+  it('erhält ungepinnte und gepinnte solar/roofSolar→powerstation PV-Kanten ohne ELE-002 und ohne doppelten MPPT (idempotent)', () => {
+    for (const intent of [undefined, 'user'] as const) {
+      const nodes = [
+        n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+        n('ps', 'powerstation', { label: 'EcoFlow Delta 2' }, { x: 400, y: 0 }),
+        n('s1', 'solar', { label: 'Faltpanel', watts: 220 }, { x: 100, y: -220 }),
+        n('s2', 'roofSolar', { label: 'Dachpanel', watts: 180 }, { x: 300, y: -220 }),
+      ];
+      const existingEdges: Edge<CableEdgeData>[] = [
+        e({
+          id: 'u-s1-plus',
+          source: 's1',
+          target: 'ps',
+          sourceHandle: 'plus',
+          targetHandle: 'pv_plus',
+          data: { length: 3, ...(intent ? { intent } : {}) },
+        }),
+        e({
+          id: 'u-s1-minus',
+          source: 's1',
+          target: 'ps',
+          sourceHandle: 'minus',
+          targetHandle: 'pv_minus',
+          data: { length: 3, ...(intent ? { intent } : {}) },
+        }),
+        e({
+          id: 'u-s2-plus',
+          source: 's2',
+          target: 'ps',
+          sourceHandle: 'plus',
+          targetHandle: 'pv_plus',
+          data: { length: 4, ...(intent ? { intent } : {}) },
+        }),
+        e({
+          id: 'u-s2-minus',
+          source: 's2',
+          target: 'ps',
+          sourceHandle: 'minus',
+          targetHandle: 'pv_minus',
+          data: { length: 4, ...(intent ? { intent } : {}) },
+        }),
+      ];
+
+      const first = performAutoWiring(nodes, existingEdges)!;
+      expect(first.nodes.some((nd) => nd.type === 'mpptController')).toBe(false);
+      expect(first.report.conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+      for (const id of ['u-s1-plus', 'u-s1-minus', 'u-s2-plus', 'u-s2-minus']) {
+        const edge = first.edges.find((ed) => ed.id === id);
+        expect(edge).toBeDefined();
+        expect(edge?.data?.edgeDomain).toBe('Solar');
+      }
+
+      // Idempotenz: zweiter Lauf liefert identische Topologie und ebenfalls keinen MPPT.
+      const second = performAutoWiring(first.nodes, first.edges)!;
+      expect(second.nodes.some((nd) => nd.type === 'mpptController')).toBe(false);
+      expect(second.report.conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+      expect(second.edges.map((ed) => ed.id).sort(compareIds)).toEqual(
+        first.edges.map((ed) => ed.id).sort(compareIds)
+      );
+    }
+  });
+
+  it('erhält einen Solar-Serienstring zur Powerstation ohne separaten MPPT', () => {
+    const nodes = [
+      n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps', 'powerstation', { label: 'Powerstation' }, { x: 480, y: 0 }),
+      n('s1', 'solar', { label: 'Modul A', watts: 200 }, { x: 0, y: -220 }),
+      n('s2', 'solar', { label: 'Modul B', watts: 200 }, { x: 240, y: -220 }),
+    ];
+    const existingEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-series',
+        source: 's1',
+        target: 's2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1, intent: 'user' },
+      }),
+      e({
+        id: 'u-pv-plus',
+        source: 's2',
+        target: 'ps',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { length: 4, intent: 'user' },
+      }),
+      e({
+        id: 'u-pv-minus',
+        source: 's1',
+        target: 'ps',
+        sourceHandle: 'minus',
+        targetHandle: 'pv_minus',
+        data: { length: 4, intent: 'user' },
+      }),
+    ];
+
+    const out = performAutoWiring(nodes, existingEdges)!;
+    expect(out.nodes.some((nd) => nd.type === 'mpptController')).toBe(false);
+    expect(out.report.conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+    expect(out.edges.some((ed) => ed.id === 'u-series')).toBe(true);
+    expect(out.edges.some((ed) => ed.id === 'u-pv-plus')).toBe(true);
+    expect(out.edges.some((ed) => ed.id === 'u-pv-minus')).toBe(true);
+  });
+
+  it('verwirft ungültige solar→powerstation dc_in_plus-Kanten (ungepinnt) und meldet ELE-002 (gepinnt)', () => {
+    const nodes = [
+      n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps', 'powerstation', { label: 'Powerstation' }, { x: 400, y: 0 }),
+      n('s1', 'solar', { label: 'Solar 1', watts: 200 }, { x: 100, y: -220 }),
+    ];
+
+    const unpinnedOut = performAutoWiring(nodes, [
+      e({
+        id: 'bad-dc-in',
+        source: 's1',
+        target: 'ps',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: { length: 3 },
+      }),
+    ])!;
+    expect(unpinnedOut.edges.some((ed) => ed.id === 'bad-dc-in')).toBe(false);
+    expect(unpinnedOut.report.conflicts.some((c) => c.ruleId === 'ELE-002')).toBe(true);
+    // Da die ungültige Kante entfernt wurde, wird das Panel regulär über einen MPPT an die Hausbatterie angeschlossen.
+    expect(unpinnedOut.nodes.some((nd) => nd.type === 'mpptController')).toBe(true);
+
+    const pinnedOut = performAutoWiring(nodes, [
+      e({
+        id: 'bad-dc-in-pinned',
+        source: 's1',
+        target: 'ps',
+        sourceHandle: 'plus',
+        targetHandle: 'dc_in_plus',
+        data: { length: 3, intent: 'user' },
+      }),
+    ])!;
+    expect(pinnedOut.edges.some((ed) => ed.id === 'bad-dc-in-pinned')).toBe(true);
+    expect(pinnedOut.report.conflicts.some((c) => c.ruleId === 'ELE-002' && c.severity === 'critical')).toBe(
+      true
+    );
+  });
+
+  it('trennt im gemischten Hybrid-Plan Powerstation-String und Aufbaupanel (MPPT nur für Aufbaupanel)', () => {
+    const nodes = [
+      n('bat', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('ps', 'powerstation', { label: 'Powerstation' }, { x: 480, y: 0 }),
+      // 2× 400 W Serienstring speist die Powerstation (800 W gesamt)
+      n('ps-s1', 'solar', { label: 'PS Panel 1', watts: 400 }, { x: 0, y: -220 }),
+      n('ps-s2', 'solar', { label: 'PS Panel 2', watts: 400 }, { x: 200, y: -220 }),
+      // 1× 120 W unverdrahtetes Panel für die Hausbatterie (120 W / 12.8 V ≈ 10 A → Standard-MPPT 30 A)
+      n('house-s', 'roofSolar', { label: 'Aufbau-Dachpanel', watts: 120 }, { x: 400, y: -220 }),
+    ];
+    const existingEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-ps-series',
+        source: 'ps-s1',
+        target: 'ps-s2',
+        sourceHandle: 'plus',
+        targetHandle: 'minus',
+        data: { length: 1 },
+      }),
+      e({
+        id: 'u-ps-pv-plus',
+        source: 'ps-s2',
+        target: 'ps',
+        sourceHandle: 'plus',
+        targetHandle: 'pv_plus',
+        data: { length: 3 },
+      }),
+      e({
+        id: 'u-ps-pv-minus',
+        source: 'ps-s1',
+        target: 'ps',
+        sourceHandle: 'minus',
+        targetHandle: 'pv_minus',
+        data: { length: 3 },
+      }),
+    ];
+
+    const out = performAutoWiring(nodes, existingEdges)!;
+    const mppt = out.nodes.find((nd) => nd.type === 'mpptController');
+    expect(mppt).toBeDefined();
+    // Bei 800 W + 120 W wären > 70 A nötig; nur für das 120-W-Aufbaupanel bleibt es bei 30 A.
+    expect(mppt?.data?.amps).toBe(30);
+    // Nur `house-s` wird an den MPPT verdrahtet, nicht `ps-s1` oder `ps-s2`.
+    expect(out.edges.some((ed) => ed.source === 'house-s' && ed.target === mppt!.id)).toBe(true);
+    expect(out.edges.some((ed) => ed.source === 'ps-s1' && ed.target === mppt!.id)).toBe(false);
+    expect(out.edges.some((ed) => ed.source === 'ps-s2' && ed.target === mppt!.id)).toBe(false);
+    // Powerstation-String bleibt erhalten ohne ELE-002.
+    expect(out.edges.some((ed) => ed.id === 'u-ps-series')).toBe(true);
+    expect(out.edges.some((ed) => ed.id === 'u-ps-pv-plus')).toBe(true);
+    expect(out.edges.some((ed) => ed.id === 'u-ps-pv-minus')).toBe(true);
+    expect(out.report.conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
   });
 });

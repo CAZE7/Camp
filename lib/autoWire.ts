@@ -79,6 +79,7 @@ import {
 } from './autoWire/sizing';
 import { BUILTIN_COMPONENT_DEFAULTS } from './domain/componentDefaults';
 import { handlePolarity } from './domain/connectionPolicy';
+import { handleDomain } from './domain/handleDomains';
 import { fusedBusbarSlotHandleId, type FusedBusbarSlotNumber } from './domain/fusedBusbar';
 import {
   acSourceHandleFor,
@@ -963,9 +964,45 @@ export function performAutoWiring(
   );
 
   const solars = stableNodeOrder([...(nodesByType['solar'] || []), ...(nodesByType['roofSolar'] || [])]);
+  const solarIds = new Set(solars.map((s) => s.id));
+  const powerstationIds = new Set(powerstations.map((p) => p.id));
+  const powerstationSolarIds = new Set<string>();
+  if (solarIds.size > 0 && powerstationIds.size > 0) {
+    const solarAdjacency = new Map<string, string[]>();
+    const queue: string[] = [];
+    for (const edge of userEdges) {
+      if (
+        solarIds.has(edge.source) &&
+        powerstationIds.has(edge.target) &&
+        handleDomain('powerstation', edge.targetHandle, 'target') === 'Solar'
+      ) {
+        if (!powerstationSolarIds.has(edge.source)) {
+          powerstationSolarIds.add(edge.source);
+          queue.push(edge.source);
+        }
+      } else if (solarIds.has(edge.source) && solarIds.has(edge.target)) {
+        const fromSource = solarAdjacency.get(edge.source) ?? [];
+        fromSource.push(edge.target);
+        solarAdjacency.set(edge.source, fromSource);
+        const fromTarget = solarAdjacency.get(edge.target) ?? [];
+        fromTarget.push(edge.source);
+        solarAdjacency.set(edge.target, fromTarget);
+      }
+    }
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const neighbor of solarAdjacency.get(current) ?? []) {
+        if (!powerstationSolarIds.has(neighbor)) {
+          powerstationSolarIds.add(neighbor);
+          queue.push(neighbor);
+        }
+      }
+    }
+  }
+  const houseSolars = solars.filter((s) => !powerstationSolarIds.has(s.id));
 
   let mpptNode: Node | undefined;
-  if (solars.length > 0) {
+  if (houseSolars.length > 0) {
     mpptNode = (nodesByType['mpptController'] || [])[0] || (nodesByType['charger'] || [])[0];
     if (!mpptNode) {
       mpptNode = findOrCreate(
@@ -981,7 +1018,7 @@ export function performAutoWiring(
         { amps: 30 }
       );
     }
-    const totalSolarWatts = solars.reduce(
+    const totalSolarWatts = houseSolars.reduce(
       (sum, n) => addWatts(sum, quantityOr(n.data?.watts, watts, ZERO_WATTS)),
       ZERO_WATTS
     );
@@ -1382,8 +1419,8 @@ export function performAutoWiring(
     }
   }
 
-  if (solars.length > 0 && mpptNode) {
-    for (const solar of solars) {
+  if (houseSolars.length > 0 && mpptNode) {
+    for (const solar of houseSolars) {
       addDcEdge(
         newEdges,
         dcEdges,
