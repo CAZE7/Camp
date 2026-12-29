@@ -76,10 +76,10 @@ import { cableIzFor, type ResolvedCableConditions } from '../cableConditions';
 import { countDistinctConduitCircuits } from '../conduitAssignments';
 import type { AuditEventDetails } from './types';
 import {
+  cachedUpstreamChain,
   effectiveOvercurrentDevice,
   protectionsOnCable,
   sortedCables,
-  upstreamChain,
   type OvercurrentPlacement,
   type UpstreamChain,
   type UpstreamDevice,
@@ -122,7 +122,6 @@ function protectingPlacements(
   });
 }
 import { SELECTIVITY_RATIO_HEURISTIC, selectivityByEnergy } from './physics';
-import { buildPortGraph } from './topology';
 import type { AuditEvent, CableModel, CheckResult, ProtectionPlacement } from './types';
 
 /** Vergleichstoleranz der Ungleichungen (reine Fließkommagrenze, keine Toleranz auf die Norm). */
@@ -524,7 +523,6 @@ export function checkIbInIz(context: PassContext): CheckResult {
   const ruleId = 'AMP-001-ib-in-iz' as const;
   const events: AuditEvent[] = [];
   let evaluated = 0;
-  const portGraph = buildPortGraph(context.graph);
 
   for (const cable of sortedCables(context.graph)) {
     const entity = { kind: 'edge' as const, id: cable.edgeId };
@@ -639,7 +637,7 @@ export function checkIbInIz(context: PassContext): CheckResult {
       );
     }
 
-    const chain = upstreamChain(context.graph, portGraph, cable);
+    const chain = cachedUpstreamChain(context, cable);
     const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
     const effective = effectiveOvercurrentDevice(cable, chain, fromIsMainSwitch);
     if (!effective) {
@@ -731,7 +729,6 @@ export function checkI2VsIz(context: PassContext): CheckResult {
   const ruleId = 'AMP-002-i2-vs-iz' as const;
   const events: AuditEvent[] = [];
   let evaluated = 0;
-  const portGraph = buildPortGraph(context.graph);
 
   for (const cable of sortedCables(context.graph)) {
     // Nur das WIRKSAME Organ dieses Leiterabschnitts wird gegen dessen
@@ -741,7 +738,7 @@ export function checkI2VsIz(context: PassContext): CheckResult {
     const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
     const placement = effectiveOvercurrentDevice(
       cable,
-      upstreamChain(context.graph, portGraph, cable),
+      cachedUpstreamChain(context, cable),
       fromIsMainSwitch
     );
     if (!placement) continue;
@@ -1149,7 +1146,6 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
   const events: AuditEvent[] = [];
   let evaluated = 0;
   const batteries: Node[] = context.nodes.filter((node) => node.type === 'battery');
-  const portGraph = buildPortGraph(context.graph);
 
   if (batteries.length === 0) {
     // Keine DC-Quelle im Plan ⇒ keine Abschaltvermögensprüfung (nicht anwendbar).
@@ -1166,11 +1162,7 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     // Kurzschlussstrom einer unverbundenen Batteriebank im selben Plan.
     if (cable.dcIslandStatus === 'no-battery') continue;
     const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const placements = protectingPlacements(
-      cable,
-      upstreamChain(context.graph, portGraph, cable),
-      fromIsMainSwitch
-    );
+    const placements = protectingPlacements(cable, cachedUpstreamChain(context, cable), fromIsMainSwitch);
     for (const placement of dedupeByHost(placements)) {
       const device = placement.device;
       if (!(device.ratedCurrentA > 0)) continue;
@@ -1336,14 +1328,14 @@ export function checkSelectivity(context: PassContext): CheckResult {
   const ruleId = 'AMP-005-selectivity' as const;
   const events: AuditEvent[] = [];
   let evaluated = 0;
-  const portGraph = buildPortGraph(context.graph);
 
   for (const cable of sortedCables(context.graph)) {
-    const chain = upstreamChain(context.graph, portGraph, cable);
     const own = dedupeByHost(cable.protections);
     if (own.length === 0) continue;
     const downstream = own[0];
     if (!downstream) continue;
+
+    const chain = cachedUpstreamChain(context, cable);
 
     const upstream = chain.devices
       .filter(isOvercurrentUpstream)

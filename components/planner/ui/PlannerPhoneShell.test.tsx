@@ -115,10 +115,20 @@ vi.mock('../utils/verificationWarnings', async (importOriginal) => {
     // auf 'good' — das fiel nicht auf, solange die Hülle kein Siegel rendert.
     verificationSummary: () => ({
       label: 'Alles geprüft',
+      headline: 'Alle geprüften Regeln sind erfüllt.',
       tone: 'ok',
+      passed: 28,
+      failed: 0,
+      unprovable: 0,
       exercised: 28,
       notApplicable: 11,
       decisionRatio: 0.89,
+      passes: [],
+      notAppliedRules: [],
+      limitations: [],
+      certificateHash: 'cert-mock',
+      planFingerprintHash: 'plan-mock',
+      engineVersion: '1.0.0',
     }),
   };
 });
@@ -476,6 +486,77 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(within(card).getByTestId('eb-five-day-soc')).toBeInTheDocument();
+  });
+
+  it('Prüfung: zeigt im Elektrikmodus Verdikt, nächsten Schritt und Prüfsiegel und blendet sie im Wassermodus zugunsten von Wasser-Hinweisen aus', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer
+        view="pruefung"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('phone-check-verdict')).toHaveTextContent('Alles geprüft');
+    expect(screen.getByText('Als Nächstes: Verbraucher ergänzen.')).toBeInTheDocument();
+    const sealToggle = screen.getByTestId('verification-seal-toggle');
+    expect(sealToggle).toBeInTheDocument();
+    expect(screen.queryByTestId('phone-check-water-note')).not.toBeInTheDocument();
+
+    // Siegel-Popover im Elektrikmodus öffnen und anschließend in den Wassermodus wechseln:
+    // Das Siegel und sein offenes Popover müssen ausgehängt werden.
+    fireEvent.click(sealToggle);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    planState.viewMode = 'water';
+    planState.waterWarning = 'Rückschlagventil nach der Druckpumpe fehlt.';
+    rerender(
+      <PlannerPhoneLayer
+        view="pruefung"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('phone-check-verdict')).not.toBeInTheDocument();
+    expect(screen.queryByText('Als Nächstes: Verbraucher ergänzen.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('verification-seal-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('phone-check-water-note')).toHaveTextContent(
+      'Im Wasserplan gibt es kein elektrisches Prüfsiegel'
+    );
+    expect(screen.getByTestId('phone-check-list')).toHaveTextContent(
+      'Rückschlagventil nach der Druckpumpe fehlt.'
+    );
+    expect(
+      screen.getByText(
+        'Wasserplan: Es gelten die Wasser-Hinweise; die elektrische Trassenprüfung läuft hier nicht.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('Prüfung: leerer Wasserplan zeigt „Keine offenen Befunde.“ ohne elektrisches Verdikt', () => {
+    planState.viewMode = 'water';
+    planState.waterNodes = [];
+    planState.waterEdges = [];
+    planState.waterWarning = null;
+
+    render(
+      <PlannerPhoneLayer
+        view="pruefung"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Keine offenen Befunde.')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-check-water-note')).toBeInTheDocument();
+    expect(screen.queryByTestId('phone-check-verdict')).not.toBeInTheDocument();
+    expect(screen.queryByText('Als Nächstes: Verbraucher ergänzen.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('verification-seal-toggle')).not.toBeInTheDocument();
   });
 
   it('Mehr: jede Aktion genau einmal, mit den Kennungen des Desktops inklusive SVG-Export, Teilen und Zwischenablage', () => {
@@ -1150,6 +1231,77 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     );
     for (const { testId } of exportRows) {
       expect(screen.getByTestId(testId)).toHaveTextContent(PLANNER_DISABLED_COPY.emptyPlanHint);
+      expect(screen.getByTestId(testId)).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyPlanHint);
     }
+  });
+
+  it('Mehr: zeigt zentrale Sperrbegründungen und title-Attribute für Kopieren, Einfügen, Duplizieren, Kabelplan und Einführung', () => {
+    // 1. Leere Auswahl und leere Zwischenablage im Detailplan
+    planState.viewMode = 'electric';
+    planState.planView = 'detail';
+    planState.readOnlyShare = false;
+    actionSpies.copyDisabled = true;
+    actionSpies.pasteDisabled = true;
+    actionSpies.duplicateDisabled = true;
+
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const copyBtn = screen.getByTestId('action-copy');
+    const pasteBtn = screen.getByTestId('action-paste');
+    const duplicateBtn = screen.getByTestId('action-duplicate');
+    expect(copyBtn).toBeDisabled();
+    expect(copyBtn).toHaveTextContent(PLANNER_DISABLED_COPY.noNodeSelectionReason);
+    expect(copyBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.noNodeSelectionReason);
+    expect(pasteBtn).toBeDisabled();
+    expect(pasteBtn).toHaveTextContent(PLANNER_DISABLED_COPY.emptyClipboardReason);
+    expect(pasteBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyClipboardReason);
+    expect(duplicateBtn).toBeDisabled();
+    expect(duplicateBtn).toHaveTextContent(PLANNER_DISABLED_COPY.noNodeSelectionReason);
+    expect(duplicateBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.noNodeSelectionReason);
+
+    // Aktive Zeilen tragen kein title-Attribut
+    const kabelplanActive = screen.getByTestId('action-kabelplan');
+    expect(kabelplanActive).not.toBeDisabled();
+    expect(kabelplanActive).not.toHaveAttribute('title');
+    const onboardingActive = screen.getByTestId('phone-onboarding');
+    expect(onboardingActive).not.toBeDisabled();
+    expect(onboardingActive).not.toHaveAttribute('title');
+
+    // 2. Einlinien-Ansicht → Detailplan-Grund hat Vorrang und setzt title
+    planState.planView = 'single-line';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const testId of ['action-copy', 'action-paste', 'action-duplicate']) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+      expect(btn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    }
+
+    // 3. Wasserplan → Kabelplan gesperrt mit zentralem Grund und title
+    planState.viewMode = 'water';
+    planState.planView = 'detail';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    const kabelplanWater = screen.getByTestId('action-kabelplan');
+    expect(kabelplanWater).toBeDisabled();
+    expect(kabelplanWater).toHaveTextContent(PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+    expect(kabelplanWater).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+
+    // 4. Schreibgeschützte Teilen-Ansicht → Einführung zeigt Schreibschutz-Grund und title
+    planState.viewMode = 'electric';
+    planState.readOnlyShare = true;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    const onboardingReadOnly = screen.getByTestId('phone-onboarding');
+    expect(onboardingReadOnly).toBeDisabled();
+    expect(onboardingReadOnly).toHaveTextContent(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(onboardingReadOnly).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+    planState.readOnlyShare = false;
   });
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type FocusEvent,
   type KeyboardEvent,
   type RefObject,
   useCallback,
@@ -31,6 +32,37 @@ import {
  * Durchsucht platzierte Bauteile und Leitungen im aktiven Planmodus (Elektrik
  * oder Wasser) und springt per `focusElement` direkt auf den gewählten Treffer.
  */
+export type CanvasSearchSessionState = {
+  open: boolean;
+  query: string;
+  activeIndex: number;
+  hasFocusedCurrent: boolean;
+  previousFocus: HTMLElement | null;
+  restoreInputFocus: boolean;
+};
+
+export type CanvasSearchSession = {
+  getState: () => Readonly<CanvasSearchSessionState>;
+  patch: (partial: Partial<CanvasSearchSessionState>) => void;
+};
+
+export function createCanvasSearchSession(): CanvasSearchSession {
+  let state: CanvasSearchSessionState = {
+    open: false,
+    query: '',
+    activeIndex: 0,
+    hasFocusedCurrent: false,
+    previousFocus: null,
+    restoreInputFocus: false,
+  };
+  return {
+    getState: () => state,
+    patch: (partial) => {
+      state = { ...state, ...partial };
+    },
+  };
+}
+
 type CanvasSearchBarProps = {
   /**
    * `slot`: sitzt im koordinierten oberen Canvas-HUD-Raster linksbündig
@@ -39,6 +71,12 @@ type CanvasSearchBarProps = {
    * Stromkreise-Ansicht oder im isolierten Komponententest).
    */
   variant?: 'floating' | 'slot';
+  /**
+   * Optionale Sitzung des übergeordneten Canvas-Containers, damit
+   * Suchzustand und Fokus beim Wechsel zwischen Stromkreise-Tabelle und
+   * ReactFlow-Ansicht erhalten bleiben, ohne Re-Renders im Parent auszulösen.
+   */
+  session?: CanvasSearchSession;
 };
 
 type CanvasSearchPanelProps = {
@@ -48,6 +86,7 @@ type CanvasSearchPanelProps = {
   onClose: () => void;
   containerRef: RefObject<HTMLDivElement | null>;
   inputRef: RefObject<HTMLInputElement | null>;
+  session?: CanvasSearchSession;
 };
 
 function isFocusableVisible(element: HTMLElement): boolean {
@@ -91,10 +130,11 @@ function CanvasSearchPanel({
   onClose,
   containerRef,
   inputRef,
+  session,
 }: CanvasSearchPanelProps) {
   const instanceId = useId();
-  const [activeIndex, setActiveIndex] = useState(0);
-  const hasFocusedCurrentRef = useRef(false);
+  const [activeIndex, setActiveIndex] = useState(() => Math.max(0, session?.getState().activeIndex ?? 0));
+  const hasFocusedCurrentRef = useRef(session?.getState().hasFocusedCurrent ?? false);
 
   const { viewMode, planView, electricalRevision } = usePlannerStore(
     useShallow((state) => ({
@@ -130,14 +170,25 @@ function CanvasSearchPanel({
 
   const matches = useMemo(() => searchCanvasElements(query, graphSource), [query, graphSource]);
 
-  const safeActiveIndex = matches.length === 0 ? -1 : Math.min(activeIndex, matches.length - 1);
+  const safeActiveIndex = matches.length === 0 ? -1 : Math.max(0, Math.min(activeIndex, matches.length - 1));
 
-  const focusMatch = useCallback((match: CanvasSearchMatch | undefined, index: number) => {
-    if (!match) return;
-    setActiveIndex(index);
-    hasFocusedCurrentRef.current = true;
-    usePlannerStore.getState().focusElement(match.id, match.elementType);
-  }, []);
+  useEffect(() => {
+    if (!session) return;
+    if (safeActiveIndex >= 0 && session.getState().activeIndex !== safeActiveIndex) {
+      session.patch({ activeIndex: safeActiveIndex });
+    }
+  }, [safeActiveIndex, session]);
+
+  const focusMatch = useCallback(
+    (match: CanvasSearchMatch | undefined, index: number) => {
+      if (!match) return;
+      setActiveIndex(index);
+      hasFocusedCurrentRef.current = true;
+      session?.patch({ activeIndex: index, hasFocusedCurrent: true });
+      usePlannerStore.getState().focusElement(match.id, match.elementType);
+    },
+    [session]
+  );
 
   const stepMatch = useCallback(
     (direction: 1 | -1, fromKeyboard: boolean) => {
@@ -158,6 +209,19 @@ function CanvasSearchPanel({
     onQueryChange(nextQuery);
     setActiveIndex(0);
     hasFocusedCurrentRef.current = false;
+    session?.patch({ activeIndex: 0, hasFocusedCurrent: false });
+  };
+
+  const handleContainerFocus = () => {
+    session?.patch({ restoreInputFocus: true });
+  };
+
+  const handleContainerBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const nextTarget = event.relatedTarget;
+    if (nextTarget instanceof Node && containerRef.current?.contains(nextTarget)) {
+      return;
+    }
+    session?.patch({ restoreInputFocus: false });
   };
 
   const handleContainerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -209,6 +273,8 @@ function CanvasSearchPanel({
       data-testid="canvas-search-bar"
       role="search"
       aria-label="Im Plan suchen"
+      onFocus={handleContainerFocus}
+      onBlur={handleContainerBlur}
       onKeyDown={handleContainerKeyDown}
       className={positionClass}
     >
@@ -348,33 +414,32 @@ function CanvasSearchPanel({
   );
 }
 
-export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps = {}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
+export function CanvasSearchBar({ variant = 'floating', session }: CanvasSearchBarProps = {}) {
+  const [open, setOpen] = useState(() => session?.getState().open ?? false);
+  const [query, setQuery] = useState(() => session?.getState().query ?? '');
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const openRafRef = useRef<number | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(session?.getState().previousFocus ?? null);
+  const pendingFocusModeRef = useRef<'none' | 'select' | 'focus'>(
+    session?.getState().open && session.getState().restoreInputFocus ? 'focus' : 'none'
+  );
   const openRef = useRef(open);
 
-  useEffect(() => {
-    openRef.current = open;
-    usePlannerStore.getState().setCanvasSearchOpen?.(open);
-    window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open } }));
-  }, [open]);
+  const setPreviousFocus = useCallback(
+    (element: HTMLElement | null) => {
+      previousFocusRef.current = element;
+      session?.patch({ previousFocus: element });
+    },
+    [session]
+  );
 
-  useEffect(() => {
-    return () => {
-      if (openRafRef.current !== null) {
-        window.cancelAnimationFrame(openRafRef.current);
-        openRafRef.current = null;
-      }
-      if (openRef.current) {
-        usePlannerStore.getState().setCanvasSearchOpen?.(false);
-        window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open: false } }));
-      }
-    };
-  }, []);
+  const handleQueryChange = useCallback(
+    (nextQuery: string) => {
+      session?.patch({ query: nextQuery });
+      setQuery(nextQuery);
+    },
+    [session]
+  );
 
   const focusInputAndSelect = useCallback(() => {
     const input = inputRef.current;
@@ -383,9 +448,48 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
     input.select();
   }, []);
 
+  useEffect(() => {
+    openRef.current = open;
+    session?.patch({ open });
+    usePlannerStore.getState().setCanvasSearchOpen?.(open);
+    window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open } }));
+  }, [open, session]);
+
+  useEffect(() => {
+    if (!open) return;
+    const mode = pendingFocusModeRef.current;
+    if (mode === 'none') return;
+    pendingFocusModeRef.current = 'none';
+    if (mode === 'select') {
+      focusInputAndSelect();
+      return;
+    }
+    const active = document.activeElement;
+    const focusMovedOutside =
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement &&
+      !(containerRef.current?.contains(active) ?? false);
+    if (focusMovedOutside) {
+      session?.patch({ restoreInputFocus: false });
+      return;
+    }
+    inputRef.current?.focus({ preventScroll: true });
+  }, [focusInputAndSelect, open, session]);
+
+  useEffect(() => {
+    return () => {
+      pendingFocusModeRef.current = 'none';
+      if (!session && openRef.current) {
+        usePlannerStore.getState().setCanvasSearchOpen?.(false);
+        window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open: false } }));
+      }
+    };
+  }, [session]);
+
   const restorePreviousFocus = useCallback(() => {
     const previous = previousFocusRef.current;
-    previousFocusRef.current = null;
+    setPreviousFocus(null);
     if (
       previous &&
       document.body.contains(previous) &&
@@ -395,37 +499,38 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
     ) {
       previous.focus({ preventScroll: true });
     }
-  }, []);
+  }, [setPreviousFocus]);
 
-  const cancelPendingOpenFocus = useCallback(() => {
-    if (openRafRef.current !== null) {
-      window.cancelAnimationFrame(openRafRef.current);
-      openRafRef.current = null;
-    }
-  }, []);
+  const resetClosedSession = useCallback(() => {
+    session?.patch({
+      open: false,
+      activeIndex: 0,
+      hasFocusedCurrent: false,
+      restoreInputFocus: false,
+    });
+  }, [session]);
 
   useEffect(() => {
     const handleOpen = () => {
       if (openRef.current) {
+        session?.patch({ restoreInputFocus: true });
         focusInputAndSelect();
         return;
       }
       const active = document.activeElement;
-      previousFocusRef.current =
+      setPreviousFocus(
         active instanceof HTMLElement && active !== document.body && active !== document.documentElement
           ? active
-          : null;
+          : null
+      );
       openRef.current = true;
+      session?.patch({ open: true, restoreInputFocus: true });
+      pendingFocusModeRef.current = 'select';
       setOpen(true);
-      cancelPendingOpenFocus();
-      openRafRef.current = window.requestAnimationFrame(() => {
-        openRafRef.current = null;
-        focusInputAndSelect();
-      });
     };
     const handleCloseEvent = () => {
       if (!openRef.current) return;
-      cancelPendingOpenFocus();
+      pendingFocusModeRef.current = 'none';
       const active = document.activeElement;
       const focusMovedOutside =
         active instanceof HTMLElement &&
@@ -433,11 +538,12 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
         active !== document.documentElement &&
         !(containerRef.current?.contains(active) ?? false);
       if (focusMovedOutside) {
-        previousFocusRef.current = null;
+        setPreviousFocus(null);
       } else {
         restorePreviousFocus();
       }
       openRef.current = false;
+      resetClosedSession();
       setOpen(false);
     };
     window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
@@ -446,14 +552,15 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
       window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, handleOpen);
       window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, handleCloseEvent);
     };
-  }, [cancelPendingOpenFocus, focusInputAndSelect, restorePreviousFocus]);
+  }, [focusInputAndSelect, resetClosedSession, restorePreviousFocus, session, setPreviousFocus]);
 
   const handleClose = useCallback(() => {
-    cancelPendingOpenFocus();
+    pendingFocusModeRef.current = 'none';
     restorePreviousFocus();
     openRef.current = false;
+    resetClosedSession();
     setOpen(false);
-  }, [cancelPendingOpenFocus, restorePreviousFocus]);
+  }, [resetClosedSession, restorePreviousFocus]);
 
   if (!open) return null;
 
@@ -461,10 +568,11 @@ export function CanvasSearchBar({ variant = 'floating' }: CanvasSearchBarProps =
     <CanvasSearchPanel
       variant={variant}
       query={query}
-      onQueryChange={setQuery}
+      onQueryChange={handleQueryChange}
       onClose={handleClose}
       containerRef={containerRef}
       inputRef={inputRef}
+      session={session}
     />
   );
 }

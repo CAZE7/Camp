@@ -14,6 +14,7 @@
 
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from './converterEfficiency';
 import { ELECTROBLOCK_DEFAULTS } from './electroblock';
+import { PRESET_MANAGED_KEYS_BY_TYPE, type HardwarePresetNodeType } from './hardwarePresetMetadata';
 
 /** Übliche MPP-Betriebsspannung (V) zur Ableitung des Solar-Arbeitsstroms. */
 export const DEFAULT_SOLAR_VOLTAGE = 18;
@@ -126,4 +127,93 @@ export function getComponentDefaults(
   }
 
   return BUILTIN_COMPONENT_DEFAULTS[type as DefaultedComponentType];
+}
+
+function positiveFiniteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/**
+ * Liefert die beim Platzieren (`addNode`) anzuwendenden Standardwerte für
+ * `node.data`:
+ *
+ * - Enthält `sanitizedInitial` eine nicht-leere `presetId`, werden alle
+ *   preset-verwalteten Datenblatt-Schlüssel aus `PRESET_MANAGED_KEYS_BY_TYPE[type]`
+ *   aus den generischen Defaults herausgefiltert, damit weggelassene
+ *   Preset-Felder (z. B. `solar.amps` oder `inverter.hasTransferSwitch`) nicht
+ *   durch generische Defaults überschrieben werden — identisch zu
+ *   `buildHardwarePresetPatch`. Nicht-verwaltete Plan-Kontext-Defaults (z. B.
+ *   `slot1Label`–`slot4Label` auf `fusedBusbar` oder `trennrelaisDisabled`,
+ *   `trennrelaisMode`, `shuntRouting` auf `electroblock`) bleiben erhalten.
+ * - Ausnahme `busbar`: Ist `role` im Preset nicht gesetzt, bleibt der
+ *   Standardwert `'positive'` erhalten (Parität zu `buildHardwarePresetPatch`).
+ * - Für Nicht-Preset-`solar`-Platzierungen mit explizit positiver `vmp` oder
+ *   Legacy-`voltage` wird der Standard-Arbeitsstrom `amps` aus dieser Spannung
+ *   statt pauschal aus `DEFAULT_SOLAR_VOLTAGE` (18 V) abgeleitet; bei reiner
+ *   Legacy-`voltage` ohne `vmp` wird kein generisches `vmp: 18` injiziert.
+ */
+export function getPlacementDefaults(
+  type: string,
+  sanitizedInitial?: Readonly<Record<string, unknown>>,
+  wattsOverride?: number
+): Readonly<Record<string, unknown>> | undefined {
+  if (!Object.prototype.hasOwnProperty.call(BUILTIN_COMPONENT_DEFAULTS, type)) {
+    return undefined;
+  }
+
+  const hasPresetId =
+    typeof sanitizedInitial?.presetId === 'string' && sanitizedInitial.presetId.trim() !== '';
+
+  if (hasPresetId) {
+    const baseDefaults = getComponentDefaults(type, wattsOverride);
+    if (!baseDefaults) return undefined;
+
+    const managedKeys = Object.prototype.hasOwnProperty.call(PRESET_MANAGED_KEYS_BY_TYPE, type)
+      ? PRESET_MANAGED_KEYS_BY_TYPE[type as HardwarePresetNodeType]
+      : undefined;
+
+    if (!managedKeys || managedKeys.length === 0) {
+      return baseDefaults;
+    }
+
+    const managedSet = new Set(managedKeys);
+    const filtered: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(baseDefaults)) {
+      if (managedSet.has(key)) continue;
+      filtered[key] = value;
+    }
+
+    if (type === 'busbar' && sanitizedInitial?.role === undefined) {
+      filtered.role = BUILTIN_COMPONENT_DEFAULTS.busbar.role;
+    }
+
+    return Object.keys(filtered).length > 0 ? filtered : undefined;
+  }
+
+  if (type === 'solar') {
+    const initialWatts =
+      typeof sanitizedInitial?.watts === 'number' && Number.isFinite(sanitizedInitial.watts)
+        ? sanitizedInitial.watts
+        : undefined;
+    const panelWatts = wattsOverride ?? initialWatts ?? BUILTIN_COMPONENT_DEFAULTS.solar.watts;
+    const explicitVmp = positiveFiniteNumber(sanitizedInitial?.vmp);
+    const legacyVoltage =
+      explicitVmp === undefined ? positiveFiniteNumber(sanitizedInitial?.voltage) : undefined;
+    const voltageForAmps = explicitVmp ?? legacyVoltage ?? DEFAULT_SOLAR_VOLTAGE;
+
+    if (legacyVoltage !== undefined) {
+      return {
+        amps: solarAmpsForWatts(panelWatts, voltageForAmps),
+        watts: panelWatts,
+      };
+    }
+
+    return {
+      vmp: explicitVmp ?? DEFAULT_SOLAR_VOLTAGE,
+      amps: solarAmpsForWatts(panelWatts, voltageForAmps),
+      watts: panelWatts,
+    };
+  }
+
+  return getComponentDefaults(type, wattsOverride);
 }

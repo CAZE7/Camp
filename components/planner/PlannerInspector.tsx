@@ -153,6 +153,8 @@ function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
   });
   const capabilities = usePlannerStore(selectPlannerCapabilities);
   const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
+  const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const canArrangeNodes = capabilities.canMutatePlan && !isCircuitsView;
 
   const handleChangeIntent = React.useCallback(
     (id: string, intent: 'auto' | 'user' | 'locked') => {
@@ -183,19 +185,11 @@ function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
           onChangeFuseI2={handleChangeFuseI2}
           onChangeAcProtection={handleChangeAcProtection}
           onChangeIntent={handleChangeIntent}
-          onChangeLockedWaypoints={
-            readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
-              ? undefined
-              : setEdgeLockedWaypoints
-          }
-          onReconnectEdge={
-            readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
-              ? undefined
-              : reconnectEdge
-          }
-          allowRouteReset={!(viewMode === 'electric' && planView === 'single-line')}
-          onAlign={alignSelectedNodes}
-          onDistribute={distributeSelectedNodes}
+          onChangeLockedWaypoints={capabilities.canEditDetailTopology ? setEdgeLockedWaypoints : undefined}
+          onReconnectEdge={capabilities.canEditDetailTopology ? reconnectEdge : undefined}
+          allowRouteReset={capabilities.canEditDetailTopology}
+          onAlign={canArrangeNodes ? alignSelectedNodes : undefined}
+          onDistribute={canArrangeNodes ? distributeSelectedNodes : undefined}
           onDuplicate={capabilities.canEditGraphElements ? duplicateSelected : undefined}
           onDelete={capabilities.canEditGraphElements ? deleteSelected : undefined}
           onUpdateNodeData={updateNodeData}

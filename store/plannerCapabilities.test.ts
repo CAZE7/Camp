@@ -468,6 +468,7 @@ describe('resolvePlannerDisabledReasons', () => {
     expect(emptyPlan.copyOrDuplicate).toBe(PLANNER_DISABLED_COPY.noNodeSelectionReason);
     expect(emptyPlan.paste).toBe(PLANNER_DISABLED_COPY.emptyClipboardReason);
     expect(emptyPlan.deleteSelection).toBe(PLANNER_DISABLED_COPY.noSelectionReason);
+    expect(emptyPlan.inspectSelection).toBe(PLANNER_DISABLED_COPY.noSelectionReason);
     expect(emptyPlan.align).toBe(PLANNER_DISABLED_COPY.alignMinSelectionReason);
     expect(emptyPlan.distribute).toBe(PLANNER_DISABLED_COPY.distributeMinSelectionReason);
 
@@ -484,5 +485,31 @@ describe('resolvePlannerDisabledReasons', () => {
     expect(busyExport.autoWire).toBe(PLANNER_DISABLED_COPY.busyReason);
     expect(busyExport.align).toBeUndefined();
     expect(busyExport.distribute).toBe(PLANNER_DISABLED_COPY.distributeMinSelectionReason);
+  });
+
+  it('keeps inspectSelection independent of readOnlyShare, viewMode, and planView', () => {
+    for (const readOnlyShare of [false, true]) {
+      for (const viewMode of ['electric', 'water'] as const) {
+        for (const planView of ['detail', 'single-line', 'circuits'] as const) {
+          expect(
+            resolvePlannerDisabledReasons({
+              readOnlyShare,
+              viewMode,
+              planView,
+              hasSelection: false,
+            }).inspectSelection
+          ).toBe(PLANNER_DISABLED_COPY.noSelectionReason);
+
+          expect(
+            resolvePlannerDisabledReasons({
+              readOnlyShare,
+              viewMode,
+              planView,
+              hasSelection: true,
+            }).inspectSelection
+          ).toBeUndefined();
+        }
+      }
+    }
   });
 });

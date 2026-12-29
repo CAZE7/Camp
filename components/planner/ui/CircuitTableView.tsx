@@ -221,7 +221,7 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
     }
     return (
       <span
-        className={`text-ok inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium ${
+        className={`inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-ok ${
           compact ? 'border border-rule bg-surface-panel px-2 py-0.5 font-semibold' : ''
         }`}
       >
@@ -442,7 +442,7 @@ export function CircuitTableView({ returnCanvasView = 'detail', headerControls }
               <span aria-hidden="true" className="text-ink-soft">
                 ·
               </span>
-              <span className="text-ok font-semibold">{tableData.totals.okCount} OK</span>
+              <span className="font-semibold text-ok">{tableData.totals.okCount} OK</span>
               {tableData.totals.warningCount > 0 && (
                 <>
                   <span aria-hidden="true" className="text-ink-soft">

@@ -27,6 +27,7 @@ import { getEdgeDomain } from '../../lib/electrical';
 import { isFuseType } from '../../lib/shortCircuit';
 import { evaluateConnection as evaluateConnectionRule } from '../../lib/connectionRules'; // ARCH-002
 import { allowedPoleForNode, busbarRoleOf, handlePolarity } from '../../lib/domain/connectionPolicy';
+import { isEdgeDataFieldValid } from '../../lib/edgeSchema';
 import {
   isNodeDataFieldValid,
   sanitizeNodeDataBySchema,
@@ -62,7 +63,7 @@ import {
 } from '../../lib/domain/cableEdgeData';
 import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
 import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
-import { getComponentDefaults } from '../../lib/domain/componentDefaults';
+import { getPlacementDefaults } from '../../lib/domain/componentDefaults';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
 import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
@@ -1145,6 +1146,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   alignSelectedNodes: (mode: AlignMode) => {
     const current = get();
     if (current.readOnlyShare) return;
+    if (current.viewMode !== 'water' && current.planView === 'circuits') return;
     const isWater = current.viewMode === 'water';
     const domainNodes = isWater ? current.waterNodes : current.nodes;
     const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
@@ -1169,6 +1171,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   distributeSelectedNodes: (mode: DistributeMode) => {
     const current = get();
     if (current.readOnlyShare) return;
+    if (current.viewMode !== 'water' && current.planView === 'circuits') return;
     const isWater = current.viewMode === 'water';
     const domainNodes = isWater ? current.waterNodes : current.nodes;
     const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
@@ -1348,7 +1351,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   },
   handleChangeLength: (id, length) =>
     set((state) => {
-      if (state.readOnlyShare) return state;
+      if (state.readOnlyShare || !isEdgeDataFieldValid('length', length)) return state;
       const targetIds = expandSingleLineEdgeIds(state, [id]);
       return withHistoryIfChanged(
         state,
@@ -1374,7 +1377,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     }),
   handleChangeCrossSection: (id, crossSection) =>
     set((state) => {
-      if (state.readOnlyShare || !Number.isFinite(crossSection) || crossSection <= 0) return state;
+      if (state.readOnlyShare || !isEdgeDataFieldValid('crossSection', crossSection)) return state;
       const targetIds = expandSingleLineEdgeIds(state, [id]);
       return withHistoryIfChanged(
         state,
@@ -1387,38 +1390,33 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       );
     }),
   handleChangeFuseSize: (id, fuseSize) =>
-    set((state) =>
-      state.readOnlyShare
-        ? state
-        : withHistoryIfChanged(
-            state,
-            withElectricalRevisionIfChanged(state, {
-              // Eine andere Nennstromstärke ist ein anderes Produkt — ein alter
-              // Datenblatt-Prüfstrom darf nicht stillschweigend weiter gelten.
-              edges: state.edges.map((e) =>
-                e.id === id ? { ...e, data: { ...e.data!, fuseSize, i2A: undefined } } : e
-              ),
-            }),
-            `edge-fuse-size:${id}`
-          )
-    ),
+    set((state) => {
+      if (state.readOnlyShare || !isEdgeDataFieldValid('fuseSize', fuseSize)) return state;
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          // Eine andere Nennstromstärke ist ein anderes Produkt — ein alter
+          // Datenblatt-Prüfstrom darf nicht stillschweigend weiter gelten.
+          edges: state.edges.map((e) =>
+            e.id === id ? { ...e, data: { ...e.data!, fuseSize, i2A: undefined } } : e
+          ),
+        }),
+        `edge-fuse-size:${id}`
+      );
+    }),
   handleChangeFuseOffset: (id, fuseOffset) =>
-    set((state) =>
-      state.readOnlyShare
-        ? state
-        : withHistoryIfChanged(
-            state,
-            withElectricalRevisionIfChanged(state, {
-              // AUDIT ELE-004: Nur endliche, nicht-negative Offsets speichern —
-              // ungültige Eingaben ändern den Zustand nicht.
-              edges:
-                Number.isFinite(fuseOffset) && fuseOffset >= 0
-                  ? state.edges.map((e) => (e.id === id ? { ...e, data: { ...e.data!, fuseOffset } } : e))
-                  : state.edges,
-            }),
-            `edge-fuse-offset:${id}`
-          )
-    ),
+    set((state) => {
+      // AUDIT ELE-004: Nur schema-gültige Offsets speichern —
+      // ungültige Eingaben ändern den Zustand und den Verlauf nicht.
+      if (state.readOnlyShare || !isEdgeDataFieldValid('fuseOffset', fuseOffset)) return state;
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((e) => (e.id === id ? { ...e, data: { ...e.data!, fuseOffset } } : e)),
+        }),
+        `edge-fuse-offset:${id}`
+      );
+    }),
   applyAutoFixPlan: (patches) => {
     let appliedCount = 0;
     set((state) => {
@@ -1514,45 +1512,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   handleChangeCableConditions: (id, patch) =>
     set((state) => {
       if (state.readOnlyShare) return state;
-      const validCondition =
-        patch.installationCondition === undefined ||
-        [
-          'reference',
-          'interior-single',
-          'interior-bundle',
-          'cavity',
-          'engine-bay',
-          'roof-solar',
-          'custom',
-          'datasheet',
-        ].includes(patch.installationCondition);
-      const validInsulation =
-        patch.cableInsulation === undefined ||
-        patch.cableInsulation === 'FLRY-B' ||
-        patch.cableInsulation === 'FLR2X-B';
-      const validNumbers = [patch.ambientC, patch.bundledCircuits, patch.manufacturerIzA].every(
-        (value) => value === undefined || (typeof value === 'number' && Number.isFinite(value))
-      );
       // Dieselben Grenzen wie EDGE_DATA_SCHEMA: ein Wert, den der Import
       // ohnehin verwerfen würde, darf erst gar nicht in den Plan geschrieben
       // werden. Physisch unzulässige, aber schema-gültige Temperaturen
       // (z. B. 95 °C bei PVC) bleiben absichtlich sichtbar: Inspector und
       // Prüfbericht melden sie als Fehler/UNVERIFIABLE (Regel M).
-      const validAmbient = patch.ambientC === undefined || (patch.ambientC >= -40 && patch.ambientC <= 120);
+      const validCondition = isEdgeDataFieldValid('installationCondition', patch.installationCondition);
+      const validInsulation = isEdgeDataFieldValid('cableInsulation', patch.cableInsulation);
+      const validAmbient = isEdgeDataFieldValid('ambientC', patch.ambientC);
       const validBundling =
-        patch.bundledCircuits === undefined ||
-        (Number.isInteger(patch.bundledCircuits) && patch.bundledCircuits >= 1 && patch.bundledCircuits <= 9);
-      const validManufacturer =
-        patch.manufacturerIzA === undefined ||
-        (patch.manufacturerIzA > 0 && patch.manufacturerIzA <= 100_000);
-      if (
-        !validCondition ||
-        !validInsulation ||
-        !validNumbers ||
-        !validAmbient ||
-        !validBundling ||
-        !validManufacturer
-      )
+        isEdgeDataFieldValid('bundledCircuits', patch.bundledCircuits) &&
+        (patch.bundledCircuits === undefined || Number.isInteger(patch.bundledCircuits));
+      const validManufacturer = isEdgeDataFieldValid('manufacturerIzA', patch.manufacturerIzA);
+      if (!validCondition || !validInsulation || !validAmbient || !validBundling || !validManufacturer)
         return state;
       const nextData = (data: Record<string, unknown>) => {
         if (patch.reset) {
@@ -1595,29 +1567,30 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       );
     }),
   handleChangeFuseI2: (id, i2A) =>
-    set((state) =>
-      state.readOnlyShare
-        ? state
-        : withHistoryIfChanged(
-            state,
-            withElectricalRevisionIfChanged(state, {
-              // Nur endliche, positive Werte speichern; 0/leer setzt den
-              // Datenblattwert zurück, dann gilt wieder die Produktnorm.
-              edges: state.edges.map((e) =>
-                e.id === id
-                  ? {
-                      ...e,
-                      data: {
-                        ...e.data!,
-                        i2A: Number.isFinite(i2A) && i2A > 0 ? i2A : undefined,
-                      },
-                    }
-                  : e
-              ),
-            }),
-            `edge-fuse-i2:${id}`
-          )
-    ),
+    set((state) => {
+      // Nur schema-gültige positive Werte speichern; 0/leer setzt den
+      // Datenblattwert zurück, dann gilt wieder die Produktnorm.
+      if (state.readOnlyShare) return state;
+      if (i2A !== 0 && !isEdgeDataFieldValid('i2A', i2A)) return state;
+      const nextI2A = i2A === 0 ? undefined : i2A;
+      return withHistoryIfChanged(
+        state,
+        withElectricalRevisionIfChanged(state, {
+          edges: state.edges.map((e) =>
+            e.id === id
+              ? {
+                  ...e,
+                  data: {
+                    ...e.data!,
+                    i2A: nextI2A,
+                  },
+                }
+              : e
+          ),
+        }),
+        `edge-fuse-i2:${id}`
+      );
+    }),
   // V2-INTENT-002: Die Absicht ist Nutzerwissen, kein abgeleiteter Zustand.
   // Geschrieben werden beide Felder, weil `edgeIntentOf` die Sperre als
   // Tatsache über dem Etikett liest: `locked` ohne `intent` wäre bei einem
@@ -2584,23 +2557,17 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
 
     const resolvedWatts =
       watts ?? (typeof sanitizedInitial?.watts === 'number' ? sanitizedInitial.watts : undefined);
-    const defaults = getComponentDefaults(type, resolvedWatts);
+    const hasPresetId =
+      typeof sanitizedInitial?.presetId === 'string' && sanitizedInitial.presetId.trim() !== '';
+    const defaults = getPlacementDefaults(type, sanitizedInitial, resolvedWatts);
     if (defaults) {
-      if (type === 'busbar') {
+      if (type === 'busbar' && !hasPresetId) {
         const inferredRole = busbarRoleOf({ ...newNode.data, label });
         newNode.data = {
           ...defaults,
           ...(inferredRole !== 'unknown' ? { role: inferredRole } : {}),
           ...newNode.data,
         };
-      } else if (
-        type === 'solar' &&
-        sanitizedInitial?.vmp === undefined &&
-        typeof sanitizedInitial?.voltage === 'number' &&
-        sanitizedInitial.voltage > 0
-      ) {
-        const { vmp: _defaultVmp, ...restDefaults } = defaults;
-        newNode.data = { ...restDefaults, ...newNode.data };
       } else {
         newNode.data = { ...defaults, ...newNode.data };
       }

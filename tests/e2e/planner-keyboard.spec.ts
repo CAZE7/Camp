@@ -310,6 +310,71 @@ test.describe('Planer-Canvas: kompletter Mini-Plan nur per Tastatur', () => {
     await expect(confirmation).toBeHidden();
   });
 
+  test('Canvas-Suche bleibt beim Sprung aus Stromkreise, beim Weiterschalten mit Enter und beim Rückwechsel erhalten', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Die Suche über Ansichts-Wechsel wird einmal im Desktop-Projekt geprüft.'
+    );
+
+    await page.addInitScript(() => {
+      localStorage.clear();
+    });
+    await page.goto('/planer/');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+
+    // Load the Wochenend template from the onboarding wizard.
+    await page.getByRole('button', { name: /Feste Vorlagen ansehen/i }).click();
+    await page
+      .getByRole('button', { name: /Wochenend/i })
+      .first()
+      .click();
+    await expect.poll(() => page.locator(NODE_SELECTOR).count()).toBeGreaterThan(2);
+
+    // Switch to Stromkreise view and open canvas search with Ctrl+F.
+    await page.getByTestId('plan-view-circuits').click();
+    await expect(page.getByTestId('circuit-table-view')).toBeVisible();
+
+    await page.keyboard.press('Control+f');
+    const searchInput = page.getByTestId('canvas-search-input');
+    await expect(searchInput).toBeVisible();
+    await expect(searchInput).toBeFocused();
+
+    // Search for a term with multiple matches in Wochenend (e.g. 12V cables/components).
+    await searchInput.fill('12V');
+    const counter = page.getByTestId('canvas-search-counter');
+    await expect(counter).toHaveText(/^1 \/ \d+$/);
+    const totalMatches = Number((await counter.innerText()).split('/')[1]?.trim());
+    expect(totalMatches).toBeGreaterThanOrEqual(2);
+
+    // Press Enter to jump to the first match: switches to Detailplan while keeping search open and focused.
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('circuit-table-view')).toBeHidden();
+    await expect(searchInput).toBeVisible();
+    await expect(searchInput).toHaveValue('12V');
+    await expect(searchInput).toBeFocused();
+    await expect(counter).toHaveText(`1 / ${totalMatches}`);
+
+    // Press Enter again to advance to the second match.
+    await page.keyboard.press('Enter');
+    await expect(counter).toHaveText(`2 / ${totalMatches}`);
+    await expect(searchInput).toBeFocused();
+
+    // Click Stromkreise in PlanViewSwitch: search stays open and focus stays on PlanViewSwitch.
+    const circuitsTab = page.getByTestId('plan-view-circuits');
+    await circuitsTab.click();
+    await expect(page.getByTestId('circuit-table-view')).toBeVisible();
+    await expect(searchInput).toBeVisible();
+    await expect(searchInput).toHaveValue('12V');
+    await expect(counter).toHaveText(`2 / ${totalMatches}`);
+    await expect(searchInput).not.toBeFocused();
+
+    // Press Escape to close the search bar cleanly.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('canvas-search-bar')).toBeHidden();
+  });
+
   test('Escape schließt nur offene Popover oder Menüleiste und bewahrt Auswahl, Kabelplan und Fokusmodus', async ({
     page,
   }, testInfo) => {

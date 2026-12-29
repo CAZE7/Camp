@@ -69,7 +69,8 @@ import {
   resolveMinimapPalette,
 } from './utils/domainFilter';
 import { CanvasDisplayOptions } from './ui/CanvasDisplayOptions';
-import { CanvasSearchBar } from './ui/CanvasSearchBar';
+import { CanvasSearchBar, createCanvasSearchSession } from './ui/CanvasSearchBar';
+import { CANVAS_SEARCH_STATE_EVENT } from './utils/canvasSearch';
 import { PlannerModeSwitch } from './ui/PlannerModeSwitch';
 import { PlanViewSwitch } from './ui/PlanViewSwitch';
 import { ZoneBandNode } from './ui/ZoneBandNode';
@@ -85,7 +86,7 @@ import { withBackboneGroup } from './utils/backboneGroup';
 import { isPresentationOnlyNode, PRESENTATION_GROUP_TYPE } from '../edges/utils/routableNodes';
 import { withNodeInteractionState } from './utils/nodeInteractionState';
 import { withBauteilAria } from './utils/bauteilAria';
-import { withLeitungAria } from './utils/leitungAria';
+import { applyLeitungAria } from './utils/leitungAria';
 import { BackboneGroupNode } from './ui/BackboneGroupNode';
 import { withNodePresentations } from './ui/NodePresentation';
 import {
@@ -1149,6 +1150,17 @@ export function FlowCanvas() {
 
   const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const [searchSession] = useState(createCanvasSearchSession);
+
+  useEffect(() => {
+    return () => {
+      if (searchSession.getState().open) {
+        searchSession.patch({ open: false, restoreInputFocus: false });
+        usePlannerStore.getState().setCanvasSearchOpen?.(false);
+        window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open: false } }));
+      }
+    };
+  }, [searchSession]);
   const [prevIsCircuitsView, setPrevIsCircuitsView] = useState(isCircuitsView);
   if (prevIsCircuitsView !== isCircuitsView) {
     setPrevIsCircuitsView(isCircuitsView);
@@ -1381,10 +1393,46 @@ export function FlowCanvas() {
     );
   }, [viewMode, electricalRevision, singleLineProjection, rawEdges, cableRoutes, endpointGeometryNodes]);
 
+  const waterAriaNodes = viewMode === 'water' ? waterNodes : null;
+
+  // Leitungs-ARIA-Labels vor `displayedEdges` anbringen — im Elektrik-Modus
+  // wie `errorMarkedEdges` auf `electricalRevision`, `singleLineProjection`,
+  // `errorMarkedEdges`, `cableRoutes` und `endpointGeometryNodes` gekeyt, damit
+  // reine Drag-Positions-Updates bei gespeicherten oder gerouteten Längen keine
+  // Neuberechnung auslösen.
+  const ariaEdges = useMemo(() => {
+    if (viewMode === 'water') {
+      return applyLeitungAria(errorMarkedEdges, {
+        nodes: waterAriaNodes ?? [],
+        edges: errorMarkedEdges,
+        viewMode: 'water',
+      });
+    }
+    void electricalRevision;
+    void singleLineProjection;
+    const state = usePlannerStore.getState();
+    const modelNodes = endpointGeometryNodes ?? state.nodes;
+    const modelEdges = state.edges;
+    return applyLeitungAria(errorMarkedEdges, {
+      nodes: modelNodes,
+      edges: modelEdges,
+      routes: cableRoutes,
+      viewMode: 'electric',
+    });
+  }, [
+    viewMode,
+    electricalRevision,
+    singleLineProjection,
+    errorMarkedEdges,
+    cableRoutes,
+    endpointGeometryNodes,
+    waterAriaNodes,
+  ]);
+
   const { nodes: displayedNodes, edges: displayedEdges } = useMemo(() => {
     const focused = selectedTrace
-      ? applyCircuitTrace(rawNodes, errorMarkedEdges, selectedTrace)
-      : applyFocusHighlight(rawNodes, errorMarkedEdges, focusSeedIds);
+      ? applyCircuitTrace(rawNodes, ariaEdges, selectedTrace)
+      : applyFocusHighlight(rawNodes, ariaEdges, focusSeedIds);
     let outNodes = focused.nodes;
     let outEdges = focused.edges;
 
@@ -1395,7 +1443,7 @@ export function FlowCanvas() {
     }
 
     return { nodes: outNodes, edges: outEdges };
-  }, [rawNodes, errorMarkedEdges, selectedTrace, focusSeedIds, viewMode, activeDomains]);
+  }, [rawNodes, ariaEdges, selectedTrace, focusSeedIds, viewMode, activeDomains]);
 
   const traceLabel = useMemo(
     () => (selectedTrace ? circuitTraceLabel(rawNodes, selectedTrace, rawEdges) : null),
@@ -1469,29 +1517,14 @@ export function FlowCanvas() {
     }));
   }, [interactiveNodes, reviewActive, findingSets]);
 
-  const ariaEdges = useMemo(() => {
-    const modelNodes = viewMode === 'water' ? rawNodes : nodes;
-    const modelEdges = viewMode === 'water' ? rawEdges : edges;
-    const nodeById = new Map(modelNodes.map((node) => [node.id, node]));
-    return displayedEdges.map((edge) =>
-      withLeitungAria(edge, {
-        nodes: modelNodes,
-        nodeById,
-        edges: modelEdges,
-        route: cableRoutes.get(edge.id),
-        viewMode,
-      })
-    );
-  }, [displayedEdges, viewMode, rawNodes, nodes, rawEdges, edges, cableRoutes]);
-
   const reviewEdges = useMemo(() => {
-    if (!reviewActive) return ariaEdges;
-    return ariaEdges.map((edge) => ({
+    if (!reviewActive) return displayedEdges;
+    return displayedEdges.map((edge) => ({
       ...edge,
       className:
         `${edge.className ?? ''} ${findingSets.edgeIds.has(edge.id) ? 'planner-edge--finding' : 'planner-edge--clean'}`.trim(),
     }));
-  }, [ariaEdges, reviewActive, findingSets]);
+  }, [displayedEdges, reviewActive, findingSets]);
 
   const openContextMenu = React.useCallback(
     (
@@ -1836,7 +1869,7 @@ export function FlowCanvas() {
                 ) : undefined
               }
             />
-            <CanvasSearchBar />
+            <CanvasSearchBar session={searchSession} />
           </>
         ) : (
           <div
@@ -2127,7 +2160,7 @@ export function FlowCanvas() {
                 )}
 
                 <div className="planner-canvas-hud__search pointer-events-none flex w-full max-w-full justify-start md:w-auto">
-                  <CanvasSearchBar variant="slot" />
+                  <CanvasSearchBar variant="slot" session={searchSession} />
                 </div>
               </Panel>
 

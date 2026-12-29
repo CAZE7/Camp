@@ -88,6 +88,111 @@ export const HARDWARE_PRESET_NODE_TYPE_LABELS: Readonly<Record<HardwarePresetNod
   pump: 'Wasserpumpen',
 };
 
+/**
+ * Datenblatt-Felder je Hardware-Preset-Typ, die vollständig durch das Preset
+ * verwaltet werden (sowohl beim Platzieren über `addNode` als auch beim
+ * Modellwechsel über `buildHardwarePresetPatch`).
+ *
+ * Plan-Kontext-Felder außerhalb dieser Liste (z. B. `slot1Label`–`slot4Label`
+ * auf `fusedBusbar` oder `trennrelaisMode`/`trennrelaisDisabled`/`shuntRouting`
+ * auf `electroblock`) bleiben beim Platzieren über generische Defaults
+ * initialisierbar.
+ */
+export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType, readonly string[]>> = {
+  battery: [
+    'capacity',
+    'chemistry',
+    'nominalVoltage',
+    'hasInternalBms',
+    'hasExternalBms',
+    'bmsContinuousDischarge',
+    'bmsPeakDischarge',
+    'bmsContinuousCharge',
+    'internalResistance',
+    'peukertExponent',
+  ],
+  mpptController: ['amps', 'efficiency', 'maxPvVoltage', 'maxPvIsc', 'startupVoltageOffset'],
+  dcdcCharger: ['amps', 'efficiency', 'controlSignal', 'dplusRequirement'],
+  acBatteryCharger: ['amps', 'efficiency'],
+  solar: ['watts', 'vmp', 'amps', 'voc', 'isc', 'tempCoefficient'],
+  inverter: [
+    'nominalVoltage',
+    'systemVoltageV',
+    'continuousPower',
+    'watts',
+    'idleWatts',
+    'surgePower',
+    'efficiency',
+    'chargerAmps',
+    'chargerEfficiency',
+    'hasTransferSwitch',
+    'transferSwitchAmps',
+    'acInputLimitAmps',
+    'hasRcd',
+    'rcdType',
+    'rcdProofNoSmoothDc',
+    'neutralEarthBond',
+  ],
+  pump: ['watts', 'kind', 'flowRateLpm', 'cutoffPressureBar', 'dailyDutyMinutes'],
+  electroblock: ['amps', 'eblModel', 'efficiency', 'hasInternalShunt', 'hasInternalTrennrelais'],
+  fusedBusbar: [
+    'rating',
+    'slot1FuseType',
+    'slot1Rating',
+    'slot1MaxVoltageV',
+    'slot1BreakingCapacityA',
+    'slot2FuseType',
+    'slot2Rating',
+    'slot2MaxVoltageV',
+    'slot2BreakingCapacityA',
+    'slot3FuseType',
+    'slot3Rating',
+    'slot3MaxVoltageV',
+    'slot3BreakingCapacityA',
+    'slot4FuseType',
+    'slot4Rating',
+    'slot4MaxVoltageV',
+    'slot4BreakingCapacityA',
+  ],
+  busbar: [
+    'role',
+    'rating',
+    'fused',
+    'fuseSlots',
+    'branchFuseRating',
+    'fuseType',
+    'fuseMaxVoltageV',
+    'fuseBreakingCapacity',
+  ],
+  shunt: ['rating'],
+  mainSwitch: ['rating'],
+  fuse: ['rating', 'fuseType', 'i2A', 'fuseMaxVoltageV', 'fuseBreakingCapacity'],
+  transferSwitch: ['interlocked', 'transferSwitchAmps'],
+  shorePower: ['hasRcd', 'rcdType', 'rating', 'systemForm', 'acCurrentA', 'prospectiveIkA'],
+  powerstation: [
+    'capacityWh',
+    'chemistry',
+    'nominalVoltage',
+    'continuousPower',
+    'surgePower',
+    'idleWatts',
+    'efficiency',
+    'maxPvVoltage',
+    'maxPvIsc',
+    'maxDcInAmps',
+    'maxDcOutAmps',
+    'neutralEarthBond',
+    'hasRcd',
+    'rcdType',
+    'rcdProofNoSmoothDc',
+    'hasTransferSwitch',
+    'transferSwitchAmps',
+    'acInputLimitAmps',
+    'chargerAmps',
+    'chargerEfficiency',
+  ],
+};
+
 /** Formatiert eine Liste nach deutscher Konvention („A, B und C“). */
 export function formatGermanList(items: readonly string[]): string {
   if (items.length <= 1) return items.join('');

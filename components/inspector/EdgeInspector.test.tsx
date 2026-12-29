@@ -5,6 +5,7 @@ import type { CableEdgeData } from '../edges/CableEdge';
 import { clearCableRoutes, publishCableRoutes } from '../edges/utils/cableRouteStore';
 import type { PlannerFlowNode } from '../nodes/types';
 import { TEMPLATE_AUTARK_48V } from '../planner/templates';
+import { sanitizeEdgeDataBySchema } from '../../lib/edgeSchema';
 import Inspector from '../Inspector';
 import { EdgeInspector } from './EdgeInspector';
 
@@ -1260,5 +1261,144 @@ describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegme
       />
     );
     expect(screen.queryByTestId('edge-segment-nudge-section')).toBeNull();
+  });
+});
+
+describe('EdgeInspector — Schema-Grenzen (EDGE_DATA_SCHEMA)', () => {
+  it('zeigt role=alert und verhindert Updates bei Überschreitung der Schema-Obergrenzen auf DC-Leitungsfeldern', () => {
+    const onChangeLength = vi.fn();
+    const onChangeFuseSize = vi.fn();
+    const onChangeFuseOffset = vi.fn();
+    const onChangeFuseI2 = vi.fn();
+    const onChangeCableConditions = vi.fn();
+
+    render(
+      <EdgeInspector
+        edge={{
+          id: 'edge-schema-dc',
+          source: 'n1',
+          target: 'n2',
+          data: {
+            edgeDomain: 'DC_12V',
+            length: 3,
+            crossSection: 10,
+            fuseSize: 40,
+            fuseOffset: 0.1,
+            fuseType: 'midi',
+            i2A: 54,
+            installationCondition: 'datasheet',
+            ambientC: 30,
+            bundledCircuits: 2,
+            manufacturerIzA: 60,
+          },
+        }}
+        onChangeLength={onChangeLength}
+        onChangeFuseSize={onChangeFuseSize}
+        onChangeFuseOffset={onChangeFuseOffset}
+        onChangeFuseI2={onChangeFuseI2}
+        onChangeCableConditions={onChangeCableConditions}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Schutz & Normdaten/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Verlegebedingungen/i }));
+
+    // length-input > 1000
+    fireEvent.change(document.getElementById('length-input')!, { target: { value: '1001' } });
+    expect(onChangeLength).not.toHaveBeenCalled();
+    expect(document.getElementById('length-input-error')).toHaveAttribute('role', 'alert');
+
+    // fuse-input > 10000
+    fireEvent.change(document.getElementById('fuse-input')!, { target: { value: '10001' } });
+    expect(onChangeFuseSize).not.toHaveBeenCalled();
+    expect(document.getElementById('fuse-input-error')).toHaveAttribute('role', 'alert');
+
+    // fuse-offset-input > 100
+    fireEvent.change(document.getElementById('fuse-offset-input')!, { target: { value: '101' } });
+    expect(onChangeFuseOffset).not.toHaveBeenCalled();
+    expect(document.getElementById('fuse-offset-input-error')).toHaveAttribute('role', 'alert');
+
+    // fuse-i2-input > 100000 blockiert, 0 und leer setzen zurück
+    fireEvent.change(document.getElementById('fuse-i2-input')!, { target: { value: '100001' } });
+    expect(onChangeFuseI2).not.toHaveBeenCalled();
+    expect(document.getElementById('fuse-i2-input-error')).toHaveAttribute('role', 'alert');
+
+    fireEvent.change(document.getElementById('fuse-i2-input')!, { target: { value: '0' } });
+    expect(onChangeFuseI2).toHaveBeenLastCalledWith('edge-schema-dc', 0);
+    expect(document.getElementById('fuse-i2-input-error')).toBeNull();
+
+    // cable-datasheet-iz > 100000
+    fireEvent.change(document.getElementById('cable-datasheet-iz')!, { target: { value: '100001' } });
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+    expect(document.getElementById('cable-datasheet-iz-error')).toHaveAttribute('role', 'alert');
+
+    // cable-bundle-input > 9
+    fireEvent.change(document.getElementById('cable-bundle-input')!, { target: { value: '10' } });
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+    expect(document.getElementById('cable-bundle-input-error')).toHaveAttribute('role', 'alert');
+  });
+
+  it('zeigt role=alert bei ac-fuse-input über 10.000 A', () => {
+    const onChangeFuseSize = vi.fn();
+    render(
+      <EdgeInspector
+        edge={{
+          id: 'edge-schema-ac',
+          source: 'n1',
+          target: 'n2',
+          data: { edgeDomain: 'AC_230V', fuseSize: 16 },
+        }}
+        onChangeLength={vi.fn()}
+        onChangeFuseSize={onChangeFuseSize}
+      />
+    );
+
+    fireEvent.change(document.getElementById('ac-fuse-input')!, { target: { value: '10001' } });
+    expect(onChangeFuseSize).not.toHaveBeenCalled();
+    expect(document.getElementById('ac-fuse-input-error')).toHaveAttribute('role', 'alert');
+  });
+
+  it('erlaubt -40, 90 und 120 °C in cable-ambient-input und Werte überleben sanitizeEdgeDataBySchema', () => {
+    const onChangeCableConditions = vi.fn();
+    render(
+      <EdgeInspector
+        edge={{
+          id: 'edge-ambient',
+          source: 'n1',
+          target: 'n2',
+          data: {
+            edgeDomain: 'DC_12V',
+            crossSection: 10,
+            installationCondition: 'custom',
+            ambientC: 30,
+          },
+        }}
+        onChangeLength={vi.fn()}
+        onChangeCableConditions={onChangeCableConditions}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Verlegebedingungen/i }));
+    const ambientInput = document.getElementById('cable-ambient-input')!;
+
+    for (const temp of [-40, 90, 120]) {
+      onChangeCableConditions.mockClear();
+      fireEvent.change(ambientInput, { target: { value: String(temp) } });
+      expect(onChangeCableConditions).toHaveBeenCalledWith('edge-ambient', { ambientC: temp });
+      expect(document.getElementById('cable-ambient-input-error')).toBeNull();
+
+      const sanitized = sanitizeEdgeDataBySchema({ installationCondition: 'custom', ambientC: temp });
+      expect(sanitized.removedFields).toEqual([]);
+      expect(sanitized.data.ambientC).toBe(temp);
+    }
+
+    onChangeCableConditions.mockClear();
+    fireEvent.change(ambientInput, { target: { value: '-41' } });
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+    expect(document.getElementById('cable-ambient-input-error')).toHaveAttribute('role', 'alert');
+
+    fireEvent.change(ambientInput, { target: { value: '121' } });
+    expect(onChangeCableConditions).not.toHaveBeenCalled();
+    expect(document.getElementById('cable-ambient-input-error')).toHaveAttribute('role', 'alert');
   });
 });

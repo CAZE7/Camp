@@ -11,7 +11,7 @@ import { extractDraggableSegments, nudgeOrthogonalSegment, waypointsEqual } from
 import { PLANNER_SNAP_GRID } from '../planner/grid';
 import type { Point } from '../../lib/routing/geometry';
 import { PX_PER_METER } from '../../lib/units';
-import { COMMON_RULES } from '../ui/ValidatingInput';
+import { buildEdgeSchemaRules } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
 import type { PlannerFlowNode } from '../nodes/types';
 import type { ReconnectEdgeResult } from '../../store/slices/types';
@@ -435,7 +435,7 @@ export function EdgeInspector({
               step="0.1"
               isFloat={true}
               value={edge.data?.length ?? lengthEstimateM ?? 3}
-              rules={[COMMON_RULES.strictlyPositive]}
+              rules={buildEdgeSchemaRules('length', 'm', { strictlyPositive: true })}
               onValidChange={(val) => {
                 if (isReadOnly) return;
                 onChangeLength(edge.id, val);
@@ -456,7 +456,7 @@ export function EdgeInspector({
                 isFloat
                 min="0"
                 value={edge.data?.fuseSize ?? 0}
-                rules={[COMMON_RULES.positive]}
+                rules={buildEdgeSchemaRules('fuseSize', 'A')}
                 onValidChange={(val) => {
                   if (isReadOnly) return;
                   onChangeFuseSize?.(edge.id, val);
@@ -477,7 +477,7 @@ export function EdgeInspector({
                 isFloat
                 min="1"
                 value={edge.data?.fuseSize ?? 0}
-                rules={[COMMON_RULES.positive]}
+                rules={buildEdgeSchemaRules('fuseSize', 'A')}
                 onValidChange={(val) => {
                   if (isReadOnly) return;
                   onChangeFuseSize?.(edge.id, val);
@@ -632,7 +632,7 @@ export function EdgeInspector({
                   step="0.05"
                   isFloat={true}
                   value={edge.data?.fuseOffset ?? 0}
-                  rules={[COMMON_RULES.positive]}
+                  rules={buildEdgeSchemaRules('fuseOffset', 'm')}
                   onValidChange={(val) => {
                     if (isReadOnly) return;
                     onChangeFuseOffset?.(edge.id, val);
@@ -708,7 +708,7 @@ export function EdgeInspector({
                   min="0"
                   allowEmpty
                   value={edge.data?.i2A ?? ''}
-                  rules={[COMMON_RULES.positive]}
+                  rules={buildEdgeSchemaRules('i2A', 'A', { allowZero: true })}
                   onValidChange={(val) => {
                     if (isReadOnly) return;
                     onChangeFuseI2?.(edge.id, val);
@@ -933,9 +933,7 @@ export function EdgeInspector({
                       isFloat
                       step="1"
                       value={conditionFields.ambientC ?? 30}
-                      rules={[
-                        { validate: (v) => v > -40 && v < 90, message: 'Temperatur zwischen −40 und 90 °C.' },
-                      ]}
+                      rules={buildEdgeSchemaRules('ambientC', '°C')}
                       onValidChange={(val) => patchConditions({ ambientC: val })}
                     />
                     <InspectorNumberField
@@ -943,12 +941,7 @@ export function EdgeInspector({
                       label="Stromkreise im Bündel (1–9)"
                       step="1"
                       value={conditionFields.bundledCircuits ?? 1}
-                      rules={[
-                        {
-                          validate: (v) => Number.isInteger(v) && v >= 1 && v <= 9,
-                          message: 'Ganze Zahl 1…9.',
-                        },
-                      ]}
+                      rules={buildEdgeSchemaRules('bundledCircuits')}
                       onValidChange={(val) => patchConditions({ bundledCircuits: val })}
                     />
                     <div className="col-span-2 flex flex-col">
@@ -976,7 +969,7 @@ export function EdgeInspector({
                         isFloat
                         step="1"
                         value={conditionFields.manufacturerIzA ?? 0}
-                        rules={[COMMON_RULES.strictlyPositive]}
+                        rules={buildEdgeSchemaRules('manufacturerIzA', 'A')}
                         onValidChange={(val) => patchConditions({ manufacturerIzA: val })}
                       />
                     )}
