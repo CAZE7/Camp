@@ -16,7 +16,9 @@
 
 import {
   converterEfficiencyFraction,
+  createShoreOnlyAcContext,
   DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
+  isShoreOnlyConsumer230v,
   resolveConsumer230vEfficiency,
 } from './domain/converterEfficiency';
 import type { Edge, Node } from './domain/graph';
@@ -221,6 +223,8 @@ export interface DailyConsumptionBreakdown {
   dcConsumersWh: number;
   acConsumersAh: number;
   acConsumersWh: number;
+  /** Rein über Landstrom gespeiste 230-V-Verbraucher (belasten nicht die DC-Aufbaubatterie, Wh/Tag). */
+  shoreAcConsumersWh: number;
   inverterIdleAh: number;
   inverterIdleWh: number;
   /** Gekoppelte Wasserpumpen- und E-Boiler-Lasten aus dem Wasserplan (Ah/Tag). */
@@ -367,11 +371,13 @@ function computeConsumption(
   let dcConsumersAh = 0;
   let acConsumersAh = 0;
   let rawAcConsumersWh = 0;
+  let shoreAcConsumersWh = 0;
   let inverterIdleAh = 0;
   let waterLoadsAh = 0;
   let maxAcHours = 0;
   let winterHeaterFactorApplied = false;
 
+  const shoreAcContext = createShoreOnlyAcContext(nodes, edges);
   const inverters: Node[] = [];
   const manualPumpConsumerIds: string[] = [];
   const manualBoilerConsumerIds: string[] = [];
@@ -396,6 +402,10 @@ function computeConsumption(
     } else if (node.type === 'consumer230v') {
       const watts = readNonNegativeNumber(data?.watts);
       const hours = readNonNegativeNumber(data?.hours);
+      if (isShoreOnlyConsumer230v(node.id, nodes, edges, shoreAcContext)) {
+        shoreAcConsumersWh += watts * hours;
+        continue;
+      }
       if (watts > 0 && hours > maxAcHours) {
         maxAcHours = hours;
       }
@@ -476,6 +486,7 @@ function computeConsumption(
       dcConsumersWh: dcConsumersAh * sysVoltage,
       acConsumersAh,
       acConsumersWh,
+      shoreAcConsumersWh,
       inverterIdleAh,
       inverterIdleWh: inverterIdleAh * sysVoltage,
       waterLoadsAh,
