@@ -244,6 +244,7 @@ function HeaterSelection({
  */
 function BoundedField({
   id,
+  label,
   unit,
   bounds,
   labelForRange,
@@ -251,6 +252,7 @@ function BoundedField({
   onValueChange,
 }: {
   id: string;
+  label: React.ReactNode;
   unit: string;
   bounds: { min: number; max: number };
   labelForRange: string;
@@ -260,26 +262,31 @@ function BoundedField({
   const message = fieldIssue(value, labelForRange, bounds, unit);
 
   return (
-    <div className="relative">
-      <DecimalInput
-        id={id}
-        min={bounds.min}
-        max={bounds.max}
-        value={value}
-        onChange={(event) => onValueChange(event.target.value)}
-        className="h-11 w-24 border-control-border bg-paper pr-9 text-center text-lg font-semibold text-ink"
-        aria-describedby={message ? `${id}-fehler` : `${id}-einheit`}
-        aria-invalid={message ? true : undefined}
-      />
-      <span
-        id={`${id}-einheit`}
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
-      >
-        {unit}
-      </span>
+    <div>
+      <div className="flex items-center justify-between gap-3">
+        {label}
+        <div className="relative shrink-0">
+          <DecimalInput
+            id={id}
+            min={bounds.min}
+            max={bounds.max}
+            value={value}
+            onChange={(event) => onValueChange(event.target.value)}
+            className="h-11 w-24 border-control-border bg-paper pr-9 text-center text-lg font-semibold text-ink"
+            aria-describedby={message ? `${id}-fehler` : `${id}-einheit`}
+            aria-invalid={message ? true : undefined}
+          />
+          <span
+            id={`${id}-einheit`}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm font-semibold text-ink-soft"
+          >
+            {unit}
+          </span>
+        </div>
+      </div>
       {message && (
-        <p id={`${id}-fehler`} role="alert" className="absolute top-full right-0 mt-1 text-xs text-signal">
+        <p id={`${id}-fehler`} role="alert" className="mt-1.5 text-xs text-signal">
           {message}
         </p>
       )}
@@ -310,19 +317,19 @@ function TemperatureInputs({
           </legend>
           <p className="mt-1 px-4 text-sm text-ink-soft">Gemütliche Innenraum-Temperatur.</p>
           <CardContent className="mt-4 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="temp-inside" className="text-sm font-medium text-ink">
-                Innentemperatur
-              </Label>
-              <BoundedField
-                id="temp-inside"
-                unit="°C"
-                bounds={HEIZUNG_BOUNDS.tempInsideC}
-                labelForRange="Die Wunsch-Temperatur"
-                value={tempInside}
-                onValueChange={setTempInside}
-              />
-            </div>
+            <BoundedField
+              id="temp-inside"
+              label={
+                <Label htmlFor="temp-inside" className="text-sm font-medium text-ink">
+                  Innentemperatur
+                </Label>
+              }
+              unit="°C"
+              bounds={HEIZUNG_BOUNDS.tempInsideC}
+              labelForRange="Die Wunsch-Temperatur"
+              value={tempInside}
+              onValueChange={setTempInside}
+            />
             <StepperSlider
               min={HEIZUNG_BOUNDS.tempInsideC.min}
               max={HEIZUNG_BOUNDS.tempInsideC.max}
@@ -345,19 +352,19 @@ function TemperatureInputs({
           </legend>
           <p className="mt-1 px-4 text-sm text-ink-soft">Extremwert für den Auslegungsfall.</p>
           <CardContent className="mt-4 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="temp-outside" className="text-sm font-medium text-ink">
-                Außentemperatur
-              </Label>
-              <BoundedField
-                id="temp-outside"
-                unit="°C"
-                bounds={HEIZUNG_BOUNDS.tempOutsideC}
-                labelForRange="Die Außen-Temperatur"
-                value={tempOutside}
-                onValueChange={setTempOutside}
-              />
-            </div>
+            <BoundedField
+              id="temp-outside"
+              label={
+                <Label htmlFor="temp-outside" className="text-sm font-medium text-ink">
+                  Außentemperatur
+                </Label>
+              }
+              unit="°C"
+              bounds={HEIZUNG_BOUNDS.tempOutsideC}
+              labelForRange="Die Außen-Temperatur"
+              value={tempOutside}
+              onValueChange={setTempOutside}
+            />
             <StepperSlider
               min={HEIZUNG_BOUNDS.tempOutsideC.min}
               max={HEIZUNG_BOUNDS.tempOutsideC.max}
@@ -466,25 +473,25 @@ function AdvancedParameters({
       <CardContent className="space-y-8">
         {/* Fensterfläche */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Label htmlFor="window-area" className="text-sm font-medium text-ink">
-                Fensterfläche
-              </Label>
-              <InfoHint title="Fensterfläche">
-                Summe aller verglasten Flächen. Faustregel: kleines Heckfenster ≈ 0,3 m², große Seitenscheibe
-                ≈ 0,8 m².
-              </InfoHint>
-            </div>
-            <BoundedField
-              id="window-area"
-              unit="m²"
-              bounds={HEIZUNG_BOUNDS.windowAreaM2}
-              labelForRange="Die Fensterfläche"
-              value={windowArea}
-              onValueChange={setWindowArea}
-            />
-          </div>
+          <BoundedField
+            id="window-area"
+            label={
+              <div className="flex items-center gap-2">
+                <Label htmlFor="window-area" className="text-sm font-medium text-ink">
+                  Fensterfläche
+                </Label>
+                <InfoHint title="Fensterfläche">
+                  Summe aller verglasten Flächen. Faustregel: kleines Heckfenster ≈ 0,3 m², große
+                  Seitenscheibe ≈ 0,8 m².
+                </InfoHint>
+              </div>
+            }
+            unit="m²"
+            bounds={HEIZUNG_BOUNDS.windowAreaM2}
+            labelForRange="Die Fensterfläche"
+            value={windowArea}
+            onValueChange={setWindowArea}
+          />
           <StepperSlider
             min={HEIZUNG_BOUNDS.windowAreaM2.min}
             max={HEIZUNG_BOUNDS.windowAreaM2.max}
@@ -499,28 +506,28 @@ function AdvancedParameters({
 
         {/* Abdeckungsgrad */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="insulation-coverage" className="text-sm font-medium text-ink">
-                  Abdeckungsgrad der Dämmung
-                </Label>
-                <InfoHint title="Abdeckungsgrad">
-                  Wie viel Prozent der Innenwand tatsächlich mit Armaflex belegt sind. 100 % schafft niemand —
-                  Holme, Türrahmen und Fensterausschnitte fressen 10–15 %.
-                </InfoHint>
+          <BoundedField
+            id="insulation-coverage"
+            label={
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="insulation-coverage" className="text-sm font-medium text-ink">
+                    Abdeckungsgrad der Dämmung
+                  </Label>
+                  <InfoHint title="Abdeckungsgrad">
+                    Wie viel Prozent der Innenwand tatsächlich mit Armaflex belegt sind. 100 % schafft niemand
+                    — Holme, Türrahmen und Fensterausschnitte fressen 10–15 %.
+                  </InfoHint>
+                </div>
+                <p className="caption-xs mt-1 text-ink-soft">Realistisch: 80–90 %.</p>
               </div>
-              <p className="caption-xs mt-1 text-ink-soft">Realistisch: 80–90 %.</p>
-            </div>
-            <BoundedField
-              id="insulation-coverage"
-              unit="%"
-              bounds={HEIZUNG_BOUNDS.insulationCoveragePercent}
-              labelForRange="Der Abdeckungsgrad"
-              value={insulationCoverage}
-              onValueChange={setInsulationCoverage}
-            />
-          </div>
+            }
+            unit="%"
+            bounds={HEIZUNG_BOUNDS.insulationCoveragePercent}
+            labelForRange="Der Abdeckungsgrad"
+            value={insulationCoverage}
+            onValueChange={setInsulationCoverage}
+          />
           <StepperSlider
             min={HEIZUNG_BOUNDS.insulationCoveragePercent.min}
             max={HEIZUNG_BOUNDS.insulationCoveragePercent.max}
