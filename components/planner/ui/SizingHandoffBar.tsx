@@ -668,7 +668,7 @@ export function SizingHandoffBar({
                       value={selectedTargetEdgeId}
                       onChange={(e) => setUserPickedEdgeId(e.target.value)}
                       wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                      className="border-rule-strong bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                      className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
                     >
                       {eligibleCableEdges.map((edge) => (
                         <option key={edge.id} value={edge.id}>
@@ -829,7 +829,7 @@ export function SizingHandoffBar({
                 value={selectedTargetEdgeId}
                 onChange={(e) => setUserPickedEdgeId(e.target.value)}
                 wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                className="border-rule-strong bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
               >
                 {eligibleCableEdges.map((edge) => (
                   <option key={edge.id} value={edge.id}>

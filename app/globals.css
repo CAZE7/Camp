@@ -319,7 +319,7 @@
     --destructive: var(--error);
     --destructive-foreground: #ffffff;
     --border: var(--rule);
-    --input: var(--rule-strong);
+    --input: var(--control-border);
     --ring: var(--oxide);
     --chart-1: var(--oxide);
     --chart-2: var(--ok);
@@ -527,6 +527,7 @@
     --surface-2: var(--surface-raised);
     --accent-line: var(--oxide);
     --border: var(--rule);
+    --input: var(--control-border);
     --control-border: var(--text-low);
     /* Ebenen sind themenunabhängig — hier nur gespiegelt, damit der
        Token-Guard beide Blöcke prüfen kann (keine dunkle Sonderregel). */
