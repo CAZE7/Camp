@@ -1297,6 +1297,326 @@ describe('autoWire — healUserEdges', () => {
     expect(healed.length).toBe(1);
     expect(healed[0]?.source).toBe('b1');
   });
+
+  it('verwirft battery:plus → shorePower trotz vorhandenem Wechselrichter (ELE-AC-DIRECT, kein Backfeed)', () => {
+    const bat = n('b1', 'battery', { label: 'Aufbaubatterie' });
+    const inv = n('inv1', 'inverter', { label: 'WR', watts: 1000, hasTransferSwitch: false });
+    const shore = n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 });
+    const plusRail = n('plusRail', 'busbar', { role: 'positive', label: 'Plus-Schiene' });
+    const nodes = [bat, inv, shore, plusRail];
+
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-bat-shore',
+        source: 'b1',
+        target: 'sp1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+    ];
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(userEdges.map(connectionKey)),
+      report,
+    });
+
+    expect(healed).toHaveLength(0);
+    expect(report.report().conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'dropped-user-edge',
+          ruleId: 'ELE-AC-DIRECT',
+          edgeIds: ['u-bat-shore'],
+        }),
+      ])
+    );
+
+    const out = performAutoWiring(
+      [bat, inv, shore],
+      [
+        e({
+          id: 'u-bat-shore-aw',
+          source: 'b1',
+          target: 'sp1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, edgeDomain: 'DC_12V' },
+        }),
+      ]
+    )!;
+    expect(out.edges.some((ed) => ed.target === 'sp1')).toBe(false);
+    expect(
+      out.report.conflicts.some((c) => c.ruleId === 'ELE-AC-DIRECT' && c.kind === 'dropped-user-edge')
+    ).toBe(true);
+
+    const nodeById = new Map(out.nodes.map((nd) => [nd.id, nd]));
+    for (const ed of out.edges) {
+      const check = evaluateConnection({
+        connection: {
+          source: ed.source,
+          target: ed.target,
+          sourceHandle: ed.sourceHandle ?? null,
+          targetHandle: ed.targetHandle ?? null,
+        },
+        getNode: (id) => nodeById.get(id),
+        viewMode: 'electric',
+        activeEdges: out.edges,
+        ignoreEdgeId: ed.id,
+      });
+      expect(check).toEqual({ allowed: true });
+    }
+  });
+
+  it('verwirft battery:plus → acBatteryCharger:ac_in statt Umkehrung auf Plus-Schiene oder WR-Rückkopplung', () => {
+    const bat = n('b1', 'battery', { label: 'Aufbaubatterie' });
+    const inv = n('inv1', 'inverter', { label: 'WR', watts: 1000, hasTransferSwitch: false });
+    const chg = n('acChg', 'acBatteryCharger', { label: 'AC-Lader', amps: 20 });
+    const plusRail = n('plusRail', 'busbar', { role: 'positive', label: 'Plus-Schiene' });
+    const nodes = [bat, inv, chg, plusRail];
+
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-bat-acchg',
+        source: 'b1',
+        target: 'acChg',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+    ];
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(userEdges.map(connectionKey)),
+      report,
+    });
+
+    expect(healed).toHaveLength(0);
+    expect(report.report().conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'dropped-user-edge',
+          ruleId: 'ELE-AC-DIRECT',
+          edgeIds: ['u-bat-acchg'],
+        }),
+      ])
+    );
+
+    const out = performAutoWiring(
+      [bat, inv, chg],
+      [
+        e({
+          id: 'u-bat-acchg-aw',
+          source: 'b1',
+          target: 'acChg',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_in',
+          data: { length: 1, edgeDomain: 'DC_12V' },
+        }),
+      ]
+    )!;
+    expect(out.edges.some((ed) => ed.source === 'inv1' && ed.target === 'acChg')).toBe(false);
+    expect(out.edges.some((ed) => ed.targetHandle === 'ac_in' && ed.target !== 'acChg')).toBe(false);
+
+    const nodeById = new Map(out.nodes.map((nd) => [nd.id, nd]));
+    for (const ed of out.edges) {
+      const check = evaluateConnection({
+        connection: {
+          source: ed.source,
+          target: ed.target,
+          sourceHandle: ed.sourceHandle ?? null,
+          targetHandle: ed.targetHandle ?? null,
+        },
+        getNode: (id) => nodeById.get(id),
+        viewMode: 'electric',
+        activeEdges: out.edges,
+        ignoreEdgeId: ed.id,
+      });
+      expect(check).toEqual({ allowed: true });
+    }
+  });
+
+  it('trennt electroblock:ac_in (ELE-AC-DIRECT verwerfen) von electroblock:plus (DC-Umkehrung mit plus/plus)', () => {
+    const bat = n('b1', 'battery', { label: 'Aufbaubatterie' });
+    const inv = n('inv1', 'inverter', { label: 'WR', watts: 1000, hasTransferSwitch: false });
+    const ebl = n('ebl1', 'electroblock', { label: 'EBL 119', amps: 18 });
+    const dcdc = n('dcdc1', 'dcdcCharger', { label: 'Booster', amps: 30 });
+    const plusRail = n('plusRail', 'busbar', { role: 'positive', label: 'Plus-Schiene' });
+    const nodes = [bat, inv, ebl, dcdc, plusRail];
+
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-bat-ebl-ac',
+        source: 'b1',
+        target: 'ebl1',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+      e({
+        id: 'u-bat-ebl-dc',
+        source: 'b1',
+        target: 'ebl1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+      e({
+        id: 'u-bat-dcdc-custom-handle',
+        source: 'b1',
+        target: 'dcdc1',
+        sourceHandle: 'plus',
+        targetHandle: 'in',
+        data: { length: 1, edgeDomain: 'DC_12V' },
+      }),
+    ];
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(userEdges.map(connectionKey)),
+      report,
+    });
+
+    expect(healed.find((ed) => ed.id === 'u-bat-ebl-ac')).toBeUndefined();
+
+    const healedEblDc = healed.find((ed) => ed.id === 'u-bat-ebl-dc');
+    expect(healedEblDc).toMatchObject({
+      source: 'ebl1',
+      target: 'plusRail',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    });
+
+    const healedDcdc = healed.find((ed) => ed.id === 'u-bat-dcdc-custom-handle');
+    expect(healedDcdc).toMatchObject({
+      source: 'dcdc1',
+      target: 'plusRail',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+    });
+
+    expect(report.report().conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'dropped-user-edge',
+          ruleId: 'ELE-AC-DIRECT',
+          edgeIds: ['u-bat-ebl-ac'],
+        }),
+        expect.objectContaining({
+          kind: 'healed-user-edge',
+          ruleId: 'AUTO-RAIL-NORMALISE',
+          edgeIds: ['u-bat-ebl-dc'],
+        }),
+        expect.objectContaining({
+          kind: 'healed-user-edge',
+          ruleId: 'AUTO-RAIL-NORMALISE',
+          edgeIds: ['u-bat-dcdc-custom-handle'],
+        }),
+      ])
+    );
+
+    const nodeById = makeNodeMap(nodes);
+    for (const ed of healed) {
+      const check = evaluateConnection({
+        connection: {
+          source: ed.source,
+          target: ed.target,
+          sourceHandle: ed.sourceHandle ?? null,
+          targetHandle: ed.targetHandle ?? null,
+        },
+        getNode: (id) => nodeById.get(id),
+        viewMode: 'electric',
+        activeEdges: healed,
+        ignoreEdgeId: ed.id,
+      });
+      expect(check).toEqual({ allowed: true });
+    }
+  });
+
+  it('lässt gepinnte battery:plus-Kanten auf shorePower/AC-Ladeeingänge unangetastet und meldet critical pinned-edge-violates-rule', () => {
+    const bat = n('b1', 'battery', { label: 'Aufbaubatterie' });
+    const inv = n('inv1', 'inverter', { label: 'WR', watts: 1000, hasTransferSwitch: false });
+    const shore = n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 });
+    const chg = n('acChg', 'acBatteryCharger', { label: 'AC-Lader', amps: 20 });
+    const ebl = n('ebl1', 'electroblock', { label: 'EBL 119', amps: 18 });
+    const nodes = [bat, inv, shore, chg, ebl];
+
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'pin-shore',
+        source: 'b1',
+        target: 'sp1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 1, edgeDomain: 'DC_12V', locked: true },
+      }),
+      e({
+        id: 'pin-acchg',
+        source: 'b1',
+        target: 'acChg',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 1, edgeDomain: 'DC_12V', intent: 'user' },
+      }),
+      e({
+        id: 'pin-ebl-ac',
+        source: 'b1',
+        target: 'ebl1',
+        sourceHandle: 'plus',
+        targetHandle: 'ac_in',
+        data: { length: 1, edgeDomain: 'DC_12V', locked: true },
+      }),
+    ];
+    const report = createConflictCollector();
+    const healed = healUserEdges(userEdges, {
+      nodeMap: makeNodeMap(nodes),
+      houseBatteryId: 'b1',
+      shuntId: 'sh',
+      plusRailId: 'plusRail',
+      minusRailId: 'minusRail',
+      fuseBoxId: 'fb',
+      existingConnections: new Set(userEdges.map(connectionKey)),
+      report,
+    });
+
+    expect(healed).toHaveLength(3);
+    expect(healed.map((ed) => [ed.id, ed.source, ed.target, ed.targetHandle])).toEqual([
+      ['pin-shore', 'b1', 'sp1', 'plus'],
+      ['pin-acchg', 'b1', 'acChg', 'ac_in'],
+      ['pin-ebl-ac', 'b1', 'ebl1', 'ac_in'],
+    ]);
+
+    const conflicts = report.report().conflicts;
+    for (const id of ['pin-shore', 'pin-acchg', 'pin-ebl-ac']) {
+      expect(conflicts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'pinned-edge-violates-rule',
+            severity: 'critical',
+            ruleId: 'ELE-AC-DIRECT',
+            edgeIds: [id],
+          }),
+        ])
+      );
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
