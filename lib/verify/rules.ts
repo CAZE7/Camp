@@ -700,13 +700,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     provenance: 'VERIFIED_NORM',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'AC-Insel mit Halbleiterquelle ⇒ residualType ∈ {B} ∨ gerätespezifischer Nachweis',
-    abortCriterion: 'Wechselrichter-Insel mit RCD Typ AC/A → FAIL (CRITICAL_SAFETY)',
+    abortCriterion:
+      'Wechselrichter-Insel mit RCD Typ AC → FAIL (CRITICAL_SAFETY); nicht belegter Typ A/F oder fehlende Typangabe → UNVERIFIABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: CRAFT_CONTEXTS,
     limitation:
-      'Die Zuordnung „Insel ⇒ glatte Gleichfehlerströme möglich“ ist eine konservative Modellannahme. Liegt ein Herstellernachweis („erzeugt keine glatten Gleichfehlerströme“) vor, ist Typ A zulässig — das Feld dafür ist nicht modelliert.',
+      'Die Zuordnung „Insel ⇒ glatte Gleichfehlerströme möglich“ ist eine konservative Modellannahme. Das Feld `rcdProofNoSmoothDc` ist am Wechselrichter-Knoten modelliert und erlaubt einen integrierten RCD Typ A oder F mit Herstellernachweis („erzeugt keine glatten Gleichfehlerströme“); ohne Nachweis oder bei Typ A/F auf AC-Leitungen bleibt der Befund UNVERIFIABLE.',
   },
   {
     id: 'RCD-003-rcd-position',
@@ -758,13 +759,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     provenance: 'VERIFIED_NORM',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'Z_s(Leitung) + Z_vorgelagert ≤ (2/3)·U_0/I_a',
-    abortCriterion: 'Verdikt `fail` der AC-Bewertung → FAIL (CRITICAL_SAFETY); fehlende Daten → UNPROVABLE',
+    abortCriterion:
+      'Verdikt `fail` oder `breaking-capacity-fail` sowie DC-Sicherung auf 230-V-AC-Leitung → FAIL (CRITICAL_SAFETY); fehlendes Schutzorgan, fehlende Daten, `inverter-limited`, `borderline` oder Annahme-Warnung (`breaking-capacity-reach` / `descriptorAssumed`) → UNVERIFIABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Die vorgelagerte Netzimpedanz ist eine deklarierte Annahme (0,8 Ω bzw. Niederimpedanz-Grenze 0,15 Ω); ein Messwert vor Ort schlägt sie. Wechselrichter-Ausgänge sind elektronisch strombegrenzt und werden als `inverter-limited` geführt, nicht als bestanden.',
+      'Ohne Angabe ist die vorgelagerte Netzimpedanz eine deklarierte Annahme (0,8 Ω bzw. Niederimpedanz-Grenze 0,15 Ω); ein deklarierter `prospectiveIkA`-Messwert an der Einspeisung überschreibt beide Annahmen (`U_0 / prospectiveIkA`). Wechselrichter-Ausgänge sind elektronisch strombegrenzt und werden als `inverter-limited` (UNVERIFIABLE) geführt, nicht als bestanden.',
   },
   {
     id: 'RCD-006-rcd-selectivity',

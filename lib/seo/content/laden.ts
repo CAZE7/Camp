@@ -159,7 +159,7 @@ export const LADEN_CONTENT: SeoPageContent = {
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.8,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   itemList: itemListFromSections(LADEN_SECTIONS),
   sections: LADEN_SECTIONS,
   faq: [

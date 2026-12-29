@@ -602,4 +602,48 @@ describe('buildPrintReportHtml — AUD-004 Schaltplan im Bericht', () => {
     expect(html).toContain('<tr><td>Leerrohr (EN 20)</td><td class="num">1</td><td>Stk</td></tr>');
     expect(html).not.toContain('Keine Bauteile oder Leitungen im Plan.');
   });
+
+  it('rendert bei unverifizierbarer DC-Inselspannung einen Gedankenstrich statt globalem Spannungs-Fallback', () => {
+    const html = buildPrintReportHtml({
+      ...input(),
+      bom: {
+        systemVoltageV: 24,
+        counts: { battery: 2, busbar: 1 },
+        cableLengths: { '16': 2 },
+        pipeLengths: {},
+        lengthAssumptions: [],
+        cableSchedule: [
+          {
+            wireId: '-W01',
+            edgeId: 'e-conflict',
+            fromNodeId: 'b1',
+            fromLabel: 'Batterie 12V',
+            toNodeId: 'bus',
+            toLabel: 'Plus-Schiene',
+            domain: 'DC_12V',
+            voltageUnverifiable: true,
+            currentA: 0,
+            lengthM: 2,
+            lengthSource: 'stored',
+            lengthIsAssumption: false,
+            crossSectionMm2: 16,
+            recommendedCrossSectionMm2: 1.5,
+            undersized: false,
+            voltageDropPercent: null,
+            hasDropError: false,
+            fuseLabel: '—',
+            fromTermination: 'Rohrkabelschuh 16 mm² M8',
+            toTermination: 'Rohrkabelschuh 16 mm² M8',
+            terminationSummary: 'Rohrkabelschuh 16 mm² M8',
+            hasWarning: true,
+            warningReason: 'Spannungskonflikt in der DC-Insel (Spannungsfall nicht prüfbar)',
+          },
+        ],
+      },
+    });
+
+    expect(html).toContain('<td>DC</td>');
+    expect(html).not.toContain('<td>24 V DC</td>');
+    expect(html).toContain('<td class="num mono">—</td>');
+  });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import type { Edge, Node } from '../domain/graph';
-import { resolveDcVoltageIslands } from './dcVoltageIslands';
+import { resolveDcdcSideVoltages, resolveDcVoltageIslands } from './dcVoltageIslands';
 
 function makeNode(id: string, type: string, data: Record<string, unknown> = {}): Node {
   return { id, type, position: { x: 0, y: 0 }, data };
@@ -271,5 +271,153 @@ describe('lib/electricalGraph/dcVoltageIslands', () => {
     const island = model.islandById.get(model.islandIdByEdgeId.get('e1')!)!;
     expect(island.status).toBe('resolved');
     expect(island.nominalVoltageV).toBe(24);
+  });
+
+  describe('resolveDcdcSideVoltages — Regel M auf mehrdeutigen Inseln', () => {
+    it('liefert undefined bei voltage-conflict auf der Ausgangsseite', () => {
+      const nodes: Node[] = [
+        makeNode('starter', 'battery', {
+          label: 'Starter',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 80,
+          chemistry: 'AGM',
+        }),
+        makeNode('dcdc', 'dcdcCharger', { label: 'Booster', amps: 30, efficiency: 92 }),
+        makeNode('bus', 'busbar', { label: 'Aufbau Plus', role: 'positive' }),
+        makeNode('b1', 'battery', {
+          label: 'Haus 12V',
+          role: 'house',
+          nominalVoltage: 12.8,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+        makeNode('b2', 'battery', {
+          label: 'Haus 24V',
+          role: 'house',
+          nominalVoltage: 25.6,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('e-in', 'starter', 'dcdc', 'plus', 'plus'),
+        makeEdge('e-out', 'dcdc', 'bus', 'plus', 'plus'),
+        makeEdge('e-b1', 'bus', 'b1', 'plus', 'plus'),
+        makeEdge('e-b2', 'bus', 'b2', 'plus', 'plus'),
+      ];
+
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8)).toBeUndefined();
+    });
+
+    it('liefert undefined bei unassigned-bank-topology auf der Ausgangsseite', () => {
+      const nodes: Node[] = [
+        makeNode('starter', 'battery', {
+          label: 'Starter',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 80,
+          chemistry: 'AGM',
+        }),
+        makeNode('dcdc', 'dcdcCharger', { label: 'Booster', amps: 30, efficiency: 92 }),
+        makeNode('bus', 'busbar', { label: 'Aufbau Plus', role: 'positive' }),
+        makeNode('b1', 'battery', {
+          label: 'Haus 1',
+          role: 'house',
+          nominalVoltage: 12.8,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+        makeNode('b2', 'battery', {
+          label: 'Haus 2',
+          role: 'house',
+          nominalVoltage: 12.8,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('e-in', 'starter', 'dcdc', 'plus', 'plus'),
+        makeEdge('e-out', 'dcdc', 'bus', 'plus', 'plus'),
+        makeEdge('e-b1', 'bus', 'b1', 'plus', 'plus'),
+        makeEdge('e-b2', 'bus', 'b2', 'plus', 'plus'),
+      ];
+
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 12.8)).toBeUndefined();
+    });
+
+    it('liefert undefined bei voltage-conflict auf der Eingangsseite', () => {
+      const nodes: Node[] = [
+        makeNode('s1', 'battery', {
+          label: 'Starter 12V',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 80,
+          chemistry: 'AGM',
+        }),
+        makeNode('s2', 'battery', {
+          label: 'Starter 24V',
+          role: 'starter',
+          nominalVoltage: 24,
+          capacity: 80,
+          chemistry: 'AGM',
+        }),
+        makeNode('in-bus', 'busbar', { label: 'Starter Plus', role: 'positive' }),
+        makeNode('dcdc', 'dcdcCharger', { label: 'Booster', amps: 30, efficiency: 92 }),
+        makeNode('house', 'battery', {
+          label: 'Haus',
+          role: 'house',
+          nominalVoltage: 25.6,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('e-s1', 's1', 'in-bus', 'plus', 'plus'),
+        makeEdge('e-s2', 's2', 'in-bus', 'plus', 'plus'),
+        makeEdge('e-in', 'in-bus', 'dcdc', 'plus', 'plus'),
+        makeEdge('e-out', 'dcdc', 'house', 'plus', 'plus'),
+      ];
+
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 25.6)).toBeUndefined();
+    });
+
+    it('liefert undefined bei unassigned-bank-topology auf der Eingangsseite', () => {
+      const nodes: Node[] = [
+        makeNode('s1', 'battery', {
+          label: 'Starter 1',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 80,
+          chemistry: 'AGM',
+          bankId: 'starter-bank',
+        }),
+        makeNode('s2', 'battery', {
+          label: 'Starter 2',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 80,
+          chemistry: 'AGM',
+          bankId: 'starter-bank',
+        }),
+        makeNode('in-bus', 'busbar', { label: 'Starter Plus', role: 'positive' }),
+        makeNode('dcdc', 'dcdcCharger', { label: 'Booster', amps: 30, efficiency: 92 }),
+        makeNode('house', 'battery', {
+          label: 'Haus',
+          role: 'house',
+          nominalVoltage: 25.6,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        makeEdge('e-s1', 's1', 'in-bus', 'plus', 'plus'),
+        makeEdge('e-s2', 's2', 'in-bus', 'plus', 'plus'),
+        makeEdge('e-in', 'in-bus', 'dcdc', 'plus', 'plus'),
+        makeEdge('e-out', 'dcdc', 'house', 'plus', 'plus'),
+      ];
+
+      expect(resolveDcdcSideVoltages('dcdc', nodes, edges, 25.6)).toBeUndefined();
+    });
   });
 });

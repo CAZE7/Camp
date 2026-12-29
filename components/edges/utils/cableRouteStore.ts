@@ -598,8 +598,8 @@ export function CableRouteSync() {
 
       // ── DIAGNOSTIC: State E (finaler Zustand nach Hopping/Label/Validation) ──
       recordFinalState(
-        nodes as unknown as Parameters<typeof recordFinalState>[0],
-        edgeRefs as unknown as Parameters<typeof recordFinalState>[1],
+        nodes,
+        edgeRefs,
         Array.from(routes.entries()).map(([edgeId, route]) => ({
           edgeId,
           source: edgeRefs.find((e) => e.id === edgeId)?.source ?? '',

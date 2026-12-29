@@ -34,6 +34,7 @@ import {
   normalizeElectroblockTrennrelaisMode,
 } from '../domain/electroblock';
 import type { Edge, Node } from '../domain/graph';
+import { buildAcSystem } from '../electricalGraph/acSystem';
 import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
 import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
@@ -782,10 +783,15 @@ export function buildConductionGraph(
       }));
       if (slotProtections.length > 0) {
         const hasSourceSideSlot = resolvedSlots.some((s) => s.endpoint === 'source');
-        if (!hasSourceSideSlot && sourceNode.type === 'battery') {
-          // Batterie → entfernter `fusedBusbar`-Slot: eine zusätzliche Inline-Sicherung
-          // am Batteriepol (AMP-003, ≤ 0,2 m) ist ein eigenes physisches Schutzorgan am
-          // Quellende, während die Slot-Sicherung am Zielende sitzt.
+        const hasTargetSideSlot = resolvedSlots.some((s) => s.endpoint === 'target');
+        const hasBatteryAtUnfusedEnd =
+          (!hasSourceSideSlot && sourceNode.type === 'battery') ||
+          (!hasTargetSideSlot && targetNode.type === 'battery');
+        if (hasBatteryAtUnfusedEnd) {
+          // Batterie ↔ entfernter `fusedBusbar`-Slot (in beiden Kantenrichtungen):
+          // eine zusätzliche Inline-Sicherung am Batteriepol (AMP-003, ≤ 0,2 m) ist
+          // ein eigenes physisches Schutzorgan am Batteriende, während die
+          // Slot-Sicherung am entfernten Verteilerende sitzt.
           cableProtections = [...slotProtections, ...protectionsOf(data, edge.id, isAc)];
         } else {
           // Der `fusedBusbar`-Slot ist die alleinige Schutzquelle für diese Leitung;
@@ -927,6 +933,8 @@ export function buildConductionGraph(
       };
     });
 
+  const ac = buildAcSystem(nodeList, edgeList);
+
   return {
     components,
     cables,
@@ -940,6 +948,7 @@ export function buildConductionGraph(
     electroblocks,
     batteryBanks,
     dcVoltageIslands,
+    ac,
     batteryNodes,
     systemVoltageV,
     context: options.context ?? 'VEHICLE',

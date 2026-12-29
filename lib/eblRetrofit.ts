@@ -19,8 +19,18 @@ import {
 } from './domain/electroblock';
 import { createCableEdge, type CableEdgeData } from './domain/cableEdgeData';
 import type { PlannerEdge, PlannerNode } from './domain/graph';
-import { crossSectionForFuse, selectFuseSize } from './electrical';
+import { crossSectionForFuse, selectFuseSize, STANDARD_FUSE_SIZES } from './electrical';
+import { deriveBatteryBanks } from './electricalGraph/batteryBank';
+import {
+  breakingCapacityAOf,
+  FUSE_SPECS,
+  isFuseTypeRatedForCurrent,
+  isFuseTypeRatedForVoltage,
+  shortCircuitAtFuseA,
+  type FuseType,
+} from './shortCircuit';
 import { solarFuseFloorOf } from './solar';
+import { volts } from './units';
 
 export type EblModelId =
   | 'schaudt-ebl-99'
@@ -285,8 +295,17 @@ export function evaluateEblChecklist(config: EblRetrofitConfig): readonly EblChe
   return [trennrelais, shunt, acCharger];
 }
 
+const STARTER_BATTERY_NOMINAL_V = 12.6;
+const HOUSE_BATTERY_NOMINAL_V = 12.8;
+const HOUSE_LOAD_12V_WATTS = 120;
+const INVERTER_EFFICIENCY = 0.9;
+const MIN_MAIN_FUSE_A = 100;
+const SELECTIVITY_RATIO = 1.6;
+const CATALOG_FUSE_TYPES = Object.keys(FUSE_SPECS) as readonly FuseType[];
+
 function boosterCableSpec(amps: EblBoosterAmps): { crossSection: number; fuseSize: number } {
-  if (amps >= 70) return { crossSection: 50, fuseSize: 100 };
+  // 70 A Booster (I_in ≈ 77,29 A): 70 mm² (I_z = 120,4 A) mit 100-A-Sicherung (I_b ≤ I_n ≤ I_z).
+  if (amps >= 70) return { crossSection: 70, fuseSize: 100 };
   if (amps >= 50) return { crossSection: 35, fuseSize: 70 };
   return { crossSection: 25, fuseSize: 50 };
 }
@@ -296,31 +315,68 @@ function inverterCableSpec(watts: EblInverterWatts): { crossSection: number; fus
   // direkt über die 200-A-Class-T-Hauptsicherung geschützt (vermeidet eine
   // unselektive 200-A-→-200-A-Kaskade bei voller Querschnittsgleichheit).
   if (watts >= 2000) return { crossSection: 185 };
-  // 1200 W (I_b ≈ 111,1 A): 95 mm² (I_z = 140,7 A) mit 125-A-Class-T (200/125 = 1,60:1).
+  // 1200 W (I_b ≈ 111,1 A): 95 mm² (I_z = 140,7 A) mit 125-A-Sicherung (200/125 = 1,60:1).
   if (watts >= 1200) return { crossSection: 95, fuseSize: 125 };
   return { crossSection: 50, fuseSize: 80 };
 }
 
-function mainBackboneSpec(
-  inverterWatts: EblInverterWatts,
-  boosterAmps: EblBoosterAmps
-): { crossSection: number; fuseSize: number } {
-  if (inverterWatts >= 2000) return { crossSection: 185, fuseSize: 200 };
-  if (inverterWatts >= 1200) return { crossSection: 185, fuseSize: 200 };
-  if (boosterAmps >= 70) return { crossSection: 70, fuseSize: 100 };
-  return { crossSection: 50, fuseSize: 80 };
+function mpptOutputAmps(solarWp: EblSolarWp): number {
+  if (solarWp <= 0) return 0;
+  if (solarWp >= 350) return 35;
+  if (solarWp >= 250) return 25;
+  return 20;
 }
 
-function dcFuseProtectionFields(fuseSize: number): {
-  fuseType?: 'mrbf' | 'classT';
-  fuseBreakingCapacity?: number;
-  fuseMaxVoltageV?: number;
-  i2A?: number;
-} {
-  if (fuseSize >= 100) return { fuseType: 'classT' };
-  const i2A = Number((fuseSize * 1.35).toFixed(1));
-  if (fuseSize >= 30) return { fuseType: 'mrbf', i2A };
-  return { fuseBreakingCapacity: 10_000, fuseMaxVoltageV: 32, i2A };
+function mainBackboneSpec(
+  inverterWatts: EblInverterWatts,
+  boosterAmps: EblBoosterAmps,
+  mpptAmps: number,
+  eblChargerAmps: number
+): { crossSection: number; fuseSize: number } {
+  const chargeCurrentA = boosterAmps + mpptAmps + eblChargerAmps;
+  const inverterCurrentA = inverterWatts > 0 ? inverterWatts / (12 * INVERTER_EFFICIENCY) : 0;
+  const load12vCurrentA = HOUSE_LOAD_12V_WATTS / 12;
+  const dischargeCurrentA = inverterCurrentA + load12vCurrentA;
+
+  const invFuse = inverterWatts > 0 ? inverterCableSpec(inverterWatts).fuseSize : undefined;
+  const selectivityFloorA = invFuse !== undefined ? invFuse * SELECTIVITY_RATIO : 0;
+
+  // Hauptsicherung mindestens 100 A (70 mm²), damit Class T (ab 100 A) hohe
+  // Kurzschlussströme bis 300 Ah LiFePO4 abdeckt und Selektivität zum 50-A-EBL-Zweig hält.
+  const requiredA = Math.max(chargeCurrentA, dischargeCurrentA, selectivityFloorA, MIN_MAIN_FUSE_A);
+  const fuseSize = STANDARD_FUSE_SIZES.find((size) => size >= requiredA);
+  if (fuseSize === undefined) {
+    throw new RangeError(`mainBackboneSpec: Keine Norm-Sicherung ≥ ${requiredA} A verfügbar`);
+  }
+  const crossSection = crossSectionForFuse(fuseSize);
+  if (crossSection === undefined) {
+    throw new RangeError(`mainBackboneSpec: Kein Normquerschnitt für ${fuseSize} A verfügbar`);
+  }
+  return { crossSection, fuseSize };
+}
+
+/**
+ * Wählt die kleinste katalogkonforme Sicherungsbauform für Nennstrom,
+ * Systemspannung und prospektiven Kurzschlussstrom (Spiegelung von
+ * `lib/autoWire/sizing.ts`). Passt keine modellierte Bauform, bleibt
+ * `fuseType` ehrlich ungesetzt (Regel M).
+ */
+function selectCatalogFuseType(params: {
+  fuseSizeA: number;
+  voltageV: number;
+  prospectiveIkA: number | null;
+}): FuseType | undefined {
+  const { fuseSizeA, voltageV, prospectiveIkA } = params;
+  if (prospectiveIkA === null || !Number.isFinite(prospectiveIkA) || prospectiveIkA <= 0) {
+    return undefined;
+  }
+  const nominees = CATALOG_FUSE_TYPES.filter(
+    (type) => isFuseTypeRatedForVoltage(type, voltageV) && isFuseTypeRatedForCurrent(type, fuseSizeA)
+  ).sort(
+    (a, b) =>
+      (breakingCapacityAOf(a, undefined, voltageV) ?? 0) - (breakingCapacityAOf(b, undefined, voltageV) ?? 0)
+  );
+  return nominees.find((type) => (breakingCapacityAOf(type, undefined, voltageV) ?? 0) >= prospectiveIkA);
 }
 
 function makeDcEdge(params: {
@@ -333,10 +389,7 @@ function makeDcEdge(params: {
   crossSection: number;
   edgeDomain?: 'DC_12V' | 'Solar';
   fuseSize?: number;
-  fuseType?: 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT';
-  fuseBreakingCapacity?: number;
-  fuseMaxVoltageV?: number;
-  i2A?: number;
+  fuseType?: FuseType;
   fuseOffset?: number;
   label?: string;
 }): PlannerEdge<CableEdgeData> {
@@ -352,11 +405,6 @@ function makeDcEdge(params: {
       edgeDomain: params.edgeDomain ?? 'DC_12V',
       ...(params.fuseSize !== undefined ? { fuseSize: params.fuseSize } : {}),
       ...(params.fuseType !== undefined ? { fuseType: params.fuseType } : {}),
-      ...(params.fuseBreakingCapacity !== undefined
-        ? { fuseBreakingCapacity: params.fuseBreakingCapacity }
-        : {}),
-      ...(params.fuseMaxVoltageV !== undefined ? { fuseMaxVoltageV: params.fuseMaxVoltageV } : {}),
-      ...(params.i2A !== undefined ? { i2A: params.i2A } : {}),
       ...(params.fuseOffset !== undefined ? { fuseOffset: params.fuseOffset } : {}),
       intent: 'auto',
     },
@@ -409,13 +457,15 @@ function makeAcEdge(params: {
 export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofitPlan {
   const model = getEblModelSpec(config.eblModelId);
   const checklist = evaluateEblChecklist(config);
-  const backbone = mainBackboneSpec(config.inverterWatts, config.boosterAmps);
+  const mpptAmps = mpptOutputAmps(config.solarWp);
+  const eblChargerAmps = config.keepShorePower ? model.chargerAmps : 0;
+  const backbone = mainBackboneSpec(config.inverterWatts, config.boosterAmps, mpptAmps, eblChargerAmps);
 
   const nodes: PlannerNode[] = [];
   const edges: PlannerEdge<CableEdgeData>[] = [];
 
   // ── Spalte 0: Primärquellen ───────────────────────────────────────────────
-  nodes.push({
+  const starterBattNode: PlannerNode = {
     id: 'ebl-starter-batt',
     type: 'battery',
     position: { x: 60, y: 60 },
@@ -424,16 +474,20 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       designator: 'G1',
       capacity: 95,
       chemistry: 'AGM',
-      nominalVoltage: 12.6,
+      nominalVoltage: STARTER_BATTERY_NOMINAL_V,
       role: 'starter',
       alternatorAmps: 140,
       hasInternalBms: false,
       hasExternalBms: false,
     },
-  });
+  };
+  nodes.push(starterBattNode);
 
   let solarNode: PlannerNode | undefined;
+  let solarIsc = 0;
+  const solarVoc = 22.4;
   if (config.solarWp > 0) {
+    solarIsc = Number((config.solarWp / 17.5).toFixed(1));
     solarNode = {
       id: 'ebl-solar',
       type: 'solar',
@@ -442,9 +496,9 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         label: `Solaranlage ${config.solarWp} Wp`,
         designator: 'G3',
         watts: config.solarWp,
-        voc: 22.4,
+        voc: solarVoc,
         vmp: 18.6,
-        isc: Number((config.solarWp / 17.5).toFixed(1)),
+        isc: solarIsc,
         amps: Number((config.solarWp / 18.6).toFixed(1)),
       },
     };
@@ -483,7 +537,6 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
   }
 
   if (config.solarWp > 0) {
-    const mpptAmps = config.solarWp >= 350 ? 35 : config.solarWp >= 250 ? 25 : 20;
     nodes.push({
       id: 'ebl-mppt',
       type: 'mpptController',
@@ -503,7 +556,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
   const bmsPeakDischarge = Math.max(250, config.lifepo4CapacityAh * 2);
   const bmsContinuousCharge = Math.max(100, Math.round(config.lifepo4CapacityAh * 0.6));
 
-  nodes.push({
+  const houseBattNode: PlannerNode = {
     id: 'ebl-house-batt',
     type: 'battery',
     position: { x: 740, y: 60 },
@@ -512,7 +565,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       designator: 'G2',
       capacity: config.lifepo4CapacityAh,
       chemistry: 'LiFePO4',
-      nominalVoltage: 12.8,
+      nominalVoltage: HOUSE_BATTERY_NOMINAL_V,
       role: 'house',
       hasInternalBms: true,
       hasExternalBms: false,
@@ -520,7 +573,51 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       bmsPeakDischarge,
       bmsContinuousCharge,
     },
-  });
+  };
+  nodes.push(houseBattNode);
+
+  const batteryNodes: readonly PlannerNode[] = [starterBattNode, houseBattNode];
+  const bankModel = deriveBatteryBanks(batteryNodes, volts(HOUSE_BATTERY_NOMINAL_V));
+  const starterBankId = bankModel.bankOfBattery.get(starterBattNode.id);
+  const houseBankId = bankModel.bankOfBattery.get(houseBattNode.id);
+
+  const resolveStarterFuseType = (
+    fuseSizeA: number,
+    crossSection: number,
+    fuseOffsetM?: number
+  ): FuseType | undefined =>
+    selectCatalogFuseType({
+      fuseSizeA,
+      voltageV: STARTER_BATTERY_NOMINAL_V,
+      prospectiveIkA: shortCircuitAtFuseA(
+        batteryNodes,
+        fuseOffsetM,
+        crossSection,
+        STARTER_BATTERY_NOMINAL_V,
+        bankModel,
+        starterBankId
+      ),
+    });
+
+  const resolveHouseFuseType = (
+    fuseSizeA: number,
+    crossSection: number,
+    fuseOffsetM?: number
+  ): FuseType | undefined =>
+    selectCatalogFuseType({
+      fuseSizeA,
+      voltageV: HOUSE_BATTERY_NOMINAL_V,
+      prospectiveIkA: shortCircuitAtFuseA(
+        batteryNodes,
+        fuseOffsetM,
+        crossSection,
+        HOUSE_BATTERY_NOMINAL_V,
+        bankModel,
+        houseBankId
+      ),
+    });
+
+  const mainFuseNodeType = resolveHouseFuseType(backbone.fuseSize, backbone.crossSection, undefined);
 
   nodes.push({
     id: 'ebl-main-fuse',
@@ -530,7 +627,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       label: `Hauptsicherung ${backbone.fuseSize}A`,
       designator: 'F1',
       rating: backbone.fuseSize,
-      ...dcFuseProtectionFields(backbone.fuseSize),
+      ...(mainFuseNodeType !== undefined ? { fuseType: mainFuseNodeType } : {}),
     },
   });
 
@@ -677,7 +774,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       length: 0.3,
       crossSection: backbone.crossSection,
       fuseSize: backbone.fuseSize,
-      ...dcFuseProtectionFields(backbone.fuseSize),
+      fuseType: resolveHouseFuseType(backbone.fuseSize, backbone.crossSection, 0.2),
       fuseOffset: 0.2,
     }),
     makeDcEdge({
@@ -753,7 +850,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         length: 2.5,
         crossSection: spec.crossSection,
         fuseSize: spec.fuseSize,
-        ...dcFuseProtectionFields(spec.fuseSize),
+        fuseType: resolveStarterFuseType(spec.fuseSize, spec.crossSection, 0.2),
         fuseOffset: 0.2,
       }),
       makeDcEdge({
@@ -774,7 +871,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         length: 1.5,
         crossSection: spec.crossSection,
         fuseSize: spec.fuseSize,
-        ...dcFuseProtectionFields(spec.fuseSize),
+        fuseType: resolveHouseFuseType(spec.fuseSize, spec.crossSection, 0.2),
         fuseOffset: 0.2,
       }),
       makeDcEdge({
@@ -796,6 +893,11 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
     const solarFuseFloor = solarFuseFloorOf(solarNode);
     const solarCrossSection = Math.max(10, crossSectionForFuse(solarFuseFloor) ?? 10);
     const solarFuse = selectFuseSize(solarFuseFloor, solarCrossSection);
+    const solarFuseType = selectCatalogFuseType({
+      fuseSizeA: solarFuse,
+      voltageV: solarVoc,
+      prospectiveIkA: solarIsc,
+    });
     edges.push(
       makeDcEdge({
         id: 'e-solar-to-mppt-plus',
@@ -807,7 +909,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         crossSection: solarCrossSection,
         edgeDomain: 'Solar',
         fuseSize: solarFuse,
-        ...dcFuseProtectionFields(solarFuse),
+        fuseType: solarFuseType,
         fuseOffset: 0.2,
       }),
       makeDcEdge({
@@ -829,7 +931,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         length: 1.2,
         crossSection: mpptCrossSection,
         fuseSize: mpptFuse,
-        ...dcFuseProtectionFields(mpptFuse),
+        fuseType: resolveHouseFuseType(mpptFuse, mpptCrossSection, 0.2),
         fuseOffset: 0.2,
       }),
       makeDcEdge({
@@ -855,7 +957,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       length: 1.2,
       crossSection: 25,
       fuseSize: 50,
-      ...dcFuseProtectionFields(50),
+      fuseType: resolveHouseFuseType(50, 25, 0.2),
       fuseOffset: 0.2,
     }),
     makeDcEdge({
@@ -876,7 +978,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       length: 2.5,
       crossSection: 6,
       fuseSize: 20,
-      ...dcFuseProtectionFields(20),
+      fuseType: resolveHouseFuseType(20, 6, 0.2),
       fuseOffset: 0.2,
     }),
     makeDcEdge({
@@ -918,7 +1020,11 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         length: 1.0,
         crossSection: invSpec.crossSection,
         ...(invSpec.fuseSize !== undefined
-          ? { fuseSize: invSpec.fuseSize, ...dcFuseProtectionFields(invSpec.fuseSize), fuseOffset: 0.2 }
+          ? {
+              fuseSize: invSpec.fuseSize,
+              fuseType: resolveHouseFuseType(invSpec.fuseSize, invSpec.crossSection, 0.2),
+              fuseOffset: 0.2,
+            }
           : {}),
       }),
       makeDcEdge({

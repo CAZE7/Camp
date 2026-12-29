@@ -1,5 +1,6 @@
 import type { NodeDataPatch, PlannerNodeType } from '../nodes/types';
 import { getComponentSpec, type PlannerMode } from './componentRegistry';
+import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
 import {
@@ -1398,10 +1399,12 @@ export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
     manufacturer: 'Blue Sea Systems',
     model: 'DualBus Plus 150A (2722)',
     category: 'Modelle: Schutz & Verteilung',
-    description: 'Kompakte 150-A-Sammelschiene mit isolierter Abdeckung für Nebenverteiler.',
-    specsSummary: '150 A Dauerstrom · 12/24/48 V',
+    description:
+      'Kompakte zweipolige 150-A-Sammelschiene (Plus & Minus) mit isolierter Abdeckung für Nebenverteiler.',
+    specsSummary: '150 A Dauerstrom · Zweipolig (+/-) · 12/24/48 V',
     supportedVoltages: [12, 24, 48] as const,
     data: {
+      role: 'dual',
       rating: 150,
     },
   }),
@@ -2536,6 +2539,14 @@ export function buildHardwarePresetPatch(
       if (currentData && currentData[key] !== undefined) continue;
     }
     patch[key] = value;
+  }
+
+  if (preset.type === 'busbar' && preset.data.role === undefined) {
+    const existingRole = currentData?.role;
+    patch.role =
+      existingRole === 'positive' || existingRole === 'negative' || existingRole === 'dual'
+        ? existingRole
+        : BUILTIN_COMPONENT_DEFAULTS.busbar.role;
   }
 
   patch.presetId = preset.id;

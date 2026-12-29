@@ -1669,9 +1669,11 @@ describe('Höhere Module — BOM, CircuitTable, DashboardMetrics & SizingHandoff
     expect(bom.fuses?.some((f) => f.ratingA === 15 && f.count === 1)).toBe(true);
 
     const forum = computeForumMetrics(nodes);
+    // c2 hängt ausschließlich an Landstrom (shore1, kein Wechselrichter) und belastet
+    // daher nicht die DC-Aufbaubatterie — nur c1 (64 W × 10 h = 640 Wh) zählt im DC-Bedarf.
     const refCons = refDailyConsumptionAh({
       dcConsumers: [{ watts: 64, hours: 10 }],
-      acConsumers: [{ watts: 1000, hours: 1 }],
+      acConsumers: [],
       systemVoltageV: 25.6,
       isWinter: false,
     });

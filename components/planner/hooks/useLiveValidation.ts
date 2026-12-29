@@ -7,9 +7,13 @@ import {
   hasSmartAlternatorControlSignal,
 } from '../../../lib/alternator';
 import {
+  hasImplausibleSolarIsc,
   SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
   SOLAR_DESIGN_MIN_TEMPERATURE_C,
   solarArrayTopologyOf,
+  solarImpOf,
+  solarIscOf,
+  solarPanelsOf,
 } from '../../../lib/solar'; // ELE-007
 import {
   batteryVoltagesCompatible,
@@ -653,6 +657,35 @@ export function useLiveValidation(
     });
 
     // --- Rule A6: MPPT-Hüllkurve (NsMp-Topologie, Kalt-Voc, max. PV-Isc, Startspannung, Parallel-Mismatch) ---
+    // Vorab: physikalische Plausibilität jedes Solarmoduls prüfen (gespeicherter Isc < Imp).
+    for (const panel of solarPanelsOf(nodes)) {
+      if (!hasImplausibleSolarIsc(panel)) continue;
+      const rawIsc = Number((panel.data as Record<string, unknown> | undefined)?.isc || 0);
+      const imp = Number(solarImpOf(panel));
+      const fallbackIsc = Number(solarIscOf(panel));
+      const rawIscText = rawIsc.toFixed(1).replace('.', ',');
+      const impText = imp.toFixed(1).replace('.', ',');
+      const fallbackIscText = fallbackIsc.toFixed(1).replace('.', ',');
+      warnings.push({
+        id: `solar-isc-implausible-${panel.id}`,
+        category: 'estimation',
+        type: 'warning',
+        title: 'Kurzschlussstrom des Solarmoduls unplausibel — Datenblatt prüfen',
+        focusId: panel.id,
+        focusType: 'node',
+        ruleId: 'ELE-007-isc-implausible',
+        measuredValue: `${rawIscText} A (unter Betriebsstrom ${impText} A)`,
+        expectedValue: `mindestens ${impText} A (Ersatzwert ${fallbackIscText} A)`,
+        unit: 'A',
+        source:
+          'Physikalische Plausibilitätsgrenze: Kurzschlussstrom ist bei Solarmodulen stets größer als der Betriebsstrom; konservativer Ersatzwert 1,25 × Betriebsstrom',
+        message: `Warnung: Am Solarmodul „${nodeLabel(
+          panel,
+          'Solarmodul'
+        )}“ ist ein Kurzschlussstrom von ${rawIscText} A eingetragen, der unter dem Betriebsstrom von ${impText} A liegt. Das ist physikalisch nicht möglich (z. B. nach einer Leistungsänderung ohne neue Modulwerte). Für Kabel, Sicherung und Laderegler wird daher konservativ mit ${fallbackIscText} A gerechnet. Bitte die Modulwerte anhand des Datenblatts im Inspektor prüfen.`,
+      });
+    }
+
     // Polaritätsbewusste NsMp-Topologie einmal pro Planlauf bestimmen.
     const solarTopology = solarArrayTopologyOf(nodes, edges);
 
@@ -1854,6 +1887,7 @@ export function useLiveValidation(
             : undefined;
 
         const boosterInputCurrentsA: number[] = [];
+        const unresolvableBoosters: string[] = [];
         for (const charger of connectedBoosters) {
           const cData = charger.data as Record<string, unknown> | undefined;
           const rawAmps = cData?.amps;
@@ -1861,13 +1895,18 @@ export function useLiveValidation(
             typeof rawAmps === 'number' && Number.isFinite(rawAmps) && rawAmps > 0 ? rawAmps : 0;
           if (outputAmps <= 0) continue;
           const efficiency = typeof cData?.efficiency === 'number' ? cData.efficiency : null;
-          const { vIn, vOut } = resolveDcdcSideVoltages(
+          const sideVoltages = resolveDcdcSideVoltages(
             charger.id,
             nodes,
             edges,
             sysVoltage,
             dcIslandsForAlternator
           );
+          if (!sideVoltages) {
+            unresolvableBoosters.push(nodeLabel(charger, 'Ladebooster'));
+            continue;
+          }
+          const { vIn, vOut } = sideVoltages;
           boosterInputCurrentsA.push(calculateBoosterInputCurrent({ outputAmps, efficiency, vIn, vOut }));
         }
 
@@ -1888,6 +1927,25 @@ export function useLiveValidation(
             remedy:
               'Trage im Inspektor der Starterbatterie den Nennstrom der Lichtmaschine (z. B. 150 A) ein, um die Auslastung zu prüfen.',
             message: `Hinweis: An „${starterName}“ ist ein Ladebooster angeschlossen, aber der Lichtmaschinen-Nennstrom ist nicht eingetragen. Ohne diese Angabe kann die Lichtmaschinen-Auslastung nicht geprüft werden.`,
+          });
+        } else if (unresolvableBoosters.length > 0) {
+          warnings.push({
+            id: `alternator-voltage-ambiguous-${starter.id}`,
+            category: 'estimation',
+            type: 'info',
+            status: 'incomplete',
+            unverified: true,
+            title: 'Lichtmaschinen-Auslastung nicht prüfbar (Batteriespannung unklar)',
+            focusId: starter.id,
+            focusType: 'node',
+            ruleId: 'ALT-001-alternator-voltage-ambiguous',
+            measuredValue: 'unbestimmt',
+            expectedValue: 'eindeutige Ein- und Ausgangsspannung am Ladebooster',
+            unit: '',
+            source: 'DC-Spannungsinseln (Eingangs- und Ausgangsspannung am Ladebooster)',
+            remedy:
+              'Widersprüchliche Batteriespannungen beheben oder für mehrere Batterien eine Bank-Topologie (Parallel/Serie) festlegen.',
+            message: `Hinweis: Die Lichtmaschinen-Auslastung an „${starterName}“ kann nicht berechnet werden, weil die Batteriespannung an ${unresolvableBoosters.map((name) => `„${name}“`).join(', ')} nicht eindeutig ist (Spannungskonflikt oder nicht festgelegte Bank-Topologie).`,
           });
         } else if (boosterInputCurrentsA.length > 0) {
           const stats = calculateAlternatorUtilization({

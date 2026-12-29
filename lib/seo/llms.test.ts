@@ -23,6 +23,7 @@ import { RULE_IDS, RULE_MATRIX } from '../verify/rules';
 import { WATER_RULE_IDS } from '../water/rules';
 import { CONTENT_PAGES } from './content';
 import { KABELQUERSCHNITT_CONTENT } from './content/kabelquerschnitt';
+import { UEBER_12V_PLANER_CONTENT } from './content/ueber-12v-planer';
 import {
   EXCLUDED_INTERNAL_ROUTE_PREFIXES,
   nonIndexablePages,
@@ -43,6 +44,7 @@ import {
   generateLlmsTopicBundles,
   generateLlmsTxt,
   generatePageMarkdownFiles,
+  LLMS_DATA_DATASETS,
   LLMS_FULL_FLAGSHIP_MAX_START_RATIO,
   LLMS_INTENT_ROUTING_HEADING,
   LLMS_STATIC_TOOLS_HEADING,
@@ -506,7 +508,7 @@ describe('generateLlmsTopicBundles', () => {
     }
   });
 
-  it('bündelt in /llms-tools.txt Flaggschiff-Werkzeuge, Rechner, Datensätze und alle 39 Prüfregeln', () => {
+  it('bündelt in /llms-tools.txt Flaggschiff-Werkzeuge, Rechner, Methodik (/ueber-12v-planer/), Datensätze und alle 39 Prüfregeln', () => {
     const tools = generateLlmsToolsTxt('');
     expect(tools).toContain('## Maschinenlesbare Datensätze (JSON)');
     expect(tools).toContain(`- **URL:** ${siteUrl('/', '')}`);
@@ -515,9 +517,32 @@ describe('generateLlmsTopicBundles', () => {
     expect(tools).toContain(`- **URL:** ${siteUrl('/tools/dach/', '')}`);
     expect(tools).toContain(`- **URL:** ${siteUrl('/tools/heizung/', '')}`);
     expect(tools).toContain(`- **URL:** ${siteUrl('/rechner/', '')}`);
+    expect(tools).toContain(`- **URL:** ${siteUrl('/ueber-12v-planer/', '')}`);
+    expect(tools).toContain(`## ${UEBER_12V_PLANER_CONTENT.h1}`);
     expect(tools).toContain(`### Elektrische Prüfregeln (${RULE_MATRIX.length} Checks in 5 Passes)`);
     for (const ruleId of RULE_IDS) {
       expect(tools, `Regel-ID ${ruleId} fehlt in llms-tools.txt`).toContain(`\`${ruleId}\``);
+    }
+  });
+
+  it('verlinkt auf /ueber-12v-planer/ sichtbar /data/capabilities.json, alle 10 JSON-Datensätze, /llms.txt und alle 5 Themenpakete', () => {
+    const linkHrefs = new Set(
+      UEBER_12V_PLANER_CONTENT.sections.flatMap((section) => (section.links ?? []).map((link) => link.href))
+    );
+    expect(linkHrefs.has('/data/capabilities.json')).toBe(true);
+    for (const dataset of LLMS_DATA_DATASETS) {
+      expect(
+        linkHrefs.has(`/data/${dataset.file}`),
+        `Datensatz-Link /data/${dataset.file} fehlt in UEBER_12V_PLANER_CONTENT`
+      ).toBe(true);
+    }
+    expect(linkHrefs.has('/llms.txt')).toBe(true);
+    expect(linkHrefs.has('/llms-full.txt')).toBe(true);
+    for (const bundle of LLMS_TOPIC_BUNDLES) {
+      expect(
+        linkHrefs.has(bundle.path),
+        `Themenpaket-Link ${bundle.path} fehlt in UEBER_12V_PLANER_CONTENT`
+      ).toBe(true);
     }
   });
 

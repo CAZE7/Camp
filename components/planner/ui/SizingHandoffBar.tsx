@@ -22,6 +22,7 @@ import {
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
+  resolveSolarHandoffTarget,
 } from '@/lib/sizingHandoffPlanner';
 import { cn } from '@/lib/utils';
 import { getSystemVoltage } from '@/lib/vde-standards';
@@ -69,6 +70,11 @@ export function SizingHandoffBar({
   const solarTarget = useMemo(
     () => effectiveSolarHandoff(handoff, calculatedSolarWatts),
     [handoff, calculatedSolarWatts]
+  );
+
+  const solarHandoffTarget = useMemo(
+    () => (solarTarget ? resolveSolarHandoffTarget(nodes, solarTarget.watts) : null),
+    [nodes, solarTarget]
   );
 
   const schematicVoltageV = useMemo(
@@ -563,6 +569,25 @@ export function SizingHandoffBar({
             </span>
           </p>
         )}
+
+      {/* Solar Datasheet Reset Notice */}
+      {solarHandoffTarget?.willClearDatasheetFields && (
+        <p
+          data-testid="sizing-handoff-solar-datasheet-reset"
+          className={
+            isDockedDesktop
+              ? 'mt-1.5 flex items-start gap-1.5 text-ink-soft'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-ink-soft'
+          }
+          role="status"
+        >
+          <AlertTriangle className="text-warn mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            Beim Übernehmen der neuen Solarleistung werden die hinterlegten Modul-Datenblattwerte
+            zurückgesetzt und konservativ neu berechnet.
+          </span>
+        </p>
+      )}
 
       {/* Undersized MPPT Warning */}
       {undersizedMppt.length > 0 && (

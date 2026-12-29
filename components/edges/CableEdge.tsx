@@ -362,7 +362,7 @@ export const collectEdgeErrors = (input: {
     iz: ampacityOfCableA,
   });
 
-  if (isPlus) {
+  if (isPlus || edgeDomain === 'AC_230V') {
     // AC-Sicherungen sind explizit pflegbar (AutoWire setzt sie in
     // `sizeAcEdges`). Fehlende AC-Sicherung wird NICHT als „Sicherung fehlt!“
     // gemeldet (AC-Schutz ist FI/LS-Schutz), aber eine vorhandene Sicherung

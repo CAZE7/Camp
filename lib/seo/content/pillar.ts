@@ -282,7 +282,7 @@ export const CAMPER_ELEKTRIK_PILLAR: SeoPageContent = {
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   itemList: itemListFromSections(CAMPER_ELEKTRIK_SECTIONS),
   sections: CAMPER_ELEKTRIK_SECTIONS,
   faq: [

@@ -212,7 +212,7 @@ Bei rund 1 000 Wh liegen beide Konzepte häufig in einer ähnlichen Gesamtspanne
 - **Titel:** Stromverbrauch im Camper: Tabelle und Berechnung
 - **Beschreibung:** Tabelle typischer 12-V-Verbraucher im Camper mit Watt, Stunden und Wattstunden pro Tag — plus Rechenweg zur Batteriegröße.
 - **Thema:** Stromverbrauch
-- **Stand:** 2026-11
+- **Stand:** 2026-12
 
 Bevor du Batterie, Solar oder Ladebooster dimensionierst, musst du wissen, wie viel Strom dein Camper am Tag verbraucht. Diese Tabelle zeigt typische Werte und den Rechenweg davon.
 
@@ -530,7 +530,7 @@ Herstellerspezifische Fehlercodes wie Dometic E51 weisen auf interne Modul- oder
 - **Titel:** Die 15 häufigsten Elektrik-Fehler im Camper-Selbstausbau
 - **Beschreibung:** Die 15 häufigsten Elektrik-Fehler im Selbstausbau: jeder Fehler mit Folge und Gegenmaßnahme — von der Sicherung am Pol bis zum Kabelquerschnitt.
 - **Thema:** Elektrik-Fehler
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Die meisten Elektrik-Probleme im Camper sind keine Defekte, sondern Planungsfehler. Diese Seite listet die 15 häufigsten mit Folge und Gegenmaßnahme.
 
@@ -684,7 +684,7 @@ Nicht bei großen LiFePO4-Bänken. Der Kurzschlussstrom ist dort hoch; die Siche
 - **Titel:** Laden im Camper: Ladebooster, Landstrom und 230 V
 - **Beschreibung:** Wie lädt die Bordbatterie im Camper? Ladebooster, Lichtmaschine, Landstrom und Wechselrichter — mit Vergleich, Absicherung und Rechenweg.
 - **Thema:** Laden
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Die Bordbatterie muss unterwegs, am Stellplatz und zu Hause geladen werden. Diese Seite zeigt, welche Ladequelle wann sinnvoll ist — und wie sie sicher abgesichert wird.
 
@@ -814,7 +814,7 @@ Nein. Die 230-V-Anlage (Landstrom-Einspeisung, FI-Schutz, Steckdosen) errichtet,
 - **Titel:** Ladebooster im Camper: Vergleich 30–90 A
 - **Beschreibung:** Ladebooster auslegen und vergleichen: 30, 60 oder 90 A, Victron, Votronic, ECTIVE, Schaudt, Renogy und Sterling – mit Preisen, Forenwissen und Rechenweg.
 - **Thema:** Ladebooster
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Der Ladebooster löst ein Problem, das ein Trennrelais offen lässt: Er lädt die Bordbatterie während der Fahrt mit geregeltem Strom und passender Kennlinie — auch dann, wenn die Lichtmaschine oder eine lange Leitung es sonst nicht zulassen. Diese Seite zeigt, wann welcher Ladestrom passt, welcher Querschnitt dazugehört — und welches Gerät in welcher Klasse sinnvoll ist. Der Gerätevergleich weiter unten ordnet 30, 60 und 90 A sowie die wichtigsten Geräte ein.
 

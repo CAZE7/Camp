@@ -33,6 +33,7 @@ import { mm2 } from '../units';
 import {
   bundledCircuitsFor,
   cableConditionsFor,
+  createPassContext,
   verificationOptions,
   type PassContext,
   type VerificationOptions,
@@ -824,12 +825,7 @@ export function computeAutoFixPlan(
     const passMutations: CandidateMutation[] = [];
 
     const graph = buildConductionGraph(nodes, workingEdges, { context: resolvedOptions.context });
-    const context: PassContext = {
-      nodes,
-      edges: workingEdges,
-      graph,
-      options: resolvedOptions,
-    };
+    const context = createPassContext(nodes, workingEdges, graph, resolvedOptions);
     const portGraph = buildPortGraph(graph);
 
     const recordAndApply = (mutation: CandidateMutation): boolean => {
@@ -954,12 +950,7 @@ export function computeAutoFixPlan(
         const refreshedGraph = buildConductionGraph(nodes, workingEdges, {
           context: resolvedOptions.context,
         });
-        vdr002Context = {
-          nodes,
-          edges: workingEdges,
-          graph: refreshedGraph,
-          options: resolvedOptions,
-        };
+        vdr002Context = createPassContext(nodes, workingEdges, refreshedGraph, resolvedOptions);
         vdr002PortGraph = buildPortGraph(refreshedGraph);
       }
     }
