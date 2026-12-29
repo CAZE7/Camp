@@ -22,7 +22,7 @@ export const AUSAUS_DOKUMENTATION_CONTENT: SeoPageContent = {
   priority: 'P1',
   changeFrequency: 'monthly',
   sitemapPriority: 0.6,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   sections: [
     {
       id: 'kernantwort',

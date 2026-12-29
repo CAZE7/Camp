@@ -558,7 +558,7 @@ Nachdem Kabel und Rohre verlegt sowie die Isolierung angebracht ist, wird der Ca
 - **Suchintention:** die passenden Leitfäden für den Camper-Ausbau finden.
 - **Seitenart:** pillar
 - **Thema:** Ausbau
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Drei Leitfäden für den Selbstausbau — in der Reihenfolge, in der du sie brauchst. Sie ordnen die Arbeit, bevor sie ins Detail gehen: erst wann etwas passiert, dann wie. Alle Angaben bereiten die Entscheidung vor. Sie ersetzen keine Planung durch eine Elektrofachkraft.
 
@@ -598,7 +598,7 @@ Jeder Leitfaden endet an einer Stelle, an der es weitergeht — in ein Thema, ei
 - **Titel:** Camper-Ausbau: 12-V-Elektrik dokumentieren
 - **Beschreibung:** Wie dokumentiere ich den Camper-Ausbau? Fotos, Schaltpläne und Rechenbeispiele für die 12-V-Elektrik — mit eigenen Einbau-Entscheidungen und Praxishinweisen.
 - **Thema:** Ausbau
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Diese Seite dokumentiert den eigenen 12-V-Elektrik-Aufbau im Camper: von der Planung über den Einbau bis zur Abnahme. Jeder Abschnitt enthält eigene Praxiserfahrungen aus dem Ausbau und technische Grundlagen.
 
@@ -763,7 +763,7 @@ Mit hitzebeständigen Kabelmarkern an beiden Enden, identische Bezeichnung an An
 - **Titel:** Heizung im Camper: Heizleistung, Dämmung und Standheizung
 - **Beschreibung:** Wie viel Heizleistung braucht dein Camper? Heizlast-Rechner, Dämmung, Diesel-Standheizung und der Vergleich von Heizsystemen — mit Rechenweg.
 - **Thema:** Heizung & Dämmung
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Die Heizung steht nicht allein — sie hängt von Dämmung, Fahrzeuggröße und Wunschtemperatur ab. Diese Seite verknüpft Heizlast-Rechner, Dämmung und Heizsysteme zu einer Planung.
 
@@ -873,7 +873,7 @@ Ja, für Gebläse, Pumpe und Zündglühen — 2-kW-Geräte typisch 10–29 W, 4-
 - **Titel:** Diesel-Standheizung im Camper: Verbrauch, Kosten & Strombedarf
 - **Beschreibung:** Was verbraucht eine Diesel-Standheizung? 0,10–0,51 l Diesel pro Stunde (Autoterm 2D/4D), 10–57 W Strom fürs Gebläse, 6–12 A beim Start – mit Rechenweg.
 - **Thema:** Diesel-Standheizung
-- **Stand:** 2026-11
+- **Stand:** 2026-12
 
 Eine Diesel-Standheizung heizt mit Kraftstoff aus dem Tank — Strom braucht sie nur für Gebläse, Pumpe und Zündglühen. Genau dieser kleine Verbrauch entscheidet über Kabelquerschnitt, Sicherung und die Frage, wie lange die Batterie im Winter durchhält.
 
@@ -1010,7 +1010,7 @@ Häufige Ursache ist Unterspannung in der Glühphase. Die Heizung schaltet typis
 - **Titel:** Wohnmobilzulassung 2026: Voraussetzungen und Ablauf
 - **Beschreibung:** Wohnmobilzulassung für Selbstausbauer: Voraussetzungen, Ablauf, Kosten, Nachteile und die Nachweise für die 230-V-Anlage.
 - **Thema:** Wohnmobilzulassung
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Wer einen Camper selbst ausbaut und als Wohnmobil zulassen will, braucht mehr als einen TÜV-Termin. Diese Seite zeigt Voraussetzungen, Ablauf und welche Nachweise die Prüfstelle verlangen kann.
 

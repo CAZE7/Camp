@@ -25,6 +25,7 @@
     "routing:audit": "tsx scripts/routing/audit.ts",
     "seo:llms": "tsx scripts/seo/generateLlms.ts",
     "seo:llms:check": "tsx scripts/seo/generateLlms.ts --check",
+    "seo:revision:check": "tsx scripts/seo/checkRevisionFreshness.ts",
     "seo:audit": "tsx scripts/seo/auditExport.ts",
     "design:pins": "python3 scripts/design/buildPinImages.py",
     "design:pins:check": "python3 scripts/design/buildPinImages.py --check",
