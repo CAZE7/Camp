@@ -1240,6 +1240,8 @@ function summarizeNodeData(data: Record<string, unknown> | undefined) {
     'fuseSlots',
     'branchFuseRating',
     'fuseType',
+    'fuseBreakingCapacity',
+    'fuseMaxVoltageV',
     'i2A',
     'hours',
     'hoursPerDay',
