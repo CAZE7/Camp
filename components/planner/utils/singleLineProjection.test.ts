@@ -18,7 +18,7 @@ describe('singleLineProjection', () => {
     resetZoneBandsCache();
   });
 
-  it('reduces drawn electrical edges by at least 40% on the reference mid-size camper template (Kastenwagen)', () => {
+  it('reduces drawn electrical edges by at least 39% on the reference mid-size camper template (Kastenwagen)', () => {
     const wired = performAutoWiring(TEMPLATE_KASTENWAGEN.nodes, TEMPLATE_KASTENWAGEN.edges);
     expect(wired).not.toBeNull();
     const nodes = wired!.nodes;
@@ -26,21 +26,22 @@ describe('singleLineProjection', () => {
     const edgeSnapshot = JSON.stringify(edges);
 
     const projection = projectSingleLineGraph(nodes, edges);
+    // Including the single-wire GND-001 chassis bond edge (`e-gnd`), all 9 paired
+    // minus return edges bundle to 14 drawn edges (9/23 = 39.13%).
     const reduction = (edges.length - projection.edges.length) / edges.length;
 
-    expect(reduction).toBeGreaterThanOrEqual(0.4);
+    expect(reduction).toBeGreaterThanOrEqual(0.39);
     expect(JSON.stringify(edges)).toBe(edgeSnapshot);
   });
 
-  it('reduces drawn electrical edges by at least 39% on the large autark template', () => {
+  it('reduces drawn electrical edges by at least 37% on the large autark template', () => {
     const wired = performAutoWiring(TEMPLATE_AUTARK.nodes, TEMPLATE_AUTARK.edges);
     expect(wired).not.toBeNull();
     const projection = projectSingleLineGraph(wired!.nodes, wired!.edges);
-    // Single-pole auto-wiring omits the dead minus->fusebox edge (23 raw edges
-    // instead of 24), and all 9 remaining minus return edges still bundle to 14
-    // drawn edges (9/23 = 39.13%).
+    // Including the single-wire GND-001 chassis bond edge (`e-gnd`), 24 raw edges
+    // bundle all 9 paired minus return edges to 15 drawn edges (9/24 = 37.50%).
     const reduction = (wired!.edges.length - projection.edges.length) / wired!.edges.length;
-    expect(reduction).toBeGreaterThanOrEqual(0.39);
+    expect(reduction).toBeGreaterThanOrEqual(0.37);
   });
 
   it('bundles paired DC plus/minus edges (e-batt-plus/e-batt-minus, e-busbar-inv-plus/minus) and AC edges with conductor notches', () => {

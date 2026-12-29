@@ -706,6 +706,39 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
     );
   }
 
+  const grounds = stableNodeOrder(nodesByType['ground'] || []);
+  for (const ground of grounds) {
+    const groundId = ground.id;
+    const connectsToMinus = (e: CableEdge): boolean =>
+      (!e.sourceHandle || e.sourceHandle.includes('minus')) &&
+      ((e.source === dcMinusDistId && e.target === groundId) ||
+        (e.target === dcMinusDistId && e.source === groundId) ||
+        (e.source === powerstation.id && e.target === groundId) ||
+        (e.target === powerstation.id && e.source === groundId));
+    const hasDirectGroundBond = [...userEdges, ...newEdges].some(connectsToMinus);
+    if (!hasDirectGroundBond) {
+      const groundEdge = addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        dcMinusDistId,
+        groundId,
+        { sourceHandle: dcMinusDistHandle, targetHandle: 'minus' },
+        meters(1)
+      );
+      if (groundEdge) {
+        groundEdge.data!.crossSection = mm2(16);
+      }
+    }
+    for (const edge of [...userEdges, ...newEdges]) {
+      if (!connectsToMinus(edge) || !edge.data) continue;
+      const current = edgeCrossSection(edge);
+      edge.data.crossSection = current > mm2(16) ? current : mm2(16);
+      edge.data.edgeDomain = 'DC_12V';
+    }
+  }
+
   assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
   const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
 

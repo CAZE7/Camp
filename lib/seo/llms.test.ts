@@ -1013,8 +1013,8 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       }
     }
 
-    expect(totalComponentRows).toBe(88);
-    expect(totalWiringRows).toBe(98);
+    expect(totalComponentRows).toBe(95);
+    expect(totalWiringRows).toBe(105);
   });
 
   it('enthält in keinem LLMs-Paket oder per-Route-Markdown leere Überschriften ohne Inhalt', () => {

@@ -89,6 +89,7 @@ const NODE_LABEL: Record<string, string> = {
 const EDGE_LABEL: Record<string, string> = {
   'e-batt-fuse': 'Batterie + → Sicherungskasten',
   'e-batt-gnd': 'Batterie − → Massepunkt',
+  'e-gnd': 'Minus-Sammelschiene → Massepunkt',
   'e-fuse-light': 'Sicherungskasten → LED-Beleuchtung',
   'e-fuse-usb': 'Sicherungskasten → USB-Steckdosen',
   'e-fuse-cool': 'Sicherungskasten → Kühlbox',
@@ -316,7 +317,9 @@ export function leitungsTabelle(templateId: BeispielVorlageId): ContentTable {
     const label =
       edge.id === 'e-batt-minus' && edge.source === 'battery-1'
         ? 'Bordbatterie − → Minus-Sammelschiene'
-        : EDGE_LABEL[edge.id];
+        : edge.id === 'e-gnd' && edge.source === 'ps-1'
+          ? 'Powerstation 12 V Out − → Massepunkt'
+          : EDGE_LABEL[edge.id];
     if (!label) throw new Error(`Beispieltabelle: Kante ${edge.id} ohne Beschriftung`);
     const data = edge.data;
     if (!data || data.length === undefined || data.crossSection === undefined) {

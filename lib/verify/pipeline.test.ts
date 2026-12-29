@@ -48,7 +48,10 @@ describe('lib/verify/pipeline — Verdikt und Deckung', () => {
   });
 
   it('macht aus einer Datenlücke INCOMPLETE — nie COMPLIANT', () => {
-    const report = verifyPlan(asInput(shorePlan()));
+    const report = verifyPlan({
+      ...asInput(shorePlan()),
+      options: { profile: 'PRACTICE', context: 'STATIONARY' },
+    });
     expect(report.verdict).toBe('INCOMPLETE');
     expect(report.coverage.unprovable).toBeGreaterThan(0);
     expect(report.coverage.failed).toBe(0);
@@ -60,6 +63,17 @@ describe('lib/verify/pipeline — Verdikt und Deckung', () => {
     expect(scopeEvents).toHaveLength(3);
     expect(scopeEvents.every((event) => event.kind === 'UNVERIFIABLE')).toBe(true);
     expect(scopeEvents.every((event) => event.message.includes('qualifiziertes Personal'))).toBe(true);
+
+    // Im Fahrzeugkontext ohne Massepunkt schlägt zusätzlich GND-001 fehl.
+    const vehicleReport = verifyPlan(asInput(shorePlan()));
+    expect(vehicleReport.verdict).toBe('NON_COMPLIANT');
+    expect(vehicleReport.coverage.failed).toBe(1);
+    expect(
+      vehicleReport.events.some(
+        (event) =>
+          event.ruleId === 'GND-001-chassis-bond-cross-section' && event.severity === 'CODE_VIOLATION'
+      )
+    ).toBe(true);
   });
 
   it('lässt FAIL das Verdikt bestimmen — NON_COMPLIANT schlägt INCOMPLETE', () => {
