@@ -781,6 +781,38 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(amp012Rule?.limitation).toBeTruthy();
   });
 
+  it('verification-rules.json spiegelt Live-Semantik für RCD-002-rcd-type und RCD-005-loop-impedance wider', () => {
+    const dataset = buildVerificationRulesDataset('abc1234');
+
+    const rcd002 = dataset.rules.find((item) => item.id === 'RCD-002-rcd-type');
+    expect(rcd002).toBeDefined();
+    expect(rcd002?.clause).toBeNull();
+    expect(rcd002?.abortCriterion).toMatch(/Typ AC.*CRITICAL_SAFETY/);
+    expect(rcd002?.abortCriterion).not.toContain('Typ AC/A');
+    expect(rcd002?.abortCriterion).toMatch(/Typ A\/F.*UNVERIFIABLE/);
+    expect(rcd002?.limitation).toBeDefined();
+    expect(rcd002?.limitation).not.toMatch(/nicht modelliert/i);
+    expect(rcd002?.limitation).toContain('rcdProofNoSmoothDc');
+    expect(rcd002?.limitation).toMatch(/integrierten RCD Typ A oder F/i);
+
+    const rcd005 = dataset.rules.find((item) => item.id === 'RCD-005-loop-impedance');
+    expect(rcd005).toBeDefined();
+    expect(rcd005?.abortCriterion).toContain('breaking-capacity-fail');
+    expect(rcd005?.abortCriterion).toMatch(/DC-Sicherung.*230-V-AC/);
+    expect(rcd005?.abortCriterion).toContain('CRITICAL_SAFETY');
+    expect(rcd005?.abortCriterion).toContain('fehlendes Schutzorgan');
+    expect(rcd005?.abortCriterion).toContain('inverter-limited');
+    expect(rcd005?.abortCriterion).toContain('breaking-capacity-reach');
+    expect(rcd005?.abortCriterion).toContain('descriptorAssumed');
+    expect(rcd005?.abortCriterion).toContain('UNVERIFIABLE');
+    expect(rcd005?.limitation).toBeDefined();
+    expect(rcd005?.limitation).toContain('0,8 Ω');
+    expect(rcd005?.limitation).toContain('0,15 Ω');
+    expect(rcd005?.limitation).toContain('prospectiveIkA');
+    expect(rcd005?.limitation).toMatch(/überschreibt beide Annahmen/i);
+    expect(rcd005?.limitation).toContain('inverter-limited');
+  });
+
   it('hardware-presets.json stimmt exakt mit components/registry/hardwarePresets.ts überein', () => {
     const dataset = buildHardwarePresetsDataset('abc1234');
     const expectedByMode: Record<string, number> = {};
