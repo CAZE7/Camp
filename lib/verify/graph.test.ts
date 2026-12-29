@@ -606,6 +606,59 @@ describe('lib/verify/graph — Randfälle der Modellbildung', () => {
       },
     ]);
   });
+
+  it('erhält Inline-Batteriepol-Sicherungen auch bei rückwärts gezeichneter fusedBusbar → battery Leitung', () => {
+    const nodes = [
+      fixtureNode('bat1', 'battery', { label: 'Batterie', role: 'house', capacity: 200 }),
+      fixtureNode('bus1', 'fusedBusbar', {
+        label: 'Lynx',
+        slot1Rating: 100,
+        slot1FuseType: 'mega',
+      }),
+    ];
+    const edges = [
+      fixtureEdge('e-bus-bat-inline', 'bus1', 'slot-1-plus', 'bat1', 'plus', {
+        length: 3,
+        crossSection: 50,
+        fuseSize: 150,
+        fuseType: 'mega',
+        fuseOffset: 2.9,
+      }),
+      fixtureEdge('e-bus-bat-unfused', 'bus1', 'slot-1-plus', 'bat1', 'plus', {
+        length: 3,
+        crossSection: 50,
+      }),
+    ];
+
+    const graph = buildConductionGraph(nodes, edges);
+
+    expect(graph.cableById.get('e-bus-bat-inline')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: 0,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 100, variant: 'mega' },
+      },
+      {
+        host: 'edge-data',
+        hostId: 'e-bus-bat-inline',
+        positionFromSourceM: 2.9,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 150, variant: 'mega' },
+      },
+    ]);
+
+    expect(graph.cableById.get('e-bus-bat-unfused')?.protections).toMatchObject([
+      {
+        host: 'node',
+        hostId: 'bus1',
+        positionFromSourceM: 0,
+        assumedAtSource: false,
+        device: { type: 'fuse', ratedCurrentA: 100, variant: 'mega' },
+      },
+    ]);
+  });
 });
 
 describe('lib/verify/graph — Elektroblock-Normalisierung und hasInternalShunt-Default', () => {

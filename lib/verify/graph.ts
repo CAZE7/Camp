@@ -782,10 +782,15 @@ export function buildConductionGraph(
       }));
       if (slotProtections.length > 0) {
         const hasSourceSideSlot = resolvedSlots.some((s) => s.endpoint === 'source');
-        if (!hasSourceSideSlot && sourceNode.type === 'battery') {
-          // Batterie → entfernter `fusedBusbar`-Slot: eine zusätzliche Inline-Sicherung
-          // am Batteriepol (AMP-003, ≤ 0,2 m) ist ein eigenes physisches Schutzorgan am
-          // Quellende, während die Slot-Sicherung am Zielende sitzt.
+        const hasTargetSideSlot = resolvedSlots.some((s) => s.endpoint === 'target');
+        const hasBatteryAtUnfusedEnd =
+          (!hasSourceSideSlot && sourceNode.type === 'battery') ||
+          (!hasTargetSideSlot && targetNode.type === 'battery');
+        if (hasBatteryAtUnfusedEnd) {
+          // Batterie ↔ entfernter `fusedBusbar`-Slot (in beiden Kantenrichtungen):
+          // eine zusätzliche Inline-Sicherung am Batteriepol (AMP-003, ≤ 0,2 m) ist
+          // ein eigenes physisches Schutzorgan am Batteriende, während die
+          // Slot-Sicherung am entfernten Verteilerende sitzt.
           cableProtections = [...slotProtections, ...protectionsOf(data, edge.id, isAc)];
         } else {
           // Der `fusedBusbar`-Slot ist die alleinige Schutzquelle für diese Leitung;

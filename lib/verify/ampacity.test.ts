@@ -227,6 +227,249 @@ describe('lib/verify/ampacity — AMP-003 (0,2 m ab Quelle)', () => {
     expect(check.status).toBe('UNPROVABLE');
     expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
   });
+
+  it('erkennt eine rückwärts gezeichnete ungeschützte Leitung (consumer+ → battery+, 3,0 m) als CRITICAL_SAFETY FAIL', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 8 }),
+      ],
+      edges: [
+        fixtureEdge('e-rev-plus', 'load1', 'plus', 'bat1', 'plus', { crossSection: 6, length: 3 }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 6, length: 3 }),
+      ],
+    };
+    const check = checkSourceProtectionPosition(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]).toMatchObject({
+      ruleId: 'AMP-003-source-protection-position',
+      severity: 'CRITICAL_SAFETY',
+      kind: 'VIOLATION',
+      entity: { kind: 'edge', id: 'e-rev-plus' },
+      calculatedValue: 3,
+      allowedLimit: 0.2,
+    });
+  });
+
+  it('orientiert explizite fuseOffset-Werte auf rückwärts gezeichneten Leitungen ab dem Batteriepol', () => {
+    const reversedWithOffset = (length: number | undefined, fuseOffset: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', role: 'house', capacity: 200 }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 60, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-rev', 'load1', 'plus', 'bat1', 'plus', {
+          crossSection: 6,
+          ...(length !== undefined ? { length } : {}),
+          fuseSize: 20,
+          fuseType: 'ato',
+          fuseOffset,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 6, length: 3 }),
+      ],
+    });
+
+    // fuseOffset = 0,6 m ab consumer → 2,4 m ab Batteriepol → FAIL
+    const farFromBattery = checkSourceProtectionPosition(contextOf(reversedWithOffset(3, 0.6)));
+    expect(farFromBattery.status).toBe('FAIL');
+    expect(farFromBattery.events[0]?.calculatedValue).toBeCloseTo(2.4, 6);
+    expect(farFromBattery.events[0]?.allowedLimit).toBeCloseTo(0.2, 6);
+
+    // fuseOffset = 2,9 m ab consumer → 0,1 m ab Batteriepol → PASS
+    const nearBattery = checkSourceProtectionPosition(contextOf(reversedWithOffset(3, 2.9)));
+    expect(nearBattery.status).toBe('PASS');
+    expect(nearBattery.events).toEqual([]);
+
+    // fehlende Länge bei explizitem fuseOffset auf rückwärts laufender Kante → UNPROVABLE
+    const unknownLen = checkSourceProtectionPosition(contextOf(reversedWithOffset(undefined, 0.1)));
+    expect(unknownLen.status).toBe('UNPROVABLE');
+    expect(unknownLen.events[0]?.kind).toBe('UNVERIFIABLE');
+  });
+
+  it('summiert ungeschützte Längen über passive Knoten (mainSwitch → busbar+: 0,15 m + 2,5 m = 2,65 m → FAIL)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw1', 'mainSwitch', { label: 'Hauptschalter', rating: 275 }),
+        fixtureNode('bus1', 'busbar', { label: 'Plus-Schiene', rating: 250 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat1', 'plus', 'sw1', 'in', { crossSection: 35, length: 0.15 }),
+        fixtureEdge('e-sw-bus', 'sw1', 'out', 'bus1', 'plus', { crossSection: 35, length: 2.5 }),
+      ],
+    };
+    const check = checkSourceProtectionPosition(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]).toMatchObject({
+      ruleId: 'AMP-003-source-protection-position',
+      severity: 'CRITICAL_SAFETY',
+      kind: 'VIOLATION',
+      entity: { kind: 'edge', id: 'e-sw-bus' },
+      allowedLimit: 0.2,
+    });
+    expect(check.events[0]?.calculatedValue).toBeCloseTo(2.65, 6);
+  });
+
+  it('besteht bei kompaktem ungeschütztem Pfad über mainSwitch bis zur Sicherung (0,10 m + 0,08 m = 0,18 m ≤ 0,2 m)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('sw1', 'mainSwitch', { label: 'Hauptschalter', rating: 275 }),
+        fixtureNode('fuse1', 'fuse', { label: 'Hauptsicherung', rating: 150, fuseType: 'mega' }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 8 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat1', 'plus', 'sw1', 'in', { crossSection: 35, length: 0.1 }),
+        fixtureEdge('e-sw-fuse', 'sw1', 'out', 'fuse1', 'in', { crossSection: 35, length: 0.08 }),
+        fixtureEdge('e-fuse-load', 'fuse1', 'out', 'load1', 'plus', { crossSection: 6, length: 4 }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 6, length: 4 }),
+      ],
+    };
+    const check = checkSourceProtectionPosition(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
+
+  it('meldet UNPROVABLE (Regel M), wenn nach einem kurzen ersten Abschnitt über mainSwitch die Folgelänge fehlt', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Aufbaubatterie', role: 'house', capacity: 200 }),
+        fixtureNode('sw1', 'mainSwitch', { label: 'Hauptschalter', rating: 275 }),
+        fixtureNode('bus1', 'busbar', { label: 'Schiene', rating: 250 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-sw', 'bat1', 'plus', 'sw1', 'in', { crossSection: 35, length: 0.15 }),
+        fixtureEdge('e-sw-bus', 'sw1', 'out', 'bus1', 'plus', { crossSection: 35 }),
+      ],
+    };
+    const check = checkSourceProtectionPosition(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]).toMatchObject({
+      ruleId: 'AMP-003-source-protection-position',
+      kind: 'UNVERIFIABLE',
+      entity: { kind: 'edge', id: 'e-sw-bus' },
+    });
+  });
+
+  it('erkennt eine rückwärts gezeichnete 3,0-m-Leitung von fusedBusbar (slot-1-plus) zur Batterie als FAIL und akzeptiert Batteriepol-Inline-Sicherung', () => {
+    const buildReversedFusedBusbarPlan = (edgeExtra: Record<string, unknown> = {}): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('bus1', 'fusedBusbar', {
+          label: 'Lynx Distributor',
+          rating: 1000,
+          slot1Rating: 100,
+          slot1FuseType: 'mega',
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-bus-bat-rev', 'bus1', 'slot-1-plus', 'bat1', 'plus', {
+          crossSection: 50,
+          length: 3,
+          ...edgeExtra,
+        }),
+        fixtureEdge('e-bus-bat-minus', 'bus1', 'slot-1-minus', 'bat1', 'minus', {
+          crossSection: 50,
+          length: 3,
+        }),
+      ],
+    });
+
+    const unprotected = checkSourceProtectionPosition(contextOf(buildReversedFusedBusbarPlan()));
+    expect(unprotected.status).toBe('FAIL');
+    expect(unprotected.events).toHaveLength(1);
+    expect(unprotected.events[0]).toMatchObject({
+      ruleId: 'AMP-003-source-protection-position',
+      severity: 'CRITICAL_SAFETY',
+      kind: 'VIOLATION',
+      entity: { kind: 'edge', id: 'e-bus-bat-rev' },
+      calculatedValue: 3,
+      allowedLimit: 0.2,
+    });
+
+    // Mit Inline-Batteriepol-Sicherung ohne fuseOffset (Vertrag „am Pol“) → PASS
+    const withAssumedPoleFuse = checkSourceProtectionPosition(
+      contextOf(buildReversedFusedBusbarPlan({ fuseSize: 150, fuseType: 'mega' }))
+    );
+    expect(withAssumedPoleFuse.status).toBe('PASS');
+    expect(withAssumedPoleFuse.events).toEqual([]);
+
+    // Mit explizitem fuseOffset = 2,9 m (0,1 m ab Batteriepol) → PASS
+    const withExplicitPoleFuse = checkSourceProtectionPosition(
+      contextOf(buildReversedFusedBusbarPlan({ fuseSize: 150, fuseType: 'mega', fuseOffset: 2.9 }))
+    );
+    expect(withExplicitPoleFuse.status).toBe('PASS');
+    expect(withExplicitPoleFuse.events).toEqual([]);
+  });
+
+  it('terminiert deterministisch bei zyklischen Sammelschienen-Schleifen und meldet FAIL bei > 0,2 m', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', role: 'house', capacity: 200 }),
+        fixtureNode('bus1', 'busbar', { label: 'Schiene 1', rating: 250 }),
+        fixtureNode('bus2', 'busbar', { label: 'Schiene 2', rating: 250 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-b1', 'bat1', 'plus', 'bus1', 'plus', { crossSection: 35, length: 0.1 }),
+        fixtureEdge('e-b1-b2', 'bus1', 'plus', 'bus2', 'plus', { crossSection: 35, length: 0.1 }),
+        fixtureEdge('e-b2-b1', 'bus2', 'plus', 'bus1', 'plus', { crossSection: 35, length: 0.15 }),
+      ],
+    };
+    const check = checkSourceProtectionPosition(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events.length).toBeGreaterThanOrEqual(1);
+    expect(check.events.every((e) => e.ruleId === 'AMP-003-source-protection-position')).toBe(true);
+    expect(check.events.some((e) => (e.calculatedValue ?? 0) > 0.2)).toBe(true);
+    // Deterministische Wiederholung liefert identische Events
+    const repeat = checkSourceProtectionPosition(contextOf(plan));
+    expect(repeat.events).toEqual(check.events);
+  });
+
+  it('traversiert nicht über LOAD/CONVERTER/SOURCE weiter und springt auf zweipoligen Schienen nicht auf Minus', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', { label: 'Batterie', role: 'house', capacity: 200 }),
+        fixtureNode('bus1', 'busbar', { label: 'Zweipol-Schiene', rating: 250 }),
+        fixtureNode('load1', 'consumer', { label: 'Verbraucher 1', watts: 36, hours: 4 }),
+        fixtureNode('load2', 'consumer', { label: 'Verbraucher 2', watts: 36, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-bus-plus', 'bat1', 'plus', 'bus1', 'plus', { crossSection: 16, length: 0.1 }),
+        fixtureEdge('e-bus-load1-plus', 'bus1', 'plus', 'load1', 'plus', { crossSection: 4, length: 0.08 }),
+        // Weiterleitung ab LOAD darf AMP-003 nicht als passiven Durchgang werten
+        fixtureEdge('e-load1-load2-plus', 'load1', 'plus', 'load2', 'plus', { crossSection: 4, length: 3 }),
+        // Langer Minus-Rückweg an derselben zweipoligen Schiene darf keinen Plus-Befund auslösen
+        fixtureEdge('e-bus-load1-minus', 'bus1', 'minus', 'load1', 'minus', { crossSection: 4, length: 4 }),
+        fixtureEdge('e-bat-bus-minus', 'bat1', 'minus', 'bus1', 'minus', { crossSection: 16, length: 2 }),
+      ],
+    };
+    const check = checkSourceProtectionPosition(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
 });
 
 describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
