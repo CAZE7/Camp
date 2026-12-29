@@ -17,6 +17,7 @@ import {
 } from './utils/connectionFeedback';
 import { PRESENTATION_ONLY_FLAG } from '../edges/utils/routableNodes';
 import { noteUserViewportChange, resetViewportIntentForTests } from '../../lib/planner/viewportIntent';
+import { CANVAS_SEARCH_STATE_EVENT, OPEN_CANVAS_SEARCH_EVENT } from './utils/canvasSearch';
 
 type MockPanelProps = {
   children?: React.ReactNode;
@@ -2244,5 +2245,133 @@ describe('FlowCanvas — Kontextmenü', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('rf-minimap')).not.toBeInTheDocument();
+  });
+
+  it('erhält Canvas-Suche und Fokus beim Sprung aus Stromkreise in den Detailplan sowie beim Rückwechsel über PlanViewSwitch', async () => {
+    const baseState = (usePlannerStore as unknown as { getState: () => PlannerState }).getState();
+    const nodes = [
+      {
+        id: 'c-1',
+        type: 'consumer',
+        position: { x: 16, y: 32 },
+        data: { label: 'Kühlbox Vorne', watts: 45 },
+      },
+      {
+        id: 'c-2',
+        type: 'consumer',
+        position: { x: 256, y: 96 },
+        data: { label: 'Kühlbox Hinten', watts: 35 },
+      },
+    ] as PlannerState['nodes'];
+
+    const setCanvasSearchOpen = vi.fn();
+    let currentState: PlannerState;
+
+    const applyState = (patch: Partial<PlannerState>) => {
+      currentState = { ...currentState, ...patch } as PlannerState;
+      Object.assign(usePlannerStore, { getState: () => currentState });
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector(currentState) as unknown as typeof usePlannerStore
+      );
+    };
+
+    const focusElement = vi.fn((_id: string, _elementType: 'node' | 'edge') => {
+      if (currentState.viewMode === 'electric' && currentState.planView === 'circuits') {
+        applyState({ planView: 'detail' });
+      }
+    });
+
+    const setPlanView = vi.fn((next: 'detail' | 'single-line' | 'circuits') => {
+      applyState({ planView: next });
+    });
+
+    currentState = {
+      ...baseState,
+      viewMode: 'electric',
+      planView: 'circuits',
+      nodes,
+      edges: [],
+      contentRevision: 1,
+      electricalRevision: 1,
+      setCanvasSearchOpen,
+      focusElement,
+      setPlanView,
+    } as unknown as PlannerState;
+    applyState({});
+
+    const { rerender, unmount } = render(<FlowCanvas />);
+    expect(screen.getByTestId('circuit-table-view')).toBeInTheDocument();
+
+    // Suche in Stromkreise öffnen und nach "Kühlbox" suchen
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+
+    const circuitsInput = await screen.findByTestId('canvas-search-input');
+    await waitFor(() => {
+      expect(circuitsInput).toHaveFocus();
+    });
+
+    fireEvent.change(circuitsInput, { target: { value: 'Kühlbox' } });
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('1 / 2');
+
+    // Enter springt zum ersten Treffer und wechselt in den Detailplan
+    setCanvasSearchOpen.mockClear();
+    fireEvent.keyDown(circuitsInput, { key: 'Enter' });
+    expect(focusElement).toHaveBeenCalledWith('c-1', 'node');
+    rerender(<FlowCanvas />);
+
+    expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    expect(setCanvasSearchOpen).not.toHaveBeenCalledWith(false);
+
+    const detailInput = screen.getByTestId('canvas-search-input');
+    expect(detailInput).toHaveValue('Kühlbox');
+    expect(detailInput).toHaveFocus();
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('1 / 2');
+
+    // Zweites Enter springt direkt zum zweiten Treffer
+    fireEvent.keyDown(detailInput, { key: 'Enter' });
+    expect(focusElement).toHaveBeenCalledWith('c-2', 'node');
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('2 / 2');
+
+    // Klick auf PlanViewSwitch "Stromkreise" hält die Suche offen und lässt den Fokus auf dem Tab
+    const circuitsTab = screen.getByTestId('plan-view-circuits');
+    circuitsTab.focus();
+    fireEvent.click(circuitsTab);
+    rerender(<FlowCanvas />);
+
+    expect(screen.getByTestId('circuit-table-view')).toBeInTheDocument();
+    const circuitsInputAfterReturn = screen.getByTestId('canvas-search-input');
+    expect(circuitsInputAfterReturn).toHaveValue('Kühlbox');
+    expect(screen.getByTestId('canvas-search-counter')).toHaveTextContent('2 / 2');
+    expect(circuitsInputAfterReturn).not.toHaveFocus();
+
+    // Escape schließt die Suche
+    circuitsInputAfterReturn.focus();
+    fireEvent.keyDown(circuitsInputAfterReturn, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    });
+    expect(setCanvasSearchOpen).toHaveBeenCalledWith(false);
+
+    // Unmount von FlowCanvas bei offener Suche räumt isCanvasSearchOpen und State-Event auf
+    act(() => {
+      window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
+    });
+    await screen.findByTestId('canvas-search-input');
+    setCanvasSearchOpen.mockClear();
+
+    const stateEvents: boolean[] = [];
+    const onState = (event: Event) => {
+      stateEvents.push((event as CustomEvent<{ open: boolean }>).detail.open);
+    };
+    window.addEventListener(CANVAS_SEARCH_STATE_EVENT, onState);
+    try {
+      unmount();
+      expect(setCanvasSearchOpen).toHaveBeenCalledWith(false);
+      expect(stateEvents).toContain(false);
+    } finally {
+      window.removeEventListener(CANVAS_SEARCH_STATE_EVENT, onState);
+    }
   });
 });
