@@ -206,6 +206,67 @@ describe('V1 — Verbindungsregeln sind deny-by-default', () => {
     expect(check(conn('plusRail', 'unlabeledRail', 'plus', 'plus'))).toBe(true);
   });
 
+  it('erzwingt DC-Polaritätsregeln für ein- und zweipolige Sammelschienen nach Preset-Wechsel', () => {
+    const swapNodes = new Map<string, ConnectionNode>(
+      [
+        node('bat', 'battery'),
+        node('powerBarNeg', 'busbar', {
+          label: 'Blue Sea PowerBar 600A',
+          role: 'negative',
+          rating: 600,
+          presetId: 'blue-sea-powerbar-600a',
+        }),
+        node('powerBarPos', 'busbar', {
+          label: 'Blue Sea PowerBar 600A',
+          role: 'positive',
+          rating: 600,
+          presetId: 'blue-sea-powerbar-600a',
+        }),
+        node('dualBus', 'busbar', {
+          label: 'Blue Sea DualBus Plus 150A',
+          role: 'dual',
+          rating: 150,
+          presetId: 'blue-sea-dualbus-plus-150a',
+        }),
+      ].map((n) => [n.id, n])
+    );
+    const evalSwap = (connection: ReturnType<typeof conn>) =>
+      evaluateConnection({
+        connection,
+        getNode: (id) => swapNodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      });
+
+    // Negative PowerBar 600A: Minus erlaubt, Plus abgelehnt
+    expect(evalSwap(conn('bat', 'powerBarNeg', 'minus', 'minus'))).toEqual({ allowed: true });
+    expect(evalSwap(conn('bat', 'powerBarNeg', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+
+    // Positive PowerBar 600A: Plus erlaubt, Minus abgelehnt
+    expect(evalSwap(conn('bat', 'powerBarPos', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(evalSwap(conn('bat', 'powerBarPos', 'minus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+
+    // Plus-PowerBar ↔ Minus-PowerBar bleibt Kurzschluss
+    expect(evalSwap(conn('powerBarPos', 'powerBarNeg', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'busbar-short-circuit',
+    });
+
+    // DualBus Plus 150A (role: 'dual'): beide Pole erlaubt, Kreuzpolung weiter blockiert
+    expect(evalSwap(conn('bat', 'dualBus', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(evalSwap(conn('bat', 'dualBus', 'minus', 'minus'))).toEqual({ allowed: true });
+    expect(evalSwap(conn('bat', 'dualBus', 'plus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'polarity-mismatch',
+    });
+  });
+
   it('Polarität kommt aus der Rollen-Tabelle, nicht aus dem Handle-Namen', () => {
     // `includes('plus')` machte aus Fantasie-Ids Pole: 'in-plus' galt als Plus.
     expect(check(conn('bat', 'con', 'plus', 'in-plus'))).toBe(false);

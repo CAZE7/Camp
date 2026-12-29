@@ -152,6 +152,7 @@ export function busbarRoleOf(data: Record<string, unknown> | undefined): BusbarR
   const role = typeof data?.role === 'string' ? data.role : '';
   if (role === 'positive' || role === 'negative' || role === 'dual') return role;
   const label = typeof data?.label === 'string' ? data.label : '';
+  if (/dual[\s-]?bus|zweipolig|plus\s*\/\s*minus|\+\s*\/\s*-/i.test(label)) return 'dual';
   if (/minus|negativ/i.test(label)) return 'negative';
   if (/plus|positiv/i.test(label)) return 'positive';
   return 'unknown';
