@@ -202,6 +202,18 @@ describe('BatteryBankSection — AUD-001 Bank-Erklärung in der Oberfläche', ()
     expect(screen.queryByLabelText('Verschaltung')).toBeNull();
     expect(screen.getByText(/nicht Teil der Aufbaubank/i)).toBeTruthy();
   });
+
+  it('zeigt bei gemischten Bank-Spannungen keine erfundene Spannung und kein null V an', () => {
+    const b1 = battery('b1', { nominalVoltage: 12, bankId: 'Mix', bankTopology: 'series' });
+    const b2 = battery('b2', { nominalVoltage: 24, bankId: 'Mix', bankTopology: 'series' });
+    render(
+      <BatteryBankSection node={asBatteryNode(b1)} nodes={[b1, b2]} onUpdateNodeData={onUpdateNodeData} />
+    );
+    const summary = screen.getByTestId('battery-bank-summary');
+    expect(summary.textContent).toContain('Unklar (abweichende Spannungen)');
+    expect(summary.textContent).not.toContain('24 V');
+    expect(summary.textContent).not.toContain('null V');
+  });
 });
 
 describe('AUD-001 — geschlossene Kette: UI-Eingabe → Modell → AutoWire', () => {

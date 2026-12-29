@@ -35,7 +35,7 @@
 
 import type { Node } from '../domain/graph';
 import { amps, parseQuantity, volts, type Amps, type Volts } from '../units';
-import { chemistryKeyOf } from '../autoWire/primitives';
+import { BATTERY_VOLTAGE_TOLERANCE_V, chemistryKeyOf } from '../autoWire/primitives';
 import { isStarterBattery } from '../autoWire/validation';
 import { safeText } from '../safeText';
 import { compareIds } from '../sortOrder';
@@ -70,8 +70,8 @@ export interface BatteryBank {
   seriesCount: number;
   /** Parallele Stränge (1 bei series/single). */
   parallelCount: number;
-  /** Nennspannung der BANK (nicht der Einzelbatterie). */
-  nominalVoltage: Volts;
+  /** Nennspannung der BANK (nicht der Einzelbatterie) — `null` bei gemischten Einzelspannungen. */
+  nominalVoltage: Volts | null;
   voltageClass: SystemVoltageClass;
   /** Nutzbare Kapazität der Bank in Ah. */
   capacityAh: number;
@@ -362,11 +362,15 @@ export function deriveBatteryBanks(
       parallelCount = 1;
     }
 
-    // Einzelbatterie-Kennwerte als Bezug. Bei ungleichen Spannungen ist die
-    // kleinste maßgeblich und es wird gefragt — addieren wäre eine Behauptung.
+    // Einzelbatterie-Kennwerte als Bezug. Bei ungleichen Spannungen wird die
+    // Bank auf `unassigned` zurückgestuft (`declared: false`, `nominalVoltage: null`),
+    // damit keine erfundene Serien- oder Parallelspannung weiterfließt (Regel M).
     const cellVoltage = volts(Math.min(...voltages));
-    const uniformVoltage = voltages.every((value) => value === voltages[0]);
-    if (!uniformVoltage && members.length > 1) {
+    const uniformVoltage = voltages.every(
+      (value) => Math.abs(value - voltages[0]!) <= BATTERY_VOLTAGE_TOLERANCE_V
+    );
+    const hasVoltageMismatch = !uniformVoltage && members.length > 1;
+    if (hasVoltageMismatch) {
       questions.push({
         kind: 'voltage-mismatch',
         bankId: draft.id,
@@ -374,6 +378,9 @@ export function deriveBatteryBanks(
         question: `Die Batterien der Bank „${draft.id}" haben unterschiedliche Nennspannungen. Bitte Verschaltung und Spannungen prüfen.`,
         options: ['series', 'parallel', 'series-parallel'],
       });
+      topology = 'unassigned';
+      seriesCount = 1;
+      parallelCount = 1;
     }
     if (chemistry === '' && members.length > 1) {
       questions.push({
@@ -386,7 +393,7 @@ export function deriveBatteryBanks(
     }
 
     const cellCapacity = Math.min(...capacities.map((value) => (value > 0 ? value : 0)));
-    let nominalVoltage = cellVoltage;
+    let nominalVoltage: Volts | null = hasVoltageMismatch ? null : cellVoltage;
     let capacityAh = cellCapacity;
     let maxChargeCurrent = minDefined(chargeLimits);
     let maxDischargeCurrent = minDefined(dischargeLimits);
@@ -414,9 +421,9 @@ export function deriveBatteryBanks(
         break;
       }
       case 'unassigned':
-        // Unentschieden: KEINE Addition. Die Bank zählt wie ihre schwächste
-        // Einzelbatterie — die sichere Seite, bis der Nutzer geantwortet hat.
-        nominalVoltage = cellVoltage;
+        // Unentschieden: KEINE Addition. Bei Spannungskonflikt bleibt die
+        // Bankspannung ausdrücklich `null` statt still geraten zu werden.
+        nominalVoltage = hasVoltageMismatch ? null : cellVoltage;
         capacityAh = cellCapacity;
         break;
       default:
@@ -431,12 +438,12 @@ export function deriveBatteryBanks(
       seriesCount,
       parallelCount,
       nominalVoltage,
-      voltageClass: classifySystemVoltage(nominalVoltage),
+      voltageClass: nominalVoltage === null ? 'unknown' : classifySystemVoltage(nominalVoltage),
       capacityAh,
       ...(maxChargeCurrent === undefined ? {} : { maxChargeCurrent }),
       ...(maxDischargeCurrent === undefined ? {} : { maxDischargeCurrent }),
       chemistry,
-      declared: draft.declaredTopology !== undefined,
+      declared: !hasVoltageMismatch && draft.declaredTopology !== undefined,
     });
     for (const id of memberIds) bankOfBattery.set(id, draft.id);
   }

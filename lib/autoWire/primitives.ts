@@ -240,11 +240,27 @@ export type SeriesBatteryCandidate = {
   data?: Record<string, unknown> | null;
 };
 
-const nominalVoltageForSeriesCheck = (node: SeriesBatteryCandidate): number => {
+/** Zulässige Gleitkomma-Toleranz beim Vergleich von Batterie-Nennspannungen (V). */
+export const BATTERY_VOLTAGE_TOLERANCE_V = 0.01;
+
+/**
+ * Nennspannung einer Batterie für Kompatibilitätsprüfungen (Parallel/Serie).
+ * Fehlt ein gültiges `nominalVoltage`, greift der Chemie-Default (Blei 12,0 V,
+ * Lithium/sonstige 12,8 V).
+ */
+export const nominalVoltageOfBattery = (node: SeriesBatteryCandidate): number => {
   const explicit = parseQuantity(node.data?.nominalVoltage, volts);
   if (explicit !== null && explicit > 0) return explicit;
   return isLeadChemistry(node) ? 12.0 : 12.8;
 };
+
+/**
+ * Haben zwei Batterien innerhalb der Toleranz (±0,01 V) dieselbe Nennspannung?
+ * Gemeinsame Quelle für `lib/connectionRules.ts`, `lib/autoWire.ts` und
+ * `components/planner/hooks/useLiveValidation.ts`.
+ */
+export const batteryVoltagesCompatible = (a: SeriesBatteryCandidate, b: SeriesBatteryCandidate): boolean =>
+  Math.abs(nominalVoltageOfBattery(a) - nominalVoltageOfBattery(b)) <= BATTERY_VOLTAGE_TOLERANCE_V;
 
 /**
  * Dürfen zwei Batterien in Reihe (`plus` ↔ `minus`) verbunden werden?
@@ -271,7 +287,5 @@ export const canConnectBatteriesInSeries = (
 
   if (!chemistriesParallelSafe(a, b)) return false;
 
-  const voltageA = nominalVoltageForSeriesCheck(a);
-  const voltageB = nominalVoltageForSeriesCheck(b);
-  return Math.abs(voltageA - voltageB) <= 0.01;
+  return batteryVoltagesCompatible(a, b);
 };
