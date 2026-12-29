@@ -1219,7 +1219,6 @@ export function checkChassisBond(context: PassContext): CheckResult {
       .filter((component) => component.behavior.kind === 'REFERENCE')
       .map((component) => component.nodeId)
   );
-  if (groundNodes.size === 0) return passedCheck(ruleId, 0);
 
   const isCraftOrVehicle = context.options.context === 'VEHICLE' || context.options.context === 'MARINE';
   const acSources = [...context.graph.components.values()]
@@ -1230,6 +1229,31 @@ export function checkChassisBond(context: PassContext): CheckResult {
     )
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   const requiresChassisBond = isCraftOrVehicle && acSources.length > 0;
+
+  if (groundNodes.size === 0) {
+    if (!requiresChassisBond) return passedCheck(ruleId, 0);
+    const sourceLabels = acSources.map((source) => labelOfNode(context.graph, source.nodeId)).join(', ');
+    const message = `230-V-Anlage (${sourceLabels}) ohne Massepunkt: Im Plan existiert kein Massepunkt für die vorgeschriebene Anbindung an die Fahrzeug- bzw. Bootsmasse.`;
+    return checkOrNotApplicable(
+      ruleId,
+      [
+        auditEvent({
+          ruleId,
+          entity: { kind: 'system', id: 'chassis-bond' },
+          severity: 'CODE_VIOLATION',
+          calculatedValue: 0,
+          allowedLimit: CHASSIS_BOND_MIN_MM2,
+          unit: 'mm²',
+          message,
+          autoFixRemedy: `Massepunkt-Knoten im Plan platzieren und mit mindestens ${CHASSIS_BOND_MIN_MM2} mm² an den gemeinsamen Minus-/PE-Potentialausgleich anbinden.`,
+          counterexample: acSources.map(
+            (source) => `${labelOfNode(context.graph, source.nodeId)} (ohne Massepunkt)`
+          ),
+        }),
+      ],
+      1
+    );
+  }
 
   const bondCables = sortedCables(context.graph).filter(
     (cable) => groundNodes.has(cable.from.nodeId) || groundNodes.has(cable.to.nodeId)

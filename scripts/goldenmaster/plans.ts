@@ -157,11 +157,20 @@ const ACDC: GoldenPlanInput = {
   edges: [],
 };
 
+// Eingefrorener Golden-Master-Plan `complex` (historischer Stand von
+// TEMPLATE_AUTARK ohne ground-1/e-gnd), damit `knownPlans/complex.json` und
+// sämtliche Routing-Ratchets unverändert bleiben und `verdict-snapshot.test.ts`
+// den fehlenden Massepunkt über GND-001 direkt absichert.
+const COMPLEX: GoldenPlanInput = {
+  nodes: TEMPLATE_AUTARK.nodes.filter((node) => node.id !== 'ground-1'),
+  edges: TEMPLATE_AUTARK.edges.filter((edge) => edge.id !== 'e-gnd'),
+};
+
 export const GOLDEN_PLANS: Record<string, GoldenPlanInput> = {
   simple: SIMPLE,
   camper: TEMPLATE_MINIMALIST as GoldenPlanInput,
   solar: SOLAR,
   inverter: INVERTER,
   acdc: ACDC,
-  complex: TEMPLATE_AUTARK as GoldenPlanInput,
+  complex: COMPLEX,
 };

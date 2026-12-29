@@ -654,21 +654,21 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 5,
     title: 'Querschnitt der Masseanbindung',
     requirement:
-      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; ein im 230-V-Fahrzeug-/Bootsplan platzierter Massepunkt muss angeschlossen sein.',
+      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; jeder 230-V-Fahrzeug- oder Bootsplan erfordert einen platzierten und angeschlossenen Massepunkt.',
     standard: 'CAMP-Modell (AutoWire-Mindestanbindung) + Fachpraxis Potentialausgleich',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
     formalTest:
-      '(Massepunkt vorhanden ∧ AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
+      '(AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massepunkt ∧ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
     abortCriterion:
-      'Unangeschlossener Massepunkt bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
+      'Fehlender oder unangeschlossener Massepunkt bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe. Fehlt ein Massepunkt komplett, weist NET-003 den PE-Anschluss zur Karosserie als nicht überprüfbar aus.',
+      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe. Bei 230-V-Anlagen im Fahrzeug oder Boot schlägt ein fehlender Massepunkt bereits in GND-001 fehl; NET-003 weist zusätzlich den realen PE-Übergangswiderstand und die Abnahme vor Ort als nicht überprüfbar aus.',
   },
   {
     id: 'RCD-001-rcd-deviation',

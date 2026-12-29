@@ -228,6 +228,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Bauteil | Wert in der Vorlage |
 | --- | --- |
 | Bordbatterie | 100 Ah LiFePO4, 12,8 V, internes BMS |
+| Massepunkt | eigener Massepunkt |
 | Starterbatterie | 90 Ah, AGM, 12 V Nennspannung |
 | Solarmodul | 200 W (Arbeitspunkt 18 V / 11,1 A, Voc 22,5 V, Isc 11,7 A) |
 | MPPT-Solarregler | 30 A, max. 75 V PV-Eingang |
@@ -262,6 +263,7 @@ Tagesenergie aus den Startwerten: 880 Wh, ohne Leerlauf des Wechselrichters. Das
 | Plus-Sammelschiene → Wechselrichter + | 1 m | 25 mm² | 60 A Class T |
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 25 mm² | – |
 | Wechselrichter → 230-V-Steckdose | 2 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
+| Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
 | Bordbatterie − → Batteriecomputer (Shunt) | 0,2 m | 70 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 880 Wh, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.
@@ -331,6 +333,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Bauteil | Wert in der Vorlage |
 | --- | --- |
 | Bordbatterie | 200 Ah LiFePO4, 12,8 V, internes BMS |
+| Massepunkt | eigener Massepunkt |
 | Starterbatterie | 90 Ah, AGM, 12 V Nennspannung |
 | Landstrom | 16 A, mit FI/RCD, Netzform TN-S |
 | Solarmodul | 400 W (Arbeitspunkt 31 V / 12,9 A, Voc 37 V, Isc 13,7 A) |
@@ -366,6 +369,7 @@ Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. D
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 35 mm² | – |
 | Wechselrichter → 230-V-Verbraucher | 2 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
 | Landstrom → Wechselrichter | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
+| Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.
 
@@ -436,6 +440,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Bauteil | Wert in der Vorlage |
 | --- | --- |
 | Bordbatterie | 200 Ah LiFePO4, 25,6 V, internes BMS |
+| Massepunkt | eigener Massepunkt |
 | Starterbatterie | 90 Ah, AGM, 12 V Nennspannung |
 | Landstrom | 16 A, mit FI/RCD, Netzform TN-S |
 | Solarmodul | 400 W (Arbeitspunkt 36 V / 11,1 A, Voc 44 V, Isc 11,8 A) |
@@ -473,6 +478,7 @@ Tagesenergie aus den Startwerten: 1.260 Wh, ohne Leerlauf des Wechselrichters. D
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 25 mm² | – |
 | Wechselrichter → 230-V-Verbraucher | 2 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
 | Landstrom → Wechselrichter | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
+| Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.260 Wh, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.
 
@@ -543,6 +549,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Bauteil | Wert in der Vorlage |
 | --- | --- |
 | Bordbatterie | 100 Ah LiFePO4, 51,2 V, internes BMS |
+| Massepunkt | eigener Massepunkt |
 | Starterbatterie | 90 Ah, AGM, 12 V Nennspannung |
 | Landstrom | 16 A, mit FI/RCD, Netzform TN-S |
 | Solarmodul | 800 W (Arbeitspunkt 72 V / 11,1 A, Voc 88 V, Isc 11,8 A) |
@@ -580,6 +587,7 @@ Tagesenergie aus den Startwerten: 1.660 Wh, ohne Leerlauf des Wechselrichters. D
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 25 mm² | – |
 | Wechselrichter → 230-V-Verbraucher | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
 | Landstrom → Wechselrichter | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
+| Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 1.660 Wh, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, eine Annahme, die du im Planer an deine Geräte anpasst.
 
@@ -650,6 +658,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Bauteil | Wert in der Vorlage |
 | --- | --- |
 | Bordbatterie | 200 Ah LiFePO4, 12,8 V, internes BMS |
+| Massepunkt | eigener Massepunkt |
 | Landstrom | 16 A, mit FI/RCD, Netzform TN-S |
 | 230-V-Ladegerät | 20 A Ladestrom (230 V AC → DC) |
 | Plus- und Minus-Sammelschiene | je eine |
@@ -675,6 +684,7 @@ Tagesenergie aus den Startwerten: 500 Wh auf dem 230-V-Steckdosenkreis, ohne Lee
 | Landstrom → Netzvorrangschaltung (NVS) | 2 m | 2,5 mm² | LS-Schalter (MCB) B16, 2-polig, 6 kA |
 | Wechselrichter → Netzvorrangschaltung (NVS) | 1,5 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
 | Netzvorrangschaltung (NVS) → 230-V-Steckdosenkreis | 2 m | 2,5 mm² | LS-Schalter (MCB) B10, 2-polig, 6 kA |
+| Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 500 Wh auf dem 230-V-Steckdosenkreis, ohne Leerlauf des Wechselrichters. Das sind Watt mal Stunden aus der Vorlage, die du im Planer an deine Geräte anpasst.
 
@@ -744,6 +754,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Bauteil | Wert in der Vorlage |
 | --- | --- |
 | Bordbatterie | 200 Ah LiFePO4, 12,8 V, internes BMS |
+| Massepunkt | eigener Massepunkt |
 | Starterbatterie | 90 Ah, AGM, 12 V Nennspannung |
 | Landstrom | 16 A, mit FI/RCD, Netzform TN-S |
 | Solarmodul | 200 W (Arbeitspunkt 18 V / 11,1 A, Voc 22 V, Isc 11,7 A) |
@@ -778,6 +789,7 @@ Tagesenergie aus den Startwerten: 780 Wh für Kühlschrank, Standheizung sowie L
 | Elektroblock (EBL) → Kühlschrank | 3 m | 4 mm² | 10 A ATO |
 | Elektroblock (EBL) → Standheizung | 4 m | 4 mm² | 15 A ATO |
 | Elektroblock (EBL) → LED-Licht & Wasserpumpe | 3 m | 2,5 mm² | 10 A ATO |
+| Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 780 Wh für Kühlschrank, Standheizung sowie LED-Licht und Wasserpumpe. Die Laufzeiten passt du im Planer an dein Wohnmobil an.
 
@@ -847,6 +859,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | Bauteil | Wert in der Vorlage |
 | --- | --- |
 | Powerstation | 2.048 Wh LiFePO4, 2.400 W AC, max. 60 V PV, 30 A 12-V-Ausgang |
+| Massepunkt | eigener Massepunkt |
 | Starterbatterie | 90 Ah, AGM, 12 V Nennspannung |
 | Landstrom | 16 A, mit FI/RCD, Netzform TN-S |
 | Solarmodul | 200 W (Arbeitspunkt 31,5 V / 6,4 A, Voc 38 V, Isc 6,8 A) |
@@ -875,6 +888,7 @@ Tagesenergie aus den Startwerten: 810 Wh für Kompressor-Kühlbox (12 V) und Kaf
 | Sicherungskasten + → Kompressor-Kühlbox | 2,5 m | 2,5 mm² | 10 A ATO |
 | Sicherungskasten − → Kompressor-Kühlbox | 2,5 m | 2,5 mm² | – |
 | Powerstation 230 V Out → Kaffeemaschine (230 V) | 1,5 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
+| Powerstation 12 V Out − → Massepunkt | 1 m | 16 mm² | – |
 
 Hinweis zur Tabelle: Tagesenergie aus den Startwerten: 810 Wh für Kompressor-Kühlbox (12 V) und Kaffeemaschine (230 V). Die Laufzeiten und Gerätedaten passt du im Planer an dein Fahrzeug an.
 
