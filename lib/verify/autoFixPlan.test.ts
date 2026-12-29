@@ -1694,4 +1694,38 @@ describe('lib/verify/autoFixPlan', () => {
     );
     expect(unassignedManual?.remedy).toContain('Banktopologie');
   });
+
+  it('projiziert manufacturerIzA bei Kandidaten-Querschnitten in AutoFix nicht auf dünne Normstufen', () => {
+    // 100 A Last auf 2,5 mm² mit Datenblatt-I_z = 150 A und zu kleiner Sicherung (10 A, ATO bis 40 A):
+    // Ohne Eingrenzung würde smallestVdeCrossSectionForCurrent 4 mm² (mit projiziertem I_z = 150 A)
+    // als ausreichend bewerten. Mit Tabellen-I_z für Kandidaten wird 4 mm² abgelehnt.
+    const nodes: Node[] = [
+      houseBattery('bat1', 200, 15),
+      fixtureNode('load-hi', 'consumer', { label: 'Wechselrichter-Last', amps: 100, hours: 1 }),
+      fixtureNode('shunt1', 'shunt', { label: 'Shunt', rating: 500 }),
+      fixtureNode('gnd1', 'ground', { label: 'Massepunkt' }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-hi', 'bat1', 'plus', 'load-hi', 'plus', {
+        crossSection: 2.5,
+        length: 0.2,
+        fuseSize: 160,
+        fuseType: 'mega',
+        fuseOffset: 0.1,
+        installationCondition: 'datasheet',
+        manufacturerIzA: 150,
+      }),
+      fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 70, length: 0.5 }),
+      fixtureEdge('e-shunt-hi', 'shunt1', 'minus', 'load-hi', 'minus', { crossSection: 70, length: 0.2 }),
+      fixtureEdge('e-bond', 'bat1', 'minus', 'gnd1', 'minus', { crossSection: 16, length: 0.4 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const diff = plan.edgeDiffs.find((d) => d.edgeId === 'e-hi');
+    // Falls AutoFix den Querschnitt anhebt, darf es niemals auf 4 mm² oder einen zu kleinen
+    // Querschnitt unterhalb des VDE-Tabellenwerts (für 160 A mindestens 120 mm²) gehen.
+    if (diff?.proposed.crossSection !== undefined) {
+      expect(diff.proposed.crossSection).toBeGreaterThanOrEqual(120);
+    }
+  });
 });

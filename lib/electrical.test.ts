@@ -523,4 +523,20 @@ describe('Nennspannungs-Skalierung und Verlegebedingungen (calculateCrossSection
     expect(limit.deratedAmpacityA).toBe(expectedDeratedAmpacity);
     expect(limit.maxStandardFuseA).toBe(expectedMaxFuse);
   });
+
+  it('Datenblatt-I_z (150 A) drückt thermischen Mindestquerschnitt bei 120 A nicht auf 1,5/2,5 mm²', () => {
+    const datasheet = { installationCondition: 'datasheet', manufacturerIzA: 150 };
+
+    // 120 A auf sehr kurzen Strecken (0,1 m / 0,2 m): VDE-Tabelle verlangt thermisch 70 mm² (172 × 0,7 = 120,4 A)
+    expect(calculateCrossSection(120, 0.1, undefined, 'DC_12V', 12, datasheet)).toBe(70);
+    expect(calculateCrossSection(120, 0.2, undefined, 'DC_12V', 12, datasheet)).toBe(70);
+
+    // Gespeicherte 2,5-mm²-Leitung wird trotz manufacturerIzA = 150 als unterdimensioniert erkannt
+    const selection = assessCableSelection(120, 0.2, 2.5, 'DC_12V', 12, datasheet);
+    expect(selection.installedCrossSection).toBe(2.5);
+    expect(selection.recommendedCrossSection).toBe(70);
+    expect(selection.undersized).toBe(true);
+    expect(selection.beyondModeledRange).toBe(false);
+    expect(selection.conditionsValid).toBe(true);
+  });
 });

@@ -1738,6 +1738,47 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     expect(hotCheck.events.some((e) => e.details?.izBreakdown !== undefined)).toBe(true);
   });
 
+  it('AMP-001: behält manufacturerIzA am eigenen Querschnitt, nutzt aber VDE-Tabellen-I_z für den nächstgrößeren Querschnitt', () => {
+    // 360 W / 12 V = 30 A auf 10 mm² mit Datenblatt-I_z = 25 A (überlastet: 30 A > 25 A)
+    // Nächster Querschnitt ist 16 mm² → Tabellen-I_z = 69 × 0,7 = 48,3 A (NICHT 25,0 A).
+    const datasheetPlan = withEdge(withLoadWatts(basePlan(), 360), 'e-fuse-load', {
+      crossSection: 10,
+      fuseSize: 40,
+      installationCondition: 'datasheet',
+      manufacturerIzA: 25,
+    });
+    const datasheetCheck = checkIbInIz(contextOf(datasheetPlan));
+    const overloadEvent = datasheetCheck.events.find(
+      (e) => e.entity.id === 'e-fuse-load' && e.details?.inA === null
+    );
+    expect(overloadEvent).toBeDefined();
+    // Eigener Querschnitt behält die Herstellerangabe (25 A)
+    expect(overloadEvent?.allowedLimit).toBe(25);
+    expect(overloadEvent?.details?.izBreakdown?.correctedIz).toBe(25);
+    // Abhilfe nennt für 16 mm² die Tabellen-Belastbarkeit (48,3 A), nicht 25,0 A
+    expect(overloadEvent?.autoFixRemedy).toContain('10 mm² → 16 mm² erhöhen (trägt dann I_z = 48,3 A');
+    expect(overloadEvent?.autoFixRemedy).toContain('≤ 25,0 A senken');
+
+    // Custom mit Umwelt-Derating (60 °C PVC ⇒ f₁ = 0,50) + manufacturerIzA = 25 A:
+    // Nächster Querschnitt 16 mm² nutzt 69 × 0,50 = 34,5 A (behält ambientC = 60 °C).
+    const customPlan = withEdge(withLoadWatts(basePlan(), 360), 'e-fuse-load', {
+      crossSection: 10,
+      fuseSize: 40,
+      installationCondition: 'custom',
+      ambientC: 60,
+      bundledCircuits: 1,
+      cableInsulation: 'FLRY-B',
+      manufacturerIzA: 25,
+    });
+    const customCheck = checkIbInIz(contextOf(customPlan));
+    const customOverload = customCheck.events.find(
+      (e) => e.entity.id === 'e-fuse-load' && e.details?.inA === null
+    );
+    expect(customOverload).toBeDefined();
+    expect(customOverload?.allowedLimit).toBe(25);
+    expect(customOverload?.autoFixRemedy).toContain('10 mm² → 16 mm² erhöhen (trägt dann I_z = 34,5 A');
+  });
+
   it('AMP-003: prüft fehlende Länge, fehlende Einbauposition (fuseOffset) und Abstand > 0,2 m an Quellenabgängen', () => {
     // 1. Quellenabgang ohne Sicherung und ohne Länge -> UNPROVABLE
     const noFuseNoLen: FixturePlan = {

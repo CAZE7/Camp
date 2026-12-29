@@ -9,8 +9,10 @@ import {
   isFuseFeasibleForConditions,
   isReferenceConditions,
   maxFuseForConditions,
+  maximumModeledCurrentFor,
   resolveCableConditions,
   selectFuseForConditions,
+  tableCableIzFor,
   thermalCrossSectionForConditions,
 } from './cableConditions';
 import {
@@ -262,5 +264,50 @@ describe('Regressionen: Derating unter 5 A, Isolierstoff-Vorrang und 7,5-A-Siche
     const conditions = resolveCableConditions({ installationCondition: 'engine-bay' });
     expect(() => selectFuseForConditions(Number.NaN, 1.5, conditions)).toThrow(RangeError);
     expect(() => selectFuseForConditions(-1, 1.5, conditions)).toThrow(RangeError);
+  });
+});
+
+describe('Datenblatt-I_z gilt nur für den eigenen Querschnitt, nie für Kandidaten', () => {
+  it('120 A mit datasheet manufacturerIzA = 150 nutzt VDE-Tabelle für Thermik und Modellgrenze', () => {
+    const conditions = resolveCableConditions({
+      installationCondition: 'datasheet',
+      manufacturerIzA: 150,
+    });
+
+    // Eigener Querschnitt behält die Herstellerangabe
+    expect(cableIzFor(2.5, conditions).correctedIz).toBe(150);
+    // Tabellen-Helfer liefert dagegen den abgewerteten VDE-Tabellenwert
+    expect(tableCableIzFor(2.5, conditions).correctedIz).toBeCloseTo(designAmpacity(2.5), 6);
+    expect(tableCableIzFor(70, conditions).correctedIz).toBeCloseTo(designAmpacity(70), 6);
+
+    // Thermische Querschnittswahl nutzt die VDE-Tabelle (70 mm², nicht 1,5 mm²)
+    const choice = thermalCrossSectionForConditions(120, conditions);
+    expect(choice.status).toBe('within-model');
+    expect(choice.crossSectionMm2).toBe(70);
+    expect(choice.maximumModeledCurrentA).toBeCloseTo(VDE_AMPACITY[185]! * DERATE_FACTOR, 6);
+    expect(maximumModeledCurrentFor(conditions)).toBeCloseTo(VDE_AMPACITY[185]! * DERATE_FACTOR, 6);
+  });
+
+  it('custom mit Umwelt-Derating + manufacturerIzA behält Temperatur/Häufung/Isolierung für Kandidaten', () => {
+    const conditions = resolveCableConditions({
+      installationCondition: 'custom',
+      ambientC: 60,
+      bundledCircuits: 2,
+      cableInsulation: 'FLRY-B',
+      manufacturerIzA: 150,
+    });
+
+    // f₁(60 °C, PVC) = 0,50; f₂(2) = 0,80 ⇒ Gesamtfaktor 0,40
+    expect(cableIzFor(10, conditions).correctedIz).toBe(150);
+    expect(tableCableIzFor(10, conditions).correctedIz).toBeCloseTo(VDE_AMPACITY[10]! * 0.4, 6);
+    expect(maximumModeledCurrentFor(conditions)).toBeCloseTo(VDE_AMPACITY[185]! * 0.4, 6);
+
+    // 120 A überschreitet 185 mm² × 0,40 = 117,6 A → outside-model
+    const choice120 = thermalCrossSectionForConditions(120, conditions);
+    expect(choice120.status).toBe('outside-model');
+    // 40 A: 50 mm² × 0,40 = 53,6 A ≥ 40 A, 35 mm² × 0,40 = 44,4 A ≥ 40 A, 25 mm² × 0,40 = 36 A < 40 A → 35 mm²
+    const choice40 = thermalCrossSectionForConditions(40, conditions);
+    expect(choice40.status).toBe('within-model');
+    expect(choice40.crossSectionMm2).toBe(35);
   });
 });

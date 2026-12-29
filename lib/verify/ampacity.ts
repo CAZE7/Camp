@@ -65,7 +65,7 @@ import {
 import { auditEvent, checkOrNotApplicable } from './events';
 import { behaviorOf, cablesAt, labelOfNode } from './graph';
 import { calculateCorrectedIz, effectiveAmpacityA, type AmpacityResult } from './physics';
-import { cableIzFor, type ResolvedCableConditions } from '../cableConditions';
+import { cableIzFor, tableCableIzFor, type ResolvedCableConditions } from '../cableConditions';
 import { countDistinctConduitCircuits } from '../conduitAssignments';
 import type { AuditEventDetails } from './types';
 import {
@@ -483,7 +483,11 @@ function ampacityOfNextCrossSection(context: PassContext, cable: CableModel): nu
   const next = cable.crossSectionMm2 === null ? null : nextCrossSectionFor(cable.crossSectionMm2);
   const own = cableConditionsFor(context, cable.edgeId);
   if (own.kind === 'resolved' && next !== null) {
-    return ampacityFromConditions(next, own.conditions)?.izA ?? null;
+    try {
+      return tableCableIzFor(next, own.conditions).correctedIz;
+    } catch {
+      return null;
+    }
   }
   const result = ampacityAt(next, {
     ambientC: context.options.ampacity.ambientC,
