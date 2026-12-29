@@ -208,6 +208,76 @@ describe('useLiveValidation', () => {
       );
     });
 
+    it('warnt kritisch bei Kalt-Voc-Überschreitung auch über PV-Combiner-Sammelschienen (busbar)', () => {
+      // 2 × 45 V STC in Serie; TK −0,35 %/K, T_min −20 °C → 2 · 45 · 1,1575 = 104,175 V > 75 V.
+      const nodes: Node[] = [
+        panel('p1', { label: 'Panel 1', watts: 200, voc: 45, vmp: 37, isc: 6, tempCoefficient: -0.0035 }),
+        panel('p2', { label: 'Panel 2', watts: 200, voc: 45, vmp: 37, isc: 6, tempCoefficient: -0.0035 }),
+        { id: 'pv-bus-p', type: 'busbar', data: { label: 'PV Plus-Schiene' }, position: { x: 100, y: 0 } },
+        { id: 'pv-bus-m', type: 'busbar', data: { label: 'PV Minus-Schiene' }, position: { x: 100, y: 80 } },
+        {
+          id: 'm',
+          type: 'mpptController',
+          data: { label: 'SmartSolar 75/15', amps: 15, maxPvVoltage: 75, maxPvIsc: 15 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 's-p1-p2', source: 'p1', target: 'p2', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 'p2-bus', source: 'p2', target: 'pv-bus-p', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'p1-bus', source: 'p1', target: 'pv-bus-m', sourceHandle: 'minus', targetHandle: 'minus' },
+        { id: 'bus-mp', source: 'pv-bus-p', target: 'm', sourceHandle: 'plus', targetHandle: 'plus' },
+        { id: 'bus-mm', source: 'pv-bus-m', target: 'm', sourceHandle: 'minus', targetHandle: 'minus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const warning = result.current.find((w) => w.id === 'solar-voc-window-m');
+      expect(warning).toEqual(
+        expect.objectContaining({
+          category: 'safety',
+          type: 'critical',
+          ruleId: 'ELE-007-voc-window',
+          measuredValue: textContaining('104 V'),
+        })
+      );
+    });
+
+    it('warnt kritisch bei kombiniertem Isc über maxPvIsc auch über fusedBusbar-Combiner (2s2p)', () => {
+      const p = (id: string): Node =>
+        panel(id, { label: `Panel ${id}`, watts: 175, vmp: 19.4, voc: 23.7, isc: 9.89 });
+      const nodes: Node[] = [
+        p('p1'),
+        p('p2'),
+        p('p3'),
+        p('p4'),
+        { id: 'comb', type: 'fusedBusbar', data: { label: 'PV Combiner' }, position: { x: 100, y: 0 } },
+        {
+          id: 'm1',
+          type: 'mpptController',
+          data: { label: 'SmartSolar 75/15', amps: 15, maxPvVoltage: 75, maxPvIsc: 15 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 's1', source: 'p1', target: 'p2', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 's2', source: 'p3', target: 'p4', sourceHandle: 'plus', targetHandle: 'minus' },
+        { id: 'c1', source: 'p2', target: 'comb', sourceHandle: 'plus', targetHandle: 'slot1_plus' },
+        { id: 'c2', source: 'p4', target: 'comb', sourceHandle: 'plus', targetHandle: 'slot2_plus' },
+        { id: 'out-p', source: 'comb', target: 'm1', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const iscWarning = result.current.find((w) => w.ruleId === 'ELE-007-isc-limit');
+      expect(iscWarning).toEqual(
+        expect.objectContaining({
+          category: 'safety',
+          type: 'critical',
+          focusId: 'm1',
+        })
+      );
+      expect(iscWarning?.measuredValue).toContain('19.8 A');
+      // 2s2p bleibt bei ~54,9 V Kalt-Voc (< 75 V) -> keine fälschliche 4s1p-Überspannungswarnung
+      expect(result.current.some((w) => w.ruleId === 'ELE-007-voc-window')).toBe(false);
+    });
+
     it('bleibt still, wenn Kalt-Voc im Fenster liegt', () => {
       const nodes = [
         panel('p1', { label: 'Panel 1', watts: 100, voc: 22 }),
