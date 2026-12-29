@@ -3546,7 +3546,7 @@ Tagesenergie aus den Startwerten: 512 Wh, also Watt mal Stunden aus der Vorlage.
 
 | Leitung | Länge | Querschnitt | Sicherung / Schutz |
 | --- | --- | --- | --- |
-| Batterie + → Sicherungskasten | 0,2 m | 16 mm² | 25 A Class T |
+| Batterie + → Sicherungskasten | 0,2 m | 16 mm² | 25 A (Datenblatt, 10 kA) |
 | Batterie − → Massepunkt | 1 m | 16 mm² | – |
 | Sicherungskasten → LED-Beleuchtung | 5 m | 2,5 mm² | 5 A ATO |
 | Sicherungskasten → USB-Steckdosen | 3 m | 2,5 mm² | 10 A ATO |
@@ -3627,7 +3627,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | DC-DC-Ladebooster | 30 A |
 | Plus- und Minus-Sammelschiene | je eine |
 | Batteriecomputer (Shunt) | Messshunt (Batteriemonitor) |
-| Sicherungskasten | 40 A Class T |
+| Sicherungskasten | 40 A MRBF |
 | Wechselrichter | 500 W Dauerleistung, 6 W Leerlauf, mit FI/RCD |
 | LED-Beleuchtung | 20 W, 4 h/Tag |
 | Kompressorkühlschrank | 60 W, 8 h/Tag |
@@ -3646,13 +3646,13 @@ Tagesenergie aus den Startwerten: 880 Wh, ohne Leerlauf des Wechselrichters. Das
 | Batteriecomputer (Shunt) → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
 | Solarmodul → MPPT | 3 m | 6 mm² | 20 A ATO |
 | MPPT → Plus-Sammelschiene | 1 m | 10 mm² | 30 A ATO |
-| Starterbatterie → Ladebooster | 5 m | 25 mm² | 40 A Class T |
+| Starterbatterie → Ladebooster | 5 m | 25 mm² | 40 A MRBF |
 | Ladebooster → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
-| Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A MIDI |
+| Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A ATO |
 | Sicherungskasten → Kühlschrank | 3 m | 4 mm² | 10 A ATO |
 | Sicherungskasten → Wasserpumpe | 4 m | 2,5 mm² | 10 A ATO |
 | Sicherungskasten → LED-Beleuchtung | 5 m | 1,5 mm² | 5 A ATO |
-| Plus-Sammelschiene → Wechselrichter + | 1 m | 25 mm² | 60 A Class T |
+| Plus-Sammelschiene → Wechselrichter + | 1 m | 25 mm² | 60 A MRBF |
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 25 mm² | – |
 | Wechselrichter → 230-V-Steckdose | 2 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
 | Minus-Sammelschiene → Massepunkt | 1 m | 16 mm² | – |
@@ -3751,13 +3751,13 @@ Tagesenergie aus den Startwerten: 1.010 Wh, ohne Leerlauf des Wechselrichters. D
 | Bordbatterie − → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
 | Solarmodul → MPPT | 4 m | 10 mm² | 25 A ATO |
 | MPPT → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
-| Starterbatterie → Ladebooster | 5 m | 16 mm² | 40 A Class T |
+| Starterbatterie → Ladebooster | 5 m | 16 mm² | 40 A MRBF |
 | Ladebooster → Plus-Sammelschiene | 1 m | 10 mm² | 25 A ATO |
 | Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A MIDI |
 | Sicherungskasten → Kühlschrank | 3 m | 4 mm² | 10 A ATO |
 | Sicherungskasten → Standheizung | 4 m | 4 mm² | 15 A ATO |
 | Sicherungskasten → MaxxFan | 3 m | 2,5 mm² | 10 A ATO |
-| Plus-Sammelschiene → Wechselrichter + | 1 m | 35 mm² | 60 A Class T |
+| Plus-Sammelschiene → Wechselrichter + | 1 m | 35 mm² | 60 A MRBF |
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 35 mm² | – |
 | Wechselrichter → 230-V-Verbraucher | 2 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
 | Landstrom → Wechselrichter | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
@@ -3840,7 +3840,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | DC-DC-Ladebooster | 20 A |
 | Plus- und Minus-Sammelschiene | je eine |
 | Batteriecomputer (Shunt) | Messshunt (Batteriemonitor) |
-| Sicherungskasten | 40 A Class T |
+| Sicherungskasten | 40 A MRBF |
 | Wechselrichter | 1.200 W Dauerleistung, 15 W Leerlauf, mit FI/RCD |
 | Kompressorkühlschrank | 60 W, 8 h/Tag |
 | Standheizung | 40 W, 3 h/Tag |
@@ -3858,15 +3858,15 @@ Tagesenergie aus den Startwerten: 1.260 Wh, ohne Leerlauf des Wechselrichters. D
 | Bordbatterie + → Plus-Sammelschiene | 0,2 m | 70 mm² | 100 A Class T |
 | Bordbatterie − → Batteriecomputer (Shunt) | 0,2 m | 70 mm² | – |
 | Batteriecomputer (Shunt) → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
-| Solarmodul → MPPT | 4 m | 10 mm² | 25 A Class T |
-| MPPT → Plus-Sammelschiene | 1 m | 10 mm² | 30 A Class T |
-| Starterbatterie → Ladebooster | 4 m | 35 mm² | 63 A Class T |
-| Ladebooster → Plus-Sammelschiene | 1 m | 10 mm² | 25 A Class T |
-| Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A Class T |
-| Sicherungskasten → Kühlschrank | 3 m | 2,5 mm² | 10 A Class T |
-| Sicherungskasten → Standheizung | 4 m | 2,5 mm² | 10 A Class T |
-| Sicherungskasten → MaxxFan | 3 m | 2,5 mm² | 10 A Class T |
-| Plus-Sammelschiene → Wechselrichter + | 1 m | 25 mm² | 60 A Class T |
+| Solarmodul → MPPT | 4 m | 10 mm² | 25 A (Datenblatt, 10 kA) |
+| MPPT → Plus-Sammelschiene | 1 m | 10 mm² | 30 A (Datenblatt, 10 kA) |
+| Starterbatterie → Ladebooster | 4 m | 35 mm² | 63 A MRBF |
+| Ladebooster → Plus-Sammelschiene | 1 m | 10 mm² | 25 A (Datenblatt, 10 kA) |
+| Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A (Datenblatt, 10 kA) |
+| Sicherungskasten → Kühlschrank | 3 m | 2,5 mm² | 10 A (Datenblatt, 10 kA) |
+| Sicherungskasten → Standheizung | 4 m | 2,5 mm² | 10 A (Datenblatt, 10 kA) |
+| Sicherungskasten → MaxxFan | 3 m | 2,5 mm² | 10 A (Datenblatt, 10 kA) |
+| Plus-Sammelschiene → Wechselrichter + | 1 m | 25 mm² | 60 A MRBF |
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 25 mm² | – |
 | Wechselrichter → 230-V-Verbraucher | 2 m | 2,5 mm² | FI/LS (RCBO) B10, Typ B, 6 kA |
 | Landstrom → Wechselrichter | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
@@ -3949,7 +3949,7 @@ Die Vorlage lädst du direkt im 12V-Planer. Ein bereits gespeicherter eigener Pl
 | DC-DC-Ladebooster | 15 A |
 | Plus- und Minus-Sammelschiene | je eine |
 | Batteriecomputer (Shunt) | Messshunt (Batteriemonitor) |
-| Sicherungskasten | 40 A Class T |
+| Sicherungskasten | 40 A (Datenblatt, 10 kA) |
 | Wechselrichter | 2.000 W Dauerleistung, 20 W Leerlauf, mit FI/RCD |
 | Kompressorkühlschrank | 60 W, 8 h/Tag |
 | Standheizung | 40 W, 3 h/Tag |
@@ -3967,15 +3967,15 @@ Tagesenergie aus den Startwerten: 1.660 Wh, ohne Leerlauf des Wechselrichters. D
 | Bordbatterie + → Plus-Sammelschiene | 0,2 m | 70 mm² | 100 A Class T |
 | Bordbatterie − → Batteriecomputer (Shunt) | 0,2 m | 70 mm² | – |
 | Batteriecomputer (Shunt) → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
-| Solarmodul → MPPT | 4 m | 25 mm² | 50 A Class T |
-| MPPT → Plus-Sammelschiene | 1 m | 10 mm² | 30 A Class T |
-| Starterbatterie → Ladebooster | 4 m | 50 mm² | 80 A Class T |
-| Ladebooster → Plus-Sammelschiene | 1 m | 6 mm² | 20 A Class T |
-| Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A Class T |
-| Sicherungskasten → Kühlschrank | 3 m | 2,5 mm² | 10 A Class T |
-| Sicherungskasten → Standheizung | 4 m | 2,5 mm² | 10 A Class T |
-| Sicherungskasten → MaxxFan | 3 m | 2,5 mm² | 10 A Class T |
-| Plus-Sammelschiene → Wechselrichter + | 1 m | 25 mm² | 60 A Class T |
+| Solarmodul → MPPT | 4 m | 25 mm² | 50 A (Datenblatt, 10 kA) |
+| MPPT → Plus-Sammelschiene | 1 m | 10 mm² | 30 A (Datenblatt, 10 kA) |
+| Starterbatterie → Ladebooster | 4 m | 50 mm² | 80 A MRBF |
+| Ladebooster → Plus-Sammelschiene | 1 m | 6 mm² | 20 A (Datenblatt, 10 kA) |
+| Plus-Sammelschiene → Sicherungskasten | 1 m | 16 mm² | 40 A (Datenblatt, 10 kA) |
+| Sicherungskasten → Kühlschrank | 3 m | 2,5 mm² | 10 A (Datenblatt, 10 kA) |
+| Sicherungskasten → Standheizung | 4 m | 2,5 mm² | 10 A (Datenblatt, 10 kA) |
+| Sicherungskasten → MaxxFan | 3 m | 2,5 mm² | 10 A (Datenblatt, 10 kA) |
+| Plus-Sammelschiene → Wechselrichter + | 1 m | 25 mm² | 60 A (Datenblatt, 10 kA) |
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 25 mm² | – |
 | Wechselrichter → 230-V-Verbraucher | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
 | Landstrom → Wechselrichter | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
@@ -4070,7 +4070,7 @@ Tagesenergie aus den Startwerten: 500 Wh auf dem 230-V-Steckdosenkreis, ohne Lee
 | Bordbatterie − → Minus-Sammelschiene | 0,2 m | 70 mm² | – |
 | 230-V-Ladegerät + → Plus-Sammelschiene | 1 m | 10 mm² | 25 A ATO |
 | 230-V-Ladegerät − → Minus-Sammelschiene | 1 m | 10 mm² | – |
-| Plus-Sammelschiene → Wechselrichter + | 1 m | 35 mm² | 60 A Class T |
+| Plus-Sammelschiene → Wechselrichter + | 1 m | 35 mm² | 60 A MRBF |
 | Minus-Sammelschiene → Wechselrichter − | 1 m | 35 mm² | – |
 | Landstrom → 230-V-Ladegerät | 2 m | 2,5 mm² | LS-Schalter (MCB) B10, 2-polig, 6 kA |
 | Landstrom → Netzvorrangschaltung (NVS) | 2 m | 2,5 mm² | LS-Schalter (MCB) B16, 2-polig, 6 kA |
@@ -4173,11 +4173,11 @@ Tagesenergie aus den Startwerten: 780 Wh für Kühlschrank, Standheizung sowie L
 | Batteriecomputer (Shunt) → Minus-Sammelschiene | 0,5 m | 70 mm² | – |
 | Solarmodul → MPPT | 4 m | 6 mm² | 20 A ATO |
 | MPPT → Plus-Sammelschiene | 1 m | 10 mm² | 30 A ATO |
-| Starterbatterie → Ladebooster | 4 m | 25 mm² | 50 A Class T |
+| Starterbatterie → Ladebooster | 4 m | 25 mm² | 50 A MRBF |
 | Ladebooster → Plus-Sammelschiene | 1 m | 16 mm² | 40 A MIDI |
 | Landstrom → 230-V-Ladegerät | 2 m | 2,5 mm² | FI/LS (RCBO) B16, Typ B, 6 kA |
 | 230-V-Ladegerät → Plus-Sammelschiene | 1 m | 10 mm² | 25 A ATO |
-| Plus-Sammelschiene → Elektroblock (EBL) | 1 m | 16 mm² | 40 A MIDI |
+| Plus-Sammelschiene → Elektroblock (EBL) | 1 m | 16 mm² | 40 A (Datenblatt, 10 kA) |
 | Elektroblock (EBL) → Kühlschrank | 3 m | 4 mm² | 10 A ATO |
 | Elektroblock (EBL) → Standheizung | 4 m | 4 mm² | 15 A ATO |
 | Elektroblock (EBL) → LED-Licht & Wasserpumpe | 3 m | 2,5 mm² | 10 A ATO |
@@ -4270,7 +4270,7 @@ Tagesenergie aus den Startwerten: 810 Wh für Kompressor-Kühlbox (12 V) und Kaf
 | --- | --- | --- | --- |
 | Solarmodul + → Powerstation PV + | 4 m | 6 mm² | 15 A ATO |
 | Solarmodul − → Powerstation PV − | 4 m | 6 mm² | – |
-| Starterbatterie + → Alternator Charger + | 3 m | 35 mm² | 60 A Class T |
+| Starterbatterie + → Alternator Charger + | 3 m | 35 mm² | 60 A MRBF |
 | Starterbatterie − → Alternator Charger − | 3 m | 35 mm² | – |
 | Alternator Charger + → Powerstation DC-In + | 1 m | 25 mm² | 60 A MIDI |
 | Alternator Charger − → Powerstation DC-In − | 1 m | 25 mm² | – |

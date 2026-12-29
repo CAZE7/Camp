@@ -121,8 +121,9 @@
           "crossSection": 16,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
+          "fuseBreakingCapacity": 10000,
+          "fuseMaxVoltageV": 32,
           "fuseSize": 10,
-          "fuseType": "classT",
           "fuseWarning": false,
           "length": 0.2
         },
@@ -372,8 +373,9 @@
       {
         "data": {
           "crossSection": 16,
+          "fuseBreakingCapacity": 10000,
+          "fuseMaxVoltageV": 32,
           "fuseSize": 25,
-          "fuseType": "classT",
           "length": 0.2
         },
         "id": "e-batt-fuse",
