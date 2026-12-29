@@ -23,7 +23,9 @@ import {
   type ResolvedCableConditions,
 } from '../cableConditions';
 import type { InsulationClass } from './physics';
+import type { UpstreamChain } from './pathSearch';
 import { isVerificationProfile } from './rules';
+import type { PortGraph } from './topology';
 import {
   INSTALLATION_CONTEXTS,
   type ConductionGraph,
@@ -149,6 +151,10 @@ export interface PassContext {
    * Leerrohre, denen die Kante zugeordnet ist; nur Einträge mit `n ≥ 2`).
    */
   conduitBundlingByEdge?: Readonly<Record<string, number>>;
+  /** Vorberechneter Port-Graph des Laufs (optional, wird bei Bedarf lazy erzeugt). */
+  portGraph?: PortGraph;
+  /** Pro-Lauf-Cache für `upstreamChain`, geschlüsselt nach `cable.edgeId`. */
+  upstreamChainCache?: Map<string, UpstreamChain>;
 }
 
 const EMPTY_CONDUIT_BUNDLING: Readonly<Record<string, number>> = Object.freeze({});
