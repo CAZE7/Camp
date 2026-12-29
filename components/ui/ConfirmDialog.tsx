@@ -56,11 +56,13 @@ export function ConfirmDialogHost() {
   const [request, setRequest] = useState<Pending | null>(null);
   const confirmedOnCloseRef = useRef(false);
   const postConfirmRafRef = useRef<number | null>(null);
+  const postConfirmTokenRef = useRef(0);
 
   useEffect(() => {
     const listener = (next: Pending | null) => {
       if (next !== null) {
         confirmedOnCloseRef.current = false;
+        postConfirmTokenRef.current += 1;
         if (postConfirmRafRef.current !== null) {
           window.cancelAnimationFrame(postConfirmRafRef.current);
           postConfirmRafRef.current = null;
@@ -71,6 +73,7 @@ export function ConfirmDialogHost() {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
+      postConfirmTokenRef.current += 1;
       if (postConfirmRafRef.current !== null) {
         window.cancelAnimationFrame(postConfirmRafRef.current);
         postConfirmRafRef.current = null;
@@ -81,6 +84,7 @@ export function ConfirmDialogHost() {
   const answer = useCallback((ok: boolean) => {
     const active = current;
     confirmedOnCloseRef.current = ok;
+    postConfirmTokenRef.current += 1;
     if (postConfirmRafRef.current !== null) {
       window.cancelAnimationFrame(postConfirmRafRef.current);
       postConfirmRafRef.current = null;
@@ -89,12 +93,16 @@ export function ConfirmDialogHost() {
     active?.resolve(ok);
     if (ok && active) {
       const returnFocusOnConfirm = active.returnFocusOnConfirm;
-      postConfirmRafRef.current = window.requestAnimationFrame(() => {
-        postConfirmRafRef.current = null;
-        if (current !== null) return;
-        if (!hasValidActiveFocus()) {
-          restoreFallbackFocus({ resolveReturnFocus: returnFocusOnConfirm });
-        }
+      const token = postConfirmTokenRef.current;
+      void Promise.resolve().then(() => {
+        if (postConfirmTokenRef.current !== token || current !== null) return;
+        postConfirmRafRef.current = window.requestAnimationFrame(() => {
+          postConfirmRafRef.current = null;
+          if (postConfirmTokenRef.current !== token || current !== null) return;
+          if (!hasValidActiveFocus()) {
+            restoreFallbackFocus({ resolveReturnFocus: returnFocusOnConfirm });
+          }
+        });
       });
     }
   }, []);

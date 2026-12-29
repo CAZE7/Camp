@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AccessibleDialog } from './AccessibleDialog';
 import { ConfirmDialogHost, requestConfirm } from './ConfirmDialog';
@@ -158,5 +158,64 @@ describe('ConfirmDialog (keine nativen Browser-Dialoge)', () => {
       expect(parentDialog.contains(document.activeElement)).toBe(true);
       expect(document.activeElement).not.toBe(document.body);
     });
+  });
+
+  it('defers post-confirm rAF until after the confirm promise microtask so slow unmounts do not skip fallback focus', async () => {
+    const order: string[] = [];
+    const originalRaf = window.requestAnimationFrame.bind(window);
+
+    function DeferredConfirmHarness() {
+      const [mounted, setMounted] = useState(true);
+      const fallbackRef = useRef<HTMLButtonElement>(null);
+
+      return (
+        <div>
+          {mounted && (
+            <button
+              type="button"
+              onClick={() => {
+                void requestConfirm('Element löschen?', {
+                  returnFocusOnConfirm: () => fallbackRef.current,
+                }).then((ok) => {
+                  order.push('confirm-then');
+                  if (ok) setMounted(false);
+                });
+              }}
+            >
+              Element löschen
+            </button>
+          )}
+          <button ref={fallbackRef} type="button">
+            Fallback-Ziel
+          </button>
+          <ConfirmDialogHost />
+        </div>
+      );
+    }
+
+    render(<DeferredConfirmHarness />);
+    const trigger = screen.getByRole('button', { name: 'Element löschen' });
+    const fallback = screen.getByRole('button', { name: 'Fallback-Ziel' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      order.push('rAF-scheduled');
+      return originalRaf(callback);
+    });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: 'Element löschen' })).not.toBeInTheDocument();
+        expect(fallback).toHaveFocus();
+      });
+    } finally {
+      rafSpy.mockRestore();
+    }
+
+    expect(order.indexOf('confirm-then')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('rAF-scheduled')).toBeGreaterThan(order.indexOf('confirm-then'));
   });
 });
