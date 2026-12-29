@@ -25,6 +25,7 @@ import {
   HARDWARE_PRESET_MANUFACTURERS,
   HARDWARE_PRESET_MANUFACTURER_ALIASES,
   HARDWARE_PRESET_NODE_TYPES,
+  PRESET_MANAGED_KEYS_BY_TYPE as DOMAIN_PRESET_MANAGED_KEYS_BY_TYPE,
 } from '../../lib/domain/hardwarePresetMetadata';
 import { internalResistanceMilliOhmOf } from '../../lib/shortCircuit';
 import { verificationOptions } from '../../lib/verify/context';
@@ -1227,5 +1228,116 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     expect(shorePatch.acCurrentA).toBeUndefined();
     expect('prospectiveIkA' in shorePatch).toBe(true);
     expect(shorePatch.prospectiveIkA).toBeUndefined();
+  });
+
+  it('re-exportiert PRESET_MANAGED_KEYS_BY_TYPE identisch aus lib/domain/hardwarePresetMetadata', () => {
+    expect(PRESET_MANAGED_KEYS_BY_TYPE).toBe(DOMAIN_PRESET_MANAGED_KEYS_BY_TYPE);
+  });
+
+  it('lässt hasTransferSwitch bei allen reinen Wechselrichter-Presets nach addNode ungesetzt', () => {
+    const pureInverters = HARDWARE_PRESETS.filter(
+      (preset) => preset.type === 'inverter' && preset.data.hasTransferSwitch === undefined
+    );
+    expect(pureInverters.length).toBeGreaterThan(0);
+
+    for (const preset of pureInverters) {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+      usePlannerStore
+        .getState()
+        .addNode(
+          preset.type,
+          preset.label,
+          { x: 100, y: 100 },
+          typeof preset.data.watts === 'number' ? preset.data.watts : undefined,
+          preset.data
+        );
+      const placed = usePlannerStore.getState().nodes[0]!;
+      const patch = buildHardwarePresetPatch(preset);
+      expect(
+        placed.data.hasTransferSwitch,
+        `${preset.id}: addNode darf kein hasTransferSwitch injizieren`
+      ).toBeUndefined();
+      expect(patch.hasTransferSwitch).toBeUndefined();
+    }
+  });
+
+  it('Parität: addNode und buildHardwarePresetPatch liefern für alle HARDWARE_PRESETS und Custom-Presets identische verwaltete Felder', () => {
+    const customSolar = createCustomPreset([], {
+      type: 'solar',
+      manufacturer: 'CustomSolar',
+      model: 'CS-400',
+      data: { watts: 400, vmp: 31.2, voc: 37.5, isc: 13.5 },
+    }).created;
+    const customPureInverter = createCustomPreset([], {
+      type: 'inverter',
+      manufacturer: 'CustomInv',
+      model: 'CI-500',
+      data: { watts: 500, continuousPower: 500, efficiency: 90 },
+    }).created;
+    const customFusedBusbar = createCustomPreset([], {
+      type: 'fusedBusbar',
+      manufacturer: 'CustomDist',
+      model: 'FB-500',
+      data: { rating: 500, slot1Rating: 200, slot1FuseType: 'mega' },
+    }).created;
+    const customElectroblock = createCustomPreset([], {
+      type: 'electroblock',
+      manufacturer: 'CustomEBL',
+      model: 'EBL-18',
+      data: { eblModel: 'CustomEBL EBL-18', amps: 18, hasInternalTrennrelais: true },
+    }).created;
+    const customBusbarWithoutRole = createCustomPreset([], {
+      type: 'busbar',
+      manufacturer: 'CustomBus',
+      model: 'Minus-Schiene 600A',
+      data: { rating: 600 },
+    }).created;
+
+    const allPresets = [
+      ...HARDWARE_PRESETS,
+      customSolar,
+      customPureInverter,
+      customFusedBusbar,
+      customElectroblock,
+      customBusbarWithoutRole,
+    ];
+
+    for (const preset of allPresets) {
+      usePlannerStore.setState({
+        viewMode: preset.mode,
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+
+      usePlannerStore
+        .getState()
+        .addNode(
+          preset.type,
+          preset.label,
+          { x: 100, y: 100 },
+          typeof preset.data.watts === 'number' ? preset.data.watts : undefined,
+          preset.data
+        );
+
+      const placedList =
+        preset.mode === 'water' ? usePlannerStore.getState().waterNodes : usePlannerStore.getState().nodes;
+      const placedData = placedList[0]!.data as Record<string, unknown>;
+      const patch = buildHardwarePresetPatch(preset) as Record<string, unknown>;
+
+      for (const managedKey of PRESET_MANAGED_KEYS_BY_TYPE[preset.type]) {
+        expect(
+          placedData[managedKey],
+          `${preset.id} (${preset.type}).${managedKey}: addNode vs buildHardwarePresetPatch`
+        ).toEqual(patch[managedKey]);
+      }
+    }
   });
 });

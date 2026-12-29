@@ -5,9 +5,12 @@ import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converter
 import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
 import {
   HARDWARE_PRESET_MANUFACTURER_ALIASES,
+  PRESET_MANAGED_KEYS_BY_TYPE,
   type HardwarePresetManufacturer,
   type HardwarePresetNodeType as DomainHardwarePresetNodeType,
 } from '../../lib/domain/hardwarePresetMetadata';
+
+export { PRESET_MANAGED_KEYS_BY_TYPE };
 
 /**
  * components/registry/hardwarePresets.ts
@@ -2410,108 +2413,6 @@ export function isUserOwnedPresetSwapKey(nodeType: HardwarePresetNodeType, key: 
     USER_OWNED_PRESET_SWAP_KEYS.has(key) || (USER_OWNED_PRESET_SWAP_KEYS_BY_TYPE[nodeType]?.has(key) ?? false)
   );
 }
-
-/**
- * Datenblatt-Felder je Hardware-Preset-Typ, die beim Modellwechsel vollständig
- * durch das neue Preset verwaltet werden. Felder, die das neue Preset nicht
- * setzt, werden explizit auf `undefined` gesetzt, damit `updateNodeData`
- * veraltete Werte (z. B. LiFePO4-BMS-Grenzen beim Wechsel auf AGM oder
- * Kombi-Ladegerätefelder beim Wechsel auf einen reinen Wechselrichter) entfernt.
- */
-export const PRESET_MANAGED_KEYS_BY_TYPE: Readonly<Record<HardwarePresetNodeType, readonly string[]>> = {
-  battery: [
-    'capacity',
-    'chemistry',
-    'nominalVoltage',
-    'hasInternalBms',
-    'hasExternalBms',
-    'bmsContinuousDischarge',
-    'bmsPeakDischarge',
-    'bmsContinuousCharge',
-    'internalResistance',
-    'peukertExponent',
-  ],
-  mpptController: ['amps', 'efficiency', 'maxPvVoltage', 'maxPvIsc', 'startupVoltageOffset'],
-  dcdcCharger: ['amps', 'efficiency', 'controlSignal', 'dplusRequirement'],
-  acBatteryCharger: ['amps', 'efficiency'],
-  solar: ['watts', 'vmp', 'amps', 'voc', 'isc', 'tempCoefficient'],
-  inverter: [
-    'nominalVoltage',
-    'systemVoltageV',
-    'continuousPower',
-    'watts',
-    'idleWatts',
-    'surgePower',
-    'efficiency',
-    'chargerAmps',
-    'chargerEfficiency',
-    'hasTransferSwitch',
-    'transferSwitchAmps',
-    'acInputLimitAmps',
-    'hasRcd',
-    'rcdType',
-    'rcdProofNoSmoothDc',
-    'neutralEarthBond',
-  ],
-  pump: ['watts', 'kind', 'flowRateLpm', 'cutoffPressureBar', 'dailyDutyMinutes'],
-  electroblock: ['amps', 'eblModel', 'efficiency', 'hasInternalShunt', 'hasInternalTrennrelais'],
-  fusedBusbar: [
-    'rating',
-    'slot1FuseType',
-    'slot1Rating',
-    'slot1MaxVoltageV',
-    'slot1BreakingCapacityA',
-    'slot2FuseType',
-    'slot2Rating',
-    'slot2MaxVoltageV',
-    'slot2BreakingCapacityA',
-    'slot3FuseType',
-    'slot3Rating',
-    'slot3MaxVoltageV',
-    'slot3BreakingCapacityA',
-    'slot4FuseType',
-    'slot4Rating',
-    'slot4MaxVoltageV',
-    'slot4BreakingCapacityA',
-  ],
-  busbar: [
-    'role',
-    'rating',
-    'fused',
-    'fuseSlots',
-    'branchFuseRating',
-    'fuseType',
-    'fuseMaxVoltageV',
-    'fuseBreakingCapacity',
-  ],
-  shunt: ['rating'],
-  mainSwitch: ['rating'],
-  fuse: ['rating', 'fuseType', 'i2A', 'fuseMaxVoltageV', 'fuseBreakingCapacity'],
-  transferSwitch: ['interlocked', 'transferSwitchAmps'],
-  shorePower: ['hasRcd', 'rcdType', 'rating', 'systemForm', 'acCurrentA', 'prospectiveIkA'],
-  powerstation: [
-    'capacityWh',
-    'chemistry',
-    'nominalVoltage',
-    'continuousPower',
-    'surgePower',
-    'idleWatts',
-    'efficiency',
-    'maxPvVoltage',
-    'maxPvIsc',
-    'maxDcInAmps',
-    'maxDcOutAmps',
-    'neutralEarthBond',
-    'hasRcd',
-    'rcdType',
-    'rcdProofNoSmoothDc',
-    'hasTransferSwitch',
-    'transferSwitchAmps',
-    'acInputLimitAmps',
-    'chargerAmps',
-    'chargerEfficiency',
-  ],
-};
 
 /**
  * Erzeugt einen `NodeDataPatch`, der ein Hardware-Preset sauber auf einen
