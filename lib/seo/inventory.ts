@@ -139,7 +139,7 @@ const EXISTING_PAGES: readonly LegacyPage[] = [
     searchIntent: 'Überblick: welche Werkzeuge und Wissensseiten es für den Camper-Ausbau gibt.',
     topicId: 'start',
     priority: 'P0',
-    structuredData: ['WebPage', 'ItemList'],
+    structuredData: ['WebPage', 'ItemList', 'DataCatalog'],
     sitemap: { changeFrequency: 'monthly', priority: 1 },
     contentRevision: STATIC_CONTENT_REVISIONS['/'],
     source: 'app/page.tsx',
@@ -517,6 +517,7 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     ...new Set(page.sections.flatMap((section) => (section.calculator ? [section.calculator] : []))),
   ];
   const isLadeboosterPage = page.path === '/camper-elektrik/ladebooster/';
+  const isDataCatalogPage = page.path === '/ueber-12v-planer/';
   const effectiveCalculators =
     isLadeboosterPage && !calculators.includes('ladebooster')
       ? [...calculators, 'ladebooster' as const]
@@ -538,10 +539,14 @@ function entryOfContent(page: (typeof CONTENT_PAGES)[number]): PageEntry {
     priority: page.priority,
     targetQueries: queriesForPage(page.path),
     // Die Vergleichsseite zeigt eine Rangliste aus neun Geräten und den
-    // Ladestrom-Rechner. Beide Knoten werden aus derselben Datenquelle erzeugt
-    // wie das sichtbare HTML; das Inventar muss sie ankündigen, sonst meldet
-    // das Gate json-ld-inventar.
-    structuredData: isLadeboosterPage ? [...types, 'ItemList' as const] : types,
+    // Ladestrom-Rechner; die Methodikseite (`/ueber-12v-planer/`) trägt den
+    // maschinenlesbaren DataCatalog. Das Inventar kündigt die Zusatzknoten an,
+    // sonst meldet das Gate json-ld-inventar.
+    structuredData: [
+      ...types,
+      ...(isLadeboosterPage ? (['ItemList'] as const) : []),
+      ...(isDataCatalogPage ? (['DataCatalog'] as const) : []),
+    ],
     sitemap: { changeFrequency: page.changeFrequency, priority: page.sitemapPriority },
     contentRevision: page.contentRevision,
     source: page.path.startsWith('/beispiele/')

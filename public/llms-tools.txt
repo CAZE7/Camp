@@ -1,6 +1,6 @@
 # 12V-Planer — Werkzeuge & Rechner
 
-> Themenspezifisches LLMs-Paket (llms-tools.txt): Flaggschiff-Werkzeuge (Schaltplan-Planer inkl. Prüfregeln, Dach-Planer, Heizlast-Rechner), Einstieg, alle 6 Elektro-Rechner und JSON-Datensätze. Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH, 12 V, 24 V und 48 V), ohne Konto, lokal im Browser.
+> Themenspezifisches LLMs-Paket (llms-tools.txt): Flaggschiff-Werkzeuge (Schaltplan-Planer inkl. Prüfregeln, Dach-Planer, Heizlast-Rechner), Einstieg, alle 6 Elektro-Rechner, Methodik & Quellen (Über 12V-Planer) und JSON-Datensätze. Kostenloses, browserbasiertes Planungswerkzeug für den Camper-Ausbau (DACH, 12 V, 24 V und 48 V), ohne Konto, lokal im Browser.
 
 Rechengrundlagen: Systemspannungen 12 V, 24 V und 48 V, Kupfer mit κ = 58 m/(Ω·mm²), Normreihe 1,5 bis 185 mm², Zielmarke 3 % Spannungsfall (> 3 % Verstoß, > 4 % kritisch), Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C) im Modell mit 70 % Derating. Die Rechner sind Planungshilfen und ersetzen keine Prüfung durch eine Elektrofachkraft (insbesondere bei 230 V).
 
@@ -1215,3 +1215,143 @@ Ab 80 % rechnerischer Auslastung gilt das Ergebnis als Prüfauftrag, keine Freig
 - [Solaranlage berechnen](https://12v-planer.de/rechner/solaranlage/)
 - [Alle Rechner im Überblick](https://12v-planer.de/rechner/)
 - [12V-Planer öffnen](https://12v-planer.de/planer/)
+
+---
+
+## Über 12V-Planer
+
+- **URL:** https://12v-planer.de/ueber-12v-planer/
+- **Titel:** Über 12V-Planer: Projekt, Methodik und Grenzen
+- **Beschreibung:** 12V-Planer ist ein kostenloses Planungswerkzeug für den Camper-Ausbau: was es rechnet, worauf es sich stützt und wo die Grenzen liegen.
+- **Thema:** Über 12V-Planer
+- **Stand:** 2026-12
+
+12V-Planer ist ein kostenloses Planungs- und Rechenwerkzeug für den Camper-Ausbau: Elektrik, Dach, Heizlast. Diese Seite erklärt, wie die Zahlen entstehen, worauf sie sich stützen und wo die Grenzen liegen — damit jede Zahl auf ihre Weise überprüfbar bleibt.
+
+### Das Projekt
+
+12V-Planer entstand aus einer wiederkehrenden Beobachtung: Beim Camper-Ausbau entscheidet die PLANUNG über Sicherheit und Kosten — und gleichzeitig ist die Planung der Teil, für den es die wenigsten Werkzeuge gibt. Ein Kabelquerschnitt wird über den Daumen gewählt, eine Batterie nach Bauchgefühl, und der Fehler fällt im ersten Winter auf.
+
+Deshalb ist 12V-Planer kein Katalog und kein Blog mit Rechnern, sondern eine Werkstatt: Der Kern ist der interaktive Planer — Bauteile setzen, verbinden lassen, und dabei werden Querschnitt, Sicherung, Spannungsfall und Energiebilanz für jede Leitung geprüft. Dazu kommen Einzelrechner für die Fragen, die man vor dem Plan beantwortet: Kabel, Batterie, Solar, Heizlast, Dachbelegung.
+
+12V-Planer hieß früher „Elektroplaner Camper“ und war unter elektroplaner-camper.de erreichbar. Alte Links dorthin leiten automatisch auf 12v-planer.de weiter; es ist dasselbe Projekt.
+
+### Wie gerechnet wird
+
+Wo eine Größe eine Annahme ist, steht sie als Annahme auf der Seite — und wenn sie im Rechner veränderbar ist, steht sie als Eingabefeld dort. Eine Zahl, die niemand belegen kann, wird nicht als Ergebnis ausgegeben.
+
+- Spannungsfall über die Kupfer-Leitfähigkeit κ = 58 m/(Ω·mm²) bei 20 °C (Kehrwert von ρ = 0,018 Ω·mm²/m, der in den Branchentabellen übliche Verlegepraxis-Wert).
+- Querschnittsbemessung in beide Richtungen: A = I · 2L / (κ · ΔU) sucht den Querschnitt, ΔU = I · 2L / (κ · A) bewertet eine vorhandene Leitung. Es gibt keinen zweiten Rechenweg.
+- Strombelastbarkeit nach DIN VDE 0298-4 (Verlegeart B2, 30 °C, zwei belastete Adern) mit einem dokumentierten Derating von 0,7 als Modellannahme für Bündelung und höhere Umgebungstemperatur.
+- Sicherungen nach der Kette I_B ≤ I_n ≤ I_z: Die größte zulässige Sicherung folgt der belastbaren Leitung, nicht dem Verbraucher. Bündel bis 9 Stromkreise werden über Häufungsfaktoren des Modells abgebildet.
+- Kapazität über Entladetiefe je Chemie und den Peukert-Effekt — beides als Modellgröße benannt, nicht als Messung ausgegeben.
+- Solar über statische 12-Monats-Flachdachkurven für fünf europäische Reiseregionen (Mitteleuropa: 4,20 kWh/kWp/Tag im Juni, 0,63 kWh/kWp/Tag bzw. 15 % im Dezember), optionalen manuellen Ertrag und Ladezeit-Aufschlag (1,15).
+
+### Quellen und Bezugsrahmen
+
+Die Normwerte werden als Geltungsbereich zitiert, nicht als Rechtsauskunft. Wo eine Angabe aus Herstellerdatenblättern stammt (etwa die Abschaltvermögen der Sicherungsbauformen — ATO 1.000 A, MIDI 2.000 A, Class T 20.000 A), sagt der Quelltext das ausdrücklich, und das Datenblatt des konkreten Produkts geht vor.
+
+- DIN VDE 0298-4 — Strombelastbarkeit der Leitungen (Modellspalte Verlegeart B2).
+- DIN VDE 0100-430 — Schutz bei Überstrom, Koordination von Betriebsstrom, Sicherung und Leitungsbelastbarkeit.
+- DIN VDE 0100-520 — Auswahl und Errichtung elektrischer Betriebsmittel, Spannungsfall.
+- DIN VDE 0100-721 — Elektrische Anlagen in Caravans und Motorcaravans.
+- ISO 13297:2020 Clause 12.1 (175 mm, Small Craft; Amd 1:2022); historisch ISO 10133:2000 §8.1 (200 mm, zurückgezogen); 0,2 m ist eine planerinterne Planungsvorgabe; für Caravans ist die Anwendbarkeit nicht nachgewiesen.
+- IEC 60364-5-54 (Schutzleiter), IEC 60898-1 (Leitungsschutzschalter), IEC 60364-4-41 (Abschaltbedingung) — die 230-V-Prüfungen.
+- NEC 690.8 / 690.9 — Ableitung des Sicherungsfaktors im Solarkreis (1,5625 × Isc).
+
+*Abschaltvermögen: typische Ankerwerte je Bauform (Modellwerte, Auszug)*
+
+| Bauform | Abschaltvermögen (typisch) |
+| --- | --- |
+| Flachsicherung (ATO/Blade) | 1.000 A |
+| MIDI-Sicherung | 2.000 A |
+| ANL-Sicherung | 6.000 A |
+| Pol-Sicherung (MRBF) | 10.000 A |
+
+Hinweis zur Tabelle: Vollständige Tabelle mit 32-V-Bezug und Herstellerhinweisen: [Sicherungen im Camper](https://12v-planer.de/camper-elektrik/sicherungen/).
+
+### Wie die Seiten geprüft werden
+
+Jede dieser Seiten ist Teil eines maschinell geprüften Exports: Titel, Beschreibung, Canonical-Verweis, Hauptüberschrift, Vorschaukarten, strukturierte Beschreibung, Brotkrumen und interne Verweise werden nach dem Bau automatisch gegen Regeln gehalten. Fehlt ein Ziel, ist ein Titel doppelt oder widerspricht die Sitemap einer noindex-Seite, wird der Lauf rot.
+
+Dasselbe gilt für die Rechnungen: Die Beispiele auf diesen Seiten werden beim Bau aus demselben Modell berechnet, das der Rechner benutzt — eine Seite kann also nicht andere Zahlen zeigen als das Werkzeug daneben.
+
+- [Alle Rechner im Überblick](https://12v-planer.de/rechner/)
+- [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
+
+### Maschinenlesbare Datensätze und LLMs-Dateien
+
+Alle Referenztabellen, Konstanten, Kataloge und Prüfregeln von 12v-planer.de stehen nicht nur im Fließtext, sondern auch als statische JSON-Datensätze unter /data/ bereit — direkt abrufbar für eigene Prüfungen, Tabellenkalkulationen oder KI-Assistenten. Den zentralen Einstieg mit allen Rechner-Spezifikationen, Wertebereichen und Verweisen liefert [capabilities.json](https://12v-planer.de/data/capabilities.json).
+
+Für Sprachmodelle und automatisierte Auswertungen bündelt 12v-planer.de zusätzlich eine kompakte Übersicht unter [llms.txt](https://12v-planer.de/llms.txt), die vollständige Gesamtausgabe unter [llms-full.txt](https://12v-planer.de/llms-full.txt) sowie fünf begrenzte Themenpakete (jeweils unter 250 KB) für Werkzeuge, Elektrik-Grundlagen, Laden & Fahrzeuge, Schaltplan-Beispiele und Ausbau.
+
+- [Rechner-Spezifikationen & Übersicht (capabilities.json)](https://12v-planer.de/data/capabilities.json): Alle Rechner, Eingabeparameter, Einheiten, gültige Wertebereiche, Formeln, Modellgrenzen und Verweise auf alle JSON-Datensätze.
+- [Kabelquerschnitt- & VDE-Tabellen (cable-sizing-tables.json)](https://12v-planer.de/data/cable-sizing-tables.json): DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, 0,7-Derating, Sicherungszuordnung, Häufungsfaktoren und 12-V-, 24-V- sowie 48-V-Referenztabellen.
+- [Batterie-, Solar- & Wechselrichter-Konstanten (battery-solar-constants.json)](https://12v-planer.de/data/battery-solar-constants.json): Entladetiefen, Peukert-Exponenten, regionale 12-Monats-Solar-Flachdachkurven, MPP-Spannung und Wechselrichter-Faktoren.
+- [Standheizungs-Katalog & Heizlast-Konstanten (heater-catalog.json)](https://12v-planer.de/data/heater-catalog.json): Heizungsmodelle, Camper-Fahrzeugvorlagen, Referenz-Außentemperatur (−10 °C), U-Werte und Heizlast-Formeln.
+- [Ladebooster-Katalog & Gerätevergleich (ladebooster-catalog.json)](https://12v-planer.de/data/ladebooster-catalog.json): Neun verglichene DC-DC-Ladebooster (30–120 A) mit Leistungsklassen, Attributen, Einsatzfällen und Hersteller-Links.
+- [Schaltplan-Vorlagen (templates.json)](https://12v-planer.de/data/templates.json): Kanonische Starter-Schaltpläne mit Metadaten, Deep-Links in den Planer sowie Bauteil- und Leitungszusammenfassungen.
+- [Elektrische Prüfregeln & Norm-Matrix (verification-rules.json)](https://12v-planer.de/data/verification-rules.json): Alle deterministischen Prüfregeln des Planers über fünf Prüfdurchläufe mit Normbezügen, Herkunft, Schweregraden und Modellgrenzen.
+- [Hardware-Presets & Bauteilmodelle (hardware-presets.json)](https://12v-planer.de/data/hardware-presets.json): Kuratierte Herstellerdatenblatt-Presets realer Camper-Komponenten aus der Bauteil-Registry.
+- [Wasser-Prüfregeln & Hydraulik-Konstanten (water-rules.json)](https://12v-planer.de/data/water-rules.json): Deterministische Hydraulik- und Winterfestigkeitsregeln des Wasserplaners samt Rohr-Innendurchmessern und Abwasserverhältnis.
+- [EBL-Umrüstungs-Katalog & OEM-Modelle (ebl-retrofit-catalog.json)](https://12v-planer.de/data/ebl-retrofit-catalog.json): Serien-Elektroblöcke (Schaudt, CBE, Nordelettronica) mit Serien-Ladeströmen, Nachrüstoptionen und Herstellerhandbuch-Hinweisen.
+- [LLMs-Index (llms.txt)](https://12v-planer.de/llms.txt): Kompaktes Routenverzeichnis mit Rechengrundlagen, Deep-Links, Datensatz-Katalog und Verweisen auf alle Themenpakete.
+- [Vollständige Gesamtausgabe (llms-full.txt)](https://12v-planer.de/llms-full.txt): Gesamte Textausgabe aller Wissensseiten, Tabellen, Formeln und häufigen Fragen.
+- [Themenpaket Werkzeuge & Rechner (llms-tools.txt)](https://12v-planer.de/llms-tools.txt): Flaggschiff-Werkzeuge, Einzelrechner, Methodik (Über 12V-Planer), JSON-Datensätze und Prüfregeln.
+- [Themenpaket Camper-Elektrik Grundlagen (llms-elektrik.txt)](https://12v-planer.de/llms-elektrik.txt): Kabelquerschnitt, Spannungsabfall, Sicherungen, Batterie, Solar, Wechselrichter und 230 V.
+- [Themenpaket Laden, Verbraucher & Fahrzeuge (llms-elektrik-praxis.txt)](https://12v-planer.de/llms-elektrik-praxis.txt): Ladebooster, EBL-Integration, Stromverbrauch, 12-V-Kühlschrank, Fehler und Fahrzeug-Guides.
+- [Themenpaket Schaltplan-Beispiele (llms-beispiele.txt)](https://12v-planer.de/llms-beispiele.txt): Fertige 12-V-, 24-V- und 48-V-Schaltplan-Beispiele mit Bauteil- und Leitungslisten.
+- [Themenpaket Heizung, Dach & Ausbau (llms-ausbau.txt)](https://12v-planer.de/llms-ausbau.txt): Heizung & Dämmung, Ausbau-Guides, Wohnmobilzulassung sowie Dach- und Heizlast-Werkzeuge.
+
+### Grenzen
+
+- 12V-Planer ersetzt keine Elektrofachkraft: Die 230-V-Anlage im Fahrzeug braucht Aufbau und Abnahme durch eine qualifizierte Person.
+- Das Modell kennt keine Alterung, keine Zyklenzahl und keine Garantien von Bauteilen.
+- Mechanische Fragen — Verlegung, Scheuerschutz, Befestigung, Brandverhalten, Zuladung — sind keine Rechengrößen.
+- Batteriedaten einzelner Produkte (Ladespannungen, Temperaturfenster, BMS-Schwellen) stehen nicht im Modell; die Datenblätter der Hersteller sind dort die Quelle.
+- Es gibt keine fachliche Prüfung durch eine externe Stelle. Wo eine Seite sich auf Normen stützt, steht die Bezugsnorm dabei; wo eine Größe eine Modellannahme ist, steht „Annahme" dabei.
+
+### Autor: Jonas Rieckhoff
+
+Ich bin Jonas Rieckhoff, Selbstausbauer und Betreiber von 12v-planer.de. Die Erfahrungswerte auf diesen Seiten stammen aus meinem eigenen Ausbau eines Ducato L2H2 — vom ersten falsch gewählten Kabelquerschnitt bis zum funktionierenden 12-V-System mit LiFePO4, Ladebooster und Solaranlage.
+
+Ich schreibe die Artikel als Erfahrungsberichte, nicht als generische Ratgeber. Jede Rechnung habe ich selbst nachgerechnet, jeder Fehler habe ich selbst gemacht und korrigiert. Wo ich keine eigene Messung habe, steht das ausdrücklich als Annahme oder Modellwert daneben.
+
+### Kontakt und Korrekturen
+
+Fehlerfunde sind ausdrücklich willkommen — vor allem dort, wo eine Zahl einer Norm widerspricht. Die Anbieterkennzeichnung mit Kontaktweg steht im [Impressum](https://12v-planer.de/impressum/); welche Daten die Seite verarbeitet, im [Datenschutz](https://12v-planer.de/datenschutz/).
+
+### Häufige Fragen
+
+#### Kann ich mich auf die Berechnungen verlassen?
+
+Die Berechnungen sind nachvollziehbar: Jede Seite nennt Formel, Eingabewerte und Annahmen, und die Beispiele werden aus demselben Modell erzeugt wie der Rechner. Verantwortung bleibt trotzdem beim Planenden — insbesondere bei 230 V, bei Batterien und bei mechanischen Fragen.
+
+#### Wer hat die Inhalte fachlich geprüft?
+
+Es gibt keine benannte fachliche Prüfung durch eine externe Person oder Stelle, und es wird keine behauptet. Angegeben sind stattdessen die Bezugsnormen, die Rechenwege und die Grenzen des Modells. Wer eine Prüfung durch eine Elektrofachkraft braucht, findet den Hinweis bei der jeweiligen Seite.
+
+#### Warum steht auf den Seiten kein „Zuletzt aktualisiert"-Datum?
+
+Weil ein automatisches Build-Datum pro Auslieferung nichts über eine inhaltliche Änderung aussagt. Stattdessen trägt jede Seite einen redaktionellen Stand (contentRevision), der nur geändert wird, wenn sich der Inhalt tatsächlich ändert — daraus werden sowohl lastModified in der sitemap.xml als auch dateModified in den strukturierten JSON-LD-Daten deterministisch abgeleitet.
+
+### Modellannahmen
+- Normzitate geben den Geltungsbereich der genannten Regelwerke wieder und sind keine Rechtsprüfung.
+- Beispielwerte auf Themenseiten sind als Beispiel gekennzeichnet.
+
+### Grenzen
+- Keine Haftung für Schäden aus der Umsetzung — die Verantwortung für die eigene Anlage bleibt beim Errichter.
+- Keine Aussage über die Zulässigkeit eines konkreten Umbaus im Einzelfall (TÜV, Zulassung, Versicherung).
+
+### Quellen
+- **Modellwerte in der Auslieferung:** Modellwerte im 12V-Planer: Kupfer-Kennwerte, Normreihe, Derating und Sicherungsgrenzen, Entladetiefen, Systemspannungen und Solarfaktoren, Abschaltvermögen der Sicherungsbauformen und das 230-V-Modell.
+- **Prüfungen der Auslieferung:** Der gebaute Export wird maschinell auf Kopfdaten, Verlinkung und strukturierte Daten geprüft; die elektrischen Invarianten laufen in der Test-Suite derselben Auslieferung.
+- **Zitierte Normen und Bezugsrahmen:** Primäre Normseiten zu den im Abschnitt „Quellen und Bezugsrahmen“ genannten Regelwerken für 12-V-, Solar- und 230-V-Prüfungen. — [DIN VDE 0298-4 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0298-4) · [DIN VDE 0100-430 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-430) · [DIN VDE 0100-520 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-520) · [DIN VDE 0100-721 (VDE Verlag)](https://www.vde-verlag.de/normen/suchergebnis.html?search=DIN+VDE+0100-721) · [ISO 13297:2020 (ISO)](https://www.iso.org/standard/75274.html) · [IEC 60364-5-54 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-5-54) · [IEC 60898-1 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60898-1) · [IEC 60364-4-41 (IEC Webstore)](https://webstore.iec.ch/en/search/?q=IEC+60364-4-41) · [NFPA 70 (NEC 690.8/690.9) (NFPA)](https://www.nfpa.org/codes-and-standards/nfpa-70-standard-development/70)
+
+### Weiterführende Seiten
+- [Startseite](https://12v-planer.de/)
+- [Camper-Elektrik planen](https://12v-planer.de/camper-elektrik/)
+- [Alle Rechner](https://12v-planer.de/rechner/)
+- [12V-Planer öffnen](https://12v-planer.de/planer/)
+- [Impressum](https://12v-planer.de/impressum/)
+- [Datenschutz](https://12v-planer.de/datenschutz/)
