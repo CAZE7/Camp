@@ -69,7 +69,8 @@ import {
   resolveMinimapPalette,
 } from './utils/domainFilter';
 import { CanvasDisplayOptions } from './ui/CanvasDisplayOptions';
-import { CanvasSearchBar } from './ui/CanvasSearchBar';
+import { CanvasSearchBar, createCanvasSearchSession } from './ui/CanvasSearchBar';
+import { CANVAS_SEARCH_STATE_EVENT } from './utils/canvasSearch';
 import { PlannerModeSwitch } from './ui/PlannerModeSwitch';
 import { PlanViewSwitch } from './ui/PlanViewSwitch';
 import { ZoneBandNode } from './ui/ZoneBandNode';
@@ -1149,6 +1150,17 @@ export function FlowCanvas() {
 
   const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const [searchSession] = useState(createCanvasSearchSession);
+
+  useEffect(() => {
+    return () => {
+      if (searchSession.getState().open) {
+        searchSession.patch({ open: false, restoreInputFocus: false });
+        usePlannerStore.getState().setCanvasSearchOpen?.(false);
+        window.dispatchEvent(new CustomEvent(CANVAS_SEARCH_STATE_EVENT, { detail: { open: false } }));
+      }
+    };
+  }, [searchSession]);
   const [prevIsCircuitsView, setPrevIsCircuitsView] = useState(isCircuitsView);
   if (prevIsCircuitsView !== isCircuitsView) {
     setPrevIsCircuitsView(isCircuitsView);
@@ -1836,7 +1848,7 @@ export function FlowCanvas() {
                 ) : undefined
               }
             />
-            <CanvasSearchBar />
+            <CanvasSearchBar session={searchSession} />
           </>
         ) : (
           <div
@@ -2127,7 +2139,7 @@ export function FlowCanvas() {
                 )}
 
                 <div className="planner-canvas-hud__search pointer-events-none flex w-full max-w-full justify-start md:w-auto">
-                  <CanvasSearchBar variant="slot" />
+                  <CanvasSearchBar variant="slot" session={searchSession} />
                 </div>
               </Panel>
 
