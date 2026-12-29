@@ -168,4 +168,36 @@ describe('StepperSlider', () => {
     expect(screen.getByRole('button', { name: 'Wert verringern' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Wert erhöhen' })).toBeInTheDocument();
   });
+
+  it('marks decorative minus and plus SVG icons as aria-hidden', () => {
+    const handleChange = vi.fn();
+    const { rerender } = render(
+      <StepperSlider
+        min={5}
+        max={30}
+        step={1}
+        value={15}
+        onChange={handleChange}
+        ariaLabel="Innentemperatur"
+      />
+    );
+
+    const decBtn = screen.getByRole('button', { name: 'Innentemperatur verringern' });
+    const incBtn = screen.getByRole('button', { name: 'Innentemperatur erhöhen' });
+    const decIcon = decBtn.querySelector('svg');
+    const incIcon = incBtn.querySelector('svg');
+
+    expect(decIcon).not.toBeNull();
+    expect(decIcon).toHaveAttribute('aria-hidden', 'true');
+    expect(incIcon).not.toBeNull();
+    expect(incIcon).toHaveAttribute('aria-hidden', 'true');
+
+    rerender(<StepperSlider min={0} max={10} step={1} value={5} onChange={handleChange} ariaLabel="   " />);
+
+    const fallbackDecIcon = screen.getByRole('button', { name: 'Wert verringern' }).querySelector('svg');
+    const fallbackIncIcon = screen.getByRole('button', { name: 'Wert erhöhen' }).querySelector('svg');
+
+    expect(fallbackDecIcon).toHaveAttribute('aria-hidden', 'true');
+    expect(fallbackIncIcon).toHaveAttribute('aria-hidden', 'true');
+  });
 });

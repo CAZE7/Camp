@@ -41,6 +41,7 @@ const PAGES: Array<{ path: string; name: string }> = [
   { path: '/camper-elektrik/kabelquerschnitt/', name: 'Kabelquerschnitt' },
   { path: '/camper-elektrik/ladebooster/', name: 'Ladebooster-Vergleich' },
   { path: '/rechner/spannungsabfall-12v/', name: 'Spannungsabfall-Rechner' },
+  { path: '/rechner/solaranlage/', name: 'Solaranlagen-Rechner' },
   { path: '/ueber-12v-planer/', name: 'Über 12V-Planer' },
 ];
 
@@ -240,16 +241,66 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     const examplesLink = templateMenu.getByTestId('toolbar-template-examples');
     await expect(examplesLink).toHaveAttribute('role', 'menuitem');
+    await expect(examplesLink).toHaveAttribute('tabindex', '-1');
     await page.keyboard.press('ArrowUp');
     await expect(examplesLink).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(templateMenu).toBeHidden();
     await expect(templateTrigger).toBeFocused();
 
-    // 2. PlannerMenubar (Ansicht enthält Standard- und menuitemcheckbox-Einträge)
+    // Tab schließt das Vorlagenmenü mit einem Tastendruck
+    await templateTrigger.click();
+    await expect(templateMenu).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(templateMenu).toBeHidden();
+
+    // 2. PlannerMenubar (Roving tabIndex, Pfeiltasten auf Leiste & im offenen Dropdown)
+    const menubar = page.getByRole('menubar', { name: 'Hauptmenü des Planers' });
+    const menubarTriggers = menubar.getByRole('menuitem');
+    await expect(menubarTriggers).toHaveCount(7);
+    await expect(menubar.locator('[role="menuitem"][tabindex="0"]')).toHaveCount(1);
+    await expect(menubar.locator('[role="menuitem"][tabindex="-1"]')).toHaveCount(6);
+
+    const projekteTrigger = page.getByTestId('menubar-projekte');
+    const dateiTrigger = page.getByTestId('menubar-datei');
+    const bearbeitenTrigger = page.getByTestId('menubar-bearbeiten');
     const ansichtTrigger = page.getByTestId('menubar-ansicht');
-    await ansichtTrigger.click();
+    const hilfeTrigger = page.getByTestId('menubar-hilfe');
+
+    await projekteTrigger.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(dateiTrigger).toBeFocused();
+    await expect(dateiTrigger).toHaveAttribute('tabindex', '0');
+    await expect(projekteTrigger).toHaveAttribute('tabindex', '-1');
+
+    await page.keyboard.press('End');
+    await expect(hilfeTrigger).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(projekteTrigger).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(projekteTrigger).toBeFocused();
+
+    // ArrowDown öffnet Datei auf dem ersten Eintrag; ArrowRight wechselt ins Nachbarmenü Bearbeiten
+    await page.keyboard.press('ArrowRight');
+    await expect(dateiTrigger).toBeFocused();
+    await page.keyboard.press('ArrowDown');
     const menubarDropdown = page.getByRole('menu', { name: 'Menü' });
+    await expect(menubarDropdown).toBeVisible();
+    await expect(dateiTrigger).toHaveAttribute('aria-expanded', 'true');
+
+    await page.keyboard.press('ArrowRight');
+    await expect(bearbeitenTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(menubarDropdown).toBeVisible();
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(dateiTrigger).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('ArrowLeft');
+    await expect(menubarDropdown).toBeHidden();
+    await expect(projekteTrigger).toBeFocused();
+
+    // Ansicht enthält Standard- und menuitemcheckbox-Einträge; ArrowUp öffnet auf letztem Eintrag
+    await ansichtTrigger.focus();
+    await page.keyboard.press('ArrowUp');
     await expect(menubarDropdown).toBeVisible();
     await expectNoBlockingAxe(page);
 
@@ -259,12 +310,20 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     const checkboxes = menubarDropdown.getByRole('menuitemcheckbox');
     expect(await checkboxes.count()).toBeGreaterThan(0);
     await expect(checkboxes.first()).toHaveAttribute('aria-checked', /true|false/);
+    await expect(allMenubarItems.last()).toBeFocused();
+    await page.keyboard.press('Home');
     await expect(allMenubarItems.first()).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(allMenubarItems.nth(1)).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menubarDropdown).toBeHidden();
     await expect(ansichtTrigger).toBeFocused();
+
+    // Tab schließt das offene Menüleisten-Dropdown mit einem Tastendruck
+    await page.keyboard.press('ArrowDown');
+    await expect(menubarDropdown).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(menubarDropdown).toBeHidden();
 
     // 3. OverflowMenu
     const moreTrigger = page.getByTestId('action-more');
@@ -276,6 +335,11 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await page.keyboard.press('Escape');
     await expect(overflowMenu).toBeHidden();
     await expect(moreTrigger).toBeFocused();
+
+    await moreTrigger.click();
+    await expect(overflowMenu).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(overflowMenu).toBeHidden();
   });
 
   test('CanvasContextMenu ist barrierefrei, per Pfeiltasten navigierbar und schließt sofort mit Escape', async ({
@@ -306,10 +370,18 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     const items = contextMenu.getByRole('menuitem');
     const enabledItems = contextMenu.locator('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])');
-    expect(await items.count()).toBeGreaterThanOrEqual(7);
+    const itemCount = await items.count();
+    expect(itemCount).toBeGreaterThanOrEqual(7);
+    await expect(contextMenu.locator('[role="menuitem"][tabindex="-1"]')).toHaveCount(itemCount);
     await expect(enabledItems.first()).toBeFocused();
 
     await page.keyboard.press('ArrowDown');
+    await expect(enabledItems.nth(1)).toBeFocused();
+
+    // 2D-Pfeiltasten im Fein-verschieben-Kreuz (Links <-> Rechts)
+    await page.keyboard.press('ArrowRight');
+    await expect(enabledItems.nth(2)).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
     await expect(enabledItems.nth(1)).toBeFocused();
 
     await page.keyboard.press('End');
@@ -320,6 +392,107 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     await page.keyboard.press('Escape');
     await expect(contextMenu).toBeHidden();
+
+    // Tab schließt das Kontextmenü mit einem Tastendruck
+    await firstNode.dispatchEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 120,
+      clientY: 200,
+    });
+    await expect(contextMenu).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(contextMenu).toBeHidden();
+  });
+
+  test('SelectionArrangeBar nutzt Roving-tabIndex mit Pfeiltasten, Home und End', async ({ page }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 768, 'SelectionArrangeBar wird auf Desktop/Tablet über Mehrfachauswahl getestet.');
+
+    await openExamplePlanner(page);
+
+    // Auf schmaleren Viewports (z. B. tablet-768) liegen Randknoten bei geöffneter
+    // linker Sidebar außerhalb des sichtbaren Canvas-Ausschnitts; ein erzwungener
+    // Klick auf nodes.nth(1) landet dann auf der Sidebar statt auf dem Knoten.
+    const collapseSidebar = page.getByRole('button', { name: 'Linke Sidebar einklappen' });
+    if (width < 1024 && (await collapseSidebar.isVisible().catch(() => false))) {
+      await collapseSidebar.click();
+      await expect(page.getByTestId('sidebar')).toBeHidden();
+    }
+
+    const paneBox = await page.locator('.react-flow').boundingBox();
+    expect(paneBox).not.toBeNull();
+
+    const nodes = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)');
+    const nodeCount = await nodes.count();
+    expect(nodeCount).toBeGreaterThanOrEqual(2);
+
+    const visibleIndices: number[] = [];
+    for (let i = 0; i < nodeCount && visibleIndices.length < 2; i += 1) {
+      const box = await nodes.nth(i).boundingBox();
+      if (!box || !paneBox) continue;
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      if (
+        cx > paneBox.x + 24 &&
+        cx < paneBox.x + paneBox.width - 24 &&
+        cy > paneBox.y + 120 &&
+        cy < paneBox.y + paneBox.height - 80
+      ) {
+        visibleIndices.push(i);
+      }
+    }
+    expect(visibleIndices).toHaveLength(2);
+    const [firstNodeIndex, secondNodeIndex] = visibleIndices;
+    if (firstNodeIndex === undefined || secondNodeIndex === undefined) {
+      throw new Error('Weniger als zwei sichtbare Knoten im Canvas gefunden.');
+    }
+
+    const inspectorBackdrop = page.getByTestId('inspector-backdrop');
+    await nodes.nth(firstNodeIndex).click({ force: true });
+    // Im Tablet-Slide-over-Bereich (768–1279 px) öffnet die erste Auswahl den
+    // Inspector mit Backdrop über dem Canvas; erst schließen, damit der
+    // Control+Klick auf den zweiten Knoten nicht vom Backdrop abgefangen wird.
+    if (width < 1280) {
+      await expect(inspectorBackdrop).toBeVisible();
+      await inspectorBackdrop.click();
+      await expect(inspectorBackdrop).toBeHidden();
+    }
+
+    await nodes.nth(secondNodeIndex).click({ modifiers: ['Control'], force: true });
+    if (width < 1280) {
+      await expect(inspectorBackdrop).toBeVisible();
+      await inspectorBackdrop.click();
+      await expect(inspectorBackdrop).toBeHidden();
+    }
+
+    const arrangeBar = page.getByTestId('selection-arrange-bar');
+    await expect(arrangeBar).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    await expect(arrangeBar.locator('button[tabindex="0"]')).toHaveCount(1);
+    await expect(arrangeBar.locator('button[tabindex="-1"]')).toHaveCount(7);
+
+    const alignLeft = arrangeBar.getByTestId('arrange-align-left');
+    const alignCenterX = arrangeBar.getByTestId('arrange-align-centerX');
+    const alignBottom = arrangeBar.getByTestId('arrange-align-bottom');
+
+    await alignLeft.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(alignCenterX).toBeFocused();
+    await expect(alignCenterX).toHaveAttribute('tabindex', '0');
+
+    await page.keyboard.press('End');
+    await expect(alignBottom).toBeFocused();
+
+    await page.keyboard.press('ArrowRight');
+    await expect(alignLeft).toBeFocused();
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(alignBottom).toBeFocused();
+
+    await page.keyboard.press('Home');
+    await expect(alignLeft).toBeFocused();
   });
 
   test('BOMModal-Scrollbereich ist per Tastatur fokussierbar, scrollbar und ohne kritische/schwere axe-Verstöße', async ({
@@ -355,6 +528,101 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
 
     await page.keyboard.press('PageDown');
     await expect.poll(() => scrollBody.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+
+  test('SharePlanModal-Vorschau ist per Tastatur scrollbar und Zwischenablage-Fallback ist beschriftet ohne axe-Verstöße', async ({
+    page,
+  }) => {
+    await openExamplePlanner(page);
+
+    await openMenubar(page, 'datei');
+    await page.getByTestId('action-share-plan').click();
+
+    const dialog = page.getByRole('dialog', { name: 'Teilen & Forum-Export' });
+    await expect(dialog).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    const preview = dialog.getByTestId('share-markdown-preview');
+    await expect(preview).toHaveAttribute('tabindex', '0');
+    await expect(preview).toHaveAttribute('role', 'region');
+    await expect(preview).toHaveAttribute('aria-labelledby', 'share-markdown-preview-label');
+
+    await preview.focus();
+    await expect(preview).toBeFocused();
+
+    const metrics = await preview.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    }));
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.scrollTop).toBe(0);
+
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => preview.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: () => Promise.reject(new Error('Clipboard blocked in test')),
+        },
+        configurable: true,
+      });
+    });
+
+    await dialog.getByTestId('share-copy-markdown').click();
+
+    const fallbackTextarea = dialog.getByLabel('Alternativ zum manuellen Kopieren (bereits vorausgewählt):');
+    await expect(fallbackTextarea).toBeVisible();
+    await expect(fallbackTextarea).toHaveAttribute('data-testid', 'share-copy-fallback');
+    await expect(fallbackTextarea).toHaveAttribute('readonly', '');
+    await expectNoBlockingAxe(page);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+
+  test('ShortcutOverlay-Scrollbereich ist bei 1280x600 per Tastatur fokussierbar, scrollbar und ohne axe-Verstöße', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 768, 'Desktop-Viewport 1280x600 wird nur in Desktop-Projekten geprüft.');
+
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await openExamplePlanner(page);
+
+    await page.keyboard.press('Control+/');
+
+    const dialog = page.getByRole('dialog', { name: 'Tastaturkürzel' });
+    await expect(dialog).toBeVisible();
+    await expectNoBlockingAxe(page);
+
+    const scrollRegion = dialog.getByRole('region', { name: 'Liste der Tastaturkürzel' });
+    await expect(scrollRegion).toHaveAttribute('tabindex', '0');
+
+    const closeButton = dialog.getByRole('button', { name: 'Tastaturkürzel schließen' });
+    await expect(closeButton).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(scrollRegion).toBeFocused();
+
+    const metrics = await scrollRegion.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    }));
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.scrollTop).toBe(0);
+
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => scrollRegion.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    await page.keyboard.press('Tab');
+    await expect(closeButton).toBeFocused();
 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
@@ -569,16 +837,17 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       }
       await expect(region).toBeVisible();
 
-      // WCAG 2.2 SC 2.5.8: Zielgrößen >= 24x24 px für Solar-Presets, Manuell-Toggle und Landstrom-Schalter
-      const presetButtons = region.getByRole('group', { name: 'Solarertrag-Preset' }).getByRole('button');
-      const presetCount = await presetButtons.count();
-      expect(presetCount).toBe(4);
-      for (let i = 0; i < presetCount; i += 1) {
-        const box = await presetButtons.nth(i).boundingBox();
-        expect(box).not.toBeNull();
-        expect(box!.width).toBeGreaterThanOrEqual(24);
-        expect(box!.height).toBeGreaterThanOrEqual(24);
-      }
+      // WCAG 2.2 SC 2.5.8: Zielgrößen >= 24x24 px für Reiseregion, Manuell-Toggle und Landstrom-Schalter
+      const regionSelect = region.getByRole('combobox', { name: 'Reiseregion' });
+      const regionSelectBox = await regionSelect.boundingBox();
+      expect(regionSelectBox).not.toBeNull();
+      expect(regionSelectBox!.width).toBeGreaterThanOrEqual(24);
+      expect(regionSelectBox!.height).toBeGreaterThanOrEqual(24);
+
+      const monthButtons = region
+        .getByRole('group', { name: 'Jahresverlauf Januar bis Dezember' })
+        .getByRole('button');
+      expect(await monthButtons.count()).toBe(12);
 
       const manualToggle = region.getByRole('button', { name: 'Manuell' });
       await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
@@ -587,13 +856,13 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       expect(manualBox!.width).toBeGreaterThanOrEqual(24);
       expect(manualBox!.height).toBeGreaterThanOrEqual(24);
       await manualToggle.click();
-      const presetToggle = region.getByRole('button', { name: 'Preset' });
-      await expect(presetToggle).toHaveAttribute('aria-expanded', 'true');
-      await presetToggle.click();
+      const regionToggle = region.getByRole('button', { name: 'Region' });
+      await expect(regionToggle).toHaveAttribute('aria-expanded', 'true');
+      await regionToggle.click();
       await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
 
-      // WCAG 2.2 SC 2.5.3 (Label in Name) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
-      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom Aus' });
+      // WCAG 2.2 SC 4.1.2 (stabiler Name, Zustand über aria-checked) & SC 2.5.8 (Zielgröße + kein Überlappen mit #eb-shore-hours)
+      const shoreSwitch = region.getByRole('switch', { name: 'Landstrom' });
       await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
       await expect(shoreSwitch).toContainText('Aus');
 
@@ -606,14 +875,10 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       expect(switchBox!.y + switchBox!.height).toBeLessThanOrEqual(sliderBox!.y);
 
       await shoreSwitch.click();
-      const activeSwitch = region.getByRole('switch', { name: 'Landstrom Aktiv' });
-      await expect(activeSwitch).toHaveAttribute('aria-checked', 'true');
-      await expect(activeSwitch).toContainText('Aktiv');
-      await activeSwitch.click();
-      await expect(region.getByRole('switch', { name: 'Landstrom Aus' })).toHaveAttribute(
-        'aria-checked',
-        'false'
-      );
+      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
+      await expect(shoreSwitch).toContainText('Aktiv');
+      await shoreSwitch.click();
+      await expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
 
       const expectNoAxeViolations = async (label: string) => {
         const results = await new AxeBuilder({ page })
@@ -635,8 +900,8 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
         ).toEqual([]);
       };
 
-      // Zustand 1: Selbsttragend (über Sommer + Fahrzeit absichern)
-      await region.getByRole('button', { name: 'Sommer' }).click();
+      // Zustand 1: Selbsttragend (über Juni + Fahrzeit absichern)
+      await region.getByTestId('eb-month-6').click();
       const netRow = region.getByTestId('eb-net-row');
       if (!(await netRow.textContent())?.includes('Selbsttragend')) {
         await region.locator('#eb-driving-hours').fill('6');
@@ -644,9 +909,9 @@ test.describe('axe & WCAG 2.2: Energiebilanz (Desktop & Mobil)', () => {
       await expect(netRow).toContainText('Autarkie: Selbsttragend');
       await expectNoAxeViolations('self_sustaining');
 
-      // Zustand 2: Defizit (Winter Flachdach ohne Fahrt/Landstrom)
+      // Zustand 2: Defizit (Dezember Flachdach ohne Fahrt/Landstrom)
       await region.locator('#eb-driving-hours').fill('0');
-      await region.getByRole('button', { name: 'Winter Flachdach' }).click();
+      await region.getByTestId('eb-month-12').click();
       await expect(netRow).toContainText(/Autarkie: .* Tage/);
       await expectNoAxeViolations('deficit');
     });
@@ -892,4 +1157,650 @@ test.describe('axe & Tastatur: CustomPresetManagerModal', () => {
     // Populated state axe check
     await expectNoBlockingModalAxe();
   });
+});
+
+test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
+  test('Dach-Planer Mobile-Sheet erfüllt Fokusreihenfolge, aria-controls, Escape und axe-Gate', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width >= 1024, 'Das Dach-Planer Mobile-Sheet ist nur unter 1024 px aktiv.');
+
+    await page.goto('/tools/dach/');
+    const dock = page.getByTestId('dach-mobile-dock');
+    await expect(dock).toBeVisible({ timeout: 30_000 });
+
+    const componentsBtn = dock.getByRole('button', { name: /Bauteile/i });
+    const editorBtn = dock.getByRole('button', { name: /Anpassen/i });
+    const handoffBtn = dock.getByRole('button', { name: /\d+ W/i });
+
+    await expect(componentsBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(componentsBtn).not.toHaveAttribute('aria-controls', /.+/);
+
+    // 1. Sheet öffnen: Fokus geht ins Sheet, DOM-Reihenfolge Trigger -> Sheet, aria-controls gesetzt
+    await componentsBtn.click();
+    const sheet = page.getByTestId('dach-mobile-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute('id', 'dach-mobile-sheet-panel');
+    await expect(sheet).toHaveAttribute('tabindex', '0');
+    await expect(componentsBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(componentsBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+    await expect(sheet).toBeFocused();
+
+    const triggerPrecedesSheet = await dock.evaluate(() => {
+      const sheetEl = document.querySelector('[data-testid="dach-mobile-sheet"]');
+      const firstBtn = document.querySelector('[data-testid="dach-mobile-dock"] button');
+      if (!sheetEl || !firstBtn) return false;
+      return Boolean(firstBtn.compareDocumentPosition(sheetEl) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(triggerPrecedesSheet).toBe(true);
+
+    // Tab ab dem offenen Sheet führt in die Bedienelemente innerhalb des Sheets
+    await page.keyboard.press('Tab');
+    await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    // Axe-Check mit geöffnetem Mobile-Sheet
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .exclude('.react-flow')
+      .analyze();
+    const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+    expect(
+      blocking,
+      blocking
+        .map(
+          (v) =>
+            `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes.map((n) => String(n.target).slice(0, 120)).join('\n  → ')}`
+        )
+        .join('\n')
+    ).toEqual([]);
+
+    // 2. Tab-Wechsel zu Anpassen: Fokus wechselt erneut ins Sheet, Escape kehrt zu Anpassen zurück
+    await editorBtn.click();
+    await expect(editorBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+    await expect(componentsBtn).not.toHaveAttribute('aria-controls', /.+/);
+    await expect(sheet).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await expect(editorBtn).toBeFocused();
+
+    // 3. Schließen-Button und addNode stellen Fokus jeweils auf Bauteile zurück
+    await componentsBtn.click();
+    await expect(sheet).toBeFocused();
+    await sheet.getByRole('button', { name: 'Unteres Panel schließen' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(componentsBtn).toBeFocused();
+
+    await componentsBtn.click();
+    await expect(sheet).toBeFocused();
+    await sheet.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }).click();
+    await expect(sheet).toBeHidden();
+    await expect(componentsBtn).toBeFocused();
+
+    // Handoff-Tab öffnet ohne hängende aria-controls auf den anderen Buttons
+    await handoffBtn.click();
+    await expect(handoffBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+    await expect(sheet).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(handoffBtn).toBeFocused();
+  });
+});
+
+test.describe('axe: Dach-Planer Warnlisten (WCAG 2.2 SC 1.3.1 & SC 4.1.3)', () => {
+  test('Hinweis- und Überlappungslisten behalten Listensemantik innerhalb von role="alert" ohne axe-Verstöße', async ({
+    page,
+  }) => {
+    await page.goto('/tools/dach/');
+    await expect(page.locator('body')).not.toBeEmpty();
+    await page.waitForLoadState('networkidle');
+
+    const width = page.viewportSize()?.width ?? 0;
+
+    // Dreimaliges Hinzufügen eines Solarpanels erzeugt sowohl Überlappungen
+    // als auch eine Überschreitung der rechten Safe-Zone-Kante.
+    for (let i = 0; i < 3; i += 1) {
+      if (width < 1024) {
+        const dock = page.getByTestId('dach-mobile-dock');
+        await expect(dock).toBeVisible({ timeout: 30_000 });
+        await dock.getByRole('button', { name: /Bauteile/i }).click();
+        const sheet = page.getByTestId('dach-mobile-sheet');
+        await expect(sheet).toBeVisible();
+        await sheet.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
+        await expect(sheet).toBeHidden();
+      } else {
+        await page.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
+      }
+    }
+
+    const aside = page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    const alerts = aside.getByRole('alert');
+    await expect(alerts).toHaveCount(2);
+
+    const criticalAlert = alerts.filter({
+      has: page.getByRole('heading', { level: 2, name: 'Hinweise' }),
+    });
+    const overlapAlert = alerts.filter({
+      has: page.getByRole('heading', { level: 2, name: 'Überlappung' }),
+    });
+
+    await expect(criticalAlert).toHaveCount(1);
+    await expect(overlapAlert).toHaveCount(1);
+
+    for (const alertRegion of [criticalAlert, overlapAlert]) {
+      const list = alertRegion.getByRole('list');
+      await expect(list).toHaveCount(1);
+      await expect(list).not.toHaveAttribute('role', 'alert');
+      expect(await list.getByRole('listitem').count()).toBeGreaterThanOrEqual(1);
+    }
+
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+
+    expect(
+      blocking,
+      blocking
+        .map(
+          (v) =>
+            `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+              .map((n) => String(n.target).slice(0, 120))
+              .join('\n  → ')}`
+        )
+        .join('\n')
+    ).toEqual([]);
+  });
+});
+
+test.describe('axe & WCAG 2.2: Solaranlagen-Rechner Monatsbalken (SC 2.5.8 & SC 1.4.10)', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Monatsbalken erfüllen 24x24 px Zielgröße ohne Seiten-Überlauf (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/rechner/solaranlage/');
+      await expect(page.locator('body')).not.toBeEmpty();
+      await page.waitForLoadState('networkidle');
+
+      const chart = page.getByTestId('solar-monthly-coverage');
+      await expect(chart).toBeVisible();
+
+      const monthButtons = chart.locator('button[data-month]');
+      await expect(monthButtons).toHaveCount(12);
+
+      const currentViewport = page.viewportSize() ?? { width: 1440, height: 900 };
+      const viewports =
+        currentViewport.width === 375 ? [{ width: 320, height: 568 }, currentViewport] : [currentViewport];
+
+      for (const viewport of viewports) {
+        if (viewport.width !== currentViewport.width || viewport.height !== currentViewport.height) {
+          await page.setViewportSize(viewport);
+        }
+        await expect(chart).toBeVisible();
+
+        const geometry = await page.evaluate(() => {
+          const docOverflow = document.documentElement.scrollWidth - window.innerWidth;
+          const group = document.querySelector<HTMLElement>('[data-testid="solar-monthly-coverage"]');
+          const wrapper = group?.parentElement ?? null;
+          const wrapperOverflow = wrapper ? wrapper.scrollWidth - wrapper.clientWidth : 0;
+          const buttons = Array.from(
+            document.querySelectorAll<HTMLButtonElement>(
+              '[data-testid="solar-monthly-coverage"] button[data-month]'
+            )
+          ).map((btn) => {
+            const rect = btn.getBoundingClientRect();
+            return {
+              month: btn.dataset.month ?? '',
+              width: rect.width,
+              height: rect.height,
+            };
+          });
+          return { docOverflow, wrapperOverflow, buttons };
+        });
+
+        expect(
+          geometry.docOverflow,
+          `Kein horizontaler Dokument-Überlauf bei ${viewport.width}x${viewport.height}`
+        ).toBeLessThanOrEqual(0);
+        if (viewport.width >= 1024) {
+          expect(
+            geometry.wrapperOverflow,
+            `Desktop ${viewport.width}x${viewport.height} zeigt alle 12 Monate ohne Scrollbalken`
+          ).toBeLessThanOrEqual(0);
+        }
+        expect(geometry.buttons).toHaveLength(12);
+        for (const btn of geometry.buttons) {
+          expect(
+            btn.width,
+            `Monat ${btn.month} Breite >= 24 px bei ${viewport.width}x${viewport.height}`
+          ).toBeGreaterThanOrEqual(24);
+          expect(
+            btn.height,
+            `Monat ${btn.month} Höhe >= 24 px bei ${viewport.width}x${viewport.height}`
+          ).toBeGreaterThanOrEqual(24);
+        }
+
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+        expect(
+          blocking,
+          `[${colorScheme} / ${viewport.width}x${viewport.height}]\n` +
+            blocking
+              .map(
+                (v) =>
+                  `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                    .map((n) => String(n.target).slice(0, 120))
+                    .join('\n  → ')}`
+              )
+              .join('\n')
+        ).toEqual([]);
+      }
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 1.4.1: Inline-Links mit dauerhafter Unterstreichung', () => {
+  const INLINE_LINK_CASES: ReadonlyArray<{
+    path: string;
+    label: string;
+    linkName: string | RegExp;
+  }> = [
+    { path: '/', label: 'Startseite (Zur Guides-Übersicht)', linkName: 'Zur Guides-Übersicht' },
+    { path: '/guides/', label: 'Guides-Übersicht (Zu den Rechnern)', linkName: 'Zu den Rechnern' },
+    {
+      path: '/beispiele/',
+      label: 'Beispiele-Galerie (Passend dazu)',
+      linkName: /Ladebooster|Kabelquerschnitt|Sicherungen/,
+    },
+    {
+      path: '/camper-elektrik/',
+      label: 'SEO-Seite TrustBlock (Über 12V-Planer)',
+      linkName: 'Über 12V-Planer',
+    },
+    {
+      path: '/rechner/spannungsabfall-12v/',
+      label: 'Rechner-Seite TrustBlock (Über 12V-Planer)',
+      linkName: 'Über 12V-Planer',
+    },
+  ];
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Inline-Links tragen im Ruhezustand eine Unterstreichung und sichtbaren Fokusring (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+
+      for (const testCase of INLINE_LINK_CASES) {
+        await page.goto(testCase.path, { waitUntil: 'load' });
+        const main = page.getByRole('main');
+        await expect(main).toBeVisible();
+
+        const link =
+          testCase.path === '/beispiele/'
+            ? main.locator('p', { hasText: 'Passend dazu:' }).getByRole('link').first()
+            : main.getByRole('link', { name: testCase.linkName }).first();
+
+        await expect(link, `${testCase.label} (${colorScheme}) nicht gefunden`).toBeVisible();
+
+        const restDecoration = await link.evaluate((el) => window.getComputedStyle(el).textDecorationLine);
+        expect(
+          restDecoration,
+          `${testCase.label} (${colorScheme}): fehlende Unterstreichung im Ruhezustand`
+        ).toContain('underline');
+
+        // Tastaturmodalität aktivieren, damit Chromium :focus-visible anwendet
+        await page.keyboard.press('Tab');
+        await link.focus();
+        await expect(link).toBeFocused();
+
+        const focusStyle = await link.evaluate((el) => {
+          const style = window.getComputedStyle(el);
+          return {
+            matchesFocusVisible: el.matches(':focus-visible'),
+            outlineStyle: style.outlineStyle,
+            outlineWidth: style.outlineWidth,
+          };
+        });
+        expect(
+          focusStyle.matchesFocusVisible,
+          `${testCase.label} (${colorScheme}): :focus-visible inaktiv`
+        ).toBe(true);
+        expect(focusStyle.outlineStyle, `${testCase.label} (${colorScheme}): fehlender Fokusring`).not.toBe(
+          'none'
+        );
+        expect(focusStyle.outlineWidth, `${testCase.label} (${colorScheme}): Fokusringbreite 0px`).not.toBe(
+          '0px'
+        );
+      }
+    });
+  }
+});
+
+const CALCULATOR_SHELL_REFLOW_ROUTES = [
+  '/rechner/spannungsabfall-12v/',
+  '/camper-elektrik/kabelquerschnitt/',
+  '/elektrik-planung/',
+  '/rechner/ladebooster/',
+  '/rechner/batteriekapazitaet/',
+  '/rechner/solaranlage/',
+  '/rechner/wechselrichter/',
+] as const;
+
+test.describe('Reflow bei 320x640 (WCAG 2.2 SC 1.4.10): CalculatorShell & SizingHandoffFooter', () => {
+  for (const route of CALCULATOR_SHELL_REFLOW_ROUTES) {
+    test(`kein horizontaler Überlauf und kein Ausbruch aus CalculatorShell (${route})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'mobile-375',
+        '320x640-Reflow wird einmalig im mobilen Projekt geprüft.'
+      );
+
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto(route);
+      await expect(page.locator('main')).toBeVisible();
+
+      const primaryCta = page
+        .locator('main a[href="/planer/"]')
+        .filter({ hasText: /Für Schaltplan-Kabel vormerken|In den Schaltplan übernehmen/ })
+        .first();
+      await expect(primaryCta).toBeVisible({ timeout: 15_000 });
+
+      const metrics = await primaryCta.evaluate((ctaEl) => {
+        const doc = document.documentElement;
+        const panel = ctaEl.closest('[role="status"]');
+        const shell = panel?.parentElement ?? null;
+        const panelRect = panel?.getBoundingClientRect() ?? null;
+        const shellRect = shell?.getBoundingClientRect() ?? null;
+        const ctaRect = ctaEl.getBoundingClientRect();
+        const arrowRect = ctaEl.querySelector('svg')?.getBoundingClientRect() ?? null;
+
+        return {
+          scrollWidth: doc.scrollWidth,
+          clientWidth: doc.clientWidth,
+          panelRight: panelRect?.right ?? null,
+          shellRight: shellRect?.right ?? null,
+          ctaRight: ctaRect.right,
+          ctaHeight: ctaRect.height,
+          arrowWidth: arrowRect?.width ?? null,
+        };
+      });
+
+      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+      expect(metrics.panelRight).not.toBeNull();
+      expect(metrics.shellRight).not.toBeNull();
+      expect(metrics.panelRight!).toBeLessThanOrEqual(metrics.shellRight! + 0.5);
+      expect(metrics.ctaRight).toBeLessThanOrEqual(metrics.panelRight! + 0.5);
+      expect(metrics.ctaHeight).toBeGreaterThanOrEqual(44);
+      expect(metrics.arrowWidth).not.toBeNull();
+      expect(metrics.arrowWidth!).toBeGreaterThanOrEqual(15.5);
+    });
+  }
+});
+
+test.describe('Reflow bei 320x568 und 375x812 (WCAG 2.2 SC 1.4.10): Heizlast-Rechner InfoHint-Popovers', () => {
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 375, height: 812 },
+  ] as const) {
+    test(`alle sechs InfoHint-Popovers bleiben bei ${viewport.width}x${viewport.height} im Viewport ohne Überlauf`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'mobile-375',
+        'Mobile InfoHint-Reflow-Prüfung läuft einmalig im mobilen Projekt.'
+      );
+
+      await page.setViewportSize(viewport);
+      await page.goto('/tools/heizung/', { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+
+      const infoHints = page.locator('details:has(> summary[aria-label^="Erklärung zu "])');
+      await expect(infoHints).toHaveCount(6);
+
+      for (let i = 0; i < 6; i += 1) {
+        const hint = infoHints.nth(i);
+        const summary = hint.locator('> summary');
+        const panel = hint.locator('> div');
+        const label = (await summary.getAttribute('aria-label')) ?? `InfoHint #${i + 1}`;
+
+        await summary.scrollIntoViewIfNeeded();
+        await summary.click();
+        await expect(hint, `${label}: details sollte geöffnet sein`).toHaveAttribute('open', '');
+        await expect(panel, `${label}: Popover-Panel sollte sichtbar sein`).toBeVisible();
+
+        const metrics = await panel.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          const doc = document.documentElement;
+          return {
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            scrollWidth: doc.scrollWidth,
+            clientWidth: doc.clientWidth,
+          };
+        });
+
+        expect(metrics.left, `${label}: links abgeschnitten (${metrics.left}px)`).toBeGreaterThanOrEqual(0);
+        expect(
+          metrics.right,
+          `${label}: rechts abgeschnitten (${metrics.right}px > ${viewport.width}px)`
+        ).toBeLessThanOrEqual(viewport.width + 0.5);
+        expect(metrics.top, `${label}: oben abgeschnitten (${metrics.top}px)`).toBeGreaterThanOrEqual(0);
+        expect(
+          metrics.bottom,
+          `${label}: unten abgeschnitten (${metrics.bottom}px > ${viewport.height}px)`
+        ).toBeLessThanOrEqual(viewport.height + 0.5);
+        expect(
+          metrics.scrollWidth,
+          `${label}: horizontaler Dokumentüberlauf (${metrics.scrollWidth}px > ${metrics.clientWidth}px)`
+        ).toBeLessThanOrEqual(metrics.clientWidth);
+
+        await page.keyboard.press('Escape');
+        await expect(hint, `${label}: Escape sollte Popover schließen`).not.toHaveAttribute('open', '');
+        await expect(summary, `${label}: Fokus sollte nach Escape auf summary zurückkehren`).toBeFocused();
+      }
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 1.4.11: Formular-Bedienkanten im Planer (≥ 3:1 Kontrast)', () => {
+  async function measureBorderContrast(
+    page: Page,
+    selector: string
+  ): Promise<{
+    borderColor: string;
+    innerBg: string;
+    outerBg: string;
+    ratioVsInner: number;
+    ratioVsOuter: number;
+  }> {
+    return page.evaluate((sel) => {
+      const el = document.querySelector<HTMLElement>(sel);
+      if (!el) throw new Error(`Element nicht gefunden: ${sel}`);
+
+      type Rgba = { r: number; g: number; b: number; a: number };
+
+      const parseColor = (raw: string): Rgba => {
+        const match = raw.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+        if (!match) throw new Error(`Unbekanntes Farbformat: ${raw}`);
+        return {
+          r: Number(match[1]),
+          g: Number(match[2]),
+          b: Number(match[3]),
+          a: match[4] !== undefined ? Number(match[4]) : 1,
+        };
+      };
+
+      const blendOver = (fg: Rgba, bg: Rgba): Rgba => {
+        const a = fg.a + bg.a * (1 - fg.a);
+        if (a === 0) return { r: 255, g: 255, b: 255, a: 0 };
+        return {
+          r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+          g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+          b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+          a,
+        };
+      };
+
+      const effectiveBackground = (start: HTMLElement | null): Rgba => {
+        const layers: Rgba[] = [];
+        let cur: HTMLElement | null = start;
+        while (cur) {
+          const bg = parseColor(window.getComputedStyle(cur).backgroundColor);
+          if (bg.a > 0) {
+            layers.push(bg);
+            if (bg.a >= 0.999) break;
+          }
+          cur = cur.parentElement;
+        }
+        let acc: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+        for (let i = layers.length - 1; i >= 0; i -= 1) {
+          const layer = layers[i];
+          if (layer) acc = blendOver(layer, acc);
+        }
+        return acc;
+      };
+
+      const luminance = (c: Rgba): number => {
+        const channel = (v: number) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+      };
+
+      const contrast = (a: Rgba, b: Rgba): number => {
+        const la = luminance(a);
+        const lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+      };
+
+      const style = window.getComputedStyle(el);
+      const borderRaw = parseColor(style.borderTopColor);
+      const innerBg = effectiveBackground(el);
+      const outerBg = effectiveBackground(el.parentElement);
+      const borderOnInner = blendOver(borderRaw, innerBg);
+      const borderOnOuter = blendOver(borderRaw, outerBg);
+
+      return {
+        borderColor: style.borderTopColor,
+        innerBg: `rgb(${Math.round(innerBg.r)}, ${Math.round(innerBg.g)}, ${Math.round(innerBg.b)})`,
+        outerBg: `rgb(${Math.round(outerBg.r)}, ${Math.round(outerBg.g)}, ${Math.round(outerBg.b)})`,
+        ratioVsInner: contrast(borderOnInner, innerBg),
+        ratioVsOuter: contrast(borderOnOuter, outerBg),
+      };
+    }, selector);
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Formular-Rahmen auf /planer/?plan=default erreichen ≥ 3:1 Kontrast (${colorScheme})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'desktop-1440',
+        'Desktop-Inspektor und Sidebar werden im Desktop-Projekt bei 1280x800 geprüft.'
+      );
+
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/planer/?plan=default', { waitUntil: 'load' });
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+        timeout: 30_000,
+      });
+
+      // Onboarding-Dialog schließen, ohne den geladenen Standardplan zu leeren
+      const dialog = page.getByRole('dialog');
+      if ((await dialog.count()) > 0 && (await dialog.first().isVisible())) {
+        await dialog.first().getByRole('button', { name: 'Dialog schließen' }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+
+      // Falls der rechte Inspector eingeklappt ist, aufklappen
+      const vehicleSelect = page.getByTestId('inspector-vehicle-select');
+      if (!(await vehicleSelect.isVisible().catch(() => false))) {
+        const expandInspector = page.locator('button[aria-controls="inspector-panel"]');
+        if (await expandInspector.isVisible().catch(() => false)) {
+          await expandInspector.click();
+        }
+      }
+
+      // 1. Sidebar-Suchfeld, Hersteller-Filter und Fahrzeug-Auswahl im Idle-Inspektor
+      for (const control of [
+        { label: 'sidebar-search', selector: '[data-testid="sidebar-search"]' },
+        { label: 'sidebar-brand-select', selector: '[data-testid="sidebar-brand-select"]' },
+        { label: 'inspector-vehicle-select', selector: '[data-testid="inspector-vehicle-select"]' },
+      ]) {
+        await expect(page.locator(control.selector)).toBeVisible();
+        const m = await measureBorderContrast(page, control.selector);
+        expect(
+          m.ratioVsOuter,
+          `[${colorScheme}] ${control.label} Rahmen (${m.borderColor}) gegen Umfeld (${m.outerBg})`
+        ).toBeGreaterThanOrEqual(3);
+        expect(
+          m.ratioVsInner,
+          `[${colorScheme}] ${control.label} Rahmen (${m.borderColor}) gegen Fläche (${m.innerBg})`
+        ).toBeGreaterThanOrEqual(3);
+      }
+
+      // 2. Bauteil auswählen -> Bezeichnungsfeld im Inspector prüfen
+      const firstNode = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').first();
+      await expect(firstNode).toBeVisible();
+      await firstNode.click({ force: true });
+
+      const labelInput = page.locator('[data-testid="inspector-panel"] input[placeholder="Bezeichnung"]');
+      await expect(labelInput).toBeVisible();
+      const labelMetrics = await measureBorderContrast(
+        page,
+        '[data-testid="inspector-panel"] input[placeholder="Bezeichnung"]'
+      );
+      expect(
+        labelMetrics.ratioVsOuter,
+        `[${colorScheme}] Node-Bezeichnung Rahmen (${labelMetrics.borderColor}) gegen Umfeld (${labelMetrics.outerBg})`
+      ).toBeGreaterThanOrEqual(3);
+
+      // 3. Leitung auswählen -> RadioCardOption (Verbindlichkeit: unselektiert + selektiert)
+      const firstEdge = page.locator('.react-flow__edge-interaction').first();
+      await expect(firstEdge).toBeAttached();
+      await firstEdge.dispatchEvent('click');
+
+      const routingSectionToggle = page
+        .getByTestId('inspector-panel')
+        .getByText('Automatik & Routing')
+        .first();
+      await expect(routingSectionToggle).toBeVisible();
+      await routingSectionToggle.click();
+
+      const intentSelected = page.locator('[data-testid^="edge-intent-"][aria-checked="true"]').first();
+      const intentUnselected = page.locator('[data-testid^="edge-intent-"][aria-checked="false"]').first();
+      await expect(intentSelected).toBeVisible();
+      await expect(intentUnselected).toBeVisible();
+
+      for (const radio of [
+        {
+          label: 'edge-intent (selektiert)',
+          selector: '[data-testid^="edge-intent-"][aria-checked="true"]',
+        },
+        {
+          label: 'edge-intent (unselektiert)',
+          selector: '[data-testid^="edge-intent-"][aria-checked="false"]',
+        },
+      ]) {
+        const m = await measureBorderContrast(page, radio.selector);
+        expect(
+          m.ratioVsOuter,
+          `[${colorScheme}] ${radio.label} Rahmen (${m.borderColor}) gegen Umfeld (${m.outerBg})`
+        ).toBeGreaterThanOrEqual(3);
+        expect(
+          m.ratioVsInner,
+          `[${colorScheme}] ${radio.label} Rahmen (${m.borderColor}) gegen Fläche (${m.innerBg})`
+        ).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
 });

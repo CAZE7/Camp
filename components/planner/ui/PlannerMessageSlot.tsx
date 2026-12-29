@@ -2,7 +2,11 @@
 
 import React from 'react';
 import { AlertTriangle, Check, Info, X } from 'lucide-react';
-import { DIALOG_SELECTOR } from './overlayRoute';
+import {
+  getDialogOpenServerSnapshot,
+  getDialogOpenSnapshot,
+  subscribeDialogOpen,
+} from '@/components/ui/AccessibleDialog';
 
 /**
  * Meldungsplatz des Planers — EINE Meldung, im Dokumentfluss.
@@ -72,21 +76,15 @@ const TONE = {
 /**
  * Ist gerade ein modaler Dialog offen?
  *
- * Dialoge (`AccessibleDialog`, `ConfirmDialog`, BoM, AutoWire-Review) melden
- * sich nicht über die Overlay-Route an: Sie öffnen aus jeder Ebene heraus und
- * stellen ihre Vorgängerebene beim Schließen wieder her. Beobachtet wird
- * deshalb das DOM — ein sichtbarer `role="dialog"` gewinnt (Overlay-Regel 1).
+ * Dialoge (`AccessibleDialog`, `ConfirmDialog`, BoM, AutoWire-Review,
+ * Warnzentrale, Experten-Panel) melden sich nicht über die Overlay-Route an:
+ * Sie öffnen aus jeder Ebene heraus und stellen ihre Vorgängerebene beim
+ * Schließen wieder her. Der gemeinsame `openDialogStack` in `AccessibleDialog`
+ * meldet jede Öffnung und Schließung reaktiv ohne `document.body`-Observer
+ * (Overlay-Regel 1).
  */
 export function useDialogOpen(): boolean {
-  const [open, setOpen] = React.useState(false);
-  React.useEffect(() => {
-    const sync = () => setOpen(document.querySelector(DIALOG_SELECTOR) !== null);
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, []);
-  return open;
+  return React.useSyncExternalStore(subscribeDialogOpen, getDialogOpenSnapshot, getDialogOpenServerSnapshot);
 }
 
 export function PlannerMessageSlot({

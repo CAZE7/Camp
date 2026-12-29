@@ -13,8 +13,10 @@ import {
 import { vorlagenKennwerte, type BeispielVorlageId } from '@/components/seo/beispielAusVorlage';
 import { breadcrumbsFor } from '@/components/seo/breadcrumbsFor';
 import { PageStructuredData } from '@/components/seo/PageStructuredData';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { PLANNER_TEMPLATES } from '@/lib/planner/templateCatalog';
 import { BEISPIELE_HUB } from '@/lib/seo/content/beispiele/hub';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 
 /**
  * app/beispiele/page.tsx — Hub der sieben Planer-Vorlagen.
@@ -59,6 +61,7 @@ function buildSpecStrip(templateId: BeispielVorlageId): {
   systemVoltage: 12 | 24 | 48;
   has230v: boolean;
   isEbl: boolean;
+  isPowerstation: boolean;
 } {
   const k = vorlagenKennwerte(templateId);
   const parts: string[] = [k.batterySummary];
@@ -78,6 +81,7 @@ function buildSpecStrip(templateId: BeispielVorlageId): {
     systemVoltage: k.systemVoltage,
     has230v: k.has230v,
     isEbl: k.isEbl,
+    isPowerstation: k.isPowerstation,
   };
 }
 
@@ -99,6 +103,7 @@ function buildCards(): readonly BeispieleCardItem[] {
       systemVoltage: specs.systemVoltage,
       has230v: specs.has230v,
       isEbl: specs.isEbl,
+      isPowerstation: specs.isPowerstation,
       guideLinks: CARD_GUIDES[id] ?? [],
     };
   });
@@ -107,6 +112,7 @@ function buildCards(): readonly BeispieleCardItem[] {
 export default function BeispielePage() {
   const crumbs = breadcrumbsFor(BEISPIELE_HUB);
   const cards = buildCards();
+  const pinCards = pinCardsForPath('/beispiele/');
   const nutzenSection = BEISPIELE_HUB.sections.find((section) => section.id === 'nutzen');
 
   return (
@@ -182,6 +188,8 @@ export default function BeispielePage() {
             ))}
           </ul>
         </SiteSection>
+
+        <PinPreviewSection pins={pinCards} />
 
         <section aria-labelledby="annahmen-titel" className="border-t border-rule pt-6">
           <h2 id="annahmen-titel" className="panel-title">

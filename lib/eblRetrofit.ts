@@ -19,6 +19,8 @@ import {
 } from './domain/electroblock';
 import { createCableEdge, type CableEdgeData } from './domain/cableEdgeData';
 import type { PlannerEdge, PlannerNode } from './domain/graph';
+import { crossSectionForFuse, selectFuseSize } from './electrical';
+import { solarFuseFloorOf } from './solar';
 
 export type EblModelId =
   | 'schaudt-ebl-99'
@@ -317,6 +319,7 @@ function makeDcEdge(params: {
   targetHandle: 'plus' | 'minus';
   length: number;
   crossSection: number;
+  edgeDomain?: 'DC_12V' | 'Solar';
   fuseSize?: number;
   fuseType?: 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT';
   fuseOffset?: number;
@@ -331,7 +334,7 @@ function makeDcEdge(params: {
     data: {
       length: params.length,
       crossSection: params.crossSection,
-      edgeDomain: 'DC_12V',
+      edgeDomain: params.edgeDomain ?? 'DC_12V',
       ...(params.fuseSize !== undefined ? { fuseSize: params.fuseSize } : {}),
       ...(params.fuseType !== undefined ? { fuseType: params.fuseType } : {}),
       ...(params.fuseOffset !== undefined ? { fuseOffset: params.fuseOffset } : {}),
@@ -403,14 +406,15 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       chemistry: 'AGM',
       nominalVoltage: 12.6,
       role: 'starter',
-      alternatorMaxAmps: 140,
+      alternatorAmps: 140,
       hasInternalBms: false,
       hasExternalBms: false,
     },
   });
 
+  let solarNode: PlannerNode | undefined;
   if (config.solarWp > 0) {
-    nodes.push({
+    solarNode = {
       id: 'ebl-solar',
       type: 'solar',
       position: { x: 60, y: 300 },
@@ -421,11 +425,10 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         voc: 22.4,
         vmp: 18.6,
         isc: Number((config.solarWp / 17.5).toFixed(1)),
-        imp: Number((config.solarWp / 18.6).toFixed(1)),
-        panelsInSeries: 1,
-        panelsInParallel: 1,
+        amps: Number((config.solarWp / 18.6).toFixed(1)),
       },
-    });
+    };
+    nodes.push(solarNode);
   }
 
   if (config.keepShorePower) {
@@ -436,11 +439,8 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       data: {
         label: '230V Landstrom (CEE)',
         designator: 'X1',
-        amps: 16,
+        rating: 16,
         hasRcd: true,
-        hasLs: true,
-        rcdCurrentMa: 30,
-        lsAmps: 16,
         systemForm: 'TN-S',
       },
     });
@@ -457,9 +457,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         designator: 'U1',
         amps: config.boosterAmps,
         efficiency: 92,
-        dcdcControlSignal: 'dplus',
-        dcdcInputVoltage: 12,
-        dcdcOutputVoltage: 12,
+        controlSignal: 'dplus',
       },
     });
   }
@@ -475,7 +473,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         designator: 'U2',
         amps: mpptAmps,
         efficiency: 96,
-        maxInputVoltage: 100,
+        maxPvVoltage: 100,
       },
     });
   }
@@ -512,9 +510,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       label: `Hauptsicherung ${backbone.fuseSize}A`,
       designator: 'F1',
       rating: backbone.fuseSize,
-      fuseSize: backbone.fuseSize,
       fuseType: 'classT',
-      fuseOffset: 0.2,
     },
   });
 
@@ -628,7 +624,6 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       data: {
         label: 'Netzvorrangschaltung (NVS)',
         designator: 'K1',
-        amps: 16,
         transferSwitchAmps: 16,
         interlocked: true,
       },
@@ -775,10 +770,12 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
   }
 
   // ── Solar + MPPT → Sammelschienen ─────────────────────────────────────────
-  if (config.solarWp > 0) {
+  if (config.solarWp > 0 && solarNode) {
     const mpptCrossSection = config.solarWp >= 350 ? 25 : 16;
     const mpptFuse = config.solarWp >= 350 ? 50 : 40;
-    const solarFuse = config.solarWp >= 350 ? 30 : 25;
+    const solarFuseFloor = solarFuseFloorOf(solarNode);
+    const solarCrossSection = Math.max(10, crossSectionForFuse(solarFuseFloor) ?? 10);
+    const solarFuse = selectFuseSize(solarFuseFloor, solarCrossSection);
     edges.push(
       makeDcEdge({
         id: 'e-solar-to-mppt-plus',
@@ -787,7 +784,8 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         sourceHandle: 'plus',
         targetHandle: 'plus',
         length: 4.0,
-        crossSection: 10,
+        crossSection: solarCrossSection,
+        edgeDomain: 'Solar',
         fuseSize: solarFuse,
         fuseType: 'classT',
         fuseOffset: 0.2,
@@ -799,7 +797,8 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         sourceHandle: 'minus',
         targetHandle: 'minus',
         length: 4.0,
-        crossSection: 10,
+        crossSection: solarCrossSection,
+        edgeDomain: 'Solar',
       }),
       makeDcEdge({
         id: 'e-mppt-to-busplus',

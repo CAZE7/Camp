@@ -17,9 +17,10 @@
  * eine Seite vergessen werden kann.
  */
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_PREVIEW_IMAGE } from '../../app/siteMetadata';
+import { hydrateBeispielPage } from '../../components/seo/beispielAusVorlage';
 import { CONTENT_PAGES } from '../../lib/seo/content';
 import { normalizeContentRevision } from '../../lib/seo/contentRevision';
 import {
@@ -31,7 +32,13 @@ import {
   LLMS_TOPIC_BUNDLE_PATHS,
   markdownPathForRoute,
 } from '../../lib/seo/llms';
-import { generateRssXml } from '../../lib/seo/rss';
+import { PIN_CARDS, pinCardsForPath } from '../../lib/seo/pinCards';
+import {
+  DEFAULT_PREVIEW_IMAGE,
+  previewImagesForPage,
+  structuredDataImagesForPage,
+} from '../../lib/seo/previewImages';
+import { escapeXml, generateBoardPinsRssFeeds, generatePinsRssXml, generateRssXml } from '../../lib/seo/rss';
 import { robotsExportViolations } from '../../lib/seo/robotsPolicy';
 import { homeCollectionItems } from '../../lib/seo/staticContent/home';
 import { TOOL_DEEP_LINKS, toolDeepLinkByPath, toolDeepLinkTemplateUrl } from '../../lib/seo/toolDeepLinks';
@@ -54,6 +61,7 @@ import {
   checkContentRevisionTime,
   checkDataAlternateLink,
   checkEditorialMarkers,
+  checkEmptyMarkdownTables,
   checkFontAssets,
   checkFontPreloads,
   checkHeavyLibraries,
@@ -65,9 +73,11 @@ import {
   checkMarkdownAlternateLink,
   checkMarkdownNonStub,
   checkPage,
+  checkRenderedPinCards,
   checkRssAlternateLink,
   checkSitemap,
   checkStructuredData,
+  checkUnexpandedTemplateTokens,
   checkUnlinkedSourceNorms,
   exportFileCandidates,
   internalLinkTargets,
@@ -109,20 +119,23 @@ const ERLAUBTE_BIBLIOTHEKEN: Record<string, readonly HeavyLibrary[]> = {
  * geschehen, als die Zeichenanwendung auf die eigene Route `/planer/` umzog.
  */
 const INITIAL_SCRIPT_BUDGETS: Record<string, number> = {
-  default: 700 * 1024,
   /**
-   * `/elektrik-planung/` brauchte früher eine Ausnahme (750 KiB), weil die
-   * Seite den Planer einbettete. Seit dem Umzug der Anwendung auf `/planer/`
-   * lädt sie nur noch Rechner und Redaktion: gemessen 643,6 KiB (2026-10-11,
-   * `NEXT_PUBLIC_BASE_PATH=/Camp npm run build`) — die Ausnahme ist entfernt,
-   * es gilt wieder das Standardbudget.
-   *
-   * `/planer/` trägt bewusst KEINEN Eintrag: Die Anwendung ist 606,9 KiB
-   * schwer im Erstaufbau und liegt damit unter dem Standard. React Flow, ELK
-   * und Dagre kommen erst mit dem dynamisch nachgeladenen `PlannerInner`
-   * (`components/Planner.tsx`, `ssr: false`) — ein statischer Import würde
-   * sowohl dieses Budget als auch `bundle-schwer` reißen.
+   * Standardbudget nach Entkopplung der Rechner-Slots aus `SeoPage` und
+   * Serverseitig-Rendering von `CalculatorSummaryFallback`: rechnerfreie
+   * `SeoPage`-Routen liegen bei ~633,1 KiB, die 7 `SeoPage`-Rechnerrouten bei
+   * ~634,9 KiB und `/planer/` bei ~657,9 KiB.
    */
+  default: 660 * 1024,
+  /**
+   * `/camper-elektrik/ladebooster/` bündelt zusätzlich das interaktive
+   * Vergleichs-Skript (`LadeboosterVergleichBehavior`): gemessen ~682,0 KiB.
+   */
+  '/camper-elektrik/ladebooster/': 695 * 1024,
+  /**
+   * `/elektrik-planung/` bettet `KabelquerschnittRechner` direkt ohne `SeoPage`
+   * ein: gemessen ~700,0 KiB.
+   */
+  '/elektrik-planung/': 710 * 1024,
   '/tools/heizung/': 900 * 1024,
   '/tools/dach/': 1100 * 1024,
   '/ki-assistent/': 700 * 1024,
@@ -285,7 +298,9 @@ function main(): void {
         : `${entry.title} | ${SITE_NAME}`
       : undefined;
     const canonical = entry?.canonicalPath ? siteUrl(entry.canonicalPath) : `${BASE}${path}`;
-    const previewImage = entry?.ogImage ?? DEFAULT_PREVIEW_IMAGE;
+    const preview = entry
+      ? previewImagesForPage(entry)
+      : { openGraphImages: [DEFAULT_PREVIEW_IMAGE], twitterImage: DEFAULT_PREVIEW_IMAGE };
     findings.push(
       ...checkPage(page, html, {
         canonical,
@@ -298,10 +313,14 @@ function main(): void {
         expectedDescription: entry?.description,
         expectedSocialTitle: entry?.title,
         expectedSocialDescription: entry?.description,
-        expectedSocialImage: siteUrl(previewImage.path),
-        expectedSocialImageAlt: previewImage.alt,
-        expectedSocialImageWidth: previewImage.width,
-        expectedSocialImageHeight: previewImage.height,
+        expectedOgImages: preview.openGraphImages.map((image) => ({
+          url: siteUrl(image.path),
+          alt: image.alt,
+          width: image.width,
+          height: image.height,
+        })),
+        expectedTwitterImage: siteUrl(preview.twitterImage.path),
+        expectedTwitterImageAlt: preview.twitterImage.alt,
         expectedSocialSiteName: SITE_NAME,
         expectedOgType: entry ? expectedOgTypeFor(entry) : 'website',
         expectedH1: entry?.h1,
@@ -324,6 +343,7 @@ function main(): void {
     const expectedDeepLink = toolDeepLinkByPath(path);
     const hasWebApplication = entry?.structuredData.includes('WebApplication') ?? false;
     const expectedItemListCount = expectedItemListCounts.get(path);
+    const expectedPrimaryImageUrl = entry ? structuredDataImagesForPage(entry).primaryImageUrl : undefined;
     findings.push(
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
@@ -335,6 +355,7 @@ function main(): void {
               expectedCanonical: canonical,
               expectedH1: entry.h1,
               expectedDescription: entry.description,
+              ...(expectedPrimaryImageUrl ? { expectedPrimaryImageUrl } : {}),
               ...(expectedDateModified ? { expectedDateModified } : {}),
               ...(expectedItemListCount !== undefined ? { expectedItemListCount } : {}),
             }
@@ -350,6 +371,10 @@ function main(): void {
     );
     if (isCanonical && entry.contentRevision) {
       findings.push(...checkContentRevisionTime(page, html, entry.contentRevision));
+    }
+    const expectedPinCards = pinCardsForPath(path);
+    if (expectedPinCards.length > 0) {
+      findings.push(...checkRenderedPinCards(page, html, expectedPinCards, SITE_BASE_PATH));
     }
     const resolveChunk = (source: string) => {
       const withoutOrigin = source.replace(/^https?:\/\/[^/]+/i, '');
@@ -572,8 +597,8 @@ function main(): void {
   }
 
   const expectedLlmsTxt = generateLlmsTxt(SITE_BASE_PATH);
-  const expectedLlmsFullTxt = generateLlmsFullTxt(SITE_BASE_PATH);
-  const expectedTopicBundles = generateLlmsTopicBundles(SITE_BASE_PATH);
+  const expectedLlmsFullTxt = generateLlmsFullTxt(SITE_BASE_PATH, hydrateBeispielPage);
+  const expectedTopicBundles = generateLlmsTopicBundles(SITE_BASE_PATH, hydrateBeispielPage);
   const requiredLlmsUrls = SITEMAP_ROUTES.map((route) => siteUrl(route.path));
   const llmsTargets: readonly {
     file: string;
@@ -616,6 +641,8 @@ function main(): void {
       const actual = readFileSync(target.file, 'utf8');
       findings.push(...checkLlmsArtifact(target.file, actual, target.expected, target.requiredUrls));
       findings.push(...checkCapabilityParity(target.file, actual));
+      findings.push(...checkUnexpandedTemplateTokens(target.file, actual));
+      findings.push(...checkEmptyMarkdownTables(target.file, actual));
       if (target.checkPriorityOrder && firstContentMarker) {
         findings.push(...checkLlmsFullPriorityOrder(target.file, actual, firstContentMarker));
       }
@@ -625,7 +652,7 @@ function main(): void {
     }
   }
 
-  const expectedMarkdownFiles = generatePageMarkdownFiles(SITE_BASE_PATH);
+  const expectedMarkdownFiles = generatePageMarkdownFiles(SITE_BASE_PATH, hydrateBeispielPage);
   for (const entry of expectedMarkdownFiles) {
     const file = join(OUT, entry.markdownPath.replace(/^\/+/, ''));
     if (!existsSync(file)) {
@@ -645,6 +672,8 @@ function main(): void {
           message: `${file} weicht vom deterministischen Generator-Stand ab. Mit "npm run seo:llms" neu erzeugen.`,
         });
       }
+      findings.push(...checkUnexpandedTemplateTokens(file, actual));
+      findings.push(...checkEmptyMarkdownTables(file, actual));
       const pageEntry = pageByPath(entry.routePath);
       if (pageEntry) {
         findings.push(...checkMarkdownNonStub(file, actual, entry.routePath, pageEntry.kind));
@@ -683,7 +712,44 @@ function main(): void {
         message: `${rssFile} weicht vom deterministischen RSS-Generator ab. Mit "npm run seo:llms" neu erzeugen.`,
       });
     }
+
+    const rssItemLinks = new Set(
+      [...actualRss.matchAll(/<item>([\s\S]*?)<\/item>/g)]
+        .map((match) => /<link>([^<]+)<\/link>/.exec(match[1]!)?.[1])
+        .filter((link): link is string => link !== undefined)
+    );
+
+    const eligibleSitemapRoutes = SITEMAP_ROUTES.filter(
+      (route) => !EXCLUDED_INTERNAL_ROUTE_PREFIXES.some((prefix) => route.path.startsWith(prefix))
+    );
+    for (const route of eligibleSitemapRoutes) {
+      const entry = pageByPath(route.path);
+      const itemUrl = escapeXml(siteUrl(route.path, SITE_BASE_PATH));
+      const isForbidden = route.path === '/' || entry?.kind === 'start' || entry?.kind === 'rechtliches';
+      if (isForbidden) {
+        if (rssItemLinks.has(itemUrl)) {
+          findings.push({
+            severity: 'fehler',
+            file: rssFile,
+            rule: 'rss-verbotene-route',
+            message: `${route.path} darf nicht als <item> in ${rssFile} erscheinen.`,
+          });
+        }
+      } else if (!rssItemLinks.has(itemUrl)) {
+        findings.push({
+          severity: 'fehler',
+          file: rssFile,
+          rule: 'rss-abdeckung',
+          message: `Kanonische Sitemap-Route ${route.path} fehlt als <item> in ${rssFile}.`,
+        });
+      }
+    }
+    process.stdout.write(`rss: ${rssItemLinks.size} Einträge geprüft.\n`);
   }
+
+  const pinRssFindings = auditPinsRssExports(OUT, SITE_BASE_PATH);
+  findings.push(...pinRssFindings);
+  process.stdout.write(`pins-rss: Sammel-Feed + 6 Board-Feeds geprüft, ${pinRssFindings.length} Befunde.\n`);
 
   const dataFindings = validateExportedDatasets(OUT);
   findings.push(...dataFindings);
@@ -728,4 +794,138 @@ function main(): void {
   );
 }
 
-main();
+function verifyEnclosuresAgainstOutPins(
+  feedFile: string,
+  xml: string,
+  outPinByteSizes: ReadonlyMap<string, number>,
+  findings: Finding[]
+): void {
+  const enclosureMatches = [...xml.matchAll(/<enclosure\b([^>]*)\/>/g)];
+  if (enclosureMatches.length === 0) {
+    findings.push({
+      severity: 'fehler',
+      file: feedFile,
+      rule: 'pins-rss-enclosure',
+      message: `${feedFile} enthält keine <enclosure>-Elemente.`,
+    });
+    return;
+  }
+
+  for (const match of enclosureMatches) {
+    const attrs = match[1] ?? '';
+    const url = /\burl="([^"]+)"/.exec(attrs)?.[1];
+    const rawLength = /\blength="([^"]+)"/.exec(attrs)?.[1];
+    const parsedLength = rawLength !== undefined && /^\d+$/.test(rawLength) ? Number(rawLength) : NaN;
+
+    if (!Number.isInteger(parsedLength) || parsedLength <= 0) {
+      findings.push({
+        severity: 'fehler',
+        file: feedFile,
+        rule: 'pins-rss-enclosure',
+        message: `Ungültige oder leere <enclosure length="${rawLength ?? ''}"> in ${feedFile} (${url ?? 'unbekannte URL'}).`,
+      });
+      continue;
+    }
+
+    if (url) {
+      const filename = url.split('/pins/')[1];
+      const expectedSize = filename ? outPinByteSizes.get(filename) : undefined;
+      if (expectedSize !== undefined && parsedLength !== expectedSize) {
+        findings.push({
+          severity: 'fehler',
+          file: feedFile,
+          rule: 'pins-rss-enclosure',
+          message: `<enclosure length="${parsedLength}"> für "${filename}" in ${feedFile} weicht von out/pins/${filename} (${expectedSize} B) ab.`,
+        });
+      }
+    }
+  }
+}
+
+/**
+ * Prüft `out/pins/rss.xml` sowie alle 6 Board-Feeds unter `out/pins/rss/<board-slug>.xml`
+ * gegen die PNG-Dateigrößen in `out/pins/` und den deterministischen RSS-Generator.
+ */
+export function auditPinsRssExports(outDir: string, basePath: string = SITE_BASE_PATH): Finding[] {
+  const findings: Finding[] = [];
+  const outPinByteSizes = new Map<string, number>();
+
+  for (const card of PIN_CARDS) {
+    const pinFile = join(outDir, 'pins', card.filename);
+    if (!existsSync(pinFile)) {
+      findings.push({
+        severity: 'fehler',
+        file: pinFile,
+        rule: 'pins-bild-fehlt',
+        message: `Pin-Grafik ${pinFile} fehlt im Export.`,
+      });
+      continue;
+    }
+    const stat = statSync(pinFile);
+    if (!stat.isFile() || stat.size <= 0) {
+      findings.push({
+        severity: 'fehler',
+        file: pinFile,
+        rule: 'pins-rss-enclosure',
+        message: `Pin-Grafik ${pinFile} hat eine ungültige Dateigröße (${stat.size} B).`,
+      });
+      continue;
+    }
+    outPinByteSizes.set(card.filename, stat.size);
+  }
+
+  if (outPinByteSizes.size !== PIN_CARDS.length) {
+    return findings;
+  }
+
+  const feedsToVerify: readonly {
+    file: string;
+    expectedXml: string;
+    missingRule: string;
+    driftRule: string;
+  }[] = [
+    {
+      file: join(outDir, 'pins', 'rss.xml'),
+      expectedXml: generatePinsRssXml(outPinByteSizes, basePath),
+      missingRule: 'pins-rss-fehlt',
+      driftRule: 'pins-rss-drift',
+    },
+    ...generateBoardPinsRssFeeds(outPinByteSizes, basePath).map((feed) => ({
+      file: join(outDir, feed.feedPath.replace(/^\/+/, '')),
+      expectedXml: feed.xml,
+      missingRule: 'pins-board-rss-fehlt',
+      driftRule: 'pins-board-rss-drift',
+    })),
+  ];
+
+  for (const entry of feedsToVerify) {
+    if (!existsSync(entry.file)) {
+      findings.push({
+        severity: 'fehler',
+        file: entry.file,
+        rule: entry.missingRule,
+        message: `${entry.file} fehlt im Export.`,
+      });
+      continue;
+    }
+
+    const actualXml = readFileSync(entry.file, 'utf8');
+    verifyEnclosuresAgainstOutPins(entry.file, actualXml, outPinByteSizes, findings);
+
+    if (Buffer.compare(Buffer.from(actualXml, 'utf8'), Buffer.from(entry.expectedXml, 'utf8')) !== 0) {
+      findings.push({
+        severity: 'fehler',
+        file: entry.file,
+        rule: entry.driftRule,
+        message: `${entry.file} weicht vom deterministischen Pinterest-RSS-Generator ab. Mit "npm run seo:llms" neu erzeugen.`,
+      });
+    }
+  }
+
+  return findings;
+}
+
+const invokedPath = process.argv[1];
+if (invokedPath && resolve(invokedPath) === fileURLToPath(import.meta.url)) {
+  main();
+}

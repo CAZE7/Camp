@@ -22,6 +22,7 @@ export interface DachBoardDefinition {
   readonly description: string;
   readonly privacy: BoardPrivacy;
   readonly routes: readonly string[];
+  readonly keywords: readonly string[];
 }
 
 export const DACH_BOARDS: readonly DachBoardDefinition[] = [
@@ -37,6 +38,17 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/camper-elektrik/schaltplan-programme/',
       '/camper-elektrik/netzvorrangschaltung/',
       '/camper-elektrik/ebl-integration/',
+      '/camper-elektrik/mercedes-sprinter/',
+      '/camper-elektrik/ford-transit-crafter/',
+      '/camper-elektrik/fiat-ducato/',
+      '/camper-elektrik/vw-t6/',
+    ],
+    keywords: [
+      '12V Schaltplan',
+      'Camper Elektrik',
+      'Schaltplan Vorlage',
+      'Kastenwagen Ausbau',
+      'Wohnmobil Elektrik',
     ],
   },
   {
@@ -54,6 +66,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/camper-elektrik/sicherungen/',
       '/camper-elektrik/fehler/',
     ],
+    keywords: [
+      '12V Kabelquerschnitt',
+      'Spannungsfall berechnen',
+      'Camper Sicherungen',
+      'Camper Elektrik',
+      'DIN VDE 0298-4',
+    ],
   },
   {
     slug: 'batterie-solar-autarkie',
@@ -65,17 +84,30 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/rechner/batteriekapazitaet/',
       '/rechner/solaranlage/',
       '/rechner/wechselrichter/',
+      '/rechner/ladebooster/',
       '/camper-elektrik/',
       '/camper-elektrik/batterie/',
       '/camper-elektrik/lifepo4/',
+      '/camper-elektrik/lifepo4-umruesten/',
       '/camper-elektrik/agm/',
       '/camper-elektrik/solar/',
       '/camper-elektrik/mppt/',
+      '/camper-elektrik/solartasche-und-verschaltung/',
       '/camper-elektrik/laden/',
       '/camper-elektrik/ladebooster/',
+      '/camper-elektrik/standby-charger/',
       '/camper-elektrik/wechselrichter/',
       '/camper-elektrik/230v/',
       '/camper-elektrik/stromverbrauch/',
+      '/camper-elektrik/kuehlschrank-12v/',
+      '/camper-elektrik/powerstation-oder-festverbau/',
+    ],
+    keywords: [
+      'Camper Batterie',
+      'LiFePO4 Wohnmobil',
+      'Camper Solaranlage',
+      'MPPT Laderegler',
+      'Ladebooster Camper',
     ],
   },
   {
@@ -96,6 +128,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/beispiele/powerstation-hybrid/',
       '/camper-ausbau/',
     ],
+    keywords: [
+      'Camper Schaltplan Beispiel',
+      'Kastenwagen Elektrik',
+      'Autark Camper',
+      'Wohnmobil Schaltplan',
+      'Camper Selbstausbau',
+    ],
   },
   {
     slug: 'dach-heizung-rechner',
@@ -108,6 +147,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/tools/heizung/',
       '/heizung-daemmung/',
       '/heizung-daemmung/diesel-standheizung/',
+    ],
+    keywords: [
+      'Camper Dachplanung',
+      'Solarpanel Wohnmobil Dach',
+      'Diesel Standheizung Camper',
+      'Heizleistung berechnen',
+      'Kastenwagen Ausbau',
     ],
   },
   {
@@ -124,6 +170,13 @@ export const DACH_BOARDS: readonly DachBoardDefinition[] = [
       '/guides/holzausbau/',
       '/wohnmobilzulassung/',
       '/ueber-12v-planer/',
+    ],
+    keywords: [
+      'Camper Selbstausbau',
+      'Ausbau Fahrplan',
+      'Wohnmobilzulassung',
+      'Camper Holzbau',
+      'Kastenwagen Ausbau',
     ],
   },
 ];

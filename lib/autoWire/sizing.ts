@@ -1,5 +1,5 @@
 import type { Node } from '../domain/graph'; // ARCH-001
-import { readFusedBusbarSlotForHandle, type FusedBusbarSlotConfig } from '../domain/fusedBusbar';
+import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
 import { VDE_SIZES, calculateCrossSection, isFuseFeasible, crossSectionForFuse } from '../electrical';
 import { getCableCurrents } from '../electricalGraph/currentFlow';
 import {
@@ -10,6 +10,7 @@ import {
   mm2,
   scaleVolts,
   subtractVolts,
+  volts,
   ZERO_AMPS,
   ZERO_VOLTS,
   type Amps,
@@ -26,6 +27,7 @@ import {
   crossSectionForDrop,
   edgeCrossSection,
   edgeVoltageDrop,
+  isAutoWiredEdge,
   nextStandardCrossSection,
   planningLength,
   type CableEdge,
@@ -42,10 +44,14 @@ import {
 import {
   breakingCapacityAOf,
   isFuseType,
+  isFuseTypeRatedForCurrent,
   isFuseTypeRatedForVoltage,
   shortCircuitAtFuseA,
   type FuseType,
 } from '../shortCircuit'; // DOM-002
+import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
+import { loadClassOf } from '../verify/graph';
+import { voltageDropBudgetPercent } from '../verify/physics';
 
 // lib/autoWire/sizing.ts — Spannungsfall, Querschnitt- und Sicherungsdimensionierung (M6-6).
 
@@ -97,7 +103,7 @@ function cumulativeDropAtIndexed(
 
   const node = nodeMap.get(nodeId);
   if (!node) return { result: NO_DROP, hitCycle: false };
-  if (node.type === 'battery' || node.type === 'shorePower') {
+  if (node.type === 'battery' || node.type === 'powerstation' || node.type === 'shorePower') {
     return { result: SUPPLY_ZERO_DROP, hitCycle: false };
   }
   if (isVoltageDropStopType(node.type)) {
@@ -209,6 +215,71 @@ export function relevantCumulativeDrop(
   return result.hasSupplyPath ? result.supply : result.any;
 }
 
+/** Lastknoten (Verbraucher / Wechselrichter) an einem Kantenende, falls vorhanden. */
+function dcLoadEndOf(source: Node | undefined, target: Node | undefined): Node | undefined {
+  if (target?.type === 'consumer' || target?.type === 'inverter') return target;
+  if (source?.type === 'consumer' || source?.type === 'inverter') return source;
+  return undefined;
+}
+
+/**
+ * Synchronisiert gepaarte Plus- und Minus-Zweigleitungen desselben DC-Verbrauchers
+ * bzw. Wechselrichters auf den größeren erforderlichen Querschnitt, damit Hin- und
+ * Rückleiter nicht asymmetrisch dimensioniert werden.
+ */
+function syncPairedDcBranchConductors(dcEdges: readonly CableEdge[], nodes: readonly Node[]): void {
+  const edgesByNodeId = new Map<string, CableEdge[]>();
+  for (const edge of dcEdges) {
+    if (edge.data?.edgeDomain === 'AC_230V' || edge.data?.edgeDomain === 'Solar') continue;
+    for (const nodeId of [edge.source, edge.target]) {
+      const list = edgesByNodeId.get(nodeId);
+      if (list) {
+        list.push(edge);
+      } else {
+        edgesByNodeId.set(nodeId, [edge]);
+      }
+    }
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const node of nodes) {
+      if (node.type !== 'consumer' && node.type !== 'inverter') continue;
+      const incident = edgesByNodeId.get(node.id);
+      if (!incident || incident.length < 2) continue;
+
+      const plusEdges: CableEdge[] = [];
+      const minusEdges: CableEdge[] = [];
+      for (const edge of incident) {
+        const nodeHandle = edge.target === node.id ? edge.targetHandle : edge.sourceHandle;
+        const otherHandle = edge.target === node.id ? edge.sourceHandle : edge.targetHandle;
+        const polarityHint = (nodeHandle ?? otherHandle ?? '').toLowerCase();
+        if (polarityHint.includes('plus')) {
+          plusEdges.push(edge);
+        } else if (polarityHint.includes('minus')) {
+          minusEdges.push(edge);
+        }
+      }
+      if (plusEdges.length === 0 || minusEdges.length === 0) continue;
+
+      const paired = [...plusEdges, ...minusEdges];
+      let maxCs: Mm2 = MIN_CROSS_SECTION;
+      for (const edge of paired) {
+        const cs = edgeCrossSection(edge, MIN_CROSS_SECTION);
+        if (cs > maxCs) maxCs = cs;
+      }
+      for (const edge of paired) {
+        if (!edge.data) edge.data = {};
+        if (edgeCrossSection(edge, MIN_CROSS_SECTION) < maxCs) {
+          edge.data.crossSection = maxCs;
+          changed = true;
+        }
+      }
+    }
+  }
+}
+
 /** Solar-Zuleitung (Panel → Laderegler): eigene Domäne, kein 12-V-Kreis. */
 
 export function sizeDcEdges(
@@ -235,8 +306,28 @@ export function sizeDcEdges(
     );
     return result.hasSupplyPath ? result.supply : result.any;
   };
-  const dropLimit = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_FRACTION);
-  const perEdgeCap = scaleVolts(sysVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION);
+  const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
+  const edgeNominalVoltage = (edge: CableEdge): Volts => {
+    const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
+    const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+    return island?.nominalVoltageV !== null && island?.nominalVoltageV !== undefined
+      ? volts(island.nominalVoltageV)
+      : sysVoltage;
+  };
+  const nodeNominalVoltage = (nodeId: string): Volts => {
+    const islandId = dcIslands.islandIdByNodeId.get(nodeId);
+    const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+    return island?.nominalVoltageV !== null && island?.nominalVoltageV !== undefined
+      ? volts(island.nominalVoltageV)
+      : sysVoltage;
+  };
+  const loadDropBudgetOf = (loadNode: Node, basisVoltage: Volts): { limit: Volts; edgeCap: Volts } => {
+    const budgetFraction = voltageDropBudgetPercent(loadClassOf(loadNode)) / 100;
+    const limit = scaleVolts(basisVoltage, budgetFraction);
+    const baseEdgeCap = scaleVolts(basisVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION);
+    const edgeCap = limit < baseEdgeCap ? limit : baseEdgeCap;
+    return { limit, edgeCap };
+  };
   // AUDIT ELE-007 / NsMp: Panel-Zuleitungen bekommen ihr Drop-Budget an der
   // aufgelösten String-Vmp (z. B. ~38,8 V bei 2s statt pauschal 18 V).
   const solarTopology = solarArrayTopologyOf(nodes, allEdges);
@@ -245,6 +336,19 @@ export function sizeDcEdges(
     return {
       limit: scaleVolts(basis, VDE_MAX_DC_DROP_FRACTION),
       edgeCap: scaleVolts(basis, VDE_MAX_DC_DROP_PER_EDGE_FRACTION),
+    };
+  };
+  const dcEdgeDropBudgetOf = (edge: CableEdge): { limit: Volts; edgeCap: Volts } => {
+    const sourceNode = nodeMap.get(edge.source);
+    const targetNode = nodeMap.get(edge.target);
+    const panel = solarPanelEndOf(sourceNode, targetNode);
+    if (panel) return solarDropBudgetOf(edge);
+    const basisVoltage = edgeNominalVoltage(edge);
+    const loadNode = dcLoadEndOf(sourceNode, targetNode);
+    if (loadNode) return loadDropBudgetOf(loadNode, basisVoltage);
+    return {
+      limit: scaleVolts(basisVoltage, VDE_MAX_DC_DROP_FRACTION),
+      edgeCap: scaleVolts(basisVoltage, VDE_MAX_DC_DROP_PER_EDGE_FRACTION),
     };
   };
 
@@ -288,9 +392,9 @@ export function sizeDcEdges(
   // veralten.
   for (const edge of dcEdges) {
     if (!edge.data) edge.data = {};
-    // ELE-007: Panel-Kanten an der aufgelösten String-Vmp, Rest an der Systembasis.
-    const panel = solarPanelEndOf(nodeMap.get(edge.source), nodeMap.get(edge.target));
-    const initialCap = panel ? solarDropBudgetOf(edge).edgeCap : perEdgeCap;
+    // ELE-007: Panel-Kanten an der aufgelösten String-Vmp, Lastkanten nach
+    // Lastklasse (1 % für sensitive/charging/safety, 3 % für standard).
+    const initialCap = dcEdgeDropBudgetOf(edge).edgeCap;
     edge.data.crossSection = sizeEdge(edge, initialCap);
     edge.data.dropWarning = false;
   }
@@ -298,18 +402,12 @@ export function sizeDcEdges(
   for (let iteration = 0; iteration < 20; iteration++) {
     let changed = false;
     for (const edge of dcEdges) {
-      const sourceNode = nodeMap.get(edge.source);
-      const targetNode = nodeMap.get(edge.target);
       const I = currentFromMap(currentsByEdgeId, edge.id);
       const currentCs = edgeCrossSection(edge, MIN_CROSS_SECTION);
       const cumAtSource = dropAt(edge.source);
       const ownDrop = edgeVoltageDrop(I, planningLength(edge, pointOf) ?? DEFAULT_EDGE_LENGTH, currentCs);
 
-      // ELE-007: Budget der Panel-Kante an der aufgelösten String-Vmp bemessen.
-      const panel = solarPanelEndOf(sourceNode, targetNode);
-      const solarBudget = panel ? solarDropBudgetOf(edge) : undefined;
-      const limit = solarBudget ? solarBudget.limit : dropLimit;
-      const edgeCap = solarBudget ? solarBudget.edgeCap : perEdgeCap;
+      const { limit, edgeCap } = dcEdgeDropBudgetOf(edge);
       if (addVolts(cumAtSource, ownDrop) <= limit) continue;
 
       const remaining = cumAtSource >= limit ? ZERO_VOLTS : subtractVolts(limit, cumAtSource);
@@ -352,14 +450,15 @@ export function sizeDcEdges(
 
   for (const loadNode of nodes) {
     if (loadNode.type !== 'consumer' && loadNode.type !== 'inverter') continue;
-    if (dropAt(loadNode.id) <= dropLimit) continue;
+    const loadDropLimit = loadDropBudgetOf(loadNode, nodeNominalVoltage(loadNode.id)).limit;
+    if (dropAt(loadNode.id) <= loadDropLimit) continue;
     const chain = chainOf(loadNode.id, new Set<string>());
     if (chain.length === 0) continue;
     // Termination: jede Iteration hebt genau eine Kante um einen Normschritt;
     // mehr als Kanten × Stufen ist unmöglich.
     const guardMax = dcEdges.length * VDE_SIZES.length + 1;
     for (let guard = 0; guard < guardMax; guard++) {
-      if (dropAt(loadNode.id) <= dropLimit) break;
+      if (dropAt(loadNode.id) <= loadDropLimit) break;
       let victim: CableEdge | undefined;
       let victimDrop: Volts = ZERO_VOLTS;
       for (const edge of chain) {
@@ -389,34 +488,8 @@ export function sizeDcEdges(
       dropMemo.clear();
     }
   }
-}
 
-function fusedBusbarPlusSlotForEdge(
-  edge: CableEdge,
-  sourceNode: Node | undefined,
-  targetNode: Node | undefined
-): (FusedBusbarSlotConfig & { polarity: 'plus' | 'minus' }) | null {
-  const fromSource =
-    sourceNode?.type === 'fusedBusbar'
-      ? readFusedBusbarSlotForHandle(
-          sourceNode.data as Record<string, unknown> | undefined,
-          edge.sourceHandle
-        )
-      : null;
-  if (fromSource && fromSource.polarity === 'plus' && fromSource.rating !== null && fromSource.rating > 0) {
-    return fromSource;
-  }
-  const fromTarget =
-    targetNode?.type === 'fusedBusbar'
-      ? readFusedBusbarSlotForHandle(
-          targetNode.data as Record<string, unknown> | undefined,
-          edge.targetHandle
-        )
-      : null;
-  if (fromTarget && fromTarget.polarity === 'plus' && fromTarget.rating !== null && fromTarget.rating > 0) {
-    return fromTarget;
-  }
-  return null;
+  syncPairedDcBranchConductors(dcEdges, nodes);
 }
 
 function isFusedBusbarSlotUnsafe(
@@ -440,8 +513,25 @@ export function applyFuseSizes(
   nodeMap: Map<string, Node> = new Map(nodes.map((n) => [n.id, n])),
 
   /** ELE-005: volle Kantenliste für die Insel-BFS der Wechselrichter-Last. */
-  allEdges: CableEdge[] = []
+  allEdges: CableEdge[] = [],
+
+  /** Vorherige Nennströme regenerierter Auto-Kanten zur Erkennung von Sicherungswechseln. */
+  previousFuseSizesByEdgeId?: ReadonlyMap<string, number>
 ): void {
+  const priorFuseSizeByEdge = new Map<CableEdge, number | undefined>();
+  for (const edge of dcEdges) {
+    const restoredPrior = previousFuseSizesByEdgeId?.get(edge.id);
+    if (restoredPrior !== undefined) {
+      priorFuseSizeByEdge.set(edge, restoredPrior);
+      continue;
+    }
+    const existing = edge.data?.fuseSize;
+    priorFuseSizeByEdge.set(
+      edge,
+      typeof existing === 'number' && Number.isFinite(existing) && existing > 0 ? existing : undefined
+    );
+  }
+
   const currentsByEdgeId = getCableCurrents(nodes, allEdges).byEdgeId;
   for (const edge of dcEdges) {
     if (!edge.sourceHandle?.includes('plus')) continue;
@@ -458,6 +548,9 @@ export function applyFuseSizes(
     ) {
       delete edge.data.fuseSize;
       delete edge.data.fuseType;
+      delete edge.data.fuseMaxVoltageV;
+      delete edge.data.fuseBreakingCapacity;
+      delete edge.data.i2A;
       continue;
     }
     const I = currentFromMap(currentsByEdgeId, edge.id);
@@ -483,15 +576,27 @@ export function applyFuseSizes(
       edge.data.crossSection = cs;
     }
 
-    const fusedBusbarSlot = fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
-    if (fusedBusbarSlot && fusedBusbarSlot.rating !== null) {
-      edge.data.fuseSize = fusedBusbarSlot.rating;
-      if (fusedBusbarSlot.fuseType) edge.data.fuseType = fusedBusbarSlot.fuseType;
-      if (fusedBusbarSlot.maxVoltageV !== null) edge.data.fuseMaxVoltageV = fusedBusbarSlot.maxVoltageV;
-      if (fusedBusbarSlot.breakingCapacityA !== null) {
-        edge.data.fuseBreakingCapacity = fusedBusbarSlot.breakingCapacityA;
+    const resolvedBusbarSlot = resolveFusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
+    if (resolvedBusbarSlot) {
+      // Die Sicherung sitzt physisch im `fusedBusbar`-Slot (Single Source of Truth):
+      // keine Spiegelung auf Kantenfelder, und veraltete Spiegelwerte entfernen.
+      delete edge.data.fuseSize;
+      delete edge.data.fuseType;
+      delete edge.data.fuseMaxVoltageV;
+      delete edge.data.fuseBreakingCapacity;
+      delete edge.data.fuseOffset;
+      delete edge.data.i2A;
+      const slotRating = resolvedBusbarSlot.slot.rating;
+      if (sizing.valid && cs <= MAX_CROSS_SECTION && slotRating > sizing.maxFuse(cs)) {
+        const larger = VDE_SIZES.find(
+          (s) => s > cs && s <= MAX_CROSS_SECTION && slotRating <= sizing.maxFuse(s)
+        );
+        if (larger !== undefined) {
+          cs = mm2(larger);
+          edge.data.crossSection = cs;
+        }
       }
-      edge.data.fuseWarning = isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, fuseCurrent, cs, sizing);
+      edge.data.fuseWarning = isFusedBusbarSlotUnsafe(slotRating, fuseCurrent, cs, sizing);
       continue;
     }
 
@@ -551,7 +656,12 @@ export function applyFuseSizes(
       if (!downstreamEdges) continue;
       let maxDownstreamFuse = 0;
       for (const edge of downstreamEdges) {
-        const fuse = Number(edge.data?.fuseSize ?? 0);
+        const slot = resolveFusedBusbarPlusSlotForEdge(
+          edge,
+          nodeMap.get(edge.source),
+          nodeMap.get(edge.target)
+        );
+        const fuse = slot ? slot.slot.rating : Number(edge.data?.fuseSize ?? 0);
         if (Number.isFinite(fuse) && fuse > maxDownstreamFuse) maxDownstreamFuse = fuse;
       }
       if (maxDownstreamFuse <= 0) continue;
@@ -576,10 +686,16 @@ export function applyFuseSizes(
         const srcNode = nodeMap.get(upstream.source);
         if (
           srcNode?.type !== 'battery' &&
+          srcNode?.type !== 'powerstation' &&
           srcNode?.type !== 'busbar' &&
           srcNode?.type !== 'fusedBusbar' &&
           srcNode?.type !== 'fuse'
         ) {
+          continue;
+        }
+        // Slot-geschützte `fusedBusbar`-Abgänge tragen ihre Sicherung im Knoten-Slot,
+        // nicht auf `edge.data.fuseSize`.
+        if (resolveFusedBusbarPlusSlotForEdge(upstream, srcNode, nodeMap.get(upstream.target))) {
           continue;
         }
         if (!upstream.data) upstream.data = {};
@@ -611,6 +727,19 @@ export function applyFuseSizes(
     if (!raised) break;
   }
 
+  // Produktwechsel auf Auto-Kanten (analog store/slices/graphSlice.ts): sobald
+  // sich `fuseSize` gegenüber dem vorherigen Lauf geändert hat (einschließlich
+  // Selektivitäts-Anhebung), darf ein von `restorePreviousAutoEdgeData`
+  // übernommener Datenblatt-Prüfstrom `i2A` nicht weiter gelten. Nutzerkanten
+  // behalten ihre Datenblattfelder unverändert (D1).
+  for (const edge of dcEdges) {
+    if (!isAutoWiredEdge(edge) || !edge.data || edge.data.i2A === undefined) continue;
+    const priorFuseSize = priorFuseSizeByEdge.get(edge);
+    if (edge.data.fuseSize !== priorFuseSize) {
+      delete edge.data.i2A;
+    }
+  }
+
   // Querschnitts-Synchronisierung über Batterie-Hauptschalter: der Abgang
   // (mainSwitch → busbar) trägt dieselbe vorgelagerte Hauptsicherung und muss
   // mindestens denselben Querschnitt führen (AMP-001).
@@ -633,6 +762,11 @@ export function applyFuseSizes(
     if (!edge.data) edge.data = {};
     edge.data.crossSection = maxUpstreamCs;
   }
+
+  // Falls applyFuseSizes einen Plus-Zweig aus Sicherungsgründen hochgestuft hat,
+  // die zugehörige Minus-Rückleitung desselben Verbrauchers/Wechselrichters
+  // nachziehen.
+  syncPairedDcBranchConductors(dcEdges, nodes);
 }
 
 /** Standardlänge einer AC-Leitung ohne gespeicherte Länge. */
@@ -732,6 +866,19 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
         crossSection = protectionCs;
       }
     }
+    // Sicherungs-Koordination I_b ≤ I_n ≤ I_z auch auf AC-Leitungen:
+    // Reicht der thermische Querschnitt für keine Normsicherung ≥ I (z. B.
+    // 2500 W = 10,87 A auf 1,5 mm² mit max. 10 A), auf die kleinste
+    // realisierbare Normstufe anheben; außerhalb der Normreihe warnen.
+    let fuseInfeasible = false;
+    if (I > 0 && !acSizing.isFuseFeasible(I, crossSection)) {
+      const feasibleCs = VDE_SIZES.find((s) => s > crossSection && acSizing.isFuseFeasible(I, s));
+      if (feasibleCs !== undefined) {
+        crossSection = feasibleCs;
+      } else {
+        fuseInfeasible = true;
+      }
+    }
     edge.data.crossSection = crossSection;
     // Die Sicherung ist die modellierte Anschluss-Absicherung, wenn der
     // Querschnitt sie trägt; sonst der Normwert ≥ Astlast ≤ Kabelträgigkeit
@@ -741,14 +888,18 @@ export function sizeAcEdges(edges: CableEdge[], nodes: Node[]): void {
         ? rating
         : acSizing.selectFuse(I, crossSection);
     // Nur Leitungen mit eigener Bedingung bekommen hier eine Warnmarke; der
-    // Referenzpfad bleibt byte-stabil (Golden Master). Oberhalb der
-    // Modellgrenze wird nie „70 mm² reicht" behauptet.
+    // Referenzpfad bleibt byte-stabil (Golden Master), solange die Leitung
+    // realisierbar ist. Oberhalb der Modellgrenze wird auf beiden Pfaden
+    // `fuseWarning = true` gesetzt.
     if (!acSizing.isReference || !acSizing.valid) {
       edge.data.fuseWarning =
         !acSizing.valid ||
         acSizing.maxFuse(crossSection) === 0 ||
         acThermal?.status === 'outside-model' ||
-        I > acSizing.iz(crossSection);
+        I > acSizing.iz(crossSection) ||
+        fuseInfeasible;
+    } else if (fuseInfeasible) {
+      edge.data.fuseWarning = true;
     }
   }
 }
@@ -811,10 +962,12 @@ export function markInfeasibleSizing(
     const infeasible = isPlusConductor
       ? !sizing.isFuseFeasible(checkCurrent, lookupCs)
       : checkCurrent > sizing.iz(lookupCs);
-    const fusedBusbarSlot = isPlusConductor ? fusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode) : null;
+    const fusedBusbarSlot = isPlusConductor
+      ? resolveFusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode)
+      : null;
     const slotUnsafe =
-      fusedBusbarSlot !== null && fusedBusbarSlot.rating !== null
-        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.rating, checkCurrent, cs, sizing)
+      fusedBusbarSlot !== null
+        ? isFusedBusbarSlotUnsafe(fusedBusbarSlot.slot.rating, checkCurrent, cs, sizing)
         : false;
     // Ungültige Verlegebedingungen sind eine DATENLÜCKE, kein Rechenfehler:
     // die Leitung wird als nicht ausführbar markiert, statt still mit der
@@ -823,37 +976,173 @@ export function markInfeasibleSizing(
   }
 }
 
-export function applyFuseTypes(dcEdges: CableEdge[], nodes: Node[], sysVoltage: number): void {
+const FUSE_TYPE_CANDIDATES: readonly FuseType[] = ['ato', 'mega', 'midi', 'anl', 'mrbf', 'classT'];
+
+function resolveSolarEdgeFuseContext(
+  edge: CableEdge,
+  sourceNode: Node | undefined,
+  targetNode: Node | undefined,
+  solarTopology: ReturnType<typeof solarArrayTopologyOf>
+): { voltageV: number; faultCurrentA: number } | null {
+  const panel = solarPanelEndOf(sourceNode, targetNode);
+  if (panel) {
+    const str = solarTopology.stringByPanelId.get(panel.id);
+    if (!str || str.missingVoc || str.uncomputableVoc || !(str.coldVoc > 0) || !(str.isc > 0)) {
+      return null;
+    }
+    return { voltageV: str.coldVoc, faultCurrentA: str.isc };
+  }
+  const mppt = solarTopology.byMpptId.get(edge.target) ?? solarTopology.byMpptId.get(edge.source);
+  if (mppt) {
+    if (mppt.missingVoc || mppt.uncomputableVoc || !(mppt.maxColdVoc > 0) || !(mppt.combinedIsc > 0)) {
+      return null;
+    }
+    return { voltageV: mppt.maxColdVoc, faultCurrentA: mppt.combinedIsc };
+  }
+  if (
+    solarTopology.strings.length > 0 &&
+    !solarTopology.missingVoc &&
+    !solarTopology.uncomputableVoc &&
+    solarTopology.maxColdVoc > 0 &&
+    solarTopology.arrayIsc > 0
+  ) {
+    return { voltageV: solarTopology.maxColdVoc, faultCurrentA: solarTopology.arrayIsc };
+  }
+  return null;
+}
+
+export function applyFuseTypes(
+  dcEdges: CableEdge[],
+  nodes: Node[],
+  sysVoltage: number,
+  allEdges: readonly CableEdge[] = dcEdges
+): void {
   const batteries = nodes.filter((n) => n.type === 'battery');
+  const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  let solarTopology: ReturnType<typeof solarArrayTopologyOf> | undefined;
   for (const edge of dcEdges) {
     const data = edge.data;
-    if (!data || !(Number(data.fuseSize) > 0)) continue;
+    const fuseSizeA = Number(data?.fuseSize);
+    if (!data || !(fuseSizeA > 0)) continue;
     if (data.edgeDomain === 'AC_230V') continue;
-    if (isFuseType(data.fuseType) || Number(data.fuseBreakingCapacity) > 0) continue;
-    const ik = shortCircuitAtFuseA(batteries, data.fuseOffset, data.crossSection, sysVoltage);
-    if (ik === null) continue; // Bank nicht schätzbar → ehrlich nichts erfinden
-    // Kandidaten spannungsabhängig aufsteigend nach wirksamem Abschaltvermögen
-    // sortieren (MRBF kollabiert bei 24-V-Bänken auf 5 kA) und die kleinste
-    // tragende Bauform stempeln. Auswahlprinzip „kleinstes Abschaltvermögen ≥
-    // Ik": höheres Abschaltvermögen bedeutet physikalisch immer längere/
-    // energiereichere Lichtbögen beim Abschalten (Class T ist das Dach für
-    // Lithium-Spitzenbänke, nicht die Familienwahl von nebenan); ANL (6 kA)
-    // schlägt damit bewusst MRBF (10 kA), sobald letzterer nicht nötig ist.
-    // ATO bleibt Baugrößenbeschränkung ≤ 30 A.
-    const base: readonly FuseType[] =
-      Number(data.fuseSize) > 30
-        ? ['mega', 'anl', 'mrbf', 'classT']
-        : ['ato', 'mega', 'anl', 'mrbf', 'classT'];
-    // Nur Bauformen berücksichtigen, deren DC-Spannungsfestigkeit die
-    // Systemspannung trägt (z. B. kein 32-V-ATO/MEGA/ANL auf 48-V-Systemen).
-    const nominees = base
-      .filter((t) => isFuseTypeRatedForVoltage(t, sysVoltage))
-      .sort(
-        (a, b) =>
-          (breakingCapacityAOf(a, undefined, sysVoltage) ?? 0) -
-          (breakingCapacityAOf(b, undefined, sysVoltage) ?? 0)
+    const isAutoEdge = isAutoWiredEdge(edge);
+    const hasFuseType = isFuseType(data.fuseType);
+    const explicitBreakingCapacityA =
+      typeof data.fuseBreakingCapacity === 'number' &&
+      Number.isFinite(data.fuseBreakingCapacity) &&
+      data.fuseBreakingCapacity > 0
+        ? data.fuseBreakingCapacity
+        : null;
+    const explicitMaxVoltageV =
+      typeof data.fuseMaxVoltageV === 'number' &&
+      Number.isFinite(data.fuseMaxVoltageV) &&
+      data.fuseMaxVoltageV > 0
+        ? data.fuseMaxVoltageV
+        : null;
+
+    // Nutzerkanten behalten eingetragene Bauform / Abschaltvermögen unverändert (D1).
+    if (!isAutoEdge && (hasFuseType || explicitBreakingCapacityA !== null)) continue;
+
+    // Regenerierte Auto-Kanten: übernommene Bauform sofort verwerfen, wenn der
+    // neue Nennstrom außerhalb ihres Katalogbereichs liegt (z. B. 10-A-MRBF).
+    let currentFuseTypeValid = hasFuseType;
+    let currentBreakingCapacityA = explicitBreakingCapacityA;
+    let currentMaxVoltageV = explicitMaxVoltageV;
+    if (isAutoEdge && currentFuseTypeValid && !isFuseTypeRatedForCurrent(data.fuseType, fuseSizeA)) {
+      delete data.fuseType;
+      delete data.fuseMaxVoltageV;
+      delete data.fuseBreakingCapacity;
+      delete data.i2A;
+      currentFuseTypeValid = false;
+      currentBreakingCapacityA = null;
+      currentMaxVoltageV = null;
+    }
+
+    const sourceNode = nodeMap.get(edge.source);
+    const targetNode = nodeMap.get(edge.target);
+    const isSolar = data.edgeDomain === 'Solar' || solarPanelEndOf(sourceNode, targetNode) !== undefined;
+
+    let evalVoltage: number;
+    let ik: number | null;
+    if (isSolar) {
+      solarTopology ??= solarArrayTopologyOf(nodes, allEdges);
+      const pvContext = resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology);
+      if (!pvContext) continue; // Fehlende/unberechenbare Kalt-Voc oder Isc → ehrlich nichts erfinden
+      evalVoltage = pvContext.voltageV;
+      ik = pvContext.faultCurrentA;
+    } else {
+      const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
+      const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+      if (
+        island &&
+        (island.status === 'voltage-conflict' ||
+          island.status === 'unassigned-bank-topology' ||
+          island.nominalVoltageV === null)
+      ) {
+        continue; // Inselspannung / Banktopologie nicht eindeutig → ehrlich nichts erfinden
+      }
+      evalVoltage = island?.nominalVoltageV ?? sysVoltage;
+      const bankId = island?.supplyingBank?.id;
+      ik = shortCircuitAtFuseA(
+        batteries,
+        data.fuseOffset,
+        data.crossSection,
+        evalVoltage,
+        dcIslands.batteryBanks,
+        bankId
       );
-    data.fuseType =
-      nominees.find((t) => (breakingCapacityAOf(t, undefined, sysVoltage) ?? 0) >= ik) ?? 'classT';
+      if (ik === null) continue; // Bank nicht schätzbar → ehrlich nichts erfinden
+    }
+
+    if (isAutoEdge) {
+      if (currentFuseTypeValid) {
+        const voltageValid =
+          currentMaxVoltageV !== null
+            ? evalVoltage <= currentMaxVoltageV
+            : isFuseTypeRatedForVoltage(data.fuseType, evalVoltage);
+        const effectiveBreakingCapacityA = breakingCapacityAOf(
+          data.fuseType,
+          currentBreakingCapacityA ?? undefined,
+          evalVoltage
+        );
+        const breakingCapacityValid = effectiveBreakingCapacityA !== null && effectiveBreakingCapacityA >= ik;
+        if (voltageValid && breakingCapacityValid) {
+          continue;
+        }
+        delete data.fuseType;
+        delete data.fuseMaxVoltageV;
+        delete data.fuseBreakingCapacity;
+        delete data.i2A;
+      } else if (currentBreakingCapacityA !== null) {
+        const voltageValid = currentMaxVoltageV === null || evalVoltage <= currentMaxVoltageV;
+        const breakingCapacityValid = currentBreakingCapacityA >= ik;
+        if (voltageValid && breakingCapacityValid) {
+          continue;
+        }
+        delete data.fuseMaxVoltageV;
+        delete data.fuseBreakingCapacity;
+        delete data.i2A;
+      } else if (currentMaxVoltageV !== null && evalVoltage > currentMaxVoltageV) {
+        delete data.fuseMaxVoltageV;
+        delete data.i2A;
+      }
+    }
+
+    // Kandidaten nach Spannungsfestigkeit UND realem Katalog-Nennstrombereich
+    // filtern, aufsteigend nach wirksamem Abschaltvermögen sortieren und die
+    // kleinste tragende Bauform stempeln. Passt keine modellierte Bauform,
+    // bleibt `fuseType` ehrlich ungesetzt (Regel M — kein stiller Fallback).
+    const nominees = FUSE_TYPE_CANDIDATES.filter(
+      (t) => isFuseTypeRatedForVoltage(t, evalVoltage) && isFuseTypeRatedForCurrent(t, fuseSizeA)
+    ).sort(
+      (a, b) =>
+        (breakingCapacityAOf(a, undefined, evalVoltage) ?? 0) -
+        (breakingCapacityAOf(b, undefined, evalVoltage) ?? 0)
+    );
+    const chosen = nominees.find((t) => (breakingCapacityAOf(t, undefined, evalVoltage) ?? 0) >= ik);
+    if (chosen !== undefined) {
+      data.fuseType = chosen;
+    }
   }
 }

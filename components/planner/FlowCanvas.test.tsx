@@ -899,7 +899,7 @@ describe('FlowCanvas', () => {
       // removed direct battery warning text check as it requires click
     });
 
-    it('displays actionable sizing handoff bar when calculatedSolarWatts > 0', () => {
+    it('does not mount sizing handoff bar inside FlowCanvas (now docked in PlannerInner)', () => {
       vi.mocked(useAppStore).mockImplementation((selector) => {
         return selector({
           ...defaultAppStoreState,
@@ -909,10 +909,7 @@ describe('FlowCanvas', () => {
 
       render(<FlowCanvas />);
 
-      expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
-      expect(screen.getByText(/500 W/)).toBeInTheDocument();
-      expect(screen.getByTestId('sizing-handoff-apply')).toBeInTheDocument();
-      expect(screen.getByTestId('sizing-handoff-dismiss')).toBeInTheDocument();
+      expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
     });
   });
 });
@@ -1432,6 +1429,97 @@ describe('FlowCanvas — Stromkreise-Ansicht Desktop-Chrome', () => {
       matchMediaSpy.mockRestore();
     }
   });
+
+  it('blendet den Elektrik-Leerzustand in der Stromkreise-Ansicht aus und zeigt ihn in Detailplan und Einlinien', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const origGetState = usePlannerStore.getState;
+    const baseEmptyElectric = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      nodes: [],
+      edges: [],
+      plannerMode: 'planung',
+      setPlanView: vi.fn(),
+      setPlannerMode: vi.fn(),
+      focusElement: vi.fn(),
+      electricalRevision: 1,
+      plannerErrors: [],
+    };
+
+    try {
+      // 1. Leerer Plan in Stromkreise-Ansicht (bearbeitbar): nur Tabellen-Leerzustand, kein Canvas-EmptyState
+      const circuitsEditable = {
+        ...baseEmptyElectric,
+        planView: 'circuits',
+        readOnlyShare: false,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(circuitsEditable));
+      usePlannerStore.getState = () => circuitsEditable;
+      const { rerender } = render(<FlowCanvas />);
+
+      expect(screen.getByTestId('circuit-table-empty')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Fang mit deiner Batterie an' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Batterie hinzufügen' })).not.toBeInTheDocument();
+
+      // 2. Leerer Plan in Stromkreise-Ansicht (schreibgeschützt): ebenfalls kein Canvas-EmptyState
+      const circuitsReadOnly = {
+        ...baseEmptyElectric,
+        planView: 'circuits',
+        readOnlyShare: true,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(circuitsReadOnly));
+      usePlannerStore.getState = () => circuitsReadOnly;
+      rerender(<FlowCanvas />);
+
+      expect(screen.getByTestId('circuit-table-empty')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: 'Keine Bauteile im geteilten Plan' })
+      ).not.toBeInTheDocument();
+
+      // 3. Wechsel zurück zu Detailplan: Elektrik-EmptyState erscheint sofort
+      const detailEditable = {
+        ...baseEmptyElectric,
+        planView: 'detail',
+        readOnlyShare: false,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(detailEditable));
+      usePlannerStore.getState = () => detailEditable;
+      rerender(<FlowCanvas />);
+
+      expect(screen.queryByTestId('circuit-table-empty')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Batterie hinzufügen' })).toBeInTheDocument();
+
+      // 4. Wechsel zu Einlinien: Elektrik-EmptyState bleibt sichtbar
+      const singleLineEditable = {
+        ...baseEmptyElectric,
+        planView: 'single-line',
+        readOnlyShare: false,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(singleLineEditable));
+      usePlannerStore.getState = () => singleLineEditable;
+      rerender(<FlowCanvas />);
+
+      expect(screen.queryByTestId('circuit-table-empty')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Batterie hinzufügen' })).toBeInTheDocument();
+
+      // 5. Schreibgeschützter leerer Detailplan zeigt weiterhin den Read-Only-EmptyState
+      const detailReadOnly = {
+        ...baseEmptyElectric,
+        planView: 'detail',
+        readOnlyShare: true,
+      } as unknown as PlannerState;
+      mockStore.mockImplementation((selector) => selector(detailReadOnly));
+      usePlannerStore.getState = () => detailReadOnly;
+      rerender(<FlowCanvas />);
+
+      expect(screen.getByRole('heading', { name: 'Keine Bauteile im geteilten Plan' })).toBeInTheDocument();
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
 });
 
 describe('FlowCanvas — Verzögerter Fokus (Jump-to-Canvas aus Stromkreise-Ansicht)', () => {
@@ -1625,6 +1713,144 @@ describe('FlowCanvas — Verzögerter Fokus (Jump-to-Canvas aus Stromkreise-Ansi
       );
       expect(mockSetCenter).not.toHaveBeenCalled();
       view3.unmount();
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
+
+  it('zentriert gebündelte Rückleiter im Einlinienplan auf den Mittelpunkt der sichtbaren Primärkante', async () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const dualNodes = [
+      { id: 'bat-1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie', capacity: 200 } },
+      { id: 'bus-plus', type: 'busbar', position: { x: 200, y: 0 }, data: { label: 'Plus-Schiene' } },
+      { id: 'bus-minus', type: 'busbar', position: { x: 200, y: 200 }, data: { label: 'Minus-Schiene' } },
+      { id: 'c-1', type: 'consumer', position: { x: 500, y: 100 }, data: { label: 'Kühlbox', watts: 45 } },
+    ] as unknown as PlannerState['nodes'];
+    const dualEdges = [
+      {
+        id: 'e-bat-plus',
+        source: 'bat-1',
+        sourceHandle: 'plus',
+        target: 'bus-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+      {
+        id: 'e-bat-minus',
+        source: 'bat-1',
+        sourceHandle: 'minus',
+        target: 'bus-minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 35 },
+      },
+      {
+        id: 'e-c1-plus',
+        source: 'bus-plus',
+        sourceHandle: 'plus',
+        target: 'c-1',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+      {
+        id: 'e-c1-minus',
+        source: 'bus-minus',
+        sourceHandle: 'minus',
+        target: 'c-1',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+    ] as unknown as PlannerState['edges'];
+
+    const singleLineState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      planView: 'single-line',
+      nodes: dualNodes,
+      edges: dualEdges,
+      electricalRevision: 42,
+      plannerErrors: [],
+    } as unknown as PlannerState;
+
+    const origGetState = usePlannerStore.getState;
+    mockStore.mockImplementation((selector) => selector(singleLineState));
+    usePlannerStore.getState = () => singleLineState;
+    // In single-line view bus-minus is hidden; only visible nodes exist in React Flow.
+    mockGetNode.mockImplementation((id: string) => {
+      if (id === 'bus-plus') {
+        return { id: 'bus-plus', position: { x: 200, y: 0 }, measured: { width: 180, height: 100 } };
+      }
+      if (id === 'c-1') {
+        return { id: 'c-1', position: { x: 500, y: 100 }, measured: { width: 180, height: 100 } };
+      }
+      return undefined;
+    });
+
+    try {
+      render(<FlowCanvas />);
+
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-focus-element', {
+            detail: { id: 'e-c1-minus', elementType: 'edge' },
+          })
+        );
+      });
+
+      // Midpoint of e-c1-plus (bus-plus at 200,0 -> c-1 at 500,100): (350+100, 50+60) = (450, 110)
+      await waitFor(() => {
+        expect(mockSetCenter).toHaveBeenCalledWith(450, 110, { zoom: 1.05, duration: 450 });
+      });
+    } finally {
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
+
+  it('löst wartenden Fokus auf eine ausgeblendete Minus-Sammelschiene nach Wechsel in den Detailplan im ersten gemessenen Frame auf', async () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const singleLineState = {
+      ...defaultPlannerStoreState,
+      viewMode: 'electric',
+      planView: 'single-line',
+      electricalRevision: 43,
+      plannerErrors: [],
+    } as unknown as PlannerState;
+    const detailState = {
+      ...singleLineState,
+      planView: 'detail',
+    } as unknown as PlannerState;
+
+    const origGetState = usePlannerStore.getState;
+    mockStore.mockImplementation((selector) => selector(singleLineState));
+    usePlannerStore.getState = () => singleLineState;
+    mockGetNode.mockReturnValue(undefined);
+
+    try {
+      const { rerender } = render(<FlowCanvas />);
+
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent('planner-focus-element', {
+            detail: { id: 'bus-minus', elementType: 'node' },
+          })
+        );
+      });
+      expect(mockSetCenter).not.toHaveBeenCalled();
+
+      // View switches to detail and bus-minus is now mounted and measured.
+      mockGetNode.mockImplementation((id: string) =>
+        id === 'bus-minus'
+          ? { id: 'bus-minus', position: { x: 200, y: 200 }, measured: { width: 160, height: 80 } }
+          : undefined
+      );
+      mockStore.mockImplementation((selector) => selector(detailState));
+      usePlannerStore.getState = () => detailState;
+      rerender(<FlowCanvas />);
+
+      await waitFor(() => {
+        expect(mockSetCenter).toHaveBeenCalledWith(280, 240, { zoom: 1.15, duration: 450 });
+      });
     } finally {
       usePlannerStore.getState = origGetState;
       mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
@@ -1984,5 +2210,39 @@ describe('FlowCanvas — Kontextmenü', () => {
 
     fireEvent.click(screen.getByTestId('arrange-distribute-horizontal'));
     expect(mockDistribute).toHaveBeenCalledWith('horizontal');
+  });
+
+  it('klappt MiniMap bei offenem Kabelplan in einen Übersicht-Schalter ein und blendet sie auf Klick ein', () => {
+    const baseState = (usePlannerStore as unknown as { getState: () => PlannerState }).getState();
+    const nodes = [
+      { id: 'b1', type: 'battery', position: { x: 16, y: 32 }, data: { label: 'Batterie', capacity: 100 } },
+    ] as PlannerState['nodes'];
+
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...baseState,
+        viewMode: 'electric',
+        planView: 'detail',
+        isKabelplanOpen: true,
+        nodes,
+      }) as unknown as typeof usePlannerStore
+    );
+
+    render(<FlowCanvas />);
+
+    // MiniMap ist bei offenem Kabelplan standardmäßig eingeklappt
+    expect(screen.queryByTestId('rf-minimap')).not.toBeInTheDocument();
+    const toggle = screen.getByTestId('minimap-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('Übersicht');
+
+    // Klick auf Übersicht blendet die MiniMap ein und wieder aus
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('rf-minimap')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('rf-minimap')).not.toBeInTheDocument();
   });
 });

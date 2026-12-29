@@ -126,7 +126,7 @@ export function effectiveSolarHandoff(
 export type VoltageConflictPolicy = 'keep-schematic' | 'apply-handoff';
 
 export interface HandoffVoltageConflictSource {
-  source: 'battery' | 'inverter' | 'cable' | 'voltageDrop';
+  source: 'battery' | 'inverter' | 'ladebooster' | 'cable' | 'voltageDrop';
   systemVoltageV: number;
   voltageClass: SystemVoltageClass;
 }
@@ -208,6 +208,17 @@ export function checkHandoffVoltageCompatibility(
         conflicts.push({
           source: 'inverter',
           systemVoltageV: handoff.inverter.systemVoltageV,
+          voltageClass: cls,
+        });
+      }
+    }
+    if (handoff.ladebooster) {
+      const ladeboosterVoltageV = 12;
+      const cls = classifyHandoffVoltage(ladeboosterVoltageV);
+      if (voltagesConflict(ladeboosterVoltageV, cls, resolvedSchematicVoltageV, schematicVoltageClass)) {
+        conflicts.push({
+          source: 'ladebooster',
+          systemVoltageV: ladeboosterVoltageV,
           voltageClass: cls,
         });
       }

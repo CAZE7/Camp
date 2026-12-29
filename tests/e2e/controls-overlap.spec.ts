@@ -1,5 +1,5 @@
-import { expect, test, type Locator } from '@playwright/test';
-import { addComponent, autoWire, openPlanner, showCanvas } from './helpers';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { addComponent, autoWire, openMenubar, openPlanner, showCanvas } from './helpers';
 
 function overlap(
   a: { x: number; y: number; width: number; height: number },
@@ -98,5 +98,179 @@ test.describe('M10-2 Control-Überlappungen', () => {
         );
       }
     }
+  });
+});
+
+async function assertElementHitAtCenter(locator: Locator, label: string): Promise<void> {
+  await expect(locator).toBeVisible();
+  const box = await locator.boundingBox();
+  expect(box, `${label} ohne Bounding-Box`).not.toBeNull();
+  const hitOk = await locator.evaluate(
+    (element, point) => {
+      const hit = document.elementFromPoint(point.x, point.y);
+      return hit !== null && (hit === element || element.contains(hit));
+    },
+    { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }
+  );
+  expect(hitOk, `${label} wird bei elementFromPoint überdeckt`).toBe(true);
+}
+
+async function openShareDialog(page: Page): Promise<Locator> {
+  const toolbarShare = page.getByRole('button', { name: /^Teilen:/ });
+  if (await toolbarShare.isVisible().catch(() => false)) {
+    await toolbarShare.click();
+  } else {
+    await openMenubar(page, 'datei');
+    const menuItem = page.getByRole('menu').getByTestId('action-share-plan');
+    await expect(menuItem).toBeVisible();
+    await menuItem.click();
+  }
+  const dialog = page.getByRole('dialog', { name: 'Teilen & Forum-Export' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/**
+ * Tablet-Slide-over (768–1279 px): `#inspector-panel` muss im relativen
+ * `planner-workspace` verankert sein (wie `inspector-backdrop`), nicht
+ * `md:fixed` mit statischem Top-Offset. Sonst überdeckt der Inspector
+ * dynamische Banner oberhalb des Arbeitsbereichs (`PlannerMessageSlot`,
+ * `ReadOnlyShareBanner`) und fängt Klicks auf deren Knöpfe ab.
+ */
+test.describe('Tablet-Inspector verankert am Arbeitsbereich', () => {
+  const TABLET_VIEWPORTS = [
+    { name: '768x1024', width: 768, height: 1024 },
+    { name: '1024x768', width: 1024, height: 768 },
+  ] as const;
+
+  for (const vp of TABLET_VIEWPORTS) {
+    test(`Inspector schließt bei ${vp.name} bündig mit Backdrop ab und lässt Banner-Knöpfe klickbar`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'tablet-768',
+        'Tablet-Breakpoint-Regression läuft gezielt im Projekt tablet-768'
+      );
+
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await openPlanner(page);
+      await addComponent(page, 'battery');
+
+      // 1. Meldungsplatz (`PlannerMessageSlot`) sichtbar machen und Inspector öffnen.
+      await page.keyboard.press('Control+s');
+      const dismissMessageBtn = page.getByRole('button', { name: 'Meldung schließen' });
+      await expect(dismissMessageBtn).toBeVisible();
+
+      const inspector = page.locator('#inspector-panel');
+      const backdrop = page.getByTestId('inspector-backdrop');
+      if (!(await inspector.isVisible())) {
+        await page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').first().click();
+      }
+      await expect(inspector).toBeVisible();
+      await expect(backdrop).toBeVisible();
+
+      const panelBoxWithMessage = await inspector.boundingBox();
+      const backdropBoxWithMessage = await backdrop.boundingBox();
+      expect(panelBoxWithMessage, 'Inspector ohne Bounding-Box (mit Meldung)').not.toBeNull();
+      expect(backdropBoxWithMessage, 'Backdrop ohne Bounding-Box (mit Meldung)').not.toBeNull();
+      expect(
+        Math.abs(panelBoxWithMessage!.y - backdropBoxWithMessage!.y),
+        `Inspector-Oberkante (${panelBoxWithMessage!.y}) weicht von Backdrop (${backdropBoxWithMessage!.y}) ab`
+      ).toBeLessThanOrEqual(1);
+      await assertElementHitAtCenter(dismissMessageBtn, 'Meldung-schließen-Knopf');
+
+      // 2. Schreibgeschützten Teilen-Link (`#plan=...&view=ro`) erzeugen und öffnen.
+      await page.getByRole('button', { name: 'Eigenschaften schließen' }).click();
+      await expect(inspector).toBeHidden();
+
+      const shareDialog = await openShareDialog(page);
+      const shareUrlInput = shareDialog.getByTestId('share-url-input');
+      await expect(shareUrlInput).toBeVisible();
+      const shareUrl = await shareUrlInput.inputValue();
+      expect(shareUrl).toContain('#plan=');
+      expect(shareUrl).toContain('view=ro');
+      const shareHash = new URL(shareUrl).hash;
+
+      await page.goto('about:blank');
+      await page.goto(`/planer/${shareHash}`);
+      const shell = page.getByTestId('planner-shell');
+      await expect(shell).toBeVisible({ timeout: 30_000 });
+      await expect(shell).toHaveAttribute('data-plan-settled', 'true', { timeout: 30_000 });
+      const roBanner = page.getByTestId('readonly-share-banner');
+      const editAsCopyBtn = page.getByTestId('readonly-edit-as-copy');
+      await expect(roBanner).toBeVisible();
+      await expect(editAsCopyBtn).toBeVisible();
+
+      // Im Nur-Lese-Modus dürfen Bauteilkarten weder `cursor-text` tragen noch
+      // per Doppelklick Inline-Eingabefelder öffnen.
+      const roElectricNodes = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)');
+      await expect(roElectricNodes.first()).toBeVisible();
+      await expect(page.locator('.react-flow__node .cursor-text')).toHaveCount(0);
+      const firstRoLabel = roElectricNodes.first().locator('.font-bold').first();
+      await firstRoLabel.dblclick();
+      await expect(page.locator('.react-flow__node input, .react-flow__node select')).toHaveCount(0);
+
+      // Tablet-Inspector im Nur-Lese-Modus über das Ansicht-Menü öffnen.
+      if (!(await inspector.isVisible())) {
+        await openMenubar(page, 'ansicht');
+        const inspectorMenuItem = page.getByRole('menu').getByText('Eigenschaften', { exact: true });
+        await expect(inspectorMenuItem).toBeVisible();
+        await inspectorMenuItem.click();
+      }
+      await expect(inspector).toBeVisible();
+      await expect(backdrop).toBeVisible();
+
+      const panelBoxRo = await inspector.boundingBox();
+      const backdropBoxRo = await backdrop.boundingBox();
+      expect(panelBoxRo, 'Inspector ohne Bounding-Box (ReadOnly)').not.toBeNull();
+      expect(backdropBoxRo, 'Backdrop ohne Bounding-Box (ReadOnly)').not.toBeNull();
+      expect(
+        Math.abs(panelBoxRo!.y - backdropBoxRo!.y),
+        `ReadOnly: Inspector-Oberkante (${panelBoxRo!.y}) weicht von Backdrop (${backdropBoxRo!.y}) ab`
+      ).toBeLessThanOrEqual(1);
+      await assertElementHitAtCenter(editAsCopyBtn, 'readonly-edit-as-copy');
+    });
+  }
+});
+
+async function selectPlanView(page: Page, view: 'detail' | 'single-line' | 'circuits'): Promise<void> {
+  const button = page.getByTestId(`plan-view-${view}`);
+  const phoneToggle = page.getByTestId('phone-controls-toggle');
+  if (!(await button.isVisible().catch(() => false)) && (await phoneToggle.isVisible().catch(() => false))) {
+    await phoneToggle.click();
+  }
+  await expect(button).toBeVisible();
+  await button.click();
+  if (
+    (await phoneToggle.isVisible().catch(() => false)) &&
+    (await phoneToggle.getAttribute('aria-expanded')) === 'true'
+  ) {
+    await phoneToggle.click();
+  }
+}
+
+test.describe('Stromkreise-Ansicht ohne überlagerndes Canvas-EmptyState', () => {
+  test('zeigt im leeren Elektrikplan in Stromkreise nur circuit-table-empty ohne Batterie-Overlay', async ({
+    page,
+  }) => {
+    await openPlanner(page);
+    await showCanvas(page);
+
+    await selectPlanView(page, 'circuits');
+
+    const circuitEmpty = page.getByTestId('circuit-table-empty');
+    await expect(circuitEmpty).toBeVisible();
+    await expect(circuitEmpty).toContainText('Noch keine Verbraucher-Stromkreise');
+    await assertElementHitAtCenter(circuitEmpty, 'circuit-table-empty');
+
+    await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Fang mit deiner Batterie an' })).toHaveCount(0);
+
+    // Rückwechsel in Detailplan und Einlinien zeigt das Canvas-EmptyState wieder sofort an.
+    await selectPlanView(page, 'detail');
+    await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toBeVisible();
+
+    await selectPlanView(page, 'single-line');
+    await expect(page.getByRole('button', { name: 'Batterie hinzufügen' })).toBeVisible();
   });
 });

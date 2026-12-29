@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
+import { AUSBAU_FAHRPLAN_STEPS } from '@/lib/seo/staticContent/ausbauFahrplan';
 import AusbauFahrplanPage from './page';
 
 describe('AusbauFahrplanPage', () => {
@@ -60,5 +61,21 @@ describe('AusbauFahrplanPage', () => {
       screen.getByRole('heading', { name: /Vergleich: Fenster & Lüftung/i, level: 3 })
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Vergleich: Dämmstoffe/i, level: 3 })).toBeInTheDocument();
+  });
+
+  it('hides decorative warning SVGs inside Typische Fehler headings from assistive technology', () => {
+    render(<AusbauFahrplanPage />);
+
+    const fehlerHeadings = screen.getAllByRole('heading', { name: 'Typische Fehler', level: 3 });
+    expect(fehlerHeadings).toHaveLength(AUSBAU_FAHRPLAN_STEPS.length);
+
+    for (const heading of fehlerHeadings) {
+      const svgs = heading.querySelectorAll('svg');
+      expect(svgs).toHaveLength(1);
+      for (const svg of svgs) {
+        expect(svg).toHaveAttribute('aria-hidden', 'true');
+        expect(svg).toHaveAttribute('focusable', 'false');
+      }
+    }
   });
 });

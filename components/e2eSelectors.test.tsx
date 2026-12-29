@@ -66,15 +66,19 @@ const REQUIRED_TESTIDS = [
 
 /**
  * Ein Selektor gilt als vorhanden, wenn er entweder als literales Attribut im
- * JSX steht (`data-testid="action-bom"`) oder als Deklaration im
- * Aktionsmodell (`testId: 'action-bom'`). Menüeinträge tragen die Kennung im
- * Datenobjekt; gerendert wird sie über `data-testid={item.testId}` — für die
- * E2E-Suite ist beides gleichwertig, weil im DOM dasselbe Attribut entsteht.
+ * JSX steht (`data-testid="action-bom"`), als `testId`-Prop an eine
+ * Wrapper-Komponente wie `ToolButton` übergeben wird (`testId="toolbar-undo"`)
+ * oder als Deklaration im Aktionsmodell (`testId: 'action-bom'`). Menüeinträge
+ * tragen die Kennung im Datenobjekt; gerendert wird sie über
+ * `data-testid={item.testId}` — für die E2E-Suite ist alles gleichwertig,
+ * weil im DOM dasselbe Attribut entsteht.
  */
 function hasTestId(sources: string, id: string): boolean {
   if (
     sources.includes(`data-testid="${id}"`) ||
     sources.includes(`data-testid={'${id}'}`) ||
+    sources.includes(`testId="${id}"`) ||
+    sources.includes(`testId={'${id}'}`) ||
     sources.includes(`testId: '${id}'`)
   ) {
     return true;

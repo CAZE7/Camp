@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, FileText, Lock, Pencil } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, Copy, FileText, Frame, Lock, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
+import { siteUrl } from '@/lib/site';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { buildShareUrl, type ShareLinkMode } from '../../../store/sharePlan';
 import { bomToForumMarkdown } from '../utils/bom';
@@ -21,6 +22,14 @@ interface ShareSnapshot extends PlanExportSnapshot {
 }
 
 const SHARE_COPY_ERROR_MESSAGE = 'Zwischenablage nicht verfügbar — bitte den Text unten manuell kopieren.';
+const PINTEREST_EXPORT_CIRCUITS_HINT =
+  'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).';
+
+export function resolveShareBaseUrl(): string {
+  return typeof window !== 'undefined'
+    ? `${window.location.origin}${window.location.pathname}`
+    : siteUrl('/planer/');
+}
 
 /**
  * „Teilen & Forum-Export“-Dialog:
@@ -29,11 +38,22 @@ const SHARE_COPY_ERROR_MESSAGE = 'Zwischenablage nicht verfügbar — bitte den 
  *  - Direkt kopierbare deutsche Forum-Zusammenfassung (Markdown) mit Bauteilen,
  *    Kabelquerschnitten, Sicherungen, Eckdaten, offenen Warnungen und dem
  *    schreibgeschützten Link.
+ *  - Hochformat-Export als 1000×1500-Pinterest-Pin (Teilen-Menü oder Download).
  */
 export function SharePlanModal() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ShareLinkMode>('readonly');
   const [snapshot, setSnapshot] = useState<ShareSnapshot | null>(null);
+  const [exportingPinterest, setExportingPinterest] = useState(false);
+  const [pinterestFeedback, setPinterestFeedback] = useState<{
+    type: 'success' | 'error' | 'info';
+    message: string;
+  } | null>(null);
+  const [pinterestStatusMessage, setPinterestStatusMessage] = useState('');
+  const exportInFlightRef = useRef(false);
+  const viewMode = usePlannerStore((state) => state.viewMode);
+  const planView = usePlannerStore((state) => state.planView ?? 'detail');
+  const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
   const {
     copiedTarget,
     statusMessage: copyStatusMessage,
@@ -71,12 +91,27 @@ export function SharePlanModal() {
       let urlError: string | null = null;
 
       if (!exportSnapshot.empty) {
-        const { viewMode, season, nodes, edges, waterNodes, waterEdges } = state;
-        const planPayload = { viewMode, season, nodes, edges, waterNodes, waterEdges };
-        const base =
-          typeof window !== 'undefined'
-            ? `${window.location.origin}${window.location.pathname}`
-            : 'https://camper-elektrik.de/planer/';
+        const {
+          viewMode,
+          season,
+          energyBalanceRegionId,
+          energyBalanceMonth,
+          nodes,
+          edges,
+          waterNodes,
+          waterEdges,
+        } = state;
+        const planPayload = {
+          viewMode,
+          season,
+          energyBalanceRegionId,
+          energyBalanceMonth,
+          nodes,
+          edges,
+          waterNodes,
+          waterEdges,
+        };
+        const base = resolveShareBaseUrl();
         try {
           [roUrl, editUrl] = await Promise.all([
             buildShareUrl(planPayload, base, { readOnly: true }),
@@ -98,6 +133,8 @@ export function SharePlanModal() {
       });
       setMode('readonly');
       resetCopyState();
+      setPinterestFeedback(null);
+      setPinterestStatusMessage('');
       setOpen(true);
     };
 
@@ -122,6 +159,7 @@ export function SharePlanModal() {
 
   const copyText = (text: string, target: 'url' | 'markdown') => {
     if (!text) return;
+    setPinterestStatusMessage('');
     void copyToClipboard({
       target,
       text,
@@ -133,12 +171,59 @@ export function SharePlanModal() {
     });
   };
 
+  const handleExportPinterest = useCallback(async () => {
+    const current = usePlannerStore.getState();
+    const activeNodes = current.viewMode === 'water' ? current.waterNodes : current.nodes;
+    if (activeNodes.length === 0) {
+      const emptyFeedback = {
+        type: 'info' as const,
+        message: 'Nichts zu exportieren — platziere zuerst Komponenten.',
+      };
+      setPinterestFeedback(emptyFeedback);
+      setPinterestStatusMessage(emptyFeedback.message);
+      return;
+    }
+    if (current.viewMode === 'electric' && current.planView === 'circuits') {
+      const circuitsFeedback = {
+        type: 'info' as const,
+        message: PINTEREST_EXPORT_CIRCUITS_HINT,
+      };
+      setPinterestFeedback(circuitsFeedback);
+      setPinterestStatusMessage(circuitsFeedback.message);
+      return;
+    }
+    if (exportInFlightRef.current) return;
+    exportInFlightRef.current = true;
+    setExportingPinterest(true);
+    setPinterestFeedback(null);
+    setPinterestStatusMessage('Pinterest-Pin wird erstellt…');
+    try {
+      const { exportPlanImage } = await import('../utils/exportPlanImage');
+      const result = await exportPlanImage('pinterest');
+      setPinterestFeedback(result);
+      setPinterestStatusMessage(result.message);
+    } catch {
+      const fallbackError = {
+        type: 'error' as const,
+        message: 'Pinterest-Pin-Export fehlgeschlagen. Bitte versuche es erneut.',
+      };
+      setPinterestFeedback(fallbackError);
+      setPinterestStatusMessage(fallbackError.message);
+    } finally {
+      exportInFlightRef.current = false;
+      setExportingPinterest(false);
+    }
+  }, []);
+
+  const pinterestDisabled = Boolean(snapshot?.empty) || isCircuitsView || exportingPinterest;
+  const liveStatusMessage = pinterestStatusMessage || copyStatusMessage;
+
   return (
     <AccessibleDialog
       open={open}
       onClose={() => setOpen(false)}
       title="Teilen & Forum-Export"
-      description="Erstelle einen Link zum Plan oder kopiere eine kompakte Markdown-Zusammenfassung für Camper-Foren."
+      description="Erstelle einen Link zum Plan, kopiere eine kompakte Markdown-Zusammenfassung für Camper-Foren oder exportiere einen Pinterest-Pin."
       className="min-h-0 max-w-2xl min-w-0"
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-5">
@@ -149,7 +234,7 @@ export function SharePlanModal() {
           data-testid="share-copy-status"
           className="sr-only"
         >
-          {copyStatusMessage}
+          {liveStatusMessage}
         </div>
         {snapshot?.empty ? (
           <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
@@ -158,97 +243,109 @@ export function SharePlanModal() {
         ) : (
           <>
             {/* Freigabe-Modus */}
-            <section className="flex flex-col gap-2" aria-labelledby="share-mode-label">
-              <span
-                id="share-mode-label"
-                className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-              >
-                Freigabe-Modus
-              </span>
-              <RadioCardGroup<ShareLinkMode>
-                value={mode}
-                onChange={(nextMode) => {
-                  setMode(nextMode);
-                  clearCopied('url');
-                }}
-                aria-labelledby="share-mode-label"
-                className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-2"
-              >
-                <RadioCardOption
-                  value="readonly"
-                  data-testid="share-mode-ro"
-                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
-                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
-                  unselectedClassName="text-muted-foreground hover:text-foreground"
+            {!snapshot?.urlError && (
+              <section className="flex flex-col gap-2" aria-labelledby="share-mode-label">
+                <span
+                  id="share-mode-label"
+                  className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
                 >
-                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Nur-Lese-Link (für Foren)
-                </RadioCardOption>
-                <RadioCardOption
-                  value="editable"
-                  data-testid="share-mode-edit"
-                  className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
-                  selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
-                  unselectedClassName="text-muted-foreground hover:text-foreground"
+                  Freigabe-Modus
+                </span>
+                <RadioCardGroup<ShareLinkMode>
+                  value={mode}
+                  onChange={(nextMode) => {
+                    setMode(nextMode);
+                    clearCopied('url');
+                  }}
+                  aria-labelledby="share-mode-label"
+                  className="grid grid-cols-1 gap-1.5 rounded-lg border border-border bg-muted/40 p-1 sm:grid-cols-2"
                 >
-                  <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Bearbeitbarer Link
-                </RadioCardOption>
-              </RadioCardGroup>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {mode === 'readonly'
-                  ? 'Ideal für Forenbeiträge: Helfer sehen deinen Plan schreibgeschützt, ohne dass ihr eigener lokaler Plan überschrieben wird.'
-                  : 'Empfänger können den Plan nach Rückfrage direkt übernehmen, anpassen und als neuen Link zurückschicken.'}
-              </p>
-            </section>
+                  <RadioCardOption
+                    value="readonly"
+                    data-testid="share-mode-ro"
+                    className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                    selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                    unselectedClassName="text-muted-foreground hover:text-foreground"
+                  >
+                    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Nur-Lese-Link (für Foren)
+                  </RadioCardOption>
+                  <RadioCardOption
+                    value="editable"
+                    data-testid="share-mode-edit"
+                    className="flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm"
+                    selectedClassName="bg-card text-foreground shadow-xs ring-1 ring-border"
+                    unselectedClassName="text-muted-foreground hover:text-foreground"
+                  >
+                    <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Bearbeitbarer Link
+                  </RadioCardOption>
+                </RadioCardGroup>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {mode === 'readonly'
+                    ? 'Ideal für Forenbeiträge: Helfer sehen deinen Plan schreibgeschützt, ohne dass ihr eigener lokaler Plan überschrieben wird.'
+                    : 'Empfänger können den Plan nach Rückfrage direkt übernehmen, anpassen und als neuen Link zurückschicken.'}
+                </p>
+              </section>
+            )}
 
             {/* Freigabe-URL */}
             <section className="flex flex-col gap-1.5">
-              <label
-                htmlFor="share-plan-url-input"
-                className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-              >
-                Freigabe-URL
-              </label>
               {snapshot?.urlError ? (
-                <div role="alert" className="warn-card warn-card-warning p-3 text-xs">
-                  {snapshot.urlError}
-                </div>
+                <>
+                  <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                    Freigabe-URL
+                  </span>
+                  <div role="alert" className="warn-card warn-card-warning p-3 text-xs">
+                    {snapshot.urlError}
+                  </div>
+                </>
               ) : (
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    id="share-plan-url-input"
-                    data-testid="share-url-input"
-                    type="text"
-                    readOnly
-                    value={activeUrl}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="min-h-10 flex-1 rounded-md border border-border bg-muted/30 px-3 font-mono text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-testid="share-copy-url"
-                    onClick={() => copyText(activeUrl, 'url')}
-                    disabled={!activeUrl}
-                    className="min-h-10 shrink-0 gap-1.5"
+                <>
+                  <label
+                    htmlFor="share-plan-url-input"
+                    className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
                   >
-                    {copiedUrl ? (
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-4 w-4" aria-hidden="true" />
-                    )}
-                    {copiedUrl ? 'Link kopiert!' : 'Link kopieren'}
-                  </Button>
-                </div>
+                    Freigabe-URL
+                  </label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      id="share-plan-url-input"
+                      data-testid="share-url-input"
+                      type="text"
+                      readOnly
+                      value={activeUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="min-h-10 flex-1 rounded-md border border-control-border bg-muted/30 px-3 font-mono text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid="share-copy-url"
+                      onClick={() => copyText(activeUrl, 'url')}
+                      disabled={!activeUrl}
+                      className="min-h-10 shrink-0 gap-1.5"
+                    >
+                      {copiedUrl ? (
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      {copiedUrl ? 'Link kopiert!' : 'Link kopieren'}
+                    </Button>
+                  </div>
+                </>
               )}
             </section>
 
             {/* Forum-Zusammenfassung (Markdown) */}
             <section className="flex flex-col gap-2 border-t border-border pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                <span
+                  id="share-markdown-preview-label"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                >
                   <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                   Forum-Zusammenfassung (Markdown)
                 </span>
@@ -266,23 +363,86 @@ export function SharePlanModal() {
               </div>
               <pre
                 data-testid="share-markdown-preview"
-                className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
+                tabIndex={0}
+                role="region"
+                aria-labelledby="share-markdown-preview-label"
+                className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
               >
                 {forumMarkdown}
               </pre>
             </section>
 
+            {/* Pinterest-Pin-Export */}
+            <section
+              className="flex flex-col gap-2 border-t border-border pt-4"
+              aria-labelledby="share-pinterest-label"
+            >
+              <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span
+                    id="share-pinterest-label"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-foreground uppercase"
+                  >
+                    <Frame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Pinterest-Pin (2:3, 1000 × 1500)
+                  </span>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Exportiert deinen Plan als Hochformat-Karte mit Kennzahlen — auf Mobilgeräten direkt fürs
+                    Teilen-Menü oder als PNG-Datei zum Hochladen bei Pinterest.
+                  </p>
+                  {isCircuitsView && (
+                    <p data-testid="share-pinterest-circuits-hint" className="text-xs text-muted-foreground">
+                      {PINTEREST_EXPORT_CIRCUITS_HINT}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="share-export-pinterest"
+                  onClick={() => void handleExportPinterest()}
+                  disabled={pinterestDisabled}
+                  title={isCircuitsView ? PINTEREST_EXPORT_CIRCUITS_HINT : undefined}
+                  className="min-h-11 shrink-0 gap-1.5"
+                >
+                  <Frame className="h-4 w-4" aria-hidden="true" />
+                  {exportingPinterest ? 'Pinterest-Pin wird erstellt…' : 'Pinterest-Pin exportieren'}
+                </Button>
+              </div>
+              {pinterestFeedback &&
+                (pinterestFeedback.type === 'error' ? (
+                  <div role="alert" className="warn-card warn-card-warning p-3 text-xs">
+                    {pinterestFeedback.message}
+                  </div>
+                ) : (
+                  <p
+                    data-testid="share-pinterest-feedback"
+                    className="text-xs leading-relaxed text-muted-foreground"
+                  >
+                    {pinterestFeedback.message}
+                  </p>
+                ))}
+            </section>
+
             {copyError && (
-              <div role="alert" className="warn-card warn-card-warning p-3 text-xs">
+              <div role="alert" className="warn-card warn-card-warning flex-col p-3 text-xs">
                 <p className="font-semibold">{copyError}</p>
                 {fallbackText && (
-                  <textarea
-                    readOnly
-                    value={fallbackText}
-                    rows={4}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="mt-2 w-full rounded border border-border bg-card p-2 font-mono text-xs"
-                  />
+                  <>
+                    <label htmlFor="share-copy-fallback" className="mt-2 block text-xs text-muted-foreground">
+                      Alternativ zum manuellen Kopieren (bereits vorausgewählt):
+                    </label>
+                    <textarea
+                      id="share-copy-fallback"
+                      data-testid="share-copy-fallback"
+                      readOnly
+                      value={fallbackText}
+                      rows={4}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="mt-1 w-full rounded border border-control-border bg-card p-2 font-mono text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    />
+                  </>
                 )}
               </div>
             )}

@@ -886,7 +886,7 @@ export function EblRetrofitWizard({
                         unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
                       >
                         <span className="font-mono text-sm">{ah} Ah</span>
-                        <span className="text-[10px] opacity-80">{((ah * 12.8) / 1000).toFixed(1)} kWh</span>
+                        <span className="text-[10px]">{((ah * 12.8) / 1000).toFixed(1)} kWh</span>
                       </RadioCardOption>
                     ))}
                   </RadioCardGroup>
@@ -913,7 +913,7 @@ export function EblRetrofitWizard({
                         unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
                       >
                         <span className="font-mono text-sm">{amps === 0 ? 'Ohne' : `${amps} A`}</span>
-                        <span className="text-[10px] opacity-80">
+                        <span className="text-[10px]">
                           {amps === 0
                             ? 'Nur EBL'
                             : amps === 30

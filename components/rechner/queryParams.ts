@@ -18,6 +18,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { BatteryChemistry } from '@/lib/batterySizing';
 import type { InverterLoadCategory } from '@/lib/inverterSizing';
 import type { LadeboosterChemistry } from '@/lib/ladeboosterSizing';
+import type { SolarMonth, SolarRegionId } from '@/lib/solarIrradiance';
 
 const subscribeNoop = () => () => {};
 const getServerSearch = () => '';
@@ -162,21 +163,56 @@ export interface SolarSizingQueryValues {
   panelRaw?: string;
   derateRaw?: string;
   winter?: boolean;
+  region?: SolarRegionId;
+  month?: SolarMonth;
+}
+
+const DEFAULT_ALLOWED_SOLAR_REGIONS: readonly SolarRegionId[] = [
+  'scandinavia',
+  'northern_germany',
+  'central_europe',
+  'alpine',
+  'southern_europe',
+];
+
+function parseMonthParam(params: URLSearchParams, key: string): SolarMonth | undefined {
+  const raw = params.get(key);
+  if (raw === null) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed === '') return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 12) return undefined;
+  return parsed as SolarMonth;
 }
 
 export function parseSolarSizingQuery(
   search: string,
-  allowedVoltages: readonly number[]
+  allowedVoltages: readonly number[],
+  allowedRegions: readonly SolarRegionId[] = DEFAULT_ALLOWED_SOLAR_REGIONS
 ): SolarSizingQueryValues {
   if (!search) return {};
   const params = new URLSearchParams(search);
+  const winterDesignFlag = parseBooleanParam(params, 'winterDesign');
+  const legacyWinterFlag = parseBooleanParam(params, 'winter');
+  const winter = winterDesignFlag ?? legacyWinterFlag;
+
+  const parsedRegion = parseStringEnumParam(params.get('region'), allowedRegions);
+  const parsedMonth = parseMonthParam(params, 'month');
+
+  // Abwärtskompatibilität: `winter=1` bzw. `winterDesign=true`/`1` ohne explizite
+  // Region/Monat bildet auf Mitteleuropa Dezember (0,63 kWh/kWp/Tag) ab.
+  const region: SolarRegionId | undefined = parsedRegion ?? (winter === true ? 'central_europe' : undefined);
+  const month: SolarMonth | undefined = parsedMonth ?? (winter === true ? 12 : undefined);
+
   return {
     energyRaw: parseNumericParam(params, 'dailyEnergyWh'),
     yieldRaw: parseNumericParam(params, 'yieldKwhPerKwpDay'),
     voltage: parseNumberEnumParam(params, 'systemVoltageV', allowedVoltages),
     panelRaw: parseNumericParam(params, 'panelWatts'),
     derateRaw: parseNumericParam(params, 'deratePercent'),
-    winter: parseBooleanParam(params, 'winterDesign'),
+    winter,
+    ...(region !== undefined ? { region } : {}),
+    ...(month !== undefined ? { month } : {}),
   };
 }
 
@@ -320,21 +356,33 @@ export function serializeBatterySizingQuery(values: BatterySizingQueryInput): st
 
 export interface SolarSizingQueryInput {
   dailyEnergyWh: number;
-  yieldKwhPerKwpDay: number;
+  yieldKwhPerKwpDay?: number;
+  region?: SolarRegionId;
+  month?: SolarMonth;
   systemVoltageV: number;
   panelWatts: number;
   deratePercent: number;
-  winterDesign: boolean;
+  winterDesign?: boolean;
 }
 
 export function serializeSolarSizingQuery(values: SolarSizingQueryInput): string {
   const params = new URLSearchParams();
   params.set('dailyEnergyWh', String(values.dailyEnergyWh));
-  params.set('yieldKwhPerKwpDay', String(values.yieldKwhPerKwpDay));
+  if (values.region !== undefined) {
+    params.set('region', values.region);
+  }
+  if (values.month !== undefined) {
+    params.set('month', String(values.month));
+  }
+  if (values.yieldKwhPerKwpDay !== undefined) {
+    params.set('yieldKwhPerKwpDay', String(values.yieldKwhPerKwpDay));
+  }
   params.set('systemVoltageV', String(values.systemVoltageV));
   params.set('panelWatts', String(values.panelWatts));
   params.set('deratePercent', String(values.deratePercent));
-  params.set('winterDesign', values.winterDesign ? 'true' : 'false');
+  if (values.winterDesign !== undefined) {
+    params.set('winterDesign', values.winterDesign ? 'true' : 'false');
+  }
   return toQueryString(params);
 }
 

@@ -1,19 +1,36 @@
 import React from 'react';
 import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import Inspector from '../Inspector';
+import type { PlannerState } from '../../store/slices/types';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { selectPlannerCapabilities, selectPlannerContentCapabilities } from '../../store/plannerCapabilities';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../lib/store';
 import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
 import { useDashboardMetrics } from './hooks/useDashboardMetrics';
+import { useRevisionGatedSnapshot } from './hooks/useRevisionGatedSnapshot';
 import { getCableRoute } from '../edges/utils/cableRouteStore';
 
-export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean } = {}) {
+const EMPTY_NODES: PlannerState['nodes'] = [];
+const EMPTY_EDGES: PlannerState['edges'] = [];
+const EMPTY_WATER_NODES: PlannerState['waterNodes'] = [];
+const EMPTY_WATER_EDGES: PlannerState['waterEdges'] = [];
+
+function readInspectorGraph(state: PlannerState) {
+  return {
+    nodes: state.nodes ?? EMPTY_NODES,
+    waterNodes: state.waterNodes ?? EMPTY_WATER_NODES,
+    edges: state.edges ?? EMPTY_EDGES,
+    waterEdges: state.waterEdges ?? EMPTY_WATER_EDGES,
+  };
+}
+
+function selectInspectorGraphInvalidationKey(state: PlannerState): string {
+  return `${state.viewMode}:${state.electricalRevision ?? 0}:${state.nodes?.length ?? 0}:${state.edges?.length ?? 0}:${state.waterNodes?.length ?? 0}:${state.waterEdges?.length ?? 0}`;
+}
+
+function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
   const {
-    nodes,
-    waterNodes,
-    edges,
-    waterEdges,
     rawElectricalRevision,
     electricalRevision,
     viewMode,
@@ -29,24 +46,19 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     handleChangeFuseI2,
     handleChangeAcProtection,
     setEdgeIntent,
+    setEdgeLockedWaypoints,
     reconnectEdge,
     deleteSelected,
     duplicateSelected,
     alignSelectedNodes,
     distributeSelectedNodes,
     updateNodeData,
-    isInspectorOpen,
-    toggleInspector,
     readOnlyShare,
     vehicleTemplateId,
     setVehicleTemplateId,
     autoWireSystem,
   } = usePlannerStore(
     useShallow((state) => ({
-      nodes: state.nodes,
-      waterNodes: state.waterNodes,
-      edges: state.edges,
-      waterEdges: state.waterEdges,
       rawElectricalRevision: state.electricalRevision,
       electricalRevision: state.electricalRevision ?? 0,
       viewMode: state.viewMode,
@@ -62,14 +74,13 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
       handleChangeFuseI2: state.handleChangeFuseI2,
       handleChangeAcProtection: state.handleChangeAcProtection,
       setEdgeIntent: state.setEdgeIntent,
+      setEdgeLockedWaypoints: state.setEdgeLockedWaypoints,
       reconnectEdge: state.reconnectEdge,
       deleteSelected: state.deleteSelected,
       duplicateSelected: state.duplicateSelected,
       alignSelectedNodes: state.alignSelectedNodes,
       distributeSelectedNodes: state.distributeSelectedNodes,
       updateNodeData: state.updateNodeData,
-      isInspectorOpen: state.isInspectorOpen,
-      toggleInspector: state.toggleInspector,
       readOnlyShare: state.readOnlyShare,
       vehicleTemplateId: state.vehicleTemplateId ?? null,
       setVehicleTemplateId: state.setVehicleTemplateId,
@@ -77,21 +88,34 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     }))
   );
 
+  const { snapshot: graph } = useRevisionGatedSnapshot(
+    'contentRevision',
+    readInspectorGraph,
+    selectInspectorGraphInvalidationKey
+  );
+  const { nodes, waterNodes, edges, waterEdges } = graph;
+
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts);
 
-  const domainEdges = viewMode === 'water' ? (waterEdges ?? []) : edges;
-  const domainNodes = viewMode === 'water' ? waterNodes : nodes;
-  const domainEdgeIds = new Set(domainEdges.map((e) => e.id));
-  const domainNodeIds = new Set(domainNodes.map((n) => n.id));
+  const { domainSelectedEdges, domainSelectedNodes, selectedEdge, selectedNode } = React.useMemo(() => {
+    const domainEdges = viewMode === 'water' ? waterEdges : edges;
+    const domainNodes = viewMode === 'water' ? waterNodes : nodes;
+    const domainEdgeIds = new Set(domainEdges.map((e) => e.id));
+    const domainNodeIds = new Set(domainNodes.map((n) => n.id));
 
-  const domainSelectedEdges = selectedEdges.filter((e) => domainEdgeIds.has(e.id));
-  const domainSelectedNodes = selectedNodes.filter((n) => domainNodeIds.has(n.id));
+    const filteredEdges = selectedEdges.filter((e) => domainEdgeIds.has(e.id));
+    const filteredNodes = selectedNodes.filter((n) => domainNodeIds.has(n.id));
 
-  const selectedEdgeId = domainSelectedEdges.at(0)?.id ?? null;
-  const selectedNodeId = domainSelectedNodes.at(0)?.id ?? null;
+    const edgeId = filteredEdges.at(0)?.id ?? null;
+    const nodeId = filteredNodes.at(0)?.id ?? null;
 
-  const selectedEdge = domainEdges.find((e) => e.id === selectedEdgeId) ?? null;
-  const selectedNode = domainNodes.find((n) => n.id === selectedNodeId) ?? null;
+    return {
+      domainSelectedEdges: filteredEdges,
+      domainSelectedNodes: filteredNodes,
+      selectedEdge: domainEdges.find((e) => e.id === edgeId) ?? null,
+      selectedNode: domainNodes.find((n) => n.id === nodeId) ?? null,
+    };
+  }, [viewMode, waterEdges, edges, waterNodes, nodes, selectedEdges, selectedNodes]);
 
   const singleLineProjection = React.useMemo(
     () =>
@@ -127,12 +151,76 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
     electricalRevision: rawElectricalRevision,
     includeEnergyBalance: false,
   });
+  const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const contentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
+
   const handleChangeIntent = React.useCallback(
     (id: string, intent: 'auto' | 'user' | 'locked') => {
       const waypoints = intent === 'locked' ? getCableRoute(id)?.waypoints : undefined;
       setEdgeIntent(id, intent, waypoints);
     },
     [setEdgeIntent]
+  );
+
+  return (
+    /* Die Spaltenbreite setzt der Container in PlannerInner (Slide-over vs.
+       Spalte); hier füllt das Panel nur noch den zugewiesenen Platz. */
+    <div className="relative z-chrome flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-surface-panel">
+      <div className="h-full w-full">
+        <Inspector
+          selectedEdge={selectedEdge}
+          selectedNode={selectedNode}
+          selectedNodes={domainSelectedNodes}
+          selectedNodesCount={domainSelectedNodes.length}
+          selectedEdgesCount={domainSelectedEdges.length}
+          bundledConductorCount={bundledConductorCount}
+          multiSelectionBundledConductorCount={multiSelectionBundledConductorCount}
+          onChangeLength={handleChangeLength}
+          onChangeFuseSize={handleChangeFuseSize}
+          onChangeFuseOffset={handleChangeFuseOffset}
+          onChangeFuseType={handleChangeFuseType}
+          onChangeCableConditions={handleChangeCableConditions}
+          onChangeFuseI2={handleChangeFuseI2}
+          onChangeAcProtection={handleChangeAcProtection}
+          onChangeIntent={handleChangeIntent}
+          onChangeLockedWaypoints={
+            readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
+              ? undefined
+              : setEdgeLockedWaypoints
+          }
+          onReconnectEdge={
+            readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
+              ? undefined
+              : reconnectEdge
+          }
+          allowRouteReset={!(viewMode === 'electric' && planView === 'single-line')}
+          onAlign={alignSelectedNodes}
+          onDistribute={distributeSelectedNodes}
+          onDuplicate={capabilities.canEditGraphElements ? duplicateSelected : undefined}
+          onDelete={capabilities.canEditGraphElements ? deleteSelected : undefined}
+          onUpdateNodeData={updateNodeData}
+          edges={edges}
+          chargingTimeStr={metrics.chargingTimeStr}
+          calculatedSolarWatts={calculatedSolarWatts}
+          nodes={nodes}
+          viewMode={viewMode}
+          readOnly={readOnlyShare}
+          hideHeader={hideHeader}
+          vehicleTemplateId={vehicleTemplateId}
+          onChangeVehicleTemplateId={readOnlyShare ? undefined : setVehicleTemplateId}
+          onRecalculateCableLengths={contentCapabilities.canAutoWirePlan ? autoWireSystem : undefined}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean } = {}) {
+  const { isInspectorOpen, toggleInspector } = usePlannerStore(
+    useShallow((state) => ({
+      isInspectorOpen: state.isInspectorOpen,
+      toggleInspector: state.toggleInspector,
+    }))
   );
 
   return (
@@ -165,52 +253,7 @@ export function PlannerInspector({ hideHeader = false }: { hideHeader?: boolean 
         )}
       </button>
 
-      {/* Die Spaltenbreite setzt der Container in PlannerInner (Slide-over vs.
-          Spalte); hier füllt das Panel nur noch den zugewiesenen Platz. */}
-      <div className="relative z-chrome flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-surface-panel">
-        <div className="h-full w-full">
-          <Inspector
-            selectedEdge={selectedEdge}
-            selectedNode={selectedNode}
-            selectedNodes={domainSelectedNodes}
-            selectedNodesCount={domainSelectedNodes.length}
-            selectedEdgesCount={domainSelectedEdges.length}
-            bundledConductorCount={bundledConductorCount}
-            multiSelectionBundledConductorCount={multiSelectionBundledConductorCount}
-            onChangeLength={handleChangeLength}
-            onChangeFuseSize={handleChangeFuseSize}
-            onChangeFuseOffset={handleChangeFuseOffset}
-            onChangeFuseType={handleChangeFuseType}
-            onChangeCableConditions={handleChangeCableConditions}
-            onChangeFuseI2={handleChangeFuseI2}
-            onChangeAcProtection={handleChangeAcProtection}
-            onChangeIntent={handleChangeIntent}
-            onReconnectEdge={
-              readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
-                ? undefined
-                : reconnectEdge
-            }
-            allowRouteReset={!(viewMode === 'electric' && planView === 'single-line')}
-            onAlign={alignSelectedNodes}
-            onDistribute={distributeSelectedNodes}
-            onDuplicate={duplicateSelected}
-            onDelete={deleteSelected}
-            onUpdateNodeData={updateNodeData}
-            edges={edges}
-            chargingTimeStr={metrics.chargingTimeStr}
-            calculatedSolarWatts={calculatedSolarWatts}
-            nodes={nodes}
-            viewMode={viewMode}
-            readOnly={readOnlyShare}
-            hideHeader={hideHeader}
-            vehicleTemplateId={vehicleTemplateId}
-            onChangeVehicleTemplateId={readOnlyShare ? undefined : setVehicleTemplateId}
-            onRecalculateCableLengths={
-              readOnlyShare || viewMode === 'water' || nodes.length === 0 ? undefined : autoWireSystem
-            }
-          />
-        </div>
-      </div>
+      {isInspectorOpen && <PlannerInspectorBody hideHeader={hideHeader} />}
     </>
   );
 }

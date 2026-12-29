@@ -8,7 +8,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 15,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 0.2,
           "lengthIsAssumption": true
@@ -26,7 +25,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 15,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 2,
           "lengthIsAssumption": true
@@ -108,7 +106,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 1,
           "lengthIsAssumption": true
@@ -126,7 +123,6 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 3,
           "lengthIsAssumption": true
@@ -140,7 +136,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 2.5,
+          "crossSection": 4,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -160,7 +156,6 @@
           "dropWarning": false,
           "edgeDomain": "Solar",
           "fuseSize": 25,
-          "fuseType": "anl",
           "fuseWarning": false,
           "length": 5,
           "lengthIsAssumption": true
@@ -310,7 +305,7 @@
       "auto:3:smart-shunt": 0.041,
       "auto:4:batterie-hauptschalter": 0.041,
       "battery-1": 0,
-      "cons-fridge": 0.35,
+      "cons-fridge": 0.326,
       "mppt-1": 0,
       "solar-1": 0
     },
@@ -324,8 +319,8 @@
       "e-auto-5": 5,
       "e-auto-6": 5,
       "e-auto-7": 5,
-      "e-auto-8": 0,
-      "e-auto-9": 0
+      "e-auto-8": 11.11,
+      "e-auto-9": 11.11
     },
     "systemVoltage": 12.8
   },

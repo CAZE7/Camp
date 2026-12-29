@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AC_MODEL_VOLTAGE_V,
+  STANDARD_MCB_RATINGS_A,
   UPSTREAM_IMPEDANCE_ASSUMPTION_OHM,
   UPSTREAM_IMPEDANCE_MIN_OHM,
   acCableComposition,
@@ -87,8 +88,9 @@ describe('cableLoopContributionOhm — Phase hin, PE zurück', () => {
 });
 
 describe('acSourceKindOf', () => {
-  it('Wechselrichter ist elektronisch begrenzt, Landstrom und Netzvorrangschaltung sind TN-Referenz', () => {
+  it('Wechselrichter und Powerstation sind elektronisch begrenzt, Landstrom und Netzvorrangschaltung sind TN-Referenz', () => {
     expect(acSourceKindOf('inverter')).toBe('inverter');
+    expect(acSourceKindOf('powerstation')).toBe('inverter');
     expect(acSourceKindOf('shorePower')).toBe('shore');
     expect(acSourceKindOf('acdcCharger')).toBe('shore');
     expect(acSourceKindOf('transferSwitch')).toBe('shore');
@@ -408,13 +410,47 @@ describe('evaluateAcEdgeProtection — Abschaltvermögen erreichbar (AUDIT N1)',
     }
   });
 
-  it('die Schleifenimpedanz-Prüfung rechnet weiter mit 0,8 Ω (kein Zweckwechsel der Annahme)', () => {
+  it('die Schleifenimpedanz-Prüfung rechnet ohne angegebenen I_k weiter mit 0,8 Ω (kein Zweckwechsel der Annahme)', () => {
     // N1 ergänzt einen zweiten Term für das Abschaltvermögen. Die
-    // AbschaltBEDINGUNG (Zs·Ia ≤ U0) bleibt gegen die typische Einspeisung
-    // gerechnet — sie würde sonst jede kurze Leitung auf „fail" stellen.
+    // AbschaltBEDINGUNG (Zs·Ia ≤ U0) bleibt ohne gemessenen I_k gegen die
+    // typische Einspeisung gerechnet — sie würde sonst jede kurze Leitung auf „fail" stellen.
     const assessed = evaluateAcEdgeProtection({ ...params, descriptor: mcb(6) });
     expect(assessed.zsEstimateOhm).toBeCloseTo(UPSTREAM_IMPEDANCE_ASSUMPTION_OHM + assessed.cableLoopOhm, 9);
     expect(assessed.verdict).toBe('ok-with-assumption');
+  });
+
+  it('leitet vorgelagerte Impedanz aus einem schwachen angegebenen I_k (150 A) ab und meldet fail für C16', () => {
+    // 230 V / 150 A = 1,5333 Ω + 2 m × 2,5 mm² (0,028 Ω) = 1,5613 Ω > Zs,max(C16) = 0,9583 Ω.
+    const assessed = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: { kind: 'mcb', characteristic: 'C', breakingCapacityKA: 6 },
+      lengthM: 2,
+      crossSection: 2.5,
+      sourceKind: 'shore',
+      supplyProspectiveIkA: 150,
+    });
+    expect(assessed.verdict).toBe('fail');
+    expect(assessed.zsEstimateOhm).toBeCloseTo(AC_MODEL_VOLTAGE_V / 150 + 0.028, 9);
+    expect(assessed.zsEstimateOhm!).toBeGreaterThan(assessed.zsMaxOhm!);
+    expect(assessed.prospectiveIkA).toBe(150);
+    expect(assessed.prospectiveIkUpperBoundA).toBe(150);
+    expect(assessed.prospectiveIkSource).toBe('declared');
+    expect(assessed.limitation).toBeUndefined();
+    expect(assessed.reason).toContain('1.53 Ω');
+    expect(assessed.reason).not.toContain(`vorgelagert ≈ ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω`);
+  });
+
+  it('nennt bei angegebenem starkem I_k die abgeleitete Netzimpedanz im Begründungstext statt 0,8 Ω', () => {
+    const assessed = evaluateAcEdgeProtection({
+      ...params,
+      descriptor: mcb(10),
+      supplyProspectiveIkA: 6000,
+    });
+    const expectedUpstream = AC_MODEL_VOLTAGE_V / 6000;
+    expect(assessed.verdict).toBe('ok-with-assumption');
+    expect(assessed.zsEstimateOhm).toBeCloseTo(expectedUpstream + assessed.cableLoopOhm, 9);
+    expect(assessed.reason).toContain(`vorgelagert ≈ ${expectedUpstream.toFixed(2)} Ω`);
+    expect(assessed.reason).not.toContain(`vorgelagert ≈ ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω`);
   });
 });
 
@@ -428,5 +464,15 @@ describe('describeAcProtection', () => {
     );
     expect(describeAcProtection(undefined)).toBe('nicht angegeben');
     expect(describeAcProtection({ kind: 'mcb' })).toBe('nicht angegeben');
+  });
+});
+
+describe('STANDARD_MCB_RATINGS_A (IEC 60898-1)', () => {
+  it('enthält ausschließlich gängige europäische LS-Nennströme in streng aufsteigender Reihenfolge', () => {
+    expect(STANDARD_MCB_RATINGS_A).toEqual([6, 10, 13, 16, 20, 25, 32, 40, 50, 63]);
+    expect(STANDARD_MCB_RATINGS_A).not.toContain(15);
+    for (let i = 1; i < STANDARD_MCB_RATINGS_A.length; i += 1) {
+      expect(STANDARD_MCB_RATINGS_A[i]!).toBeGreaterThan(STANDARD_MCB_RATINGS_A[i - 1]!);
+    }
   });
 });

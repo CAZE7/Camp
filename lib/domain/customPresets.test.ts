@@ -533,4 +533,63 @@ describe('lib/domain/customPresets', () => {
     const afterSecondMerge = mergeImportedCustomPresets(sanitized.presets, mergeStorage);
     expect(afterSecondMerge).toHaveLength(1);
   });
+
+  it('formats powerstation specs summaries and derives supportedVoltages from nominalVoltage', () => {
+    const summary = deriveSpecsSummary(
+      'powerstation',
+      {
+        capacityWh: 2048,
+        chemistry: 'LiFePO4',
+        continuousPower: 2400,
+        maxPvVoltage: 60,
+      },
+      [12]
+    );
+    expect(summary).toBe('2048 Wh · LiFePO4 · 2400 W AC · 60 V PV · 12 V');
+    expect(
+      deriveSpecsSummary('powerstation', {
+        capacityWh: 1024,
+        chemistry: 'LiFePO4',
+        continuousPower: 1800,
+      })
+    ).toBe('1024 Wh · LiFePO4 · 1800 W AC');
+
+    const draft12 = buildCustomPresetDraftFromNode({
+      type: 'powerstation',
+      data: {
+        label: 'Meine 12V Powerstation',
+        manufacturer: 'EcoFlow',
+        model: 'DELTA 2 Max',
+        capacityWh: 2048,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        continuousPower: 2400,
+        chargerEfficiency: 88,
+        acSourceId: 'shore-1',
+      },
+    });
+    expect(draft12?.supportedVoltages).toEqual([12]);
+    expect(draft12?.data.chargerEfficiency).toBe(88);
+    expect(draft12?.data).not.toHaveProperty('acSourceId');
+
+    const draft24 = buildCustomPresetDraftFromNode({
+      type: 'powerstation',
+      data: {
+        label: 'Meine 24V Powerstation',
+        nominalVoltage: 25.6,
+        capacityWh: 3000,
+      },
+    });
+    expect(draft24?.supportedVoltages).toEqual([24]);
+
+    const draft48 = buildCustomPresetDraftFromNode({
+      type: 'powerstation',
+      data: {
+        label: 'Meine 48V Powerstation',
+        nominalVoltage: 51.2,
+        capacityWh: 4096,
+      },
+    });
+    expect(draft48?.supportedVoltages).toEqual([48]);
+  });
 });

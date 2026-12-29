@@ -44,8 +44,8 @@ export function getTerminalPinLabel(nodeType: string, handleId: string, handleTy
     if (handleId === 'dc_in_plus') return 'DC+';
     if (handleId === 'dc_in_minus') return 'DC−';
     if (handleId === 'ac_in') return 'AC-In';
-    if (handleId === 'dc_out_plus') return '12V+';
-    if (handleId === 'dc_out_minus') return '12V−';
+    if (handleId === 'dc_out_plus') return 'DC-Out+';
+    if (handleId === 'dc_out_minus') return 'DC-Out−';
     if (handleId === 'ac_out') return '230V';
   }
   if (nodeType === 'fusedBusbar') {
@@ -59,7 +59,7 @@ export function getTerminalPinLabel(nodeType: string, handleId: string, handleTy
   if (domain === 'Solar') {
     return handleId === 'minus' ? 'PV−' : 'PV+';
   }
-  if (nodeType === 'ground') return 'PE';
+  if (nodeType === 'ground') return 'GND';
   return handleId === 'minus' ? '−' : '+';
 }
 
@@ -83,8 +83,8 @@ export function getTerminalAccessibleLabel(
     if (handleId === 'dc_in_plus') return 'DC-In Plus – Ladeeingang';
     if (handleId === 'dc_in_minus') return 'DC-In Minus – Ladeeingang';
     if (handleId === 'ac_in') return 'AC-In – 230V Landstrom';
-    if (handleId === 'dc_out_plus') return '12V Out Plus – DC-Ausgang';
-    if (handleId === 'dc_out_minus') return '12V Out Minus – DC-Ausgang';
+    if (handleId === 'dc_out_plus') return 'DC-Out Plus – DC-Ausgang';
+    if (handleId === 'dc_out_minus') return 'DC-Out Minus – DC-Ausgang';
     if (handleId === 'ac_out') return '230V Out – AC-Ausgang';
   }
   if (nodeType === 'fusedBusbar') {
@@ -112,7 +112,7 @@ export function getTerminalAccessibleLabel(
   if (domain === 'Solar') {
     return handleId === 'minus' ? 'PV− Solar Minus' : 'PV+ Solar Plus';
   }
-  if (nodeType === 'ground') return 'PE Masse';
+  if (nodeType === 'ground') return 'GND Masse';
   return handleId === 'minus' ? 'Minus' : 'Plus';
 }
 

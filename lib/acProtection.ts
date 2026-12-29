@@ -155,6 +155,9 @@ export const MCB_INSTANT_TRIP_MAX_MULTIPLE: Record<McbCharacteristic, number> = 
 /** Übliche Bemessungs-Abschaltvermögen (Icn) nach IEC 60898-1. */
 export const MCB_BREAKING_CAPACITY_KA_OPTIONS: readonly number[] = [6, 10];
 
+/** Übliche Bemessungsströme (A) von Leitungsschutzschaltern nach IEC 60898-1. */
+export const STANDARD_MCB_RATINGS_A: readonly number[] = [6, 10, 13, 16, 20, 25, 32, 40, 50, 63];
+
 /**
  * Garantierter Auslösestrom Ia [A] für die Abschaltzeit-Bedingung
  * (IEC 60364-4-41 §411.3.2.5): obere Grenze der Charakteristik × In.
@@ -203,7 +206,7 @@ export type AcSourceKind = 'shore' | 'inverter' | 'unknown';
  * konservativeren Fall (`unknown` ⇔ 'shore' in der Bewertung) zugeordnet.
  */
 export function acSourceKindOf(sourceNodeType: string | undefined): AcSourceKind {
-  if (sourceNodeType === 'inverter') return 'inverter';
+  if (sourceNodeType === 'inverter' || sourceNodeType === 'powerstation') return 'inverter';
   if (
     sourceNodeType === 'shorePower' ||
     sourceNodeType === 'acdcCharger' ||
@@ -444,10 +447,14 @@ export function evaluateAcEdgeProtection(params: {
   const iaA = guaranteedTripCurrentA(rated, descriptor.characteristic);
   const zsMaxOhm = maxLoopImpedanceOhm(rated, descriptor.characteristic);
   const totalCableLoopOhm = upstreamCableLoopOhm + cableLoopOhm;
-  const zsEstimateOhm = UPSTREAM_IMPEDANCE_ASSUMPTION_OHM + totalCableLoopOhm;
+  const upstreamImpedanceOhm =
+    declaredIkA !== null ? AC_MODEL_VOLTAGE_V / declaredIkA : UPSTREAM_IMPEDANCE_ASSUMPTION_OHM;
+  const zsEstimateOhm = upstreamImpedanceOhm + totalCableLoopOhm;
   // AUDIT N1: dieselbe Rechnung an der unteren Impedanz-Grenze — der
   // ungünstigste plausible Fall derselben Einspeisung (netznah/Generator).
-  const zsLowerBoundOhm = UPSTREAM_IMPEDANCE_MIN_OHM + totalCableLoopOhm;
+  // Ein angegebener/gemessener I_k schlägt beide Impedanz-Annahmen.
+  const zsLowerBoundOhm =
+    (declaredIkA !== null ? upstreamImpedanceOhm : UPSTREAM_IMPEDANCE_MIN_OHM) + totalCableLoopOhm;
 
   /**
    * AUDIT ELE-005: Das Abschaltvermögen Icn war dekorativ — geprüft wurde nur
@@ -525,7 +532,7 @@ export function evaluateAcEdgeProtection(params: {
    */
   const declaredIkNote =
     declaredIkA !== null
-      ? ` Prospektiver Kurzschlussstrom der Einspeisung angegeben/gemessen: ≈ ${(declaredIkA / 1000).toFixed(2)} kA — das Abschaltvermögen Icn = ${descriptor.breakingCapacityKA} kA wurde gegen diesen Wert geprüft, nicht gegen eine Netzimpedanz-Annahme.`
+      ? ` Prospektiver Kurzschlussstrom der Einspeisung angegeben/gemessen: ≈ ${(declaredIkA / 1000).toFixed(2)} kA (vorgelagerte Netzimpedanz ≈ ${upstreamImpedanceOhm.toFixed(2)} Ω) — das Abschaltvermögen Icn = ${descriptor.breakingCapacityKA} kA und Z_s wurden gegen diesen Wert geprüft, nicht gegen eine Netzimpedanz-Annahme.`
       : '';
 
   // FI-Falle: 30-mA-Fehlerschutz deckt Personen-/Fehlerschutz auch dann,
@@ -579,9 +586,18 @@ export function evaluateAcEdgeProtection(params: {
       prospectiveIkSource,
       limitation: reachLimitation,
       verdict: 'borderline',
-      reason: `Leitungsanteil ≈ ${totalCableLoopOhm.toFixed(2)} Ω beträgt mehr als die Hälfte des zulässigen ${zsMaxOhm.toFixed(2)} Ω — Abschaltbedingung hängt an der (angenommenen) Netzimpedanz; Schleifenimpedanz messen lassen.${assumptionNote}${declaredIkNote}${reachNote}`,
+      reason: `Leitungsanteil ≈ ${totalCableLoopOhm.toFixed(2)} Ω beträgt mehr als die Hälfte des zulässigen ${zsMaxOhm.toFixed(2)} Ω — Abschaltbedingung hängt an der ${
+        declaredIkA !== null
+          ? `vorgelagerten Netzimpedanz (≈ ${upstreamImpedanceOhm.toFixed(2)} Ω aus angegebenem/gemessenem I_k)`
+          : '(angenommenen) Netzimpedanz'
+      }; Schleifenimpedanz messen lassen.${assumptionNote}${declaredIkNote}${reachNote}`,
     };
   }
+
+  const upstreamImpedanceLabel =
+    declaredIkA !== null
+      ? `vorgelagert ≈ ${upstreamImpedanceOhm.toFixed(2)} Ω aus angegebenem/gemessenem I_k`
+      : `vorgelagert ≈ ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω`;
 
   return {
     ...base,
@@ -595,7 +611,7 @@ export function evaluateAcEdgeProtection(params: {
     prospectiveIkSource,
     limitation: reachLimitation,
     verdict: 'ok-with-assumption',
-    reason: `Abschaltbedingung rechnerisch erfüllt unter Annahmen (vorgelagert ≈ ${UPSTREAM_IMPEDANCE_ASSUMPTION_OHM} Ω, 2/3-Regel, ρ_Cu 20 °C): ≈ ${zsEstimateOhm.toFixed(2)} Ω ≤ ${zsMaxOhm.toFixed(2)} Ω.${assumptionNote}${declaredIkNote}${reachNote}`,
+    reason: `Abschaltbedingung rechnerisch erfüllt unter Annahmen (${upstreamImpedanceLabel}, 2/3-Regel, ρ_Cu 20 °C): ≈ ${zsEstimateOhm.toFixed(2)} Ω ≤ ${zsMaxOhm.toFixed(2)} Ω.${assumptionNote}${declaredIkNote}${reachNote}`,
   };
 }
 

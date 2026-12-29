@@ -100,7 +100,18 @@ describe('PinPreviewSection', () => {
     expect(href).not.toBeNull();
     if (!href) return;
     const parsed = new URL(href);
-    expect(parsed.searchParams.get('url')).toBe(`https://12v-planer.de/Camp${SINGLE_PIN.route}`);
+    expect(parsed.searchParams.get('url')).toBe(
+      `https://12v-planer.de/Camp${SINGLE_PIN.route}?utm_source=pinterest&utm_medium=organic&utm_campaign=kabel-sicherungen-rechner`
+    );
     expect(parsed.searchParams.get('media')).toBe(`https://12v-planer.de/Camp/pins/${SINGLE_PIN.filename}`);
+  });
+
+  it('rendert bei headingAs="h3" eine h3-Überschrift mit identischer ID und Typografieklasse', () => {
+    render(<PinPreviewSection pins={[SINGLE_PIN]} headingAs="h3" />);
+
+    expect(screen.queryByRole('heading', { level: 2, name: 'Merkkarte zum Speichern' })).toBeNull();
+    const heading = screen.getByRole('heading', { level: 3, name: 'Merkkarte zum Speichern' });
+    expect(heading).toHaveAttribute('id', 'merkkarte-titel');
+    expect(heading).toHaveClass('h2');
   });
 });

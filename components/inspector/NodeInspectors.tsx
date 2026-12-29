@@ -30,20 +30,24 @@ import {
   getSingleConductorModelLimit,
   groupFactor,
 } from '../../lib/electrical';
+import {
+  resolveDcdcSideVoltages,
+  type DcVoltageIslandModel,
+} from '../../lib/electricalGraph/dcVoltageIslands';
 import { formatFixedComma } from '../nodes/formatNumber';
-import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
+import { normalizeDisplayVoltage } from '../planner/utils/systemVoltageLabel';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { buildSchemaRules, COMMON_RULES, type ValidationRule } from '../ui/ValidatingInput';
 import { InspectorField, InspectorNumberField } from './InspectorField';
 import { InspectorSection } from './InspectorSection';
 import { formatFuseTypeOption, RcdTypeSelectField } from './ProtectionControls';
 import { BatteryBankSection } from './BatteryBankSection'; // AUD-001: Bank-Erklärung
+import { resolveInspectorEdgeDcDisplayVoltage, useDcIslandVoltage } from './useDcIslandVoltage';
 import {
   calculateBoosterInputCurrent,
   DEFAULT_VEHICLE_BASE_LOAD_AMPS,
   isDcdcControlSignal,
   recommendMinimumFuseAmps,
-  resolveDcdcSideVoltages,
   type DcdcControlSignal,
 } from '../../lib/alternator';
 import {
@@ -55,7 +59,7 @@ import {
 import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
 import { UPSTREAM_IMPEDANCE_ASSUMPTION_OHM } from '../../lib/acProtection'; // AUDIT N1: I_k der Einspeisung
 import { QUALIFIED_PERSONNEL_NOTICE } from '../../lib/verify/acScope'; // NET-003: Modellgrenzen
-import { BATTERY_CHEMISTRIES } from '../../lib/nodeSchema';
+import { BATTERY_CHEMISTRIES, getNumericFieldBounds } from '../../lib/nodeSchema';
 import { normalizeBatteryChemistry, PEUKERT_EXPONENT } from '../../lib/peukert';
 import {
   FUSE_TYPE_LABELS,
@@ -107,6 +111,26 @@ export interface BaseNodeInspectorProps {
   node: PlannerFlowNode;
   onUpdateNodeData?: InspectorUpdate;
   edges?: Edge[];
+  /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
+  systemVoltage?: number;
+}
+
+function underRatedFuseWarningMessage(
+  fuseType: FuseType | null,
+  explicitMaxV: number | null,
+  systemVoltage?: number
+): string | null {
+  if (fuseType === null) return null;
+  const effectiveMaxV = explicitMaxV ?? maxVoltageVOfFuseType(fuseType);
+  if (
+    effectiveMaxV === null ||
+    typeof systemVoltage !== 'number' ||
+    !Number.isFinite(systemVoltage) ||
+    systemVoltage <= effectiveMaxV
+  ) {
+    return null;
+  }
+  return `${FUSE_TYPE_LABELS[fuseType]} ist nur bis ${effectiveMaxV} V DC zugelassen — nicht geeignet für ${systemVoltage.toLocaleString('de-DE', { maximumFractionDigits: 1 })} V (Lichtbogengefahr). Für 48-V-Systeme MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA) wählen oder Datenblatt-Spannung eintragen.`;
 }
 
 const LOAD_CLASS_OPTIONS: ReadonlyArray<{ value: LoadClass; label: string }> = [
@@ -177,7 +201,11 @@ function AcSourceSelector({
     () =>
       (nodes ?? []).filter(
         (n) =>
-          (n.type === 'shorePower' || n.type === 'inverter' || n.type === 'transferSwitch') && n.id !== nodeId
+          (n.type === 'shorePower' ||
+            n.type === 'inverter' ||
+            n.type === 'transferSwitch' ||
+            n.type === 'powerstation') &&
+          n.id !== nodeId
       ),
     [nodes, nodeId]
   );
@@ -203,7 +231,9 @@ function AcSourceSelector({
                 ? 'Landstrom'
                 : source.type === 'transferSwitch'
                   ? 'Netzvorrangschaltung'
-                  : 'Wechselrichter';
+                  : source.type === 'powerstation'
+                    ? 'Powerstation'
+                    : 'Wechselrichter';
             const sourceLabel =
               typeof source.data?.label === 'string' && source.data.label.trim() !== ''
                 ? source.data.label.trim()
@@ -236,7 +266,12 @@ const COMPONENT_HELP: Record<string, string> = {
   shower: 'Die Dusche benötigt einen Frischwasser-Zulauf und einen getrennten Abwasser-Ablauf.',
 };
 
-export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNodeInspectorProps) {
+export function ComponentInfoInspector({
+  node,
+  onUpdateNodeData,
+  edges,
+  systemVoltage,
+}: BaseNodeInspectorProps) {
   const [detachedNotice, setDetachedNotice] = useState<{ nodeId: string; message: string } | null>(null);
 
   if (node.type === 'busbar') {
@@ -354,7 +389,7 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                   type="checkbox"
                   checked={busbar.data?.fused === true}
                   onChange={(e) => onUpdateNodeData?.(node.id, { fused: e.target.checked })}
-                  className="h-4 w-4 rounded border-border"
+                  className="h-4 w-4 rounded border-control-border"
                 />
               )}
             </InspectorField>
@@ -390,28 +425,56 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
                   onValidChange={(value) => onUpdateNodeData?.(node.id, { branchFuseRating: value })}
                   onEmptyChange={() => onUpdateNodeData?.(node.id, { branchFuseRating: undefined })}
                 />
-                <InspectorField controlId={`${node.id}-fuseType`} label="Sicherungs-Bauform">
-                  {(fieldProps) => (
-                    <select
-                      {...fieldProps}
-                      value={isFuseType(busbar.data?.fuseType) ? busbar.data.fuseType : ''}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        onUpdateNodeData?.(node.id, {
-                          fuseType: val === '' ? undefined : (val as FuseType),
-                        });
-                      }}
-                      className="insp-field__input min-h-11"
+                {(() => {
+                  const selectedBusbarFuseType = isFuseType(busbar.data?.fuseType)
+                    ? busbar.data.fuseType
+                    : null;
+                  const explicitBusbarMaxV =
+                    typeof busbar.data?.fuseMaxVoltageV === 'number' &&
+                    Number.isFinite(busbar.data.fuseMaxVoltageV) &&
+                    busbar.data.fuseMaxVoltageV > 0
+                      ? busbar.data.fuseMaxVoltageV
+                      : null;
+                  const busbarVoltageAlert = underRatedFuseWarningMessage(
+                    selectedBusbarFuseType,
+                    explicitBusbarMaxV,
+                    systemVoltage
+                  );
+                  return (
+                    <InspectorField
+                      controlId={`${node.id}-fuseType`}
+                      label="Sicherungs-Bauform"
+                      afterHelp={
+                        busbarVoltageAlert ? (
+                          <p className="mt-1 text-xs text-destructive" role="alert">
+                            {busbarVoltageAlert}
+                          </p>
+                        ) : undefined
+                      }
                     >
-                      <option value="">— nicht angegeben —</option>
-                      {FUSE_TYPES.map((ft) => (
-                        <option key={ft} value={ft}>
-                          {FUSE_TYPE_LABELS[ft]}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </InspectorField>
+                      {(fieldProps) => (
+                        <select
+                          {...fieldProps}
+                          value={selectedBusbarFuseType ?? ''}
+                          onChange={(event) => {
+                            const val = event.target.value;
+                            onUpdateNodeData?.(node.id, {
+                              fuseType: val === '' ? undefined : (val as FuseType),
+                            });
+                          }}
+                          className="insp-field__input min-h-11"
+                        >
+                          <option value="">— nicht angegeben —</option>
+                          {FUSE_TYPES.map((ft) => (
+                            <option key={ft} value={ft}>
+                              {formatFuseTypeOption(ft, systemVoltage)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </InspectorField>
+                  );
+                })()}
                 <InspectorNumberField
                   id={`${node.id}-fuseMaxVoltageV`}
                   label="Max. DC-Spannung (V, Datenblatt, optional)"
@@ -478,9 +541,12 @@ export function ComponentInfoInspector({ node, onUpdateNodeData, edges }: BaseNo
 export function FusedBusbarInspector({
   node,
   onUpdateNodeData,
+  systemVoltage,
 }: {
   node: InspectorNode<'fusedBusbar'>;
   onUpdateNodeData?: InspectorUpdate;
+  /** Aktive DC-Systemspannung (V) zur Kennzeichnung der Sicherungs-Spannungsfestigkeit. */
+  systemVoltage?: number;
 }) {
   const handleSlotPatch = (
     slot: FusedBusbarSlotNumber,
@@ -501,10 +567,10 @@ export function FusedBusbarInspector({
           <InspectorNumberField
             id={`${node.id}-rating`}
             label="Sammelschienen-Dauerstrom (A)"
-            help="Maximaler Gesamtstrom der internen Kupferschienen (z. B. 1000 A beim Lynx Distributor, 200 A beim SafetyHub 150). Wird durch AMP-010 geprüft."
+            help="Maximaler Gesamtstrom der internen Kupferschienen (z. B. 1000 A beim Lynx Distributor, 200 A beim SafetyHub 150). Die Prüfung warnt bei Überschreitung."
             isFloat
             min="1"
-            max="5000"
+            max={getNumericFieldBounds('fusedBusbar', 'rating')?.max}
             value={node.data?.rating ?? 1000}
             rules={buildSchemaRules('fusedBusbar', 'rating', 'A', { strictlyPositive: true })}
             onValidChange={(value) => onUpdateNodeData?.(node.id, { rating: value })}
@@ -516,17 +582,26 @@ export function FusedBusbarInspector({
         <div className="flex flex-col gap-3">
           {FUSED_BUSBAR_SLOTS.map((slotNum) => {
             const slot = readFusedBusbarSlot(node.data as Record<string, unknown> | undefined, slotNum);
+            const slotVoltageAlert = underRatedFuseWarningMessage(
+              slot.fuseType,
+              slot.maxVoltageV,
+              systemVoltage
+            );
+            const slotHeaderSummary = [
+              slot.rating !== null ? `${slot.rating} A` : 'offen',
+              slot.fuseType ? FUSE_TYPE_LABELS[slot.fuseType] : null,
+            ]
+              .filter(Boolean)
+              .join(' · ');
             return (
               <div
                 key={slotNum}
                 data-testid={`inspector-fused-slot-${slotNum}`}
                 className="flex flex-col gap-2 rounded border border-border bg-muted/30 p-2.5"
               >
-                <div className="flex items-center justify-between text-xs font-semibold text-foreground">
-                  <span className="font-mono">Abgang F{slotNum}</span>
-                  <span className="font-mono text-muted-foreground">
-                    {slot.rating ?? '—'} A · {slot.fuseType ?? '—'}
-                  </span>
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-foreground">
+                  <span className="shrink-0 font-mono">Abgang F{slotNum}</span>
+                  <span className="truncate font-mono text-muted-foreground">{slotHeaderSummary}</span>
                 </div>
                 <div className="flex flex-col">
                   <label htmlFor={`${node.id}-slot${slotNum}Label`} className="insp-field__label">
@@ -547,12 +622,15 @@ export function FusedBusbarInspector({
                     label="Sicherung (A)"
                     isFloat
                     min="1"
-                    max="1000"
+                    max={getNumericFieldBounds('fusedBusbar', `slot${slotNum}Rating`)?.max}
+                    allowEmpty
                     value={slot.rating ?? ''}
+                    placeholder="offen"
                     rules={buildSchemaRules('fusedBusbar', `slot${slotNum}Rating`, 'A', {
                       strictlyPositive: true,
                     })}
                     onValidChange={(value) => handleSlotPatch(slotNum, 'Rating', value)}
+                    onEmptyChange={() => handleSlotPatch(slotNum, 'Rating', undefined)}
                     inputClassName="min-h-10"
                   />
                   <div className="flex flex-col">
@@ -561,23 +639,31 @@ export function FusedBusbarInspector({
                     </label>
                     <select
                       id={`${node.id}-slot${slotNum}FuseType`}
-                      value={slot.fuseType ?? 'mega'}
+                      value={slot.fuseType ?? ''}
                       onChange={(event) => {
                         const next = event.target.value;
-                        if (isFuseType(next)) {
+                        if (next === '') {
+                          handleSlotPatch(slotNum, 'FuseType', undefined);
+                        } else if (isFuseType(next)) {
                           handleSlotPatch(slotNum, 'FuseType', next);
                         }
                       }}
                       className="insp-field__input min-h-10"
                     >
+                      <option value="">— nicht angegeben —</option>
                       {FUSE_TYPES.map((ft) => (
                         <option key={ft} value={ft}>
-                          {FUSE_TYPE_LABELS[ft]}
+                          {formatFuseTypeOption(ft, systemVoltage)}
                         </option>
                       ))}
                     </select>
                   </div>
                 </div>
+                {slotVoltageAlert && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {slotVoltageAlert}
+                  </p>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <InspectorNumberField
                     id={`${node.id}-slot${slotNum}MaxVoltageV`}
@@ -760,7 +846,7 @@ export function BatteryInspector({
                   type="checkbox"
                   checked={node.data?.smartAlternator === true}
                   onChange={(e) => onUpdateNodeData?.(node.id, { smartAlternator: e.target.checked })}
-                  className="h-4 w-4 rounded border-border"
+                  className="h-4 w-4 rounded border-control-border"
                 />
               )}
             </InspectorField>
@@ -953,11 +1039,13 @@ export function ChargerInspector({
   onUpdateNodeData,
   nodes,
   edges,
+  dcIslandModel,
 }: {
   node: InspectorNode<'charger' | 'mpptController' | 'dcdcCharger' | 'acBatteryCharger'>;
   onUpdateNodeData?: InspectorUpdate;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
+  dcIslandModel?: DcVoltageIslandModel;
 }) {
   const dcdcReadout = React.useMemo(() => {
     if (node.type !== 'dcdcCharger') return null;
@@ -967,7 +1055,7 @@ export function ChargerInspector({
         : 0;
     if (outputAmps <= 0) return null;
     const systemVoltageV = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : 12.8;
-    const { vIn, vOut } = resolveDcdcSideVoltages(node.id, nodes ?? [], edges, systemVoltageV);
+    const { vIn, vOut } = resolveDcdcSideVoltages(node.id, nodes ?? [], edges, systemVoltageV, dcIslandModel);
     const inputAmps = calculateBoosterInputCurrent({
       outputAmps,
       efficiency: node.data?.efficiency,
@@ -982,7 +1070,7 @@ export function ChargerInspector({
       inputFuseA: recommendMinimumFuseAmps(inputAmps),
       outputFuseA: recommendMinimumFuseAmps(outputAmps),
     };
-  }, [node, nodes, edges]);
+  }, [node, nodes, edges, dcIslandModel]);
 
   const resolvedEfficiency = resolveConverterEfficiency(node.type, node.data?.efficiency);
   const defaultEfficiencyPercent = DEFAULT_CONVERTER_EFFICIENCY_PERCENT[node.type];
@@ -1491,7 +1579,7 @@ function TransferSwitchAmpsField({
   onUpdateNodeData,
 }: {
   nodeId: string;
-  nodeType: 'inverter' | 'transferSwitch';
+  nodeType: 'inverter' | 'transferSwitch' | 'powerstation';
   value: number | undefined;
   label: string;
   placeholder: string;
@@ -1587,6 +1675,17 @@ export function InverterInspector({
     [node.data, node.id, onUpdateNodeData]
   );
 
+  const configuredNominalVoltage =
+    typeof node.data?.nominalVoltage === 'number' &&
+    Number.isFinite(node.data.nominalVoltage) &&
+    node.data.nominalVoltage > 0
+      ? node.data.nominalVoltage
+      : typeof node.data?.systemVoltageV === 'number' &&
+          Number.isFinite(node.data.systemVoltageV) &&
+          node.data.systemVoltageV > 0
+        ? node.data.systemVoltageV
+        : '';
+
   const singleConductorLimit = getSingleConductorModelLimit();
 
   return (
@@ -1640,15 +1739,16 @@ export function InverterInspector({
             step="0.1"
             isFloat={true}
             allowEmpty
-            value={node.data?.nominalVoltage ?? ''}
+            value={configuredNominalVoltage}
             placeholder="optional (z. B. 12, 24 oder 48)"
             rules={buildSchemaRules('inverter', 'nominalVoltage', 'V')}
-            onValidChange={(val) =>
+            onValidChange={(val) => {
+              const nextVoltage = val > 0 ? val : undefined;
               onUpdateNodeData?.(node.id, {
-                nominalVoltage: val,
-                systemVoltageV: val > 0 ? val : undefined,
-              })
-            }
+                nominalVoltage: nextVoltage,
+                systemVoltageV: nextVoltage,
+              });
+            }}
             onEmptyChange={() =>
               onUpdateNodeData?.(node.id, {
                 nominalVoltage: undefined,
@@ -1710,7 +1810,7 @@ export function InverterInspector({
           <InspectorField
             controlId={`${node.id}-neutralEarthBond`}
             label="N-PE-Erdungsschlüssel im Inselbetrieb (Datenblatt)"
-            help="Bei ≥ 2 Verbrauchern am Wechselrichter erforderlich, um den Fehlerschutz (FI-Auslösung, NET-002) nachzuweisen."
+            help="Bei ≥ 2 Verbrauchern am Wechselrichter erforderlich, um den Fehlerschutz (FI-Auslösung im Inselbetrieb) nachzuweisen."
           >
             {(fieldProps) => (
               <select
@@ -2386,12 +2486,14 @@ export function ConduitInspector({
   onChangeCableConditions,
   nodes,
   edges,
+  dcIslandModel,
 }: {
   node: InspectorNode<'conduit'>;
   onUpdateNodeData?: InspectorUpdate;
   onChangeCableConditions?: (id: string, patch: CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
+  dcIslandModel?: DcVoltageIslandModel;
 }) {
   const storedConduitType = typeof node.data?.conduitType === 'string' ? node.data.conduitType : '';
   const hasKnownConduitType = Object.prototype.hasOwnProperty.call(
@@ -2401,6 +2503,7 @@ export function ConduitInspector({
 
   const safeEdges = edges ?? [];
   const safeNodes = nodes ?? [];
+  const effectiveIslandModel = useDcIslandVoltage(nodes, edges, dcIslandModel);
   const presentEdgeIds = new Set(safeEdges.map((edge) => edge.id));
   const analysis = analyzeConduitAssignments(node.data?.assignedEdges, presentEdgeIds);
   const assignedEdgesSet = new Set(analysis.validEdgeIds);
@@ -2410,7 +2513,6 @@ export function ConduitInspector({
     const label = nodeById.get(nodeId)?.data?.label;
     return typeof label === 'string' && label.trim() !== '' ? label.trim() : nodeId;
   };
-  const systemVoltage = safeNodes.length > 0 ? getDisplaySystemVoltage(safeNodes) : 12;
 
   const domainPolarityBadge = (edge: Edge): { label: string; toneClass: string } => {
     const edgeData = edge.data as CableEdgeData | undefined;
@@ -2427,8 +2529,9 @@ export function ConduitInspector({
     if (domain === 'Solar') {
       return { label: `Solar${sign}`, toneClass: 'bg-warn-warning-bg text-warn-warning' };
     }
+    const edgeDisplayVoltage = resolveInspectorEdgeDcDisplayVoltage(edge.id, effectiveIslandModel);
     return {
-      label: `DC ${systemVoltage}V${sign}`,
+      label: edgeDisplayVoltage !== undefined ? `DC ${edgeDisplayVoltage}V${sign}` : `DC${sign}`,
       toneClass: polarity === 'minus' ? 'bg-muted text-muted-foreground' : 'bg-accent text-primary',
     };
   };
@@ -2904,9 +3007,53 @@ export function PowerstationInspector({
   const surgePower = data.surgePower;
   const idleWatts = data.idleWatts;
   const efficiency = data.efficiency ?? DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverter;
+  const resolvedChargerEfficiency = resolveConverterEfficiency('inverterCharger', data.chargerEfficiency);
   const neutralEarthBond = data.neutralEarthBond ?? '';
   const hasRcd = data.hasRcd === true;
   const hasTransferSwitch = data.hasTransferSwitch === true;
+
+  const nominalVoltage =
+    typeof data.nominalVoltage === 'number' && Number.isFinite(data.nominalVoltage) && data.nominalVoltage > 0
+      ? data.nominalVoltage
+      : null;
+  const dcOutVoltageClass = nominalVoltage !== null ? normalizeDisplayVoltage(nominalVoltage) : null;
+  const dcOutLoadLabel = dcOutVoltageClass !== null ? `${dcOutVoltageClass}-V-Last` : 'DC-Last';
+  const maxDcOutFieldLabel =
+    dcOutVoltageClass !== null ? `Max. ${dcOutVoltageClass}-V-Ausgang (A)` : 'Max. DC-Ausgang (A)';
+  const maxDcOutFieldHelp = `Dauerstrom-Limit des ${
+    dcOutVoltageClass !== null ? `${dcOutVoltageClass}-V-DC-Ausgangs` : 'DC-Ausgangs'
+  } (z. B. 10 A KFZ-Buchse oder 30 A Anderson). Leer = unbewertet.`;
+
+  const consumerNodes = React.useMemo(() => {
+    return nodes?.filter((n) => n.type === 'consumer230v') || [];
+  }, [nodes]);
+  const sysVoltage = React.useMemo(() => getSystemVoltage(nodes ?? []), [nodes]);
+  const inverterVoltageV = nominalVoltage ?? (sysVoltage > 0 ? sysVoltage : 12);
+  const resolvedEfficiency = resolveConverterEfficiency('inverter', data.efficiency);
+  const concurrentSizing = React.useMemo(() => {
+    const selected = new Set(data.concurrentDevices ?? []);
+    const selectedLoads = consumerNodes
+      .filter((consumer) => selected.has(consumer.id))
+      .map((consumer) => ({
+        watts: Math.max(0, Number(consumer.data?.watts) || 0),
+        loadCategory: isInverterLoadCategory(consumer.data?.loadCategory)
+          ? consumer.data.loadCategory
+          : undefined,
+        surgeMultiplier:
+          typeof consumer.data?.surgeMultiplier === 'number' ? consumer.data.surgeMultiplier : undefined,
+      }));
+    return sizeInverter({
+      loads: selectedLoads,
+      systemVoltageV: inverterVoltageV,
+      efficiency: resolvedEfficiency.fraction,
+    });
+  }, [consumerNodes, data.concurrentDevices, inverterVoltageV, resolvedEfficiency.fraction]);
+
+  const selectedWatts = concurrentSizing.continuousWatts;
+  const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
+  const validSurgePower =
+    typeof surgePower === 'number' && Number.isFinite(surgePower) && surgePower > 0 ? surgePower : undefined;
+  const surgeExceeded = validSurgePower !== undefined && peakSurgeWatts > validSurgePower + 1e-9;
 
   // Live-Status für Netzform, Kalt-Voc und 12-V-Ausgangslast
   const solarTopology = nodes && edges ? solarArrayTopologyOf(nodes, edges as Edge<CableEdgeData>[]) : null;
@@ -2916,6 +3063,7 @@ export function PowerstationInspector({
     coldVoc !== null && typeof maxPvVoltage === 'number' && maxPvVoltage > 0 && coldVoc > maxPvVoltage;
 
   let dcOutLoadA: number | null = null;
+  let dcOutUndetermined = false;
   if (nodes && edges) {
     const dcOutEdges = edges.filter(
       (edge) =>
@@ -2933,7 +3081,11 @@ export function PowerstationInspector({
         }
         sum += current;
       }
-      if (complete) dcOutLoadA = sum;
+      if (complete) {
+        dcOutLoadA = sum;
+      } else {
+        dcOutUndetermined = true;
+      }
     }
   }
   const dcOutOver =
@@ -2985,21 +3137,23 @@ export function PowerstationInspector({
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">12-V-Last</span>
+            <span className="text-muted-foreground">{dcOutLoadLabel}</span>
             <span
               className={`font-mono font-medium tabular-nums ${
                 dcOutOver
                   ? 'text-destructive'
-                  : typeof maxDcOutAmps !== 'number' || maxDcOutAmps <= 0
+                  : typeof maxDcOutAmps !== 'number' || maxDcOutAmps <= 0 || dcOutUndetermined
                     ? 'text-warn-warning'
                     : 'text-foreground'
               }`}
             >
               {typeof maxDcOutAmps !== 'number' || maxDcOutAmps <= 0
                 ? 'Limit fehlt'
-                : dcOutLoadA !== null
-                  ? `${formatFixedComma(dcOutLoadA, 1)} A / ${maxDcOutAmps} A`
-                  : `0,0 A / ${maxDcOutAmps} A`}
+                : dcOutUndetermined
+                  ? `Unbestimmt / ${maxDcOutAmps} A`
+                  : dcOutLoadA !== null
+                    ? `${formatFixedComma(dcOutLoadA, 1)} A / ${maxDcOutAmps} A`
+                    : `0,0 A / ${maxDcOutAmps} A`}
             </span>
           </div>
         </div>
@@ -3036,6 +3190,21 @@ export function PowerstationInspector({
               </select>
             )}
           </InspectorField>
+
+          <InspectorNumberField
+            id={`${node.id}-nominalVoltage`}
+            label="Nennspannung (V)"
+            help="Interne bzw. geregelte DC-Ausgangs-Nennspannung (z. B. 12,8 V, 25,6 V oder 51,2 V)."
+            min="0"
+            step="0.1"
+            isFloat
+            allowEmpty
+            value={data.nominalVoltage ?? ''}
+            placeholder="z. B. 12,8"
+            rules={buildSchemaRules('powerstation', 'nominalVoltage', 'V')}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { nominalVoltage: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { nominalVoltage: undefined })}
+          />
         </div>
       </InspectorSection>
 
@@ -3044,16 +3213,15 @@ export function PowerstationInspector({
           <InspectorNumberField
             id={`${node.id}-maxPvVoltage`}
             label="Max. PV-Spannung (V)"
-            help="Leerlaufspannungs-Limit des internen Solar-MPPT (bei −10 °C geprüft). Leer = unbewertet."
+            help={`Leerlaufspannungs-Limit des internen Solar-MPPT (bei ${SOLAR_DESIGN_MIN_TEMPERATURE_C} °C geprüft). Leer = unbewertet.`}
             min="10"
-            max="300"
             isFloat
             allowEmpty
             value={maxPvVoltage ?? ''}
             placeholder="z. B. 60"
             onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvVoltage: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvVoltage: undefined })}
-            rules={[COMMON_RULES.strictlyPositive]}
+            rules={buildSchemaRules('powerstation', 'maxPvVoltage', 'V', { strictlyPositive: true })}
           />
 
           <InspectorNumberField
@@ -3088,8 +3256,8 @@ export function PowerstationInspector({
 
           <InspectorNumberField
             id={`${node.id}-maxDcOutAmps`}
-            label="Max. 12-V-Ausgang (A)"
-            help="Dauerstrom-Limit des 12-V-DC-Ausgangs (z. B. 10 A KFZ-Buchse oder 30 A Anderson). Leer = unbewertet."
+            label={maxDcOutFieldLabel}
+            help={maxDcOutFieldHelp}
             min="1"
             max="100"
             isFloat
@@ -3163,7 +3331,7 @@ export function PowerstationInspector({
           <InspectorField
             controlId={`${node.id}-neutralEarthBond`}
             label="Netzform / N-PE-Verbindung"
-            help="Tragbare Powerstations arbeiten im Inselbetrieb typischerweise als isoliertes IT-Netz (kein N-PE-Bond). Bei mehreren 230-V-Verbrauchern greift VDE 0100-410 (NET-002)."
+            help="Tragbare Powerstations arbeiten im Inselbetrieb typischerweise als isoliertes IT-Netz (kein N-PE-Bond). Bei mehreren 230-V-Verbrauchern ist der Fehlerschutz nach VDE 0100-410 erforderlich."
           >
             {(fieldProps) => (
               <select
@@ -3186,6 +3354,31 @@ export function PowerstationInspector({
             )}
           </InspectorField>
 
+          <AcSourceSelector
+            nodeId={node.id}
+            value={data.acSourceId}
+            nodes={nodes}
+            onChange={(acSourceId) => onUpdateNodeData?.(node.id, { acSourceId })}
+            label="Speisende 230-V-Quelle"
+            helpText="Ordnet den AC-Eingang dieser Powerstation bei mehreren 230-V-Quellen eindeutig einer Einspeisung zu."
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-hours`}
+            label="AC-Betriebszeit (h/Tag)"
+            help="Steuert den täglichen Standby-Eigenverbrauch des aktiven 230-V-Wechselrichters in der Energiebilanz."
+            min="0"
+            max="24"
+            step="0.5"
+            isFloat
+            allowEmpty
+            value={data.hours ?? ''}
+            placeholder="Standard: aktive 230-V-Zeit"
+            rules={[COMMON_RULES.hours]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { hours: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { hours: undefined })}
+          />
+
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
             <input
               type="checkbox"
@@ -3197,15 +3390,32 @@ export function PowerstationInspector({
           </label>
 
           {hasRcd && (
-            <RcdTypeSelectField
-              controlId={`${node.id}-rcdType`}
-              label="FI-Typ des integrierten FI/LS"
-              help="Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC ist unzureichend."
-              value={data.rcdType}
-              onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
-            />
+            <div className="mt-1 flex flex-col gap-2 rounded border border-border p-3">
+              <RcdTypeSelectField
+                controlId={`${node.id}-rcdType`}
+                label="FI-Typ des integrierten FI/LS"
+                help="Typ B ist für Halbleiterquellen belegt. Typ A/F gilt nur mit Herstellernachweis; Typ AC ist unzureichend."
+                value={data.rcdType}
+                onChange={(rcdType) => onUpdateNodeData?.(node.id, { rcdType })}
+              />
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={data.rcdProofNoSmoothDc === true}
+                  onChange={(event) =>
+                    onUpdateNodeData?.(node.id, { rcdProofNoSmoothDc: event.target.checked })
+                  }
+                  className="rounded border-control-border text-primary focus:ring-ring"
+                />
+                <span>Herstellernachweis: keine glatten Gleichfehlerströme</span>
+              </label>
+            </div>
           )}
+        </div>
+      </InspectorSection>
 
+      <InspectorSection title="Ladegerät & AC-Bypass">
+        <div className="flex flex-col gap-3">
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
             <input
               type="checkbox"
@@ -3215,6 +3425,61 @@ export function PowerstationInspector({
             />
             <span>Integrierter AC-Bypass / USV-Durchleitung</span>
           </label>
+
+          <TransferSwitchAmpsField
+            nodeId={node.id}
+            nodeType="powerstation"
+            value={data.transferSwitchAmps}
+            label="Transferschalter-Nennstrom (A)"
+            placeholder="optional (z. B. 10 oder 16)"
+            help="Maximal zulässiger Durchleitungsstrom des integrierten AC-Bypass / USV-Umschalters."
+            onUpdateNodeData={onUpdateNodeData}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-acInputLimitAmps`}
+            label="AC-Eingangslimit (A)"
+            help="Maximaler 230-V-Landstrom-Eingangsstrom der Powerstation (z. B. 10 A oder 16 A)."
+            isFloat
+            min="0"
+            max="1000"
+            allowEmpty
+            value={data.acInputLimitAmps ?? ''}
+            placeholder="optional (z. B. 10)"
+            rules={buildSchemaRules('powerstation', 'acInputLimitAmps', 'A')}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { acInputLimitAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { acInputLimitAmps: undefined })}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-chargerAmps`}
+            label="Integrierter Ladestrom (A)"
+            help="Interner AC-Ladestrom auf Batteriespannung (zählt in Energiebilanz und AC-Eingangsstrom mit)."
+            isFloat
+            min="0"
+            max="1000"
+            allowEmpty
+            value={data.chargerAmps ?? ''}
+            placeholder="optional (z. B. 100)"
+            rules={buildSchemaRules('powerstation', 'chargerAmps', 'A')}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerAmps: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerAmps: undefined })}
+          />
+
+          <InspectorNumberField
+            id={`${node.id}-chargerEfficiency`}
+            label="Lade-Wirkungsgrad (%)"
+            help={`Wirkungsgrad des integrierten AC-Ladegeräts für die AC-Eingangsstromberechnung (leer = Standardwert ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverterCharger} %).`}
+            isFloat
+            min="1"
+            max="100"
+            allowEmpty
+            value={resolvedChargerEfficiency.isDefault ? '' : resolvedChargerEfficiency.percent}
+            placeholder={`optional (Standard: ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverterCharger} %)`}
+            rules={[COMMON_RULES.efficiency]}
+            onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
+            onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
+          />
 
           <InspectorNumberField
             id={`${node.id}-shoreHours`}
@@ -3235,6 +3500,97 @@ export function PowerstationInspector({
           <p className="rounded border border-border bg-muted/30 p-2.5 text-xs leading-relaxed text-muted-foreground">
             {QUALIFIED_PERSONNEL_NOTICE}
           </p>
+        </div>
+      </InspectorSection>
+
+      <InspectorSection title="Berechnung">
+        <div className="flex flex-col gap-3">
+          <div className="mt-2 flex flex-col">
+            <span className="insp-field__label">Gleichzeitige Nutzung (Überlast-Prüfung)</span>
+            <p className="insp-field__help" data-standalone-note="true">
+              Diese Auswahl prüft, ob die Powerstation die gleichzeitig laufenden 230-V-Geräte dauerhaft und
+              beim Einschalten (Spitzenleistung) liefern kann. Kabelquerschnitt und Schutzorgane werden
+              unabhängig davon für{' '}
+              <strong className="font-medium text-foreground">alle angeschlossenen 230-V-Verbraucher</strong>{' '}
+              ausgelegt.
+            </p>
+            {selectedWatts > 0 && (
+              <>
+                <p
+                  className="insp-field__help"
+                  data-testid="powerstation-concurrent-watts"
+                  data-standalone-note="true"
+                >
+                  Ausgewählt: <strong className="font-medium text-foreground">{selectedWatts} W</strong>
+                  {typeof continuousPower === 'number' && continuousPower > 0 && (
+                    <> von dauerhaft {continuousPower} W</>
+                  )}
+                </p>
+                <p
+                  className="insp-field__help"
+                  data-testid="powerstation-concurrent-surge"
+                  data-standalone-note="true"
+                >
+                  Anlaufspitze:{' '}
+                  <strong
+                    className={surgeExceeded ? 'font-medium text-signal' : 'font-medium text-foreground'}
+                  >
+                    {Math.round(peakSurgeWatts)} W
+                  </strong>
+                  {validSurgePower !== undefined ? (
+                    <> von {Math.round(validSurgePower)} W Spitzenleistung</>
+                  ) : (
+                    <> (Spitzenleistung nicht angegeben — ungeprüft)</>
+                  )}
+                </p>
+                {surgeExceeded && validSurgePower !== undefined && (
+                  <div className="warn-card warn-card-warning mt-1 p-2 text-xs leading-relaxed">
+                    <p>
+                      Die Anlaufspitze ({Math.round(peakSurgeWatts)} W) überschreitet die Spitzenleistung der
+                      Powerstation ({Math.round(validSurgePower)} W).
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+            <div className="flex max-h-32 flex-col gap-1 overflow-y-auto rounded border border-rule p-1">
+              {consumerNodes.map((consumer) => {
+                const isChecked = (data.concurrentDevices || []).includes(consumer.id);
+                const multiplier = effectiveSurgeMultiplier({
+                  loadCategory: isInverterLoadCategory(consumer.data?.loadCategory)
+                    ? consumer.data.loadCategory
+                    : undefined,
+                  surgeMultiplier:
+                    typeof consumer.data?.surgeMultiplier === 'number'
+                      ? consumer.data.surgeMultiplier
+                      : undefined,
+                });
+                return (
+                  <label
+                    key={consumer.id}
+                    className="flex cursor-pointer items-center gap-2 rounded p-1 text-sm text-foreground hover:bg-paper"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={(e) => {
+                        const curr = data.concurrentDevices || [];
+                        const next = e.target.checked
+                          ? [...curr, consumer.id]
+                          : curr.filter((id: string) => id !== consumer.id);
+                        onUpdateNodeData?.(node.id, { concurrentDevices: next });
+                      }}
+                      className="rounded border-control-border text-primary focus:ring-ring"
+                    />
+                    <span className="flex-1 truncate">
+                      {consumer.data?.label || '230V Verbraucher'} ({consumer.data?.watts || 0}W
+                      {multiplier > 1 ? ` · ${multiplier.toString().replace('.', ',')}×` : ''})
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </InspectorSection>
     </>

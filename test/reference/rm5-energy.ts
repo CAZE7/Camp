@@ -337,7 +337,7 @@ export interface RefSolarSizingResult {
 export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingResult {
   const {
     dailyEnergyWh,
-    yieldKwhPerKwpDay = REF_DEFAULT_YIELD_KWH_PER_KWP_DAY,
+    yieldKwhPerKwpDay,
     systemVoltageV,
     panelWatts = 100,
     winterDesign = false,
@@ -345,7 +345,10 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
     mpptEfficiency = REF_DEFAULT_MPPT_EFFICIENCY,
   } = input;
 
-  if (!(dailyEnergyWh > 0) || !(yieldKwhPerKwpDay > 0) || !(systemVoltageV > 0) || !(panelWatts > 0)) {
+  const baseYieldKwhPerKwpDay =
+    yieldKwhPerKwpDay !== undefined ? yieldKwhPerKwpDay : winterDesign ? 0.63 : 4.2;
+
+  if (!(dailyEnergyWh > 0) || !(baseYieldKwhPerKwpDay > 0) || !(systemVoltageV > 0) || !(panelWatts > 0)) {
     throw new RangeError('refSizeSolarArray: positive Eingaben erforderlich');
   }
   if (!(deratePercent >= 0 && deratePercent <= 70)) {
@@ -355,8 +358,8 @@ export function refSizeSolarArray(input: RefSolarSizingInput): RefSolarSizingRes
     throw new RangeError(`refSizeSolarArray: MPPT-Wirkungsgrad (0, 1] (${mpptEfficiency})`);
   }
 
-  const seasonFactor = winterDesign ? REF_SOLAR_WINTER_REDUCTION : 1;
-  const effectiveYieldKwhPerKwpDay = yieldKwhPerKwpDay * seasonFactor * (1 - deratePercent / 100);
+  const seasonFactor = baseYieldKwhPerKwpDay / 4.2;
+  const effectiveYieldKwhPerKwpDay = baseYieldKwhPerKwpDay * (1 - deratePercent / 100);
   const yieldWhPerKwpDay = effectiveYieldKwhPerKwpDay * 1000;
   const requiredPeakWatts = (dailyEnergyWh / yieldWhPerKwpDay) * REF_KWP_WATTS * REF_CHARGE_DERATING_FACTOR;
   const panelCount = Math.max(1, Math.ceil(requiredPeakWatts / panelWatts));
@@ -568,4 +571,183 @@ export function refFiveDaySoc(input: {
     }
   }
   return { endOfDaySocPercents: socs, firstDodBreachDay: firstBreach };
+}
+
+// ============================================================================
+// Erweiterung RM-5: Ladebooster-Sizing & Powerstation-Energiebilanz
+// ============================================================================
+
+/** Zuschlagfaktor (20 %) für die Konstantspannungsphase — MODELLANNAHME. */
+export const REF_LADEBOOSTER_CV_FACTOR = 1.2;
+
+/** Standard-DC-DC-Wirkungsgrad (90 %) — MODELLANNAHME. */
+export const REF_DCDC_EFFICIENCY = 0.9;
+
+/** Standard-Fahrzeug-Grundlast [A] — MODELLANNAHME. */
+export const REF_VEHICLE_BASE_LOAD_A = 20;
+
+/** C-Raten-Fenster je Chemie für den Ladebooster-Rechner. */
+export const REF_LADEBOOSTER_WINDOWS: Readonly<
+  Record<'lifepo4' | 'lead', { readonly min: number; readonly max: number }>
+> = {
+  lifepo4: { min: 0.3, max: 0.5 },
+  lead: { min: 0.2, max: 0.3 },
+};
+
+/** Unabhängige Einordnung des Ziel-Ladestroms in eine Ladebooster-Geräteklasse. */
+export function refClassifyLadeboosterDeviceClass(currentA: number): string {
+  if (currentA <= 35) return '30-A-Klasse';
+  if (currentA <= 75) return '60–70-A-Klasse';
+  if (currentA <= 100) return '90-A-Klasse';
+  if (currentA <= 130) return '100–120-A-Klasse';
+  return 'über 120 A – Einzelfall prüfen';
+}
+
+export interface RefLadeboosterSizingResult {
+  minCurrentA: number;
+  maxCurrentA: number;
+  targetCurrentA: number;
+  sizedCurrentA: number;
+  cRate: number;
+  deviceClass: string;
+  windowPosition: 'below' | 'within' | 'above';
+  boosterInputA: number;
+  totalAlternatorLoadA: number;
+  alternatorUtilizationPercent: number;
+  alternatorState: 'ok' | 'warn' | 'bad';
+}
+
+/**
+ * Unabhängige Nachrechnung des Ladebooster-Rechners (`lib/ladeboosterSizing.ts`):
+ * C-Raten-Klemme, CV-Phase (1,2×), Geräteklasse und Lichtmaschinen-Auslastung.
+ */
+export function refLadeboosterSizing(input: {
+  batteryAh: number;
+  chemistry: 'lifepo4' | 'lead';
+  driveHours: number;
+  alternatorA: number;
+}): RefLadeboosterSizingResult {
+  const win = REF_LADEBOOSTER_WINDOWS[input.chemistry];
+  const minCurrentA = input.batteryAh * win.min;
+  const maxCurrentA = input.batteryAh * win.max;
+  const targetCurrentA = (input.batteryAh / input.driveHours) * REF_LADEBOOSTER_CV_FACTOR;
+  const sizedCurrentA = Math.min(maxCurrentA, Math.max(minCurrentA, targetCurrentA));
+  const cRate = targetCurrentA / input.batteryAh;
+  const windowPosition: 'below' | 'within' | 'above' =
+    targetCurrentA > maxCurrentA ? 'above' : targetCurrentA < minCurrentA ? 'below' : 'within';
+
+  const boosterInputA = sizedCurrentA > 0 ? sizedCurrentA / REF_DCDC_EFFICIENCY : 0;
+  const totalAlternatorLoadA = boosterInputA + REF_VEHICLE_BASE_LOAD_A;
+  const alternatorUtilizationPercent =
+    input.alternatorA > 0 ? (totalAlternatorLoadA / input.alternatorA) * 100 : 0;
+  const alternatorState: 'ok' | 'warn' | 'bad' =
+    alternatorUtilizationPercent > 100 ? 'bad' : alternatorUtilizationPercent > 80 ? 'warn' : 'ok';
+
+  return {
+    minCurrentA,
+    maxCurrentA,
+    targetCurrentA,
+    sizedCurrentA,
+    cRate,
+    deviceClass: refClassifyLadeboosterDeviceClass(sizedCurrentA),
+    windowPosition,
+    boosterInputA,
+    totalAlternatorLoadA,
+    alternatorUtilizationPercent,
+    alternatorState,
+  };
+}
+
+/**
+ * Unabhängige Nachrechnung der Powerstation-Kapazitätsaggregation
+ * (kombiniert optionale klassische Hausbank mit 1..n Powerstations).
+ */
+export function refPowerstationBatteryStats(input: {
+  baseNominalAh?: number;
+  baseUsableAh?: number;
+  baseEffectiveDod?: number;
+  powerstations: ReadonlyArray<{ capacityWh: number; chemistry?: string }>;
+  systemVoltageV: number;
+}): { nominalCapacityAh: number; usableCapacityAh: number; effectiveDod: number } {
+  const baseNominal = input.baseNominalAh ?? 0;
+  const baseUsable = input.baseUsableAh ?? 0;
+  const baseDod = input.baseEffectiveDod ?? 0;
+
+  let psNominalAh = 0;
+  let psUsableAh = 0;
+  let psWeightedDod = 0;
+
+  for (const ps of input.powerstations) {
+    if (!(ps.capacityWh > 0)) continue;
+    const dod = ps.chemistry !== undefined && ps.chemistry in REF_DOD ? REF_DOD[ps.chemistry]! : 0.9;
+    const ah = ps.capacityWh / input.systemVoltageV;
+    psNominalAh += ah;
+    psUsableAh += ah * dod;
+    psWeightedDod += ah * dod;
+  }
+
+  const nominalCapacityAh = baseNominal + psNominalAh;
+  const usableCapacityAh = baseUsable + psUsableAh;
+  const effectiveDod =
+    nominalCapacityAh > 0 ? (baseNominal * baseDod + psWeightedDod) / nominalCapacityAh : baseDod;
+
+  return { nominalCapacityAh, usableCapacityAh, effectiveDod };
+}
+
+/**
+ * Unabhängige Nachrechnung des stromgewichteten MPPT-Wirkungsgrads über
+ * MPPT-Regler und Powerstations (Powerstation nutzt `REF_DEFAULT_MPPT_EFFICIENCY`).
+ */
+export function refWeightedMpptEfficiency(
+  controllers: ReadonlyArray<{ kind: 'mppt' | 'powerstation'; efficiency?: number; amps?: number }>
+): number {
+  let weightedSum = 0;
+  let totalAmps = 0;
+  let fallbackSum = 0;
+  let count = 0;
+
+  for (const ctrl of controllers) {
+    const rawEff = ctrl.kind === 'powerstation' ? REF_DEFAULT_MPPT_EFFICIENCY : ctrl.efficiency;
+    let eff = REF_DEFAULT_MPPT_EFFICIENCY;
+    if (typeof rawEff === 'number' && Number.isFinite(rawEff) && rawEff > 0 && rawEff <= 100) {
+      eff = rawEff > 1 ? rawEff / 100 : rawEff;
+    }
+    const a = typeof ctrl.amps === 'number' && Number.isFinite(ctrl.amps) && ctrl.amps > 0 ? ctrl.amps : 0;
+    count += 1;
+    fallbackSum += eff;
+    if (a > 0) {
+      weightedSum += a * eff;
+      totalAmps += a;
+    }
+  }
+
+  if (totalAmps > 0) return weightedSum / totalAmps;
+  if (count > 0) return fallbackSum / count;
+  return REF_DEFAULT_MPPT_EFFICIENCY;
+}
+
+// ============================================================================
+// Erweiterung RM-5: Europäische 12-Monats-Flachdach-Solarkurven (5 Regionen)
+// ============================================================================
+
+export type RefSolarRegionId =
+  'scandinavia' | 'northern_germany' | 'central_europe' | 'alpine' | 'southern_europe';
+
+/** Unabhängige 12-Monats-Referenzkurven (kWh/kWp/Tag, horizontal 0° Flachdach). */
+export const REF_REGIONAL_MONTHLY_YIELD: Readonly<Record<RefSolarRegionId, readonly number[]>> = {
+  scandinavia: [0.25, 0.65, 1.55, 2.75, 3.65, 4.05, 3.85, 3.05, 1.95, 0.95, 0.38, 0.2],
+  northern_germany: [0.52, 1.05, 1.9, 2.95, 3.7, 4.0, 3.85, 3.3, 2.35, 1.35, 0.7, 0.44],
+  central_europe: [0.78, 1.32, 2.1, 3.15, 3.85, 4.2, 4.1, 3.55, 2.6, 1.6, 0.95, 0.63],
+  alpine: [0.95, 1.55, 2.45, 3.35, 4.05, 4.4, 4.3, 3.75, 2.85, 1.85, 1.12, 0.8],
+  southern_europe: [1.95, 2.55, 3.55, 4.45, 5.15, 5.55, 5.45, 4.9, 3.95, 2.9, 2.15, 1.8],
+};
+
+/** Relativer Ertragsfaktor bezogen auf Mitteleuropa Juni (4,20 kWh/kWp/Tag), geklemmt auf [0, 1]. */
+export function refRegionalSolarFactor(regionId: RefSolarRegionId, month: number): number {
+  const curve = REF_REGIONAL_MONTHLY_YIELD[regionId];
+  const yieldVal = curve[month - 1];
+  if (yieldVal === undefined || !(yieldVal >= 0)) {
+    throw new RangeError(`refRegionalSolarFactor: ungültiger Monat ${month}`);
+  }
+  return Math.min(1, yieldVal / 4.2);
 }

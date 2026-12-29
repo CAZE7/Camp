@@ -1,12 +1,11 @@
 'use client';
 
 import type React from 'react';
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
   Cpu,
-  Droplets,
   Home,
   Layers,
   LayoutTemplate,
@@ -15,15 +14,20 @@ import {
   SlidersHorizontal,
   Workflow,
   X,
-  Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 import { usePlannerStore } from '../../../store/usePlannerStore';
-import { selectDomainCapabilities, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import {
+  resolvePlannerDisabledReasons,
+  selectDomainCapabilities,
+  selectPlannerCapabilities,
+  selectPlannerContentCapabilities,
+} from '../../../store/plannerCapabilities';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { useAppStore } from '../../../lib/store';
 import { SaveIndicator } from './SaveIndicator';
+import { PlannerDomainTablist } from './PlannerDomainTablist';
 import {
   PlannerMessageSlot,
   resolvePlannerMessage,
@@ -135,9 +139,11 @@ export function PlannerPhoneHeader({ projectName }: { projectName: string }) {
 export function PlannerPhoneNav({
   activeView,
   onSelectView,
+  pendingHandoffCount = 0,
 }: {
   activeView: PhoneView;
   onSelectView: (view: PhoneView) => void;
+  pendingHandoffCount?: number;
 }) {
   const sharedValidation = useSharedPlannerValidation();
   const storeCriticalCount = usePlannerStore(
@@ -162,9 +168,15 @@ export function PlannerPhoneNav({
     >
       {order.map((view) => {
         const active = activeView === view;
-        const badge = view === 'pruefung' ? criticalCount : 0;
+        const badge = view === 'pruefung' ? criticalCount : view === 'schaltplan' ? pendingHandoffCount : 0;
         const badgeText = badge > 9 ? '9+' : String(badge);
         const label = PHONE_VIEW_LABELS[view];
+        const ariaLabel =
+          badge > 0
+            ? view === 'pruefung'
+              ? `${label}, ${badgeText} kritisch${badge > 9 ? `, genau ${badge}` : ''}`
+              : `${label}, ${badgeText} vorgemerkte ${badge === 1 ? 'Übergabe' : 'Übergaben'}${badge > 9 ? `, genau ${badge}` : ''}`
+            : undefined;
         return (
           <button
             key={view}
@@ -175,9 +187,7 @@ export function PlannerPhoneNav({
             aria-current={active ? 'page' : undefined}
             // WCAG 2.5.3: Der Name enthält den sichtbaren Text „Prüfung 9+“; die
             // genaue Zahl steht ab zehn Befunden dahinter.
-            aria-label={
-              badge > 0 ? `${label}, ${badgeText} kritisch${badge > 9 ? `, genau ${badge}` : ''}` : undefined
-            }
+            aria-label={ariaLabel}
             onClick={() => onSelectView(view)}
             className={`relative flex min-h-14 min-w-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
               active ? 'bg-accent text-foreground' : 'text-muted-foreground'
@@ -187,7 +197,12 @@ export function PlannerPhoneNav({
             <span>{label}</span>{' '}
             {badge > 0 ? (
               <span
-                className="absolute top-1 right-1 flex min-h-4 min-w-4 items-center justify-center border border-border bg-surface-panel px-0.5 text-xs leading-none text-foreground"
+                data-testid={view === 'schaltplan' ? 'nav-tab-schaltplan-handoff-badge' : undefined}
+                className={
+                  view === 'schaltplan'
+                    ? 'absolute top-1 right-1 flex min-h-4 min-w-4 items-center justify-center border border-copper bg-copper px-0.5 text-xs leading-none font-semibold text-paper'
+                    : 'absolute top-1 right-1 flex min-h-4 min-w-4 items-center justify-center border border-border bg-surface-panel px-0.5 text-xs leading-none text-foreground'
+                }
                 aria-hidden="true"
               >
                 {badgeText}
@@ -428,48 +443,31 @@ function PhonePartsList({
   const list = viewMode === 'water' ? waterNodes : nodes;
   const wires = viewMode === 'water' ? waterEdges : edges;
   const isWater = viewMode === 'water';
+  const partsBaseId = useId();
+  const partsPanelId = `${partsBaseId}-panel`;
+  const partsTabPrefix = `${partsBaseId}-tab`;
+  const activePartsTabId = `${partsTabPrefix}-${viewMode}`;
 
   const domainSwitcher = (
-    <div
-      role="tablist"
-      aria-label="Planbereich"
-      data-testid="phone-parts-domain-switch"
-      className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-1.5"
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={!isWater}
-        data-testid="phone-parts-viewmode-electric"
-        onClick={() => setViewMode('electric')}
-        className={`cad-btn min-h-11 flex-1 justify-center gap-1.5 ${
-          !isWater ? 'cad-btn--active' : 'cad-btn--line'
-        }`}
-      >
-        <Zap size={16} aria-hidden="true" />
-        <span>Elektrik</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={isWater}
-        data-testid="phone-parts-viewmode-water"
-        onClick={() => setViewMode('water')}
-        className={`cad-btn min-h-11 flex-1 justify-center gap-1.5 ${
-          isWater ? 'cad-btn--active' : 'cad-btn--line'
-        }`}
-      >
-        <Droplets size={16} aria-hidden="true" />
-        <span>Wasser</span>
-      </button>
-    </div>
+    <PlannerDomainTablist
+      variant="phone-parts"
+      viewMode={viewMode}
+      onSelectViewMode={setViewMode}
+      panelId={partsPanelId}
+      idPrefix={partsTabPrefix}
+    />
   );
 
   if (list.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         {domainSwitcher}
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <div
+          id={partsPanelId}
+          role="tabpanel"
+          aria-labelledby={activePartsTabId}
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+        >
           <h2 className="text-base font-semibold text-foreground">
             {!capabilities.canMutatePlan
               ? 'Keine Bauteile im geteilten Plan'
@@ -502,70 +500,77 @@ function PhonePartsList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {domainSwitcher}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <h2 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-          {viewMode === 'water' ? 'Wasser' : 'Elektrik'} · {list.length}{' '}
-          {list.length === 1 ? 'Bauteil' : 'Bauteile'} · {wires.length}{' '}
-          {wires.length === 1 ? 'Leitung' : 'Leitungen'}
-        </h2>
-        {capabilities.canMutatePlan && (
-          <button
-            type="button"
-            onClick={onOpenCatalog}
-            className="cad-btn cad-btn--line min-h-11"
-            data-testid="phone-add"
-          >
-            Hinzufügen
-          </button>
-        )}
-      </div>
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <ul
-          data-testid="phone-parts-list"
-          className="min-h-0 flex-1 scroll-pb-6 divide-y divide-border overflow-y-auto overscroll-contain pb-6"
-        >
-          {list.map((node) => {
-            const selected = selectedNodes.some((entry) => entry.id === node.id);
-            const typeLabel = labelOfType(node.type, 'Bauteil');
-            const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
-            return (
-              <li key={node.id}>
-                <button
-                  type="button"
-                  data-testid={`phone-part-${node.id}`}
-                  aria-current={selected ? 'true' : undefined}
-                  onClick={() => {
-                    setSelectedNodes([node]);
-                    setSelectedEdges([]);
-                    onOpenDetail();
-                  }}
-                  className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                    selected ? 'bg-accent' : ''
-                  }`}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
-                    <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
-                  </span>
-                  <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface-panel to-transparent"
-        />
-      </div>
-      <p
-        className="shrink-0 border-t border-border px-3 py-2 text-xs text-ink-soft"
-        data-testid="phone-selection-hint"
+      <div
+        id={partsPanelId}
+        role="tabpanel"
+        aria-labelledby={activePartsTabId}
+        className="flex min-h-0 flex-1 flex-col"
       >
-        {selectedNodes.length === 0
-          ? 'Zeile antippen öffnet die Eigenschaften.'
-          : `${selectedNodes.length} Element${selectedNodes.length === 1 ? '' : 'e'} gewählt.`}
-      </p>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+          <h2 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+            {viewMode === 'water' ? 'Wasser' : 'Elektrik'} · {list.length}{' '}
+            {list.length === 1 ? 'Bauteil' : 'Bauteile'} · {wires.length}{' '}
+            {wires.length === 1 ? 'Leitung' : 'Leitungen'}
+          </h2>
+          {capabilities.canMutatePlan && (
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              className="cad-btn cad-btn--line min-h-11"
+              data-testid="phone-add"
+            >
+              Hinzufügen
+            </button>
+          )}
+        </div>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <ul
+            data-testid="phone-parts-list"
+            className="min-h-0 flex-1 scroll-pb-6 divide-y divide-border overflow-y-auto overscroll-contain pb-6"
+          >
+            {list.map((node) => {
+              const selected = selectedNodes.some((entry) => entry.id === node.id);
+              const typeLabel = labelOfType(node.type, 'Bauteil');
+              const label = String((node.data as { label?: string } | undefined)?.label ?? typeLabel);
+              return (
+                <li key={node.id}>
+                  <button
+                    type="button"
+                    data-testid={`phone-part-${node.id}`}
+                    aria-current={selected ? 'true' : undefined}
+                    onClick={() => {
+                      setSelectedNodes([node]);
+                      setSelectedEdges([]);
+                      onOpenDetail();
+                    }}
+                    className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                      selected ? 'bg-accent' : ''
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
+                      <span className="block truncate text-xs text-ink-soft">{typeLabel}</span>
+                    </span>
+                    <ChevronRight size={16} className="shrink-0 text-ink-soft" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface-panel to-transparent"
+          />
+        </div>
+        <p
+          className="shrink-0 border-t border-border px-3 py-2 text-xs text-ink-soft"
+          data-testid="phone-selection-hint"
+        >
+          {selectedNodes.length === 0
+            ? 'Zeile antippen öffnet die Eigenschaften.'
+            : `${selectedNodes.length} Element${selectedNodes.length === 1 ? '' : 'e'} gewählt.`}
+        </p>
+      </div>
     </div>
   );
 }
@@ -599,7 +604,7 @@ function PhoneCheckView({
     openAutoFixReview,
     closeAutoFixReview,
     canOpenAutoFixReview,
-    canMutatePlan,
+    canRunAutoFix,
     autoFixContext,
     handleApplyAutoFix,
   } = useAutoFixReview({ warnings, active: true });
@@ -732,12 +737,12 @@ function PhoneCheckView({
         </p>
       )}
       <AutoFixReviewDialog
-        open={autoFixOpen && canMutatePlan}
+        open={autoFixOpen && canRunAutoFix}
         onClose={closeAutoFixReview}
         plan={autoFixContext?.plan ?? null}
         nodes={autoFixContext?.nodes ?? []}
         edges={autoFixContext?.edges ?? []}
-        canMutatePlan={canMutatePlan}
+        canMutatePlan={canRunAutoFix}
         onApply={handleApplyAutoFix}
         returnFocusRef={autoFixTriggerRef}
       />
@@ -814,6 +819,7 @@ function PhoneMoreView({
   const setSeason = usePlannerStore((state) => state.setSeason);
   const storeCapabilities = usePlannerStore(selectPlannerCapabilities);
   const storeDomainCapabilities = usePlannerStore(selectDomainCapabilities);
+  const storeContentCapabilities = usePlannerStore(selectPlannerContentCapabilities);
   const storePlanView = usePlannerStore((state) => state.planView ?? 'detail');
   const capabilities = actions.capabilities ?? storeCapabilities;
   const domainCapabilities = actions.domainCapabilities ?? storeDomainCapabilities;
@@ -822,8 +828,28 @@ function PhoneMoreView({
     (domainCapabilities.viewMode === 'electric' && storePlanView === 'single-line');
   const isCircuitsView =
     actions.isCircuitsView ?? (domainCapabilities.viewMode === 'electric' && storePlanView === 'circuits');
+  const planView = isCircuitsView ? 'circuits' : isSingleLineView ? 'single-line' : 'detail';
+  const disabledReasons =
+    actions.disabledReasons ??
+    resolvePlannerDisabledReasons({
+      readOnlyShare: capabilities.isReadOnly,
+      viewMode: domainCapabilities.viewMode,
+      planView,
+      hasActiveNodes: storeContentCapabilities.hasActiveNodes,
+      hasRoutableEdges: storeContentCapabilities.hasRoutableEdges,
+      busy: actions.busy,
+    });
   const automationHints =
-    actions.automationHints ?? getAutomationHints({ domainCapabilities, isSingleLineView, isCircuitsView });
+    actions.automationHints ??
+    getAutomationHints({
+      readOnlyShare: capabilities.isReadOnly,
+      domainCapabilities,
+      isSingleLineView,
+      isCircuitsView,
+      hasActiveNodes: !actions.layoutDisabled,
+      hasRoutableEdges: !actions.optimizeRoutingDisabled,
+      busy: actions.busy,
+    });
   const setHasOnboarded = useAppStore((state) => state.setHasOnboarded);
   const [resetOpen, setResetOpen] = useState(false);
   const [energyBalanceOpen, setEnergyBalanceOpen] = useState(false);
@@ -976,24 +1002,30 @@ function PhoneMoreView({
             </p>
             {row(
               'Kopieren',
-              'Ausgewählte Bauteile in die Zwischenablage kopieren',
+              !capabilities.canEditGraphElements
+                ? 'Nur im Detailplan verfügbar'
+                : 'Ausgewählte Bauteile in die Zwischenablage kopieren',
               actions.copySelected,
               'action-copy',
-              actions.copyDisabled
+              !capabilities.canEditGraphElements || actions.copyDisabled
             )}
             {row(
               'Einfügen',
-              'Bauteile aus der Zwischenablage einfügen',
+              !capabilities.canEditGraphElements
+                ? 'Nur im Detailplan verfügbar'
+                : 'Bauteile aus der Zwischenablage einfügen',
               actions.pasteClipboard,
               'action-paste',
-              actions.pasteDisabled
+              !capabilities.canEditGraphElements || actions.pasteDisabled
             )}
             {row(
               'Duplizieren',
-              'Ausgewählte Bauteile direkt verdoppeln',
+              !capabilities.canEditGraphElements
+                ? 'Nur im Detailplan verfügbar'
+                : 'Ausgewählte Bauteile direkt verdoppeln',
               actions.duplicateSelected,
               'action-duplicate',
-              actions.duplicateDisabled
+              !capabilities.canEditGraphElements || actions.duplicateDisabled
             )}
           </section>
         )}
@@ -1023,16 +1055,29 @@ function PhoneMoreView({
           )}
           {row(
             'Plan als Bild exportieren',
-            'PNG, für Foren und Doku',
+            actions.exportDisabled
+              ? (disabledReasons.exportPlanHint ?? 'PNG, für Foren und Doku')
+              : 'PNG, für Foren und Doku',
             () => void actions.exportImage(),
             'action-export-image',
             actions.exportDisabled
           )}
           {row(
             'Plan als Vektorgrafik exportieren (SVG)',
-            'Skalierbarer Schaltplan für Druck & Doku',
+            actions.exportDisabled
+              ? (disabledReasons.exportPlanHint ?? 'Skalierbarer Schaltplan für Druck & Doku')
+              : 'Skalierbarer Schaltplan für Druck & Doku',
             () => void actions.exportSvg(),
             'action-export-svg',
+            actions.exportDisabled
+          )}
+          {row(
+            'Pinterest-Pin exportieren (2:3, 1000 × 1500)',
+            actions.exportDisabled
+              ? (disabledReasons.exportPlanHint ?? 'Hochformat-Karte zum Teilen oder Hochladen')
+              : 'Hochformat-Karte zum Teilen oder Hochladen',
+            () => void actions.exportPinterest(),
+            'action-export-pinterest',
             actions.exportDisabled
           )}
           {row(
@@ -1056,7 +1101,7 @@ function PhoneMoreView({
             {domainCapabilities.hasCardDetailLevel &&
               row(
                 detailLevel === 'detail' ? 'Messwerte ausblenden' : 'Messwerte einblenden',
-                isCircuitsView ? 'Nur im Detailplan' : 'Detailgrad der Bauteilkarte',
+                isCircuitsView ? disabledReasons.schematicViewOnly : 'Detailgrad der Bauteilkarte',
                 () => {
                   if (isCircuitsView) return;
                   setDetailLevel(detailLevel === 'detail' ? 'overview' : 'detail');
@@ -1102,6 +1147,7 @@ function PhoneMoreView({
             () => {
               if (!selectPlannerCapabilities(usePlannerStore.getState()).canOpenOnboarding) return;
               setHasOnboarded(false);
+              window.dispatchEvent(new CustomEvent('planner-open-onboarding'));
             },
             'phone-onboarding',
             !capabilities.canOpenOnboarding

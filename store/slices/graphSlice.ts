@@ -14,6 +14,7 @@ import {
   type SnappedPosition,
 } from '../../lib/planner/alignDistribute';
 import { normalizeLegacyChargerEdges, stripNodeMeasurement } from './persistence';
+import { selectPlannerCapabilities } from '../plannerCapabilities';
 import { applyAdvancedLayout } from '../../lib/planner/routingV2Adapter'; // ELK/Dagre-Layout
 import {
   clearStarterAutoLayoutAnchor,
@@ -35,6 +36,7 @@ import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
 import { solarVmpOf } from '../../lib/solar';
+import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { pruneConduitNodes } from '../../lib/conduitAssignments';
 import { recordInitialState, recordPostAutoWireState } from '../../lib/routing/diagnostic/hooks';
@@ -46,6 +48,7 @@ import {
 } from '../../lib/sizingHandoff';
 import { MAX_STANDARD_CROSS_SECTION_MM2 } from '../../lib/cableSizing';
 import {
+  batteryHandoffCapacityWh,
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
@@ -60,6 +63,7 @@ import {
 import { getMemoizedSingleLineProjection } from '../../lib/domain/singleLineProjection';
 import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
 import { getComponentDefaults } from '../../lib/domain/componentDefaults';
+import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 import { isRouteLocked } from '../../lib/electricalGraph/intent';
 import { currentUserViewportGeneration, requestAutoFit } from '../../lib/planner/viewportIntent';
 import {
@@ -154,6 +158,7 @@ export type GraphSlice = Pick<
   | 'structureAutoWiring'
   | 'autoStructurePending'
   | 'templateStructurePending'
+  | 'activeTemplateId'
   | 'onLayout'
   | 'applyTemplate'
   | 'applyCustomPlan'
@@ -645,6 +650,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   autoWirePreview: null,
   autoStructurePending: false,
   templateStructurePending: false,
+  activeTemplateId: null,
   onNodesChange: (changes) => {
     const current = get();
     if (current.readOnlyShare) {
@@ -909,10 +915,48 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   // Fokussiert eine betroffene Komponente/Leitung ("Beheben" aus der Warn-Zentrale):
   // markiert sie als ausgewählt (ReactFlow-Highlight + Inspector) und passt die Ansicht ein.
   focusElement: (id, elementType) => {
+    let revealedFromSingleLine = false;
     set((state) => {
-      const nextPlanView =
+      let nextPlanView =
         state.viewMode === 'electric' && state.planView === 'circuits' ? 'detail' : state.planView;
+
+      if (isElectricSingleLineView(state)) {
+        const projection = getMemoizedSingleLineProjection(
+          state.nodes,
+          state.edges,
+          state.electricalRevision
+        );
+        if (elementType === 'node') {
+          if (projection.hiddenNodeIds.has(id)) {
+            nextPlanView = 'detail';
+            revealedFromSingleLine = true;
+          }
+        } else {
+          const primaryId = projection.edgeIdToPrimaryId.get(id) ?? id;
+          const primaryEdge = state.edges.find((edge) => edge.id === primaryId);
+          const hasHiddenProjectedEndpoint =
+            primaryEdge !== undefined &&
+            (projection.hiddenNodeIds.has(primaryEdge.source) ||
+              projection.hiddenNodeIds.has(primaryEdge.target));
+          const isCanonicalElectricEdgeWithoutPrimary =
+            primaryEdge === undefined && state.edges.some((edge) => edge.id === id);
+          if (hasHiddenProjectedEndpoint || isCanonicalElectricEdgeWithoutPrimary) {
+            nextPlanView = 'detail';
+            revealedFromSingleLine = true;
+          }
+        }
+      }
+
       const planViewChanged = state.planView !== nextPlanView;
+      const planViewPatch = planViewChanged
+        ? {
+            planView: nextPlanView,
+            ...(revealedFromSingleLine && nextPlanView !== 'circuits'
+              ? { lastCanvasView: nextPlanView }
+              : {}),
+          }
+        : {};
+
       if (elementType === 'edge') {
         const edges = withSelection(state.edges, id);
         const waterEdges = withSelection(state.waterEdges, id);
@@ -933,7 +977,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           return state;
         }
         return {
-          ...(planViewChanged ? { planView: nextPlanView } : {}),
+          ...planViewPatch,
           edges: keepIfSame(state.edges, edges),
           waterEdges: keepIfSame(state.waterEdges, waterEdges),
           nodes: keepIfSame(state.nodes, nodes),
@@ -958,7 +1002,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         return state;
       }
       return {
-        ...(planViewChanged ? { planView: nextPlanView } : {}),
+        ...planViewPatch,
         nodes: keepIfSame(state.nodes, nodes),
         waterNodes: keepIfSame(state.waterNodes, waterNodes),
         edges: keepIfSame(state.edges, edges),
@@ -968,11 +1012,20 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     });
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('planner-focus-element', { detail: { id, elementType } }));
+      if (revealedFromSingleLine) {
+        const message =
+          elementType === 'edge'
+            ? 'In den Detailplan gewechselt, um die ausgeblendete Leitung anzuzeigen.'
+            : 'In den Detailplan gewechselt, um das ausgeblendete Bauteil anzuzeigen.';
+        window.dispatchEvent(
+          new CustomEvent('planner-action-feedback', { detail: { type: 'info', message } })
+        );
+      }
     }
   },
   deleteSelected: () => {
     const current = get();
-    if (current.readOnlyShare) return;
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     // Nichts markiert ⇒ nichts zu löschen (Rule Q): vorher entstand ein
     // Undo-Schritt ohne Wirkung und ein neuer Zustand ohne Änderung.
     if (current.selectedNodes.length === 0 && current.selectedEdges.length === 0) return;
@@ -1056,6 +1109,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     });
   },
   copySelected: () => {
+    const current = get();
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     set((state) => {
       const domainNodes = state.viewMode === 'water' ? state.waterNodes : state.nodes;
       const selectedIds = new Set(state.selectedNodes.map((node) => node.id));
@@ -1071,7 +1126,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   },
   duplicateSelected: () => {
     const current = get();
-    if (current.readOnlyShare) return;
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     const domainNodes = current.viewMode === 'water' ? current.waterNodes : current.nodes;
     const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
     const sources = domainNodes.filter((node) => selectedIds.has(node.id) && !isPresentationOnlyNode(node));
@@ -1080,7 +1135,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   },
   pasteClipboard: () => {
     const current = get();
-    if (current.readOnlyShare) return;
+    if (!selectPlannerCapabilities(current).canEditGraphElements) return;
     if (current.clipboardNodes.length === 0) return;
     if (current.clipboardDomain !== null && current.clipboardDomain !== current.viewMode) return;
     const sources = current.clipboardNodes.filter((node) => !isPresentationOnlyNode(node));
@@ -1135,51 +1190,98 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const targets = computeDistributedPositions(rects, mode, PLANNER_SNAP_GRID[0]);
     applyArrangedPositions(current, set, isWater, domainNodes, targets);
   },
-  updateNodeData: (id, data) =>
-    set((state) => {
-      if (state.readOnlyShare) return state;
+  updateNodeData: (id, data) => {
+    const current = get();
+    if (current.readOnlyShare) return;
 
-      const filterValidPatch = (
-        nodeType: string | null | undefined,
-        patch: Record<string, unknown>
-      ): Record<string, unknown> => {
-        const valid: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(patch)) {
-          if (isNodeDataFieldValid(nodeType, key, value)) {
-            valid[key] = value;
-          }
+    const filterValidPatch = (
+      nodeType: string | null | undefined,
+      patch: Record<string, unknown>
+    ): Record<string, unknown> => {
+      const valid: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(patch)) {
+        if (isNodeDataFieldValid(nodeType, key, value)) {
+          valid[key] = value;
         }
-        return valid;
-      };
+      }
+      return valid;
+    };
 
-      const applyNodeDataPatch = (
-        currentData: Record<string, unknown>,
-        validPatch: Record<string, unknown>
-      ): { nextData: Record<string, unknown>; changedKeys: string[] } => {
-        const nextData: Record<string, unknown> = { ...currentData };
-        const changedKeys: string[] = [];
-        for (const [key, value] of Object.entries(validPatch)) {
-          if (value === undefined) {
-            if (Object.prototype.hasOwnProperty.call(nextData, key)) {
-              delete nextData[key];
-              changedKeys.push(key);
-            }
-          } else {
-            nextData[key] = value;
+    const applyNodeDataPatch = (
+      currentData: Record<string, unknown>,
+      validPatch: Record<string, unknown>
+    ): { nextData: Record<string, unknown>; changedKeys: string[] } => {
+      const nextData: Record<string, unknown> = { ...currentData };
+      const changedKeys: string[] = [];
+      for (const [key, value] of Object.entries(validPatch)) {
+        if (value === undefined) {
+          if (Object.prototype.hasOwnProperty.call(nextData, key)) {
+            delete nextData[key];
             changedKeys.push(key);
           }
+        } else {
+          nextData[key] = value;
+          changedKeys.push(key);
         }
-        return { nextData, changedKeys };
-      };
+      }
+      return { nextData, changedKeys };
+    };
+
+    const isIncompatibleBusbarEdge = (
+      edge: Edge<CableEdgeData>,
+      busbarId: string,
+      allowedPole: 'plus' | 'minus'
+    ): boolean => {
+      if (edge.source === busbarId) {
+        const pole = handlePolarity(edge.sourceHandle);
+        if (pole !== null && pole !== allowedPole) return true;
+      }
+      if (edge.target === busbarId) {
+        const pole = handlePolarity(edge.targetHandle);
+        if (pole !== null && pole !== allowedPole) return true;
+      }
+      return false;
+    };
+
+    let effectivePatch: Record<string, unknown> = data as Record<string, unknown>;
+    const targetElectricNode = current.nodes.find((n) => n.id === id);
+    if (targetElectricNode?.type === 'busbar') {
+      const validPatch = filterValidPatch(targetElectricNode.type, effectivePatch);
+      const { nextData, changedKeys } = applyNodeDataPatch(
+        targetElectricNode.data as Record<string, unknown>,
+        validPatch
+      );
+      if (changedKeys.includes('role')) {
+        const allowedPole = allowedPoleForNode(targetElectricNode.type, nextData);
+        if (allowedPole !== null) {
+          const conflictingLockedEdges = current.edges.filter(
+            (edge) => isIncompatibleBusbarEdge(edge, id, allowedPole) && isRouteLocked(edge)
+          );
+          if (conflictingLockedEdges.length > 0) {
+            for (const edge of conflictingLockedEdges) {
+              reportLockedMutation(current, edge, 'delete', id);
+            }
+            const restPatch: Record<string, unknown> = {};
+            for (const [key, value] of Object.entries(effectivePatch)) {
+              if (key !== 'role') restPatch[key] = value;
+            }
+            if (Object.keys(restPatch).length === 0) return;
+            effectivePatch = restPatch;
+          }
+        }
+      }
+    }
+
+    set((state) => {
+      if (state.readOnlyShare) return state;
 
       let electricChanged = false;
       let appliedBusbarRole = false;
       const appliedKeys = new Set<string>();
-      const rawPatch = data as Record<string, unknown>;
 
       const nextNodes = state.nodes.map((n) => {
         if (n.id !== id) return n;
-        const validPatch = filterValidPatch(n.type, rawPatch);
+        const validPatch = filterValidPatch(n.type, effectivePatch);
         const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
         if (changedKeys.length === 0) return n;
         electricChanged = true;
@@ -1193,7 +1295,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       let waterChanged = false;
       const nextWaterNodes = state.waterNodes.map((n) => {
         if (n.id !== id) return n;
-        const validPatch = filterValidPatch(n.type, rawPatch);
+        const validPatch = filterValidPatch(n.type, effectivePatch);
         const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
         if (changedKeys.length === 0) return n;
         waterChanged = true;
@@ -1214,22 +1316,16 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           updatedNode?.data as Record<string, unknown> | undefined
         );
         if (allowedPole !== null) {
-          const filtered = state.edges.filter((edge) => {
-            if (edge.source === id) {
-              const pole = handlePolarity(edge.sourceHandle);
-              if (pole !== null && pole !== allowedPole) return false;
-            }
-            if (edge.target === id) {
-              const pole = handlePolarity(edge.targetHandle);
-              if (pole !== null && pole !== allowedPole) return false;
-            }
-            return true;
-          });
+          const filtered = state.edges.filter(
+            (edge) => isRouteLocked(edge) || !isIncompatibleBusbarEdge(edge, id, allowedPole)
+          );
           if (filtered.length !== state.edges.length) {
             nextEdges = filtered;
           }
         }
       }
+
+      const prunedNodes = nextEdges !== state.edges ? pruneConduitNodes(nextNodes, nextEdges) : nextNodes;
 
       const coalesceKey = appliedKeys.has('presetId')
         ? undefined
@@ -1238,7 +1334,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return withHistoryIfChanged(
         state,
         withElectricalRevisionIfChanged(state, {
-          nodes: electricChanged ? nextNodes : state.nodes,
+          nodes: electricChanged ? prunedNodes : state.nodes,
           waterNodes: waterChanged ? nextWaterNodes : state.waterNodes,
           ...(nextEdges !== state.edges ? { edges: nextEdges } : {}),
         }),
@@ -1248,7 +1344,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Wechsel sauber einzeln rückgängig gemacht werden kann.
         coalesceKey
       );
-    }),
+    });
+  },
   handleChangeLength: (id, length) =>
     set((state) => {
       if (state.readOnlyShare) return state;
@@ -1325,7 +1422,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   applyAutoFixPlan: (patches) => {
     let appliedCount = 0;
     set((state) => {
-      if (state.readOnlyShare || patches.length === 0) return state;
+      if (!selectPlannerCapabilities(state).canRunAutoFix || patches.length === 0) return state;
 
       const patchById = new Map<string, AutoFixEdgePatch>();
       for (const patch of patches) {
@@ -1907,22 +2004,35 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     return { status: 'reconnected', unlockedRoute: wasLocked };
   },
   autoWireSystem: () => {
-    if (get().readOnlyShare) return;
+    const current = get();
+    if (selectPlannerCapabilities(current).isReadOnly) {
+      if (current.autoWirePreview !== null) {
+        set({ autoWirePreview: null });
+      }
+      return;
+    }
     // Auto-Wire ist zunächst immer nur eine Vorschau. Auch ein konfliktfreier
     // Vorschlag verändert weder Leitungen noch Bauteile, bis der Nutzer im
     // Review-Dialog ausdrücklich „Vorschlag anwenden“ bestätigt.
-    get().previewAutoWire();
+    current.previewAutoWire();
   },
   /** Berechnet Auto-Wire als Preview, ohne den echten Graphen zu verändern. */
   previewAutoWire: () => {
-    if (get().readOnlyShare) return;
+    const current = get();
+    const capabilities = selectPlannerCapabilities(current);
+    if (capabilities.isReadOnly) {
+      if (current.autoWirePreview !== null) {
+        set({ autoWirePreview: null });
+      }
+      return;
+    }
     // N1 (Nachtest 2026-10-16, KRITISCH): „Auto-verbinden“ im Wasser-Tab
     // verkabelte ohne Rückfrage den ELEKTROPLAN um (13 → 22 Kabel plus
     // Shunt), weil AutoWire immer auf dem Elektro-Graphen lief. Der Guard
     // gehört in den Schreibpfad selbst (nicht nur in den Knopf): Im
     // Wasserplan entsteht kein Elektro-Vorschlag — nur eine Erklärung.
-    if (get().viewMode === 'water') {
-      get().addPlannerError(
+    if (current.viewMode === 'water') {
+      current.addPlannerError(
         createPlannerError({
           code: 'PLAN_INCOMPLETE',
           severity: 'info',
@@ -1936,7 +2046,22 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       set({ autoWirePreview: null });
       return;
     }
-    const { nodes, edges } = get();
+    if (!capabilities.canEditDetailTopology) {
+      current.addPlannerError(
+        createPlannerError({
+          code: 'PLAN_INCOMPLETE',
+          severity: 'info',
+          category: 'general',
+          message: 'Automatisch verbinden gibt es nur im Detailplan.',
+          explanation:
+            'In der Einlinien- und Stromkreise-Ansicht wird die Detail-Topologie nicht verändert. Der Elektroplan blieb unverändert.',
+          suggestedFix: 'Zum automatischen Verbinden in den Detailplan wechseln.',
+        })
+      );
+      set({ autoWirePreview: null });
+      return;
+    }
+    const { nodes, edges } = current;
 
     // ── DIAGNOSTIC: State A (initialer Plan vor AutoWire) ──
     recordInitialState(
@@ -1977,16 +2102,18 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   /** Übernimmt den Preview in den echten Graphen (mit History-Eintrag). */
   applyAutoWirePreview: () => {
     const current = get();
-    if (current.readOnlyShare) return;
-    const preview = current.autoWirePreview;
-    if (!preview) return;
-    // N1-Restweg: Wurde seit der Vorschau in den Wasserplan gewechselt,
-    // darf „Anwenden“ nicht aus dem Wasserplan heraus den Elektroplan
-    // umschreiben — Vorschlag verwerfen statt still anzuwenden.
-    if (current.viewMode === 'water') {
-      set({ autoWirePreview: null });
+    const capabilities = selectPlannerCapabilities(current);
+    // N1-Restweg & Ansichts-Sperre: Wurde seit der Vorschau in den Wasserplan,
+    // die Einlinien-/Stromkreise-Ansicht oder den Schreibschutz gewechselt,
+    // darf „Anwenden“ den Elektroplan nicht umschreiben — Vorschlag verwerfen.
+    if (capabilities.isReadOnly || current.viewMode === 'water' || !capabilities.canEditDetailTopology) {
+      if (current.autoWirePreview !== null) {
+        set({ autoWirePreview: null });
+      }
       return;
     }
+    const preview = current.autoWirePreview;
+    if (!preview) return;
     const lockedMutations = lockedEdgeMutations(current.nodes, current.edges, preview.nodes, preview.edges);
     if (lockedMutations.length > 0) {
       for (const mutation of lockedMutations) {
@@ -2251,6 +2378,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     set((state) =>
       withHistory(state, {
         isLayoutPending: false,
+        viewMode: 'electric',
+        planView: state.planView === 'circuits' ? 'detail' : state.planView,
         nodes: wired ? wired.nodes : templateNodes,
         edges: wired ? wired.edges : templateEdges,
         vehicleTemplateId: nextVehicleTemplateId,
@@ -2266,6 +2395,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // die neue ELK-Struktur der Vorlage wird hier angefordert.
         autoStructurePending: false,
         templateStructurePending: wired !== null,
+        activeTemplateId: templateId,
       })
     );
 
@@ -2313,6 +2443,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           selectedEdges: [],
           autoStructurePending: false,
           templateStructurePending: prebuiltEdges.length > 0,
+          activeTemplateId: null,
         })
       );
       return true;
@@ -2335,6 +2466,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         selectedEdges: [],
         autoStructurePending: false,
         templateStructurePending: wired !== null,
+        activeTemplateId: null,
       })
     );
     return true;
@@ -2583,6 +2715,14 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       return newNode;
     };
 
+    const preferPowerstationTarget = options?.powerstationTarget !== 'discrete';
+    const existingPowerstation = nextNodes.find((n) => n.type === 'powerstation');
+    const recordUpdatedNode = (nodeId: string) => {
+      if (!updatedNodeIds.includes(nodeId)) {
+        updatedNodeIds.push(nodeId);
+      }
+    };
+
     if (resolved.battery) {
       const { effectiveNominalAh, chemistry, nextNodeVoltageV, newNodeVoltageV } = resolved.battery;
       const existingBattery = nextNodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter');
@@ -2600,7 +2740,25 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
               }
             : n
         );
-        updatedNodeIds.push(existingBattery.id);
+        recordUpdatedNode(existingBattery.id);
+      } else if (preferPowerstationTarget && existingPowerstation) {
+        const nextCapacityWh = batteryHandoffCapacityWh(resolved.battery);
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingPowerstation.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  capacityWh: nextCapacityWh,
+                  chemistry,
+                  ...(shouldConvertVoltage && nextNodeVoltageV !== undefined
+                    ? { nominalVoltage: nextNodeVoltageV }
+                    : {}),
+                },
+              }
+            : n
+        );
+        recordUpdatedNode(existingPowerstation.id);
       } else {
         const created = buildElectricNode(
           'battery',
@@ -2731,7 +2889,23 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
               }
             : n
         );
-        updatedNodeIds.push(existingInverter.id);
+        recordUpdatedNode(existingInverter.id);
+      } else if (preferPowerstationTarget && existingPowerstation) {
+        nextNodes = nextNodes.map((n) =>
+          n.id === existingPowerstation.id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  continuousPower: continuousWatts,
+                  watts: continuousWatts,
+                  surgePower: peakSurgeWatts,
+                  ...(shouldConvertVoltage ? { nominalVoltage: nextInverterVoltage } : {}),
+                },
+              }
+            : n
+        );
+        recordUpdatedNode(existingPowerstation.id);
       } else {
         const created = buildElectricNode(
           'inverter',
@@ -2752,15 +2926,29 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
 
     if (handoff.ladebooster) {
       const sizedAmps = Math.round(handoff.ladebooster.sizedCurrentA);
+      const rawDriveHours = handoff.ladebooster.driveHours;
+      const validDriveHours =
+        typeof rawDriveHours === 'number' &&
+        Number.isFinite(rawDriveHours) &&
+        rawDriveHours >= 0 &&
+        rawDriveHours <= 24
+          ? rawDriveHours
+          : undefined;
       const existingBooster = nextNodes.find((n) => n.type === 'dcdcCharger');
       if (existingBooster) {
+        const currentLabel =
+          typeof existingBooster.data?.label === 'string' ? existingBooster.data.label.trim() : '';
+        const isAutoBoosterLabel = /^Ladebooster\s+\d+(?:[.,]\d+)?\s*A$/i.test(currentLabel);
+        const nextLabel = isAutoBoosterLabel ? `Ladebooster ${sizedAmps} A` : existingBooster.data?.label;
         nextNodes = nextNodes.map((n) =>
           n.id === existingBooster.id
             ? {
                 ...n,
                 data: {
                   ...n.data,
+                  ...(nextLabel !== undefined ? { label: nextLabel } : {}),
                   amps: sizedAmps,
+                  ...(validDriveHours !== undefined ? { hours: validDriveHours } : {}),
                 },
               }
             : n
@@ -2773,7 +2961,8 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
           { x: 260, y: 40 },
           {
             amps: sizedAmps,
-            efficiency: 90,
+            efficiency: DEFAULT_CONVERTER_EFFICIENCY_PERCENT.dcdcCharger,
+            ...(validDriveHours !== undefined ? { hours: validDriveHours } : {}),
           }
         );
         nextNodes = nextNodes.concat(created);
@@ -2827,27 +3016,33 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     if (resolvedCable && targetEdgeId) {
       const eligibleIds = new Set(listEligibleDcCableEdges(currentEdges, currentNodes).map((e) => e.id));
       if (eligibleIds.has(targetEdgeId)) {
-        if (resolvedCable.exceedsStandardRange) {
+        if (resolvedCable.exceedsStandardRange || resolvedCable.crossSectionMm2 === null) {
           cableSkippedExceedsStandardRange = true;
+          const warningVoltageV = resolvedCable.recomputed
+            ? keptSchematicVoltage
+            : (resolvedCable.effectiveVoltageV ?? keptSchematicVoltage);
           get().addPlannerError(
             createPlannerError({
               code: 'CABLE_OVERLOAD',
               severity: 'warning',
               category: 'cable',
               edgeIds: [targetEdgeId],
-              message: `Kabelübergabe übersprungen: Bei ${keptSchematicVoltage} V überschreitet die Leitung (${resolvedCable.currentA} A, ${resolvedCable.lengthM} m) die ${MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe.`,
-              explanation: `Die Neuberechnung des Kabelquerschnitts für die beibehaltene Bordnetzspannung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`,
+              message: `Kabelübergabe übersprungen: Bei ${warningVoltageV} V überschreitet die Leitung (${resolvedCable.currentA} A, ${resolvedCable.lengthM} m) die ${MAX_STANDARD_CROSS_SECTION_MM2}-mm²-Normreihe.`,
+              explanation: resolvedCable.recomputed
+                ? `Die Neuberechnung des Kabelquerschnitts für die beibehaltene Bordnetzspannung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`
+                : `Die übergebene Leitung erfordert mehr als die größte modellierte Normgröße (${MAX_STANDARD_CROSS_SECTION_MM2} mm²). Die Zielkante wurde daher nicht verändert.`,
               suggestedFix:
                 'Leitung aufteilen, Strecke verkürzen oder den Schaltplan auf die höhere Spannungsebene umstellen.',
               details: {
                 currentA: resolvedCable.currentA,
                 lengthM: resolvedCable.lengthM,
-                schematicVoltageV: keptSchematicVoltage,
+                schematicVoltageV: warningVoltageV,
                 requiredCrossSectionMm2: resolvedCable.requiredCrossSectionMm2,
               },
             })
           );
         } else {
+          const nextCrossSectionMm2 = resolvedCable.crossSectionMm2;
           const targetEdge = currentEdges.find((edge) => edge.id === targetEdgeId);
           const fuseUpdate = resolveEdgeFuseUpdate(targetEdge?.data?.fuseSize, resolvedCable);
           nextEdges = currentEdges.map((edge) =>
@@ -2856,7 +3051,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
                   ...edge,
                   data: {
                     ...edge.data,
-                    crossSection: resolvedCable.crossSectionMm2,
+                    crossSection: nextCrossSectionMm2,
                     ...(fuseUpdate.nextFuseSize !== null
                       ? {
                           fuseSize: fuseUpdate.nextFuseSize,
@@ -2880,10 +3075,21 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
       }
     }
 
+    const solarScenarioPatch: Partial<PlannerState> = handoff.solar
+      ? {
+          season: handoff.solar.winterDesign ? 'winter' : 'summer',
+          ...(isSolarRegionId(handoff.solar.regionId)
+            ? { energyBalanceRegionId: handoff.solar.regionId }
+            : {}),
+          energyBalanceMonth: isSolarMonth(handoff.solar.month) ? handoff.solar.month : null,
+        }
+      : {};
+
     const statePatch: Partial<PlannerState> = {
       nodes: nextNodes,
       ...(updatedEdgeIds.length > 0 ? { edges: nextEdges } : {}),
       ...(preservedVehicleId !== null ? { vehicleTemplateId: preservedVehicleId } : {}),
+      ...solarScenarioPatch,
     };
     set((state) => withHistoryIfChanged(state, withElectricalRevisionIfChanged(state, statePatch)));
 
@@ -3119,6 +3325,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Eine offene ELK-Strukturierung gehört zum gelöschten Plan.
         autoStructurePending: false,
         templateStructurePending: false,
+        activeTemplateId: null,
       })
     );
   },
@@ -3146,11 +3353,19 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         // Eine offene ELK-Strukturierung gehört zum ersetzten Plan.
         autoStructurePending: false,
         templateStructurePending: false,
+        activeTemplateId: null,
       });
     });
-    // Jahreszeit und Ansichtsmodus gehören zur Projektdatei, aber nicht zur
+    // Jahreszeit, Solar-Szenario und Ansichtsmodus gehören zur Projektdatei, aber nicht zur
     // Graph-Historie: Sie werden nach dem undo-fähigen Graph-Austausch gesetzt.
-    set({ season: plan.season, viewMode: plan.viewMode });
+    set({
+      season: plan.season,
+      viewMode: plan.viewMode,
+      energyBalanceRegionId: isSolarRegionId(plan.energyBalanceRegionId)
+        ? plan.energyBalanceRegionId
+        : DEFAULT_SOLAR_REGION_ID,
+      energyBalanceMonth: isSolarMonth(plan.energyBalanceMonth) ? plan.energyBalanceMonth : null,
+    });
     return true;
   },
   calculatePathVoltageDrop: (targetNodeId, customNodes, customEdges) => {

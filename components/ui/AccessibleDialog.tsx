@@ -15,11 +15,40 @@ import { cn } from '@/lib/utils';
 interface OpenDialogEntry {
   key: string;
   getRoots: () => HTMLElement[];
+  getPanel: () => HTMLElement | null;
 }
 
 const openDialogStack: OpenDialogEntry[] = [];
+const dialogStackListeners = new Set<() => void>();
 const inertByDialogs = new Set<HTMLElement>();
 const INERT_IGNORED_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE']);
+
+function notifyDialogStackListeners(): void {
+  for (const listener of dialogStackListeners) {
+    listener();
+  }
+}
+
+/**
+ * Abonniert Änderungen am `AccessibleDialog`-Stapel (für `useSyncExternalStore`).
+ */
+export function subscribeDialogOpen(listener: () => void): () => void {
+  dialogStackListeners.add(listener);
+  return () => {
+    dialogStackListeners.delete(listener);
+  };
+}
+
+/**
+ * Liefert `true`, solange mindestens ein `AccessibleDialog` geöffnet ist.
+ */
+export function getDialogOpenSnapshot(): boolean {
+  return openDialogStack.length > 0;
+}
+
+export function getDialogOpenServerSnapshot(): boolean {
+  return false;
+}
 
 function syncInertBackground(): void {
   if (typeof document === 'undefined' || !document.body) return;
@@ -109,6 +138,11 @@ export interface AccessibleDialogProps {
   /** Explizites Rücksprungziel für den Fokus, falls der Auslöser beim Öffnen aus- und wieder eingehängt wird. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
   /**
+   * Optionaler Fallback-Resolver für den Fokus beim Schließen, falls der ursprüngliche
+   * Auslöser beim Schließen ausgehängt oder ausgeblendet wurde.
+   */
+  resolveReturnFocus?: () => HTMLElement | null;
+  /**
    * Optionales `data-testid` des Auslösers für verzögert gemountete Dialoge
    * (`next/dynamic`), falls der Auslöser vor dem Dialog-Mount ausgehängt wurde.
    */
@@ -158,6 +192,96 @@ function getFocusableElements(panel: HTMLElement): HTMLElement[] {
 }
 
 /**
+ * Liefert das erste sichtbare, fokussierbare Element innerhalb von `container`.
+ */
+export function findFirstFocusableElement(container: HTMLElement): HTMLElement | null {
+  return getFocusableElements(container).at(0) ?? null;
+}
+
+function getTopmostOpenDialogPanel(): HTMLElement | null {
+  for (let i = openDialogStack.length - 1; i >= 0; i -= 1) {
+    const entry = openDialogStack[i];
+    if (!entry) continue;
+    const panel = entry.getPanel();
+    if (panel && document.body.contains(panel) && isFocusableVisible(panel, document.body)) {
+      return panel;
+    }
+  }
+  return null;
+}
+
+function resolveTopmostOpenDialogFocusTarget(): HTMLElement | null {
+  const panel = getTopmostOpenDialogPanel();
+  if (!panel) return null;
+  return findFirstFocusableElement(panel) ?? panel;
+}
+
+function focusIfRestorable(element: HTMLElement | null | undefined, preventScroll: boolean): boolean {
+  if (!element || !document.body.contains(element) || element === document.body) return false;
+  if (!isFocusableVisible(element, document.body)) return false;
+  element.focus({ preventScroll });
+  return document.activeElement === element;
+}
+
+function focusByTestId(testId: string | null | undefined, preventScroll: boolean): boolean {
+  if (!testId) return false;
+  const escaped =
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(testId)
+      : testId.replaceAll('"', '\\"');
+  const target = document.querySelector<HTMLElement>(`[data-testid="${escaped}"]`);
+  return focusIfRestorable(target, preventScroll);
+}
+
+function focusMainLandmark(preventScroll: boolean): boolean {
+  const main = document.querySelector<HTMLElement>('main#main');
+  if (!main) return false;
+  if (focusIfRestorable(main, preventScroll)) return true;
+  return focusIfRestorable(findFirstFocusableElement(main), preventScroll);
+}
+
+export interface FallbackFocusOptions {
+  resolveReturnFocus?: () => HTMLElement | null;
+  preventScroll?: boolean;
+}
+
+/**
+ * Prüft, ob aktuell ein gültiges, sichtbares Element (und bei offenem Dialog ein Element
+ * innerhalb des obersten Dialogs) den Tastaturfokus trägt.
+ */
+export function hasValidActiveFocus(): boolean {
+  if (typeof document === 'undefined' || !document.body) return false;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active === document.body) return false;
+  if (!document.body.contains(active) || !isFocusableVisible(active, document.body)) return false;
+
+  const topmostPanel = getTopmostOpenDialogPanel();
+  if (topmostPanel && !topmostPanel.contains(active)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Stellt den Fokus über die gemeinsame Fallback-Kette wieder her:
+ * 1. `resolveReturnFocus` (falls übergeben)
+ * 2. oberster noch geöffneter Dialog im `openDialogStack`
+ * 3. `<main id="main">`
+ */
+export function restoreFallbackFocus(options?: FallbackFocusOptions): boolean {
+  if (typeof document === 'undefined' || !document.body) return false;
+  const preventScroll = options?.preventScroll ?? false;
+
+  if (focusIfRestorable(options?.resolveReturnFocus?.() ?? null, preventScroll)) {
+    return true;
+  }
+  if (focusIfRestorable(resolveTopmostOpenDialogFocusTarget(), preventScroll)) {
+    return true;
+  }
+  return focusMainLandmark(preventScroll);
+}
+
+/**
  * Kleiner, dependency-freier Dialog mit Fokusfalle, Hintergrund-`inert`,
  * Escape-Schließen und Fokus-Rückgabe. Für zentrierte Modale und verankerte
  * Planner-Blätter (WCAG 2.2 SC 2.4.3 / SC 4.1.2).
@@ -181,6 +305,7 @@ export function AccessibleDialog({
   preventScroll = false,
   lockBodyScroll = true,
   returnFocusRef: explicitReturnFocusRef,
+  resolveReturnFocus,
   returnFocusTestId,
   panelRef: externalPanelRef,
   showClose = true,
@@ -197,6 +322,7 @@ export function AccessibleDialog({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const explicitReturnFocusRefLatest = useRef(explicitReturnFocusRef);
+  const resolveReturnFocusLatest = useRef(resolveReturnFocus);
   const returnFocusTestIdLatest = useRef(returnFocusTestId);
 
   useEffect(() => {
@@ -206,6 +332,10 @@ export function AccessibleDialog({
   useEffect(() => {
     explicitReturnFocusRefLatest.current = explicitReturnFocusRef;
   }, [explicitReturnFocusRef]);
+
+  useEffect(() => {
+    resolveReturnFocusLatest.current = resolveReturnFocus;
+  }, [resolveReturnFocus]);
 
   useEffect(() => {
     returnFocusTestIdLatest.current = returnFocusTestId;
@@ -232,14 +362,18 @@ export function AccessibleDialog({
       return roots;
     };
 
-    openDialogStack.push({ key: dialogKey, getRoots });
+    openDialogStack.push({
+      key: dialogKey,
+      getRoots,
+      getPanel: () => internalPanelRef.current,
+    });
     syncInertBackground();
+    notifyDialogStackListeners();
 
     const isTopmost = () => openDialogStack.at(-1)?.key === dialogKey;
     const previousElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     previousFocusRef.current = previousElement;
-    const previousTestId =
-      previousElement?.getAttribute('data-testid') ?? returnFocusTestIdLatest.current ?? null;
+    const previousElementTestId = previousElement?.getAttribute('data-testid') ?? null;
 
     const rafId = window.requestAnimationFrame(() => {
       const panel = internalPanelRef.current;
@@ -301,40 +435,40 @@ export function AccessibleDialog({
       const index = openDialogStack.findIndex((entry) => entry.key === dialogKey);
       if (index >= 0) openDialogStack.splice(index, 1);
       syncInertBackground();
+      if (index >= 0) notifyDialogStackListeners();
 
+      const remainingTopmostKey = openDialogStack.at(-1)?.key ?? null;
       const previous = previousFocusRef.current;
-      const fallback = explicitReturnFocusRefLatest.current?.current ?? null;
       const tryRestoreFocus = (): boolean => {
+        if (focusIfRestorable(previous, preventScroll)) {
+          return true;
+        }
+        if (focusIfRestorable(resolveReturnFocusLatest.current?.() ?? null, preventScroll)) {
+          return true;
+        }
+        if (focusIfRestorable(explicitReturnFocusRefLatest.current?.current ?? null, preventScroll)) {
+          return true;
+        }
+        const explicitTestId = returnFocusTestIdLatest.current ?? null;
+        if (focusByTestId(explicitTestId, preventScroll)) {
+          return true;
+        }
         if (
-          previous &&
-          document.body.contains(previous) &&
-          previous !== document.body &&
-          isFocusableVisible(previous, document.body)
+          previousElementTestId &&
+          previousElementTestId !== explicitTestId &&
+          focusByTestId(previousElementTestId, preventScroll)
         ) {
-          previous.focus({ preventScroll });
           return true;
         }
-        if (fallback && document.body.contains(fallback) && isFocusableVisible(fallback, document.body)) {
-          fallback.focus({ preventScroll });
+        if (focusIfRestorable(resolveTopmostOpenDialogFocusTarget(), preventScroll)) {
           return true;
         }
-        if (previousTestId) {
-          const escaped =
-            typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-              ? CSS.escape(previousTestId)
-              : previousTestId.replaceAll('"', '\\"');
-          const remounted = document.querySelector<HTMLElement>(`[data-testid="${escaped}"]`);
-          if (remounted && isFocusableVisible(remounted, document.body)) {
-            remounted.focus({ preventScroll });
-            return true;
-          }
-        }
-        return false;
+        return focusMainLandmark(preventScroll);
       };
 
       if (!tryRestoreFocus()) {
         window.requestAnimationFrame(() => {
-          if (openDialogStack.length > 0) return;
+          if ((openDialogStack.at(-1)?.key ?? null) !== remainingTopmostKey) return;
           tryRestoreFocus();
         });
       }

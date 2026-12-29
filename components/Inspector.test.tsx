@@ -1,11 +1,14 @@
+import { useState } from 'react';
 import { beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
+import { ConfirmDialogHost, type ConfirmDialogOptions } from './ui/ConfirmDialog';
 import { addCustomPresetToLibrary, resetCustomPresetsCacheForTests } from './sidebar/useCustomPresets';
 import { loadCustomPresets } from '../lib/domain/customPresets';
 import { CUSTOM_PRESETS_STORAGE_KEY } from '../lib/storageKeys';
 import Inspector from './Inspector';
 import type { PlannerFlowNode } from './nodes/types';
+import { TEMPLATE_AUTARK_24V, TEMPLATE_AUTARK_48V } from './planner/templates';
 import { type Edge } from '@xyflow/react';
 import { type CableEdgeData } from './edges/CableEdge';
 
@@ -13,7 +16,7 @@ import { type CableEdgeData } from './edges/CableEdge';
 // ConfirmDialogHost, also wird der Rückfrage-Aufruf selbst beobachtet. Die
 // übrigen Exporte bleiben erhalten.
 const { rückfrage } = vi.hoisted(() => ({
-  rückfrage: vi.fn((_meldung: string) => Promise.resolve(false)),
+  rückfrage: vi.fn((_meldung: string, _options?: ConfirmDialogOptions) => Promise.resolve(false)),
 }));
 vi.mock('./ui/ConfirmDialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ui/ConfirmDialog')>()),
@@ -339,9 +342,10 @@ describe('Inspector Component', () => {
       fireEvent.click(deleteButton);
 
       await waitFor(() => expect(rückfrage).toHaveBeenCalledTimes(1));
-      expect(rückfrage).toHaveBeenLastCalledWith(
+      expect(rückfrage.mock.calls[0]?.[0]).toBe(
         '5 ausgewählte Elemente wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.'
       );
+      expect(typeof rückfrage.mock.calls[0]?.[1]?.returnFocusOnConfirm).toBe('function');
       expect(onDelete).not.toHaveBeenCalled();
 
       fireEvent.click(deleteButton);
@@ -477,6 +481,35 @@ describe('Inspector Component', () => {
 
       fireEvent.change(screen.getByLabelText(/Abgangssicherung \(A\)/i), { target: { value: '100' } });
       expect(onUpdateNodeData).toHaveBeenCalledWith('bus-1', { branchFuseRating: 100 });
+    });
+
+    it('propagates 48V systemVoltage from battery nodes to FusedBusbarInspector and fused busbar inspector', () => {
+      const battery48: PlannerFlowNode = {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4 48V', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      const fusedBusbarNode: PlannerFlowNode = {
+        id: 'fb-48',
+        type: 'fusedBusbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Sicherungsverteiler', rating: 1000, slot1Rating: 60, slot1FuseType: 'mega' },
+      };
+      const busbarNode: PlannerFlowNode = {
+        id: 'bus-48',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Busbar', role: 'dual', rating: 1000, fused: true, fuseType: 'mega' },
+      };
+
+      const { rerender } = render(
+        <Inspector selectedNode={fusedBusbarNode} nodes={[battery48, fusedBusbarNode]} />
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent(/51,2 V/i);
+
+      rerender(<Inspector selectedNode={busbarNode} nodes={[battery48, busbarNode]} />);
+      expect(screen.getByRole('alert')).toHaveTextContent(/51,2 V/i);
     });
 
     it('saves the selected node as a custom preset in localStorage', () => {
@@ -1338,6 +1371,129 @@ describe('Inspector Component', () => {
         systemVoltageV: undefined,
       });
     });
+
+    it('vermeidet tote aria-controls-Referenzen, unmountet role="listbox" bei leerer Suche und meldet Status über role="status"', () => {
+      const battery12v: PlannerFlowNode = {
+        id: 'bat-aria',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12 },
+      };
+
+      render(<Inspector selectedNode={battery12v} nodes={[battery12v]} onUpdateNodeData={vi.fn()} />);
+
+      const toggle = screen.getByTestId('hardware-preset-picker-toggle');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).not.toHaveAttribute('aria-controls');
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const panelId = toggle.getAttribute('aria-controls');
+      expect(panelId).toBeTruthy();
+      expect(document.getElementById(panelId!)).toBeInTheDocument();
+
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      const listbox = screen.getByTestId('hardware-preset-listbox');
+      expect(searchInput).toHaveAttribute('aria-expanded', 'true');
+      expect(searchInput).toHaveAttribute('aria-controls', listbox.id);
+      expect(searchInput.getAttribute('aria-activedescendant')).toBeTruthy();
+
+      const status = screen.getByTestId('hardware-preset-status');
+      expect(status).toHaveAttribute('role', 'status');
+      expect(status).toHaveAttribute('aria-live', 'polite');
+      expect(status).toHaveAttribute('aria-atomic', 'true');
+      expect(listbox.contains(status)).toBe(false);
+
+      // Gefilterte Suche meldet Trefferzahl im Status-Region
+      fireEvent.change(searchInput, { target: { value: '400 A BMS' } });
+      expect(status).toHaveTextContent('1 passendes Modell gefunden.');
+      expect(screen.getByTestId('hardware-preset-listbox')).toBeInTheDocument();
+
+      // Leere Suche unmountet role="listbox", entfernt aria-controls/aria-activedescendant und meldet Leerzustand
+      fireEvent.change(searchInput, { target: { value: 'nicht-vorhandenes-modell-xyz' } });
+      expect(screen.queryByTestId('hardware-preset-listbox')).not.toBeInTheDocument();
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(searchInput).toHaveAttribute('aria-expanded', 'false');
+      expect(searchInput).not.toHaveAttribute('aria-controls');
+      expect(searchInput).not.toHaveAttribute('aria-activedescendant');
+      expect(status).toHaveTextContent('Kein passendes Modell gefunden.');
+    });
+
+    it('setzt tabIndex=-1 auf alle Optionen und scrollt die aktive Option bei ArrowDown/End in den sichtbaren Bereich', () => {
+      const battery12v: PlannerFlowNode = {
+        id: 'bat-scroll',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, chemistry: 'AGM', nominalVoltage: 12 },
+      };
+
+      render(<Inspector selectedNode={battery12v} nodes={[battery12v]} onUpdateNodeData={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      const options = within(screen.getByTestId('hardware-preset-listbox')).getAllByRole('option');
+      expect(options.length).toBeGreaterThan(2);
+
+      const scrollSpies = options.map((option) => {
+        const spy = vi.fn();
+        option.scrollIntoView = spy;
+        return spy;
+      });
+
+      for (const option of options) {
+        expect(option).toHaveAttribute('tabindex', '-1');
+      }
+
+      fireEvent.keyDown(searchInput, { key: 'ArrowDown' });
+      expect(scrollSpies[1]).toHaveBeenCalledWith({ block: 'nearest' });
+
+      fireEvent.keyDown(searchInput, { key: 'End' });
+      expect(scrollSpies.at(-1)).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+
+    it('hält statisches Label mit aria-pressed am Spannungs-Toggle, bietet Screenreader-Mismatch-Text und aktualisiert aria-activedescendant beim Umschalten mit aktiver Suche', () => {
+      const battery12v: PlannerFlowNode = {
+        id: 'bat-mismatch-a11y',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, chemistry: 'AGM', nominalVoltage: 12 },
+      };
+
+      render(<Inspector selectedNode={battery12v} nodes={[battery12v]} onUpdateNodeData={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+
+      const searchInput = screen.getByTestId('hardware-preset-search');
+      const toggleBtn = screen.getByTestId('hardware-preset-toggle-incompatible');
+      expect(toggleBtn).toHaveTextContent('Anzeigen');
+      expect(toggleBtn).toHaveAttribute('aria-label', 'Modelle anderer Spannung anzeigen');
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+
+      // Suche nach einem 48-V-Modell (zunächst ausgeblendet -> 0 Treffer)
+      fireEvent.change(searchInput, { target: { value: '48V' } });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(searchInput).not.toHaveAttribute('aria-activedescendant');
+
+      // Umschalten blendet 48-V-Modell ein, Label bleibt statisch, aria-pressed wechselt auf true
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveTextContent('Anzeigen');
+      expect(toggleBtn).toHaveAttribute('aria-label', 'Modelle anderer Spannung anzeigen');
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
+
+      const option48v = screen.getByTestId('hardware-preset-option-renogy-core-48-100-lifepo4');
+      expect(searchInput).toHaveAttribute('aria-activedescendant', option48v.id);
+      expect(option48v).toHaveTextContent(
+        /für 48 V ausgelegt und weicht von der aktuellen Systemspannung \(12 V\) ab/
+      );
+      const badge = within(option48v).getByTestId('hardware-preset-voltage-mismatch-badge');
+      expect(badge).not.toHaveAttribute('title');
+      expect(badge).toHaveAttribute('aria-hidden', 'true');
+
+      // Wieder ausblenden mit aktiver 48V-Suche -> 0 Treffer, aria-activedescendant wird gelöscht
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(searchInput).not.toHaveAttribute('aria-activedescendant');
+    });
   });
 
   describe('Multi-Selection Arrange & Bulk Actions', () => {
@@ -1423,6 +1579,309 @@ describe('Inspector Component', () => {
       expect(screen.queryByTestId('inspector-distribute-horizontal')).not.toBeInTheDocument();
       expect(screen.queryByTestId('inspector-multi-duplicate')).not.toBeInTheDocument();
       expect(screen.queryByTestId('inspector-multi-delete')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('DC voltage island resolution in NodeInspector and TypeSpecificInspector', () => {
+    it('shows 12V hardware presets for starter-1 in TEMPLATE_AUTARK_48V and TEMPLATE_AUTARK_24V', () => {
+      for (const template of [TEMPLATE_AUTARK_48V, TEMPLATE_AUTARK_24V]) {
+        const nodes = template.nodes as PlannerFlowNode[];
+        const edges = template.edges as Edge[];
+        const starterNode = nodes.find((n) => n.id === 'starter-1');
+        expect(starterNode).toBeDefined();
+        if (!starterNode) continue;
+
+        const { unmount } = render(
+          <Inspector selectedNode={starterNode} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />
+        );
+
+        fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+        const listbox = screen.getByRole('listbox');
+        const optionsText = listbox.textContent ?? '';
+        expect(optionsText).toMatch(/12\s*V/i);
+        expect(screen.queryByText(/nur für 48 V/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/nur für 24 V/i)).not.toBeInTheDocument();
+
+        unmount();
+      }
+    });
+
+    it('produces no arc-flash alert for 32V fuses on the 12V starter island in 48V and 24V templates', () => {
+      for (const template of [TEMPLATE_AUTARK_48V, TEMPLATE_AUTARK_24V]) {
+        const baseNodes = template.nodes as PlannerFlowNode[];
+        const baseEdges = template.edges as Edge[];
+        for (const fuseType of ['ato', 'midi', 'mega', 'anl'] as const) {
+          const starterFuse: PlannerFlowNode = {
+            id: `starter-fuse-${fuseType}`,
+            type: 'fuse',
+            position: { x: 220, y: 240 },
+            data: { label: 'Starter-Sicherung', rating: 60, fuseType },
+          };
+          const nodes = [...baseNodes, starterFuse];
+          const edges: Edge[] = [
+            ...baseEdges,
+            {
+              id: `e-starter-fuse-${fuseType}`,
+              source: 'starter-1',
+              sourceHandle: 'plus',
+              target: starterFuse.id,
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V', length: 0.3, crossSection: 16 },
+            },
+          ];
+
+          const { unmount } = render(
+            <Inspector selectedNode={starterFuse} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />
+          );
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+          unmount();
+        }
+      }
+    });
+
+    it('triggers red arc-flash alert for a 32V fuse on a 48V secondary island inside a 12V plan', () => {
+      const house12: PlannerFlowNode = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '12V Aufbau',
+          role: 'house',
+          nominalVoltage: 12.8,
+          capacity: 200,
+          chemistry: 'LiFePO4',
+        },
+      };
+      const dcdc: PlannerFlowNode = {
+        id: 'dcdc-48',
+        type: 'dcdcCharger',
+        position: { x: 200, y: 0 },
+        data: { label: 'DC-DC 12/48', amps: 15 },
+      };
+      const secondary48: PlannerFlowNode = {
+        id: 'bat-48-sec',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: {
+          label: '48V Sekundär',
+          role: 'starter',
+          nominalVoltage: 51.2,
+          capacity: 50,
+          chemistry: 'LiFePO4',
+        },
+      };
+      const fuse48: PlannerFlowNode = {
+        id: 'fuse-48-sec',
+        type: 'fuse',
+        position: { x: 600, y: 0 },
+        data: { label: '48V Sicherung', rating: 60, fuseType: 'midi' },
+      };
+      const nodes = [house12, dcdc, secondary48, fuse48];
+      const edges: Edge[] = [
+        {
+          id: 'e-12-dcdc',
+          source: 'bat-12',
+          sourceHandle: 'plus',
+          target: 'dcdc-48',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-dcdc-48',
+          source: 'dcdc-48',
+          sourceHandle: 'plus',
+          target: 'bat-48-sec',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-48-fuse',
+          source: 'bat-48-sec',
+          sourceHandle: 'plus',
+          target: 'fuse-48-sec',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+      ];
+
+      render(<Inspector selectedNode={fuse48} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />);
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent(/51,2 V/i);
+      expect(alert).toHaveTextContent(/Lichtbogengefahr/i);
+    });
+
+    it('suppresses guessed fuse arc-flash alerts on a conflicted voltage island (Rule M)', () => {
+      const bat12: PlannerFlowNode = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '12V', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      const bat48: PlannerFlowNode = {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: '48V', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      const conflictFuse: PlannerFlowNode = {
+        id: 'fuse-conflict',
+        type: 'fuse',
+        position: { x: 200, y: 60 },
+        data: { label: 'Konflikt-Sicherung', rating: 60, fuseType: 'midi' },
+      };
+      const nodes = [bat12, bat48, conflictFuse];
+      const edges: Edge[] = [
+        {
+          id: 'e-12-conflict',
+          source: 'bat-12',
+          sourceHandle: 'plus',
+          target: 'fuse-conflict',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-48-conflict',
+          source: 'bat-48',
+          sourceHandle: 'plus',
+          target: 'fuse-conflict',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+      ];
+
+      render(
+        <Inspector selectedNode={conflictFuse} nodes={nodes} edges={edges} onUpdateNodeData={vi.fn()} />
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Fokus-Wiederherstellung nach Lösch-Bestätigung (WCAG 2.2 SC 2.4.3)', () => {
+    const sampleNode: PlannerFlowNode = {
+      id: 'cons-light',
+      type: 'consumer',
+      position: { x: 0, y: 0 },
+      data: { label: 'Innenbeleuchtung', watts: 20 },
+    };
+
+    const sampleEdge: Edge<CableEdgeData> = {
+      id: 'edge-light',
+      source: 'bat-1',
+      target: 'cons-light',
+      type: 'cable',
+      data: { length: 2.5 },
+    };
+
+    async function enableRealConfirmDialog() {
+      const actual = await vi.importActual<typeof import('./ui/ConfirmDialog')>('./ui/ConfirmDialog');
+      rückfrage.mockImplementation((message, options) => actual.requestConfirm(message, options));
+    }
+
+    it('moves focus to a surviving Inspector control after confirming node deletion and restores delete button on cancel', async () => {
+      await enableRealConfirmDialog();
+
+      function NodeDeleteHarness() {
+        const [selected, setSelected] = useState<PlannerFlowNode | null>(sampleNode);
+        return (
+          <main id="main" tabIndex={-1}>
+            <Inspector
+              selectedNode={selected}
+              nodes={selected ? [selected] : []}
+              onDelete={() => setSelected(null)}
+            />
+            <ConfirmDialogHost />
+          </main>
+        );
+      }
+
+      render(<NodeDeleteHarness />);
+      const deleteButton = screen.getByRole('button', { name: /^Löschen$/ });
+      deleteButton.focus();
+      fireEvent.click(deleteButton);
+
+      expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(deleteButton).toHaveFocus();
+
+      fireEvent.click(deleteButton);
+      expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Kein Element ausgewählt')).toBeInTheDocument();
+        const inspectorPanel = document.querySelector<HTMLElement>('.de-inspector');
+        expect(inspectorPanel).not.toBeNull();
+        expect(document.activeElement).not.toBe(document.body);
+        expect(inspectorPanel?.contains(document.activeElement)).toBe(true);
+      });
+    });
+
+    it('moves focus to div.de-inspector after confirming edge deletion in water mode where EmptySelection has no interactive controls', async () => {
+      await enableRealConfirmDialog();
+
+      function EdgeDeleteHarness() {
+        const [selected, setSelected] = useState<Edge<CableEdgeData> | null>(sampleEdge);
+        return (
+          <main id="main" tabIndex={-1}>
+            <Inspector
+              selectedEdge={selected}
+              viewMode="water"
+              onChangeLength={mockOnChangeLength}
+              onDelete={() => setSelected(null)}
+            />
+            <ConfirmDialogHost />
+          </main>
+        );
+      }
+
+      render(<EdgeDeleteHarness />);
+      const deleteButton = screen.getByRole('button', { name: /^Löschen$/ });
+      deleteButton.focus();
+      fireEvent.click(deleteButton);
+
+      expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Kein Element ausgewählt')).toBeInTheDocument();
+        const inspectorPanel = document.querySelector<HTMLElement>('.de-inspector');
+        expect(inspectorPanel).toHaveFocus();
+      });
+    });
+
+    it('moves focus into the surviving Inspector panel after confirming multi-selection deletion', async () => {
+      await enableRealConfirmDialog();
+
+      function MultiDeleteHarness() {
+        const [count, setCount] = useState(2);
+        return (
+          <main id="main" tabIndex={-1}>
+            <Inspector
+              selectedNode={count > 0 ? sampleNode : null}
+              selectedNodesCount={count}
+              selectedEdgesCount={count > 0 ? 1 : 0}
+              onDelete={() => setCount(0)}
+            />
+            <ConfirmDialogHost />
+          </main>
+        );
+      }
+
+      render(<MultiDeleteHarness />);
+      const deleteButton = screen.getByTestId('inspector-multi-delete');
+      deleteButton.focus();
+      fireEvent.click(deleteButton);
+
+      expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Kein Element ausgewählt')).toBeInTheDocument();
+        const inspectorPanel = document.querySelector<HTMLElement>('.de-inspector');
+        expect(document.activeElement).not.toBe(document.body);
+        expect(inspectorPanel?.contains(document.activeElement)).toBe(true);
+      });
     });
   });
 });

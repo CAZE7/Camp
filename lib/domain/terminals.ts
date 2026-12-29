@@ -14,6 +14,7 @@
  */
 
 import { handlePolarity } from './connectionPolicy';
+import { parseFusedBusbarSlotHandle } from './fusedBusbar';
 import type { HandleDomainValue, HandleType } from './handleDomains';
 
 export type StudBoltSize = 'M6' | 'M8' | 'M10';
@@ -81,13 +82,29 @@ function studBoltForCrossSection(crossSectionMm2: number): StudBoltSize {
  *   erzwungenen M8-Rohrkabelschuhs.
  * - `inverter` unterscheidet nach Domäne: DC-Seite = Bolzen (`stud`),
  *   AC-Seite = Schraubklemme (`ferrule`).
+ * - `powerstation` unterscheidet nach Domäne/Port: Solar (`pv_plus`/`pv_minus`) = `mc4`,
+ *   AC (`ac_in`/`ac_out`) = `ferrule`, DC (`dc_in_*`/`dc_out_*`) = `ferrule` (< 10 mm²)
+ *   bzw. `stud` (≥ 10 mm²).
  * - `transferSwitch` und unbekannte Bauteiltypen liefern `unknown` (Regel M).
  */
 export function resolveTerminalSpec(input: ResolveTerminalInput): TerminalSpec {
-  const { nodeType, domain, crossSectionMm2, nodeData } = input;
+  const { nodeType, handleId, domain, crossSectionMm2, nodeData } = input;
 
   if (!nodeType || nodeType === 'transferSwitch') {
     return { kind: 'unknown', reason: UNKNOWN_TERMINAL_REASON };
+  }
+
+  if (nodeType === 'powerstation') {
+    if (domain === 'Solar' || handleId === 'pv_plus' || handleId === 'pv_minus') {
+      return { kind: 'mc4' };
+    }
+    if (domain === 'AC_230V' || handleId === 'ac_in' || handleId === 'ac_out') {
+      return { kind: 'ferrule' };
+    }
+    if (crossSectionMm2 < 10) {
+      return { kind: 'ferrule' };
+    }
+    return { kind: 'stud', bolt: studBoltForCrossSection(crossSectionMm2) };
   }
 
   if (nodeType === 'inverter') {
@@ -177,7 +194,7 @@ export function studBoltSortOrder(bolt: StudBoltSize | undefined): number {
 
 /**
  * Formatiert die Klemmen-/Polaritätsbezeichnung eines Handles für Kabelplan,
- * Stückliste und Kabelmarker (`+`, `-`, `AC IN`, `AC OUT`, `AC Landstrom`, …).
+ * Stückliste und Kabelmarker (`+`, `-`, `PV+`, `DC-In+`, `12V-Out+`, `AC-In`, `AC-Out`, `AC Landstrom`, …).
  */
 export function formatHandlePolarityLabel(
   handleId: string | null | undefined,
@@ -186,9 +203,21 @@ export function formatHandlePolarityLabel(
   if (domain === 'AC_230V') {
     if (handleId === 'ac_shore_in') return 'AC Landstrom';
     if (handleId === 'ac_inv_in') return 'AC WR';
-    if (handleId === 'ac_in' || handleId === 'ac-in') return 'AC IN';
-    if (handleId === 'ac_out' || handleId === 'ac-out') return 'AC OUT';
+    if (handleId === 'ac_in' || handleId === 'ac-in') return 'AC-In';
+    if (handleId === 'ac_out' || handleId === 'ac-out') return 'AC-Out';
     return 'L/N/PE';
+  }
+
+  if (handleId === 'pv_plus') return 'PV+';
+  if (handleId === 'pv_minus') return 'PV-';
+  if (handleId === 'dc_in_plus') return 'DC-In+';
+  if (handleId === 'dc_in_minus') return 'DC-In-';
+  if (handleId === 'dc_out_plus') return '12V-Out+';
+  if (handleId === 'dc_out_minus') return '12V-Out-';
+
+  const fusedSlot = parseFusedBusbarSlotHandle(handleId);
+  if (fusedSlot) {
+    return `F${fusedSlot.slot}${fusedSlot.polarity === 'plus' ? '+' : '-'}`;
   }
 
   const polarity = handlePolarity(handleId);

@@ -18,6 +18,8 @@ export const CONNECTION_REJECTION_MESSAGES: Record<ConnectionRejectionReason, st
     'Solarmodule müssen über einen MPPT- oder Solar-Laderegler angeschlossen werden — nicht direkt an Batterie oder Verbraucher.',
   'incompatible-battery-chemistry':
     'Batterien mit unterschiedlicher Chemie (z. B. LiFePO4 und AGM) dürfen nicht parallel geschaltet werden.',
+  'incompatible-battery-voltage':
+    'Batterien mit unterschiedlicher Nennspannung (z. B. 12 V und 24 V) dürfen nicht parallel geschaltet werden.',
   'busbar-short-circuit':
     'Kurzschlussgefahr: Plus- und Minus-Sammelschiene dürfen nicht direkt verbunden werden.',
   'ac-dual-source-backfeed':

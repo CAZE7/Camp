@@ -6,10 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_DACH_BATCH_PATH,
+  DEFAULT_DACH_CSV_PATH,
   REQUIRED_COMPOSIO_TOOLS,
   REQUIRED_OAUTH_SCOPES,
   type CreateBoardPayload,
   type CreatePinPayload,
+  type PinterestAccountAnalyticsQuery,
+  type PinterestAnalyticsQuery,
   type PinterestTransport,
   type UpdateBoardPayload,
 } from '@/lib/pinterest';
@@ -148,6 +151,37 @@ describe('scripts/pinterest/publish.ts CLI', () => {
       createPin: vi.fn((payload: CreatePinPayload) =>
         Promise.resolve({ id: 'pin-202', boardId: payload.boardId, title: payload.title, link: payload.link })
       ),
+      getAccountAnalytics: vi.fn((query: PinterestAccountAnalyticsQuery) =>
+        Promise.resolve({
+          startDate: query.startDate,
+          endDate: query.endDate,
+          summary: {
+            impressions: 0,
+            saves: 0,
+            pinClicks: 0,
+            outboundClicks: 0,
+            saveRate: 0,
+            outboundCtr: 0,
+          },
+          dailyMetrics: [],
+        })
+      ),
+      getPinAnalytics: vi.fn((pinId: string, query: PinterestAnalyticsQuery) =>
+        Promise.resolve({
+          pinId,
+          startDate: query.startDate,
+          endDate: query.endDate,
+          summary: {
+            impressions: 0,
+            saves: 0,
+            pinClicks: 0,
+            outboundClicks: 0,
+            saveRate: 0,
+            outboundCtr: 0,
+          },
+          dailyMetrics: [],
+        })
+      ),
     };
 
     const pubLogs: string[] = [];
@@ -207,7 +241,7 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     });
     expect(genCode).toBe(0);
     expect(genErrors).toEqual([]);
-    expect(genLogs[0]).toContain('6 boards, 15 pins');
+    expect(genLogs[0]).toContain('6 boards, 51 pins');
 
     // --check passes on freshly generated file
     const checkLogs: string[] = [];
@@ -253,7 +287,157 @@ describe('scripts/pinterest/publish.ts CLI', () => {
     expect(dryOutput.plan.valid).toBe(true);
     expect(dryOutput.plan.issues).toEqual([]);
     expect(dryOutput.plan.boards).toHaveLength(6);
-    expect(dryOutput.plan.pinsToPublish.length + dryOutput.plan.deferredPins.length).toBe(15);
+    expect(dryOutput.plan.pinsToPublish.length + dryOutput.plan.deferredPins.length).toBe(51);
     expect(dryOutput.plan.planDigest).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('supports --csv alongside --out, --stdout, and --check (exit 0 on match, exit 1 on missing/drift)', () => {
+    const dir = createTempDir();
+    const csvOutPath = join(dir, 'custom-batch.csv');
+
+    // Missing file fails --csv --check with exit code 1
+    const missingErrors: string[] = [];
+    const missingCode = runGenerateBatchCli(
+      ['node', 'generateBatch.ts', '--csv', '--out', csvOutPath, '--check'],
+      { log: () => undefined, error: (e) => missingErrors.push(e) }
+    );
+    expect(missingCode).toBe(1);
+    expect(missingErrors[0]).toContain('does not exist');
+    expect(missingErrors[0]).toContain('--csv');
+
+    // Generate CSV to custom path
+    const genLogs: string[] = [];
+    const genErrors: string[] = [];
+    const genCode = runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--out', csvOutPath], {
+      log: (l) => genLogs.push(l),
+      error: (e) => genErrors.push(e),
+    });
+    expect(genCode).toBe(0);
+    expect(genErrors).toEqual([]);
+    expect(genLogs[0]).toContain('6 boards, 51 pins');
+
+    // --csv --check passes on freshly generated CSV
+    const checkOkLogs: string[] = [];
+    const checkOkErrors: string[] = [];
+    const checkOkCode = runGenerateBatchCli(
+      ['node', 'generateBatch.ts', '--csv', '--out', csvOutPath, '--check'],
+      { log: (l) => checkOkLogs.push(l), error: (e) => checkOkErrors.push(e) }
+    );
+    expect(checkOkCode).toBe(0);
+    expect(checkOkErrors).toEqual([]);
+    expect(checkOkLogs[0]).toContain('OK:');
+
+    // Drifted CSV fails --csv --check with exit code 1
+    writeFileSync(csvOutPath, `${readFileSync(csvOutPath, 'utf8')}extra-drift\n`, 'utf8');
+    const driftErrors: string[] = [];
+    const driftCode = runGenerateBatchCli(
+      ['node', 'generateBatch.ts', '--csv', '--out', csvOutPath, '--check'],
+      { log: () => undefined, error: (e) => driftErrors.push(e) }
+    );
+    expect(driftCode).toBe(1);
+    expect(driftErrors[0]).toContain('out of date');
+    expect(driftErrors[0]).toContain('--csv');
+
+    // --csv --stdout emits header and 51 rows
+    const stdoutLogs: string[] = [];
+    const stdoutCode = runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--stdout'], {
+      log: (l) => stdoutLogs.push(l),
+      error: () => undefined,
+    });
+    expect(stdoutCode).toBe(0);
+    const stdoutLines = (stdoutLogs[0] ?? '').split('\n');
+    expect(stdoutLines[0]).toBe(
+      'Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords'
+    );
+    expect(stdoutLines).toHaveLength(52);
+
+    // Checked-in CSV artifact at DEFAULT_DACH_CSV_PATH stays synchronized
+    const repoCsvErrors: string[] = [];
+    const repoCsvCode = runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--check'], {
+      log: () => undefined,
+      error: (e) => repoCsvErrors.push(e),
+    });
+    expect(repoCsvCode).toBe(0);
+    expect(repoCsvErrors).toEqual([]);
+    const checkedInCsvRows = readFileSync(DEFAULT_DACH_CSV_PATH, 'utf8').trimEnd().split('\n');
+    expect(checkedInCsvRows).toHaveLength(52);
+    for (const row of checkedInCsvRows.slice(1)) {
+      expect(row.endsWith(',,')).toBe(false);
+    }
+  });
+
+  it('supports --csv --start-date and --cadence for paced round-robin schedules and rejects invalid flag combinations', () => {
+    const scheduledLogs: string[] = [];
+    const scheduledErrors: string[] = [];
+    const code = runGenerateBatchCli(
+      [
+        'node',
+        'generateBatch.ts',
+        '--csv',
+        '--start-date',
+        '2026-05-01',
+        '--cadence',
+        'playbook',
+        '--stdout',
+      ],
+      {
+        log: (l) => scheduledLogs.push(l),
+        error: (e) => scheduledErrors.push(e),
+      }
+    );
+    expect(code).toBe(0);
+    expect(scheduledErrors).toEqual([]);
+
+    const lines = (scheduledLogs[0] ?? '').split('\n');
+    expect(lines).toHaveLength(52);
+    expect(lines[1]).toContain(',2026-05-01T09:00:00,');
+    expect(lines[14]).toContain(',2026-05-14T09:00:00,');
+    expect(lines[15]).toContain(',2026-05-16T09:00:00,');
+    for (const row of lines.slice(1)) {
+      expect(row).toMatch(/,\d{4}-\d{2}-\d{2}T09:00:00,"[^"]+"/);
+    }
+
+    // Rejects --start-date without --csv
+    const noCsvErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(['node', 'generateBatch.ts', '--start-date', '2026-05-01'], {
+        log: () => undefined,
+        error: (e) => noCsvErrors.push(e),
+      })
+    ).toBe(1);
+    expect(noCsvErrors[0]).toContain('only supported together with --csv');
+
+    // Rejects --cadence without --start-date
+    const noStartErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--cadence', 'daily'], {
+        log: () => undefined,
+        error: (e) => noStartErrors.push(e),
+      })
+    ).toBe(1);
+    expect(noStartErrors[0]).toContain('--cadence requires --start-date');
+
+    // Rejects invalid --cadence value
+    const badCadenceErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(
+        ['node', 'generateBatch.ts', '--csv', '--start-date', '2026-05-01', '--cadence', 'hourly'],
+        {
+          log: () => undefined,
+          error: (e) => badCadenceErrors.push(e),
+        }
+      )
+    ).toBe(1);
+    expect(badCadenceErrors[0]).toContain('Invalid --cadence');
+
+    // Rejects invalid calendar date
+    const badDateErrors: string[] = [];
+    expect(
+      runGenerateBatchCli(['node', 'generateBatch.ts', '--csv', '--start-date', '2026-02-30', '--stdout'], {
+        log: () => undefined,
+        error: (e) => badDateErrors.push(e),
+      })
+    ).toBe(1);
+    expect(badDateErrors[0]).toContain('Invalid day');
   });
 });

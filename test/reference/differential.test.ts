@@ -61,7 +61,16 @@ import type { Edge as ReactFlowEdge, Node as ReactFlowNode } from '@xyflow/react
 import { evaluateDesignBudget } from '../../lib/autoWire/designBudget';
 import { sizeSolarArray } from '../../lib/solarSizing';
 import { effectiveSurgeMultiplier, sizeInverter, type InverterLoadCategory } from '../../lib/inverterSizing';
-import { calculateEnergyBalance, type SolarYieldPresetId } from '../../lib/energyBalance';
+import {
+  calculateEnergyBalance,
+  computeBatteryStats,
+  type SolarYieldPresetId,
+} from '../../lib/energyBalance';
+import {
+  calculateLadeboosterSizing,
+  classifyLadeboosterDeviceClass,
+  type LadeboosterChemistry,
+} from '../../lib/ladeboosterSizing';
 import {
   countPendingHandoffs,
   effectiveSolarHandoff,
@@ -80,7 +89,18 @@ import {
   solarImpOf,
   solarIscOf,
 } from '../../lib/solar';
-import type { Node } from '../../lib/domain/graph';
+import { getMonthlyFlatRoofYield, getMonthlySolarFactor, SOLAR_REGIONS } from '../../lib/solarIrradiance';
+import { resolveDcVoltageIslands } from '../../lib/electricalGraph/dcVoltageIslands';
+import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
+import { buildConductionGraph } from '../../lib/verify/graph';
+import { verificationOptions } from '../../lib/verify/context';
+import { analyseAcProtectionChains, checkIslandFaultLoop } from '../../lib/verify/protection';
+import { computeAutoFixPlan } from '../../lib/verify/autoFixPlan';
+import { fixtureEdge, fixtureNode } from '../../lib/verify/planFixtures';
+import { markInfeasibleSizing } from '../../lib/autoWire/sizing';
+import type { Edge, Node } from '../../lib/domain/graph';
+
+type CableEdge = Parameters<typeof markInfeasibleSizing>[0][number];
 
 import {
   REF_CONDUCTIVITY_DESIGN,
@@ -127,20 +147,26 @@ import {
 import {
   REF_DOD,
   REF_PEUKERT_K,
+  REF_REGIONAL_MONTHLY_YIELD,
   REF_SOLAR_YIELD_PRESETS,
   refColdVoc,
   refDailyConsumptionAh,
   refDailyRechargeAh,
   refEffectiveSurgeMultiplier,
   refFiveDaySoc,
+  refClassifyLadeboosterDeviceClass,
+  refLadeboosterSizing,
   refMpptBatteryChargeCurrent,
   refPeukertFactor,
+  refPowerstationBatteryStats,
+  refRegionalSolarFactor,
   refRequiredMpptAmps,
   refScaledMppVoltage,
   refSizeBattery,
   refSizeInverter,
   refSizeSolarArray,
   refSolarStringMetrics,
+  refWeightedMpptEfficiency,
 } from './rm5-energy';
 
 /** Toleranz: Gleitkomma-Rauschen, keine fachliche Toleranz. */
@@ -1786,5 +1812,514 @@ describe('Höhere Module — BOM, CircuitTable, DashboardMetrics & SizingHandoff
       ])
     ).toBe(400);
     expect(countPendingHandoffs({ roofSolar: { totalWatts: 400, panelCount: 2, updatedAt: 1 } })).toBe(1);
+  });
+});
+
+// ============================================================================
+// 11. RM-5 Erweiterung — Ladebooster-Sizing & Powerstation-Energiebilanz
+// ============================================================================
+
+describe('RM-5 — Ladebooster-Sizing & Powerstation-Energiebilanz: Produktiv ↔ Referenz', () => {
+  it('calculateLadeboosterSizing und classifyLadeboosterDeviceClass stimmen über Chemie-, C-Raten- und Lichtmaschinen-Gitter exakt mit RM-5 überein', () => {
+    const chemistries: readonly LadeboosterChemistry[] = ['lifepo4', 'lead'];
+    const batterySizes = [80, 150, 330, 600];
+    const driveHoursList = [1, 3, 5, 12];
+    const alternators = [90, 150, 180, 250];
+
+    for (const chemistry of chemistries) {
+      for (const batteryAh of batterySizes) {
+        for (const driveHours of driveHoursList) {
+          for (const alternatorA of alternators) {
+            const prod = calculateLadeboosterSizing({ batteryAh, chemistry, driveHours, alternatorA });
+            const ref = refLadeboosterSizing({ batteryAh, chemistry, driveHours, alternatorA });
+            const label = `${chemistry} ${batteryAh}Ah ${driveHours}h ${alternatorA}A`;
+
+            expect(prod.minCurrentA, label).toBeCloseTo(ref.minCurrentA, 9);
+            expect(prod.maxCurrentA, label).toBeCloseTo(ref.maxCurrentA, 9);
+            expect(prod.targetCurrentA, label).toBeCloseTo(ref.targetCurrentA, 9);
+            expect(prod.sizedCurrentA, label).toBeCloseTo(ref.sizedCurrentA, 9);
+            expect(prod.cRate, label).toBeCloseTo(ref.cRate, 9);
+            expect(prod.windowPosition, label).toBe(ref.windowPosition);
+            expect(prod.deviceClass, label).toBe(ref.deviceClass);
+            expect(prod.boosterInputA, label).toBeCloseTo(ref.boosterInputA, 9);
+            expect(prod.totalAlternatorLoadA, label).toBeCloseTo(ref.totalAlternatorLoadA, 9);
+            expect(prod.alternatorUtilizationPercent, label).toBeCloseTo(ref.alternatorUtilizationPercent, 9);
+            expect(prod.alternatorState, label).toBe(ref.alternatorState);
+          }
+        }
+      }
+    }
+
+    for (const currentA of [0, 35, 35.01, 75, 75.01, 100, 100.01, 130, 130.01, 200]) {
+      expect(classifyLadeboosterDeviceClass(currentA), `${currentA} A`).toBe(
+        refClassifyLadeboosterDeviceClass(currentA)
+      );
+    }
+  });
+
+  it('Powerstation-Kapazitätsaggregation und MPPT-Wirkungsgrad-Gewichtung stimmen exakt mit RM-5 überein', () => {
+    const sysVoltage = 12.8;
+
+    // Fall 1: Reine Powerstation (2048 Wh LiFePO4) + Solar
+    const psOnlyNodes: Node[] = [
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'DELTA 2 Max', capacityWh: 2048, chemistry: 'LiFePO4', maxPvIsc: 15 },
+      },
+      {
+        id: 'sol-1',
+        type: 'solar',
+        position: { x: 0, y: 100 },
+        data: { label: 'Solar', watts: 400 },
+      },
+      {
+        id: 'c-1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Kühlbox', watts: 64, hours: 8 },
+      },
+    ];
+    const prodPsOnly = computeBatteryStats(psOnlyNodes, 40, sysVoltage);
+    const refPsOnly = refPowerstationBatteryStats({
+      powerstations: [{ capacityWh: 2048, chemistry: 'LiFePO4' }],
+      systemVoltageV: sysVoltage,
+    });
+    expect(prodPsOnly.nominalCapacityAh).toBeCloseTo(refPsOnly.nominalCapacityAh, 9);
+    expect(prodPsOnly.usableCapacityAh).toBeCloseTo(refPsOnly.usableCapacityAh, 9);
+    expect(prodPsOnly.effectiveDod).toBeCloseTo(refPsOnly.effectiveDod, 9);
+
+    // Fall 2: Hybrid (AGM-Hausbank 100 Ah + LiFePO4-Powerstation 1024 Wh) + MPPT-Regler (98 %, 30 A) + Powerstation (15 A)
+    const hybridNodes: Node[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'AGM', capacity: 100, chemistry: 'AGM', nominalVoltage: 12.8 },
+      },
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 0, y: 120 },
+        data: { label: 'DELTA 2', capacityWh: 1024, chemistry: 'LiFePO4', maxPvIsc: 15 },
+      },
+      {
+        id: 'mppt-1',
+        type: 'mpptController',
+        position: { x: 150, y: 0 },
+        data: { label: 'SmartSolar', amps: 30, efficiency: 98 },
+      },
+      {
+        id: 'sol-1',
+        type: 'solar',
+        position: { x: 150, y: 120 },
+        data: { label: 'Solar', watts: 300 },
+      },
+      {
+        id: 'c-1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Kühlbox', watts: 48, hours: 10 },
+      },
+    ];
+    const prodHybridBalance = calculateEnergyBalance({
+      nodes: hybridNodes,
+      edges: [],
+      systemVoltage: sysVoltage,
+      calculatedSolarWatts: 0,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+    const baseOnly = computeBatteryStats(
+      [hybridNodes[0]!],
+      prodHybridBalance.consumption.totalAh,
+      sysVoltage
+    );
+    const refHybridBat = refPowerstationBatteryStats({
+      baseNominalAh: baseOnly.nominalCapacityAh,
+      baseUsableAh: baseOnly.usableCapacityAh,
+      baseEffectiveDod: baseOnly.effectiveDod,
+      powerstations: [{ capacityWh: 1024, chemistry: 'LiFePO4' }],
+      systemVoltageV: sysVoltage,
+    });
+    const refMpptEff = refWeightedMpptEfficiency([
+      { kind: 'powerstation', amps: 15 },
+      { kind: 'mppt', efficiency: 98, amps: 30 },
+    ]);
+    const refRech = refDailyRechargeAh({
+      installedSolarWp: 300,
+      yieldKwhPerKwpDay: REF_SOLAR_YIELD_PRESETS.summer_central_eu!.yieldKwhPerKwpDay,
+      mpptEfficiency: refMpptEff,
+      systemVoltageV: sysVoltage,
+    });
+
+    const prodHybridStats = computeBatteryStats(
+      hybridNodes,
+      prodHybridBalance.consumption.totalAh,
+      sysVoltage
+    );
+    expect(prodHybridBalance.nominalCapacityAh).toBeCloseTo(refHybridBat.nominalCapacityAh, 9);
+    expect(prodHybridBalance.usableCapacityAh).toBeCloseTo(refHybridBat.usableCapacityAh, 9);
+    expect(prodHybridStats.effectiveDod).toBeCloseTo(refHybridBat.effectiveDod, 9);
+    expect(prodHybridBalance.recharge.solarAh).toBeCloseTo(refRech.solarAh, 9);
+  });
+});
+
+// ============================================================================
+// 12. Referenzszenarien — DC-Inseln, Powerstation-AC, FusedBusbar, ATS, Totzone, Regional-Solar
+// ============================================================================
+
+describe('Referenzszenarien — Post-617710da Elektrikfunktionen gegen RM-1…RM-5', () => {
+  it('DC-Spannungsinseln: 12-V-Starter- und 48-V-Aufbau-Insel stimmen in Strom, ΔU (RM-1) und I_k (RM-3) überein', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat12', 'battery', {
+        label: 'Starter 12V',
+        capacity: 100,
+        chemistry: 'AGM',
+        nominalVoltage: 12,
+        role: 'starter',
+      }),
+      fixtureNode('dcdc', 'dcdcCharger', { label: 'Orion 12/48', amps: 15 }),
+      fixtureNode('bat48', 'battery', {
+        label: 'Aufbau 48V',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+        role: 'house',
+        internalResistance: 12,
+      }),
+      fixtureNode('load48', 'consumer', { label: 'Last 48V', watts: 960, hours: 2 }),
+    ];
+    const edges: Edge[] = [
+      fixtureEdge('e12', 'bat12', 'plus', 'dcdc', 'plus_in', {
+        crossSection: 16,
+        length: 1,
+        fuseSize: 60,
+        fuseType: 'midi',
+      }),
+      fixtureEdge('e48-chg', 'dcdc', 'plus_out', 'bat48', 'plus', {
+        crossSection: 10,
+        length: 1,
+        fuseSize: 30,
+        fuseType: 'mrbf',
+      }),
+      fixtureEdge('e48-load', 'bat48', 'plus', 'load48', 'plus', {
+        crossSection: 6,
+        length: 2,
+        fuseSize: 30,
+        fuseType: 'mrbf',
+      }),
+      fixtureEdge('e48-m', 'load48', 'minus', 'bat48', 'minus', { crossSection: 6, length: 2 }),
+    ];
+
+    const islands = resolveDcVoltageIslands(nodes, edges);
+    const id12 = islands.islandIdByEdgeId.get('e12')!;
+    const id48 = islands.islandIdByEdgeId.get('e48-load')!;
+    expect(id12).not.toBe(id48);
+    expect(islands.islandById.get(id12)?.nominalVoltageV).toBeCloseTo(12, 9);
+    expect(islands.islandById.get(id48)?.nominalVoltageV).toBeCloseTo(51.2, 9);
+
+    // Laststrom auf der 48-V-Insel: 960 W / (51.2 V * 0.9375) = 20 A
+    const flow = getCableCurrents(nodes, edges);
+    const current48 = flow.byEdgeId.get('e48-load')?.operatingCurrent ?? 0;
+    expect(current48).toBeCloseTo(20, 6);
+
+    // Spannungsfall gegen RM-1
+    const refDrop = refVoltageDrop({
+      currentA: current48,
+      lengthM: 2,
+      crossSectionMm2: 6,
+      nominalVoltageV: 51.2,
+      temperatureC: 20,
+      pathFactor: 2,
+    });
+    const prodDrop = voltageDropVolts({
+      currentA: current48,
+      lengthM: 2,
+      crossSectionMm2: 6,
+      temperatureC: 20,
+    });
+    expect(prodDrop).toBeCloseTo(refDrop.dropV, 9);
+
+    // Kurzschlussstrom der 48-V-Insel gegen RM-3 (51.2 V / 0.012 Ω = 4266.67 A)
+    const refIk = refBankShortCircuitCurrent(
+      [
+        refBlock('bat48', {
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 51.2,
+          internalResistance: 12,
+        }),
+      ],
+      51.2
+    )!;
+    const prodIk = bankShortCircuitCurrentA([nodes[2]!], 51.2)!;
+    expect(prodIk).toBeCloseTo(refIk, 9);
+  });
+
+  it('Powerstation-AC-Quelle mit neutralEarthBond ("never" / "dynamic" / "always") gegen RM-4', () => {
+    const runBondScenario = (bond: 'never' | 'dynamic' | 'always') => {
+      const nodes: Node[] = [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'Powerstation',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          continuousPower: 2000,
+          neutralEarthBond: bond,
+        }),
+        fixtureNode('s1', 'consumer230v', { label: 'Steckdose 1', watts: 600 }),
+        fixtureNode('s2', 'consumer230v', { label: 'Steckdose 2', watts: 400 }),
+      ];
+      const edges: Edge[] = [
+        fixtureEdge('e1', 'ps1', 'ac_out', 's1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+        }),
+        fixtureEdge('e2', 'ps1', 'ac_out', 's2', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+        }),
+      ];
+      return checkIslandFaultLoop({
+        nodes,
+        edges,
+        graph: buildConductionGraph(nodes, edges),
+        options: verificationOptions(),
+      });
+    };
+
+    expect(runBondScenario('never').status).toBe('FAIL');
+    expect(runBondScenario('dynamic').status).toBe('PASS');
+    expect(runBondScenario('always').status).toBe('PASS');
+
+    // RM-4-Gegenprobe: Wechselrichter-Insel kann nicht über TN-Schleife freigesprochen werden;
+    // fehlende Quellenimpedanz/Länge bleibt bei RM-4 ebenfalls not-assessable
+    const prodIsland = evaluateAcEdgeProtection({
+      ratedCurrentA: 16,
+      descriptor: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+      lengthM: 2,
+      crossSection: 2.5,
+      sourceKind: 'inverter',
+      upstreamRcd: false,
+    });
+    expect(prodIsland.verdict).toBe('inverter-limited');
+    const refMissing = refAcDisconnection({
+      ratedCurrentA: 16,
+      characteristic: 'B',
+      lengthM: undefined,
+      phaseCrossSectionMm2: 2.5,
+      peCrossSectionMm2: 2.5,
+    });
+    expect(refMissing.verdict).toBe('not-assessable');
+  });
+
+  it('FusedBusbar Slot-Sicherung als einzige Schutzquelle stimmt mit RM-2-Koordination überein', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat', 'battery', {
+        label: 'Bat',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      fixtureNode('fb', 'fusedBusbar', {
+        label: 'Lynx',
+        rating: 500,
+        slot1Rating: 30,
+        slot1FuseType: 'mega',
+      }),
+      fixtureNode('load', 'consumer', { label: 'Last', watts: 180, hours: 2 }), // 15 A
+    ];
+    const edges: Edge[] = [
+      fixtureEdge('e-in-p', 'bat', 'plus', 'fb', 'plus', {
+        crossSection: 35,
+        length: 0.5,
+        fuseSize: 150,
+        fuseType: 'mega',
+      }),
+      fixtureEdge('e-in-m', 'fb', 'minus', 'bat', 'minus', { crossSection: 35, length: 0.5 }),
+      // 2.5 mm² -> I_z = 16.1 A; Slot 1 trägt 30 A (verletzt I_n <= I_z trotz veralteter Kanten-fuseSize 15 A!)
+      fixtureEdge('e-out-p', 'fb', 'slot-1-plus', 'load', 'plus', {
+        crossSection: 2.5,
+        length: 1.5,
+        fuseSize: 15,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-out-m', 'load', 'minus', 'fb', 'slot-1-minus', { crossSection: 2.5, length: 1.5 }),
+    ];
+
+    const graph = buildConductionGraph(nodes, edges);
+    const slotCable = graph.cableById.get('e-out-p')!;
+    const firstDevice = slotCable.protections[0]!.device;
+    const slotIn = firstDevice.type === 'fuse' ? firstDevice.ratedCurrentA : 0;
+    expect(slotIn).toBe(30);
+
+    const refIz = refCorrectedIz({ crossSectionMm2: 2.5 }).correctedIz;
+    const refCoord = refCoordination({ ib: slotCable.currentA, in: slotIn, iz: refIz });
+    const prodCoord = evaluateCableProtection({ ib: slotCable.currentA, in: slotIn, iz: refIz });
+    expect(refCoord.satisfied).toBe(false);
+    expect(prodCoord.status).toBe('violated');
+  });
+
+  it('Verriegelter Netzvorrangschalter isoliert Landstrom- und Wechselrichterpfad (RM-4)', () => {
+    const nodes: Node[] = [
+      fixtureNode('shore', 'shorePower', { label: 'Landstrom' }),
+      fixtureNode('bat', 'battery', {
+        label: 'Bat',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      fixtureNode('inv', 'inverter', { label: 'WR', continuousPower: 1500, neutralEarthBond: 'always' }),
+      fixtureNode('ats', 'transferSwitch', { label: 'NVS', interlocked: true }),
+      fixtureNode('sock', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+    ];
+    const edges: Edge[] = [
+      fixtureEdge('e-dc-p', 'bat', 'plus', 'inv', 'plus', {
+        crossSection: 50,
+        length: 0.5,
+        fuseSize: 150,
+        fuseType: 'mega',
+      }),
+      fixtureEdge('e-dc-m', 'inv', 'minus', 'bat', 'minus', { crossSection: 50, length: 0.5 }),
+      fixtureEdge('e-shore', 'shore', 'ac_out', 'ats', 'ac_shore_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 1,
+        fuseSize: 16,
+        acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+      }),
+      fixtureEdge('e-inv', 'inv', 'ac_out', 'ats', 'ac_inv_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 1,
+        fuseSize: 16,
+      }),
+      fixtureEdge('e-sock', 'ats', 'ac_out', 'sock', 'ac_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 2,
+      }),
+    ];
+
+    const ctx = {
+      nodes,
+      edges,
+      graph: buildConductionGraph(nodes, edges),
+      options: verificationOptions(),
+    };
+    const chains = analyseAcProtectionChains(ctx);
+    const sockChain = chains.find((c) => c.consumerId === 'sock')!;
+    expect(sockChain.status).toBe('violated');
+
+    // Mit RCD auch auf dem Wechselrichterpfad wird der Verbraucher vollständig geschützt
+    const protectedEdges = edges.map((e) =>
+      e.id === 'e-inv'
+        ? fixtureEdge('e-inv', 'inv', 'ac_out', 'ats', 'ac_inv_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 1,
+            fuseSize: 16,
+            acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+          })
+        : e
+    );
+    const protectedChains = analyseAcProtectionChains({
+      nodes,
+      edges: protectedEdges,
+      graph: buildConductionGraph(nodes, protectedEdges),
+      options: verificationOptions(),
+    });
+    expect(protectedChains.find((c) => c.consumerId === 'sock')?.status).toBe('satisfied');
+  });
+
+  it('Sicherungs-Totzone (RM-2) und gepaarte DC-Rückleiter-Synchronisation', () => {
+    // 1.5 mm²: I_z = 11.55 A (RM-2), größte zulässige Norm-Sicherung = 10 A -> bei I_B = 10.5 A gibt es KEINE Norm-Sicherung
+    const refIz15 = refCorrectedIz({ crossSectionMm2: 1.5 }).correctedIz;
+    expect(refIz15).toBeCloseTo(11.55, 6);
+    expect(refFuseMap()[1.5]).toBe(10);
+    expect(refCoordination({ ib: 10.5, in: 10, iz: refIz15 }).satisfied).toBe(false);
+    expect(refCoordination({ ib: 10.5, in: 15, iz: refIz15 }).satisfied).toBe(false);
+
+    const nodes: Node[] = [
+      fixtureNode('bat', 'battery', {
+        label: 'Bat',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      fixtureNode('c1', 'consumer', { label: 'Last', watts: 126, hours: 1 }), // 10.5 A
+    ];
+    const edges: CableEdge[] = [
+      fixtureEdge('ep', 'bat', 'plus', 'c1', 'plus', {
+        crossSection: 1.5,
+        length: 1,
+        fuseSize: 15,
+        fuseType: 'ato',
+      }) as CableEdge,
+      fixtureEdge('em', 'c1', 'minus', 'bat', 'minus', { crossSection: 1.5, length: 1 }) as CableEdge,
+    ];
+    markInfeasibleSizing(edges, nodes, volts(12.8), edges);
+    expect(edges[0]?.data?.fuseWarning).toBe(true);
+
+    // AutoFix hebt Plus- UND gepaarten Rückleiter mindestens auf 2.5 mm² an
+    const fixPlan = computeAutoFixPlan(nodes, edges, { profile: 'PRACTICE' });
+    const plusDiff = fixPlan.edgeDiffs.find((d) => d.edgeId === 'ep');
+    const minusDiff = fixPlan.edgeDiffs.find((d) => d.edgeId === 'em');
+    expect(plusDiff?.patch.crossSection).toBeGreaterThanOrEqual(2.5);
+    expect(minusDiff?.patch.crossSection).toBe(plusDiff?.patch.crossSection);
+  });
+
+  it('Europäische 12-Monats-Solarkurven (5 Regionen × 12 Monate) stimmen exakt mit RM-5 überein', () => {
+    expect(SOLAR_REGIONS).toHaveLength(5);
+    for (const region of SOLAR_REGIONS) {
+      const refCurve = REF_REGIONAL_MONTHLY_YIELD[region.id];
+      expect(refCurve).toHaveLength(12);
+      for (let month = 1; month <= 12; month += 1) {
+        const prodYield = getMonthlyFlatRoofYield(region.id, month as 1);
+        const refYield = refCurve[month - 1]!;
+        expect(prodYield, `${region.id} M${month}`).toBeCloseTo(refYield, 9);
+        expect(getMonthlySolarFactor(region.id, month as 1), `${region.id} F${month}`).toBeCloseTo(
+          refRegionalSolarFactor(region.id, month),
+          9
+        );
+      }
+    }
+
+    // Energiebilanz-Integration für Skandinavien Dezember vs. Südeuropa Juni gegen RM-5
+    const nodes: Node[] = [
+      fixtureNode('bat', 'battery', {
+        label: 'Bat',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      fixtureNode('sol', 'solar', { label: 'Solar', watts: 400 }),
+      fixtureNode('load', 'consumer', { label: 'Kühlbox', watts: 64, hours: 6 }),
+    ];
+    for (const [regionId, month] of [
+      ['scandinavia', 12],
+      ['southern_europe', 6],
+    ] as const) {
+      const prod = calculateEnergyBalance({
+        nodes,
+        edges: [],
+        systemVoltage: 12.8,
+        scenario: { regionId, month },
+      });
+      const refRech = refDailyRechargeAh({
+        installedSolarWp: 400,
+        yieldKwhPerKwpDay: REF_REGIONAL_MONTHLY_YIELD[regionId][month - 1]!,
+        mpptEfficiency: 0.95,
+        systemVoltageV: 12.8,
+      });
+      expect(prod.recharge.solarAh, `${regionId}/M${month}`).toBeCloseTo(refRech.solarAh, 9);
+    }
   });
 });

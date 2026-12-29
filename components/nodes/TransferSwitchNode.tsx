@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Position } from '@xyflow/react';
 import { type TransferSwitchNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
@@ -19,7 +20,7 @@ const TransferSwitchNode = function ({
   isConnectable,
   selected,
 }: PlannerNodeProps<TransferSwitchNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id);
   const designators = useContext(DesignatorContext);
   const amps = shownTransferAmps(data.transferSwitchAmps);
@@ -32,18 +33,21 @@ const TransferSwitchNode = function ({
     >
       <NodeSymbol kind="transferSwitch" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Netzvorrangschaltung Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Netzvorrangschaltung')}
+          {...getEditableFieldProps(
+            'label',
+            data.label || 'Netzvorrangschaltung',
+            'mb-2 text-center text-sm font-bold'
+          )}
           title={data.label || 'Netzvorrangschaltung'}
         >
           {data.label || 'Netzvorrangschaltung'}

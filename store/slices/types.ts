@@ -17,6 +17,7 @@ import type { ConnectionEvaluation, ConnectionRejectionReason } from '../../lib/
 import type { AutoFixEdgePatch } from '../../lib/verify/autoFixPlan';
 import type { AlignMode, DistributeMode } from '../../lib/planner/alignDistribute';
 import type { SolarYieldPresetId } from '../../lib/energyBalance';
+import type { SolarMonth, SolarRegionId } from '../../lib/solarIrradiance';
 
 export type ReconnectEdgeResult =
   | { status: 'reconnected'; unlockedRoute: boolean }
@@ -26,11 +27,18 @@ export type ReconnectEdgeResult =
 
 export type { PlannerFlowNode };
 
+export type PowerstationHandoffTarget = 'powerstation' | 'discrete';
+
 export interface ApplySizingHandoffOptions {
   /** Umgang mit Spannungskonflikten (Standard bei Konflikt: `'keep-schematic'`). */
   voltagePolicy?: VoltageConflictPolicy;
   /** Optionale DC-Zielkante für Kabelquerschnitt-/Spannungsfall-Übergaben. */
   targetEdgeId?: string | null;
+  /**
+   * Ziel für Batterie-/Wechselrichter-Übergaben bei vorhandener Powerstation
+   * ohne getrenntes Einzelbauteil (Standard: `'powerstation'`).
+   */
+  powerstationTarget?: PowerstationHandoffTarget;
 }
 
 export interface SizingHandoffFuseAdjustment {
@@ -211,6 +219,10 @@ export interface PlannerState {
    */
   energyBalancePresetId: SolarYieldPresetId | null;
   setEnergyBalancePresetId: (presetId: SolarYieldPresetId | null) => void;
+  energyBalanceRegionId: SolarRegionId;
+  setEnergyBalanceRegionId: (regionId: SolarRegionId) => void;
+  energyBalanceMonth: SolarMonth | null;
+  setEnergyBalanceMonth: (month: SolarMonth | null) => void;
   energyBalanceManualYieldOpen: boolean;
   setEnergyBalanceManualYieldOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   energyBalanceManualYieldInput: string;
@@ -443,6 +455,8 @@ export interface PlannerState {
    * ein noch nicht strukturierter Zwischenstand wäre sonst schon „Starter“.
    */
   templateStructurePending: boolean;
+  /** Zuletzt geladene Vorlagen-ID (nicht persistiert; z. B. als Titel-Quelle im Pinterest-Pin-Export). */
+  activeTemplateId: string | null;
   onLayout: () => void;
   /**
    * ELK-Layout (ADR 0018): globaler Layout-Pass für Knotenpositionen.
@@ -548,6 +562,8 @@ export interface PlannerState {
 export interface ReadOnlyShareBackup {
   viewMode: 'electric' | 'water';
   season: 'summer' | 'winter';
+  energyBalanceRegionId: SolarRegionId;
+  energyBalanceMonth: SolarMonth | null;
   nodes: PlannerFlowNode[];
   edges: Edge<CableEdgeData>[];
   waterNodes: PlannerFlowNode[];
@@ -563,6 +579,8 @@ export interface ReadOnlyShareBackup {
 export interface ImportedProjectPlan {
   viewMode: 'electric' | 'water';
   season: 'summer' | 'winter';
+  energyBalanceRegionId?: SolarRegionId;
+  energyBalanceMonth?: SolarMonth | null;
   nodes: PlannerFlowNode[];
   edges: Edge<CableEdgeData>[];
   waterNodes: PlannerFlowNode[];

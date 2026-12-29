@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Position } from '@xyflow/react';
 import { type BatteryNodeData, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
+import { InlineNodeInput } from './InlineNodeInput';
 import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
@@ -43,7 +44,7 @@ function formatBankTopology(data: BatteryNodeData): string | null {
 }
 
 const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNodeProps<BatteryNodeData>) {
-  const { editingField, tempValue, setTempValue, handleDoubleClick, handleBlur, handleKeyDown } =
+  const { editingField, tempValue, setTempValue, handleBlur, handleKeyDown, getEditableFieldProps } =
     useInlineNodeEditing(id, BATTERY_INLINE_OPTIONS);
   const designators = useContext(DesignatorContext);
   const nominalVoltage = positiveFiniteNumber(data.nominalVoltage);
@@ -60,18 +61,17 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
     >
       <NodeSymbol kind="battery" dinCode={resolvedDesignator(designators, id, data)} />
       {editingField === 'label' ? (
-        <input
-          autoFocus
-          className="mb-2 min-h-11 w-full rounded border border-border px-1 text-center text-sm font-bold"
+        <InlineNodeInput
+          variant="title"
+          label="Batterie Bezeichnung"
           value={tempValue}
-          onChange={(e) => setTempValue(e.target.value)}
+          onChange={setTempValue}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
         />
       ) : (
         <div
-          className="mb-2 cursor-text text-center text-sm font-bold"
-          onDoubleClick={() => handleDoubleClick('label', data.label || 'Batterie')}
+          {...getEditableFieldProps('label', data.label || 'Batterie', 'mb-2 text-center text-sm font-bold')}
           title={data.label || 'Batterie'}
         >
           {data.label || 'Batterie'}
@@ -100,24 +100,17 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
         {editingField === 'capacity' ? (
-          <div className="flex items-center gap-1">
-            <span>Kapazität:</span>
-            <input
-              autoFocus
-              type="text"
-              className="min-h-11 w-16 rounded border border-border px-1 text-xs"
-              value={tempValue}
-              onChange={(e) => setTempValue(e.target.value)}
-              onBlur={handleBlur}
-              onKeyDown={handleKeyDown}
-            />
-            <span>Ah</span>
-          </div>
+          <InlineNodeInput
+            variant="metric"
+            label="Kapazität:"
+            unit="Ah"
+            value={tempValue}
+            onChange={setTempValue}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+          />
         ) : (
-          <div
-            className="cursor-text"
-            onDoubleClick={() => handleDoubleClick('capacity', data.capacity || 0)}
-          >
+          <div {...getEditableFieldProps('capacity', data.capacity || 0)}>
             Kapazität: {formatNumberDe(data.capacity ?? 0)} Ah
           </div>
         )}
@@ -126,7 +119,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
             <span>Chemie:</span>
             <select
               autoFocus
-              className="min-h-11 rounded border border-border bg-background px-1 text-xs"
+              className="min-h-11 rounded border border-control-border bg-background px-1 text-xs"
               value={tempValue}
               onChange={(e) => setTempValue(e.target.value)}
               onBlur={handleBlur}
@@ -141,10 +134,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
           </label>
         ) : (
           <div
-            className="cursor-text"
-            onDoubleClick={() =>
-              handleDoubleClick('chemistry', normalizeBatteryChemistry(data.chemistry) ?? 'LiFePO4')
-            }
+            {...getEditableFieldProps('chemistry', normalizeBatteryChemistry(data.chemistry) ?? 'LiFePO4')}
           >
             Chemie: {data.chemistry || 'LiFePO4'}{' '}
           </div>

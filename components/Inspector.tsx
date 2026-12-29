@@ -1,12 +1,13 @@
 'use client';
 
+import { findFirstFocusableElement } from './ui/AccessibleDialog';
 import { requestConfirm } from './ui/ConfirmDialog';
 import {
   formatDeleteBundledEdgeConfirmMessage,
   formatDeleteSelectionConfirmMessage,
 } from './planner/utils/editCommands';
 import type React from 'react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import {
@@ -46,8 +47,14 @@ import {
 import { HardwarePresetPicker } from './inspector/HardwarePresetPicker';
 import { type CableEdgeData } from './edges/CableEdge';
 import type { ReconnectEdgeResult } from '../store/slices/types';
-import { getSystemVoltage } from '../lib/vde-standards';
+import type { DcVoltageIslandModel } from '../lib/electricalGraph/dcVoltageIslands';
 import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
+import {
+  resolveInspectorEdgeDcVoltage,
+  resolveInspectorNodeDcDisplayVoltage,
+  resolveInspectorNodeDcVoltage,
+  useDcIslandVoltage,
+} from './inspector/useDcIslandVoltage';
 import { vehicleTemplates } from '../lib/vehicleTemplates';
 import { PIPE_COLORS, WIRE_COLORS } from './edges/utils/edgeColors';
 import { EdgeInspector } from './inspector/EdgeInspector';
@@ -124,6 +131,11 @@ interface InspectorProps {
   onChangeFuseI2?: (id: string, i2A: number) => void;
   /** V2-INTENT-002: Verbindlichkeit der Leitung (Automatik/Nutzer/fixiert). */
   onChangeIntent?: (id: string, intent: 'auto' | 'user' | 'locked') => void;
+  /** Manuell verschobene Wegpunkte einer Leitung festschreiben. */
+  onChangeLockedWaypoints?: (
+    id: string,
+    lockedWaypoints: readonly import('../lib/routing/geometry').Point[]
+  ) => void;
   /** AUDIT DOM-001: AC-Schutzorgan (LS/RCBO, Charakteristik, Icn). */
   onChangeAcProtection?: (id: string, acProtection: CableEdgeData['acProtection']) => void;
   /** UX-009: Endpunkt einer Leitung zerstörungsfrei umhängen. */
@@ -232,7 +244,7 @@ function VehicleProfileCard({
             const nextValue = event.target.value;
             onChangeVehicleTemplateId?.(nextValue === '' ? null : nextValue);
           }}
-          className="min-h-9 w-full rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          className="min-h-9 w-full rounded border border-control-border bg-surface-raised px-2.5 py-1.5 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
         >
           <option value="">Kein Fahrzeug (Standardlängen)</option>
           {VEHICLE_BRANDS_FOR_INSPECTOR.map((brand) => (
@@ -372,6 +384,7 @@ const MultiSelectionSummary = ({
   onDistribute,
   onDuplicate,
   onDelete,
+  returnFocusOnConfirm,
 }: {
   nodesCount: number;
   edgesCount: number;
@@ -382,6 +395,7 @@ const MultiSelectionSummary = ({
   onDistribute?: (mode: DistributeMode) => void;
   onDuplicate?: () => void;
   onDelete?: () => void;
+  returnFocusOnConfirm?: () => HTMLElement | null;
 }) => {
   const totalCount = nodesCount + edgesCount;
   const edgeSingular = viewMode === 'water' ? 'Rohr' : 'Leitung';
@@ -499,9 +513,9 @@ const MultiSelectionSummary = ({
               size="sm"
               data-testid="inspector-multi-delete"
               onClick={() => {
-                void requestConfirm(
-                  formatDeleteSelectionConfirmMessage(totalCount, bundledConductorCount)
-                ).then((ok) => {
+                void requestConfirm(formatDeleteSelectionConfirmMessage(totalCount, bundledConductorCount), {
+                  returnFocusOnConfirm,
+                }).then((ok) => {
                   if (ok) onDelete();
                 });
               }}
@@ -523,6 +537,7 @@ function TypeSpecificInspector({
   onChangeCableConditions,
   nodes,
   edges,
+  dcIslandModel,
   chargingTimeStr,
   calculatedSolarWatts,
 }: {
@@ -531,9 +546,11 @@ function TypeSpecificInspector({
   onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
+  dcIslandModel: DcVoltageIslandModel;
   chargingTimeStr?: string;
   calculatedSolarWatts?: number;
 }) {
+  const nodeDcVoltage = resolveInspectorNodeDcVoltage(node.id, dcIslandModel, nodes);
   switch (node.type) {
     case 'battery':
       return (
@@ -557,6 +574,7 @@ function TypeSpecificInspector({
           onUpdateNodeData={onUpdateNodeData}
           nodes={nodes}
           edges={edges}
+          dcIslandModel={dcIslandModel}
         />
       );
     case 'fuse':
@@ -564,7 +582,7 @@ function TypeSpecificInspector({
         <FuseInspector
           node={typedAs(node, 'fuse')}
           onUpdateNodeData={onUpdateNodeData}
-          systemVoltage={nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined}
+          systemVoltage={nodeDcVoltage}
         />
       );
     case 'mainSwitch':
@@ -607,6 +625,7 @@ function TypeSpecificInspector({
           onChangeCableConditions={onChangeCableConditions}
           nodes={nodes}
           edges={edges}
+          dcIslandModel={dcIslandModel}
         />
       );
     case 'electroblock':
@@ -627,10 +646,23 @@ function TypeSpecificInspector({
         />
       );
     case 'fusedBusbar':
-      return <FusedBusbarInspector node={typedAs(node, 'fusedBusbar')} onUpdateNodeData={onUpdateNodeData} />;
+      return (
+        <FusedBusbarInspector
+          node={typedAs(node, 'fusedBusbar')}
+          onUpdateNodeData={onUpdateNodeData}
+          systemVoltage={nodeDcVoltage}
+        />
+      );
     case 'busbar':
     case 'ground':
-      return <ComponentInfoInspector node={node} onUpdateNodeData={onUpdateNodeData} edges={edges} />;
+      return (
+        <ComponentInfoInspector
+          node={node}
+          onUpdateNodeData={onUpdateNodeData}
+          edges={edges}
+          systemVoltage={nodeDcVoltage}
+        />
+      );
     case 'freshWaterTank':
     case 'grayWaterTank':
       return <WaterTankInspector node={node} onUpdateNodeData={onUpdateNodeData} />;
@@ -658,21 +690,25 @@ const NodeInspector = ({
   onChangeCableConditions,
   nodes,
   edges,
+  dcIslandModel,
   chargingTimeStr,
   calculatedSolarWatts,
   viewMode = 'electric',
   readOnly = false,
+  returnFocusOnConfirm,
 }: {
   node: PlannerFlowNode;
-  onDelete: (nodeId: string) => void;
+  onDelete?: (nodeId: string) => void;
   onUpdate?: (nodeId: string, data: NodeDataPatch) => void;
   onChangeCableConditions?: (id: string, patch: import('../lib/cableConditions').CableConditionPatch) => void;
   nodes?: PlannerFlowNode[];
   edges?: Edge[];
+  dcIslandModel: DcVoltageIslandModel;
   chargingTimeStr?: string;
   calculatedSolarWatts?: number;
   viewMode?: PlannerViewMode;
   readOnly?: boolean;
+  returnFocusOnConfirm?: () => HTMLElement | null;
 }) => {
   const [label, setLabel] = useState(node.data?.label || '');
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
@@ -704,8 +740,12 @@ const NodeInspector = ({
 
   const presetMode: PlannerViewMode = getComponentSpec(node.type)?.mode ?? viewMode;
   const effectiveNodes = useMemo(() => (nodes && nodes.length > 0 ? nodes : [node]), [nodes, node]);
+  const nodeIslandDisplayVoltage =
+    presetMode === 'electric'
+      ? resolveInspectorNodeDcDisplayVoltage(node.id, dcIslandModel, effectiveNodes)
+      : undefined;
   const {
-    systemVoltage: planSystemVoltage,
+    systemVoltage: nodeSystemVoltage,
     resolvablePresets: availablePresets,
     customPresetRecords: customPresets,
     incompatibleCount,
@@ -714,6 +754,7 @@ const NodeInspector = ({
     mode: presetMode,
     nodeType: node.type,
     nodes: effectiveNodes,
+    systemVoltage: nodeIslandDisplayVoltage,
     includeIncompatible: showIncompatiblePresets,
   });
 
@@ -829,7 +870,7 @@ const NodeInspector = ({
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
           }}
-          className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
+          className="min-h-11 w-full rounded border border-control-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
           placeholder="Bezeichnung"
         />
         {!hasAnyPresets &&
@@ -892,7 +933,7 @@ const NodeInspector = ({
           manufacturer={typeof node.data?.manufacturer === 'string' ? node.data.manufacturer : undefined}
           model={typeof node.data?.model === 'string' ? node.data.model : undefined}
           presetComparison={presetComparison}
-          systemVoltage={presetMode === 'electric' ? planSystemVoltage : undefined}
+          systemVoltage={presetMode === 'electric' ? nodeSystemVoltage : undefined}
           incompatibleCount={presetMode === 'electric' ? incompatibleCount : 0}
           incompatibleVoltages={presetMode === 'electric' ? incompatibleVoltages : []}
           showIncompatible={showIncompatiblePresets}
@@ -910,6 +951,7 @@ const NodeInspector = ({
         onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
         nodes={nodes}
         edges={edges}
+        dcIslandModel={dcIslandModel}
         chargingTimeStr={chargingTimeStr}
         calculatedSolarWatts={calculatedSolarWatts}
       />
@@ -1043,24 +1085,27 @@ const NodeInspector = ({
               </button>
             </div>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void requestConfirm(
-                `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
-              ).then((ok) => {
-                if (ok) onDelete(node.id);
-              });
-            }}
-            // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
-            // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
-            // trägt die Fehlerfarbe als Umriss.
-            className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            <Trash2 size={16} />
-            Löschen
-          </Button>
+          {onDelete && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void requestConfirm(
+                  `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`,
+                  { returnFocusOnConfirm }
+                ).then((ok) => {
+                  if (ok) onDelete(node.id);
+                });
+              }}
+              // §10 (B6, Freigabe 2026-11-04): Statusfarbe wird nicht gefüllt — die
+              // Löschaktion behält Wort, Symbol und Rückfrage als benannten Weg und
+              // trägt die Fehlerfarbe als Umriss.
+              className="w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 size={16} />
+              Löschen
+            </Button>
+          )}
         </div>
       )}
     </div>
@@ -1087,6 +1132,7 @@ export default function Inspector({
   onChangeCableConditions,
   onChangeFuseI2,
   onChangeIntent,
+  onChangeLockedWaypoints,
   onChangeAcProtection,
   onReconnectEdge,
   allowRouteReset = true,
@@ -1112,12 +1158,30 @@ export default function Inspector({
   const totalSelectedCount = resolvedNodesCount + resolvedEdgesCount;
   const isMultiSelection = totalSelectedCount > 1;
   const hasSelection = isMultiSelection || Boolean(selectedNode || selectedEdge);
-  const systemVoltage = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : undefined;
+  const effectiveNodes = useMemo(
+    () => (nodes && nodes.length > 0 ? nodes : selectedNode ? [selectedNode] : []),
+    [nodes, selectedNode]
+  );
+  const effectiveEdges = useMemo(
+    () => (edges && edges.length > 0 ? edges : selectedEdge ? [selectedEdge] : []),
+    [edges, selectedEdge]
+  );
+  const dcIslandModel = useDcIslandVoltage(effectiveNodes, effectiveEdges);
+  const edgeSystemVoltage = selectedEdge
+    ? resolveInspectorEdgeDcVoltage(selectedEdge.id, dcIslandModel)
+    : undefined;
   const displayVoltage = nodes && nodes.length > 0 ? getDisplaySystemVoltage(nodes) : 12;
   const fallbackBundledCount =
     (selectedEdge?.data as { singleLineBundledEdgeIds?: readonly string[] } | undefined)
       ?.singleLineBundledEdgeIds?.length ?? 1;
   const effectiveBundledCount = bundledConductorCount ?? fallbackBundledCount;
+
+  const inspectorPanelRef = useRef<HTMLDivElement>(null);
+  const resolveInspectorFocusTarget = useCallback((): HTMLElement | null => {
+    const panel = inspectorPanelRef.current;
+    if (!panel || !panel.isConnected) return null;
+    return findFirstFocusableElement(panel) ?? panel;
+  }, []);
 
   const guardEdgeCallback = <T extends (...args: never[]) => void>(cb: T | undefined): T | undefined =>
     cb ? (readOnly ? ((() => {}) as T) : cb) : undefined;
@@ -1125,6 +1189,7 @@ export default function Inspector({
   return (
     <InspectorReadOnlyContext.Provider value={readOnly}>
       <div
+        ref={inspectorPanelRef}
         tabIndex={0}
         className="panel de-inspector relative flex h-full w-full flex-col overflow-y-auto text-foreground"
       >
@@ -1163,14 +1228,19 @@ export default function Inspector({
             onDistribute={onDistribute}
             onDuplicate={onDuplicate}
             onDelete={onDelete ? () => onDelete() : undefined}
+            returnFocusOnConfirm={resolveInspectorFocusTarget}
           />
         ) : selectedNode ? (
           <NodeInspector
             node={selectedNode}
-            onDelete={(id: string) => {
-              if (readOnly) return;
-              onDelete?.(id);
-            }}
+            onDelete={
+              onDelete
+                ? (id: string) => {
+                    if (readOnly) return;
+                    onDelete(id);
+                  }
+                : undefined
+            }
             onUpdate={(id: string, data: NodeDataPatch) => {
               if (readOnly) return;
               onUpdateNodeData?.(id, data);
@@ -1178,10 +1248,12 @@ export default function Inspector({
             onChangeCableConditions={readOnly ? undefined : onChangeCableConditions}
             nodes={nodes}
             edges={edges}
+            dcIslandModel={dcIslandModel}
             chargingTimeStr={chargingTimeStr}
             calculatedSolarWatts={calculatedSolarWatts}
             viewMode={viewMode}
             readOnly={readOnly}
+            returnFocusOnConfirm={resolveInspectorFocusTarget}
           />
         ) : selectedEdge ? (
           <div className="panel-section space-y-4">
@@ -1194,7 +1266,7 @@ export default function Inspector({
             ) : (
               <EdgeInspector
                 edge={selectedEdge}
-                systemVoltage={systemVoltage}
+                systemVoltage={edgeSystemVoltage}
                 readOnly={readOnly}
                 onChangeLength={readOnly ? () => {} : onChangeLength || (() => {})}
                 onChangeFuseSize={guardEdgeCallback(onChangeFuseSize)}
@@ -1204,6 +1276,7 @@ export default function Inspector({
                 onChangeFuseI2={guardEdgeCallback(onChangeFuseI2)}
                 onChangeAcProtection={guardEdgeCallback(onChangeAcProtection)}
                 onChangeIntent={guardEdgeCallback(onChangeIntent)}
+                onChangeLockedWaypoints={guardEdgeCallback(onChangeLockedWaypoints)}
                 onReconnectEdge={readOnly ? undefined : onReconnectEdge}
                 nodes={nodes}
                 edges={edges}
@@ -1220,7 +1293,9 @@ export default function Inspector({
                     effectiveBundledCount > 1
                       ? formatDeleteBundledEdgeConfirmMessage(effectiveBundledCount)
                       : 'Diese Leitung wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.';
-                  void requestConfirm(confirmMessage).then((ok) => {
+                  void requestConfirm(confirmMessage, {
+                    returnFocusOnConfirm: resolveInspectorFocusTarget,
+                  }).then((ok) => {
                     if (ok) onDelete();
                   });
                 }}

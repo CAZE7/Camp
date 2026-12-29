@@ -5,6 +5,7 @@ import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittR
 import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
 import { useAppStore } from '@/lib/store';
 import { BatteriekapazitaetRechner } from './BatteriekapazitaetRechner';
+import { CALCULATOR_SELECT_CLASS } from './CalculatorPrimitives';
 import { SolaranlageRechner } from './SolaranlageRechner';
 import { SpannungsabfallRechner } from './SpannungsabfallRechner';
 import { WechselrichterRechner } from './WechselrichterRechner';
@@ -127,6 +128,23 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).toContain('außerhalb der Normreihe');
     expect(status().textContent).toContain('größte modellierte Normgröße');
     expect(status().textContent).not.toContain('185,0 mm²');
+    expect(screen.queryByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).not.toBeInTheDocument();
+  });
+
+  it('blendet SizingHandoffFooter bei 200 A, 10 m, 2,5 mm² und 12 V aus, damit kein 2,5-mm²-Fallback übergeben wird', () => {
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '200' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '10' },
+    });
+    fireEvent.change(screen.getByLabelText('Vorhandener Querschnitt in mm²'), {
+      target: { value: '2.5' },
+    });
+    fireEvent.change(screen.getByLabelText('Systemspannung'), { target: { value: '12' } });
+
+    expect(status().textContent).toContain('außerhalb der Normreihe');
+    expect(status().textContent).toContain('größte modellierte Normgröße');
+    expect(screen.queryByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).not.toBeInTheDocument();
   });
 
   it('KabelquerschnittRechner nennt bei Überschreitung die aktuelle 185-mm²- und 205,8-A-Grenze statt 70 mm²', () => {
@@ -341,14 +359,67 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
 
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
-    expect(status().textContent).toContain('29,7 A');
+    // Mitteleuropa Juni (4,20 kWh/kWp/Tag): 1000 Wh → 300 Wp → (300 * 0,95) / 12,8 = 22,3 A
+    expect(status().textContent).toContain('22,3 A');
     expect(status().textContent).toContain('MPPT-Ladestrom (12,8 V)');
+    expect(screen.getByTestId('solar-monthly-coverage').querySelectorAll('button[data-month]')).toHaveLength(
+      12
+    );
 
     fireEvent.change(select, { target: { value: '48' } });
-    expect(status().textContent).toContain('7,4 A');
+    expect(status().textContent).toContain('5,6 A');
     expect(status().textContent).toContain('MPPT-Ladestrom (51,2 V)');
     expect(status().textContent).toContain('48 V');
     expect(status().textContent).toContain('1,44 V');
+  });
+
+  it('SolaranlageRechner gleicht manuellen Ertrag im Monatschart ab, behält ihn beim Balkenklick und nutzt CALCULATOR_SELECT_CLASS', () => {
+    render(<SolaranlageRechner />);
+
+    const regionSelect = screen.getByLabelText('Reiseregion (Flachdach)');
+    const monthSelect = screen.getByLabelText('Zielmonat');
+    expect(regionSelect).toHaveClass(CALCULATOR_SELECT_CLASS);
+    expect(monthSelect).toHaveClass(CALCULATOR_SELECT_CLASS);
+
+    expect(screen.getByText('100 %')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
+    fireEvent.change(monthSelect, { target: { value: '12' } });
+    const yieldInput = screen.getByLabelText('Spezifischer Ertrag in kWh je kWp und Tag') as HTMLInputElement;
+    fireEvent.change(yieldInput, { target: { value: '2,0' } });
+
+    expect(screen.getByTestId('solar-manual-chart-note')).toHaveTextContent(
+      'Zielmonat manuell (2,00 kWh/kWp/Tag) · übrige Monate: Flachdach'
+    );
+    expect(screen.getByTestId('solar-selected-month-readout')).toHaveTextContent(
+      'Dezember (Manuell): 104 % Deckung · 1.200 Wh/Tag'
+    );
+    expect(status().textContent).toContain('600 Wp');
+
+    const chart = screen.getByTestId('solar-monthly-coverage');
+    const decBar = chart.querySelector('button[data-month="12"]') as HTMLButtonElement;
+    expect(decBar).toHaveAttribute('data-status', 'self_sustaining');
+    expect(decBar).toHaveAttribute('data-manual', 'true');
+
+    // Klick auf einen anderen Monatsbalken behält den manuellen Ertrag bei und verschiebt ihn auf den gewählten Monat.
+    const novBar = chart.querySelector('button[data-month="11"]') as HTMLButtonElement;
+    fireEvent.click(novBar);
+    expect(yieldInput.value).toBe('2.0');
+    expect(screen.getByTestId('solar-manual-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('solar-manual-chart-note')).toBeInTheDocument();
+    expect(screen.getByTestId('solar-selected-month-readout')).toHaveTextContent(
+      'November (Manuell): 104 % Deckung · 1.200 Wh/Tag'
+    );
+    expect(novBar).toHaveAttribute('data-status', 'self_sustaining');
+    expect(novBar).toHaveAttribute('data-manual', 'true');
+    expect(decBar).not.toHaveAttribute('data-manual');
+    expect(status().textContent).toContain('600 Wp');
+
+    // Explizites Zurücksetzen über „Regionswert nutzen“ hebt den manuellen Ertrag auf.
+    fireEvent.click(screen.getByRole('button', { name: /Regionswert nutzen/i }));
+    expect(screen.queryByTestId('solar-manual-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('solar-manual-chart-note')).not.toBeInTheDocument();
+    expect(screen.getByTestId('solar-selected-month-readout')).not.toHaveTextContent('(Manuell)');
   });
 
   it('WechselrichterRechner berechnet Dauerleistung, Anlaufspitze und DC-Strom für 12 V / 24 V / 48 V', () => {
@@ -496,7 +567,7 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(status().querySelector('#rechner-fehler')).not.toBeInTheDocument();
   });
 
-  it('LadeboosterVergleich rendert LadeboosterRechner, leert veraltete Ausgaben bei Fehler und setzt aria-invalid je Feld', async () => {
+  it('LadeboosterVergleich rendert LadeboosterRechner mit Inline-Feldmeldungen, erhaltenem Ergebnis und aria-invalid je Feld', async () => {
     const { container } = render(<LadeboosterVergleich />);
     const ah = await screen.findByLabelText('Batteriekapazität (Ah)');
     const hours = screen.getByLabelText('Gewünschte Fahrzeit (h)');
@@ -508,12 +579,14 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
 
     fireEvent.change(ah, { target: { value: '10' } });
-    const errorEl = container.querySelector<HTMLElement>('#ladebooster-fehler');
-    expect(errorEl).toBeInTheDocument();
-    expect(errorEl?.textContent).toContain('zwischen 50 und 1.200 Ah');
-    expect(screen.queryByText('90-A-Klasse')).not.toBeInTheDocument();
+    const ahError = container.querySelector<HTMLElement>('#ladebooster-kapazitaet-fehler');
+    expect(ahError).toBeInTheDocument();
+    expect(ahError?.textContent).toContain('zwischen 50 und 1.200 Ah');
+    expect(screen.getByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')).toBeInTheDocument();
+    expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeDisabled();
     expect(ah).toHaveAttribute('aria-invalid', 'true');
-    expect(ah).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
+    expect(ah).toHaveAttribute('aria-describedby', 'ladebooster-kapazitaet-fehler');
     expect(hours).not.toHaveAttribute('aria-invalid');
     expect(hours).not.toHaveAttribute('aria-describedby');
     expect(alternator).not.toHaveAttribute('aria-invalid');
@@ -522,15 +595,18 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     fireEvent.change(hours, { target: { value: '0' } });
     fireEvent.change(alternator, { target: { value: '500' } });
     expect(hours).toHaveAttribute('aria-invalid', 'true');
-    expect(hours).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
+    expect(hours).toHaveAttribute('aria-describedby', 'ladebooster-fahrzeit-fehler');
     expect(alternator).toHaveAttribute('aria-invalid', 'true');
-    expect(alternator).toHaveAttribute('aria-describedby', 'ladebooster-fehler');
+    expect(alternator).toHaveAttribute('aria-describedby', 'ladebooster-lichtmaschine-fehler');
 
     fireEvent.change(ah, { target: { value: '330' } });
     fireEvent.change(hours, { target: { value: '5' } });
     fireEvent.change(alternator, { target: { value: '180' } });
-    expect(container.querySelector('#ladebooster-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#ladebooster-kapazitaet-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#ladebooster-fahrzeit-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#ladebooster-lichtmaschine-fehler')).not.toBeInTheDocument();
     expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /In den Schaltplan übernehmen/i })).toBeInTheDocument();
     expect(ah).not.toHaveAttribute('aria-invalid');
     expect(ah).not.toHaveAttribute('aria-describedby');
     expect(hours).not.toHaveAttribute('aria-invalid');
@@ -597,6 +673,48 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
     const group3 = screen.getByRole('group', { name: /Verbraucher 3/ });
     expect(group3.firstElementChild?.tagName).toBe('LEGEND');
+  });
+
+  it('WechselrichterRechner setzt Fokus beim Entfernen von Zeile 1 von 2 auf das verbleibende Bezeichnungsfeld', () => {
+    const { container } = render(<WechselrichterRechner />);
+    const removeFirstOfTwo = screen.getByRole('button', { name: 'Verbraucher 1 entfernen' });
+    removeFirstOfTwo.focus();
+    fireEvent.click(removeFirstOfTwo);
+
+    const remainingNameInput = container.querySelector<HTMLInputElement>('#wechselrichter-name-2');
+    expect(remainingNameInput).toBeInTheDocument();
+    expect(document.activeElement).toBe(remainingNameInput);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('WechselrichterRechner setzt Fokus beim Entfernen einer mittleren Zeile von 3 auf den Entfernen-Button der nächsten Zeile', () => {
+    const { container } = render(<WechselrichterRechner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
+
+    const removeMiddle = screen.getByRole('button', { name: 'Verbraucher 2 entfernen' });
+    removeMiddle.focus();
+    fireEvent.click(removeMiddle);
+
+    const nextRowRemoveButton = screen.getByRole('button', { name: 'Verbraucher 2 entfernen' });
+    expect(container.querySelector('#wechselrichter-name-3')).toBeInTheDocument();
+    expect(document.activeElement).toBe(nextRowRemoveButton);
+    expect(nextRowRemoveButton.closest('fieldset')?.querySelector('#wechselrichter-name-3')).not.toBeNull();
+  });
+
+  it('WechselrichterRechner setzt Fokus beim Entfernen der letzten Zeile von 3 auf den Entfernen-Button der vorherigen Zeile', () => {
+    const { container } = render(<WechselrichterRechner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
+
+    const removeLast = screen.getByRole('button', { name: 'Verbraucher 3 entfernen' });
+    removeLast.focus();
+    fireEvent.click(removeLast);
+
+    const previousRowRemoveButton = screen.getByRole('button', { name: 'Verbraucher 2 entfernen' });
+    expect(container.querySelector('#wechselrichter-name-2')).toBeInTheDocument();
+    expect(document.activeElement).toBe(previousRowRemoveButton);
+    expect(
+      previousRowRemoveButton.closest('fieldset')?.querySelector('#wechselrichter-name-2')
+    ).not.toBeNull();
   });
 
   it('WechselrichterRechner übergibt Dauerleistung, Spitze und Systemspannung an den Schaltplan-Store', () => {

@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { checkCapabilityParity } from '../../scripts/seo/checks';
+import {
+  bauteilTabelle,
+  hydrateBeispielPage,
+  leitungsTabelle,
+  type BeispielVorlageId,
+} from '../../components/seo/beispielAusVorlage';
+import {
+  checkCapabilityParity,
+  checkEmptyMarkdownTables,
+  checkUnexpandedTemplateTokens,
+} from '../../scripts/seo/checks';
 import { SYSTEM_VOLTAGES } from '../cableSizing';
 import { EBL_MODELS } from '../eblRetrofit';
 import { HEATER_CATALOG } from '../heaterCatalog';
+import { LADEBOOSTER_DEVICE_CLASS_THRESHOLDS } from '../ladeboosterSizing';
 import { PLANNER_TEMPLATES } from '../planner/templateCatalog';
 import { siteUrl } from '../site';
 import { vehicleTemplates } from '../vehicleTemplates';
@@ -18,11 +29,13 @@ import {
   pageByPath,
   PAGES,
   SITEMAP_ROUTES,
+  webApplicationForCalculator,
 } from './inventory';
 import { EINSATZFAELLE, GERAETE, PREISSTAND_LABEL } from './ladeboosterGeraete';
 import {
   CALCULATOR_DEEP_LINKS,
   generateLlmsAusbauTxt,
+  generateLlmsBeispieleTxt,
   generateLlmsElektrikPraxisTxt,
   generateLlmsElektrikTxt,
   generateLlmsFullTxt,
@@ -48,6 +61,7 @@ import { RECHNER_LEISTE } from './rechnerLeiste';
 import { flagshipStaticContentFor } from './staticContent';
 import { DACH_FAQ, SAFE_MARGIN_ROWS } from './staticContent/dach';
 import { HEIZUNG_FAQ, THERMO_CONSTANT_ROWS } from './staticContent/heizung';
+import { HOME_TOOLS } from './staticContent/home';
 import { STATIC_CONTENT_REVISIONS } from './staticRevisions';
 import { TOOL_DEEP_LINKS, toolDeepLinkExampleUrl, toolDeepLinkTemplateUrl } from './toolDeepLinks';
 
@@ -92,6 +106,11 @@ describe('generateLlmsTxt', () => {
     expect(output).toContain(`${PLANNER_TEMPLATES.length} Vorlagen`);
     expect(output).toContain('DIN VDE 0298-4');
     expect(output).toContain('llms-full.txt');
+    expect(output).toContain('Wechselrichter, Ladebooster, Dachbelegung');
+    expect(output).toContain('Ladebooster-Auslegung');
+    expect(LLMS_TOPIC_BUNDLES[0]!.description).toContain(
+      `alle ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner`
+    );
     expect(checkCapabilityParity('public/llms.txt', output)).toEqual([]);
   });
 
@@ -438,6 +457,11 @@ describe('generateLlmsFullTxt', () => {
     expect(
       checkCapabilityParity('public/llms-full.txt', injectedTemplateDrift).map((finding) => finding.rule)
     ).toContain('capability-template-parity');
+
+    const injectedCalculatorDrift = `${full}\nEinstieg, alle fünf Elektro-Rechner und JSON-Datensätze.`;
+    expect(
+      checkCapabilityParity('public/llms-full.txt', injectedCalculatorDrift).map((finding) => finding.rule)
+    ).toContain('capability-calculator-parity');
   });
 });
 
@@ -450,6 +474,7 @@ describe('generateLlmsTopicBundles', () => {
       '/llms-tools.txt',
       '/llms-elektrik.txt',
       '/llms-elektrik-praxis.txt',
+      '/llms-beispiele.txt',
       '/llms-ausbau.txt',
     ]);
 
@@ -496,28 +521,37 @@ describe('generateLlmsTopicBundles', () => {
     }
   });
 
-  it('deckt in /llms-elektrik.txt und /llms-elektrik-praxis.txt alle Camper-Elektrik- und Beispiel-Seiten ab', () => {
+  it('deckt in /llms-elektrik.txt und /llms-elektrik-praxis.txt alle Camper-Elektrik-Seiten und in /llms-beispiele.txt alle Beispiel-Seiten ab', () => {
     const elektrik = generateLlmsElektrikTxt('');
     const praxis = generateLlmsElektrikPraxisTxt('');
+    const beispiele = generateLlmsBeispieleTxt('');
 
     expect(elektrik).toContain(`- **URL:** ${siteUrl('/camper-elektrik/kabelquerschnitt/', '')}`);
     expect(elektrik).toContain(`- **URL:** ${siteUrl('/camper-elektrik/lifepo4-umruesten/', '')}`);
     expect(elektrik).toContain(`- **URL:** ${siteUrl('/camper-elektrik/mppt/', '')}`);
-    expect(elektrik).toContain(`- **URL:** ${siteUrl('/beispiele/autarker-kastenwagen/', '')}`);
+    expect(elektrik).not.toContain(`- **URL:** ${siteUrl('/beispiele/autarker-kastenwagen/', '')}`);
 
     expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/ladebooster/', '')}`);
     expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/ebl-integration/', '')}`);
     expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/fiat-ducato/', '')}`);
     expect(praxis).toContain(`- **URL:** ${siteUrl('/camper-elektrik/mercedes-sprinter/', '')}`);
 
-    // Jede /camper-elektrik/- und /beispiele/-Route liegt in mindestens einem der beiden Elektrik-Pakete
+    expect(beispiele).toContain(`- **URL:** ${siteUrl('/beispiele/', '')}`);
+    expect(beispiele).toContain(`- **URL:** ${siteUrl('/beispiele/autarker-kastenwagen/', '')}`);
+    expect(beispiele).not.toContain(`- **URL:** ${siteUrl('/camper-elektrik/kabelquerschnitt/', '')}`);
+
+    // Jede /camper-elektrik/-Route liegt in einem der beiden Elektrik-Pakete, jede /beispiele/-Route in llms-beispiele.txt
     for (const route of SITEMAP_ROUTES) {
-      if (route.path.startsWith('/camper-elektrik/') || route.path.startsWith('/beispiele/')) {
-        const marker = `- **URL:** ${siteUrl(route.path, '')}`;
+      const marker = `- **URL:** ${siteUrl(route.path, '')}`;
+      if (route.path.startsWith('/camper-elektrik/')) {
         expect(
           elektrik.includes(marker) || praxis.includes(marker),
           `Route ${route.path} fehlt in beiden Elektrik-Paketen`
         ).toBe(true);
+      }
+      if (route.path.startsWith('/beispiele/')) {
+        expect(beispiele, `Route ${route.path} fehlt in llms-beispiele.txt`).toContain(marker);
+        expect(elektrik, `Route ${route.path} darf nicht in llms-elektrik.txt liegen`).not.toContain(marker);
       }
     }
   });
@@ -654,7 +688,8 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       planerMd!.content.slice(rulesSectionStart, waterRulesSectionStart),
       'utf8'
     );
-    expect(rulesSectionBytes).toBeLessThan(8192);
+    // 40 Prüfregeln (~8,4 KiB kompakt tabellarisch); Obergrenze verhindert versehentliches Aufblähen um formalTest/limitation
+    expect(rulesSectionBytes).toBeLessThan(9216);
 
     expect(planerMd?.content).toContain('[water-rules.json](https://12v-planer.de/data/water-rules.json)');
     expect(planerMd?.content).toContain(
@@ -696,6 +731,23 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
           capability.intentKeyword
         );
       }
+    }
+
+    const dcIslandsCapability = PLANNER_CAPABILITIES.find((entry) => entry.id === 'dc-voltage-islands');
+    const regionalSolarCapability = PLANNER_CAPABILITIES.find(
+      (entry) => entry.id === 'regional-solar-energy-balance'
+    );
+    expect(dcIslandsCapability, 'dc-voltage-islands fehlt in PLANNER_CAPABILITIES').toBeDefined();
+    expect(
+      regionalSolarCapability,
+      'regional-solar-energy-balance fehlt in PLANNER_CAPABILITIES'
+    ).toBeDefined();
+
+    for (const capability of [dcIslandsCapability!, regionalSolarCapability!]) {
+      expect(planerInventory!.webApplication!.features).toContain(capability.manifestLabel);
+      expect(planerMd!.content).toContain(capability.staticDescription);
+      expect(llmsFull).toContain(capability.staticDescription);
+      expect(llms).toContain(capability.intentKeyword!);
     }
 
     expect(PLANNER_CAPABILITY_INTENT_KEYWORDS.length).toBeGreaterThanOrEqual(8);
@@ -897,6 +949,187 @@ describe('markdownPathForRoute & generatePageMarkdownFiles', () => {
       expect(headerSlice, `Stand-Header fehlt in llms-full.txt für ${routePath}`).toContain(
         `- **Stand:** ${revision}`
       );
+    }
+  });
+
+  it('hydriert alle 8 Beispielseiten in llms-full.txt, llms-beispiele.txt und /beispiele/*.md ohne Platzhalter oder leere Tabellen', () => {
+    const fullHydrated = generateLlmsFullTxt('', hydrateBeispielPage);
+    const bundlesHydrated = generateLlmsTopicBundles('', hydrateBeispielPage);
+    const elektrikHydrated = generateLlmsElektrikTxt('', hydrateBeispielPage);
+    const beispieleHydrated = generateLlmsBeispieleTxt('', hydrateBeispielPage);
+    const markdownHydrated = generatePageMarkdownFiles('', hydrateBeispielPage);
+
+    const elektrikBundle = bundlesHydrated.find((bundle) => bundle.id === 'elektrik');
+    expect(elektrikBundle).toBeDefined();
+    expect(elektrikBundle!.content).toBe(elektrikHydrated);
+    expect(Buffer.byteLength(elektrikHydrated, 'utf8')).toBeLessThan(195_000);
+
+    const beispieleBundle = bundlesHydrated.find((bundle) => bundle.id === 'beispiele');
+    expect(beispieleBundle).toBeDefined();
+    expect(beispieleBundle!.content).toBe(beispieleHydrated);
+    expect(Buffer.byteLength(beispieleHydrated, 'utf8')).toBeLessThan(75_000);
+
+    // Alle Themenpakete bleiben auch nach vollständiger Hydrierung unter dem 250-KB-Budget.
+    for (const bundle of bundlesHydrated) {
+      const bytes = Buffer.byteLength(bundle.content, 'utf8');
+      expect(bytes, `${bundle.fileName} überschreitet ${LLMS_TOPIC_BUNDLE_MAX_BYTES} B`).toBeLessThan(
+        LLMS_TOPIC_BUNDLE_MAX_BYTES
+      );
+      expect(checkUnexpandedTemplateTokens(`public/${bundle.fileName}`, bundle.content)).toEqual([]);
+      expect(checkEmptyMarkdownTables(`public/${bundle.fileName}`, bundle.content)).toEqual([]);
+    }
+
+    expect(checkUnexpandedTemplateTokens('public/llms-full.txt', fullHydrated)).toEqual([]);
+    expect(checkEmptyMarkdownTables('public/llms-full.txt', fullHydrated)).toEqual([]);
+
+    const mdByRoute = new Map(markdownHydrated.map((entry) => [entry.routePath, entry]));
+    let totalComponentRows = 0;
+    let totalWiringRows = 0;
+
+    for (const template of PLANNER_TEMPLATES) {
+      expect(template.detailPath).toBeDefined();
+      const templateId = template.id as BeispielVorlageId;
+      const componentRows = bauteilTabelle(templateId).rows;
+      const wiringRows = leitungsTabelle(templateId).rows;
+      totalComponentRows += componentRows.length;
+      totalWiringRows += wiringRows.length;
+
+      const mdEntry = mdByRoute.get(template.detailPath!);
+      expect(mdEntry, `Markdown-Datei fehlt für ${template.detailPath}`).toBeDefined();
+      expect(checkUnexpandedTemplateTokens(mdEntry!.markdownPath, mdEntry!.content)).toEqual([]);
+      expect(checkEmptyMarkdownTables(mdEntry!.markdownPath, mdEntry!.content)).toEqual([]);
+
+      for (const row of [...componentRows, ...wiringRows]) {
+        const firstCell = row[0];
+        expect(typeof firstCell, `${template.detailPath} erwartet Text in Spalte 0`).toBe('string');
+        if (typeof firstCell !== 'string') continue;
+        expect(mdEntry!.content, `${template.detailPath} vermisst Zeile ${firstCell}`).toContain(
+          `| ${firstCell} |`
+        );
+        expect(beispieleHydrated, `llms-beispiele.txt vermisst Zeile ${firstCell}`).toContain(
+          `| ${firstCell} |`
+        );
+        expect(fullHydrated, `llms-full.txt vermisst Zeile ${firstCell}`).toContain(`| ${firstCell} |`);
+      }
+    }
+
+    expect(totalComponentRows).toBe(95);
+    expect(totalWiringRows).toBe(105);
+  });
+
+  it('enthält in keinem LLMs-Paket oder per-Route-Markdown leere Überschriften ohne Inhalt', () => {
+    const findEmptyMarkdownHeadings = (markdown: string): string[] => {
+      const issues: string[] = [];
+      const lines = markdown.split('\n');
+      let inCodeFence = false;
+      let prevHeading: { level: number; line: number; text: string } | null = null;
+
+      for (let i = 0; i < lines.length; i += 1) {
+        const trimmed = (lines[i] ?? '').trim();
+        if (trimmed.startsWith('```')) {
+          inCodeFence = !inCodeFence;
+          prevHeading = null;
+          continue;
+        }
+        if (inCodeFence || trimmed.length === 0) continue;
+
+        const match = /^(#{1,6})\s+(.+)$/.exec(trimmed);
+        if (match) {
+          const level = match[1]!.length;
+          if (prevHeading && level <= prevHeading.level) {
+            issues.push(`Zeile ${prevHeading.line} ("${prevHeading.text}") direkt vor "${trimmed}"`);
+          }
+          prevHeading = { level, line: i + 1, text: trimmed };
+        } else {
+          prevHeading = null;
+        }
+      }
+
+      if (prevHeading) {
+        issues.push(`Zeile ${prevHeading.line} ("${prevHeading.text}") ohne Inhalt am Dateiende`);
+      }
+
+      return issues;
+    };
+
+    // Positivprobe: Wächter erkennt leere Geschwister-Überschriften und leere Abschluss-Überschriften
+    expect(
+      findEmptyMarkdownHeadings('### Abschnitt A\n\n### Abschnitt B\n\nInhalt.\n\n### Leer am Ende\n')
+    ).toHaveLength(2);
+    // Übergeordnete Überschrift gefolgt von Unterüberschrift (### → ####) bleibt erlaubt
+    expect(findEmptyMarkdownHeadings('### Häufige Fragen\n\n#### Frage?\n\nAntwort.\n')).toEqual([]);
+
+    const llms = generateLlmsTxt('');
+    const fullHydrated = generateLlmsFullTxt('', hydrateBeispielPage);
+    const bundlesHydrated = generateLlmsTopicBundles('', hydrateBeispielPage);
+    const markdownHydrated = generatePageMarkdownFiles('', hydrateBeispielPage);
+
+    expect(findEmptyMarkdownHeadings(llms), 'leere Überschrift in llms.txt').toEqual([]);
+    expect(findEmptyMarkdownHeadings(fullHydrated), 'leere Überschrift in llms-full.txt').toEqual([]);
+
+    for (const bundle of bundlesHydrated) {
+      expect(findEmptyMarkdownHeadings(bundle.content), `leere Überschrift in ${bundle.fileName}`).toEqual(
+        []
+      );
+    }
+
+    for (const entry of markdownHydrated) {
+      expect(findEmptyMarkdownHeadings(entry.content), `leere Überschrift in ${entry.markdownPath}`).toEqual(
+        []
+      );
+    }
+  });
+
+  it('hält /ueber-12v-planer/ FAQ #3, Ladebooster-Geräteklassen und Startseiten-Zusammenfassungen synchron', () => {
+    const toolsBundle = generateLlmsToolsTxt('');
+    const fullHydrated = generateLlmsFullTxt('', hydrateBeispielPage);
+    const mdByRoute = new Map(
+      generatePageMarkdownFiles('', hydrateBeispielPage).map((entry) => [entry.routePath, entry.content])
+    );
+
+    // 1. /ueber-12v-planer/ FAQ #3 stimmt mit sitemap.ts (lastModified) und jsonLd.ts (dateModified) überein
+    const aboutMd = mdByRoute.get('/ueber-12v-planer/') ?? '';
+    for (const target of [aboutMd, fullHydrated]) {
+      expect(target).not.toContain('bewusst keine lastModified-Zeitstempel');
+      expect(target).toContain('contentRevision');
+      expect(target).toContain('sitemap.xml');
+      expect(target).toContain('lastModified');
+      expect(target).toContain('dateModified');
+    }
+    expect(toolsBundle).not.toContain('bewusst keine lastModified-Zeitstempel');
+
+    // 2. /rechner/ladebooster/ enthält erklärenden Text unter der Eingabe-Überschrift
+    const ladeboosterRechnerMd = mdByRoute.get('/rechner/ladebooster/') ?? '';
+    for (const target of [ladeboosterRechnerMd, toolsBundle, fullHydrated]) {
+      expect(target).toContain('### Batterie, Fahrzeit und Lichtmaschine eingeben\n\nTrage Kapazität');
+    }
+
+    // 3. WebApplication-Fähigkeiten des Ladebooster-Rechners spiegeln alle vier Geräteklassen aus ladeboosterSizing.ts
+    const ladeboosterFeatures = webApplicationForCalculator('ladebooster').features.join('\n');
+    for (const threshold of LADEBOOSTER_DEVICE_CLASS_THRESHOLDS) {
+      const expectedClass = threshold.label.replace(/-A-Klasse$/, ' A');
+      expect(ladeboosterFeatures, `Geräteklasse "${expectedClass}" fehlt in inventory.ts`).toContain(
+        expectedClass
+      );
+    }
+    expect(ladeboosterFeatures).toContain('60–70 A');
+    expect(ladeboosterFeatures).toContain('100–120 A');
+
+    // 4. Startseiten-Toolkarte deckt 12 V, 24 V, 48 V und 230 V ab; /rechner/-Zusammenfassung nennt alle 8 Rechner
+    const schaltplanCard = HOME_TOOLS[0];
+    expect(schaltplanCard).toBeDefined();
+    for (const voltage of [...SYSTEM_VOLTAGES, 230]) {
+      expect(schaltplanCard!.body).toContain(`${voltage}-V-`);
+    }
+
+    const indexMd = mdByRoute.get('/') ?? '';
+    const expectedRechnerList = `${RECHNER_LEISTE.slice(0, -1)
+      .map((entry) => entry.label)
+      .join(', ')} und ${RECHNER_LEISTE[RECHNER_LEISTE.length - 1]!.label}.`;
+    for (const target of [indexMd, toolsBundle, fullHydrated]) {
+      expect(target).toContain(expectedRechnerList);
+      expect(target).toContain('Wechselrichter');
+      expect(target).toContain('Ladebooster');
     }
   });
 });

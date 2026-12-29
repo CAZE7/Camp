@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Node, Edge } from '@xyflow/react';
 import { performAutoWiring } from '../autoWire';
+import { verifyPlan } from '../verify';
 import { computeCableCurrents, getCableCurrents, type CableCurrentModel } from './currentFlow';
 
 type PlanNode = Node;
@@ -531,5 +532,529 @@ describe('PV-Stringströme und Erklärungen nutzen NsMp-Topologie und Panel-Vmp'
     const model = computeCableCurrents({ nodes, edges });
     expect(model.byEdgeId.get('e1')?.operatingCurrent).toBeNull();
     expect(model.byEdgeId.get('e2')?.operatingCurrent).toBeNull();
+  });
+});
+
+describe('Elektroblock (EBL) — DC-Durchleitung bei anliegendem Landstrom', () => {
+  const buildEblPlan = (options: {
+    loadWatts: number;
+    withShorePower: boolean;
+    withBattery?: boolean;
+    connectBattery?: boolean;
+  }): { nodes: PlanNode[]; edges: PlanEdge[] } => {
+    const { loadWatts, withShorePower, withBattery = true, connectBattery = true } = options;
+    const nodes: PlanNode[] = [
+      node('ebl', 'electroblock', { label: 'Schaudt EBL 99', amps: 18 }),
+      node('load1', 'consumer', { label: '12V Verbraucher', watts: loadWatts }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-ebl-load-p', 'ebl', 'load1', 'plus', 'plus'),
+      edge('e-load-ebl-m', 'load1', 'ebl', 'minus', 'minus'),
+    ];
+    if (withBattery) {
+      nodes.unshift(node('bat', 'battery', { label: 'Aufbaubatterie', capacity: 200, chemistry: 'LiFePO4' }));
+      if (connectBattery) {
+        edges.unshift(
+          edge('e-bat-ebl-p', 'bat', 'ebl', 'plus', 'plus'),
+          edge('e-bat-ebl-m', 'bat', 'ebl', 'minus', 'minus')
+        );
+      }
+    }
+    if (withShorePower) {
+      nodes.push(node('shore', 'shorePower', { label: 'Landstrom' }));
+      edges.push(edge('e-shore-ebl', 'shore', 'ebl', 'ac_out', 'ac_in', { edgeDomain: 'AC_230V' }));
+    }
+    return { nodes, edges };
+  };
+
+  it('ohne Landstrom: 480-W-Last (40 A) fließt durch den EBL zur Aufbaubatterie', () => {
+    const { nodes, edges } = buildEblPlan({ loadWatts: 480, withShorePower: false });
+    const model = modelOf(nodes, edges);
+
+    expect(model.byEdgeId.get('e-bat-ebl-p')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-bat-ebl-m')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.notes.some((n) => n.includes('keinen Versorgungspfad'))).toBe(false);
+  });
+
+  it('mit Landstrom und Last > Ladestrom (40 A > 18 A): Batterie-Kabel trägt 40 A, keine Doppelzählung, keine falsche Warnung', () => {
+    const { nodes, edges } = buildEblPlan({ loadWatts: 480, withShorePower: true });
+    const model = modelOf(nodes, edges);
+
+    // Worst-Case max(loadFlow = 40 A, chargeFlow = 18 A) = 40 A
+    expect(model.byEdgeId.get('e-bat-ebl-p')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-bat-ebl-m')?.operatingCurrent).toBeCloseTo(40, 2);
+    // Keine Doppelzählung auf der Lastleitung durch (a4b)
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(40, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(40, 2);
+    // Keine falsche Versorgungspfad-Warnung
+    expect(model.notes.some((n) => n.includes('keinen Versorgungspfad'))).toBe(false);
+  });
+
+  it('mit Landstrom und Ladestrom > Last (18 A > 10 A): Batterie-Kabel trägt 18 A Ladestrom, Lastkabel 10 A', () => {
+    const { nodes, edges } = buildEblPlan({ loadWatts: 120, withShorePower: true });
+    const model = modelOf(nodes, edges);
+
+    // Worst-Case max(loadFlow = 10 A, chargeFlow = 18 A) = 18 A
+    expect(model.byEdgeId.get('e-bat-ebl-p')?.operatingCurrent).toBeCloseTo(18, 2);
+    expect(model.byEdgeId.get('e-bat-ebl-m')?.operatingCurrent).toBeCloseTo(18, 2);
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(model.notes.some((n) => n.includes('keinen Versorgungspfad'))).toBe(false);
+  });
+
+  it('DC-Inselbetrieb ohne Batterie: Landstrom-EBL versorgt Last bis zur Ladegerät-Grenze (18 A)', () => {
+    const { nodes, edges } = buildEblPlan({
+      loadWatts: 480,
+      withShorePower: true,
+      withBattery: false,
+    });
+    const model = modelOf(nodes, edges);
+
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(18, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(18, 2);
+    expect(model.notes.some((n) => n.includes('keinen Versorgungspfad'))).toBe(false);
+  });
+
+  it('EBL am Landstrom, aber von der Batterie getrennt: (a2) versorgt nachgelagerte Last ohne Fehler', () => {
+    const { nodes, edges } = buildEblPlan({
+      loadWatts: 120,
+      withShorePower: true,
+      withBattery: true,
+      connectBattery: false,
+    });
+    const model = modelOf(nodes, edges);
+
+    expect(model.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(model.byEdgeId.get('e-load-ebl-m')?.operatingCurrent).toBeCloseTo(10, 2);
+  });
+});
+
+describe('DC-DC-Ladebooster — Kachel-Äquivalenz und lineares Laufzeitwachstum', () => {
+  const buildTiledDcdcPlan = (tiles: number): { nodes: PlanNode[]; edges: PlanEdge[] } => {
+    const nodes: PlanNode[] = [];
+    const edges: PlanEdge[] = [];
+
+    for (let i = 0; i < tiles; i++) {
+      const p = `t${i}-`;
+      nodes.push(
+        node(`${p}starter`, 'battery', { label: `Starter ${i}`, role: 'starter', chemistry: 'AGM' }),
+        node(`${p}dcdc`, 'dcdcCharger', { label: `Booster ${i}`, amps: 30, efficiency: 90 }),
+        node(`${p}bus-p`, 'busbar', { label: `Plus ${i}`, role: 'positive' }),
+        node(`${p}bus-m`, 'busbar', { label: `Minus ${i}`, role: 'negative' }),
+        node(`${p}house-1`, 'battery', {
+          label: `Aufbau ${i}-1`,
+          role: 'house',
+          chemistry: 'LiFePO4',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: `${p}house-2s`,
+          bankTopology: 'series',
+          bankSeries: 2,
+        }),
+        node(`${p}house-2`, 'battery', {
+          label: `Aufbau ${i}-2`,
+          role: 'house',
+          chemistry: 'LiFePO4',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: `${p}house-2s`,
+          bankTopology: 'series',
+          bankSeries: 2,
+        }),
+        node(`${p}load`, 'consumer', { label: `Verbraucher ${i}`, watts: 256 })
+      );
+
+      edges.push(
+        edge(`${p}e-st-dcdc-p`, `${p}starter`, `${p}dcdc`, 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-st-bus-m`, `${p}starter`, `${p}bus-m`, 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-dcdc-bus-p`, `${p}dcdc`, `${p}bus-p`, 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-dcdc-bus-m`, `${p}dcdc`, `${p}bus-m`, 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-bus-h1-p`, `${p}bus-p`, `${p}house-1`, 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-h1-h2-s`, `${p}house-1`, `${p}house-2`, 'plus', 'minus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-h2-bus-m`, `${p}house-2`, `${p}bus-m`, 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-bus-load-p`, `${p}bus-p`, `${p}load`, 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+        edge(`${p}e-load-bus-m`, `${p}load`, `${p}bus-m`, 'minus', 'minus', { edgeDomain: 'DC_12V' })
+      );
+    }
+
+    return { nodes, edges };
+  };
+
+  it('liefert auf gekachelten Multi-Booster-Plänen identische Ströme pro Kachel und skaliert sub-quadratisch', () => {
+    const plan1x = buildTiledDcdcPlan(1);
+    const plan10x = buildTiledDcdcPlan(10);
+
+    const model1x = modelOf(plan1x.nodes, plan1x.edges);
+    const model10x = modelOf(plan10x.nodes, plan10x.edges);
+
+    const baseEdgeSuffixes = [
+      'e-st-dcdc-p',
+      'e-st-bus-m',
+      'e-dcdc-bus-p',
+      'e-dcdc-bus-m',
+      'e-bus-h1-p',
+      'e-h2-bus-m',
+      'e-bus-load-p',
+      'e-load-bus-m',
+    ];
+
+    for (let i = 0; i < 10; i++) {
+      for (const suffix of baseEdgeSuffixes) {
+        const expected = model1x.byEdgeId.get(`t0-${suffix}`);
+        const actual = model10x.byEdgeId.get(`t${i}-${suffix}`);
+        expect(actual?.operatingCurrent).toBe(expected?.operatingCurrent);
+        expect(actual?.voltage).toBe(expected?.voltage);
+        expect(actual?.calculationMethod).toBe(expected?.calculationMethod);
+        expect(actual?.direction).toBe(expected?.direction);
+      }
+    }
+
+    // Starterseitiger Eingangsstrom bei 12 V → 25,6 V, 30 A, η = 0,90: 30 * (25.6 / 12) / 0.9 ≈ 71.11 A
+    expect(model10x.byEdgeId.get('t9-e-st-dcdc-p')?.operatingCurrent).toBeCloseTo(71.11, 1);
+
+    // Laufzeit-Skalierungsprüfung (5× Kacheln: 2× → 10× muss deutlich unter quadratischem 25×-Wachstum bleiben)
+    const plan2x = buildTiledDcdcPlan(2);
+    const measureMedianMs = (plan: { nodes: PlanNode[]; edges: PlanEdge[] }, runs: number): number => {
+      for (let w = 0; w < 3; w++) modelOf(plan.nodes, plan.edges);
+      const samples: number[] = [];
+      for (let r = 0; r < runs; r++) {
+        const start = performance.now();
+        modelOf(plan.nodes, plan.edges);
+        samples.push(performance.now() - start);
+      }
+      samples.sort((a, b) => a - b);
+      return samples[Math.floor(samples.length / 2)] ?? 0;
+    };
+
+    const t2 = Math.max(measureMedianMs(plan2x, 9), 0.2);
+    const t10 = measureMedianMs(plan10x, 7);
+    expect(t10 / t2).toBeLessThan(15);
+  });
+});
+
+describe('currentFlow — Fail-Safe bei unbestimmter DC-Inselspannung und explizitem Spannungs-Override (L886–L1020)', () => {
+  it('liefert fail-safe null für Wechselrichter-, Verbraucher-, Solar-/MPPT- und AC-Lader-Ströme auf einer Spannungskonflikt-Insel', () => {
+    // 12,8 V und 25,6 V Batterien direkt an derselben Sammelschiene -> status === 'voltage-conflict' -> nodeDcVoltageOf === null
+    const nodes: PlanNode[] = [
+      node('b12', 'battery', {
+        label: 'Akku 12V',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('b24', 'battery', {
+        label: 'Akku 24V',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 25.6,
+      }),
+      node('busP', 'busbar', { label: 'Plus', role: 'plus', rating: 200 }),
+      node('busM', 'busbar', { label: 'Minus', role: 'minus', rating: 200 }),
+      node('loadW', 'consumer', { label: 'Watt-Last', watts: 120 }),
+      node('invPure', 'inverter', { label: 'Reiner WR', continuousPower: 1200, watts: 1200 }),
+      node('inv', 'inverter', { label: 'Kombi-WR', continuousPower: 1200, watts: 1200, chargerAmps: 40 }),
+      node('shore', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      node('sock', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+      node('pv', 'solar', { label: 'PV 200W', watts: 200, voc: 24, vmp: 20, isc: 10 }),
+      node('mppt', 'mpptController', { label: 'MPPT', amps: 20 }),
+      node('chgW', 'charger', { label: 'Watt-Lader', watts: 240 }),
+      node('acChg', 'acBatteryCharger', { label: 'AC-Lader', amps: 30 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-b12-p', 'b12', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b24-p', 'b24', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b12-m', 'b12', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-b24-m', 'b24', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-p', 'busP', 'loadW', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-m', 'loadW', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-invPure-p', 'busP', 'invPure', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-invPure-m', 'invPure', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-p', 'busP', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-m', 'inv', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shore-inv', 'shore', 'inv', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-sock', 'inv', 'sock', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-pv-mppt-p', 'pv', 'mppt', 'plus', 'solar_plus', { edgeDomain: 'Solar' }),
+      edge('e-pv-mppt-m', 'pv', 'mppt', 'minus', 'solar_minus', { edgeDomain: 'Solar' }),
+      edge('e-mppt-bus-p', 'mppt', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-mppt-bus-m', 'mppt', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-chgW-bus-p', 'chgW', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-chgW-bus-m', 'chgW', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shore-acChg', 'shore', 'acChg', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-acChg-bus-p', 'acChg', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-acChg-bus-m', 'acChg', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = modelOf(nodes, edges);
+    // Bei Spannungskonflikt dürfen keine stillen Ersatzströme berechnet werden
+    expect(model.byEdgeId.get('e-load-p')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-invPure-p')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-shore-inv')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-mppt-bus-p')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-chgW-bus-p')?.operatingCurrent ?? 0).toBe(0);
+    expect(model.byEdgeId.get('e-shore-acChg')?.operatingCurrent).toBeNull();
+
+    // Mit explizitem systemVoltageV-Override greift hasExplicitVoltageOverride === true
+    const overrideModel = computeCableCurrents({
+      nodes,
+      edges,
+      systemVoltageV: 24,
+    } as Parameters<typeof computeCableCurrents>[0]);
+    expect(overrideModel.byEdgeId.get('e-load-p')?.operatingCurrent).toBeGreaterThan(0);
+    expect(overrideModel.byEdgeId.get('e-invPure-p')?.operatingCurrent).toBeGreaterThan(0);
+    expect(overrideModel.byEdgeId.get('e-mppt-bus-p')?.operatingCurrent).toBeGreaterThan(0);
+    expect(overrideModel.byEdgeId.get('e-chgW-bus-p')?.operatingCurrent).toBeGreaterThan(0);
+    expect(overrideModel.byEdgeId.get('e-shore-acChg')?.operatingCurrent).toBeGreaterThan(0);
+  });
+
+  it('nutzt bei unassigned-bank-topology die Zellspannung als Fallback und deckt unbekannte AC-Last hinter Kombi-WR ab', () => {
+    const nodes: PlanNode[] = [
+      node('b1', 'battery', { label: 'Akku 1', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      node('b2', 'battery', { label: 'Akku 2', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 }),
+      node('busP', 'busbar', { label: 'Plus', role: 'plus', rating: 200 }),
+      node('busM', 'busbar', { label: 'Minus', role: 'minus', rating: 200 }),
+      node('load', 'consumer', { label: 'Last', watts: 120 }),
+      node('inv', 'inverter', { label: 'Kombi-WR', continuousPower: 1200, chargerAmps: 30 }),
+      node('shore', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      // Unbekannte AC-Last (weder watts noch amps) -> output.hasUnknownLoad === true
+      node('sockUnknown', 'consumer230v', { label: 'Unbekannte Steckdose' }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-b1-p', 'b1', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b2-p', 'b2', 'busP', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-b1-m', 'b1', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-b2-m', 'b2', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-p', 'busP', 'load', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-load-m', 'load', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-p', 'busP', 'inv', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-inv-m', 'inv', 'busM', 'minus', 'minus', { edgeDomain: 'DC_12V' }),
+      edge('e-shore-inv', 'shore', 'inv', 'plus', 'ac_in', { edgeDomain: 'AC_230V' }),
+      edge('e-inv-sock', 'inv', 'sockUnknown', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = modelOf(nodes, edges);
+    // Zellspannung 12,8 V (floor 12 V) -> 120 W / 12 V = 10 A
+    expect(model.byEdgeId.get('e-load-p')?.operatingCurrent).toBeCloseTo(10, 1);
+    // Unbekannte AC-Last hinter Kombi-WR -> ac_in bleibt fail-safe null
+    expect(model.byEdgeId.get('e-shore-inv')?.operatingCurrent).toBeNull();
+  });
+});
+
+describe('Polarisierter Solar-Graph — Zweileiter-PV-Kreise (PV+ und PV-)', () => {
+  it('400 Wp (21,5 A) Zweileiter-PV-Kreis mit 10 m 1,5 mm² trägt 21,5 A auf PV+ und PV- und löst AMP-001-ib-in-iz (CRITICAL_SAFETY) aus', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT', amps: 40, maxPvVoltage: 100 }),
+      node('pv-1', 'solar', {
+        label: '400Wp Solar',
+        watts: 400,
+        amps: 21.5,
+        vmp: 18.6,
+        voc: 22.8,
+        isc: 23.1,
+      }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-pv-plus', 'pv-1', 'mppt-1', 'pv_plus', 'pv_plus', {
+        edgeDomain: 'Solar',
+        length: 10,
+        crossSection: 1.5,
+        fuseSize: 25,
+      }),
+      edge('e-pv-minus', 'pv-1', 'mppt-1', 'pv_minus', 'pv_minus', {
+        edgeDomain: 'Solar',
+        length: 10,
+        crossSection: 1.5,
+      }),
+      edge('e-mppt-bat-p', 'mppt-1', 'bat-1', 'plus', 'plus', {
+        length: 1,
+        crossSection: 16,
+        fuseSize: 40,
+      }),
+      edge('e-mppt-bat-m', 'mppt-1', 'bat-1', 'minus', 'minus', {
+        length: 1,
+        crossSection: 16,
+      }),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-pv-plus')?.operatingCurrent).toBe(21.5);
+    expect(model.byEdgeId.get('e-pv-minus')?.operatingCurrent).toBe(21.5);
+    expect(model.byEdgeId.get('e-pv-plus')?.upstreamSources).toEqual(['pv-1']);
+    expect(model.byEdgeId.get('e-pv-minus')?.upstreamSources).toEqual(['pv-1']);
+
+    const report = verifyPlan({ nodes, edges });
+    const ampCheck = report.passes
+      .flatMap((pass) => pass.checks)
+      .find((c) => c.ruleId === 'AMP-001-ib-in-iz');
+    const pvViolations = (ampCheck?.events ?? []).filter(
+      (event) =>
+        event.kind === 'VIOLATION' &&
+        event.severity === 'CRITICAL_SAFETY' &&
+        (event.entity.id === 'e-pv-plus' || event.entity.id === 'e-pv-minus')
+    );
+    expect(pvViolations.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('2s1p Zweileiter-Reihenschaltung trägt einfachen Stringstrom auf Reihen-, PV+- und PV--Kabel', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT', amps: 50, maxPvVoltage: 100 }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 200, vmp: 18 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 200, vmp: 18 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-series', 'pv-1', 'pv-2', 'plus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-pv-plus', 'pv-2', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-pv-minus', 'pv-1', 'mppt-1', 'minus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-bat-p', 'mppt-1', 'bat-1', 'plus', 'plus'),
+      edge('e-bat-m', 'mppt-1', 'bat-1', 'minus', 'minus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-series')?.operatingCurrent).toBeCloseTo(200 / 18, 2);
+    expect(model.byEdgeId.get('e-pv-plus')?.operatingCurrent).toBeCloseTo(200 / 18, 2);
+    expect(model.byEdgeId.get('e-pv-minus')?.operatingCurrent).toBeCloseTo(200 / 18, 2);
+    expect(model.byEdgeId.get('e-pv-plus')?.voltage).toBeCloseTo(36, 2);
+    expect(model.byEdgeId.get('e-pv-minus')?.voltage).toBeCloseTo(36, 2);
+    expect(model.byEdgeId.get('e-bat-p')?.operatingCurrent).toBeCloseTo((400 * 0.95) / 12.8, 2);
+  });
+
+  it('1s2p Zweileiter-Parallelschaltung führt Einzelstrom auf Zweigen und Summenstrom auf PV+/PV--Sammelleitung', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT', amps: 50, maxPvVoltage: 100 }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 200, vmp: 18 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 200, vmp: 18 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-par-p', 'pv-1', 'pv-2', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-home-p', 'pv-2', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-par-m', 'pv-1', 'pv-2', 'minus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-home-m', 'pv-2', 'mppt-1', 'minus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-bat-p', 'mppt-1', 'bat-1', 'plus', 'plus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-par-p')?.operatingCurrent).toBeCloseTo(200 / 18, 2);
+    expect(model.byEdgeId.get('e-par-m')?.operatingCurrent).toBeCloseTo(200 / 18, 2);
+    expect(model.byEdgeId.get('e-home-p')?.operatingCurrent).toBeCloseTo(400 / 18, 2);
+    expect(model.byEdgeId.get('e-home-m')?.operatingCurrent).toBeCloseTo(400 / 18, 2);
+    expect(model.byEdgeId.get('e-bat-p')?.operatingCurrent).toBeCloseTo((400 * 0.95) / 12.8, 2);
+  });
+
+  it('2s2p Zweileiter-Array führt 1× String-Imp je String und 2× String-Imp auf beiden Sammelleitern', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT', amps: 80, maxPvVoltage: 150 }),
+      node('pv-1', 'solar', { label: 'S1-P1', watts: 200, vmp: 20 }),
+      node('pv-2', 'solar', { label: 'S1-P2', watts: 200, vmp: 20 }),
+      node('pv-3', 'solar', { label: 'S2-P1', watts: 200, vmp: 20 }),
+      node('pv-4', 'solar', { label: 'S2-P2', watts: 200, vmp: 20 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-s1', 'pv-1', 'pv-2', 'plus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-s2', 'pv-3', 'pv-4', 'plus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-par-p', 'pv-2', 'pv-4', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-home-p', 'pv-4', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e-par-m', 'pv-1', 'pv-3', 'minus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-home-m', 'pv-3', 'mppt-1', 'minus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e-bat-p', 'mppt-1', 'bat-1', 'plus', 'plus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-s1')?.operatingCurrent).toBe(10);
+    expect(model.byEdgeId.get('e-s2')?.operatingCurrent).toBe(10);
+    expect(model.byEdgeId.get('e-par-p')?.operatingCurrent).toBe(10);
+    expect(model.byEdgeId.get('e-par-m')?.operatingCurrent).toBe(10);
+    expect(model.byEdgeId.get('e-home-p')?.operatingCurrent).toBe(20);
+    expect(model.byEdgeId.get('e-home-m')?.operatingCurrent).toBe(20);
+    expect(model.byEdgeId.get('e-home-p')?.voltage).toBe(40);
+    expect(model.byEdgeId.get('e-home-m')?.voltage).toBe(40);
+    expect(model.byEdgeId.get('e-bat-p')?.operatingCurrent).toBe(59.38);
+  });
+
+  it('mehrdeutiges Zweileiter-Array auf zwei MPPTs bleibt null und schreibt Mehrdeutigkeits-Hinweis', () => {
+    const nodes: PlanNode[] = [
+      node('mppt-1', 'mpptController', { label: 'MPPT 1', amps: 30 }),
+      node('mppt-2', 'mpptController', { label: 'MPPT 2', amps: 30 }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 200, vmp: 20 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e1-p', 'pv-1', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e1-m', 'pv-1', 'mppt-1', 'minus', 'minus', { edgeDomain: 'Solar' }),
+      edge('e2-p', 'pv-1', 'mppt-2', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      edge('e2-m', 'pv-1', 'mppt-2', 'minus', 'minus', { edgeDomain: 'Solar' }),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    for (const id of ['e1-p', 'e1-m', 'e2-p', 'e2-m']) {
+      expect(model.byEdgeId.get(id)?.operatingCurrent).toBeNull();
+    }
+    expect(model.notes.some((n) => n.includes('Solar-Speisung mehrdeutig'))).toBe(true);
+  });
+
+  it('Legacy-Einzelleiter ohne Polaritäts-Handles behält seinen Strom; doppelte oder gemischte unpolarisierte Kanten liefern null (Regel M)', () => {
+    const nodes: PlanNode[] = [
+      node('mppt-1', 'mpptController', { label: 'MPPT', amps: 30 }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 200, vmp: 20 }),
+    ];
+    const singleUnpolarized: PlanEdge[] = [
+      { id: 'e-legacy', source: 'pv-1', target: 'mppt-1', data: { edgeDomain: 'Solar' } },
+    ];
+    expect(getCableCurrents(nodes, singleUnpolarized).byEdgeId.get('e-legacy')?.operatingCurrent).toBe(10);
+
+    // Zwei unpolarisierte Kanten zwischen Panel und MPPT → Regel M: null statt 0 A
+    const doubleUnpolarized: PlanEdge[] = [
+      { id: 'e-u1', source: 'pv-1', target: 'mppt-1', data: { edgeDomain: 'Solar' } },
+      { id: 'e-u2', source: 'pv-1', target: 'mppt-1', data: { edgeDomain: 'Solar' } },
+    ];
+    const doubleModel = getCableCurrents(nodes, doubleUnpolarized);
+    expect(doubleModel.byEdgeId.get('e-u1')?.operatingCurrent).toBeNull();
+    expect(doubleModel.byEdgeId.get('e-u2')?.operatingCurrent).toBeNull();
+
+    // Gemischte polarisierte + unpolarisierte Kante am selben Panel → Regel M: null statt 0 A
+    const mixedPolarity: PlanEdge[] = [
+      edge('e-pol', 'pv-1', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+      { id: 'e-unpol', source: 'pv-1', target: 'mppt-1', data: { edgeDomain: 'Solar' } },
+    ];
+    const mixedModel = getCableCurrents(nodes, mixedPolarity);
+    expect(mixedModel.byEdgeId.get('e-pol')?.operatingCurrent).toBeNull();
+    expect(mixedModel.byEdgeId.get('e-unpol')?.operatingCurrent).toBeNull();
+    expect(mixedModel.notes.some((n) => n.includes('Solar-Polarität mehrdeutig'))).toBe(true);
+
+    // Unpolarisierte Zwischenkante zwischen zwei Panels → Regel M: null statt 0 A
+    const twoPanels: PlanNode[] = [
+      ...nodes,
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 200, vmp: 20 }),
+    ];
+    const unpolarizedInterPanel: PlanEdge[] = [
+      { id: 'e-inter', source: 'pv-1', target: 'pv-2', data: { edgeDomain: 'Solar' } },
+      edge('e-home', 'pv-2', 'mppt-1', 'plus', 'plus', { edgeDomain: 'Solar' }),
+    ];
+    const interModel = getCableCurrents(twoPanels, unpolarizedInterPanel);
+    expect(interModel.byEdgeId.get('e-inter')?.operatingCurrent).toBeNull();
+    expect(interModel.byEdgeId.get('e-home')?.operatingCurrent).toBeNull();
   });
 });

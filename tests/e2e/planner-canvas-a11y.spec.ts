@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { addComponent } from './helpers';
 
 async function openExampleCanvas(page: Page): Promise<void> {
   await page.goto('/planer/');
@@ -114,6 +115,87 @@ test.describe('Planer-Canvas: Barrierefreiheit', () => {
     await page.keyboard.press('Enter');
     await expect(ziel!).toHaveAttribute('aria-label', /ausgewählt/);
     await expect(ziel!).not.toHaveAttribute('aria-selected');
+  });
+
+  test('Inline-Editing: native Labels ohne axe-Verstöße und Fokus-Rückkehr auf .react-flow__node', async ({
+    page,
+  }) => {
+    const width = page.viewportSize()?.width ?? 0;
+    test.skip(width < 1024, 'Inline-Doppelklick-Bearbeitung mit Sidebar-Katalog wird auf Desktop geprüft.');
+
+    await openExampleCanvas(page);
+
+    // 1. Solarmodul-Titel: sr-only-Label + Escape stellt Fokus wieder her
+    const solarNode = page.locator('.react-flow__node-solar').first();
+    await expect(solarNode).toBeVisible();
+    await solarNode.locator('.cursor-text').first().dblclick();
+    const solarTitleInput = solarNode.getByLabel('Solarmodul Bezeichnung');
+    await expect(solarTitleInput).toBeFocused();
+
+    const solarAxe = await new AxeBuilder({ page }).include('.react-flow').withRules(['label']).analyze();
+    expect(solarAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect(solarTitleInput).toHaveCount(0);
+    await expect(solarNode).toBeFocused();
+
+    // 2. Batterie-Kennwert: umschließendes Label mit Einheit + Enter stellt Fokus wieder her
+    const batteryNode = page.locator('.react-flow__node-battery').first();
+    await expect(batteryNode).toBeVisible();
+    await batteryNode.getByText(/Kapazität:/).dblclick();
+    const capacityInput = batteryNode.getByLabel(/Kapazität:.*Ah/);
+    await expect(capacityInput).toBeFocused();
+
+    const batteryAxe = await new AxeBuilder({ page }).include('.react-flow').withRules(['label']).analyze();
+    expect(batteryAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Enter');
+    await expect(capacityInput).toHaveCount(0);
+    await expect(batteryNode).toBeFocused();
+
+    // 3. Charger-Subtyp (Ladebooster DC-DC): spezifisches Label + Ladeleistung-Metrik
+    await addComponent(page, 'dcdcCharger');
+    const dcdcNode = page.locator('.react-flow__node-dcdcCharger').last();
+    await expect(dcdcNode).toBeVisible();
+    await dcdcNode.locator('.cursor-text').first().dblclick();
+    const dcdcTitleInput = dcdcNode.getByLabel('Ladebooster (DC-DC) Bezeichnung');
+    await expect(dcdcTitleInput).toBeFocused();
+
+    const dcdcTitleAxe = await new AxeBuilder({ page }).include('.react-flow').withRules(['label']).analyze();
+    expect(dcdcTitleAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Enter');
+    await expect(dcdcTitleInput).toHaveCount(0);
+    await expect(dcdcNode).toBeFocused();
+
+    await dcdcNode.getByText(/Ladeleistung:/).dblclick();
+    const dcdcMetricInput = dcdcNode.getByLabel(/Ladeleistung:.*A/);
+    await expect(dcdcMetricInput).toBeFocused();
+
+    const dcdcMetricAxe = await new AxeBuilder({ page })
+      .include('.react-flow')
+      .withRules(['label'])
+      .analyze();
+    expect(dcdcMetricAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect(dcdcMetricInput).toHaveCount(0);
+    await expect(dcdcNode).toBeFocused();
+
+    // 4. Netzvorrangschaltung (TransferSwitchNode)
+    await addComponent(page, 'transferSwitch');
+    const atsNode = page.locator('.react-flow__node-transferSwitch').last();
+    await expect(atsNode).toBeVisible();
+    await atsNode.locator('.cursor-text').first().dblclick();
+    const atsTitleInput = atsNode.getByLabel('Netzvorrangschaltung Bezeichnung');
+    await expect(atsTitleInput).toBeFocused();
+
+    const atsAxe = await new AxeBuilder({ page }).include('.react-flow').withRules(['label']).analyze();
+    expect(atsAxe.violations).toEqual([]);
+
+    await page.keyboard.press('Enter');
+    await expect(atsTitleInput).toHaveCount(0);
+    await expect(atsNode).toBeFocused();
   });
 
   test('genau ein Tastatur-Tab-Stopp pro Leitung, deutsch benannt auf dem Wrapper', async ({ page }) => {
@@ -266,6 +348,54 @@ test.describe('Planer-Canvas: Barrierefreiheit', () => {
       }
     });
   }
+  test('WCAG 2.5.8: mobile Anschlüsse auf /planer/?template=kastenwagen halten ≥ 24×24 CSS-px ohne target-size-Verstoß', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-375', 'Mobil-Zoom-Prüfung auf 375×812');
+
+    await page.goto('/planer/?template=kastenwagen');
+    await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+      timeout: 30_000,
+    });
+
+    await page.getByTestId('nav-tab-schaltplan').click();
+    const toolsToggle = page.getByTestId('phone-controls-toggle');
+    await expect(toolsToggle).toBeVisible();
+    if ((await toolsToggle.getAttribute('aria-expanded')) === 'false') {
+      await toolsToggle.click();
+    }
+    await expect(page.getByTestId('phone-controls-sheet')).toBeVisible();
+
+    const handles = page.locator('.react-flow__handle.connectable');
+    await expect(handles.first()).toBeVisible({ timeout: 15_000 });
+    const undersized = await handles.evaluateAll((els) =>
+      els
+        .map((el) => {
+          const rect = el.getBoundingClientRect();
+          return {
+            id: el.getAttribute('data-id') ?? '',
+            width: Number(rect.width.toFixed(2)),
+            height: Number(rect.height.toFixed(2)),
+          };
+        })
+        .filter((item) => item.width < 23.9 || item.height < 23.9)
+    );
+    expect(undersized, `Anschlüsse unter 24×24 CSS-px: ${JSON.stringify(undersized)}`).toEqual([]);
+
+    const axeResults = await new AxeBuilder({ page }).include('.react-flow').withTags(['wcag22aa']).analyze();
+    const targetSizeViolations = axeResults.violations.filter((v) => v.id === 'target-size');
+    expect(
+      targetSizeViolations,
+      JSON.stringify(
+        targetSizeViolations.map((v) =>
+          v.nodes.map((n) => ({ target: n.target, summary: n.failureSummary }))
+        ),
+        null,
+        2
+      )
+    ).toEqual([]);
+  });
 });
 
 test.describe('globale reduzierte Bewegung', () => {

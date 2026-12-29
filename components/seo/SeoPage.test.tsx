@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
@@ -185,16 +185,43 @@ describe('SeoPage', () => {
     expect(time).toHaveTextContent('2026-10');
   });
 
-  it('gibt datePublished, dateModified, image und author im TechArticle-JSON-LD normiert aus', () => {
+  it('gibt datePublished, dateModified, image, WebPage.image, WebPage.hasPart und author im JSON-LD normiert aus', () => {
     const graph = jsonLdFor(SEITE);
     const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
     const article = graph['@graph'].find((node) => node['@type'] === 'TechArticle');
     expect(webPage?.['dateModified']).toBe('2026-10-01');
+    expect(webPage?.['image']).toEqual([
+      {
+        '@type': 'ImageObject',
+        contentUrl: siteUrl(DEFAULT_PREVIEW_IMAGE.path),
+        url: siteUrl(DEFAULT_PREVIEW_IMAGE.path),
+        description: DEFAULT_PREVIEW_IMAGE.alt,
+        width: DEFAULT_PREVIEW_IMAGE.width,
+        height: DEFAULT_PREVIEW_IMAGE.height,
+      },
+    ]);
     expect(article?.['datePublished']).toBe('2026-10-01');
     expect(article?.['dateModified']).toBe('2026-10-01');
     expect(article?.['image']).toBe(siteUrl(DEFAULT_PREVIEW_IMAGE.path));
     expect(article?.['author']).toEqual({ '@id': siteNodeId('author') });
     expect(article?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
+
+    const pinBackedPage: SeoPageContent = {
+      ...SEITE,
+      path: '/camper-elektrik/kabelquerschnitt/',
+      slug: 'kabelquerschnitt',
+    };
+    const pinGraph = jsonLdFor(pinBackedPage);
+    const pinWebPage = pinGraph['@graph'].find((node) => node['@type'] === 'WebPage');
+    const pinArticle = pinGraph['@graph'].find((node) => node['@type'] === 'TechArticle');
+    expect(pinArticle?.['image']).toBe(siteUrl('/pins/kabelquerschnitt-12v.png'));
+    expect(pinWebPage?.['image']).toEqual([
+      expect.objectContaining({
+        '@type': 'ImageObject',
+        url: siteUrl('/pins/kabelquerschnitt-12v.png'),
+        contentUrl: siteUrl('/pins/kabelquerschnitt-12v.png'),
+      }),
+    ]);
 
     const mitEigenemOgBild: SeoPageContent = {
       ...SEITE,
@@ -206,14 +233,22 @@ describe('SeoPage', () => {
       },
     };
     const customGraph = jsonLdFor(mitEigenemOgBild);
+    const customWebPage = customGraph['@graph'].find((node) => node['@type'] === 'WebPage');
     const customArticle = customGraph['@graph'].find((node) => node['@type'] === 'TechArticle');
     expect(customArticle?.['image']).toBe(siteUrl('/og/elektrik-planung.png'));
+    expect(customWebPage?.['image']).toEqual([
+      expect.objectContaining({
+        '@type': 'ImageObject',
+        url: siteUrl('/og/elektrik-planung.png'),
+      }),
+    ]);
 
     const mitRechner: SeoPageContent = {
       ...mitEigenemOgBild,
       sections: [{ id: 'rechner', heading: 'Rechner', calculator: 'spannungsabfall' }],
     };
     const appGraph = jsonLdFor(mitRechner);
+    const appWebPage = appGraph['@graph'].find((node) => node['@type'] === 'WebPage');
     const webApp = appGraph['@graph'].find((node) => node['@type'] === 'WebApplication');
     expect(webApp?.['publisher']).toEqual({ '@id': siteNodeId('organization') });
     expect(webApp?.['author']).toEqual({ '@id': siteNodeId('author') });
@@ -221,6 +256,20 @@ describe('SeoPage', () => {
     expect(webApp?.['mainEntityOfPage']).toEqual({ '@id': `${siteUrl(mitRechner.path)}#webpage` });
     expect(webApp?.['dateModified']).toBe('2026-10-01');
     expect(webApp?.['screenshot']).toBe(siteUrl('/og/elektrik-planung.png'));
+    expect(appWebPage?.['hasPart']).toEqual(
+      expect.arrayContaining([{ '@id': `${siteUrl(mitRechner.path)}#webapplication` }])
+    );
+
+    const extraAppGraph = jsonLdFor(pinBackedPage, [
+      {
+        '@type': 'WebApplication',
+        '@id': `${siteUrl(pinBackedPage.path)}#webapplication`,
+      },
+    ]);
+    const extraAppWebPage = extraAppGraph['@graph'].find((node) => node['@type'] === 'WebPage');
+    expect(extraAppWebPage?.['hasPart']).toEqual(
+      expect.arrayContaining([{ '@id': `${siteUrl(pinBackedPage.path)}#webapplication` }])
+    );
   });
 
   it('rendert auf zugeordneten Seiten eine 1000×1500-Merkkarte mit lazy-loading und data-pin-description', () => {
@@ -389,5 +438,42 @@ describe('SeoPage', () => {
 
     const rechnerHub = CONTENT_PAGES.find((entry) => entry.path === '/rechner/')!;
     expect(rechnerHub.itemList).toHaveLength(8);
+  });
+
+  it('rendert den Über-12V-Planer-Link im TrustBlock mit dauerhafter Unterstreichung und Fokusring', () => {
+    render(<SeoPage page={SEITE} />);
+
+    const main = screen.getByRole('main');
+    const aboutLink = within(main).getByRole('link', { name: 'Über 12V-Planer' });
+    expect(aboutLink).toHaveAttribute('href', '/ueber-12v-planer');
+    expect(aboutLink).toHaveClass(
+      'underline',
+      'underline-offset-2',
+      'hover:text-ink',
+      'focus-visible:outline-2',
+      'focus-visible:outline-offset-2',
+      'focus-visible:outline-oxide'
+    );
+  });
+
+  it('rendert übergebene calculatorSlots im zugehörigen Abschnitt und wirft bei fehlendem Slot', () => {
+    const mitRechner: SeoPageContent = {
+      ...SEITE,
+      sections: [{ id: 'rechner', heading: 'Spannungsfall berechnen', calculator: 'spannungsabfall' }],
+    };
+
+    render(
+      <SeoPage
+        page={mitRechner}
+        calculatorSlots={{
+          spannungsabfall: <div data-testid="slot-spannungsabfall">Eingebetteter Rechner</div>,
+        }}
+      />
+    );
+    expect(screen.getByTestId('slot-spannungsabfall')).toHaveTextContent('Eingebetteter Rechner');
+
+    expect(() => render(<SeoPage page={mitRechner} />)).toThrow(
+      /verlangt Rechner „spannungsabfall“.*calculatorSlots/
+    );
   });
 });

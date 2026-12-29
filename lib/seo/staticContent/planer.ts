@@ -25,12 +25,12 @@ const CROSS_SECTION_RANGE = formatCrossSectionRange();
 /** So funktioniert der Planer — die drei Schritte unter der Zeichenfläche. */
 export const PLANER_SCHRITTE: readonly { titel: string; text: string }[] = [
   {
-    titel: 'Bauteile, Batteriebänke oder Wassermodus anlegen',
-    text: 'LiFePO4-, AGM- oder Gel-Batterien (auch als Einzel-, Reihen-, Parallel- oder Reihen-Parallel-Bank), Ladebooster, MPPT-Solarregler, Wechselrichter, Sicherungskasten und Verbraucher aus dem Bauteilkatalog auf die Fläche ziehen — oder in den Wassermodus mit Frischwasser-, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter wechseln.',
+    titel: 'Bauteile, Batteriebänke, Powerstations oder Wassermodus anlegen',
+    text: 'LiFePO4-, AGM- oder Gel-Batterien (auch als Einzel-, Reihen-, Parallel- oder Reihen-Parallel-Bank), tragbare Powerstations (z. B. im Hybrid-Setup mit Solar, Alternator-Charger und 12-V-Verteilung), Ladebooster, MPPT-Solarregler, Wechselrichter, Sicherungskasten und Verbraucher aus dem Bauteilkatalog auf die Fläche ziehen — oder in den Wassermodus mit Frischwasser-, Grauwassertank, Druckpumpe, Ausgleichsbehälter und Vorfilter wechseln.',
   },
   {
     titel: 'Verkabeln, Kabelplan pflegen und live prüfen',
-    text: 'Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten, berücksichtigt gemeinsame Karosseriemasse-Rückleiterpfade, blockiert unverriegelte 230-V-Doppeleinspeisungen (AC-Backfeed-Wächter) und berechnet für jede Leitung Querschnitt und Sicherung. Im synchronisierten Kabelplan-Drawer filterst, sortierst und bearbeitest du Leitungslängen direkt.',
+    text: 'Bauteile verbinden oder „Automatisch verbinden“ wählen: Der Planer verdrahtet Batterie, Shunt, Sammelschienen und Sicherungskasten, trennt getrennte DC-Spannungsinseln (z. B. 12-V-Starter- und 24-V-/48-V-Aufbaubank über Ladebooster), berücksichtigt gemeinsame Karosseriemasse-Rückleiterpfade, blockiert unverriegelte 230-V-Doppeleinspeisungen (AC-Backfeed-Wächter) und berechnet Querschnitt, Sicherung sowie die regionale 12-Monats-Solar-Energiebilanz. Im synchronisierten Kabelplan-Drawer filterst, sortierst und bearbeitest du Leitungslängen direkt.',
   },
   {
     titel: 'Stückliste, Kabelschuh-Liste und Druckpaket exportieren',

@@ -330,6 +330,7 @@
      the router's measured handle box at its existing 60 plan-px footprint. */
   .planner-shell .react-flow {
     --planner-hit-target-screen-size: 44px;
+    --planner-handle-min-screen-size: 24px;
   }
   .react-flow__handle {
     --planner-handle-hit-size: 60px;
@@ -356,6 +357,8 @@
      canvas scale, while the target starts at the node edge and extends out.
      This avoids placing a 176-plan-px box over neighboring components at z=.25. */
   .planner-shell .react-flow__handle.connectable {
+    min-width: calc(var(--planner-handle-min-screen-size) / var(--planner-viewport-zoom, 1)) !important;
+    min-height: calc(var(--planner-handle-min-screen-size) / var(--planner-viewport-zoom, 1)) !important;
     pointer-events: none !important;
   }
   .planner-shell .react-flow__handle:not(.connectable) {
@@ -366,7 +369,10 @@
     z-index: 2;
     display: block;
     width: calc(var(--planner-hit-target-screen-size) / var(--planner-viewport-zoom, 1));
-    height: calc(var(--planner-hit-target-screen-size) / var(--planner-viewport-zoom, 1));
+    height: calc(
+      var(--planner-hit-target-screen-height, var(--planner-hit-target-screen-size)) /
+        var(--planner-viewport-zoom, 1)
+    );
     background: transparent;
     content: '';
     pointer-events: auto;
@@ -395,22 +401,22 @@
   /* Place the visible port marker on the real routing anchor. */
   .react-flow__handle-left > div {
     position: relative;
-    left: calc(var(--planner-handle-hit-size) / 2);
+    left: 50%;
     pointer-events: none;
   }
   .react-flow__handle-right > div {
     position: relative;
-    left: calc(var(--planner-handle-hit-size) / -2);
+    left: -50%;
     pointer-events: none;
   }
   .react-flow__handle-top > div {
     position: relative;
-    top: calc(var(--planner-handle-hit-size) / 2);
+    top: 50%;
     pointer-events: none;
   }
   .react-flow__handle-bottom > div {
     position: relative;
-    top: calc(var(--planner-handle-hit-size) / -2);
+    top: -50%;
     pointer-events: none;
   }
 
@@ -430,6 +436,22 @@
   }
   .react-flow__handle[data-handleid*='minus'] {
     top: 80% !important;
+  }
+  /* Mehrfach-Port-Karten (z. B. Powerstation, Sicherungsverteiler) positionieren
+     ihre Anschlüsse individuell über --multiport-handle-top statt auf 20/80 %
+     und begrenzen die Handle-Box-Höhe auf das 48-Plan-px-Zeilenraster. */
+  [data-multiport-handles='true'] .react-flow__handle {
+    height: 48px !important;
+  }
+  .planner-shell [data-multiport-handles='true'] .react-flow__handle.connectable::before {
+    height: calc(
+      var(--planner-hit-target-screen-height, var(--planner-handle-min-screen-size)) /
+        var(--planner-viewport-zoom, 1)
+    );
+  }
+  [data-multiport-handles='true'] .react-flow__handle[data-handleid*='plus'],
+  [data-multiport-handles='true'] .react-flow__handle[data-handleid*='minus'] {
+    top: var(--multiport-handle-top) !important;
   }
 
   /* Das Bibliotheks-Attributionsziel bleibt sichtbar und erhält auf schmalen
@@ -460,6 +482,12 @@
     top: auto !important;
     right: 0 !important;
     bottom: 0 !important;
+    left: auto !important;
+  }
+  .planner-shell[data-phone-shell='true']:has([data-testid='phone-controls-sheet']) .react-flow__attribution {
+    top: 0 !important;
+    right: 0 !important;
+    bottom: auto !important;
     left: auto !important;
   }
 
@@ -495,6 +523,19 @@
     outline: 3px solid var(--oxide) !important;
     outline-offset: 3px;
     border-radius: 8px;
+  }
+
+  .cable-segment-handle:focus {
+    outline: none;
+  }
+  .cable-segment-handle:focus-visible {
+    outline: 3px solid var(--oxide);
+    outline-offset: 4px;
+    border-radius: 9999px;
+  }
+  .cable-segment-handle:focus-visible .cable-segment-handle__knob {
+    stroke: var(--oxide);
+    stroke-width: 2.5px;
   }
 
   .react-flow__edgeupdater {
@@ -1598,6 +1639,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
 .cad-item {
   padding-block: 0.125rem;
 }
+.cad-item[data-selected='true'],
 .cad-item[aria-selected='true'] {
   /* B5 (Vertrag, `lib/designTokens.test.ts`): Auswahl ist Form, nicht nur
      Farbe — dunkle 1-px-Kante, eigener 2-px-Umriss und der leise Akzent-Tint.
@@ -2387,6 +2429,36 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   }
 }
 
+@media (min-width: 768px) and (max-width: 899.98px) and (pointer: coarse) {
+  .cad-toolbar {
+    padding-inline: 0.375rem;
+    gap: 0.25rem;
+  }
+
+  .cad-toolbar__actions,
+  .cad-toolbar__status,
+  .cad-toolbar__actions .cad-toolbar__group {
+    gap: 0.125rem;
+  }
+
+  .cad-toolbar__actions .cad-toolbar__sep {
+    margin-inline: 0.125rem;
+  }
+
+  .cad-toolbar__actions .tool-btn,
+  .cad-toolbar__status .tool-btn,
+  .cad-toolbar__views button {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .cad-toolbar [data-testid='action-templates'],
+  .cad-toolbar [data-testid='action-autowire'] {
+    padding-inline: 0.5rem;
+  }
+}
+
 @media (min-width: 1024px) and (max-width: 1159.98px) and (pointer: fine) {
   .cad-toolbar__actions {
     gap: 0.125rem;
@@ -2788,6 +2860,19 @@ html.planner-root-active body {
     display: none;
   }
   .cad-toolbar [data-testid='action-templates'] .tb-label--kurz {
+    display: inline;
+  }
+}
+
+/* Grobe Zeiger auf schmalen Tablets (768–899 px): Touch-Knöpfe behalten
+   44 px Mindestgröße, daher weicht „Automatisch verbinden“ auf „Auto“ aus
+   (Präfix von `aria-label="Automatisch verbinden"`, WCAG 2.5.3 konform),
+   damit kein Überlapp mit dem Bereichs-Umschalter entsteht. */
+@media (min-width: 768px) and (max-width: 899.98px) and (pointer: coarse) {
+  .cad-toolbar [data-testid='action-autowire'] .tb-label--mittel {
+    display: none;
+  }
+  .cad-toolbar [data-testid='action-autowire'] .tb-label--kurz {
     display: inline;
   }
 }
@@ -5046,7 +5131,7 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   width: 100%;
   min-height: 44px;
   padding: 0.375rem 0.5rem;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--control-border);
   border-radius: 4px;
   background: var(--surface-raised);
   color: var(--text-high);
@@ -5058,7 +5143,7 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
     background-color var(--motion-press) var(--ease-out);
 }
 .insp-field__input:hover:not(:disabled):not(:focus) {
-  border-color: var(--text-low);
+  border-color: var(--text-high);
 }
 .insp-field__input:focus,
 .insp-field__input:focus-visible {
@@ -5282,6 +5367,21 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
 }
 .planner-shell .react-flow__controls-button svg {
   fill: currentColor;
+}
+.planner-shell .planner-controls--compact {
+  display: flex;
+  flex-direction: row !important;
+  height: 2.25rem;
+}
+.planner-shell .planner-controls--compact .react-flow__controls-button {
+  width: 2.75rem;
+  height: 100%;
+  min-height: 2.25rem;
+  border-right: 1px solid var(--rule);
+  border-bottom: 0;
+}
+.planner-shell .planner-controls--compact .react-flow__controls-button:last-child {
+  border-right: 0;
 }
 .planner-shell .planner-minimap {
   border: 1px solid var(--rule-strong);

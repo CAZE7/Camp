@@ -599,6 +599,8 @@ describe('dataCatalogNode', () => {
     expect(datasets).toHaveLength(10);
     expect(datasets).toHaveLength(LLMS_DATA_DATASETS.length);
     const catalogDescription = node['description'] as string;
+    expect(catalogDescription).toContain('Wasser-Prüfregeln');
+    expect(catalogDescription).toContain('EBL-Umrüstungs-Katalog');
     for (const entry of LLMS_DATA_DATASETS) {
       expect(catalogDescription).toContain(`/data/${entry.file}`);
     }

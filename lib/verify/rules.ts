@@ -564,6 +564,26 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     limitation:
       'Geprüft wird der Dauerbetriebsstrom aus dem Topologie-Strommodell an Batterie- und Lastseite des Shunts; kurzzeitige Überlastspitzen und thermisches Derating werden nicht gesondert modelliert.',
   },
+  {
+    id: 'AMP-012-powerstation-dc-out',
+    pass: 3,
+    title: '12-V-DC-Ausgangsbelastbarkeit der Powerstation',
+    requirement:
+      'Die Summe der angeschlossenen 12-V-DC-Verbraucherströme am DC-Ausgang einer Powerstation darf deren zulässigen maximalen 12-V-Ausgangsstrom (maxDcOutAmps) nicht überschreiten.',
+    standard: 'Herstellerangabe 12-V-DC-Ausgangsstrom (Powerstation)',
+    clause: null,
+    provenance: 'MODEL_ASSUMPTION',
+    testProvenance: 'MODEL_ASSUMPTION',
+    formalTest: 'I_b,DC-Out ≤ I_max,DC-Out',
+    abortCriterion:
+      '∃ Powerstation mit I_b,DC-Out > maxDcOutAmps → FAIL (CRITICAL_SAFETY); fehlende oder nicht positive maxDcOutAmps bzw. unbestimmbarer 12-V-Laststrom → UNPROVABLE',
+    severity: 'CRITICAL_SAFETY',
+    defaultKind: 'VIOLATION',
+    profile: 'CAMP_MODEL',
+    contexts: ALL_CONTEXTS,
+    limitation:
+      'Geprüft wird die Summe der Dauerbetriebsströme aller vom 12-V-DC-Ausgang (dc_out_plus/plus) abgehenden Leitungen aus dem Topologie-Strommodell gegen maxDcOutAmps; kurzzeitige Anlaufströme einzelner Verbraucher werden nicht gesondert modelliert.',
+  },
 
   // ────────────────────────────────────────────────────────────────────────
   // PASS 4 — Spannungsfall & Energiebilanz
@@ -634,21 +654,21 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 5,
     title: 'Querschnitt der Masseanbindung',
     requirement:
-      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; ein im 230-V-Fahrzeug-/Bootsplan platzierter Massepunkt muss angeschlossen sein.',
+      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; jeder 230-V-Fahrzeug- oder Bootsplan erfordert einen platzierten und angeschlossenen Massepunkt.',
     standard: 'CAMP-Modell (AutoWire-Mindestanbindung) + Fachpraxis Potentialausgleich',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
     formalTest:
-      '(Massepunkt vorhanden ∧ AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
+      '(AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massepunkt ∧ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
     abortCriterion:
-      'Unangeschlossener Massepunkt bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
+      'Fehlender oder unangeschlossener Massepunkt bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe. Fehlt ein Massepunkt komplett, weist NET-003 den PE-Anschluss zur Karosserie als nicht überprüfbar aus.',
+      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe. Bei 230-V-Anlagen im Fahrzeug oder Boot schlägt ein fehlender Massepunkt bereits in GND-001 fehl; NET-003 weist zusätzlich den realen PE-Übergangswiderstand und die Abnahme vor Ort als nicht überprüfbar aus.',
   },
   {
     id: 'RCD-001-rcd-deviation',

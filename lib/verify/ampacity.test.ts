@@ -13,6 +13,7 @@ import {
   checkAcInputLimitAmpacity,
   checkBusbarAmpacity,
   checkShuntAmpacity,
+  checkPowerstationDcOutAmpacity,
   checkSelectivity,
   checkSourceProtectionPosition,
   conduitFillOutcome,
@@ -67,6 +68,7 @@ describe('lib/verify/ampacity — der gesunde Plan besteht alle sechs Prüfungen
       'AMP-009-ac-input-limit',
       'AMP-010-busbar-ampacity',
       'AMP-011-shunt-ampacity',
+      'AMP-012-powerstation-dc-out',
     ]);
     for (const check of checks) {
       if (
@@ -74,7 +76,8 @@ describe('lib/verify/ampacity — der gesunde Plan besteht alle sechs Prüfungen
         check.ruleId === 'AMP-007-main-switch-ampacity' ||
         check.ruleId === 'AMP-008-transfer-switch-ampacity' ||
         check.ruleId === 'AMP-009-ac-input-limit' ||
-        check.ruleId === 'AMP-010-busbar-ampacity'
+        check.ruleId === 'AMP-010-busbar-ampacity' ||
+        check.ruleId === 'AMP-012-powerstation-dc-out'
       )
         continue;
       expect(check.status, check.ruleId).toBe('PASS');
@@ -87,6 +90,7 @@ describe('lib/verify/ampacity — der gesunde Plan besteht alle sechs Prüfungen
     expect(byRule(checks, 'AMP-009-ac-input-limit').evaluatedEntities).toBe(0);
     expect(byRule(checks, 'AMP-010-busbar-ampacity').evaluatedEntities).toBe(0);
     expect(byRule(checks, 'AMP-011-shunt-ampacity').evaluatedEntities).toBe(1);
+    expect(byRule(checks, 'AMP-012-powerstation-dc-out').evaluatedEntities).toBe(0);
   });
 });
 
@@ -271,6 +275,45 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     };
     const check = checkBreakingCapacity(contextOf(plan));
     expect(check.events.filter((event) => event.entity.id === 'e-pv')).toEqual([]);
+  });
+
+  it('überspringt no-battery-DC-Inseln (z. B. isolierter Powerstation-Kreis neben unverbundener Batterie)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat-unrelated', 'battery', {
+          label: 'Unverbundene Hausbatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 3,
+        }),
+        fixtureNode('ps-1', 'powerstation', {
+          label: 'Powerstation',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          maxDcOutAmps: 10,
+        }),
+        fixtureNode('load-1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 8 }),
+      ],
+      edges: [
+        fixtureEdge('e-ps-plus', 'ps-1', 'dc_out_plus', 'load-1', 'plus', {
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-ps-minus', 'ps-1', 'dc_out_minus', 'load-1', 'minus', {
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const check = checkBreakingCapacity(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.evaluatedEntities).toBe(0);
+    expect(check.events).toEqual([]);
   });
 
   it('meldet UNPROVABLE ohne Quellenmodell (weder Innenwiderstand noch Kapazität/Chemie)', () => {
@@ -951,7 +994,7 @@ describe('lib/verify/ampacity — AMP-006 (Leerrohr-Füllgrad)', () => {
 describe('lib/verify/ampacity — Robustheit', () => {
   it('läuft auch auf einem leeren Plan ohne Befund', () => {
     const checks = runPass3(contextOf({ nodes: [], edges: [] }));
-    expect(checks).toHaveLength(11);
+    expect(checks).toHaveLength(12);
     for (const check of checks) {
       expect(check.events, check.ruleId).toEqual([]);
       expect(check.evaluatedEntities, check.ruleId).toBe(0);
@@ -1584,6 +1627,94 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     );
     expect(checkTransferSwitchAmpacity(missingCtx).status).toBe('UNPROVABLE');
     expect(checkAcInputLimitAmpacity(missingCtx).status).toBe('UNPROVABLE');
+  });
+
+  it('AMP-008 & AMP-009: prüfen Powerstation-Knoten (VIOLATION, PASS, UNVERIFIABLE & Powerstation-Label)', () => {
+    const powerstationPlan = (
+      overrides: Record<string, unknown>,
+      loadWatts: number | undefined
+    ): FixturePlan => ({
+      nodes: [
+        fixtureNode('shore', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+        fixtureNode('ps', 'powerstation', {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          continuousPower: 2400,
+          chargerAmps: 100,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 10,
+          acInputLimitAmps: 10,
+          ...overrides,
+        }),
+        fixtureNode('load', 'consumer230v', {
+          label: 'Kaffeemaschine',
+          ...(loadWatts !== undefined ? { watts: loadWatts } : {}),
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-ac-in', 'shore', 'plus', 'ps', 'ac_in', { edgeDomain: 'AC_230V', length: 2 }),
+        fixtureEdge('e-ac-out', 'ps', 'ac_out', 'load', 'plus', { edgeDomain: 'AC_230V', length: 1.5 }),
+      ],
+    });
+
+    // 1. Überlast: 1200 W / 230 V (5,22 A) + 100 A * 12 V / 230 V / 0,9 (5,80 A) = 11,02 A > 10 A
+    const overloadCtx = contextOf(powerstationPlan({}, 1200));
+    const atsOverload = checkTransferSwitchAmpacity(overloadCtx);
+    expect(atsOverload.status).toBe('FAIL');
+    expect(atsOverload.events[0]!.entity).toEqual({ kind: 'node', id: 'ps' });
+    expect(atsOverload.events[0]!.calculatedValue).toBeGreaterThan(10);
+    expect(atsOverload.events[0]!.message).toContain('Powerstation');
+    expect(atsOverload.events[0]!.message).not.toContain('Kombi-Wechselrichter');
+
+    const inputOverload = checkAcInputLimitAmpacity(overloadCtx);
+    expect(inputOverload.status).toBe('FAIL');
+    expect(inputOverload.events[0]!.entity).toEqual({ kind: 'node', id: 'ps' });
+    expect(inputOverload.events[0]!.calculatedValue).toBeGreaterThan(10);
+    expect(inputOverload.events[0]!.message).toContain('Powerstation');
+
+    // 2. Innerhalb 16 A -> PASS
+    const passCtx = contextOf(powerstationPlan({ transferSwitchAmps: 16, acInputLimitAmps: 16 }, 1200));
+    expect(checkTransferSwitchAmpacity(passCtx).status).toBe('PASS');
+    expect(checkAcInputLimitAmpacity(passCtx).status).toBe('PASS');
+
+    // 3. Fehlende Nennströme -> UNVERIFIABLE (Regel M)
+    const missingRatingCtx = contextOf(
+      powerstationPlan({ transferSwitchAmps: undefined, acInputLimitAmps: undefined }, 1200)
+    );
+    const atsMissing = checkTransferSwitchAmpacity(missingRatingCtx);
+    expect(atsMissing.status).toBe('UNPROVABLE');
+    expect(atsMissing.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(atsMissing.events[0]!.message).toContain('Powerstation');
+
+    const inputMissing = checkAcInputLimitAmpacity(missingRatingCtx);
+    expect(inputMissing.status).toBe('UNPROVABLE');
+    expect(inputMissing.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(inputMissing.events[0]!.message).toContain('Powerstation');
+
+    // 4. Fehlende Verbraucherleistung -> UNVERIFIABLE
+    const missingLoadCtx = contextOf(
+      powerstationPlan({ transferSwitchAmps: 16, acInputLimitAmps: 16 }, undefined)
+    );
+    expect(checkTransferSwitchAmpacity(missingLoadCtx).status).toBe('UNPROVABLE');
+    expect(checkAcInputLimitAmpacity(missingLoadCtx).status).toBe('UNPROVABLE');
+
+    // 5. Powerstation ohne ATS/chargerAmps/Limits (nur maxDcInAmps) -> NOT_APPLICABLE
+    const dcOnlyPsCtx = contextOf(
+      powerstationPlan(
+        {
+          hasTransferSwitch: false,
+          transferSwitchAmps: undefined,
+          acInputLimitAmps: undefined,
+          chargerAmps: undefined,
+          maxDcInAmps: 60,
+        },
+        1200
+      )
+    );
+    expect(checkTransferSwitchAmpacity(dcOnlyPsCtx).evaluatedEntities).toBe(0);
+    expect(checkAcInputLimitAmpacity(dcOnlyPsCtx).evaluatedEntities).toBe(0);
   });
 
   it('AMP-001: meldet UNPROVABLE bei ungültigen Verlegebedingungen und nutzt Hersteller-I_z sowie erhöhte Temperatur', () => {
@@ -2730,5 +2861,383 @@ describe('lib/verify/ampacity — zielseitige fusedBusbar-Slot-Sicherungen (AMP-
     expect(amp011.status).toBe('PASS');
     expect(amp011.evaluatedEntities).toBe(1);
     expect(amp011.events).toEqual([]);
+  });
+
+  it('AMP-012: prüft 12-V-DC-Ausgangsbelastbarkeit der Powerstation (VIOLATION, PASS, UNVERIFIABLE)', () => {
+    const buildPsPlan = (
+      psData: Record<string, unknown>,
+      loadData?: Record<string, unknown>
+    ): FixturePlan => ({
+      nodes: [
+        fixtureNode('ps-1', 'powerstation', {
+          label: 'EcoFlow DELTA 2',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          ...psData,
+        }),
+        ...(loadData ? [fixtureNode('load-1', 'consumer', { label: 'Heizung', ...loadData })] : []),
+      ],
+      edges: loadData
+        ? [
+            fixtureEdge('e-dc-p', 'ps-1', 'dc_out_plus', 'load-1', 'plus', {
+              crossSection: 6,
+              length: 2,
+              fuseSize: 30,
+              fuseType: 'ato',
+            }),
+            fixtureEdge('e-dc-m', 'ps-1', 'dc_out_minus', 'load-1', 'minus', {
+              crossSection: 6,
+              length: 2,
+            }),
+          ]
+        : [],
+    });
+
+    // 10-A-Powerstation mit 300-W-Last (~23.4 A > 10 A) -> CRITICAL_SAFETY VIOLATION
+    const overload = checkPowerstationDcOutAmpacity(
+      contextOf(buildPsPlan({ maxDcOutAmps: 10 }, { watts: 300, hours: 1 }))
+    );
+    expect(overload.status).toBe('FAIL');
+    expect(overload.events).toHaveLength(1);
+    expect(overload.events[0]?.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(overload.events[0]?.kind).toBe('VIOLATION');
+    expect(overload.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(overload.events[0]?.allowedLimit).toBe(10);
+    expect(overload.events[0]?.calculatedValue).toBeGreaterThan(20);
+
+    // Innerhalb des Limits (exakt 10 A bei 120 W / 12 V = 10 A) -> PASS
+    const within = checkPowerstationDcOutAmpacity(
+      contextOf(buildPsPlan({ maxDcOutAmps: 10 }, { watts: 120, hours: 1 }))
+    );
+    expect(within.status).toBe('PASS');
+    expect(within.events).toEqual([]);
+
+    // Fehlende oder nicht positive maxDcOutAmps -> UNVERIFIABLE (Regel M)
+    const missingLimit = checkPowerstationDcOutAmpacity(contextOf(buildPsPlan({}, { watts: 100, hours: 1 })));
+    expect(missingLimit.status).toBe('UNPROVABLE');
+    expect(missingLimit.events[0]?.kind).toBe('UNVERIFIABLE');
+
+    const zeroLimit = checkPowerstationDcOutAmpacity(
+      contextOf(buildPsPlan({ maxDcOutAmps: 0 }, { watts: 100, hours: 1 }))
+    );
+    expect(zeroLimit.status).toBe('UNPROVABLE');
+    expect(zeroLimit.events[0]?.kind).toBe('UNVERIFIABLE');
+
+    // Unbekannter Laststrom -> UNVERIFIABLE (Regel M)
+    const unknownLoad = checkPowerstationDcOutAmpacity(contextOf(buildPsPlan({ maxDcOutAmps: 10 }, {})));
+    expect(unknownLoad.status).toBe('UNPROVABLE');
+    expect(unknownLoad.events[0]?.kind).toBe('UNVERIFIABLE');
+
+    // Powerstation ohne 12-V-DC-Abgänge -> PASS
+    const idlePs = checkPowerstationDcOutAmpacity(contextOf(buildPsPlan({ maxDcOutAmps: 10 })));
+    expect(idlePs.status).toBe('PASS');
+    expect(idlePs.evaluatedEntities).toBe(1);
+    expect(idlePs.events).toEqual([]);
+  });
+});
+
+describe('lib/verify/ampacity — Powerstation AMP-008, AMP-009 & AMP-012', () => {
+  it('AMP-008 & AMP-009: melden VIOLATION bei 14,88 A über 10-A-Powerstation-Transferschalter und AC-Eingangslimit', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', rating: 16, hasRcd: true }),
+        fixtureNode('ps1', 'powerstation', {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          continuousPower: 2400,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 10,
+          acInputLimitAmps: 10,
+          chargerAmps: 100,
+          maxDcOutAmps: 30,
+        }),
+        fixtureNode('load230', 'consumer230v', { label: 'Heizlüfter', watts: 2000 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ps', 'shore1', 'plus', 'ps1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-ps-load', 'ps1', 'ac_out', 'load230', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const amp008 = checkTransferSwitchAmpacity(ctx);
+    const amp009 = checkAcInputLimitAmpacity(ctx);
+    expect(amp008.status).toBe('FAIL');
+    expect(amp008.events[0]?.ruleId).toBe('AMP-008-transfer-switch-ampacity');
+    expect(amp008.events[0]?.calculatedValue).toBeCloseTo(14.88, 1);
+    expect(amp008.events[0]?.allowedLimit).toBe(10);
+
+    expect(amp009.status).toBe('FAIL');
+    expect(amp009.events[0]?.ruleId).toBe('AMP-009-ac-input-limit');
+    expect(amp009.events[0]?.calculatedValue).toBeCloseTo(14.88, 1);
+    expect(amp009.events[0]?.allowedLimit).toBe(10);
+  });
+
+  it('AMP-012: meldet CRITICAL_SAFETY bei 23,4-A-DC-Last über 10 A maxDcOutAmps und UNVERIFIABLE bei fehlendem Limit oder unbekannter Last', () => {
+    const overloadedPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'EcoFlow DELTA 2',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          maxDcOutAmps: 10,
+        }),
+        fixtureNode('dc-load', 'consumer', { label: 'Kompressor', watts: 280.8, hours: 1 }), // 280.8 / (12.8*0.9375=12) = 23.4 A
+      ],
+      edges: [
+        fixtureEdge('e-dc-plus', 'ps1', 'dc_out_plus', 'dc-load', 'plus', {
+          crossSection: 6,
+          length: 1.5,
+          fuseSize: 30,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-dc-minus', 'ps1', 'dc_out_minus', 'dc-load', 'minus', {
+          crossSection: 6,
+          length: 1.5,
+        }),
+      ],
+    };
+
+    const checks = runPass3(contextOf(overloadedPlan));
+    const amp012 = byRule(checks, 'AMP-012-powerstation-dc-out');
+    expect(amp012.status).toBe('FAIL');
+    expect(amp012.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(amp012.events[0]?.calculatedValue).toBeCloseTo(23.4, 1);
+    expect(amp012.events[0]?.allowedLimit).toBe(10);
+
+    // Fehlendes maxDcOutAmps -> UNVERIFIABLE
+    const missingLimitPlan: FixturePlan = {
+      ...overloadedPlan,
+      nodes: overloadedPlan.nodes.map((node) =>
+        node.id === 'ps1' ? fixtureNode('ps1', 'powerstation', { label: 'DELTA 2', capacityWh: 1024 }) : node
+      ),
+    };
+    const missingCheck = byRule(runPass3(contextOf(missingLimitPlan)), 'AMP-012-powerstation-dc-out');
+    expect(missingCheck.status).toBe('UNPROVABLE');
+    expect(missingCheck.events[0]?.kind).toBe('UNVERIFIABLE');
+
+    // Unbekannte DC-Last -> UNVERIFIABLE
+    const unknownLoadPlan: FixturePlan = {
+      ...overloadedPlan,
+      nodes: overloadedPlan.nodes.map((node) =>
+        node.id === 'dc-load' ? fixtureNode('dc-load', 'consumer', { label: 'Unbekannt' }) : node
+      ),
+    };
+    const unknownCheck = byRule(runPass3(contextOf(unknownLoadPlan)), 'AMP-012-powerstation-dc-out');
+    expect(unknownCheck.status).toBe('UNPROVABLE');
+    expect(unknownCheck.events[0]?.kind).toBe('UNVERIFIABLE');
+
+    // Konforme Last <= 10 A -> PASS
+    const okPlan: FixturePlan = {
+      ...overloadedPlan,
+      nodes: overloadedPlan.nodes.map((node) =>
+        node.id === 'dc-load'
+          ? fixtureNode('dc-load', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 })
+          : node
+      ),
+    };
+    const okCheck = byRule(runPass3(contextOf(okPlan)), 'AMP-012-powerstation-dc-out');
+    expect(okCheck.status).toBe('PASS');
+    expect(okCheck.events).toEqual([]);
+  });
+});
+
+describe('lib/verify/ampacity — AMP-012 (12-V-DC-Ausgang Powerstation)', () => {
+  const powerstationPlan = (
+    psData: Record<string, unknown>,
+    loadData: Record<string, unknown>
+  ): FixturePlan => ({
+    nodes: [
+      fixtureNode('ps-1', 'powerstation', {
+        label: 'EcoFlow DELTA 2',
+        capacityWh: 1024,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12,
+        ...psData,
+      }),
+      fixtureNode('load-1', 'consumer', {
+        label: '12-V-Verbraucher',
+        ...loadData,
+      }),
+    ],
+    edges: [
+      fixtureEdge('e-dc-plus', 'ps-1', 'dc_out_plus', 'load-1', 'plus', {
+        crossSection: 6,
+        length: 2,
+        fuseSize: 20,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-dc-minus', 'ps-1', 'dc_out_minus', 'load-1', 'minus', {
+        crossSection: 6,
+        length: 2,
+      }),
+    ],
+  });
+
+  it('besteht bei 12-V-DC-Last innerhalb von maxDcOutAmps ohne Doppelzählung von Minus', () => {
+    // 120 W / (12 V × 0,9375) ≈ 10,67 A ≤ 30 A (dc_out_minus darf nicht doppelt gezählt werden)
+    const result = checkPowerstationDcOutAmpacity(
+      contextOf(powerstationPlan({ maxDcOutAmps: 30 }, { watts: 120, hours: 4 }))
+    );
+    expect(result.status).toBe('PASS');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toEqual([]);
+  });
+
+  it('meldet FAIL (VIOLATION), wenn die 12-V-DC-Last maxDcOutAmps überschreitet', () => {
+    // 180 W / (12 V × 0,9375) = 16 A > 10 A (explizite nominalVoltage: 12 V der Powerstation)
+    const result = checkPowerstationDcOutAmpacity(
+      contextOf(powerstationPlan({ maxDcOutAmps: 10 }, { watts: 180, hours: 2 }))
+    );
+    expect(result.status).toBe('FAIL');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toHaveLength(1);
+    const event = result.events[0]!;
+    expect(event.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(event.kind).toBe('VIOLATION');
+    expect(event.entity).toEqual({ kind: 'node', id: 'ps-1' });
+    expect(event.calculatedValue).toBeCloseTo(16, 3);
+    expect(event.allowedLimit).toBe(10);
+    expect(event.unit).toBe('A');
+    expect(event.equation).toBe('I_b,DC-Out ≤ I_max,DC-Out');
+  });
+
+  it('meldet UNPROVABLE (UNVERIFIABLE), wenn maxDcOutAmps fehlt oder ungültig ist (Regel M)', () => {
+    const result = checkPowerstationDcOutAmpacity(
+      contextOf(powerstationPlan({ maxDcOutAmps: undefined }, { watts: 60, hours: 2 }))
+    );
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]!.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(result.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(result.events[0]!.entity).toEqual({ kind: 'node', id: 'ps-1' });
+  });
+
+  it('meldet UNPROVABLE (UNVERIFIABLE), wenn der 12-V-DC-Ausgangsstrom nicht bestimmbar ist', () => {
+    const result = checkPowerstationDcOutAmpacity(
+      contextOf(powerstationPlan({ maxDcOutAmps: 30 }, { watts: undefined, amps: undefined }))
+    );
+    expect(result.status).toBe('UNPROVABLE');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]!.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(result.events[0]!.kind).toBe('UNVERIFIABLE');
+    expect(result.events[0]!.entity).toEqual({ kind: 'node', id: 'ps-1' });
+  });
+
+  it('besteht für eine unverbundene Powerstation mit gültigem maxDcOutAmps', () => {
+    const idlePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('ps-idle', 'powerstation', {
+          label: 'Reserve-Powerstation',
+          capacityWh: 2048,
+          maxDcOutAmps: 30,
+        }),
+      ],
+      edges: [],
+    };
+    const result = checkPowerstationDcOutAmpacity(contextOf(idlePlan));
+    expect(result.status).toBe('PASS');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toEqual([]);
+  });
+
+  it('erkennt 12-V-Überlast auch bei umgekehrt gezogener Kante (Verbraucher → Powerstation dc_out_plus)', () => {
+    // 180 W / (12 V × 0,9375) = 16 A > 10 A — Kante verläuft von load-1:plus nach ps-1:dc_out_plus.
+    const reversedPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('ps-1', 'powerstation', {
+          label: 'EcoFlow DELTA 2',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          maxDcOutAmps: 10,
+        }),
+        fixtureNode('load-1', 'consumer', {
+          label: '12-V-Verbraucher',
+          watts: 180,
+          hours: 2,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-dc-plus-rev', 'load-1', 'plus', 'ps-1', 'dc_out_plus', {
+          crossSection: 6,
+          length: 2,
+          fuseSize: 20,
+          fuseType: 'ato',
+        }),
+        fixtureEdge('e-dc-minus-rev', 'load-1', 'minus', 'ps-1', 'dc_out_minus', {
+          crossSection: 6,
+          length: 2,
+        }),
+      ],
+    };
+    const result = checkPowerstationDcOutAmpacity(contextOf(reversedPlan));
+    expect(result.status).toBe('FAIL');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toHaveLength(1);
+    const event = result.events[0]!;
+    expect(event.ruleId).toBe('AMP-012-powerstation-dc-out');
+    expect(event.kind).toBe('VIOLATION');
+    expect(event.entity).toEqual({ kind: 'node', id: 'ps-1' });
+    expect(event.calculatedValue).toBeCloseTo(16, 3);
+    expect(event.allowedLimit).toBe(10);
+  });
+
+  it('ignoriert umgekehrt gezogene dc_in_plus-, ac_out- und Minus-Kanten an der Powerstation', () => {
+    const planWithOtherHandles: FixturePlan = {
+      nodes: [
+        fixtureNode('ps-1', 'powerstation', {
+          label: 'EcoFlow DELTA 2',
+          capacityWh: 1024,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          maxDcOutAmps: 10,
+        }),
+        fixtureNode('load-dc', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+        fixtureNode('charger-in', 'consumer', { label: '12-V-Ladeeingang', watts: 240, hours: 1 }),
+        fixtureNode('load-ac', 'acConsumer', { label: 'Wasserkocher', watts: 1200, hours: 0.2 }),
+      ],
+      edges: [
+        // 60 W / (12 V × 0,9375) = 5,33 A ≤ 10 A auf umgekehrter dc_out_plus-Kante
+        fixtureEdge('e-dc-out-rev', 'load-dc', 'plus', 'ps-1', 'dc_out_plus', {
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-dc-minus-rev', 'load-dc', 'minus', 'ps-1', 'dc_out_minus', {
+          crossSection: 2.5,
+          length: 2,
+        }),
+        // Nicht-DC-Out-Handles auf ps-1 dürfen nicht in die 12-V-Ausgangssumme einfließen
+        fixtureEdge('e-dc-in-rev', 'charger-in', 'plus', 'ps-1', 'dc_in_plus', {
+          crossSection: 6,
+          length: 2,
+        }),
+        fixtureEdge('e-ac-out-rev', 'load-ac', 'ac_in', 'ps-1', 'ac_out', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const result = checkPowerstationDcOutAmpacity(contextOf(planWithOtherHandles));
+    expect(result.status).toBe('PASS');
+    expect(result.evaluatedEntities).toBe(1);
+    expect(result.events).toEqual([]);
   });
 });

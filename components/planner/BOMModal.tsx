@@ -4,6 +4,7 @@ import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import type { PlanView } from '../../store/slices/types';
 import { ChevronDown, ClipboardCopy, FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
 import { verificationReportFor } from './utils/verificationWarnings';
 import { useSharedPlannerValidation } from './hooks/usePlannerValidation';
@@ -49,6 +50,7 @@ function fmtMeters(value: number | undefined): string {
  */
 
 interface BomSnapshot extends PlanExportSnapshot {
+  planView: PlanView;
   shareUrl: string | null;
   shareUrlPending: boolean;
   /**
@@ -62,6 +64,8 @@ interface BomSnapshot extends PlanExportSnapshot {
 const EMPTY_BOM: BomData = { counts: {}, cableLengths: {}, pipeLengths: {}, lengthAssumptions: [] };
 const BOM_COPY_ERROR_MESSAGE =
   'Kopieren nicht möglich – der Browser hat den Zugriff abgelehnt oder die Seite ist unsicher.';
+const PRINT_REPORT_CIRCUITS_MESSAGE =
+  'Druckbericht mit Schaltplan erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).';
 
 export function BOMModal() {
   const [open, setOpen] = useState(false);
@@ -109,6 +113,7 @@ export function BOMModal() {
       const shouldBuildShareUrl = exportSnapshot.componentCount > 0 && typeof window !== 'undefined';
       setSnapshot({
         ...exportSnapshot,
+        planView: state.planView,
         shareUrl: null,
         shareUrlPending: shouldBuildShareUrl,
         captureIdentity,
@@ -121,10 +126,32 @@ export function BOMModal() {
 
       if (shouldBuildShareUrl) {
         const base = `${window.location.origin}${window.location.pathname}`;
-        const { viewMode, season, nodes, edges, waterNodes, waterEdges } = state;
-        void buildShareUrl({ viewMode, season, nodes, edges, waterNodes, waterEdges }, base, {
-          readOnly: true,
-        })
+        const {
+          viewMode,
+          season,
+          energyBalanceRegionId,
+          energyBalanceMonth,
+          nodes,
+          edges,
+          waterNodes,
+          waterEdges,
+        } = state;
+        void buildShareUrl(
+          {
+            viewMode,
+            season,
+            energyBalanceRegionId,
+            energyBalanceMonth,
+            nodes,
+            edges,
+            waterNodes,
+            waterEdges,
+          },
+          base,
+          {
+            readOnly: true,
+          }
+        )
           .then((url) => {
             setSnapshot((prev) =>
               prev && prev.captureIdentity === captureIdentity
@@ -166,9 +193,11 @@ export function BOMModal() {
     componentEntries.length === 0 &&
     cableEntries.length === 0 &&
     acCableEntries.length === 0 &&
-    pipeEntries.length === 0;
+    pipeEntries.length === 0 &&
+    conduitEntries.length === 0;
   const assessment = snapshot?.assessment ?? null;
   const shareUrlPending = snapshot?.shareUrlPending ?? false;
+  const isCircuitsView = snapshot?.viewMode === 'electric' && snapshot.planView === 'circuits';
   const planFingerprint = snapshot?.planFingerprint ?? 'kein-planstand';
   const generatedTimestamp = useMemo(() => (snapshot ? formatReportTimestamp(new Date()) : ''), [snapshot]);
 
@@ -245,6 +274,14 @@ export function BOMModal() {
 
   const printReport = async () => {
     if (!snapshot || !assessment?.canExportDocument) return;
+    const currentState = usePlannerStore.getState();
+    if (
+      (snapshot.viewMode === 'electric' && snapshot.planView === 'circuits') ||
+      (currentState.viewMode === 'electric' && currentState.planView === 'circuits')
+    ) {
+      setReportError(PRINT_REPORT_CIRCUITS_MESSAGE);
+      return;
+    }
     // AUD-004: Der Bericht soll EIN Übergabedokument sein — Schaltplan,
     // Stückliste und Prüfbericht aus demselben Snapshot. Die Aufnahme wird
     // deshalb vor dem Bauen des HTML geholt. Scheitert sie, wird der Bericht
@@ -267,7 +304,7 @@ export function BOMModal() {
       return snapshot.assessment.planFingerprintHash === hash;
     };
 
-    if (!standsGleich(usePlannerStore.getState())) {
+    if (!standsGleich(currentState)) {
       setReportError(CHANGED_MESSAGE);
       return;
     }
@@ -838,7 +875,7 @@ export function BOMModal() {
               value={copyFallbackText || forumMarkdown}
               rows={4}
               onFocus={(e) => e.currentTarget.select()}
-              className="mt-1 w-full rounded border border-border bg-card p-2 font-mono text-xs"
+              className="mt-1 w-full rounded border border-control-border bg-card p-2 font-mono text-xs"
             />
           </div>
         )}
@@ -861,7 +898,9 @@ export function BOMModal() {
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={empty}
                 data-testid="bom-export-menu-trigger"
+                title={empty ? 'Keine Bauteile zum Exportieren im Plan.' : undefined}
                 aria-haspopup="menu"
                 aria-expanded={exportMenuOpen}
                 aria-controls="bom-export-menu"
@@ -915,7 +954,13 @@ export function BOMModal() {
                     }}
                     disabled={empty || shareUrlPending}
                     data-testid="bom-copy-markdown"
-                    title="Kompakte deutsche Markdown-Zusammenfassung inkl. Nur-Lese-Link für Foren kopieren"
+                    title={
+                      empty
+                        ? 'Keine Bauteile zum Exportieren im Plan.'
+                        : shareUrlPending
+                          ? 'Nur-Lese-Link wird vorbereitet…'
+                          : 'Kompakte deutsche Markdown-Zusammenfassung inkl. Nur-Lese-Link für Foren kopieren'
+                    }
                     className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <ClipboardCopy className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -947,14 +992,16 @@ export function BOMModal() {
                 setExportMenuOpen(false);
                 void printReport();
               }}
-              disabled={empty || !assessment?.canExportDocument || reportBusy}
+              disabled={empty || !assessment?.canExportDocument || isCircuitsView || reportBusy}
               data-testid="bom-print-report"
               title={
                 empty
                   ? 'Keine Bauteile für einen Druckbericht im Plan.'
-                  : assessment?.canExportDocument
-                    ? 'Druckbericht mit Schaltplan, Stückliste und Prüfbericht öffnen – im Druckdialog „Als PDF speichern“ wählen'
-                    : 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
+                  : !assessment?.canExportDocument
+                    ? 'Gesperrt: kritische Befunde müssen zuerst behoben werden.'
+                    : isCircuitsView
+                      ? PRINT_REPORT_CIRCUITS_MESSAGE
+                      : 'Druckbericht mit Schaltplan, Stückliste und Prüfbericht öffnen – im Druckdialog „Als PDF speichern“ wählen'
               }
               className="min-h-11 flex-1 gap-1.5 sm:flex-none"
             >

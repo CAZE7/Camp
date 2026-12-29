@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CIRCUITS_PLANNER_CAPABILITIES,
   EDITABLE_PLANNER_CAPABILITIES,
   ELECTRIC_DOMAIN_CAPABILITIES,
+  PLANNER_DISABLED_COPY,
   READ_ONLY_PLANNER_CAPABILITIES,
   SINGLE_LINE_PLANNER_CAPABILITIES,
   WATER_DOMAIN_CAPABILITIES,
   WATER_PLANNER_CAPABILITIES,
   getDomainCapabilities,
+  resolvePlannerDisabledReasons,
   selectDomainCapabilities,
   selectPlannerCapabilities,
   selectPlannerContentCapabilities,
@@ -29,39 +32,52 @@ describe('selectPlannerCapabilities', () => {
       canApplySizingHandoff: true,
       canOpenOnboarding: true,
       canResetPlan: true,
+      canEditGraphElements: true,
       canEditDetailTopology: true,
+      canRunAutoFix: true,
       canRunAutoLayout: true,
       canUseComponentPalette: true,
       canToggleBackboneGrouping: true,
     });
   });
 
-  it('disables detail topology, auto-layout, palette, and backbone grouping in electric single-line and circuits views while keeping project/save/onboarding active', () => {
-    for (const planView of ['single-line', 'circuits'] as const) {
-      const capabilities = selectPlannerCapabilities({
-        readOnlyShare: false,
-        viewMode: 'electric',
-        planView,
-      });
-      expect(capabilities).toBe(SINGLE_LINE_PLANNER_CAPABILITIES);
-      expect(Object.isFrozen(capabilities)).toBe(true);
-      expect(capabilities).toEqual({
-        isReadOnly: false,
-        canMutatePlan: true,
-        canSwitchProject: true,
-        canSaveLocally: true,
-        canApplySizingHandoff: true,
-        canOpenOnboarding: true,
-        canResetPlan: true,
-        canEditDetailTopology: false,
-        canRunAutoLayout: false,
-        canUseComponentPalette: false,
-        canToggleBackboneGrouping: false,
-      });
-    }
+  it('disables detail topology, auto-fix, auto-layout, palette, and backbone grouping in electric single-line and circuits views with explicit presets', () => {
+    const expected = {
+      isReadOnly: false,
+      canMutatePlan: true,
+      canSwitchProject: true,
+      canSaveLocally: true,
+      canApplySizingHandoff: true,
+      canOpenOnboarding: true,
+      canResetPlan: true,
+      canEditGraphElements: false,
+      canEditDetailTopology: false,
+      canRunAutoFix: false,
+      canRunAutoLayout: false,
+      canUseComponentPalette: false,
+      canToggleBackboneGrouping: false,
+    };
+
+    const singleLine = selectPlannerCapabilities({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'single-line',
+    });
+    expect(singleLine).toBe(SINGLE_LINE_PLANNER_CAPABILITIES);
+    expect(Object.isFrozen(singleLine)).toBe(true);
+    expect(singleLine).toEqual(expected);
+
+    const circuits = selectPlannerCapabilities({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'circuits',
+    });
+    expect(circuits).toBe(CIRCUITS_PLANNER_CAPABILITIES);
+    expect(Object.isFrozen(circuits)).toBe(true);
+    expect(circuits).toEqual(expected);
   });
 
-  it('keeps water mode editable regardless of electric planView while disabling electrical backbone grouping', () => {
+  it('keeps water mode editable regardless of electric planView while disabling electrical auto-fix and backbone grouping', () => {
     for (const planView of ['detail', 'single-line', 'circuits'] as const) {
       const capabilities = selectPlannerCapabilities({
         readOnlyShare: false,
@@ -78,7 +94,9 @@ describe('selectPlannerCapabilities', () => {
         canApplySizingHandoff: true,
         canOpenOnboarding: true,
         canResetPlan: true,
+        canEditGraphElements: true,
         canEditDetailTopology: true,
+        canRunAutoFix: false,
         canRunAutoLayout: true,
         canUseComponentPalette: true,
         canToggleBackboneGrouping: false,
@@ -104,7 +122,9 @@ describe('selectPlannerCapabilities', () => {
           canApplySizingHandoff: false,
           canOpenOnboarding: false,
           canResetPlan: false,
+          canEditGraphElements: false,
           canEditDetailTopology: false,
+          canRunAutoFix: false,
           canRunAutoLayout: false,
           canUseComponentPalette: false,
           canToggleBackboneGrouping: false,
@@ -296,5 +316,173 @@ describe('selectPlannerContentCapabilities', () => {
     expect(b).toBe(c);
     expect(Object.isFrozen(a)).toBe(true);
     expect(a.canExportPlan).toBe(false);
+  });
+});
+
+describe('resolvePlannerDisabledReasons', () => {
+  it('returns undefined for all gated controls in an editable populated electric detail plan with selection', () => {
+    const reasons = resolvePlannerDisabledReasons({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'detail',
+      hasActiveNodes: true,
+      hasRoutableEdges: true,
+      busy: null,
+      canUndo: true,
+      canRedo: true,
+      hasSelectedNodes: true,
+      hasSelection: true,
+      canPaste: true,
+      selectedArrangeableCount: 3,
+    });
+
+    expect(Object.values(reasons).every((value) => value === undefined)).toBe(true);
+  });
+
+  it('enforces Tier 1 precedence: readOnlyShare overrides water, circuits, empty plan, busy, and selection blockers for mutating controls', () => {
+    const reasons = resolvePlannerDisabledReasons({
+      readOnlyShare: true,
+      viewMode: 'water',
+      planView: 'circuits',
+      hasActiveNodes: false,
+      hasRoutableEdges: false,
+      busy: 'wire',
+      canUndo: false,
+      canRedo: false,
+      hasSelectedNodes: false,
+      hasSelection: false,
+      canPaste: false,
+      selectedArrangeableCount: 0,
+    });
+
+    expect(reasons.projects).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.mutatePlan).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.templates).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.autoWire).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.autoWireHint).toBe(PLANNER_DISABLED_COPY.readOnlyHint);
+    expect(reasons.layout).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.layoutHint).toBe(PLANNER_DISABLED_COPY.readOnlyHint);
+    expect(reasons.optimizeRouting).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.optimizeRoutingHint).toBe(PLANNER_DISABLED_COPY.readOnlyHint);
+    expect(reasons.undo).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.redo).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.copyOrDuplicate).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.graphEditHint).toBe(PLANNER_DISABLED_COPY.readOnlyHint);
+    expect(reasons.paste).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.deleteSelection).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.align).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.distribute).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.componentPalette).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(reasons.backboneGrouping).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+
+    // Non-mutating domain/content blockers still apply in read-only mode
+    expect(reasons.kabelplan).toBe(PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+    expect(reasons.exportPlan).toBe(PLANNER_DISABLED_COPY.emptyPlanReason);
+  });
+
+  it('enforces Tier 2 precedence: water domain overrides view and empty-plan blockers for electric-only features', () => {
+    const reasons = resolvePlannerDisabledReasons({
+      readOnlyShare: false,
+      viewMode: 'water',
+      planView: 'circuits',
+      hasActiveNodes: false,
+      hasRoutableEdges: false,
+      busy: 'wire',
+    });
+
+    expect(reasons.templates).toBe(PLANNER_DISABLED_COPY.waterTemplatesReason);
+    expect(reasons.autoWire).toBe(PLANNER_DISABLED_COPY.waterAutoWireReason);
+    expect(reasons.autoWireHint).toBe(PLANNER_DISABLED_COPY.waterElectricOnlyHint);
+    expect(reasons.optimizeRouting).toBe(PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+    expect(reasons.optimizeRoutingHint).toBe(PLANNER_DISABLED_COPY.waterElectricOnlyHint);
+    expect(reasons.kabelplan).toBe(PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+    expect(reasons.backboneGrouping).toBe(PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+
+    // Water mode allows layout & export when populated, and reports empty plan when empty
+    expect(reasons.layout).toBe(PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(reasons.exportPlan).toBe(PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(reasons.schematicViewOnly).toBeUndefined();
+  });
+
+  it('enforces Tier 3 precedence: electric single-line and circuits view restrictions override content/selection preconditions', () => {
+    const singleLine = resolvePlannerDisabledReasons({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'single-line',
+      hasActiveNodes: false,
+      hasRoutableEdges: false,
+      selectedArrangeableCount: 1,
+    });
+
+    expect(singleLine.autoWire).toBe(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(singleLine.autoWireHint).toBe(PLANNER_DISABLED_COPY.detailPlanOnlyHint);
+    expect(singleLine.layout).toBe(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(singleLine.optimizeRouting).toBe(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(singleLine.componentPalette).toBe(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(singleLine.backboneGrouping).toBe(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(singleLine.copyOrDuplicate).toBe(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(singleLine.exportPlan).toBe(PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(singleLine.align).toBe(PLANNER_DISABLED_COPY.alignMinSelectionReason);
+    expect(singleLine.distribute).toBe(PLANNER_DISABLED_COPY.distributeMinSelectionReason);
+    expect(singleLine.schematicViewOnly).toBeUndefined();
+
+    const circuits = resolvePlannerDisabledReasons({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'circuits',
+      hasActiveNodes: false,
+      hasRoutableEdges: false,
+      selectedArrangeableCount: 0,
+    });
+
+    expect(circuits.autoWire).toBe(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(circuits.exportPlan).toBe(PLANNER_DISABLED_COPY.exportCircuitsReason);
+    expect(circuits.exportPlanHint).toBe(PLANNER_DISABLED_COPY.exportCircuitsHint);
+    expect(circuits.align).toBe(PLANNER_DISABLED_COPY.schematicViewOnlyReason);
+    expect(circuits.distribute).toBe(PLANNER_DISABLED_COPY.schematicViewOnlyReason);
+    expect(circuits.schematicViewOnly).toBe(PLANNER_DISABLED_COPY.schematicViewOnlyReason);
+  });
+
+  it('enforces Tier 4 preconditions: empty plan, missing edges, busy state, undo/redo, clipboard, and selection counts', () => {
+    const emptyPlan = resolvePlannerDisabledReasons({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'detail',
+      hasActiveNodes: false,
+      hasRoutableEdges: false,
+      canUndo: false,
+      canRedo: false,
+      hasSelectedNodes: false,
+      hasSelection: false,
+      canPaste: false,
+      selectedArrangeableCount: 1,
+    });
+
+    expect(emptyPlan.autoWire).toBe(PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(emptyPlan.autoWireHint).toBe(PLANNER_DISABLED_COPY.emptyPlanHint);
+    expect(emptyPlan.layout).toBe(PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(emptyPlan.optimizeRouting).toBe(PLANNER_DISABLED_COPY.noEdgesReason);
+    expect(emptyPlan.exportPlan).toBe(PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(emptyPlan.undo).toBe(PLANNER_DISABLED_COPY.noUndoReason);
+    expect(emptyPlan.redo).toBe(PLANNER_DISABLED_COPY.noRedoReason);
+    expect(emptyPlan.copyOrDuplicate).toBe(PLANNER_DISABLED_COPY.noNodeSelectionReason);
+    expect(emptyPlan.paste).toBe(PLANNER_DISABLED_COPY.emptyClipboardReason);
+    expect(emptyPlan.deleteSelection).toBe(PLANNER_DISABLED_COPY.noSelectionReason);
+    expect(emptyPlan.align).toBe(PLANNER_DISABLED_COPY.alignMinSelectionReason);
+    expect(emptyPlan.distribute).toBe(PLANNER_DISABLED_COPY.distributeMinSelectionReason);
+
+    const busyExport = resolvePlannerDisabledReasons({
+      readOnlyShare: false,
+      viewMode: 'electric',
+      planView: 'detail',
+      hasActiveNodes: true,
+      hasRoutableEdges: true,
+      busy: 'export',
+      selectedArrangeableCount: 2,
+    });
+    expect(busyExport.exportPlan).toBe(PLANNER_DISABLED_COPY.busyExportReason);
+    expect(busyExport.autoWire).toBe(PLANNER_DISABLED_COPY.busyReason);
+    expect(busyExport.align).toBeUndefined();
+    expect(busyExport.distribute).toBe(PLANNER_DISABLED_COPY.distributeMinSelectionReason);
   });
 });

@@ -203,6 +203,23 @@ jobs:
         # bei Drift lokal `npm run seo:llms` ausführen.
         run: npm run seo:llms:check
 
+      - name: Pinterest-Pins synchron & Layout-Clearance?
+        # Prüft schreibfrei, ob alle Pin-PNGs unter `public/pins/` byte-identisch
+        # zur deterministischen Pipeline in `scripts/design/buildPinImages.py` sind
+        # und alle Blueprint-Header mindestens 36 px Abstand über der Trennlinie
+        # halten — bei Drift lokal `npm run design:pins` ausführen.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pin-venv"
+          "$RUNNER_TEMP/pin-venv/bin/pip" install --quiet pillow fonttools brotli
+          PATH="$RUNNER_TEMP/pin-venv/bin:$PATH" npm run design:pins:check
+
+      - name: Pinterest-Launch-Batch synchron?
+        # Prüft schreibfrei und offline (ohne Netzwerk-/API-Aufrufe), ob
+        # `docs/marketing/pinterest-dach-launch-batch.json` dem Stand von
+        # `lib/seo/pins.manifest.json` und `lib/pinterest/dachCatalog.ts` entspricht —
+        # bei Drift lokal `npm run pinterest:generate-batch` ausführen.
+        run: npm run pinterest:generate-batch -- --check
+
       - name: Build (Static Export)
         run: npm run build
 

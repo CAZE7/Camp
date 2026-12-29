@@ -1,5 +1,12 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import {
+  PLANNER_DISABLED_COPY,
+  resolvePlannerDisabledReasons,
+  type PlannerBusyState,
+  type PlannerDisabledReasons,
+} from '../../../store/plannerCapabilities';
 
 /**
  * Handy-Hülle — Vertrag aus Spezifikation §5–§8.
@@ -121,6 +128,8 @@ vi.mock('../utils/verificationActions', () => ({
 
 // Aktionen der Hülle: dieselben testids, hier als Stubs mit Zähler.
 const actionSpies = vi.hoisted(() => ({
+  busy: null as PlannerBusyState,
+  disabledReasons: undefined as PlannerDisabledReasons | undefined,
   runAutoWire: vi.fn(),
   runLayoutV2: vi.fn().mockResolvedValue({ applied: true }),
   runOptimizeRouting: vi.fn(),
@@ -141,6 +150,7 @@ const actionSpies = vi.hoisted(() => ({
   kabelplanDisabled: false,
   exportImage: vi.fn().mockResolvedValue(undefined),
   exportSvg: vi.fn().mockResolvedValue(undefined),
+  exportPinterest: vi.fn().mockResolvedValue(undefined),
   sharePlan: vi.fn().mockResolvedValue(undefined),
   saveProject: vi.fn(),
   openProject: vi.fn().mockResolvedValue(undefined),
@@ -155,7 +165,6 @@ vi.mock('../hooks/usePlannerActions', async (importOriginal) => {
     usePlannerActions: () => ({
       menus: { datei: [], bearbeiten: [], ansicht: [], werkzeuge: [], planung: [], hilfe: [] },
       overflow: [],
-      busy: null,
       ...actionSpies,
       openWarnings: actionSpies.runCheck,
       openCatalog: vi.fn(),
@@ -192,6 +201,8 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     planState.detailLevel = 'detail';
     planState.season = 'summer';
     planState.focusMode = false;
+    actionSpies.busy = null;
+    actionSpies.disabledReasons = undefined;
     actionSpies.exportDisabled = false;
     actionSpies.autoWireDisabled = false;
     actionSpies.layoutDisabled = false;
@@ -296,6 +307,57 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     );
     fireEvent.click(within(switcher).getByTestId('phone-parts-viewmode-electric'));
     expect(spies.setViewMode).toHaveBeenCalledWith('electric');
+  });
+
+  it('Bauteile: Bereichs-Tablist verknüpft tabpanel in leerem und befülltem Zustand und unterstützt Pfeiltasten', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const electricTab = screen.getByTestId('phone-parts-viewmode-electric');
+    const waterTab = screen.getByTestId('phone-parts-viewmode-water');
+    const emptyPanel = screen.getByRole('tabpanel');
+
+    expect(electricTab).toHaveAttribute('tabindex', '0');
+    expect(waterTab).toHaveAttribute('tabindex', '-1');
+    expect(electricTab).toHaveAttribute('aria-controls', emptyPanel.id);
+    expect(waterTab).toHaveAttribute('aria-controls', emptyPanel.id);
+    expect(emptyPanel).toHaveAttribute('aria-labelledby', electricTab.id);
+
+    electricTab.focus();
+    fireEvent.keyDown(electricTab, { key: 'ArrowRight' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    fireEvent.keyDown(waterTab, { key: 'Home' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('electric');
+    expect(electricTab).toHaveFocus();
+
+    fireEvent.keyDown(electricTab, { key: 'End' });
+    expect(spies.setViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    planState.viewMode = 'water';
+    planState.waterNodes = [{ id: 'tank-1', type: 'freshWaterTank', data: { label: 'Frischwassertank' } }];
+    rerender(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const populatedPanel = screen.getByRole('tabpanel');
+    expect(waterTab).toHaveAttribute('tabindex', '0');
+    expect(electricTab).toHaveAttribute('tabindex', '-1');
+    expect(populatedPanel).toHaveAttribute('aria-labelledby', waterTab.id);
+    expect(waterTab).toHaveAttribute('aria-controls', populatedPanel.id);
   });
 
   it('Bauteile: Zeilen sind die gesetzten Bauteile mit deutschen Typnamen; Antippen setzt die Auswahl und öffnet das Detail', () => {
@@ -437,6 +499,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       'action-bom',
       'action-export-image',
       'action-export-svg',
+      'action-export-pinterest',
       'action-share-plan',
       'action-project-save',
       'action-project-open',
@@ -458,6 +521,11 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(svgRow).toHaveTextContent('Plan als Vektorgrafik exportieren (SVG)');
     fireEvent.click(svgRow);
     expect(actionSpies.exportSvg).toHaveBeenCalledTimes(1);
+
+    const pinterestRow = screen.getByTestId('action-export-pinterest');
+    expect(pinterestRow).toHaveTextContent('Pinterest-Pin exportieren (2:3, 1000 × 1500)');
+    fireEvent.click(pinterestRow);
+    expect(actionSpies.exportPinterest).toHaveBeenCalledTimes(1);
 
     const shareRow = screen.getByTestId('action-share-plan');
     expect(shareRow).toHaveTextContent('Teilen & Forum-Export…');
@@ -497,19 +565,19 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     const sheet = screen.getByTestId('phone-energy-balance-sheet');
     expect(sheet).toBeInTheDocument();
     expect(within(sheet).getByTestId('eb-five-day-soc')).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: 'Winter Flachdach' })).toBeInTheDocument();
+    expect(within(sheet).getByTestId('eb-month-12')).toBeInTheDocument();
     expect(within(sheet).getByLabelText('Fahrzeit (Ladebooster)')).toBeInTheDocument();
 
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Winter Flachdach' }));
+    fireEvent.click(within(sheet).getByTestId('eb-month-12'));
     expect(within(sheet).getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
 
-    // WCAG 2.5.3: Accessible Name des Landstrom-Schalters enthält den sichtbaren Zustandstext
-    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom Aus' });
+    // Stabiler Accessible Name „Landstrom“, Zustand über aria-checked
+    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom' });
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
     expect(shoreSwitch).toHaveTextContent('Aus');
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
-    expect(within(sheet).getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
+    expect(within(sheet).getByRole('switch', { name: 'Landstrom' })).toBe(shoreSwitch);
     expect(shoreSwitch).toHaveTextContent('Aktiv');
 
     fireEvent.click(screen.getByTestId('phone-energy-balance-close'));
@@ -594,16 +662,38 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(slot).toHaveAttribute('role', 'status');
   });
 
-  it('Meldungsplatz: ein offener Dialog gewinnt — die Meldung bleibt gespeichert', () => {
+  it('Meldungsplatz: ein offener Dialog gewinnt — die Meldung bleibt gespeichert und es wird kein Body-Observer angehängt', () => {
     planState.plannerMessage = { type: 'error', message: 'Export fehlgeschlagen.' };
-    const dialog = document.createElement('div');
-    dialog.setAttribute('role', 'dialog');
-    document.body.appendChild(dialog);
+    const observeSpy = vi.spyOn(MutationObserver.prototype, 'observe');
 
-    render(<PlannerPhoneMessageBar entryMessage={null} />);
-    expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+    try {
+      const { rerender, unmount } = render(
+        <>
+          <PlannerPhoneMessageBar entryMessage={null} />
+          <AccessibleDialog open onClose={vi.fn()} title="Testdialog">
+            <p>Dialoginhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+      expect(observeSpy).not.toHaveBeenCalledWith(document.body, expect.anything());
 
-    dialog.remove();
+      rerender(
+        <>
+          <PlannerPhoneMessageBar entryMessage={null} />
+          <AccessibleDialog open={false} onClose={vi.fn()} title="Testdialog">
+            <p>Dialoginhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      const slot = screen.getByTestId('planner-message-slot');
+      expect(slot).toHaveAttribute('data-empty', 'false');
+      expect(slot).toHaveTextContent('Export fehlgeschlagen.');
+
+      unmount();
+    } finally {
+      observeSpy.mockRestore();
+    }
   });
 
   it('Schreibgeschützte Ansicht: Bauteile blendet Hinzufügen und Batterie hinzufügen aus', () => {
@@ -698,6 +788,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
       'action-layout',
       'action-export-image',
       'action-export-svg',
+      'action-export-pinterest',
     ]) {
       expect(screen.getByTestId(testId)).toBeDisabled();
     }
@@ -796,7 +887,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(screen.getByRole('button', { name: 'Winter' })).not.toBeDisabled();
   });
 
-  it('Mehr: sperrt in der Stromkreise-Ansicht phone-detail-level mit „Nur im Detailplan“ und behält Sommer/Winter aktiv', () => {
+  it('Mehr: sperrt in der Stromkreise-Ansicht phone-detail-level mit Schaltplan-Hinweis und behält Sommer/Winter aktiv', () => {
     planState.viewMode = 'electric';
     planState.planView = 'circuits';
     actionSpies.autoWireDisabled = true;
@@ -810,7 +901,7 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     const darstellung = screen.getByRole('region', { name: 'Darstellung' });
     const detailBtn = within(darstellung).getByTestId('phone-detail-level');
     expect(detailBtn).toBeDisabled();
-    expect(detailBtn).toHaveTextContent('Nur im Detailplan');
+    expect(detailBtn).toHaveTextContent(PLANNER_DISABLED_COPY.schematicViewOnlyReason);
     fireEvent.click(detailBtn);
     expect(spies.setDetailLevel).not.toHaveBeenCalled();
 
@@ -940,5 +1031,125 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
     expect(toggleBtn).toHaveTextContent('Einzelne Leitungen einklappen');
     expect(within(group).getAllByRole('button', { name: 'Im Schaltplan zeigen' })).toHaveLength(2);
+  });
+
+  it('zeigt auf dem Schaltplan-Tab ein Übergabe-Badge mit barrierefreiem Namen, wenn pendingHandoffCount > 0 ist', () => {
+    const { rerender } = render(
+      <PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} pendingHandoffCount={0} />
+    );
+    expect(screen.queryByTestId('nav-tab-schaltplan-handoff-badge')).not.toBeInTheDocument();
+
+    rerender(<PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} pendingHandoffCount={1} />);
+    expect(screen.getByTestId('nav-tab-schaltplan-handoff-badge')).toHaveTextContent('1');
+    expect(screen.getByTestId('nav-tab-schaltplan')).toHaveAttribute(
+      'aria-label',
+      'Schaltplan, 1 vorgemerkte Übergabe'
+    );
+
+    rerender(<PlannerPhoneNav activeView="bauteile" onSelectView={vi.fn()} pendingHandoffCount={12} />);
+    expect(screen.getByTestId('nav-tab-schaltplan-handoff-badge')).toHaveTextContent('9+');
+    expect(screen.getByTestId('nav-tab-schaltplan')).toHaveAttribute(
+      'aria-label',
+      'Schaltplan, 9+ vorgemerkte Übergaben, genau 12'
+    );
+  });
+
+  it('Mehr: deaktiviert Kopieren, Einfügen und Duplizieren in Einlinien- und Stromkreise-Ansicht mit Detailplan-Hinweis', () => {
+    for (const planView of ['single-line', 'circuits'] as const) {
+      planState.viewMode = 'electric';
+      planState.planView = planView;
+      actionSpies.copyDisabled = false;
+      actionSpies.pasteDisabled = false;
+      actionSpies.duplicateDisabled = false;
+
+      const { unmount } = render(
+        <PlannerPhoneLayer
+          view="mehr"
+          onSelectView={vi.fn()}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+      );
+
+      for (const testId of ['action-copy', 'action-paste', 'action-duplicate']) {
+        const button = screen.getByTestId(testId);
+        expect(button).toBeDisabled();
+        expect(button).toHaveTextContent('Nur im Detailplan verfügbar');
+      }
+
+      unmount();
+    }
+  });
+
+  it('Mehr: zeigt zentrale Sperrhinweise auf Export-Zeilen bei leerem Plan, laufendem Export und Stromkreise-Ansicht sowie normale Untertitel im aktiven Zustand', () => {
+    const exportRows = [
+      { testId: 'action-export-image', enabledHint: 'PNG, für Foren und Doku' },
+      { testId: 'action-export-svg', enabledHint: 'Skalierbarer Schaltplan für Druck & Doku' },
+      { testId: 'action-export-pinterest', enabledHint: 'Hochformat-Karte zum Teilen oder Hochladen' },
+    ];
+
+    // 1. Aktiver Export behält die beschreibenden Untertitel.
+    planState.nodes = [{ id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } }];
+    planState.planView = 'detail';
+    actionSpies.exportDisabled = false;
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId, enabledHint } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).not.toBeDisabled();
+      expect(btn).toHaveTextContent(enabledHint);
+    }
+
+    // 2. Leerer Plan → „Plan ist leer“ über Fallback aus selectPlannerContentCapabilities.
+    planState.nodes = [];
+    actionSpies.exportDisabled = true;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.emptyPlanHint);
+    }
+
+    // 3. Laufender Export → „Läuft gerade“ hat Vorrang vor leerem Plan.
+    actionSpies.busy = 'export';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.busyHint);
+    }
+
+    // 4. Stromkreise-Ansicht → „Nur im Schaltplan“ auf allen drei Export-Zeilen.
+    actionSpies.busy = null;
+    planState.nodes = [{ id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } }];
+    planState.planView = 'circuits';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId } of exportRows) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.exportCircuitsHint);
+    }
+
+    // 5. Explizit von usePlannerActions gelieferte disabledReasons werden direkt übernommen.
+    planState.planView = 'detail';
+    actionSpies.disabledReasons = resolvePlannerDisabledReasons({
+      viewMode: 'electric',
+      planView: 'detail',
+      hasActiveNodes: false,
+      busy: null,
+    });
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const { testId } of exportRows) {
+      expect(screen.getByTestId(testId)).toHaveTextContent(PLANNER_DISABLED_COPY.emptyPlanHint);
+    }
   });
 });

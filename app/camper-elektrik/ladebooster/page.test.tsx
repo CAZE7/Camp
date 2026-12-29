@@ -1,11 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { pageByPath } from '@/lib/seo/inventory';
 import { GERAETE, geraetAnker } from '@/lib/seo/ladeboosterGeraete';
 import { pageNodeId } from '@/lib/seo/jsonLd';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { siteNodeId, siteUrl } from '@/lib/site';
 
 import LadeboosterPage from './page';
@@ -71,8 +71,20 @@ describe('Themenseite /camper-elektrik/ladebooster/', () => {
     expect(webApp?.['mainEntityOfPage']).toEqual({
       '@id': pageNodeId('/camper-elektrik/ladebooster/', 'webpage'),
     });
+    const primaryPin = pinCardsForPath(page.path)[0]!;
+    const expectedImageUrl = siteUrl(`/pins/${primaryPin.filename}`);
     expect(webApp?.['dateModified']).toBe(normalizeContentRevision(page.contentRevision!));
-    expect(webApp?.['screenshot']).toBe(siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path));
+    expect(webApp?.['screenshot']).toBe(expectedImageUrl);
+    expect(webPage?.['image']).toEqual([
+      expect.objectContaining({
+        '@type': 'ImageObject',
+        url: expectedImageUrl,
+        contentUrl: expectedImageUrl,
+      }),
+    ]);
+    expect(webPage?.['hasPart']).toEqual(
+      expect.arrayContaining([{ '@id': pageNodeId('/camper-elektrik/ladebooster/', 'webapplication') }])
+    );
     expect(Array.isArray(webApp?.['featureList'])).toBe(true);
     expect((webApp?.['featureList'] as string[]).length).toBeGreaterThan(0);
     expect(webPage?.['mainEntity']).toEqual({

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { usePlannerStore } from './usePlannerStore';
 import type { SizingHandoffState } from '../lib/sizingHandoff';
+import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../lib/domain/converterEfficiency';
 
 describe('usePlannerStore.applySizingHandoff', () => {
   beforeEach(() => {
@@ -91,20 +92,101 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(createdResult.appliedCount).toBe(1);
     expect(createdResult.createdNodeIds).toHaveLength(1);
     const createdBooster = usePlannerStore.getState().nodes.find((n) => n.type === 'dcdcCharger');
+    expect(createdBooster?.data.label).toBe('Ladebooster 99 A');
     expect(createdBooster?.data.amps).toBe(99);
-    expect(createdBooster?.data.efficiency).toBe(90);
+    expect(createdBooster?.data.hours).toBe(5);
+    expect(createdBooster?.data.efficiency).toBe(DEFAULT_CONVERTER_EFFICIENCY_PERCENT.dcdcCharger);
 
     const updatedResult = usePlannerStore.getState().applySizingHandoff({
       ladebooster: {
         ...handoff.ladebooster!,
         sizedCurrentA: 60,
         deviceClass: '60–70-A-Klasse',
+        driveHours: 3.5,
         updatedAt: 2000,
       },
     });
     expect(updatedResult.appliedCount).toBe(1);
     expect(updatedResult.updatedNodeIds).toEqual([createdBooster!.id]);
-    expect(usePlannerStore.getState().nodes.find((n) => n.id === createdBooster!.id)?.data.amps).toBe(60);
+    const updatedBooster = usePlannerStore.getState().nodes.find((n) => n.id === createdBooster!.id);
+    expect(updatedBooster?.data.label).toBe('Ladebooster 60 A');
+    expect(updatedBooster?.data.amps).toBe(60);
+    expect(updatedBooster?.data.hours).toBe(3.5);
+    expect(updatedBooster?.data.efficiency).toBe(DEFAULT_CONVERTER_EFFICIENCY_PERCENT.dcdcCharger);
+
+    // Single-step undo reverts the update back to the created booster values
+    usePlannerStore.getState().undo();
+    const afterFirstUndo = usePlannerStore.getState().nodes.find((n) => n.id === createdBooster!.id);
+    expect(afterFirstUndo?.data.label).toBe('Ladebooster 99 A');
+    expect(afterFirstUndo?.data.amps).toBe(99);
+    expect(afterFirstUndo?.data.hours).toBe(5);
+
+    // Second undo reverts the initial creation
+    usePlannerStore.getState().undo();
+    expect(usePlannerStore.getState().nodes).toHaveLength(0);
+    expect(usePlannerStore.getState().canUndo).toBe(false);
+  });
+
+  it('preserves custom labels, custom efficiency, and guards out-of-range driveHours on ladebooster handoff', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'b2b-1',
+          type: 'dcdcCharger',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Victron Orion-Tr Smart 30A',
+            amps: 30,
+            efficiency: 94,
+            hours: 2,
+          },
+        },
+      ],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      ladebooster: {
+        sizedCurrentA: 50,
+        targetCurrentA: 48,
+        deviceClass: '50-A-Klasse',
+        totalAlternatorLoadA: 90,
+        alternatorUtilizationPercent: 50,
+        alternatorA: 180,
+        batteryAh: 200,
+        chemistry: 'lifepo4',
+        driveHours: 4,
+        updatedAt: 1000,
+      },
+    });
+    expect(result.appliedCount).toBe(1);
+    expect(result.updatedNodeIds).toEqual(['b2b-1']);
+
+    const booster = usePlannerStore.getState().nodes.find((n) => n.id === 'b2b-1');
+    expect(booster?.data.label).toBe('Victron Orion-Tr Smart 30A');
+    expect(booster?.data.amps).toBe(50);
+    expect(booster?.data.efficiency).toBe(94);
+    expect(booster?.data.hours).toBe(4);
+
+    // Out-of-range driveHours (> 24 or < 0) must not overwrite valid hours
+    usePlannerStore.getState().applySizingHandoff({
+      ladebooster: {
+        sizedCurrentA: 70,
+        targetCurrentA: 65,
+        deviceClass: '70-A-Klasse',
+        totalAlternatorLoadA: 110,
+        alternatorUtilizationPercent: 61,
+        alternatorA: 180,
+        batteryAh: 200,
+        chemistry: 'lifepo4',
+        driveHours: 30,
+        updatedAt: 2000,
+      },
+    });
+    const afterInvalidHours = usePlannerStore.getState().nodes.find((n) => n.id === 'b2b-1');
+    expect(afterInvalidHours?.data.amps).toBe(70);
+    expect(afterInvalidHours?.data.hours).toBe(4);
+    expect(afterInvalidHours?.data.label).toBe('Victron Orion-Tr Smart 30A');
+    expect(afterInvalidHours?.data.efficiency).toBe(94);
   });
 
   it('updates existing battery, solar, and heater nodes and flags undersized MPPT controllers', () => {
@@ -700,6 +782,60 @@ describe('usePlannerStore.applySizingHandoff', () => {
     ).toBe(true);
   });
 
+  it('skips mutating edge and emits CABLE_OVERLOAD warning for stale voltageDrop handoff with null recommendedCrossSectionMm2', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Akku', nominalVoltage: 12.8, capacity: 200, role: 'house' },
+        },
+        { id: 'bus-1', type: 'busbar', position: { x: 200, y: 0 }, data: { label: 'Plus Busbar' } },
+      ],
+      edges: [
+        {
+          id: 'e-dc-1',
+          source: 'bat-1',
+          target: 'bus-1',
+          data: { edgeDomain: 'DC_12V', crossSection: 16, fuseSize: 40, length: 10 },
+        },
+      ],
+      plannerErrors: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff(
+      {
+        voltageDrop: {
+          currentA: 200,
+          lengthM: 10,
+          crossSectionMm2: 2.5,
+          dropV: 28.57,
+          dropPercent: 238.1,
+          recommendedCrossSectionMm2: null,
+          verdict: 'kritisch',
+          systemVoltageV: 12,
+          updatedAt: 100,
+        },
+      },
+      0,
+      { targetEdgeId: 'e-dc-1' }
+    );
+
+    expect(result.cableSkippedExceedsStandardRange).toBe(true);
+    expect(result.updatedEdgeIds).toEqual([]);
+    const edge = usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-1');
+    expect(edge?.data?.crossSection).toBe(16);
+    expect(edge?.data?.fuseSize).toBe(40);
+    expect(
+      usePlannerStore
+        .getState()
+        .plannerErrors.some(
+          (e) => e.code === 'CABLE_OVERLOAD' && e.edgeIds.includes('e-dc-1') && e.severity === 'warning'
+        )
+    ).toBe(true);
+  });
+
   it('clamps oversized fuseSize (40 A -> 32 A) when shrinking a 16 mm² edge to 10 mm² via voltageDrop handoff in one undo step', () => {
     usePlannerStore.setState({
       nodes: [
@@ -836,5 +972,126 @@ describe('usePlannerStore.applySizingHandoff', () => {
     expect(inverter?.data.nominalVoltage).toBe(24);
     expect(inverter?.data.systemVoltageV).toBe(24);
     expect(inverter?.data.continuousPower).toBe(2000);
+  });
+
+  it('updates an existing powerstation in place for battery and inverter handoffs in one undo step without duplicating nodes', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'ps-1',
+          type: 'powerstation',
+          position: { x: 300, y: 120 },
+          data: {
+            label: 'EcoFlow DELTA 2 Max',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            continuousPower: 2400,
+            watts: 2400,
+            maxPvVoltage: 60,
+            maxDcOutAmps: 30,
+          },
+        },
+        {
+          id: 'starter-1',
+          type: 'battery',
+          position: { x: 0, y: 120 },
+          data: { label: 'Starterbatterie', capacity: 90, nominalVoltage: 12, role: 'starter' },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff({
+      battery: {
+        recommendedNominalAh: 250,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 50,
+        dailyEnergyWh: 1800,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      inverter: {
+        continuousWatts: 3000,
+        peakSurgeWatts: 6000,
+        dcInputAmps: 270,
+        systemVoltageV: 12,
+        updatedAt: 1001,
+      },
+    });
+
+    expect(result.updatedNodeIds).toEqual(['ps-1']);
+    expect(result.createdNodeIds).toEqual([]);
+    expect(usePlannerStore.getState().nodes).toHaveLength(2);
+
+    const ps = usePlannerStore.getState().nodes.find((n) => n.id === 'ps-1');
+    expect(ps?.data.capacityWh).toBe(3000);
+    expect(ps?.data.chemistry).toBe('LiFePO4');
+    expect(ps?.data.continuousPower).toBe(3000);
+    expect(ps?.data.watts).toBe(3000);
+    expect(ps?.data.surgePower).toBe(6000);
+    expect(ps?.data.nominalVoltage).toBe(12.8);
+
+    // One-step undo restores previous capacityWh and continuousPower
+    usePlannerStore.getState().undo();
+    const revertedPs = usePlannerStore.getState().nodes.find((n) => n.id === 'ps-1');
+    expect(revertedPs?.data.capacityWh).toBe(2048);
+    expect(revertedPs?.data.continuousPower).toBe(2400);
+  });
+
+  it('creates discrete battery and inverter nodes on a powerstation plan when powerstationTarget is discrete', () => {
+    usePlannerStore.setState({
+      nodes: [
+        {
+          id: 'ps-1',
+          type: 'powerstation',
+          position: { x: 300, y: 120 },
+          data: {
+            label: 'EcoFlow DELTA 2 Max',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            continuousPower: 2400,
+            watts: 2400,
+          },
+        },
+      ],
+      edges: [],
+    });
+
+    const result = usePlannerStore.getState().applySizingHandoff(
+      {
+        battery: {
+          recommendedNominalAh: 200,
+          chemistry: 'LiFePO4',
+          systemVoltageV: 12,
+          chargeCurrentA: 40,
+          dailyEnergyWh: 1500,
+          autonomyDays: 2,
+          updatedAt: 1000,
+        },
+        inverter: {
+          continuousWatts: 1600,
+          peakSurgeWatts: 3200,
+          dcInputAmps: 150,
+          systemVoltageV: 12,
+          updatedAt: 1001,
+        },
+      },
+      0,
+      { powerstationTarget: 'discrete' }
+    );
+
+    expect(result.updatedNodeIds).toEqual([]);
+    expect(result.createdNodeIds).toHaveLength(2);
+    expect(usePlannerStore.getState().nodes).toHaveLength(3);
+    const ps = usePlannerStore.getState().nodes.find((n) => n.id === 'ps-1');
+    expect(ps?.data.capacityWh).toBe(2048);
+    expect(ps?.data.continuousPower).toBe(2400);
+    expect(
+      usePlannerStore.getState().nodes.some((n) => n.type === 'battery' && n.data?.role === 'house')
+    ).toBe(true);
+    expect(usePlannerStore.getState().nodes.some((n) => n.type === 'inverter')).toBe(true);
   });
 });

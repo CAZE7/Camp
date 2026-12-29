@@ -18,6 +18,7 @@ import {
   type AriaLabelConfig,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { Map as MapIcon } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import WaterPipeEdge from '../edges/WaterPipeEdge';
@@ -37,14 +38,10 @@ import {
   NODE_TOUCH_MARGIN,
 } from './constants';
 import { usePlannerStore } from '../../store/usePlannerStore';
-import type { ApplySizingHandoffOptions } from '../../store/slices/types';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
-import { useAppStore } from '../../lib/store';
-import { countPendingHandoffs, EMPTY_SIZING_HANDOFF } from '../../lib/sizingHandoff';
 import { handleDomain, type HandleType } from '../../lib/domain/handleDomains';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
 import { SelectionArrangeBar } from './ui/SelectionArrangeBar';
-import { SizingHandoffBar } from './ui/SizingHandoffBar';
 import { useSequentialTapConnect } from './hooks/useSequentialTapConnect';
 import {
   connectionRejectionMessage,
@@ -91,7 +88,11 @@ import { withBauteilAria } from './utils/bauteilAria';
 import { withLeitungAria } from './utils/leitungAria';
 import { BackboneGroupNode } from './ui/BackboneGroupNode';
 import { withNodePresentations } from './ui/NodePresentation';
-import { HANDLE_HIT_TARGET_SCREEN_PX, separateHandleHitTargets } from './utils/handleHitTargets';
+import {
+  MULTIPORT_SIDE_HANDLE_THRESHOLD,
+  resolveHandleHitTargetSpacing,
+  separateHandleHitTargets,
+} from './utils/handleHitTargets';
 import dynamic from 'next/dynamic';
 import { saveFailureNotice } from './utils/saveFailureText';
 import {
@@ -272,20 +273,26 @@ function updateHandleHitTargetOffsets(root: ParentNode, viewportZoom: number) {
   ungroupedHandles.forEach((handle) => {
     removeStylePropertyIfPresent(handle.style, '--planner-hit-offset-x');
     removeStylePropertyIfPresent(handle.style, '--planner-hit-offset-y');
+    removeStylePropertyIfPresent(handle.style, '--planner-hit-target-screen-height');
   });
 
   groups.forEach(({ side, handles }) => {
-    const offsets = separateHandleHitTargets(
-      handles.map(({ center }) => center),
-      HANDLE_HIT_TARGET_SCREEN_PX
-    );
+    const centers = handles.map(({ center }) => center);
+    const spacing = resolveHandleHitTargetSpacing(centers);
+    const offsets = separateHandleHitTargets(centers, spacing);
     const isVerticalSide = side === 'left' || side === 'right';
+    const isMultiportVerticalSide = isVerticalSide && handles.length >= MULTIPORT_SIDE_HANDLE_THRESHOLD;
     const offsetProperty = isVerticalSide ? '--planner-hit-offset-y' : '--planner-hit-offset-x';
     const orthogonalProperty = isVerticalSide ? '--planner-hit-offset-x' : '--planner-hit-offset-y';
     offsets.forEach((offset, index) => {
       const handle = handles[index]?.element;
       if (!handle) return;
       removeStylePropertyIfPresent(handle.style, orthogonalProperty);
+      if (isMultiportVerticalSide) {
+        setStylePropertyIfChanged(handle.style, '--planner-hit-target-screen-height', `${spacing}px`);
+      } else {
+        removeStylePropertyIfPresent(handle.style, '--planner-hit-target-screen-height');
+      }
       if (Math.abs(offset) < 0.5) {
         removeStylePropertyIfPresent(handle.style, offsetProperty);
         return;
@@ -333,7 +340,7 @@ export function resolveHandleAccessibleName(handle: HTMLElement): string {
     if (domain === 'Solar') {
       return id.includes('minus') ? 'PV− Solar Minus' : 'PV+ Solar Plus';
     }
-    if (nodeType === 'ground') return 'PE Masse';
+    if (nodeType === 'ground') return 'GND Masse';
   }
 
   return id.includes('plus')
@@ -612,13 +619,6 @@ export function FlowCanvas() {
   );
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [collidingNodeId, setCollidingNodeId] = useState<string | null>(null);
-  /**
-   * Hinweis „Dachplaner-Daten erkannt“ (Designkonzept 2026-10, Regel 6):
-   * Das war ein Dauerpanel über der Zeichenfläche — auf dem Telefon lag es
-   * über den Trassen und blieb stehen, auch wenn man es gelesen hatte. Jetzt
-   * ein Hinweis mit Schließen, der die Fläche freigibt.
-   */
-  const [handoffDismissed, setHandoffDismissed] = useState(false);
   const connectionAttempt = useRef(false);
   const reconnectingEdgeRef = useRef<Edge | null>(null);
   const reconnectSucceededRef = useRef(false);
@@ -629,6 +629,9 @@ export function FlowCanvas() {
   } | null>(null);
   const isCircuitsViewRef = useRef(false);
   const focusEpochRef = useRef(0);
+  const singleLineProjectorRef = useRef<
+    typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
+  >(null);
 
   const tryFocusTarget = React.useCallback(
     (target: { id: string; elementType: 'node' | 'edge' }, requireMeasured: boolean): Promise<boolean> => {
@@ -648,28 +651,62 @@ export function FlowCanvas() {
           })
         ).then((moved) => moved !== false);
       }
+      const focusEdgeById = (
+        state: ReturnType<typeof usePlannerStore.getState>,
+        resolvedEdgeId: string
+      ): Promise<boolean> => {
+        const edge = [...state.edges, ...state.waterEdges].find((item) => item.id === resolvedEdgeId);
+        if (!edge) return Promise.resolve(false);
+        const source = getNode(edge.source);
+        const targetNode = getNode(edge.target);
+        if (!source || !targetNode) return Promise.resolve(false);
+        if (
+          requireMeasured &&
+          (measuredWidth(source) === undefined ||
+            measuredHeight(source) === undefined ||
+            measuredWidth(targetNode) === undefined ||
+            measuredHeight(targetNode) === undefined)
+        ) {
+          return Promise.resolve(false);
+        }
+        return Promise.resolve(
+          setCenter(
+            (source.position.x + targetNode.position.x) / 2 + 100,
+            (source.position.y + targetNode.position.y) / 2 + 60,
+            { zoom: 1.05, duration: 450 }
+          )
+        ).then((moved) => moved !== false);
+      };
+
       const state = usePlannerStore.getState();
-      const edge = [...state.edges, ...state.waterEdges].find((item) => item.id === target.id);
-      if (!edge) return Promise.resolve(false);
-      const source = getNode(edge.source);
-      const targetNode = getNode(edge.target);
-      if (!source || !targetNode) return Promise.resolve(false);
-      if (
-        requireMeasured &&
-        (measuredWidth(source) === undefined ||
-          measuredHeight(source) === undefined ||
-          measuredWidth(targetNode) === undefined ||
-          measuredHeight(targetNode) === undefined)
-      ) {
-        return Promise.resolve(false);
+      const isElectricSingleLine = state.viewMode === 'electric' && state.planView === 'single-line';
+      if (!isElectricSingleLine) {
+        return focusEdgeById(state, target.id);
       }
-      return Promise.resolve(
-        setCenter(
-          (source.position.x + targetNode.position.x) / 2 + 100,
-          (source.position.y + targetNode.position.y) / 2 + 60,
-          { zoom: 1.05, duration: 450 }
-        )
-      ).then((moved) => moved !== false);
+      const projector = singleLineProjectorRef.current;
+      if (projector) {
+        const resolvedEdgeId =
+          projector(state.nodes, state.edges, state.electricalRevision ?? 0).edgeIdToPrimaryId.get(
+            target.id
+          ) ?? target.id;
+        return focusEdgeById(state, resolvedEdgeId);
+      }
+      return import('./utils/singleLineProjection').then((mod) => {
+        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
+        const latestState = usePlannerStore.getState();
+        const latestIsElectricSingleLine =
+          latestState.viewMode === 'electric' && latestState.planView === 'single-line';
+        const resolvedEdgeId = latestIsElectricSingleLine
+          ? (mod
+              .getMemoizedSingleLineProjection(
+                latestState.nodes,
+                latestState.edges,
+                latestState.electricalRevision ?? 0
+              )
+              .edgeIdToPrimaryId.get(target.id) ?? target.id)
+          : target.id;
+        return focusEdgeById(latestState, resolvedEdgeId);
+      });
     },
     [getNode, setCenter]
   );
@@ -1065,79 +1102,12 @@ export function FlowCanvas() {
     };
   }, [screenToFlowPosition, showConnectionFeedback, fitView, getViewport]);
 
-  const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts);
-  const sizingHandoff = useAppStore((state) => state.sizingHandoff) ?? EMPTY_SIZING_HANDOFF;
-  const hasPendingHandoff =
-    countPendingHandoffs(sizingHandoff) > 0 || (calculatedSolarWatts > 0 && !handoffDismissed);
   const arrangeableSelectedCount = useMemo(() => {
     const domainNodes = viewMode === 'water' ? waterNodes : nodes;
     const domainIds = new Set(domainNodes.map((node) => node.id));
     return selectedNodes.filter((node) => domainIds.has(node.id) && !isPresentationOnlyNode(node)).length;
   }, [viewMode, waterNodes, nodes, selectedNodes]);
   const showSelectionArrangeBar = !phoneChrome && !readOnlyShare && arrangeableSelectedCount >= 2;
-  const showSizingHandoff =
-    viewMode === 'electric' && capabilities.canApplySizingHandoff && hasPendingHandoff;
-
-  const handleApplySizingHandoff = React.useCallback(
-    (options?: ApplySizingHandoffOptions) => {
-      const planner = usePlannerStore.getState();
-      if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
-      const result = planner.applySizingHandoff?.(
-        sizingHandoff,
-        handoffDismissed ? 0 : calculatedSolarWatts,
-        options
-      );
-      useAppStore.getState().clearSizingHandoff?.();
-      setHandoffDismissed(true);
-      if (!result) return;
-      if (result.undersizedMppt.length > 0) {
-        const first = result.undersizedMppt[0]!;
-        planner.setPlannerMessage?.({
-          type: 'error',
-          message: `Werte übernommen — Achtung: ${first.label} (${first.ratedAmps} A) ist unterdimensioniert (mind. ${first.requiredAmps} A).`,
-        });
-      } else if (result.cableSkippedExceedsStandardRange) {
-        planner.setPlannerMessage?.({
-          type: 'error',
-          message:
-            'Kabelübergabe übersprungen: Bei der beibehaltenen Spannung überschreitet die Leitung die zulässige Normreihe.',
-        });
-      } else if (result.appliedCount > 0) {
-        const nodeCount = result.updatedNodeIds.length + result.createdNodeIds.length;
-        const edgeCount = result.updatedEdgeIds.length;
-        const summary =
-          nodeCount > 0 && edgeCount > 0
-            ? `${nodeCount} Bauteil${nodeCount === 1 ? '' : 'e'} und ${edgeCount} Leitung${edgeCount === 1 ? '' : 'en'}`
-            : edgeCount > 0
-              ? `${edgeCount} Leitung${edgeCount === 1 ? '' : 'en'}`
-              : `${nodeCount} Bauteil${nodeCount === 1 ? '' : 'e'}`;
-        const clampedFuse = result.adjustedFuseEdges.find((entry) => entry.clamped);
-        if (clampedFuse) {
-          planner.setPlannerMessage?.({
-            type: 'info',
-            message: `${summary} übernommen — Sicherung wurde zum Leitungsschutz von ${clampedFuse.previousFuseSize} A auf ${clampedFuse.nextFuseSize} A begrenzt (Rückgängig verfügbar).`,
-          });
-        } else {
-          planner.setPlannerMessage?.({
-            type: 'success',
-            message: `${summary} aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).`,
-          });
-        }
-      } else {
-        planner.setPlannerMessage?.({
-          type: 'info',
-          message: 'Leitungsreferenz aus dem Rechner zur Kenntnis genommen.',
-        });
-      }
-    },
-    [calculatedSolarWatts, handoffDismissed, sizingHandoff]
-  );
-
-  const handleDismissSizingHandoff = React.useCallback(() => {
-    if (!selectPlannerCapabilities(usePlannerStore.getState()).canApplySizingHandoff) return;
-    useAppStore.getState().clearSizingHandoff?.();
-    setHandoffDismissed(true);
-  }, []);
   const { onDragOver, onDrop } = usePlannerDragDrop(screenToFlowPosition);
   useSequentialTapConnect(showConnectionFeedback);
 
@@ -1230,7 +1200,7 @@ export function FlowCanvas() {
       cancelled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [pendingFocus, isCircuitsView, nodes, waterNodes, allNodesMeasured, tryFocusTarget]);
+  }, [pendingFocus, isCircuitsView, planView, nodes, waterNodes, allNodesMeasured, tryFocusTarget]);
 
   const [singleLineProjector, setSingleLineProjector] = useState<
     typeof import('./utils/singleLineProjection').getMemoizedSingleLineProjection | null
@@ -1241,6 +1211,7 @@ export function FlowCanvas() {
     let cancelled = false;
     void import('./utils/singleLineProjection').then((mod) => {
       if (!cancelled) {
+        singleLineProjectorRef.current = mod.getMemoizedSingleLineProjection;
         setSingleLineProjector(() => mod.getMemoizedSingleLineProjection);
       }
     });
@@ -1318,8 +1289,33 @@ export function FlowCanvas() {
   // müssen dieselben Schalter bedienen. Der Canvas liest nur noch.
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomainStore = usePlannerStore((state) => state.toggleDomain);
+  const isKabelplanOpen = usePlannerStore((state) => Boolean(state.isKabelplanOpen));
   const activeDomains = React.useMemo(() => new Set<Domain>(activeDomainList), [activeDomainList]);
   const [minimapOpen, setMinimapOpen] = useState(false);
+  const [isShortCanvas, setIsShortCanvas] = useState(false);
+  React.useEffect(() => {
+    const el = canvasWrapperRef.current;
+    if (!el) return;
+    const update = () => {
+      const height = el.clientHeight;
+      if (height > 0) setIsShortCanvas(height < 480);
+    };
+    update();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const compactCanvasControls =
+    !phoneChrome &&
+    ((isKabelplanOpen && viewMode === 'electric' && planView !== 'circuits') || isShortCanvas);
+  const [prevCompactControls, setPrevCompactControls] = useState(compactCanvasControls);
+  if (prevCompactControls !== compactCanvasControls) {
+    setPrevCompactControls(compactCanvasControls);
+    if (compactCanvasControls) {
+      setMinimapOpen(false);
+    }
+  }
   React.useEffect(() => {
     const handleToggleMinimap = () => setMinimapOpen((open) => !open);
     window.addEventListener('planner-toggle-minimap', handleToggleMinimap);
@@ -1777,7 +1773,7 @@ export function FlowCanvas() {
         </div>
       )}
 
-      {viewMode === 'electric' && nodes.length === 0 && (
+      {viewMode === 'electric' && !isCircuitsView && nodes.length === 0 && (
         <EmptyState
           className="pb-44 sm:pb-28 lg:pb-0"
           title={
@@ -1845,7 +1841,8 @@ export function FlowCanvas() {
         ) : (
           <div
             ref={canvasWrapperRef}
-            className="de-canvas relative h-full w-full flex-1"
+            tabIndex={-1}
+            className="de-canvas relative h-full w-full flex-1 focus-visible:outline-offset-[-2px]"
             data-planner-mode={plannerMode}
             data-plan-view={viewMode === 'electric' ? planView : 'water'}
           >
@@ -1976,14 +1973,47 @@ export function FlowCanvas() {
               {!phoneChrome && (
                 <Controls
                   showInteractive={false}
-                  className="planner-controls !bottom-32 overflow-hidden rounded border border-border md:!bottom-14"
+                  position={compactCanvasControls ? 'bottom-right' : 'bottom-left'}
+                  orientation={compactCanvasControls ? 'horizontal' : 'vertical'}
+                  className={
+                    compactCanvasControls
+                      ? 'planner-controls planner-controls--compact !right-12 !bottom-3 !left-auto !m-0 overflow-hidden rounded border border-border'
+                      : 'planner-controls !bottom-32 overflow-hidden rounded border border-border md:!bottom-14'
+                  }
                 />
               )}
+              {!phoneChrome && compactCanvasControls && rawNodes.length > 0 && (
+                <Panel
+                  position="bottom-right"
+                  className="planner-minimap-toggle-panel !right-[192px] !bottom-3 !left-auto !m-0"
+                >
+                  <button
+                    type="button"
+                    data-testid="minimap-toggle"
+                    aria-expanded={minimapOpen}
+                    aria-label={minimapOpen ? 'Übersicht ausblenden' : 'Übersicht einblenden'}
+                    title="Übersicht"
+                    onClick={() => setMinimapOpen((open) => !open)}
+                    className={`inline-flex !h-9 !min-h-9 items-center gap-1.5 rounded border px-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
+                      minimapOpen
+                        ? 'border-copper bg-copper/10 text-copper'
+                        : 'border-border bg-surface-raised text-foreground hover:bg-surface-hover'
+                    }`}
+                  >
+                    <MapIcon size={14} aria-hidden="true" />
+                    <span>Übersicht</span>
+                  </button>
+                </Panel>
+              )}
               <TouchZoomFix />
-              {!phoneChrome && rawNodes.length > 0 && (
+              {!phoneChrome && rawNodes.length > 0 && (!compactCanvasControls || minimapOpen) && (
                 <MiniMap
-                  position="bottom-left"
-                  className={`planner-minimap !bottom-32 !left-16 hidden overflow-hidden rounded border border-border lg:!bottom-14 lg:block ${minimapOpen ? 'planner-minimap--open' : ''}`}
+                  position={compactCanvasControls ? 'bottom-right' : 'bottom-left'}
+                  className={
+                    compactCanvasControls
+                      ? 'planner-minimap planner-minimap--compact planner-minimap--open !right-12 !bottom-14 !left-auto !m-0 overflow-hidden rounded border border-border'
+                      : `planner-minimap !bottom-32 !left-16 hidden overflow-hidden rounded border border-border lg:!bottom-14 lg:block ${minimapOpen ? 'planner-minimap--open' : ''}`
+                  }
                   ariaLabel="Miniaturübersicht des Plans"
                   nodeColor={(node) =>
                     isPresentationOnlyNode(node)
@@ -2122,32 +2152,18 @@ export function FlowCanvas() {
                 </Panel>
               )}
 
-              {(showSelectionArrangeBar || showSizingHandoff) && (
+              {showSelectionArrangeBar && (
                 <Panel
                   position="bottom-center"
                   className="pointer-events-none mb-4 flex flex-col items-center gap-2"
                 >
-                  {showSelectionArrangeBar && (
-                    <div className="pointer-events-auto">
-                      <SelectionArrangeBar
-                        selectedCount={arrangeableSelectedCount}
-                        onAlign={alignSelectedNodes}
-                        onDistribute={distributeSelectedNodes}
-                      />
-                    </div>
-                  )}
-                  {showSizingHandoff && (
-                    <div className="pointer-events-auto w-[min(36rem,calc(100vw-2rem))]">
-                      <SizingHandoffBar
-                        handoff={sizingHandoff}
-                        calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
-                        nodes={nodes}
-                        edges={edges}
-                        onApply={handleApplySizingHandoff}
-                        onDismiss={handleDismissSizingHandoff}
-                      />
-                    </div>
-                  )}
+                  <div className="pointer-events-auto">
+                    <SelectionArrangeBar
+                      selectedCount={arrangeableSelectedCount}
+                      onAlign={alignSelectedNodes}
+                      onDistribute={distributeSelectedNodes}
+                    />
+                  </div>
                 </Panel>
               )}
             </ReactFlow>

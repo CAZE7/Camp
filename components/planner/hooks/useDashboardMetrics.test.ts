@@ -695,6 +695,33 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
     expect(result.current.energyBalance.status).toBe('self_sustaining');
   });
 
+  it('synchronisiert Region und Monat zwischen Solar-Faktor und energyBalance (Mitteleuropa Dez = 0,63)', () => {
+    const nodes: Node[] = [
+      { id: 'b1', type: 'battery', data: { capacity: 200, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
+      { id: 's1', type: 'solar', data: { watts: 400, voltage: 20, amps: 20 }, position: { x: 0, y: 0 } },
+      { id: 'c1', type: 'consumer', data: { watts: 60, hours: 10 }, position: { x: 0, y: 0 } },
+    ];
+
+    const { result, rerender } = renderHook(
+      ({ regionId, month }: { regionId: 'central_europe' | 'southern_europe'; month: 6 | 12 }) =>
+        useDashboardMetrics(nodes, emptyEdges, 'summer', 0, { regionId, month }),
+      {
+        initialProps: {
+          regionId: 'central_europe' as 'central_europe' | 'southern_europe',
+          month: 12 as 6 | 12,
+        },
+      }
+    );
+
+    expect(result.current.energyBalance.assumptions.yieldKwhPerKwpDay).toBe(0.63);
+    // 20 A * (0.63 / 4.20) = 3.0 A
+    expect(result.current.totalSolarAmps).toBeCloseTo(3.0, 4);
+
+    rerender({ regionId: 'southern_europe', month: 12 });
+    expect(result.current.energyBalance.assumptions.yieldKwhPerKwpDay).toBe(1.8);
+    expect(result.current.totalSolarAmps).toBeCloseTo(20 * (1.8 / 4.2), 4);
+  });
+
   it('berücksichtigt integrierten AC-Lader eines Kombi-Wechselrichters (MultiPlus 70 A) in der Ladezeit', () => {
     const nodes: Node[] = [
       {
@@ -1275,6 +1302,144 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       expect(result.current.energyBalance.assumptions.winterHeaterFactorApplied).toBe(true);
       expect(result.current.energyBalance.recharge.b2bDrivingAh).toBeGreaterThan(0);
       expect(result.current.energyBalance.recharge.shoreAcAh).toBeGreaterThan(0);
+    });
+
+    it('includes powerstation chargerAmps in totalChargerAmps and chargingTimeStr', () => {
+      const nodes: Node[] = [
+        {
+          id: 'ps-1',
+          type: 'powerstation',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'EcoFlow DELTA 2 Max',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12,
+            chargerAmps: 100,
+          },
+        },
+      ];
+      // nominalVoltage = 12 V (Powerstation-Systemspannung seit #985):
+      // nominalCapacityAh = 2048 / 12 = 170,67 Ah; totalChargerAmps = 100 A
+      // chargingTime = (170.67 / 100) * 1.15 = 1.96 -> "2.0 Stunden"
+      const { result } = renderHook(() => useDashboardMetrics(nodes, emptyEdges, 'summer', 0));
+      expect(result.current.chargingTimeStr).toBe('2.0 Stunden');
+
+      // Ohne chargerAmps wird kein Ladegerät gemeldet
+      const nodesWithoutCharger: Node[] = [
+        {
+          id: 'ps-1',
+          type: 'powerstation',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Powerstation ohne AC-Lader',
+            capacityWh: 2048,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12,
+          },
+        },
+      ];
+      const { result: noChargerResult } = renderHook(() =>
+        useDashboardMetrics(nodesWithoutCharger, emptyEdges, 'summer', 0)
+      );
+      expect(noChargerResult.current.chargingTimeStr).toBe('Kein Ladegerät');
+    });
+
+    it('erkennt doppelte Wasser-Verbraucher bei syncToEnergyBalance (Pumpe/Boiler mit und ohne Label) und ignoriert Gas-Boiler sowie unsynchronisierte Knoten (L671–L687)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        {
+          id: 'manual-pump',
+          type: 'consumer',
+          position: { x: 100, y: 0 },
+          data: { label: 'Druckwasserpumpe', watts: 60, hours: 0.5 },
+        },
+        {
+          id: 'manual-boiler',
+          type: 'consumer230v',
+          position: { x: 200, y: 0 },
+          data: { label: 'Warmwasser-Boiler', watts: 300, hours: 1 },
+        },
+      ];
+      const waterNodes: Node[] = [
+        // Nicht synchronisiert -> wird übersprungen
+        {
+          id: 'w-nosync',
+          type: 'pump',
+          position: { x: 0, y: 0 },
+          data: { label: 'Ignorierte Pumpe', syncToEnergyBalance: false, powerWatts: 50 },
+        },
+        // Synchronisierte Pumpe MIT Label -> Duplikat-Hinweis mit eigenem Label
+        {
+          id: 'w-pump-named',
+          type: 'pump',
+          position: { x: 0, y: 0 },
+          data: { label: 'Shurflo', syncToEnergyBalance: true, powerWatts: 60, runtimeMinutesPerDay: 30 },
+        },
+        // Synchronisierte Pumpe OHNE Label -> Fallback-Label 'Wasserpumpe'
+        {
+          id: 'w-pump-unnamed',
+          type: 'pump',
+          position: { x: 0, y: 0 },
+          data: { syncToEnergyBalance: true, powerWatts: 40, runtimeMinutesPerDay: 15 },
+        },
+        // Synchronisierter elektrischer Boiler MIT Label -> Duplikat-Hinweis
+        {
+          id: 'w-boiler-elec',
+          type: 'boiler',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Elgena KB6',
+            syncToEnergyBalance: true,
+            boilerHeatSource: 'electric_230v',
+            powerWatts: 200,
+            runtimeMinutesPerDay: 60,
+          },
+        },
+        // Synchronisierter elektrischer Boiler OHNE Label -> Fallback-Label 'Boiler'
+        {
+          id: 'w-boiler-unnamed',
+          type: 'boiler',
+          position: { x: 0, y: 0 },
+          data: {
+            syncToEnergyBalance: true,
+            boilerHeatSource: 'electric_12v',
+            powerWatts: 0,
+          },
+        },
+        // Synchronisierter Gas-Boiler -> NICHT elektrisch, kein Duplikat-Hinweis
+        {
+          id: 'w-boiler-gas',
+          type: 'boiler',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Truma Gasboiler',
+            syncToEnergyBalance: true,
+            boilerHeatSource: 'gas',
+            powerWatts: 10,
+          },
+        },
+      ];
+
+      const { result } = renderHook(() =>
+        useDashboardMetrics(nodes, emptyEdges, 'summer', 0, undefined, waterNodes)
+      );
+      const dups = result.current.duplicateWaterLoads;
+      expect(
+        dups.map((d) => ({ id: d.waterNodeId, type: d.waterNodeType, label: d.waterNodeLabel }))
+      ).toEqual([
+        { id: 'w-pump-named', type: 'pump', label: 'Shurflo' },
+        { id: 'w-pump-unnamed', type: 'pump', label: 'Wasserpumpe' },
+        { id: 'w-boiler-elec', type: 'boiler', label: 'Elgena KB6' },
+        { id: 'w-boiler-unnamed', type: 'boiler', label: 'Boiler' },
+      ]);
+      expect(dups[0]?.matchingElectricNodeIds).toEqual(['manual-pump']);
+      expect(dups[2]?.matchingElectricNodeIds).toEqual(['manual-boiler']);
     });
   });
 });

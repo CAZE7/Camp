@@ -182,9 +182,10 @@ describe('verificationReportFor — der Plan wird geprüft, nicht geglättet', (
     // NORM_CORE-Profil aktiv, damit kein Lauf wie eine Abnahme aussieht)
     // + AMP-007-main-switch-ampacity + AMP-008-transfer-switch-ampacity
     // + AMP-009-ac-input-limit + AMP-010-busbar-ampacity + AMP-011-shunt-ampacity
+    // + AMP-012-powerstation-dc-out
     // + TOPO-006-dc-return-path + NET-004-ac-backfeed
     // + TOPO-007-ebl-trennrelais-loop + TOPO-008-ebl-internal-shunt-conflict.
-    expect(report.coverage.rulesApplied).toBe(39);
+    expect(report.coverage.rulesApplied).toBe(40);
   });
 
   it('ist deterministisch (gleicher Plan ⇒ gleiches Zertifikat)', () => {
@@ -256,13 +257,16 @@ describe('verificationReportFor — der Plan wird geprüft, nicht geglättet', (
   });
 
   it('meldet die Energiebilanz-Lücke und die 230-V-Modellgrenzen als Hinweise ohne Fokus', () => {
-    // Der Landstrom-Plan hat keine Aufbaubatterie: Die Engine sagt das als
-    // »nicht entscheidbar« — sie erfindet keine Kapazität und meldet auch
-    // keinen Pass. Zusätzlich weist NET-003 je Gruppe aus, was das
-    // Single-Line-Modell an 230 V NICHT prüfen kann. Anklickbar ist keiner
-    // dieser Hinweise (sie betreffen den Plan, kein Bauteil).
+    // Der Landstrom-Plan hat keinen Massepunkt (GND-001-Verstoß im Fahrzeugkontext)
+    // und keine Aufbaubatterie: Die Engine sagt das als »nicht entscheidbar« —
+    // sie erfindet keine Kapazität und meldet auch keinen Pass. Zusätzlich weist
+    // NET-003 je Gruppe aus, was das Single-Line-Modell an 230 V NICHT prüfen kann.
+    // Anklickbar ist keiner dieser Hinweise (sie betreffen den Plan, kein Bauteil).
     const warnings = verificationWarnings(plan(shorePlan()));
-    expect(warnings).toHaveLength(4);
+    expect(warnings).toHaveLength(5);
+    const chassisBond = warnings.filter((w) => w.ruleId === 'GND-001-chassis-bond-cross-section');
+    expect(chassisBond).toHaveLength(1);
+    expect(chassisBond[0]?.focusId).toBeUndefined();
     const energy = warnings.filter((w) => w.ruleId === 'PWR-001-energy-balance');
     expect(energy).toHaveLength(1);
     expect(energy[0]?.type).toBe('info');

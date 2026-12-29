@@ -5,6 +5,7 @@ import { buildConductionGraph } from './graph';
 import {
   CHASSIS_BOND_MIN_MM2,
   MAX_RCD_RESIDUAL_CURRENT_A,
+  analyseAcProtectionChains,
   checkAcBackfeed,
   checkChassisBond,
   checkIslandFaultLoop,
@@ -193,10 +194,64 @@ describe('lib/verify/protection — GND-001 (Masseanbindung)', () => {
     expect(floatingInverter.events[0]?.severity).toBe('CODE_VIOLATION');
   });
 
-  it('lässt 230-V-Pläne ohne Massepunkt (Einleiter-Modell, NET-003) und stationäre Pläne unbeanstandet', () => {
-    const noGround = checkChassisBond(contextOf(shorePlan()));
-    expect(noGround.status).toBe('PASS');
-    expect(noGround.evaluatedEntities).toBe(0);
+  it('meldet FAIL bei 230-V-Plänen ohne Massepunkt in VEHICLE- und MARINE-Kontexten', () => {
+    for (const ctx of ['VEHICLE', 'MARINE'] as const) {
+      for (const fixture of [shorePlan(), islandPlan()]) {
+        const passContext: PassContext = {
+          nodes: fixture.nodes,
+          edges: fixture.edges,
+          graph: buildConductionGraph(fixture.nodes, fixture.edges, { context: ctx }),
+          options: verificationOptions({ context: ctx }),
+        };
+        const check = checkChassisBond(passContext);
+        expect(check.status, ctx).toBe('FAIL');
+        expect(check.evaluatedEntities, ctx).toBe(1);
+        expect(check.events).toHaveLength(1);
+        const event = check.events[0];
+        expect(event?.severity).toBe('CODE_VIOLATION');
+        expect(event?.entity).toEqual({ kind: 'system', id: 'chassis-bond' });
+        expect(event?.calculatedValue).toBe(0);
+        expect(event?.allowedLimit).toBe(CHASSIS_BOND_MIN_MM2);
+        expect(event?.unit).toBe('mm²');
+        expect(event?.message).toContain('ohne Massepunkt');
+        expect(event?.message).toContain('kein Massepunkt');
+        expect(event?.autoFixRemedy).toContain('Massepunkt');
+        expect(event?.autoFixRemedy).toContain('16 mm²');
+      }
+    }
+  });
+
+  it('verbessert das Ergebnis nicht, wenn ein unangeschlossener Massepunkt aus einem 230-V-Plan entfernt wird', () => {
+    const withUnconnectedGround: FixturePlan = {
+      nodes: [...shorePlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],
+      edges: [...shorePlan().edges],
+    };
+    const before = checkChassisBond(contextOf(withUnconnectedGround));
+    const after = checkChassisBond(contextOf(shorePlan()));
+    expect(before.status).toBe('FAIL');
+    expect(after.status).toBe('FAIL');
+    expect(before.events[0]?.message).toContain('ohne angeschlossene Masseleitung');
+    expect(after.events[0]?.message).toContain('ohne Massepunkt');
+  });
+
+  it('lässt reine DC-Pläne ohne Massepunkt und stationäre 230-V-Pläne unbeanstandet', () => {
+    const dcWithoutGround: FixturePlan = {
+      nodes: healthyDcPlan().nodes.filter((node) => node.type !== 'ground'),
+      edges: withoutEdge(healthyDcPlan(), 'e-bond').edges,
+    };
+    const dcCheck = checkChassisBond(contextOf(dcWithoutGround));
+    expect(dcCheck.status).toBe('PASS');
+    expect(dcCheck.evaluatedEntities).toBe(0);
+
+    const stationaryNoGround: PassContext = {
+      nodes: shorePlan().nodes,
+      edges: shorePlan().edges,
+      graph: buildConductionGraph(shorePlan().nodes, shorePlan().edges, { context: 'STATIONARY' }),
+      options: verificationOptions({ context: 'STATIONARY' }),
+    };
+    const checkNoGround = checkChassisBond(stationaryNoGround);
+    expect(checkNoGround.status).toBe('PASS');
+    expect(checkNoGround.evaluatedEntities).toBe(0);
 
     const floatingStationary: FixturePlan = {
       nodes: [...shorePlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],
@@ -636,6 +691,117 @@ describe('lib/verify/protection — RCD-005 (Abschaltbedingung)', () => {
     expect(prospectiveIkOf({ prospectiveIkA: 1500, acCurrentA: 16 })).toBe(1500);
     expect(prospectiveIkOf({ prospectiveIkA: 0, acCurrentA: 16 })).toBeUndefined();
     expect(prospectiveIkOf(undefined)).toBeUndefined();
+  });
+
+  it('meldet UNVERIFIABLE mit breaking-capacity-reach-Hinweis für 1-kA-C16-FI/LS ohne angegebenen prospectiveIkA', () => {
+    const plan = shoreWith(
+      { rating: 16, hasRcd: false },
+      {
+        crossSection: 2.5,
+        length: 1.5,
+        fuseSize: 16,
+        acProtection: { kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 1, poles: 2 },
+      }
+    );
+    const check = checkLoopImpedance(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.ruleId).toBe('RCD-005-loop-impedance');
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+    expect(check.events[0]?.autoFixRemedy).toContain('Messwert');
+    expect(check.events[0]?.message).toContain('Reichweitengrenze');
+  });
+
+  it('meldet CRITICAL_SAFETY für schwache 150-A-Landstrom-Einspeisung an 2,0 m / 2,5 mm² mit C16-LS', () => {
+    const plan = shoreWith(
+      { rating: 16, hasRcd: false, prospectiveIkA: 150 },
+      {
+        crossSection: 2.5,
+        length: 2.0,
+        fuseSize: 16,
+        acProtection: { kind: 'mcb', characteristic: 'C', breakingCapacityKA: 6, poles: 2 },
+      }
+    );
+    const check = checkLoopImpedance(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.ruleId).toBe('RCD-005-loop-impedance');
+    expect(check.events[0]?.kind).toBe('VIOLATION');
+    expect(check.events[0]?.severity).toBe('CRITICAL_SAFETY');
+    expect(check.events[0]?.calculatedValue).toBeCloseTo(230 / 150 + 0.028, 4);
+    expect(check.events[0]?.allowedLimit).toBeCloseTo((2 / 3) * (230 / 160), 4);
+    expect(check.events[0]?.unit).toBe('Ω');
+  });
+
+  it('meldet UNVERIFIABLE bei fehlendem AC-Schutzorgan-Datenblatt (descriptorAssumed) trotz ok-with-assumption', () => {
+    const plan = shoreWith(
+      { rating: 16, hasRcd: true },
+      {
+        crossSection: 2.5,
+        length: 2.0,
+        fuseSize: 16,
+        acProtection: undefined,
+      }
+    );
+    const check = checkLoopImpedance(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]?.ruleId).toBe('RCD-005-loop-impedance');
+    expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
+    expect(check.events[0]?.message).toContain('Annahme mangels Datenblatt');
+    expect(check.events[0]?.autoFixRemedy).toContain('Schutzorgan-Datenblatt');
+  });
+
+  it('behält bei zwei AC-Versorgungspfaden den Pfad mit breaking-capacity-reach statt ihn hinter einem sauberen Pfad zu verbergen', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore-declared', 'shorePower', {
+          label: 'Landstrom gemessen',
+          rating: 16,
+          hasRcd: true,
+          systemForm: 'TN-S',
+          prospectiveIkA: 500,
+        }),
+        fixtureNode('shore-unknown-ik', 'shorePower', {
+          label: 'Landstrom ungemessen',
+          rating: 16,
+          hasRcd: true,
+          systemForm: 'TN-S',
+        }),
+        fixtureNode('bus1', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 1000, hours: 1 }),
+      ],
+      edges: [
+        fixtureEdge('e-declared-bus', 'shore-declared', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-unknown-bus', 'shore-unknown-ik', 'plus', 'bus1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-bus-load', 'bus1', 'plus', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'C', breakingCapacityKA: 1, poles: 2 },
+        }),
+      ],
+    };
+    const check = checkLoopImpedance(contextOf(plan));
+    expect(check.status).toBe('UNPROVABLE');
+    const branchEvent = check.events.find((event) => event.entity.id === 'e-bus-load');
+    expect(branchEvent).toBeDefined();
+    expect(branchEvent?.kind).toBe('UNVERIFIABLE');
+    expect(branchEvent?.autoFixRemedy).toContain('Messwert');
+    expect(branchEvent?.message).toContain('Reichweitengrenze');
   });
 });
 
@@ -2101,5 +2267,460 @@ describe('lib/verify/protection — ATS-Isolation für RCD-002 und NET-002', () 
     const rcdTypeCheck = checkRcdType(contextOf(plan));
     expect(rcdTypeCheck.status).toBe('PASS');
     expect(rcdTypeCheck.events).toEqual([]);
+  });
+
+  it('RCD-005: meldet UNVERIFIABLE (inverter-limited) am batteriegespeisten 2400-W-Powerstation-AC-Ausgang', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          continuousPower: 2400,
+          neutralEarthBond: 'never',
+          hasRcd: false,
+        }),
+        fixtureNode('load1', 'consumer230v', { label: 'Kaffeemaschine', watts: 1200, loadClass: 'II' }),
+      ],
+      edges: [
+        fixtureEdge('e-ps-load', 'ps1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+
+    const loopCheck = checkLoopImpedance(contextOf(plan));
+    expect(loopCheck.status).toBe('UNPROVABLE');
+    expect(
+      loopCheck.events.some(
+        (event) =>
+          event.ruleId === 'RCD-005-loop-impedance' &&
+          event.kind === 'UNVERIFIABLE' &&
+          event.entity.id === 'e-ps-load' &&
+          event.message.includes('inverter-limited')
+      )
+    ).toBe(true);
+  });
+});
+
+describe('lib/verify/protection — ATS-Isolation für RCD-001, RCD-003 und RCD-005', () => {
+  const rcdA = {
+    kind: 'rcbo' as const,
+    residualType: 'A' as const,
+    characteristic: 'B' as const,
+    breakingCapacityKA: 6,
+    poles: 2 as const,
+  };
+  const rcdB = {
+    kind: 'rcbo' as const,
+    residualType: 'B' as const,
+    characteristic: 'B' as const,
+    breakingCapacityKA: 6,
+    poles: 2 as const,
+  };
+  const mcbB = {
+    kind: 'mcb' as const,
+    characteristic: 'B' as const,
+    breakingCapacityKA: 6,
+    poles: 2 as const,
+  };
+
+  function dualSourceAtsPlan(
+    atsData: Record<string, unknown>,
+    options: { inverterSideRcd?: boolean } = {}
+  ): FixturePlan {
+    return {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S', hasRcd: false }),
+        fixtureNode('fi', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('shoreLoad', 'consumer230v', { label: 'Heizlüfter', watts: 2000 }),
+        fixtureNode('chg1', 'acBatteryCharger', { label: 'AC-Lader', amps: 20 }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 1000,
+          neutralEarthBond: 'dynamic',
+          hasRcd: false,
+        }),
+        fixtureNode('ats1', 'transferSwitch', atsData),
+        fixtureNode('islandLoad', 'consumer230v', { label: 'Steckdose Insel', watts: 500 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-fi', 'shore1', 'plus', 'fi', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: rcdA,
+        }),
+        fixtureEdge('e-fi-shoreLoad', 'fi', 'plus', 'shoreLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: mcbB,
+        }),
+        fixtureEdge('e-fi-chg', 'fi', 'plus', 'chg1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: mcbB,
+        }),
+        fixtureEdge('e-fi-ats', 'fi', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          ...(options.inverterSideRcd ? { acProtection: rcdB } : {}),
+        }),
+        fixtureEdge('e-ats-island', 'ats1', 'ac_out', 'islandLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          ...(options.inverterSideRcd ? {} : { acProtection: rcdB }),
+        }),
+      ],
+    };
+  }
+
+  it('verriegelte ATS verhindert Phantompfade über ac_shore_in ↔ ac_inv_in für RCD-001, RCD-003 und RCD-005', () => {
+    const ctx = contextOf(dualSourceAtsPlan({ label: 'ATS', transferSwitchAmps: 16, interlocked: true }));
+
+    // Landstrom-Last und AC-Lader sehen nur Landstrom, niemals den Wechselrichter.
+    const chains = analyseAcProtectionChains(ctx);
+    const shoreLoadChain = chains.find((c) => c.consumerId === 'shoreLoad');
+    expect(shoreLoadChain?.status).toBe('satisfied');
+    expect(shoreLoadChain?.paths.every((p) => !p.nodeIds.includes('inv1'))).toBe(true);
+
+    const chgChain = chains.find((c) => c.consumerId === 'chg1');
+    expect(chgChain?.status).toBe('satisfied');
+    expect(chgChain?.paths.every((p) => !p.nodeIds.includes('inv1'))).toBe(true);
+
+    // Insel-Last hinter ac_out sieht weiterhin beide Quellen (Landstrom und WR).
+    const islandChain = chains.find((c) => c.consumerId === 'islandLoad');
+    expect(islandChain?.status).toBe('satisfied');
+    expect(islandChain?.paths.some((p) => p.nodeIds.includes('shore1'))).toBe(true);
+    expect(islandChain?.paths.some((p) => p.nodeIds.includes('inv1'))).toBe(true);
+
+    expect(checkRcdCoverage(ctx).status).toBe('PASS');
+    expect(checkRcdPosition(ctx).status).toBe('PASS');
+
+    // RCD-005 auf e-fi-shoreLoad darf nicht wegen eines Phantompfads zu inv1 UNPROVABLE werden.
+    const loopCheck = checkLoopImpedance(ctx);
+    const shoreLoadLoopEvents = loopCheck.events.filter((e) => e.entity.id === 'e-fi-shoreLoad');
+    expect(shoreLoadLoopEvents).toEqual([]);
+  });
+
+  it('prüft Insel-Last hinter ac_out weiterhin gegen ungeschützte WR-Speisung (RCD-001/RCD-003)', () => {
+    const plan = dualSourceAtsPlan({ label: 'ATS', transferSwitchAmps: 16, interlocked: true });
+    // Entferne den FI hinter der ATS: islandLoad ist nun ab inv1 ungeschützt, shoreLoad bleibt geschützt.
+    const unprotectedIslandPlan: FixturePlan = {
+      nodes: plan.nodes,
+      edges: plan.edges.map((edge) =>
+        edge.id === 'e-ats-island'
+          ? fixtureEdge('e-ats-island', 'ats1', 'ac_out', 'islandLoad', 'plus', {
+              edgeDomain: 'AC_230V',
+              crossSection: 2.5,
+              length: 2,
+              fuseSize: 16,
+            })
+          : edge
+      ),
+    };
+    const ctx = contextOf(unprotectedIslandPlan);
+    const rcd001 = checkRcdCoverage(ctx);
+    expect(rcd001.status).toBe('FAIL');
+    expect(rcd001.events.map((e) => e.entity.id)).toEqual(['islandLoad']);
+
+    const rcd003 = checkRcdPosition(ctx);
+    expect(rcd003.status).toBe('FAIL');
+    expect(rcd003.events.map((e) => e.entity.id)).toEqual(['islandLoad']);
+  });
+
+  it('behält bei nicht verriegelter oder unkonfigurierter ATS konservative Kopplung für RCD-001, RCD-003 und RCD-005', () => {
+    for (const atsData of [
+      { label: 'ATS offen', transferSwitchAmps: 16, interlocked: false },
+      { label: 'ATS unkonfiguriert', transferSwitchAmps: 16 },
+    ]) {
+      const ctx = contextOf(dualSourceAtsPlan(atsData));
+      const rcd001 = checkRcdCoverage(ctx);
+      expect(rcd001.status).toBe('FAIL');
+      expect(rcd001.events.some((e) => e.entity.id === 'shoreLoad' && e.severity === 'CRITICAL_SAFETY')).toBe(
+        true
+      );
+
+      const rcd003 = checkRcdPosition(ctx);
+      expect(rcd003.status).toBe('FAIL');
+      expect(rcd003.events.some((e) => e.entity.id === 'shoreLoad' && e.severity === 'CRITICAL_SAFETY')).toBe(
+        true
+      );
+
+      const loopCheck = checkLoopImpedance(ctx);
+      expect(
+        loopCheck.events.some((e) => e.entity.id === 'e-fi-shoreLoad' && e.kind === 'UNVERIFIABLE')
+      ).toBe(true);
+    }
+  });
+});
+
+describe('lib/verify/protection — RCD-005 Multi-Quellen-Ranking, Tie-Breaker und ATS-Port-Grenzen', () => {
+  it('RCD-005: wählt strengstes Verdikt über mehrere AC-Quellen inkl. prospectiveIkA- und zsEstimateOhm-Tie-Breakern', () => {
+    // 1) Zwei Landstromquellen mit unterschiedlichem prospectiveIkA -> beide breaking-capacity-fail,
+    //    Tie-Breaker wählt das höhere I_k (sowohl aufsteigend als auch absteigend)
+    const makeBreakingTiePlan = (ik1: number, ik2: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('shore1', 'shorePower', {
+          label: 'Landstrom A',
+          systemForm: 'TN-S',
+          prospectiveIkA: ik1,
+        }),
+        fixtureNode('shore2', 'shorePower', {
+          label: 'Landstrom B',
+          systemForm: 'TN-S',
+          prospectiveIkA: ik2,
+        }),
+        fixtureNode('bus', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('sock', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'shore1', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+        }),
+        fixtureEdge('e-s2', 'shore2', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+        }),
+        fixtureEdge('e-load', 'bus', 'plus', 'sock', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 0.1, poles: 2 },
+        }),
+      ],
+    });
+    const bkAsc = checkLoopImpedance(contextOf(makeBreakingTiePlan(800, 2000)));
+    const bkDesc = checkLoopImpedance(contextOf(makeBreakingTiePlan(2000, 800)));
+    expect(bkAsc.status).toBe('FAIL');
+    expect(bkDesc.status).toBe('FAIL');
+
+    // 2) Zwei Landstromquellen mit unterschiedlicher Zuleitungslänge -> beide fail,
+    //    Tie-Breaker wählt das höhere zsEstimateOhm
+    const makeFailZsTiePlan = (len1: number, len2: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom A', systemForm: 'TN-S' }),
+        fixtureNode('shore2', 'shorePower', { label: 'Landstrom B', systemForm: 'TN-S' }),
+        fixtureNode('bus', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('sock', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'shore1', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: len1,
+        }),
+        fixtureEdge('e-s2', 'shore2', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: len2,
+        }),
+        fixtureEdge('e-load', 'bus', 'plus', 'sock', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 80,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'C', poles: 2 },
+        }),
+      ],
+    });
+    expect(checkLoopImpedance(contextOf(makeFailZsTiePlan(20, 60))).status).toBe('FAIL');
+    expect(checkLoopImpedance(contextOf(makeFailZsTiePlan(60, 20))).status).toBe('FAIL');
+
+    // 3) Zwei Landstromquellen im Borderline-Bereich (Z_s zwischen Z_s,max und U0/Ia) -> Borderline-Tie-Breaker
+    //    MCB B16: Ia = 80 A -> U0/Ia = 2.875 Ω, Zs_max = 1.917 Ω. Upstream 0.8 Ω + Leitung ~1.5 Ω -> 2.3 Ω (borderline)
+    const makeBorderlineTiePlan = (len1: number, len2: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom A', systemForm: 'TN-S' }),
+        fixtureNode('shore2', 'shorePower', { label: 'Landstrom B', systemForm: 'TN-S' }),
+        fixtureNode('bus', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('sock', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'shore1', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: len1,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-s2', 'shore2', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: len2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-load', 'bus', 'plus', 'sock', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 120,
+          fuseSize: 6,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    });
+    const borderCheck = checkLoopImpedance(contextOf(makeBorderlineTiePlan(6, 12)));
+    expect(borderCheck.status).toBe('UNPROVABLE');
+
+    // 4) Rang-Vergleich: rcd-covered (1) vs ok-with-assumption (0) und inverter-limited (4) vs ok-with-assumption (0)
+    const mixedRankPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom A', systemForm: 'TN-S' }),
+        fixtureNode('shore2', 'shorePower', { label: 'Landstrom B', systemForm: 'TN-S' }),
+        fixtureNode('bus', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('sock', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'shore1', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+        }),
+        fixtureEdge('e-s2', 'shore2', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-load', 'bus', 'plus', 'sock', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 120,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'C', poles: 2 },
+        }),
+      ],
+    };
+    // Ein Pfad hat RCD (rcd-covered, Rang 1), der andere nicht (fail, Rang 5) -> fail gewinnt!
+    expect(checkLoopImpedance(contextOf(mixedRankPlan)).status).toBe('FAIL');
+
+    // Zwei Pfade: beide ok-with-assumption (Rang 0 vs Rang 0 -> isStricterAcAssessment liefert false)
+    const dualOkPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom A', systemForm: 'TN-S' }),
+        fixtureNode('shore2', 'shorePower', { label: 'Landstrom B', systemForm: 'TN-S' }),
+        fixtureNode('bus', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('sock', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'shore1', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-s2', 'shore2', 'plus', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-load', 'bus', 'plus', 'sock', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+    expect(checkLoopImpedance(contextOf(dualOkPlan)).status).toBe('PASS');
+
+    // Zwei Pfade mit fehlender Länge (not-modeled, Rang 2 vs Rang 2)
+    const dualNotModeledPlan: FixturePlan = {
+      ...dualOkPlan,
+      edges: dualOkPlan.edges.map((e) =>
+        e.id === 'e-load'
+          ? fixtureEdge('e-load', 'bus', 'plus', 'sock', 'plus', {
+              edgeDomain: 'AC_230V',
+              crossSection: 2.5,
+              length: undefined,
+              fuseSize: 16,
+              acProtection: { kind: 'mcb', characteristic: 'B', poles: 2 },
+            })
+          : e
+      ),
+    };
+    expect(checkLoopImpedance(contextOf(dualNotModeledPlan)).status).toBe('UNPROVABLE');
+  });
+
+  it('walkAcPorts: verriegelte ATS blockiert Querverbindung ac_inv_in ↔ ac_shore_in auch bei Rückschleife über ac_out', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'WR',
+          continuousPower: 1500,
+          neutralEarthBond: 'always',
+          hasRcd: false,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+        fixtureNode('bus', 'busbar', { label: 'AC-Verteiler' }),
+        fixtureNode('sock1', 'consumer230v', { label: 'Steckdose 1', watts: 500 }),
+        fixtureNode('sock2', 'consumer230v', { label: 'Steckdose 2', watts: 500 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'A', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', residualType: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-bus', 'ats1', 'ac_out', 'bus', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-bus-s1', 'bus', 'plus', 'sock1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+        fixtureEdge('e-bus-s2', 'bus', 'plus', 'sock2', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const ctx = contextOf(plan);
+    expect(checkRcdType(ctx).status).toBe('PASS');
+    expect(checkIslandFaultLoop(ctx).status).toBe('PASS');
   });
 });

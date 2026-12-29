@@ -79,10 +79,10 @@ test.describe('Druckbericht im Browser', () => {
   });
 
   /**
-   * Der Plan ändert sich, NACHDEM die Stückliste geöffnet wurde. Undo ist auch
-   * bei offenem Dialog erreichbar. Der Bericht darf dann nicht entstehen —
-   * sonst zeigte das Bild den zurückgenommenen Stand und die Stückliste den
-   * alten.
+   * Der Plan ändert sich, NACHDEM die Stückliste geöffnet wurde (hier gezielt
+   * über den Undo-Button ausgelöst, da Strg+Z bei offenem Dialog bewusst
+   * blockiert ist). Der Bericht darf dann nicht entstehen — sonst zeigte das
+   * Bild den zurückgenommenen Stand und die Stückliste den alten.
    */
   test('verweigert das Dokument, wenn der Plan nach dem Öffnen zurückgenommen wird', async ({
     page,
@@ -102,8 +102,9 @@ test.describe('Druckbericht im Browser', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByTestId('bom-print-report')).toBeEnabled();
 
-    // Plan zurücknehmen, während der Dialog offen ist.
-    await page.keyboard.press('ControlOrMeta+z');
+    // Plan im Hintergrund zurücknehmen, während der Dialog offen ist (Strg+Z
+    // wird bei offenem Dialog bewusst ignoriert).
+    await page.getByTestId('toolbar-undo').dispatchEvent('click');
 
     await dialog.getByTestId('bom-print-report').click();
 

@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PlannerToolbar, type PlannerToolbarProps } from './PlannerToolbar';
+import { PLANNER_DISABLED_COPY, resolvePlannerDisabledReasons } from '../../../store/plannerCapabilities';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
 const baseProps: PlannerToolbarProps = {
@@ -109,13 +110,38 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('setzt tabIndex=-1 auf allen Vorlagen-Einträgen und schließt bei Tab und Shift+Tab', () => {
+    const { trigger } = renderToolbar();
+    fireEvent.click(trigger);
+
+    const menu = screen.getByRole('menu', { name: 'Vorlage laden' });
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item).toHaveAttribute('tabindex', '-1');
+    }
+
+    const tabNotCanceled = fireEvent.keyDown(menu, { key: 'Tab' });
+    expect(tabNotCanceled).toBe(true);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).not.toHaveFocus();
+
+    fireEvent.click(trigger);
+    const reopenedMenu = screen.getByRole('menu', { name: 'Vorlage laden' });
+    const shiftTabNotCanceled = fireEvent.keyDown(reopenedMenu, { key: 'Tab', shiftKey: true });
+    expect(shiftTabNotCanceled).toBe(true);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+  });
 });
 
 describe('Überlaufmenü der Werkzeugleiste', () => {
   it('stellt schaltbare Einträge als menuitemcheckbox mit aria-checked dar und traversiert sie per Pfeiltasten', () => {
     const Icon = ({ className }: { className?: string }) => <span className={className} />;
+    const onOpenMenu = vi.fn();
     renderToolbar({
       openMenu: 'more',
+      onOpenMenu,
       overflow: [
         {
           label: 'Ansicht',
@@ -137,6 +163,9 @@ describe('Überlaufmenü der Werkzeugleiste', () => {
 
     expect(summer).toHaveAttribute('aria-checked', 'true');
     expect(winter).toHaveAttribute('aria-checked', 'false');
+    expect(summer).toHaveAttribute('tabindex', '-1');
+    expect(winter).toHaveAttribute('tabindex', '-1');
+    expect(exportItem).toHaveAttribute('tabindex', '-1');
     expect(summer).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
@@ -144,6 +173,9 @@ describe('Überlaufmenü der Werkzeugleiste', () => {
 
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(exportItem).toHaveFocus();
+
+    fireEvent.keyDown(menu, { key: 'Tab' });
+    expect(onOpenMenu).toHaveBeenCalledWith(null);
   });
 });
 
@@ -322,6 +354,63 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
   });
 });
 
+describe('Werkzeugleiste — Kabelplan-Zustand', () => {
+  it('zeigt Kabelplan im Detail- und Einlinienplan als aktiv, wenn isKabelplanOpen gesetzt ist', () => {
+    for (const planView of ['detail', 'single-line'] as const) {
+      const { unmount } = render(
+        <PlannerToolbar
+          {...baseProps}
+          viewMode="electric"
+          planView={planView}
+          isKabelplanOpen
+          onToggleKabelplan={vi.fn()}
+        />
+      );
+      const kabelplanBtn = screen.getByTestId('action-kabelplan');
+      expect(kabelplanBtn).not.toBeDisabled();
+      expect(kabelplanBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(kabelplanBtn).toHaveClass('cad-btn--active');
+      unmount();
+    }
+  });
+
+  it('setzt Kabelplan in der Stromkreise-Ansicht trotz isKabelplanOpen auf inaktiv und bleibt klickbar', () => {
+    const onToggleKabelplan = vi.fn();
+    renderToolbar({
+      viewMode: 'electric',
+      planView: 'circuits',
+      isKabelplanOpen: true,
+      onToggleKabelplan,
+    });
+
+    const kabelplanBtn = screen.getByTestId('action-kabelplan');
+    expect(kabelplanBtn).not.toBeDisabled();
+    expect(kabelplanBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(kabelplanBtn).not.toHaveClass('cad-btn--active');
+
+    fireEvent.click(kabelplanBtn);
+    expect(onToggleKabelplan).toHaveBeenCalledTimes(1);
+  });
+
+  it('hält Kabelplan im Wasserplan gesperrt und inaktiv', () => {
+    const onToggleKabelplan = vi.fn();
+    renderToolbar({
+      viewMode: 'water',
+      planView: 'detail',
+      isKabelplanOpen: true,
+      onToggleKabelplan,
+    });
+
+    const kabelplanBtn = screen.getByTestId('action-kabelplan');
+    expect(kabelplanBtn).toBeDisabled();
+    expect(kabelplanBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(kabelplanBtn).not.toHaveClass('cad-btn--active');
+
+    fireEvent.click(kabelplanBtn);
+    expect(onToggleKabelplan).not.toHaveBeenCalled();
+  });
+});
+
 describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
   it('koppelt die Trenner neben der Ausgabe-Gruppe an deren Sichtbarkeitsklasse', () => {
     renderToolbar();
@@ -388,5 +477,162 @@ describe('Werkzeugleiste — Responsive Breakpoints & Trenner', () => {
       window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, openSpy);
       window.removeEventListener(CLOSE_CANVAS_SEARCH_EVENT, closeSpy);
     }
+  });
+});
+
+describe('Werkzeugleiste — Planbereich-Tablist (WCAG 4.1.2 / 2.1.1)', () => {
+  it('setzt roving tabIndex, aria-controls und meldet die aktive Tab-ID', () => {
+    const onActiveDomainTabIdChange = vi.fn();
+    const { rerender } = render(
+      <PlannerToolbar
+        {...baseProps}
+        viewMode="electric"
+        domainPanelId="canvas-panel-1"
+        onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+      />
+    );
+
+    const electricTab = screen.getByTestId('viewmode-electric');
+    const waterTab = screen.getByTestId('viewmode-water');
+
+    expect(electricTab).toHaveAttribute('role', 'tab');
+    expect(electricTab).toHaveAttribute('aria-selected', 'true');
+    expect(electricTab).toHaveAttribute('tabindex', '0');
+    expect(electricTab).toHaveAttribute('aria-controls', 'canvas-panel-1');
+
+    expect(waterTab).toHaveAttribute('role', 'tab');
+    expect(waterTab).toHaveAttribute('aria-selected', 'false');
+    expect(waterTab).toHaveAttribute('tabindex', '-1');
+    expect(waterTab).toHaveAttribute('aria-controls', 'canvas-panel-1');
+    expect(onActiveDomainTabIdChange).toHaveBeenLastCalledWith(electricTab.id);
+
+    rerender(
+      <PlannerToolbar
+        {...baseProps}
+        viewMode="water"
+        domainPanelId="canvas-panel-1"
+        onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+      />
+    );
+
+    expect(electricTab).toHaveAttribute('tabindex', '-1');
+    expect(waterTab).toHaveAttribute('tabindex', '0');
+    expect(onActiveDomainTabIdChange).toHaveBeenLastCalledWith(waterTab.id);
+  });
+
+  it('wechselt den Planbereich und verschiebt den Fokus per Pfeiltasten, Home und End', () => {
+    const onSelectViewMode = vi.fn();
+    render(<PlannerToolbar {...baseProps} viewMode="electric" onSelectViewMode={onSelectViewMode} />);
+
+    const electricTab = screen.getByTestId('viewmode-electric');
+    const waterTab = screen.getByTestId('viewmode-water');
+    electricTab.focus();
+
+    fireEvent.keyDown(electricTab, { key: 'ArrowRight' });
+    expect(onSelectViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    fireEvent.keyDown(waterTab, { key: 'ArrowLeft' });
+    expect(onSelectViewMode).toHaveBeenLastCalledWith('electric');
+    expect(electricTab).toHaveFocus();
+
+    fireEvent.keyDown(electricTab, { key: 'End' });
+    expect(onSelectViewMode).toHaveBeenLastCalledWith('water');
+    expect(waterTab).toHaveFocus();
+
+    fireEvent.keyDown(waterTab, { key: 'Home' });
+    expect(onSelectViewMode).toHaveBeenLastCalledWith('electric');
+    expect(electricTab).toHaveFocus();
+  });
+});
+
+describe('Werkzeugleiste — Zentrale Sperrbegründungen & WCAG 2.5.3', () => {
+  it('zeigt im schreibgeschützten Modus Schreibschutz-Tooltips und hält WCAG 2.5.3 auf allen beschrifteten Knöpfen ein', () => {
+    const { trigger } = renderToolbar({
+      readOnly: true,
+      disabledReasons: resolvePlannerDisabledReasons({ readOnlyShare: true }),
+    });
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    expect(autoWireBtn).toBeDisabled();
+    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(autoWireBtn.getAttribute('aria-label')).toContain('Automatisch verbinden');
+    expect(autoWireBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.readOnlyReason);
+
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(trigger).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(trigger.getAttribute('aria-label')).toContain('Vorlage laden');
+    expect(trigger.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.readOnlyReason);
+
+    expect(screen.getByTestId('toolbar-undo')).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(screen.getByTestId('toolbar-redo')).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+  });
+
+  it('zeigt in der Stromkreise-Ansicht Detailplan- bzw. Schaltplan-Tooltips auf Auto-Wire und Export', () => {
+    renderToolbar({
+      viewMode: 'electric',
+      planView: 'circuits',
+      disabledReasons: resolvePlannerDisabledReasons({
+        viewMode: 'electric',
+        planView: 'circuits',
+      }),
+    });
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    expect(autoWireBtn).toBeDisabled();
+    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    expect(autoWireBtn).toHaveAttribute('aria-label', 'Automatisch verbinden — nur im Detailplan verfügbar');
+
+    const exportBtn = screen.getByTestId('action-export');
+    expect(exportBtn).toBeDisabled();
+    expect(exportBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.exportCircuitsReason);
+    expect(exportBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.exportCircuitsReason);
+    expect(exportBtn.getAttribute('aria-label')).toContain('Export');
+    expect(exportBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.exportCircuitsReason);
+  });
+
+  it('zeigt auf leerem Plan Leerplan-Tooltips auf Auto-Wire und Export statt aktiver Beschreibung', () => {
+    renderToolbar({
+      autoWireDisabled: true,
+      exportDisabled: true,
+    });
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    expect(autoWireBtn).toBeDisabled();
+    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(autoWireBtn.getAttribute('aria-label')).toContain('Automatisch verbinden');
+    expect(autoWireBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.emptyPlanReason);
+
+    const exportBtn = screen.getByTestId('action-export');
+    expect(exportBtn).toBeDisabled();
+    expect(exportBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(exportBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.emptyPlanReason);
+    expect(exportBtn.getAttribute('aria-label')).toContain('Export');
+    expect(exportBtn.getAttribute('aria-label')).toContain(PLANNER_DISABLED_COPY.emptyPlanReason);
+  });
+
+  it('zeigt im Wasserplan Elektrik-Begründungen auf Auto-Wire, Vorlagen und Kabelplan', () => {
+    const { trigger } = renderToolbar({
+      viewMode: 'water',
+      onToggleKabelplan: vi.fn(),
+    });
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    expect(autoWireBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterAutoWireReason);
+    expect(autoWireBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.waterAutoWireReason);
+
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterTemplatesReason);
+    expect(trigger).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.waterTemplatesReason);
+
+    const kabelplanBtn = screen.getByTestId('action-kabelplan');
+    expect(kabelplanBtn).toBeDisabled();
+    expect(kabelplanBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+    expect(kabelplanBtn).toHaveAttribute('data-tooltip', PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+    expect(kabelplanBtn.getAttribute('aria-label')).toContain('Kabelplan');
   });
 });

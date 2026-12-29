@@ -37,6 +37,7 @@
  */
 
 import type { Node } from './domain/graph'; // ARCH-001: Domäne statt React-Flow-Typen
+import { resolveFusedBusbarPlusSlotForEdge } from './domain/fusedBusbar';
 import { pruneConduitNodes } from './conduitAssignments';
 import { getBaseBatteryVoltage, getSystemVoltage, isStarterBatteryLabel } from './vde-standards';
 import {
@@ -46,21 +47,26 @@ import {
   mm2,
   parseQuantity,
   quantityOr,
-  volts,
   watts,
   ZERO_WATTS,
-  type Volts,
 } from './units';
 import {
   AUTO_EDGE_PREFIX,
   isAutoWiredEdge,
   connectionKey,
   edgeCrossSection,
+  batteryVoltagesCompatible,
   chemistriesParallelSafe,
   planningLength,
   type CableEdge,
 } from './autoWire/primitives';
-import { isAcEdge, isSolarEdge, isStarterBattery } from './autoWire/validation';
+import {
+  isAcEdge,
+  isSolarEdge,
+  isStarterBattery,
+  looksLikeMinusBusbar,
+  looksLikePlusBusbar,
+} from './autoWire/validation';
 import { isFuseType } from './shortCircuit'; // DOM-002: Datenblattwerte der Sicherung
 import type { CableEdgeData } from './domain/cableEdgeData';
 import { applyFlowLayout } from './autoWire/placement';
@@ -89,7 +95,7 @@ import {
   pickExistingStarter,
   type FusedBusbarBranchRole,
 } from './autoWire/routing';
-import { createConflictCollector, type AutoWireReport } from './autoWire/conflicts';
+import { createConflictCollector, type AutoWireReport, type ConflictCollector } from './autoWire/conflicts';
 import { addDesignBudgetConflicts } from './autoWire/designBudget';
 import { deriveBatteryBanks, primaryHouseBank, type BatteryBank } from './electricalGraph/batteryBank';
 import {
@@ -154,14 +160,626 @@ export interface AutoWireOptions {
   vehicleTemplateId?: string | null;
 }
 
+/**
+ * Weist allen erzeugten Auto-Kanten stabile, deterministische IDs zu und
+ * erhält frühere Auto-IDs anhand der Verbindungsidentität.
+ */
+function assignStableAutoEdgeIds(
+  newEdges: CableEdge[],
+  userEdges: readonly CableEdge[],
+  previousAutoEdgeIdsByConnection: ReadonlyMap<string, string[]>
+): void {
+  const orderedAutoEdges = [...newEdges];
+  const assignedIds = new Set(userEdges.map((edge) => edge.id));
+  const reservedIds = new Set(assignedIds);
+  for (const ids of previousAutoEdgeIdsByConnection.values()) {
+    for (const id of ids) reservedIds.add(id);
+  }
+  const preservedAutoEdges = new Set<CableEdge>();
+  for (const edge of orderedAutoEdges) {
+    const previousIds = previousAutoEdgeIdsByConnection.get(autoEdgeIdentityKey(edge));
+    const previousId = previousIds?.find((id) => !assignedIds.has(id));
+    if (previousId === undefined) continue;
+    edge.id = previousId;
+    assignedIds.add(previousId);
+    preservedAutoEdges.add(edge);
+  }
+
+  let nextEdgeNumber = 1;
+  for (const edge of orderedAutoEdges) {
+    if (preservedAutoEdges.has(edge)) continue;
+    const prefix = edge.data?.edgeDomain === 'AC_230V' ? 'e-auto-ac-' : AUTO_EDGE_PREFIX;
+    let id = `${prefix}${nextEdgeNumber++}`;
+    while (reservedIds.has(id)) id = `${prefix}${nextEdgeNumber++}`;
+    edge.id = id;
+    reservedIds.add(id);
+  }
+}
+
+/**
+ * Überträgt Nutzerangaben (Länge inkl. `lengthIsAssumption`, Verlegebedingungen,
+ * Schutzorgan-Datenblattwerte) von Auto-Kanten früherer Läufe auf neu erzeugte
+ * Auto-Kanten derselben Verbindung (AUDIT D3).
+ */
+function restorePreviousAutoEdgeData(
+  newEdges: readonly CableEdge[],
+  existingEdges: readonly CableEdge[]
+): Map<string, number> {
+  const previousAutoEdgeData = new Map<string, CableEdgeData>();
+  for (const e of existingEdges) {
+    if (isAutoWiredEdge(e)) previousAutoEdgeData.set(autoEdgeIdentityKey(e), e.data ?? {});
+  }
+  const previousFuseSizesByEdgeId = new Map<string, number>();
+  for (const edge of newEdges) {
+    const previous = previousAutoEdgeData.get(autoEdgeIdentityKey(edge));
+    if (!previous || !edge.data) continue;
+    if (
+      typeof previous.fuseSize === 'number' &&
+      Number.isFinite(previous.fuseSize) &&
+      previous.fuseSize > 0
+    ) {
+      previousFuseSizesByEdgeId.set(edge.id, previous.fuseSize);
+    }
+    const previousLength = parseQuantity(previous.length, meters);
+    if (previousLength !== null) {
+      edge.data.length = previousLength;
+      edge.data.lengthIsAssumption = previous.lengthIsAssumption === true;
+    }
+    if (previous.fuseOffset !== undefined) edge.data.fuseOffset = previous.fuseOffset;
+    if (isFuseType(previous.fuseType)) edge.data.fuseType = previous.fuseType;
+    if (typeof previous.i2A === 'number' && Number.isFinite(previous.i2A) && previous.i2A > 0) {
+      edge.data.i2A = previous.i2A;
+    }
+    if (Number(previous.fuseBreakingCapacity) > 0)
+      edge.data.fuseBreakingCapacity = previous.fuseBreakingCapacity;
+    if (Number(previous.fuseMaxVoltageV) > 0) edge.data.fuseMaxVoltageV = previous.fuseMaxVoltageV;
+    if (previous.acProtection !== undefined) edge.data.acProtection = previous.acProtection;
+    if (typeof previous.installationCondition === 'string' && previous.installationCondition.length > 0) {
+      edge.data.installationCondition = previous.installationCondition;
+    }
+    if (typeof previous.ambientC === 'number' && Number.isFinite(previous.ambientC)) {
+      edge.data.ambientC = previous.ambientC;
+    }
+    if (
+      typeof previous.bundledCircuits === 'number' &&
+      Number.isFinite(previous.bundledCircuits) &&
+      previous.bundledCircuits > 0
+    ) {
+      edge.data.bundledCircuits = previous.bundledCircuits;
+    }
+    if (typeof previous.cableInsulation === 'string' && previous.cableInsulation.length > 0) {
+      edge.data.cableInsulation = previous.cableInsulation;
+    }
+    if (
+      typeof previous.manufacturerIzA === 'number' &&
+      Number.isFinite(previous.manufacturerIzA) &&
+      previous.manufacturerIzA > 0
+    ) {
+      edge.data.manufacturerIzA = previous.manufacturerIzA;
+    }
+  }
+  return previousFuseSizesByEdgeId;
+}
+
+/** Stempelt fehlende `edgeDomain` auf Nutzerkanten anhand der Endpunkte. */
+function stampUserEdgeDomains(userEdges: readonly CableEdge[], nodeMap: Map<string, Node>): void {
+  for (const edge of userEdges) {
+    if (edge.data && edge.data.edgeDomain === undefined) {
+      edge.data.edgeDomain = isAcEdge(edge, nodeMap)
+        ? 'AC_230V'
+        : isSolarEdge(edge, nodeMap)
+          ? 'Solar'
+          : 'DC_12V';
+    }
+  }
+}
+
+interface PowerstationAutoWireContext {
+  currentNodes: Node[];
+  existingEdges: readonly CableEdge[];
+  userEdges: CableEdge[];
+  newEdges: CableEdge[];
+  dcEdges: CableEdge[];
+  edgeIdRef: { counter: number; usedIds: Set<string> };
+  existingConnections: Set<string>;
+  previousAutoEdgeIdsByConnection: ReadonlyMap<string, string[]>;
+  nodesByType: Record<string, Node[]>;
+  nodesByLabel: Map<string, Node>;
+  powerstations: readonly Node[];
+  batteries: readonly Node[];
+  cableRuns: ReturnType<typeof estimateVehicleCableRuns>;
+  conflicts: ConflictCollector;
+}
+
+/**
+ * Dedizierter AutoWire-Pfad für Powerstation-Pläne (ohne separate Aufbaubatterie).
+ *
+ * Verdrahtet:
+ *  - Solar (`solar` / `roofSolar`) direkt auf `pv_plus` / `pv_minus` (Domäne `Solar`, ohne externes MPPT)
+ *  - Ladebooster (`dcdcCharger`) inkl. Starterbatterie auf `dc_in_plus` / `dc_in_minus` (`DC_12V`)
+ *  - Landstrom (`shorePower`) auf `ac_in` (`AC_230V`, ohne `hasRcd` automatisch zu setzen)
+ *  - 12-V-Verbraucher sowie vorhandene `fuse`/`busbar`-Verteilung an `dc_out_plus` / `dc_out_minus`
+ *  - 230-V-Verbraucher an `ac_out`, sofern die Powerstation die eindeutige AC-Quelle ist
+ *
+ * Bei mehreren Powerstations oder mehrdeutigen AC-Quellen wird nicht geraten,
+ * sondern ein expliziter Konflikt + offene Frage im `AutoWireReport` erzeugt.
+ */
+function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWireResult {
+  const {
+    currentNodes,
+    existingEdges,
+    userEdges,
+    newEdges,
+    dcEdges,
+    edgeIdRef,
+    existingConnections,
+    previousAutoEdgeIdsByConnection,
+    nodesByType,
+    nodesByLabel,
+    powerstations,
+    batteries,
+    cableRuns,
+    conflicts,
+  } = ctx;
+
+  const autoCreatedNodeIds = new Set<string>();
+  const sysVoltage = getSystemVoltage(currentNodes);
+
+  if (powerstations.length > 1) {
+    conflicts.add({
+      kind: 'ambiguous-battery-topology',
+      severity: 'warning',
+      ruleId: 'AUTO-PS-001',
+      message:
+        'Mehrere Powerstations im Plan — AutoWire wählt keine davon automatisch als Hauptquelle aus. Bitte den Plan auf eine Powerstation reduzieren oder manuell verdrahten.',
+      edgeIds: [],
+      nodeIds: powerstations.map((node) => node.id).sort(compareIds),
+    });
+    conflicts.ask(
+      `Welche Powerstation soll die Hauptversorgung übernehmen — ${powerstations
+        .map((node) => `„${safeText(node.data?.label) || node.id}"`)
+        .join(' oder ')}?`
+    );
+
+    const nodeMap = new Map(currentNodes.map((n) => [n.id, n]));
+    stampUserEdgeDomains(userEdges, nodeMap);
+    const allEdges = [...userEdges];
+    const allDcEdges = userEdges.filter((e) => !isAcEdge(e, nodeMap));
+    sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap);
+    applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges);
+    markInfeasibleSizing(allDcEdges, currentNodes, sysVoltage, allEdges);
+    applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
+    sizeAcEdges(allEdges, currentNodes);
+    const prunedNodes = pruneConduitNodes(currentNodes, allEdges);
+    return { nodes: prunedNodes, edges: allEdges, report: conflicts.report() };
+  }
+
+  const powerstation = powerstations[0]!;
+  const orderedDcdcChargers = stableNodeOrder(nodesByType['dcdcCharger'] || []);
+  let starterBatteryNode = batteries.find(isStarterBattery);
+  if (orderedDcdcChargers.length > 0 && !starterBatteryNode) {
+    starterBatteryNode = ensureNode(
+      currentNodes,
+      nodesByType,
+      nodesByLabel,
+      powerstation,
+      'battery',
+      'Starterbatterie',
+      -280,
+      160,
+      { capacity: 80, chemistry: 'AGM', role: 'starter' }
+    );
+    autoCreatedNodeIds.add(starterBatteryNode.id);
+  }
+
+  const nodeMap = new Map(currentNodes.map((n) => [n.id, n]));
+
+  // 1. Solar direkt auf Powerstation PV-Eingang (`pv_plus` / `pv_minus`), kein externes MPPT.
+  const solars = stableNodeOrder([...(nodesByType['solar'] || []), ...(nodesByType['roofSolar'] || [])]);
+  const solarIds = new Set(solars.map((s) => s.id));
+  for (const solar of solars) {
+    const plusWiredToSeriesSolar = userEdges.some(
+      (e) => e.source === solar.id && solarIds.has(e.target) && handlePolarity(e.sourceHandle) === 'plus'
+    );
+    const minusWiredToSeriesSolar = userEdges.some(
+      (e) => e.target === solar.id && solarIds.has(e.source) && handlePolarity(e.targetHandle) === 'minus'
+    );
+    if (!plusWiredToSeriesSolar) {
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        solar.id,
+        powerstation.id,
+        { sourceHandle: 'plus', targetHandle: 'pv_plus' },
+        meters(cableRuns.roofToMpptM),
+        'Solar'
+      );
+    }
+    if (!minusWiredToSeriesSolar) {
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        solar.id,
+        powerstation.id,
+        { sourceHandle: 'minus', targetHandle: 'pv_minus' },
+        meters(cableRuns.roofToMpptM),
+        'Solar'
+      );
+    }
+  }
+
+  // 2. Ladebooster (`dcdcCharger`) und Starterbatterie auf `dc_in_plus` / `dc_in_minus`.
+  for (const booster of orderedDcdcChargers) {
+    if (starterBatteryNode) {
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        starterBatteryNode.id,
+        booster.id,
+        'plus',
+        meters(cableRuns.starterToHouseM)
+      );
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        starterBatteryNode.id,
+        booster.id,
+        'minus',
+        meters(cableRuns.starterToHouseM)
+      );
+    }
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      booster.id,
+      powerstation.id,
+      { sourceHandle: 'plus', targetHandle: 'dc_in_plus' },
+      meters(cableRuns.chargerToBusbarM)
+    );
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      booster.id,
+      powerstation.id,
+      { sourceHandle: 'minus', targetHandle: 'dc_in_minus' },
+      meters(cableRuns.chargerToBusbarM)
+    );
+  }
+
+  // 3. Landstrom (`shorePower`) auf `powerstation:ac_in` (nie `hasRcd` automatisch setzen).
+  const shorePowers = stableNodeOrder(nodesByType['shorePower'] || []);
+  const declaredPsAcSourceId = safeText(powerstation.data?.acSourceId);
+  if (declaredPsAcSourceId) {
+    const declaredShore = shorePowers.find((s) => s.id === declaredPsAcSourceId);
+    if (declaredShore) {
+      addAcEdge(
+        newEdges,
+        edgeIdRef,
+        existingConnections,
+        declaredShore.id,
+        powerstation.id,
+        acSourceHandleFor(declaredShore.type),
+        'ac_in',
+        meters(2),
+        mm2(2.5)
+      );
+    } else {
+      conflicts.add({
+        kind: 'ambiguous-ac-source',
+        severity: 'warning',
+        ruleId: 'AUTO-AC-002',
+        message: `„${safeText(powerstation.data?.label) || powerstation.id}" verweist auf eine 230-V-Eingangsquelle, die im Plan nicht vorhanden ist.`,
+        edgeIds: [],
+        nodeIds: [powerstation.id],
+      });
+    }
+  } else if (shorePowers.length === 1) {
+    const shore = shorePowers[0]!;
+    addAcEdge(
+      newEdges,
+      edgeIdRef,
+      existingConnections,
+      shore.id,
+      powerstation.id,
+      acSourceHandleFor(shore.type),
+      'ac_in',
+      meters(2),
+      mm2(2.5)
+    );
+  } else if (shorePowers.length > 1) {
+    conflicts.add({
+      kind: 'ambiguous-ac-source',
+      severity: 'warning',
+      ruleId: 'AUTO-AC-001',
+      message: `„${safeText(powerstation.data?.label) || powerstation.id}" hat mehrere Landstrom-Quellen im Plan — AutoWire wählt keine davon automatisch aus. Bitte die gewünschte 230-V-Quelle im Inspektor auswählen oder manuell verbinden.`,
+      edgeIds: [],
+      nodeIds: [powerstation.id, ...shorePowers.map((s) => s.id)].sort(compareIds),
+    });
+    conflicts.ask(
+      `Welche Landstrom-Quelle speist „${safeText(powerstation.data?.label) || powerstation.id}" — ${shorePowers
+        .map((s) => `„${safeText(s.data?.label) || s.id}"`)
+        .join(' oder ')}?`
+    );
+  }
+
+  // 4. 12-V-Verteilung (vorhandene `fuse` / DC-`busbar`) und 12-V-Verbraucher an `dc_out_plus` / `dc_out_minus`.
+  const existingFuses = stableNodeOrder(nodesByType['fuse'] || []);
+  const existingBusbars = stableNodeOrder(nodesByType['busbar'] || []);
+  const dcBusbars = existingBusbars.filter(
+    (b) =>
+      !/\bac\b|230\s*v/i.test(safeText(b.data?.label)) &&
+      !userEdges.some((e) => (e.source === b.id || e.target === b.id) && isAcEdge(e, nodeMap))
+  );
+  const fuseBoxNode = existingFuses[0];
+  let dcPlusDistId = powerstation.id;
+  let dcPlusDistHandle = 'dc_out_plus';
+  let dcMinusDistId = powerstation.id;
+  let dcMinusDistHandle = 'dc_out_minus';
+
+  if (dcBusbars.length > 0) {
+    const plusBusbar = dcBusbars.find(looksLikePlusBusbar) ?? dcBusbars[0]!;
+    const minusBusbar =
+      dcBusbars.find(looksLikeMinusBusbar) ??
+      (dcBusbars.length > 1 ? dcBusbars.find((b) => b.id !== plusBusbar.id)! : plusBusbar);
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      powerstation.id,
+      plusBusbar.id,
+      { sourceHandle: 'dc_out_plus', targetHandle: 'plus' },
+      meters(1)
+    );
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      powerstation.id,
+      minusBusbar.id,
+      { sourceHandle: 'dc_out_minus', targetHandle: 'minus' },
+      meters(1)
+    );
+    if (fuseBoxNode) {
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        plusBusbar.id,
+        fuseBoxNode.id,
+        'plus',
+        meters(1)
+      );
+      dcPlusDistId = fuseBoxNode.id;
+      dcPlusDistHandle = 'plus';
+    } else {
+      dcPlusDistId = plusBusbar.id;
+      dcPlusDistHandle = 'plus';
+    }
+    dcMinusDistId = minusBusbar.id;
+    dcMinusDistHandle = 'minus';
+  } else if (fuseBoxNode) {
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      powerstation.id,
+      fuseBoxNode.id,
+      { sourceHandle: 'dc_out_plus', targetHandle: 'plus' },
+      meters(1)
+    );
+    addDcEdge(
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      powerstation.id,
+      fuseBoxNode.id,
+      { sourceHandle: 'dc_out_minus', targetHandle: 'minus' },
+      meters(1)
+    );
+    dcPlusDistId = fuseBoxNode.id;
+    dcPlusDistHandle = 'plus';
+    dcMinusDistId = fuseBoxNode.id;
+    dcMinusDistHandle = 'minus';
+  }
+
+  const hasIncomingDcPolarity = (nodeId: string, polarity: 'plus' | 'minus'): boolean =>
+    userEdges.some(
+      (e) => !isAcEdge(e, nodeMap) && e.target === nodeId && handlePolarity(e.targetHandle) === polarity
+    );
+
+  for (const consumer of stableNodeOrder(nodesByType['consumer'] || [])) {
+    if (!hasIncomingDcPolarity(consumer.id, 'plus')) {
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        dcPlusDistId,
+        consumer.id,
+        { sourceHandle: dcPlusDistHandle, targetHandle: 'plus' },
+        meters(cableRuns.consumerBranchM)
+      );
+    }
+    if (!hasIncomingDcPolarity(consumer.id, 'minus')) {
+      addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        dcMinusDistId,
+        consumer.id,
+        { sourceHandle: dcMinusDistHandle, targetHandle: 'minus' },
+        meters(cableRuns.consumerBranchM)
+      );
+    }
+  }
+
+  // 5. 230-V-Verbraucher an `powerstation:ac_out`, sofern AC-Quelle eindeutig ist.
+  const transferSwitches = stableNodeOrder(nodesByType['transferSwitch'] || []);
+  const interlockedTransferSwitches = transferSwitches.filter(isInterlockedTransferSwitch);
+  const singleTransferSwitch =
+    transferSwitches.length === 1 && interlockedTransferSwitches.length === 1
+      ? interlockedTransferSwitches[0]
+      : undefined;
+  const orderedInverters = stableNodeOrder(nodesByType['inverter'] || []);
+  const consumers230v = stableNodeOrder(nodesByType['consumer230v'] || []);
+  const acModel = buildAcSystem(currentNodes, userEdges);
+  const acSourceNodes = new Map<string, Node>();
+  for (const source of acModel.sources) {
+    const node = nodeMap.get(source.id);
+    if (node) acSourceNodes.set(source.id, node);
+  }
+
+  const resolvePsAcSource = (load: Node): Node | undefined => {
+    const declared = safeText(load.data?.acSourceId);
+    if (declared) {
+      const node = acSourceNodes.get(declared) ?? nodeMap.get(declared);
+      if (node) return node;
+      conflicts.add({
+        kind: 'ambiguous-ac-source',
+        severity: 'warning',
+        ruleId: 'AUTO-AC-002',
+        message: `„${safeText(load.data?.label) || load.id}" verweist auf eine 230-V-Quelle, die es im Plan nicht gibt.`,
+        edgeIds: [],
+        nodeIds: [load.id],
+      });
+      return undefined;
+    }
+    const wired = resolveAcSourceForLoad(load.id, acModel);
+    if (wired) {
+      const node = acSourceNodes.get(wired);
+      if (node) return node;
+    }
+    if (singleTransferSwitch) return singleTransferSwitch;
+    if (transferSwitches.length === 0 && orderedInverters.length === 0 && shorePowers.length <= 1) {
+      return powerstation;
+    }
+
+    const candidates = [powerstation, ...interlockedTransferSwitches, ...orderedInverters, ...shorePowers];
+    conflicts.add({
+      kind: 'ambiguous-ac-source',
+      severity: 'warning',
+      ruleId: 'AUTO-AC-001',
+      message: `„${safeText(load.data?.label) || load.id}" könnte von mehreren 230-V-Quellen gespeist werden. AutoWire wählt keine davon automatisch aus; bitte die 230-V-Quelle am Gerät im Inspektor auswählen.`,
+      edgeIds: [],
+      nodeIds: [load.id, ...candidates.map((node) => node.id)].sort(compareIds),
+    });
+    conflicts.ask(
+      `Welche 230-V-Quelle speist „${safeText(load.data?.label) || load.id}" — ${candidates
+        .map((node) => `„${safeText(node.data?.label) || node.id}"`)
+        .join(' oder ')}?`
+    );
+    return undefined;
+  };
+
+  for (const consumer of consumers230v) {
+    const source = resolvePsAcSource(consumer);
+    if (!source) continue;
+    addAcEdge(
+      newEdges,
+      edgeIdRef,
+      existingConnections,
+      source.id,
+      consumer.id,
+      acSourceHandleFor(source.type),
+      'plus',
+      meters(2),
+      mm2(1.5)
+    );
+  }
+
+  const grounds = stableNodeOrder(nodesByType['ground'] || []);
+  for (const ground of grounds) {
+    const groundId = ground.id;
+    const connectsToMinus = (e: CableEdge): boolean =>
+      (!e.sourceHandle || e.sourceHandle.includes('minus')) &&
+      ((e.source === dcMinusDistId && e.target === groundId) ||
+        (e.target === dcMinusDistId && e.source === groundId) ||
+        (e.source === powerstation.id && e.target === groundId) ||
+        (e.target === powerstation.id && e.source === groundId));
+    const hasDirectGroundBond = [...userEdges, ...newEdges].some(connectsToMinus);
+    if (!hasDirectGroundBond) {
+      const groundEdge = addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        dcMinusDistId,
+        groundId,
+        { sourceHandle: dcMinusDistHandle, targetHandle: 'minus' },
+        meters(1)
+      );
+      if (groundEdge) {
+        groundEdge.data!.crossSection = mm2(16);
+      }
+    }
+    for (const edge of [...userEdges, ...newEdges]) {
+      if (!connectsToMinus(edge) || !edge.data) continue;
+      const current = edgeCrossSection(edge);
+      edge.data.crossSection = current > mm2(16) ? current : mm2(16);
+      edge.data.edgeDomain = 'DC_12V';
+    }
+  }
+
+  assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
+  const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
+
+  const allEdges = [...userEdges, ...newEdges];
+  const userDcEdges = userEdges.filter((e) => !isAcEdge(e, nodeMap));
+  const allDcEdges = [...userDcEdges, ...dcEdges];
+  stampUserEdgeDomains(userEdges, nodeMap);
+
+  sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap);
+  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges, previousFuseSizesByEdgeId);
+  markInfeasibleSizing(allDcEdges, currentNodes, sysVoltage, allEdges);
+  applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
+  sizeAcEdges(allEdges, currentNodes);
+
+  if (fuseBoxNode) {
+    const fuseBoxFeed = allDcEdges.find(
+      (e) => e.target === fuseBoxNode.id && handlePolarity(e.sourceHandle) === 'plus'
+    );
+    const fuseBoxFeedRating = fuseBoxFeed?.data?.fuseSize;
+    if (fuseBoxFeedRating && fuseBoxFeedRating > 0) {
+      const currentRating = Number(fuseBoxNode.data.rating) || 0;
+      if (currentRating < fuseBoxFeedRating) {
+        fuseBoxNode.data.rating = fuseBoxFeedRating;
+      }
+    }
+  }
+
+  applyFlowLayout(
+    currentNodes,
+    allEdges.map((e) => ({ source: e.source, target: e.target })),
+    autoCreatedNodeIds
+  );
+
+  const prunedNodes = pruneConduitNodes(currentNodes, allEdges);
+  return { nodes: prunedNodes, edges: allEdges, report: conflicts.report() };
+}
+
 export function performAutoWiring(
   initialNodes: Node[],
   existingEdges: CableEdge[] = [],
   options?: AutoWireOptions
 ): AutoWireResult | null {
-  if (initialNodes.some((node) => node.type === 'powerstation')) {
-    return null;
-  }
   const cableRuns = estimateVehicleCableRuns(findVehicleTemplate(options?.vehicleTemplateId));
   const conflicts = createConflictCollector();
   const currentNodes = initialNodes.map((n) => ({ ...n, data: { ...(n.data || {}) } }));
@@ -226,6 +844,27 @@ export function performAutoWiring(
 
   const { nodesByType, nodesByLabel } = buildDictionaries(currentNodes);
   const batteries = nodesByType['battery'] || [];
+  const powerstations = stableNodeOrder(nodesByType['powerstation'] || []);
+  const hasSeparateHouseBattery = batteries.some((b) => !isStarterBattery(b));
+  if (powerstations.length > 0 && !hasSeparateHouseBattery) {
+    return performPowerstationAutoWiring({
+      currentNodes,
+      existingEdges,
+      userEdges,
+      newEdges,
+      dcEdges,
+      edgeIdRef,
+      existingConnections,
+      previousAutoEdgeIdsByConnection,
+      nodesByType,
+      nodesByLabel,
+      powerstations,
+      batteries,
+      cableRuns,
+      conflicts,
+    });
+  }
+
   const orderedBatteries = stableNodeOrder(batteries);
   let batteryNode = pickHouseBattery(batteries);
   if (!batteryNode) return null;
@@ -273,7 +912,10 @@ export function performAutoWiring(
   const bankModel = deriveBatteryBanks(currentNodes, baseBatteryVoltage);
   const houseBank = primaryHouseBank(bankModel);
   const sysVoltage =
-    houseBank && houseBank.declared && houseBank.batteryIds.includes(batteryNode.id)
+    houseBank &&
+    houseBank.declared &&
+    houseBank.nominalVoltage !== null &&
+    houseBank.batteryIds.includes(batteryNode.id)
       ? houseBank.nominalVoltage
       : getSystemVoltage(currentNodes, batteryNode.id);
   for (const question of bankModel.questions) {
@@ -463,12 +1105,10 @@ export function performAutoWiring(
   };
 
   // ── Backbone: Batteriebank → Plus-Schiene & Shunt → Minus-Schiene ──
-  const voltageOf = (b: Node): Volts => quantityOr(b.data?.nominalVoltage, volts, baseBatteryVoltage);
-  // AUDIT AUTO-003: chemiegenau statt nur „Blei vs. Li" — AGM ‖ Gel wird
-  // genauso blockiert wie LiFePO4 ‖ Li-Ion (Ladeschlussspannungen/-
-  // spannungsfenster vertragen sich nicht).
+  // AUDIT AUTO-003: chemiegenau + nennspannungsgleich (±0,01 V) — AGM ‖ Gel
+  // und 12 V ‖ 24 V werden gleichermaßen blockiert.
   const safeToParallel = (a: Node, b: Node): boolean =>
-    voltageOf(a) === voltageOf(b) && chemistriesParallelSafe(a, b);
+    chemistriesParallelSafe(a, b) && batteryVoltagesCompatible(a, b);
 
   const houseBankOfBattery = new Map<string, BatteryBank>();
   for (const bank of bankModel.banks) {
@@ -1149,76 +1789,8 @@ export function performAutoWiring(
     }
   }
 
-  // Generated edges are emitted in fixed wiring phases; every node-category
-  // traversal uses stable top-to-bottom/left-to-right ordering. Preserve that
-  // route order while retaining prior IDs by connection identity. Both imported
-  // user IDs and historical auto IDs are reserved before allocation.
-  const orderedAutoEdges = [...newEdges];
-  const assignedIds = new Set(userEdges.map((edge) => edge.id));
-  const reservedIds = new Set(assignedIds);
-  for (const ids of previousAutoEdgeIdsByConnection.values()) {
-    for (const id of ids) reservedIds.add(id);
-  }
-  const preservedAutoEdges = new Set<CableEdge>();
-  for (const edge of orderedAutoEdges) {
-    const previousIds = previousAutoEdgeIdsByConnection.get(autoEdgeIdentityKey(edge));
-    const previousId = previousIds?.find((id) => !assignedIds.has(id));
-    if (previousId === undefined) continue;
-    edge.id = previousId;
-    assignedIds.add(previousId);
-    preservedAutoEdges.add(edge);
-  }
-
-  let nextEdgeNumber = 1;
-  for (const edge of orderedAutoEdges) {
-    if (preservedAutoEdges.has(edge)) continue;
-    const prefix = edge.data?.edgeDomain === 'AC_230V' ? 'e-auto-ac-' : AUTO_EDGE_PREFIX;
-    let id = `${prefix}${nextEdgeNumber++}`;
-    while (reservedIds.has(id)) id = `${prefix}${nextEdgeNumber++}`;
-    edge.id = id;
-    reservedIds.add(id);
-  }
-
-  // ── Nutzerangaben an Auto-Kanten überleben den nächsten Lauf (AUDIT D3) ──
-  //
-  // AutoWire ersetzt bei jedem Lauf SEINE Kanten (Idempotenz) und baut sie neu
-  // auf — mit den festen Planungslängen aus `addDcEdge` (Batterie→Schiene
-  // 0,2 m, Panel→Regler 5 m, Verbraucher 3 m). Alles, was der Nutzer im
-  // Leitungs-Inspektor an einer solchen Kante eingetragen hatte, war damit beim
-  // nächsten Klick auf „Automatisch verbinden“ weg: „5 m → 2 m eingegeben, nach
-  // dem Lauf standen wieder 5 m da“.
-  //
-  // Erhalten werden genau die ANGABEN, die AutoWire nicht rechnet: die Länge
-  // (Tatsache der Verkabelung, wie `watts` am Verbraucher), die
-  // Datenblattwerte des Schutzorgans (`fuseOffset`, `fuseType`,
-  // `fuseBreakingCapacity`, `acProtection`). Querschnitt, Sicherungsgröße und
-  // die Warnmarker bleiben berechnet — dafür ist der Knopf da; die erhaltene
-  // Länge fließt in diese Rechnung ein (Spannungsfall).
-  //
-  // Die Quelle sind ausschließlich Auto-Kanten FRÜHERER Läufe
-  // (`isAutoWiredEdge`), geschlüsselt über die Verbindung — nicht über die ID,
-  // die sich bei jedem Lauf ändert.
-  const previousAutoEdgeData = new Map<string, CableEdgeData>();
-  for (const e of existingEdges) {
-    if (isAutoWiredEdge(e)) previousAutoEdgeData.set(autoEdgeIdentityKey(e), e.data ?? {});
-  }
-  for (const edge of newEdges) {
-    const previous = previousAutoEdgeData.get(autoEdgeIdentityKey(edge));
-    if (!previous || !edge.data) continue;
-    const previousLength = parseQuantity(previous.length, meters);
-    if (previousLength !== null) {
-      edge.data.length = previousLength;
-      // Der Status wandert mit: Hatte der Nutzer die Länge eingetragen, bleibt
-      // sie ein Messwert und wird nicht nachträglich zur Annahme erklärt.
-      edge.data.lengthIsAssumption = previous.lengthIsAssumption === true;
-    }
-    if (previous.fuseOffset !== undefined) edge.data.fuseOffset = previous.fuseOffset;
-    if (isFuseType(previous.fuseType)) edge.data.fuseType = previous.fuseType;
-    if (Number(previous.fuseBreakingCapacity) > 0)
-      edge.data.fuseBreakingCapacity = previous.fuseBreakingCapacity;
-    if (Number(previous.fuseMaxVoltageV) > 0) edge.data.fuseMaxVoltageV = previous.fuseMaxVoltageV;
-    if (previous.acProtection !== undefined) edge.data.acProtection = previous.acProtection;
-  }
+  assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
+  const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
 
   // Nutzer-DC-Kanten mitdimensionieren (thermisch + Spannungsfall, Sicherungen korrigieren)
   const allEdges = [...userEdges, ...newEdges];
@@ -1230,18 +1802,10 @@ export function performAutoWiring(
   // Solar-Zuleitungen → 'Solar', alle übrigen DC-Kanten → 'DC_12V'. Ohne die
   // Markierungen blieben Nutzer-Kanten domänenlos und fielen zwischen DC- und
   // AC-Dimensionierung durch (Property „jede Kante ist dimensioniert“).
-  for (const edge of userEdges) {
-    if (edge.data && edge.data.edgeDomain === undefined) {
-      edge.data.edgeDomain = isAcEdge(edge, nodeMap)
-        ? 'AC_230V'
-        : isSolarEdge(edge, nodeMap)
-          ? 'Solar'
-          : 'DC_12V';
-    }
-  }
+  stampUserEdgeDomains(userEdges, nodeMap);
 
   sizeDcEdges(allDcEdges, currentNodes, allEdges, sysVoltage, nodeMap);
-  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges); // ELE-005: Insel-BFS
+  applyFuseSizes(allDcEdges, currentNodes, sysVoltage, nodeMap, allEdges, previousFuseSizesByEdgeId); // ELE-005: Insel-BFS
   // ELE-002: Nicht ausführbare Dimensionierungen auf JEDER Leitung markieren
   // (auch der Minus-Rückleitung) — der Marker wird von der Live-Validierung
   // gelesen, vorher schrieb ihn niemand sichtbar.
@@ -1249,7 +1813,7 @@ export function performAutoWiring(
   // DOM-002: Bauform der Sicherungen mitschreiben (kleinste Bauform, deren
   // Abschaltvermögen den Bank-Ik am Einbauort trägt) — sonst meldete Rule A7
   // in jedem Auto-Plan „Abschaltvermögen unbekannt".
-  applyFuseTypes(allDcEdges, currentNodes, sysVoltage);
+  applyFuseTypes(allDcEdges, currentNodes, sysVoltage, allEdges);
   sizeAcEdges(allEdges, currentNodes);
 
   // P0 / V2-BMS-002: Das BMS ist eine DESIGN-CONSTRAINT, keine nachgelagerte
@@ -1265,10 +1829,18 @@ export function performAutoWiring(
     (e) =>
       e.source === rails.plus.id && e.target === fuseBoxNode.id && handlePolarity(e.sourceHandle) === 'plus'
   );
-  if (fuseBoxFeed?.data?.fuseSize) {
+  const fuseBoxFeedSlot = fuseBoxFeed
+    ? resolveFusedBusbarPlusSlotForEdge(
+        fuseBoxFeed,
+        nodeMap.get(fuseBoxFeed.source),
+        nodeMap.get(fuseBoxFeed.target)
+      )
+    : null;
+  const fuseBoxFeedRating = fuseBoxFeedSlot?.slot.rating ?? fuseBoxFeed?.data?.fuseSize;
+  if (fuseBoxFeedRating && fuseBoxFeedRating > 0) {
     const currentRating = Number(fuseBoxNode.data.rating) || 0;
-    if (autoCreatedNodeIds.has(fuseBoxNode.id) || currentRating < fuseBoxFeed.data.fuseSize) {
-      fuseBoxNode.data.rating = fuseBoxFeed.data.fuseSize;
+    if (autoCreatedNodeIds.has(fuseBoxNode.id) || currentRating < fuseBoxFeedRating) {
+      fuseBoxNode.data.rating = fuseBoxFeedRating;
     }
   }
 

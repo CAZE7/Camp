@@ -27,6 +27,8 @@ import type { PassContext } from './context';
 import { auditEvent, checkOrNotApplicable, passedCheck } from './events';
 import { behaviorOf, labelOfNode } from './graph';
 import { summarizeHouseBankCapacity } from '../electricalGraph/houseBankCapacity';
+import { normalizeBatteryChemistry, peukertExponentOf, usableCapacityWithPeukertAh } from '../peukert';
+import { VDE_BATTERY_DOD, VDE_DOD_REFERENCE } from '../vde-standards';
 import {
   copperResistivityAt,
   voltageDropBudgetPercent,
@@ -38,7 +40,7 @@ import { buildPortGraph, type PortGraph } from './topology';
 import { nominalVoltageOfCable } from './graph';
 import { sortedCables } from './pathSearch';
 import { resolveConsumer230vEfficiency } from '../domain/converterEfficiency';
-import type { AuditEvent, CableModel, CheckResult, LoadClass } from './types';
+import type { AuditEvent, CableModel, CheckResult, CircuitComponent, LoadClass, PortRef } from './types';
 
 /** Lastklasse des Verbrauchers am Ende einer Leitung (sonst 'standard'). */
 function loadClassAt(graph: PassContext['graph'], nodeId: string): LoadClass {
@@ -143,6 +145,13 @@ function missingDatum(cable: CableModel): string {
   if (cable.lengthM === null) missing.push('Länge');
   if (cable.crossSectionMm2 === null) missing.push('Querschnitt');
   if (cable.currentA === null) missing.push('Betriebsstrom');
+  if (cable.dcIslandVoltageV === null) {
+    missing.push(
+      cable.dcIslandStatus === 'voltage-conflict'
+        ? 'eindeutige Inselspannung (Spannungskonflikt)'
+        : 'eindeutige Inselspannung (Banktopologie)'
+    );
+  }
   return missing.join(', ');
 }
 
@@ -160,19 +169,22 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
   // markierte. Jetzt laufen beide Träger durch dieselbe Prüfung; das Budget
   // kommt aus der Lastklasse (DC 1/3 %, AC 2 % über `voltageDropBudgetPercent`
   // je Domäne).
-  const loadCables = sortedCables(context.graph).filter(
-    (cable) =>
-      (cable.carrier === 'dc' || cable.carrier === 'solar' || cable.carrier === 'ac') &&
-      behaviorOf(context.graph, cable.to.nodeId).kind === 'LOAD'
-  );
+  const loadCables = sortedCables(context.graph).filter((cable) => {
+    if (cable.carrier !== 'dc' && cable.carrier !== 'solar' && cable.carrier !== 'ac') return false;
+    const targetBehavior = behaviorOf(context.graph, cable.to.nodeId);
+    return (
+      targetBehavior.kind === 'LOAD' || (targetBehavior.kind === 'CONVERTER' && cable.to.role === 'target')
+    );
+  });
   if (loadCables.length === 0) {
-    // Ohne Verbraucher gibt es kein Spannungsfallbudget zu prüfen.
+    // Ohne Verbraucher oder Wandler-Eingänge gibt es kein Spannungsfallbudget zu prüfen.
     return passedCheck(ruleId, 0);
   }
 
   for (const cable of loadCables) {
     const entity = { kind: 'edge' as const, id: cable.edgeId };
     const label = `${labelOfNode(context.graph, cable.from.nodeId)} → ${labelOfNode(context.graph, cable.to.nodeId)}`;
+    const targetIsConverter = behaviorOf(context.graph, cable.to.nodeId).kind === 'CONVERTER';
     const drop = dropOfCable(context, cable);
     if (drop === null) {
       events.push(
@@ -181,8 +193,9 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
           entity,
           kind: 'UNVERIFIABLE',
           message: `Leitung ${label}: ${missingDatum(cable)} fehlt — der Spannungsfall ist nicht bestimmbar.`,
-          autoFixRemedy:
-            'Länge (m), Querschnitt (mm²) und Leistung/Strom des Verbrauchers eintragen, damit ΔU = 2·L·I_b·ρ(T)/A gerechnet werden kann.',
+          autoFixRemedy: targetIsConverter
+            ? 'Länge (m), Querschnitt (mm²) und Leistung/Strom des Wandlers eintragen, damit ΔU = 2·L·I_b·ρ(T)/A gerechnet werden kann.'
+            : 'Länge (m), Querschnitt (mm²) und Leistung/Strom des Verbrauchers eintragen, damit ΔU = 2·L·I_b·ρ(T)/A gerechnet werden kann.',
         })
       );
       continue;
@@ -221,14 +234,29 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
 // VDR-002 — Spannungsfall über den Gesamtpfad (Dijkstra)
 // ============================================================================
 
-interface PathStep {
+export interface VoltageDropPathStep {
   cable: CableModel;
   dropPercent: number;
 }
 
-interface PathResult {
-  steps: readonly PathStep[];
+export interface VoltageDropPathResult {
+  steps: readonly VoltageDropPathStep[];
   totalPercent: number;
+}
+
+/**
+ * Wählt alle zulässigen positiven DC-Ziel-Ports einer Komponente deterministisch
+ * (nach `port.key` sortiert). Für Wandler (`CONVERTER`) gelten nur Eingänge
+ * (`role: 'target'`), niemals DC-Ausgänge (`role: 'source'`).
+ */
+export function dcPositiveTargetPorts(component: CircuitComponent): PortRef[] {
+  const isConverter = component.behavior.kind === 'CONVERTER';
+  return [...component.ports]
+    .filter(
+      (port) =>
+        port.domain === 'DC_ELV' && port.polarity === 'positive' && (!isConverter || port.role === 'target')
+    )
+    .sort((a, b) => a.key.localeCompare(b.key));
 }
 
 /**
@@ -244,7 +272,7 @@ interface PathResult {
  * DC-Ausgänge von Wandlern (`outputDomain: 'DC_ELV'`, `role: 'source'`) als
  * Segmentursprung ein.
  */
-function selectSegmentSources(
+export function selectSegmentSources(
   context: PassContext,
   portGraph: PortGraph,
   targetPortKey: string
@@ -265,8 +293,9 @@ function selectSegmentSources(
         primarySources.add(port.key);
       } else if (
         component?.behavior.kind === 'CONVERTER' &&
-        component.behavior.outputDomain === 'DC_ELV' &&
-        port.role === 'source'
+        port.role === 'source' &&
+        (component.behavior.outputDomain === 'DC_ELV' ||
+          (component.behavior.dcOutputSource === true && port.handleId === 'dc_out_plus'))
       ) {
         converterSources.add(port.key);
       }
@@ -294,7 +323,11 @@ function selectSegmentSources(
  * Ziel-Port. Nur Leitungen mit vollständigen Daten sind traversierbar — ein
  * Kabel mit Datenlücke macht den Pfad UNPROVABLE, nicht »kurz«.
  */
-function bestPathTo(context: PassContext, portGraph: PortGraph, targetPortKey: string): PathResult | null {
+function bestPathTo(
+  context: PassContext,
+  portGraph: PortGraph,
+  targetPortKey: string
+): VoltageDropPathResult | null {
   // Versorgungspfad = PLUSpotential von der primären DC-Quelle (bzw. in einem
   // reinen Wandlersegment vom DC-Wandlerausgang) bis zur Last; Wandler-Eingänge
   // wirken niemals als Quelle. Der Rückweg steckt im Round-Trip-Faktor 2 von
@@ -311,7 +344,7 @@ function bestPathTo(context: PassContext, portGraph: PortGraph, targetPortKey: s
   const previous = new Map<string, { from: string; cable: CableModel | null; percent: number }>();
   const done = new Set<string>();
   const frontier: Array<{ key: string; cost: number }> = [];
-  for (const key of [...sources].sort()) {
+  for (const key of [...sources].sort((a, b) => a.localeCompare(b))) {
     best.set(key, 0);
     frontier.push({ key, cost: 0 });
   }
@@ -353,7 +386,7 @@ function bestPathTo(context: PassContext, portGraph: PortGraph, targetPortKey: s
   }
 
   if (!best.has(targetPortKey)) return null;
-  const steps: PathStep[] = [];
+  const steps: VoltageDropPathStep[] = [];
   let cursor = targetPortKey;
   while (previous.has(cursor)) {
     const step = previous.get(cursor);
@@ -364,16 +397,49 @@ function bestPathTo(context: PassContext, portGraph: PortGraph, targetPortKey: s
   return { steps, totalPercent: best.get(targetPortKey) ?? 0 };
 }
 
+/**
+ * Ermittelt den günstigsten vollständigen DC-/Solar-Pluspfad (kleinster ΔU)
+ * zu einer Komponente über alle ihre zulässigen positiven DC-Ziel-Ports
+ * (`dcPositiveTargetPorts`).
+ *
+ * Liefert `null`, wenn die Komponente unbekannt ist, keine passenden Ziel-Ports
+ * besitzt oder kein vollständiger Versorgungspfad existiert.
+ */
+export function findLowestDropPathToComponent(
+  context: PassContext,
+  portGraph: PortGraph,
+  nodeId: string
+): VoltageDropPathResult | null {
+  const component = context.graph.components.get(nodeId);
+  if (!component) return null;
+  const targetPorts = dcPositiveTargetPorts(component);
+  if (targetPorts.length === 0) return null;
+
+  let best: VoltageDropPathResult | null = null;
+  for (const port of targetPorts) {
+    const candidate = bestPathTo(context, portGraph, port.key);
+    if (!candidate) continue;
+    if (!best || candidate.totalPercent < best.totalPercent - 1e-12) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 export function checkVoltageDropPath(context: PassContext): CheckResult {
   const ruleId = 'VDR-002-voltage-drop-path' as const;
   const events: AuditEvent[] = [];
   let evaluated = 0;
   const portGraph = buildPortGraph(context.graph);
 
-  // Nur DC-/Solar-Verbraucher: Das ΔU-Budget dieses Modells ist eine
-  // DC-Auslegungsvorgabe; die 230-V-Seite hat eigene Regeln (RCD-005).
+  // Nur DC-/Solar-Verbraucher und Wandler mit DC-Eingang: Das ΔU-Budget dieses
+  // Modells ist eine DC-Auslegungsvorgabe; die 230-V-Seite hat eigene Regeln (RCD-005).
   const loads = [...context.graph.components.values()]
-    .filter((component) => component.behavior.kind === 'LOAD')
+    .filter(
+      (component) =>
+        component.behavior.kind === 'LOAD' ||
+        (component.behavior.kind === 'CONVERTER' && component.behavior.inputDomain === 'DC_ELV')
+    )
     .filter((component) => component.ports.some((port) => port.domain === 'DC_ELV'))
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   if (loads.length === 0) return passedCheck(ruleId, 0);
@@ -381,17 +447,12 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
   for (const load of loads) {
     const entity = { kind: 'node' as const, id: load.nodeId };
     const label = labelOfNode(context.graph, load.nodeId);
-    const targetPorts = [...load.ports]
-      .filter((port) => port.domain === 'DC_ELV' && port.polarity === 'positive')
-      .sort((a, b) => a.key.localeCompare(b.key));
+    const isConverter = load.behavior.kind === 'CONVERTER';
+    const subject = isConverter ? 'Wandler' : 'Verbraucher';
+    const targetPorts = dcPositiveTargetPorts(load);
     if (targetPorts.length === 0) continue;
 
-    let best: PathResult | null = null;
-    for (const port of targetPorts) {
-      const candidate = bestPathTo(context, portGraph, port.key);
-      if (!candidate) continue;
-      if (!best || candidate.totalPercent < best.totalPercent) best = candidate;
-    }
+    const best = findLowestDropPathToComponent(context, portGraph, load.nodeId);
 
     if (!best) {
       events.push(
@@ -399,9 +460,10 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
-          message: `Verbraucher ${label}: kein vollständig bekannter Versorgungspfad — mindestens eine Leitung auf dem Weg hat keine Länge/keinen Querschnitt/keinen Strom.`,
-          autoFixRemedy:
-            'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Verbraucher vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.',
+          message: `${subject} ${label}: kein vollständig bekannter Versorgungspfad — mindestens eine Leitung auf dem Weg hat keine Länge/keinen Querschnitt/keinen Strom.`,
+          autoFixRemedy: isConverter
+            ? 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Wandler vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.'
+            : 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Verbraucher vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.',
         })
       );
       continue;
@@ -424,7 +486,7 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
           calculatedValue: best.totalPercent,
           allowedLimit: budget,
           unit: '%',
-          message: `Verbraucher ${label}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
+          message: `${subject} ${label}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
           autoFixRemedy: `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
             .slice()
             .sort((a, b) => b.dropPercent - a.dropPercent)
@@ -483,7 +545,13 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     )
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
 
-  if (houseBatteries.length === 0) {
+  const powerstations = [...context.graph.components.values()]
+    .filter(
+      (component) => component.behavior.kind === 'CONVERTER' && component.behavior.dcOutputSource === true
+    )
+    .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+
+  if (houseBatteries.length === 0 && powerstations.length === 0) {
     const hasLoads = [...context.graph.components.values()].some(
       (component) => component.behavior.kind === 'LOAD'
     );
@@ -505,22 +573,68 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     );
   }
 
+  const nodeById = new Map(context.nodes.map((node) => [node.id, node]));
+  const validPowerstations: Array<{ nominalAh: number; dod: number; exponentK: number }> = [];
+  let hasMissingPowerstationData = false;
+
+  for (const ps of powerstations) {
+    const psNode = nodeById.get(ps.nodeId);
+    const data = psNode?.data as Record<string, unknown> | undefined;
+    const capacityWh = ps.behavior.kind === 'CONVERTER' ? (ps.behavior.capacityWh ?? null) : null;
+    const chemistry = normalizeBatteryChemistry(data?.chemistry);
+    const missingCapacity = capacityWh === null || !(capacityWh > 0);
+    const missingChemistry = chemistry === null;
+    if (missingCapacity || missingChemistry) {
+      hasMissingPowerstationData = true;
+      const missingField =
+        missingCapacity && missingChemistry
+          ? 'Kapazität (capacityWh) und Chemie (chemistry)'
+          : missingCapacity
+            ? 'Kapazität (capacityWh)'
+            : 'Chemie (chemistry)';
+      events.push(
+        auditEvent({
+          ruleId,
+          entity: { kind: 'node', id: ps.nodeId },
+          kind: 'UNVERIFIABLE',
+          message: `Powerstation „${labelOfNode(context.graph, ps.nodeId)}“: ${missingField} fehlt oder ist ungültig — die nutzbare Speicherkapazität ist nicht bestimmbar.`,
+          autoFixRemedy:
+            'Speicherkapazität in Wh (capacityWh) und Zellchemie (z. B. LiFePO4) im Powerstation-Inspektor eintragen.',
+        })
+      );
+      continue;
+    }
+    const dod = VDE_BATTERY_DOD[chemistry] ?? VDE_DOD_REFERENCE;
+    const nominalAh = capacityWh / context.graph.systemVoltageV;
+    const exponentK = peukertExponentOf(data);
+    validPowerstations.push({ nominalAh, dod, exponentK });
+  }
+
+  const psNominalAh = validPowerstations.reduce((sum, entry) => sum + entry.nominalAh, 0);
+  const psWeightedDodSum = validPowerstations.reduce((sum, entry) => sum + entry.nominalAh * entry.dod, 0);
+  const psMaxPeukertExponent = validPowerstations.reduce(
+    (max, entry) => (entry.exponentK > max ? entry.exponentK : max),
+    1
+  );
+
   const initialBankSummary = summarizeHouseBankCapacity(context.nodes, {
     bankModel: context.graph.batteryBanks,
   });
 
-  if (initialBankSummary.houseBankCount === 0 || initialBankSummary.nominalCapacityAh <= 0) {
-    events.push(
-      auditEvent({
-        ruleId,
-        entity: { kind: 'system', id: 'energy' },
-        kind: 'UNVERIFIABLE',
-        message:
-          'Energiebilanz: keine Aufbaubatterie mit Kapazität (Ah) — die nutzbare Kapazität ist nicht bestimmbar.',
-        autoFixRemedy:
-          'Kapazität (Ah) und Chemie der Aufbaubatterie eintragen; ohne diese Angaben ist der Tagesbedarf nicht gegen die Batterie zu prüfen.',
-      })
-    );
+  if (initialBankSummary.nominalCapacityAh + psNominalAh <= 0) {
+    if (!hasMissingPowerstationData) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity: { kind: 'system', id: 'energy' },
+          kind: 'UNVERIFIABLE',
+          message:
+            'Energiebilanz: keine Aufbaubatterie mit Kapazität (Ah) — die nutzbare Kapazität ist nicht bestimmbar.',
+          autoFixRemedy:
+            'Kapazität (Ah) und Chemie der Aufbaubatterie eintragen; ohne diese Angaben ist der Tagesbedarf nicht gegen die Batterie zu prüfen.',
+        })
+      );
+    }
     return checkOrNotApplicable(ruleId, events, evaluated);
   }
 
@@ -573,10 +687,23 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     bankModel: context.graph.batteryBanks,
     averageSystemCurrentA: referenceCurrentA,
   });
-  const capacityAh = bankSummary.nominalCapacityAh;
-  const usableAh = bankSummary.usableCapacityAh;
-  const dod = bankSummary.effectiveDod;
-  const exponentK = bankSummary.maxPeukertExponent;
+  const storageParallelUnits = Math.max(1, bankSummary.totalParallelStrings + validPowerstations.length);
+  const psPerUnitCurrentA = referenceCurrentA / storageParallelUnits;
+  const psUsableAh = validPowerstations.reduce(
+    (sum, entry) =>
+      sum + usableCapacityWithPeukertAh(entry.nominalAh, entry.dod, psPerUnitCurrentA, entry.exponentK),
+    0
+  );
+  const capacityAh = bankSummary.nominalCapacityAh + psNominalAh;
+  const usableAh = bankSummary.usableCapacityAh + psUsableAh;
+  const dod =
+    capacityAh > 0
+      ? (bankSummary.nominalCapacityAh * bankSummary.effectiveDod + psWeightedDodSum) / capacityAh
+      : VDE_DOD_REFERENCE;
+  const exponentK = Math.max(
+    bankSummary.houseBankCount > 0 ? bankSummary.maxPeukertExponent : 1,
+    psMaxPeukertExponent
+  );
   if (usableAh + 1e-9 < loadAh) {
     events.push(
       auditEvent({

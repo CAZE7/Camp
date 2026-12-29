@@ -13,12 +13,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
 import { handlePolarity } from '../../../lib/domain/connectionPolicy';
-import {
-  parseFusedBusbarSlotHandle,
-  readFusedBusbarSlot,
-  readFusedBusbarSlots,
-  type FusedBusbarSlotNumber,
-} from '../../../lib/domain/fusedBusbar';
+import { resolveFusedBusbarPlusSlotForEdge } from '../../../lib/domain/fusedBusbar';
 import { analyzeConduitAssignments, estimateConduitLength } from '../../../lib/conduitAssignments';
 import {
   formatHandlePolarityLabel,
@@ -34,7 +29,15 @@ import {
 } from '../../../lib/domain/terminals';
 import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
 import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
-import { calculateEnergyBalance, defaultPresetForSeason } from '../../../lib/energyBalance';
+import { calculateEnergyBalance } from '../../../lib/energyBalance';
+import {
+  DEFAULT_SOLAR_REGION_ID,
+  defaultMonthForSeason,
+  isSolarMonth,
+  isSolarRegionId,
+  type SolarMonth,
+  type SolarRegionId,
+} from '../../../lib/solarIrradiance';
 import type { PlannerError } from '../../../lib/planner/plannerError';
 import { PX_PER_METER } from '../../../lib/units';
 import { getSystemVoltage, isStarterBatteryNode } from '../../../lib/vde-standards';
@@ -46,6 +49,7 @@ import { designatorMapFor, resolvedDesignator } from '../../nodes/designatorMode
 import { formatFixedComma } from '../../nodes/formatNumber';
 import { loadCustomPresets, type CustomHardwarePreset } from '../../../lib/domain/customPresets';
 import { compareNodeToPreset, getComponentSpec } from '../../registry';
+import { collectProtectionSummary, isSolarNode, summarizeSolarNodes } from './planSummary';
 import { getDisplaySystemVoltage, normalizeDisplayVoltage } from './systemVoltageLabel';
 
 /** Woher eine Stücklisten-Länge kommt (AUDIT L1). */
@@ -182,6 +186,8 @@ export interface CableScheduleRow {
   terminationSummary: string;
   hasWarning: boolean;
   warningReason?: string;
+  hasHint?: boolean;
+  hintReason?: string;
 }
 
 export interface BomData {
@@ -286,12 +292,6 @@ export function resolveDefaultDcFuseType(
   return 'ato';
 }
 
-function isDistributorFuseNode(node: Node, plusOutCount: number): boolean {
-  if (plusOutCount > 1) return true;
-  const label = typeof node.data?.label === 'string' ? node.data.label.toLowerCase() : '';
-  return label.includes('kasten') || label.includes('verteiler');
-}
-
 /**
  * Kabellänge einer Kante für die Stückliste.
  *
@@ -388,25 +388,44 @@ function trimmedString(value: unknown): string | undefined {
 function formatScheduleFuseLabel(
   edge: Edge<CableEdgeData>,
   sourceNode: Node | undefined,
+  targetNode: Node | undefined,
   domain: 'DC_12V' | 'AC_230V' | 'Solar'
 ): { fuseLabel: string; fuseSizeA?: number; fuseType?: string } {
   if (domain === 'AC_230V') {
     const acProt = edge.data?.acProtection;
     const rawRating = Number(edge.data?.fuseSize);
-    const rating = Number.isFinite(rawRating) && rawRating > 0 ? rawRating : acProt ? 16 : 0;
+    const rating = Number.isFinite(rawRating) && rawRating > 0 ? rawRating : undefined;
     if (acProt) {
       const kind = acProt.kind === 'rcbo' ? 'FI/LS' : 'LS';
-      const char = acProt.characteristic ?? 'B';
+      if (rating === undefined) {
+        return {
+          fuseLabel: `${kind} (ohne Nennstrom)`,
+          fuseType: acProt.kind,
+        };
+      }
+      const char = trimmedString(acProt.characteristic);
       return {
-        fuseLabel: `${char}${rating} ${kind}`,
+        fuseLabel: char ? `${char}${rating} ${kind}` : `${rating} A ${kind}`,
         fuseSizeA: rating,
         fuseType: acProt.kind,
       };
     }
-    if (rating > 0) {
+    if (rating !== undefined) {
       return { fuseLabel: `${rating} A`, fuseSizeA: rating };
     }
     return { fuseLabel: '—' };
+  }
+
+  const resolvedSlot = resolveFusedBusbarPlusSlotForEdge(edge, sourceNode, targetNode);
+  if (resolvedSlot) {
+    const fuseSizeA = resolvedSlot.slot.rating;
+    const rawFuseType = resolvedSlot.slot.fuseType ? trimmedString(resolvedSlot.slot.fuseType) : undefined;
+    const shortType = rawFuseType ? (FUSE_SHORT_LABELS[rawFuseType] ?? rawFuseType.toUpperCase()) : '';
+    return {
+      fuseLabel: shortType ? `${fuseSizeA} A ${shortType}` : `${fuseSizeA} A`,
+      fuseSizeA,
+      fuseType: rawFuseType,
+    };
   }
 
   const edgeFuse = Number(edge.data?.fuseSize);
@@ -511,7 +530,7 @@ export function buildCableSchedule(
       resolvedLengthMeters: lengthInfo.meters,
     });
     const domain = evaluation.edgeDomain;
-    const cumulativeDropVolts = resolveCumulativeDropVolts(edge.source);
+    const cumulativeDropVolts = domain === 'DC_12V' ? resolveCumulativeDropVolts(edge.source) : 0;
     const { totalDropPercentage, hasDropError } = hasVoltageDropError({
       isAC: evaluation.isAC,
       I: evaluation.I,
@@ -521,7 +540,7 @@ export function buildCableSchedule(
       cumulativeDropVolts,
     });
 
-    const fuse = formatScheduleFuseLabel(edge, sourceNode, domain);
+    const fuse = formatScheduleFuseLabel(edge, sourceNode, targetNode, domain);
     const fromDesignator = resolvedDesignator(
       designators,
       edge.source,
@@ -569,12 +588,14 @@ export function buildCableSchedule(
     if (fromTerminal.kind === 'unknown' || toTerminal.kind === 'unknown') {
       warningReasons.push('Anschlussart am Gerät prüfen');
     }
+
+    const hintReasons: string[] = [];
     if (lengthInfo.source === 'fallback') {
-      warningReasons.push('Länge fehlt (Platzhalter)');
+      hintReasons.push('Länge fehlt (Platzhalter)');
     } else if (lengthIsAssumption) {
-      warningReasons.push('Länge ist Planungsannahme');
+      hintReasons.push('Länge ist Planungsannahme');
     } else if (lengthsDiverge(lengthInfo)) {
-      warningReasons.push('Länge weicht von Route ab');
+      hintReasons.push('Länge weicht von Route ab');
     }
 
     return {
@@ -609,6 +630,8 @@ export function buildCableSchedule(
       terminationSummary,
       hasWarning: warningReasons.length > 0,
       ...(warningReasons.length > 0 ? { warningReason: warningReasons[0] } : {}),
+      hasHint: hintReasons.length > 0,
+      ...(hintReasons.length > 0 ? { hintReason: hintReasons[0] } : {}),
     };
   });
 }
@@ -663,43 +686,32 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   const customPresets = input.customPresets ?? loadCustomPresets();
   const systemVoltageV = Number(getSystemVoltage(nodes as Node[]));
   const nodesMap = new Map(nodes.map((n) => [n.id, n]));
-  const plusOutCountByNode = new Map<string, number>();
+  const cableSchedule = buildCableSchedule(nodes, edges, { routeOf });
+  const scheduleByEdgeId = new Map(cableSchedule.map((row) => [row.edgeId, row]));
+  const protection = collectProtectionSummary(nodes, edges, {
+    isAcEdge: (edge) => {
+      const scheduleRow = scheduleByEdgeId.get(edge.id);
+      return scheduleRow ? scheduleRow.domain === 'AC_230V' : edge.data?.edgeDomain === 'AC_230V';
+    },
+  });
+  const busbarSlotFusesByNodeId = new Map<string, typeof protection.busbarSlotFuses>();
+  for (const slotFuse of protection.busbarSlotFuses) {
+    const list = busbarSlotFusesByNodeId.get(slotFuse.nodeId);
+    if (list) list.push(slotFuse);
+    else busbarSlotFusesByNodeId.set(slotFuse.nodeId, [slotFuse]);
+  }
+  const acProtectionEdgeById = new Map(protection.acProtectionEdges.map((entry) => [entry.edgeId, entry]));
+  const fusedDcEdgeById = new Map(protection.fusedDcEdges.map((entry) => [entry.edgeId, entry]));
   const nodesWithDcMinusEdge = new Set<string>();
   const nodesWithPvMinusEdge = new Set<string>();
-  const occupiedFusedBusbarSlots = new Map<string, Set<FusedBusbarSlotNumber>>();
-  const wiredFusedBusbarSlotEdgeIds = new Set<string>();
-
-  const markOccupiedFusedBusbarSlot = (
-    node: Node | undefined,
-    handleId: string | null | undefined,
-    edgeId: string
-  ) => {
-    if (node?.type !== 'fusedBusbar') return;
-    const parsed = parseFusedBusbarSlotHandle(handleId);
-    if (!parsed) return;
-    let slots = occupiedFusedBusbarSlots.get(node.id);
-    if (!slots) {
-      slots = new Set<FusedBusbarSlotNumber>();
-      occupiedFusedBusbarSlots.set(node.id, slots);
-    }
-    slots.add(parsed.slot);
-    const slotCfg = readFusedBusbarSlot(node.data as Record<string, unknown> | undefined, parsed.slot);
-    if (slotCfg.rating !== null) {
-      wiredFusedBusbarSlotEdgeIds.add(edgeId);
-    }
-  };
 
   const isPvEdge = (edge: Edge<CableEdgeData>): boolean => {
     if (edge.data?.edgeDomain === 'Solar') return true;
-    const srcType = nodesMap.get(edge.source)?.type;
-    return srcType === 'solar' || srcType === 'roofSolar';
+    return isSolarNode(nodesMap.get(edge.source));
   };
 
   for (const edge of edges) {
     if (edge.data?.edgeDomain !== 'AC_230V') {
-      if (handlePolarity(edge.sourceHandle) === 'plus' || edge.sourceHandle === undefined) {
-        plusOutCountByNode.set(edge.source, (plusOutCountByNode.get(edge.source) ?? 0) + 1);
-      }
       const pvEdge = isPvEdge(edge);
       if (handlePolarity(edge.sourceHandle) === 'minus') {
         (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).add(edge.source);
@@ -707,12 +719,9 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       if (handlePolarity(edge.targetHandle) === 'minus') {
         (pvEdge ? nodesWithPvMinusEdge : nodesWithDcMinusEdge).add(edge.target);
       }
-      markOccupiedFusedBusbarSlot(nodesMap.get(edge.source), edge.sourceHandle, edge.id);
-      markOccupiedFusedBusbarSlot(nodesMap.get(edge.target), edge.targetHandle, edge.id);
     }
   }
 
-  const inlineFuseNodeIds = new Set<string>();
   const fuseBuckets = new Map<string, BomFuseEntry>();
   const addFuse = (fuseType: string, ratingA: number) => {
     if (!Number.isFinite(ratingA) || ratingA <= 0) return;
@@ -787,9 +796,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   [...nodes, ...waterNodes].forEach((node) => {
     if (!node.type) return;
     if (node.type === 'fuse') {
-      const plusOut = plusOutCountByNode.get(node.id) ?? 0;
-      if (!isDistributorFuseNode(node, plusOut)) {
-        inlineFuseNodeIds.add(node.id);
+      if (protection.inlineFuseNodeIds.has(node.id)) {
         counts.inlineFuseHolder = (counts.inlineFuseHolder || 0) + 1;
         addComponentItem('inlineFuseHolder', node);
         const rating = Number(node.data?.rating);
@@ -808,23 +815,15 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     if (node.type === 'fusedBusbar') {
       counts[node.type] = (counts[node.type] || 0) + 1;
       addComponentItem(node.type, node);
-      const occupied = occupiedFusedBusbarSlots.get(node.id);
-      if (occupied && occupied.size > 0) {
-        for (const slot of readFusedBusbarSlots(node.data as Record<string, unknown> | undefined)) {
-          if (!occupied.has(slot.slot)) continue;
-          if (slot.rating !== null) {
-            const fuseType = resolveDefaultDcFuseType(slot.fuseType, slot.rating, systemVoltageV);
-            addFuse(fuseType, slot.rating);
-          }
-        }
+      for (const slotFuse of busbarSlotFusesByNodeId.get(node.id) ?? []) {
+        const fuseType = resolveDefaultDcFuseType(slotFuse.fuseType, slotFuse.ratingA, systemVoltageV);
+        addFuse(fuseType, slotFuse.ratingA);
       }
       return;
     }
     if (node.type === 'conduit') {
       const rawType = typeof node.data?.conduitType === 'string' ? node.data.conduitType.trim() : '';
       const key = rawType !== '' ? `conduit:${rawType}` : 'conduit';
-      counts[key] = (counts[key] || 0) + 1;
-      addComponentItem(key, node);
       conduitNodes.push({ node, conduitType: rawType !== '' ? rawType : null, key });
       return;
     }
@@ -843,9 +842,6 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
   );
   const hasDedicatedMinusReturn = dedicatedReturnNode !== undefined;
   const hasChassisGround = nodes.some((node) => node.type === 'ground');
-
-  const cableSchedule = buildCableSchedule(nodes, edges, { routeOf });
-  const scheduleByEdgeId = new Map(cableSchedule.map((row) => [row.edgeId, row]));
 
   const cableLengths: Record<string, number> = {};
   const acCableLengths: Record<string, number> = {};
@@ -899,14 +895,13 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
 
     if (isAc) {
       acCableLengths[crossSection] = (acCableLengths[crossSection] || 0) + length.meters;
-      const acProt = edge.data?.acProtection;
-      const acRating = Number(edge.data?.fuseSize) || 16;
       // Jede 230-V-Leitung ist ein eigener Stromkreis mit eigenem Schutzorgan.
       // Die frühere Deduplizierung über `edge.source` zählte zwei Steckdosen-
       // kreise hinter demselben Wechselrichter nur EINMAL — die Stückliste
       // enthielt dann eine Sicherung zu wenig.
-      if (acProt) {
-        addFuse(acProt.kind === 'rcbo' ? 'rcbo' : 'mcb', acRating);
+      const acProtEntry = acProtectionEdgeById.get(edge.id);
+      if (acProtEntry) {
+        addFuse(acProtEntry.kind, acProtEntry.ratingA);
       }
     } else {
       cableLengths[crossSection] = (cableLengths[crossSection] || 0) + length.meters;
@@ -914,12 +909,16 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
       // Zweig-Sicherungen auf Kanten (nicht doppelt zählen, wenn Quelle bereits
       // eine Einzelsicherung `inlineFuseNodeIds` ist oder die Sicherung aus einem
       // verdrahteten `fusedBusbar`-Slot stammt).
-      const edgeFuseA = Number(edge.data?.fuseSize);
       const sourceNode = nodesMap.get(edge.source);
       const targetNode = nodesMap.get(edge.target);
-      if (edgeFuseA > 0 && !inlineFuseNodeIds.has(edge.source) && !wiredFusedBusbarSlotEdgeIds.has(edge.id)) {
-        const edgeFuseType = resolveDefaultDcFuseType(edge.data?.fuseType, edgeFuseA, systemVoltageV);
-        addFuse(edgeFuseType, edgeFuseA);
+      const fusedDcEdge = fusedDcEdgeById.get(edge.id);
+      if (fusedDcEdge) {
+        const edgeFuseType = resolveDefaultDcFuseType(
+          fusedDcEdge.fuseType,
+          fusedDcEdge.ratingA,
+          systemVoltageV
+        );
+        addFuse(edgeFuseType, fusedDcEdge.ratingA);
         // Dauerplus-Abgang direkt an der Batterie (vor Hauptschalter, außerhalb
         // des Sicherungskastens) benötigt einen eigenen fliegenden Sicherungshalter.
         if (sourceNode?.type === 'battery' && targetNode?.type === 'consumer') {
@@ -942,33 +941,36 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
         targetNode.type !== 'fuse' &&
         targetNode.type !== 'mainSwitch' &&
         targetNode.type !== 'busbar' &&
+        targetNode.type !== 'fusedBusbar' &&
         targetNode.type !== 'ground' &&
         targetNode.type !== 'shunt' &&
         !targetHasMinusReturn
       ) {
         if (pvEdge || hasDedicatedMinusReturn) {
-          dcReturnLengths[crossSection] = (dcReturnLengths[crossSection] || 0) + length.meters;
-          const returnDomain = scheduleRow?.domain ?? 'DC_12V';
           const returnSourceNode = pvEdge ? sourceNode : dedicatedReturnNode;
-          if (returnSourceNode) {
-            const targetMinusTerminal = resolveTerminalSpec({
-              nodeType: targetNode.type,
-              handleId: 'minus',
-              handleType: 'target',
-              domain: returnDomain,
-              crossSectionMm2: cs,
-              nodeData: targetNode.data as Record<string, unknown> | undefined,
-            });
-            const returnBusTerminal = resolveTerminalSpec({
-              nodeType: returnSourceNode.type,
-              handleId: 'minus',
-              handleType: 'source',
-              domain: returnDomain,
-              crossSectionMm2: cs,
-              nodeData: returnSourceNode.data as Record<string, unknown> | undefined,
-            });
-            addLug(targetMinusTerminal, cs, 1);
-            addLug(returnBusTerminal, cs, 1);
+          if (returnSourceNode?.id !== targetNode.id) {
+            dcReturnLengths[crossSection] = (dcReturnLengths[crossSection] || 0) + length.meters;
+            const returnDomain = scheduleRow?.domain ?? 'DC_12V';
+            if (returnSourceNode) {
+              const targetMinusTerminal = resolveTerminalSpec({
+                nodeType: targetNode.type,
+                handleId: 'minus',
+                handleType: 'target',
+                domain: returnDomain,
+                crossSectionMm2: cs,
+                nodeData: targetNode.data as Record<string, unknown> | undefined,
+              });
+              const returnBusTerminal = resolveTerminalSpec({
+                nodeType: returnSourceNode.type,
+                handleId: 'minus',
+                handleType: 'source',
+                domain: returnDomain,
+                crossSectionMm2: cs,
+                nodeData: returnSourceNode.data as Record<string, unknown> | undefined,
+              });
+              addLug(targetMinusTerminal, cs, 1);
+              addLug(returnBusTerminal, cs, 1);
+            }
           }
         } else if (hasChassisGround) {
           chassisGroundReturnCount += 1;
@@ -1467,6 +1469,10 @@ export interface ForumMarkdownMetrics {
   inverterWatts?: number;
   dailyConsumptionWh?: number;
   season?: 'summer' | 'winter';
+  regionId?: SolarRegionId;
+  month?: SolarMonth;
+  regionLabel?: string;
+  monthLabel?: string;
 }
 
 export interface ForumMarkdownWarning {
@@ -1489,36 +1495,46 @@ export interface ForumMarkdownOptions {
   planFingerprint?: string;
 }
 
+export interface ForumMetricsScenarioOptions {
+  regionId?: SolarRegionId;
+  month?: SolarMonth | null;
+}
+
 /**
  * Berechnet kompakte elektrische Eckdaten direkt aus dem Plan-Snapshot für die
  * Forum-Zusammenfassung (rein funktional, ohne React-Hook-Abhängigkeit).
  */
 export function computeForumMetrics(
   nodes: readonly Node[],
-  season: 'summer' | 'winter' = 'summer'
+  season: 'summer' | 'winter' = 'summer',
+  scenarioOptions?: ForumMetricsScenarioOptions
 ): ForumMarkdownMetrics {
   const nominalVoltage = Number(getSystemVoltage(nodes as Node[]));
   const systemVoltage = normalizeDisplayVoltage(nominalVoltage);
   const { nominalCapacityAh: batteryCapacityAh } = summarizeHouseBankCapacity(nodes);
-  let solarWatts = 0;
+  const { totalWatts: solarWatts } = summarizeSolarNodes(nodes);
   let inverterWatts = 0;
 
   for (const node of nodes) {
     const data = (node.data ?? {}) as Record<string, unknown>;
-    if (node.type === 'solar' || node.type === 'roofSolar') {
-      const w = Number(data.watts);
-      if (Number.isFinite(w) && w > 0) solarWatts += w;
-    } else if (node.type === 'inverter') {
+    if (node.type === 'inverter') {
       const w = Number(data.continuousPower ?? data.watts);
       if (Number.isFinite(w) && w > 0) inverterWatts = Math.max(inverterWatts, w);
     }
   }
 
+  const regionId: SolarRegionId = isSolarRegionId(scenarioOptions?.regionId)
+    ? scenarioOptions.regionId
+    : DEFAULT_SOLAR_REGION_ID;
+  const month: SolarMonth = isSolarMonth(scenarioOptions?.month)
+    ? scenarioOptions.month
+    : defaultMonthForSeason(season);
+
   const balance = calculateEnergyBalance({
     nodes,
     edges: [],
     systemVoltage: nominalVoltage,
-    scenario: { solarPresetId: defaultPresetForSeason(season) },
+    scenario: { regionId, month },
   });
   const dailyConsumptionWh = balance.consumption.totalWh;
 
@@ -1530,6 +1546,10 @@ export function computeForumMetrics(
     inverterWatts: inverterWatts > 0 ? Math.round(inverterWatts) : undefined,
     dailyConsumptionWh: dailyConsumptionWh > 0 ? Math.round(dailyConsumptionWh) : undefined,
     season,
+    regionId,
+    month,
+    regionLabel: balance.assumptions.regionLabel,
+    monthLabel: balance.assumptions.monthLabel,
   };
 }
 
@@ -1573,6 +1593,9 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
     const ah =
       ahVoltage && ahVoltage > 0 ? ` (~${Math.round(metrics.dailyConsumptionWh / ahVoltage)} Ah/Tag)` : '';
     metricParts.push(`Tagesverbrauch: **${metrics.dailyConsumptionWh} Wh/Tag**${ah}`);
+  }
+  if (metrics?.monthLabel && metrics?.regionLabel) {
+    metricParts.push(`Szenario: **${metrics.monthLabel} · ${metrics.regionLabel}**`);
   }
   if (metricParts.length > 0) {
     lines.push('');

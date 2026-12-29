@@ -1,16 +1,30 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SharePlanModal } from './SharePlanModal';
+import { resolveShareBaseUrl, SharePlanModal } from './SharePlanModal';
 import { requestShareModalOpen } from '../utils/modalEvents';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import * as sharePlan from '../../../store/sharePlan';
+import { siteUrl } from '@/lib/site';
+
+const exportPlanImageMock = vi.hoisted(() =>
+  vi.fn<
+    (format?: 'png' | 'svg' | 'pinterest') => Promise<{ type: 'success' | 'error' | 'info'; message: string }>
+  >()
+);
+
+vi.mock('../utils/exportPlanImage', () => ({
+  exportPlanImage: (format?: 'png' | 'svg' | 'pinterest') => exportPlanImageMock(format),
+}));
 
 describe('SharePlanModal', () => {
   beforeEach(() => {
+    exportPlanImageMock.mockReset();
     usePlannerStore.setState({
       readOnlyShare: false,
       readOnlySharePlan: null,
       readOnlyShareBackup: null,
       viewMode: 'electric',
+      planView: 'detail',
       season: 'summer',
       nodes: [
         {
@@ -178,5 +192,192 @@ describe('SharePlanModal', () => {
     fireEvent.keyDown(roRadio, { key: 'End' });
     expect(editRadio).toHaveFocus();
     expect(editRadio).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('bietet den Pinterest-Pin-Export an, meldet Fortschritt und Ergebnis über die Live-Region und behandelt Abbruch ohne Fehler', async () => {
+    let resolveExport: ((value: { type: 'success' | 'error' | 'info'; message: string }) => void) | null =
+      null;
+    exportPlanImageMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveExport = resolve;
+        })
+    );
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const pinterestBtn = await screen.findByTestId('share-export-pinterest');
+    expect(pinterestBtn).not.toBeDisabled();
+
+    fireEvent.click(pinterestBtn);
+
+    const statusRegion = screen.getByTestId('share-copy-status');
+    expect(statusRegion.textContent).toBe('Pinterest-Pin wird erstellt…');
+    expect(pinterestBtn).toBeDisabled();
+
+    await waitFor(() => expect(exportPlanImageMock).toHaveBeenCalledWith('pinterest'));
+
+    await act(async () => {
+      resolveExport?.({
+        type: 'success',
+        message: 'Pinterest-Pin (1000 × 1500 px, 2:3) über das Teilen-Menü übergeben.',
+      });
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(statusRegion.textContent).toBe(
+        'Pinterest-Pin (1000 × 1500 px, 2:3) über das Teilen-Menü übergeben.'
+      )
+    );
+    expect(screen.getByTestId('share-pinterest-feedback')).toHaveTextContent(
+      'Pinterest-Pin (1000 × 1500 px, 2:3) über das Teilen-Menü übergeben.'
+    );
+    expect(pinterestBtn).not.toBeDisabled();
+
+    // Neutraler Abbruch (AbortError -> info) erzeugt keinen Fehler-Alert
+    exportPlanImageMock.mockResolvedValueOnce({
+      type: 'info',
+      message: 'Teilen des Pinterest-Pins abgebrochen.',
+    });
+    fireEvent.click(pinterestBtn);
+    await waitFor(() => expect(statusRegion.textContent).toBe('Teilen des Pinterest-Pins abgebrochen.'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('sperrt den Pinterest-Pin-Export in der Stromkreise-Ansicht mit deutschem Hinweis', async () => {
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits' });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const pinterestBtn = await screen.findByTestId('share-export-pinterest');
+    expect(pinterestBtn).toBeDisabled();
+    expect(pinterestBtn).toHaveAttribute(
+      'title',
+      'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).'
+    );
+    expect(screen.getByTestId('share-pinterest-circuits-hint')).toHaveTextContent(
+      'Bildexport erfordert eine Schaltplan-Ansicht (Detailplan oder Einlinien).'
+    );
+    fireEvent.click(pinterestBtn);
+    expect(exportPlanImageMock).not.toHaveBeenCalled();
+  });
+
+  it('blendet den Pinterest-Pin-Export bei leerem Plan aus', async () => {
+    usePlannerStore.setState({ nodes: [], edges: [], waterNodes: [], waterEdges: [] });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    await screen.findByText(/Der Plan ist noch leer/);
+    expect(screen.queryByTestId('share-export-pinterest')).not.toBeInTheDocument();
+  });
+
+  it('macht die Markdown-Vorschau per Tastatur fokussierbar und benennt sie als Region', async () => {
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const preview = await screen.findByTestId('share-markdown-preview');
+    expect(preview).toHaveAttribute('tabindex', '0');
+    expect(preview).toHaveAttribute('role', 'region');
+    expect(preview).toHaveAccessibleName('Forum-Zusammenfassung (Markdown)');
+    expect(screen.getByRole('region', { name: 'Forum-Zusammenfassung (Markdown)' })).toBe(preview);
+  });
+
+  it('verknüpft das Zwischenablage-Fallback-Textarea mit einem expliziten deutschen Label', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('Clipboard unavailable'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const copyMarkdownBtn = await screen.findByTestId('share-copy-markdown');
+    fireEvent.click(copyMarkdownBtn);
+
+    const fallbackTextarea = (await screen.findByLabelText(
+      'Alternativ zum manuellen Kopieren (bereits vorausgewählt):'
+    )) as HTMLTextAreaElement;
+    expect(fallbackTextarea).toBe(screen.getByTestId('share-copy-fallback'));
+    expect(fallbackTextarea).toHaveAttribute('readonly');
+    expect(fallbackTextarea.value).toContain('### Camper-Elektrikplan');
+
+    // Auch beim Scheitern des URL-Kopierens bleibt dasselbe Label mit der Freigabe-URL verbunden
+    const copyUrlBtn = screen.getByTestId('share-copy-url');
+    fireEvent.click(copyUrlBtn);
+
+    await waitFor(() => expect(fallbackTextarea.value).toContain('#plan='));
+    expect(fallbackTextarea.value).toContain('&view=ro');
+  });
+
+  it('blendet Freigabe-Modus und htmlFor-Label bei URL-Fehler aus, behält Markdown und Pinterest-Export und stellt alles beim erneuten Öffnen wieder her', async () => {
+    const buildShareUrlSpy = vi
+      .spyOn(sharePlan, 'buildShareUrl')
+      .mockRejectedValue(new Error('Plan überschreitet das Link-Limit.'));
+
+    try {
+      render(<SharePlanModal />);
+      act(() => {
+        requestShareModalOpen();
+      });
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Plan überschreitet das Link-Limit.');
+
+      expect(screen.queryByTestId('share-mode-ro')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('share-mode-edit')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('share-url-input')).not.toBeInTheDocument();
+      expect(document.querySelector('label[for="share-plan-url-input"]')).toBeNull();
+      expect(screen.getByText('Freigabe-URL').tagName).toBe('SPAN');
+
+      expect(screen.getByTestId('share-markdown-preview').textContent).toContain('### Camper-Elektrikplan');
+      expect(screen.getByTestId('share-copy-markdown')).not.toBeDisabled();
+      expect(screen.getByTestId('share-export-pinterest')).not.toBeDisabled();
+
+      // Schließen, Fehler beheben und erneut öffnen stellt Modus-Auswahl und URL-Feld wieder her
+      fireEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+      buildShareUrlSpy.mockRestore();
+
+      act(() => {
+        requestShareModalOpen();
+      });
+
+      const restoredInput = (await screen.findByTestId('share-url-input')) as HTMLInputElement;
+      expect(restoredInput.value).toContain('#plan=');
+      expect(screen.getByTestId('share-mode-ro')).toBeInTheDocument();
+      expect(screen.getByTestId('share-mode-edit')).toBeInTheDocument();
+      expect(document.querySelector('label[for="share-plan-url-input"]')).not.toBeNull();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      buildShareUrlSpy.mockRestore();
+    }
+  });
+
+  it('nutzt ohne Browser-Window den kanonischen siteUrl-Fallback auf 12v-planer.de statt camper-elektrik.de', () => {
+    expect(resolveShareBaseUrl()).toBe(`${window.location.origin}${window.location.pathname}`);
+
+    vi.stubGlobal('window', undefined);
+    try {
+      const fallbackUrl = resolveShareBaseUrl();
+      expect(fallbackUrl).toBe(siteUrl('/planer/'));
+      expect(fallbackUrl).toBe('https://12v-planer.de/planer/');
+      expect(fallbackUrl).not.toContain('camper-elektrik.de');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

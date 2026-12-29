@@ -140,6 +140,36 @@ describe('useLiveValidation', () => {
       const { result } = renderHook(() => useLiveValidation(nodes, edges));
       expect(result.current.some((w) => w.id === 'battery-parallel-chemistry-e1-2')).toBe(false);
     });
+
+    it('warnt kritisch bei 12,8 V ‖ 25,6 V LiFePO4 auf einer Parallel-Kante', () => {
+      const nodes: Node[] = [
+        {
+          id: '1',
+          type: 'battery',
+          data: { label: 'Aufbau 12V', chemistry: 'LiFePO4', nominalVoltage: 12.8, capacity: 100 },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: '2',
+          type: 'battery',
+          data: { label: 'Aufbau 24V', chemistry: 'LiFePO4', nominalVoltage: 25.6, capacity: 100 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1-2', source: '1', target: '2', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const warning = result.current.find((w) => w.id === 'battery-parallel-voltage-e1-2');
+      expect(warning).toEqual(
+        expect.objectContaining({
+          category: 'safety',
+          type: 'critical',
+          ruleId: 'AUTO-003-parallel-voltage',
+          measuredValue: '12.8 V ‖ 25.6 V',
+        })
+      );
+    });
   });
 
   describe('Rule A6: MPPT-Voc-Fenster bei Kälte (ELE-007)', () => {
@@ -508,6 +538,139 @@ describe('useLiveValidation', () => {
       ];
       const { result } = renderHook(() => useLiveValidation(nodes, edges));
       expect(result.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+    });
+
+    it('löst MPPT-Startspannung und -Leistungsgrenze auf einer 12-V-Starterinsel im 51,2-V-Aufbauplan korrekt auf', () => {
+      const makeDualVoltagePlan = (panelWatts: number, panelIsc: number) => {
+        const nodes: Node[] = [
+          {
+            id: 'house-48',
+            type: 'battery',
+            data: {
+              label: '48V Aufbaubank',
+              capacity: 100,
+              nominalVoltage: 51.2,
+              chemistry: 'LiFePO4',
+              role: 'house',
+            },
+            position: { x: 400, y: 0 },
+          },
+          {
+            id: 'starter-12',
+            type: 'battery',
+            data: {
+              label: '12V Starterbatterie',
+              capacity: 90,
+              nominalVoltage: 12,
+              chemistry: 'AGM',
+              role: 'starter',
+            },
+            position: { x: 0, y: 0 },
+          },
+          {
+            id: 'mppt-12',
+            type: 'mpptController',
+            data: { label: 'Starter-MPPT 75/10', amps: 10, maxPvVoltage: 75, maxPvIsc: 15 },
+            position: { x: 0, y: 140 },
+          },
+          panel('pv-12', {
+            label: `${panelWatts}W Panel`,
+            watts: panelWatts,
+            vmp: 18,
+            voc: 22,
+            isc: panelIsc,
+          }),
+        ];
+        const edges: Edge<CableEdgeData>[] = [
+          { id: 'e-pv', source: 'pv-12', target: 'mppt-12', sourceHandle: 'plus', targetHandle: 'pv_plus' },
+          {
+            id: 'e-bat',
+            source: 'mppt-12',
+            target: 'starter-12',
+            sourceHandle: 'plus',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V', length: 1, crossSection: 4 },
+          },
+        ];
+        return { nodes, edges };
+      };
+
+      // 100 W Panel (Vmp 18 V >= 12 V + 5 V = 17 V; 100 W <= 10 A * 12 V = 120 W): weder Startspannungs- noch Überlastwarnung
+      const okPlan = makeDualVoltagePlan(100, 6);
+      const okResult = renderHook(() => useLiveValidation(okPlan.nodes, okPlan.edges)).result;
+      expect(okResult.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+      expect(okResult.current.find((w) => w.ruleId === 'ELE-007-mppt-power-overload')).toBeUndefined();
+
+      // 200 W Panel an 10-A-MPPT auf 12-V-Insel: Überlast bei 120 W statt 512 W
+      const overloadPlan = makeDualVoltagePlan(200, 11);
+      const overloadResult = renderHook(() =>
+        useLiveValidation(overloadPlan.nodes, overloadPlan.edges)
+      ).result;
+      expect(overloadResult.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+      const overload = overloadResult.current.find((w) => w.ruleId === 'ELE-007-mppt-power-overload');
+      expect(overload).toBeDefined();
+      expect(overload?.expectedValue).toBe('max. ~120 W');
+    });
+
+    it('erfindet bei Spannungskonflikt auf der MPPT-Insel keine Startspannungs- oder Überlastwarnung über globale Spannung (Regel M)', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b12',
+          type: 'battery',
+          data: { label: '12V', capacity: 100, nominalVoltage: 12, chemistry: 'AGM', role: 'house' },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'b24',
+          type: 'battery',
+          data: { label: '24V', capacity: 100, nominalVoltage: 24, chemistry: 'AGM', role: 'house' },
+          position: { x: 0, y: 120 },
+        },
+        { id: 'bus', type: 'busbar', data: { label: 'Plus' }, position: { x: 200, y: 60 } },
+        {
+          id: 'mppt-conflict',
+          type: 'mpptController',
+          data: { label: 'MPPT', amps: 10, maxPvVoltage: 75, maxPvIsc: 15 },
+          position: { x: 200, y: 200 },
+        },
+        panel('pv-c', { label: '200W Panel', watts: 200, vmp: 18, voc: 22, isc: 11 }),
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-12',
+          source: 'b12',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-24',
+          source: 'b24',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-mppt',
+          source: 'mppt-conflict',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-pv',
+          source: 'pv-c',
+          target: 'mppt-conflict',
+          sourceHandle: 'plus',
+          targetHandle: 'pv_plus',
+        },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.find((w) => w.ruleId === 'ELE-007-startup-voltage')).toBeUndefined();
+      expect(result.current.find((w) => w.ruleId === 'ELE-007-mppt-power-overload')).toBeUndefined();
     });
   });
 
@@ -1435,6 +1598,150 @@ describe('Wechselrichter-Anlaufspitze (ELE-011)', () => {
     expect(unknown?.status).toBe('incomplete');
     expect(unknown?.focusId).toBe('inv-1');
     expect(result.current.some((w) => w.ruleId === 'ELE-011-inverter-surge')).toBe(false);
+  });
+
+  it('warnt an einer Powerstation bei überschrittener surgePower und meldet fehlende surgePower als ungeprüft', () => {
+    const nodes: Node[] = [
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'EcoFlow DELTA 2',
+          continuousPower: 1800,
+          surgePower: 2700,
+          concurrentDevices: ['compressor', 'kettle'],
+        },
+      },
+      {
+        id: 'compressor',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Klimagerät', watts: 500, loadCategory: 'compressor' },
+      },
+      {
+        id: 'kettle',
+        type: 'consumer230v',
+        position: { x: 300, y: 120 },
+        data: { label: 'Wasserkocher', watts: 500, loadCategory: 'resistive' },
+      },
+    ];
+
+    // Anlaufspitze: 500 * 5 + 500 = 3000 W > 2700 W
+    const { result } = renderHook(() => useLiveValidation(nodes, []));
+    const surgeWarning = result.current.find(
+      (w) => w.ruleId === 'ELE-011-inverter-surge' && w.focusId === 'ps-1'
+    );
+    expect(surgeWarning).toBeDefined();
+    expect(surgeWarning?.type).toBe('warning');
+    expect(surgeWarning?.measuredValue).toBe('3000 W');
+    expect(surgeWarning?.expectedValue).toBe('max. 2700 W');
+    expect(surgeWarning?.title).toContain('Powerstation');
+
+    // Fehlende surgePower -> ELE-011-inverter-surge-unknown
+    const nodesMissingSurge: Node[] = nodes.map((n) =>
+      n.id === 'ps-1' ? { ...n, data: { ...n.data, surgePower: undefined } } : n
+    );
+    const { result: missingResult } = renderHook(() => useLiveValidation(nodesMissingSurge, []));
+    const unknown = missingResult.current.find(
+      (w) => w.ruleId === 'ELE-011-inverter-surge-unknown' && w.focusId === 'ps-1'
+    );
+    expect(unknown).toBeDefined();
+    expect(unknown?.unverified).toBe(true);
+    expect(unknown?.status).toBe('incomplete');
+    expect(unknown?.title).toContain('Powerstation');
+  });
+
+  it('prüft AMP-008 & AMP-009 auf Powerstation-Knoten, dedupliziert gegen verificationWarnings und ignoriert reine maxDcInAmps-Powerstations', () => {
+    const nodes: Node[] = [
+      {
+        id: 'shore-1',
+        type: 'shorePower',
+        position: { x: 0, y: 0 },
+        data: { label: 'Landstrom', rating: 16, hasRcd: true, rcdType: 'A', systemForm: 'TN-S' },
+      },
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 300, y: 0 },
+        data: {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12,
+          continuousPower: 2400,
+          hasTransferSwitch: true,
+          transferSwitchAmps: 10,
+          acInputLimitAmps: 10,
+          chargerAmps: 100,
+        },
+      },
+      {
+        id: 'coffee-1',
+        type: 'consumer230v',
+        position: { x: 600, y: 0 },
+        data: { label: 'Kaffeemaschine', watts: 1200 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-in',
+        source: 'shore-1',
+        sourceHandle: 'plus',
+        target: 'ps-1',
+        targetHandle: 'ac_in',
+        type: 'cableEdge',
+        data: { length: 2, crossSection: 2.5, fuseSize: 16, edgeDomain: 'AC_230V' },
+      },
+      {
+        id: 'e-out',
+        source: 'ps-1',
+        sourceHandle: 'ac_out',
+        target: 'coffee-1',
+        targetHandle: 'plus',
+        type: 'cableEdge',
+        data: { length: 1.5, crossSection: 2.5, fuseSize: 10, edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    // Mit regulärer Verifikation: genau eine AMP-008- und genau eine AMP-009-Warnung (keine Duplikate)
+    const { result } = renderHook(() => useLiveValidation(nodes, edges));
+    const amp008 = result.current.filter(
+      (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ps-1'
+    );
+    const amp009 = result.current.filter(
+      (w) => w.ruleId === 'AMP-009-ac-input-limit' && w.focusId === 'ps-1'
+    );
+    expect(amp008).toHaveLength(1);
+    expect(amp008[0]?.category).toBe('safety');
+    expect(amp009).toHaveLength(1);
+    expect(amp009[0]?.category).toBe('safety');
+
+    // Ohne Kombi-Felder (nur maxDcInAmps gesetzt) darf AMP-009 NICHT ausgelöst werden
+    const dcOnlyNodes: Node[] = nodes.map((n) =>
+      n.id === 'ps-1'
+        ? {
+            ...n,
+            data: {
+              label: 'DC-Only Powerstation',
+              capacityWh: 1024,
+              chemistry: 'LiFePO4',
+              nominalVoltage: 12,
+              continuousPower: 1800,
+              maxDcInAmps: 60,
+              hasTransferSwitch: false,
+            },
+          }
+        : n
+    );
+    const { result: dcOnlyResult } = renderHook(() => useLiveValidation(dcOnlyNodes, edges));
+    expect(
+      dcOnlyResult.current.some(
+        (w) =>
+          (w.ruleId === 'AMP-008-transfer-switch-ampacity' || w.ruleId === 'AMP-009-ac-input-limit') &&
+          w.focusId === 'ps-1'
+      )
+    ).toBe(false);
   });
 });
 

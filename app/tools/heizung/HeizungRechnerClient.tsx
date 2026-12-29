@@ -1,7 +1,15 @@
 'use client';
 
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { vehicleTemplates, DEFAULT_VEHICLE_TEMPLATE } from '@/lib/vehicleTemplates';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/NativeSelect';
@@ -29,7 +37,12 @@ import { DecimalInput } from '../../../components/ui/DecimalInput';
 import { formatNumberDe } from '@/components/nodes/formatNumber';
 import { fieldIssue, HEIZUNG_BOUNDS, parseDecimal } from '@/components/rechner/inputBounds';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
-import { assessHeizlast, type HeizlastReason } from '@/lib/heizlast';
+import {
+  assessHeizlast,
+  DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+  HEIZUNG_INSULATION_THICKNESS_OPTIONS,
+  type HeizlastReason,
+} from '@/lib/heizlast';
 import {
   DEFAULT_HEATER,
   formatHeaterVoltageLabel,
@@ -38,6 +51,8 @@ import {
 } from '@/lib/heaterCatalog';
 import { useAppStore } from '@/lib/store';
 import { readSavedVehicleTemplateId, writeSavedVehicleTemplateId } from '@/lib/onboardingPlan';
+import { useDismissableLayer } from '@/components/planner/ui/useDismissableLayer';
+import { useClampedPopoverPosition } from '@/components/planner/ui/useClampedPopoverPosition';
 
 export { DEFAULT_HEATER, HEATER_CATALOG };
 
@@ -74,6 +89,10 @@ function getDesktopLgServerSnapshot() {
   return true;
 }
 
+const INFO_HINT_MARGIN = 16;
+const INFO_HINT_OFFSET_Y = 4;
+const INFO_HINT_FALLBACK_WIDTH = 240;
+
 // --- Helper: Info-Tooltip via native <details> (keine JS-Abhängigkeit, keyboard-accessible) ---
 function InfoHint({
   title,
@@ -86,9 +105,116 @@ function InfoHint({
   align?: 'left' | 'right';
   compact?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const closeHint = useCallback(() => {
+    if (detailsRef.current?.open) {
+      detailsRef.current.open = false;
+    }
+    setOpen(false);
+  }, []);
+
+  useDismissableLayer({
+    open,
+    refs: [detailsRef],
+    onDismiss: closeHint,
+    returnFocusTo: summaryRef,
+    restoreFocusPolicy: 'escape-if-inside',
+  });
+
+  const placePanel = useCallback(() => {
+    const summary = summaryRef.current;
+    const panel = panelRef.current;
+    if (!summary || !panel) return;
+
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const summaryRect = summary.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const panelWidth =
+      panelRect.width > 0
+        ? panelRect.width
+        : Math.min(INFO_HINT_FALLBACK_WIDTH, Math.max(0, viewportWidth - INFO_HINT_MARGIN * 2));
+    const panelHeight = panelRect.height;
+
+    const preferredLeft = align === 'right' ? summaryRect.right - panelWidth : summaryRect.left;
+    const maxLeft = Math.max(INFO_HINT_MARGIN, viewportWidth - panelWidth - INFO_HINT_MARGIN);
+    const left = Math.round(Math.min(Math.max(preferredLeft, INFO_HINT_MARGIN), maxLeft));
+
+    let topEdge = INFO_HINT_MARGIN;
+    const header = document.querySelector<HTMLElement>('header');
+    if (header) {
+      const headerRect = header.getBoundingClientRect();
+      if (
+        headerRect.height > 0 &&
+        headerRect.top <= 0 &&
+        headerRect.bottom > 0 &&
+        headerRect.bottom < viewportHeight / 2
+      ) {
+        topEdge = Math.max(topEdge, Math.round(headerRect.bottom) + 8);
+      }
+    }
+
+    let bottomEdge = viewportHeight - INFO_HINT_MARGIN;
+    const bottomNav = document.querySelector<HTMLElement>('nav[data-mobile-bottom-nav]');
+    if (bottomNav) {
+      const navRect = bottomNav.getBoundingClientRect();
+      if (navRect.height > 0 && navRect.top > 0 && navRect.top < viewportHeight) {
+        bottomEdge = Math.min(bottomEdge, Math.round(navRect.top) - INFO_HINT_MARGIN);
+      }
+    }
+    const summaryBar = document.querySelector<HTMLElement>('[data-testid="heizung-mobile-summary-bar"]');
+    if (summaryBar) {
+      const barRect = summaryBar.getBoundingClientRect();
+      if (barRect.height > 0 && barRect.top >= summaryRect.bottom && barRect.top < viewportHeight) {
+        bottomEdge = Math.min(bottomEdge, Math.round(barRect.top) - INFO_HINT_MARGIN);
+      }
+    }
+
+    const topBelow = summaryRect.bottom + INFO_HINT_OFFSET_Y;
+    const topAbove = summaryRect.top - INFO_HINT_OFFSET_Y - panelHeight;
+    let top: number;
+    if (topBelow + panelHeight <= bottomEdge) {
+      top = topBelow;
+    } else if (topAbove >= topEdge) {
+      top = topAbove;
+    } else {
+      const spaceBelow = bottomEdge - topBelow;
+      const spaceAbove = summaryRect.top - INFO_HINT_OFFSET_Y - topEdge;
+      const rawTop = spaceAbove > spaceBelow ? topAbove : topBelow;
+      const maxTop = Math.max(topEdge, bottomEdge - panelHeight);
+      top = Math.min(Math.max(rawTop, topEdge), maxTop);
+    }
+
+    panel.style.left = `${left}px`;
+    panel.style.top = `${Math.round(top)}px`;
+  }, [align]);
+
+  useClampedPopoverPosition({
+    open,
+    onPosition: placePanel,
+    observeScroll: true,
+    resizeObserverTargetRef: panelRef,
+  });
+
+  useLayoutEffect(() => {
+    if (!open && panelRef.current) {
+      panelRef.current.style.left = '';
+      panelRef.current.style.top = '';
+    }
+  }, [open]);
+
   return (
-    <details className="group relative inline-block shrink-0 align-middle">
+    <details
+      ref={detailsRef}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="group relative inline-block shrink-0 align-middle"
+    >
       <summary
+        ref={summaryRef}
         className={cn(
           'group/info-trigger inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden',
           compact && '-my-2 -mr-2'
@@ -101,9 +227,10 @@ function InfoHint({
         </span>
       </summary>
       <div
+        ref={panelRef}
         className={cn(
-          'absolute top-full z-popover mt-1 w-60 max-w-[calc(100vw-2rem)] border border-rule bg-bone p-3 text-xs leading-relaxed text-ink-soft shadow-lg',
-          align === 'right' ? 'right-0' : 'left-0'
+          'z-popover w-60 max-w-[calc(100vw-2rem)] border border-rule bg-bone p-3 text-xs leading-relaxed text-ink-soft shadow-lg',
+          open ? 'fixed' : cn('absolute top-full mt-1', align === 'right' ? 'right-0' : 'left-0')
         )}
       >
         <p className="mb-1 font-semibold text-ink">{title}</p>
@@ -434,7 +561,7 @@ function InsulationInputs({
           aria-labelledby="insulation-thickness-title"
           className="grid grid-cols-2 gap-3 md:grid-cols-5"
         >
-          {[0, 6, 19, 25, 32].map((val) => {
+          {HEIZUNG_INSULATION_THICKNESS_OPTIONS.map((val) => {
             const active = insulationThickness === val;
             return (
               <Button
@@ -963,7 +1090,9 @@ export function HeizungRechnerClient() {
     setSelectedVehicleId(vehicleId);
     writeSavedVehicleTemplateId(vehicleId);
   }, []);
-  const [insulationThickness, setInsulationThickness] = useState<number>(19);
+  const [insulationThickness, setInsulationThickness] = useState<number>(
+    DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM
+  );
   // Die vier Freitextfelder halten ihren Rohtext, nicht eine geparste Zahl.
   // Grund: `Number('') || 0` machte aus einem leeren oder unsinnigen Feld die 0 —
   // und 0 ist bei Temperaturen ein Eingabewert. Rohtext erlaubt „unvollständig"

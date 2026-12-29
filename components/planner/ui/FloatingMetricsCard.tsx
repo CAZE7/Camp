@@ -1,27 +1,43 @@
-import { useMemo, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
+import type { PlannerState } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { useAppStore } from '../../../lib/store';
 import { useDashboardMetrics } from '../hooks/useDashboardMetrics';
+import { useRevisionGatedSnapshot } from '../hooks/useRevisionGatedSnapshot';
 import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { AUTARKY_NOT_CALCULATED } from '../utils/autarky';
 import { normalizeDisplayVoltage } from '../utils/systemVoltageLabel';
 import { formatFixedComma } from '../../nodes/formatNumber';
+import { calculateEnergyBalance, type EnergyBalanceResult } from '../../../lib/energyBalance';
+import { useDismissableLayer } from './useDismissableLayer';
 import {
-  calculateEnergyBalance,
-  defaultPresetForSeason,
-  getSolarYieldPreset,
-  SOLAR_YIELD_PRESETS,
-  type EnergyBalanceResult,
-  type SolarYieldPresetId,
-} from '../../../lib/energyBalance';
+  DEFAULT_SOLAR_REGION_ID,
+  defaultMonthForSeason,
+  formatAutarkMonthRange,
+  SOLAR_REGIONS,
+  type SolarMonth,
+  type SolarRegionId,
+} from '../../../lib/solarIrradiance';
 
 const EMPTY_NODES: Node[] = [];
 const EMPTY_EDGES: Edge[] = [];
 
+function readElectricGraphSnapshot(state: PlannerState) {
+  return {
+    nodes: state.nodes ?? EMPTY_NODES,
+    edges: state.edges ?? EMPTY_EDGES,
+  };
+}
+
+function selectHasNodes(state: PlannerState): boolean {
+  return (state.nodes?.length ?? 0) > 0;
+}
+
 export function useEnergyBalanceState() {
-  const [fallbackPresetId, setFallbackPresetId] = useState<SolarYieldPresetId | null>(null);
+  const [fallbackRegionId, setFallbackRegionId] = useState<SolarRegionId>(DEFAULT_SOLAR_REGION_ID);
+  const [fallbackMonth, setFallbackMonth] = useState<SolarMonth | null>(null);
   const [fallbackManualYieldOpen, setFallbackManualYieldOpen] = useState(false);
   const [fallbackManualYieldInput, setFallbackManualYieldInput] = useState('');
   const [fallbackDrivingHoursOverride, setFallbackDrivingHoursOverride] = useState<number | undefined>(
@@ -31,15 +47,19 @@ export function useEnergyBalanceState() {
   const [fallbackShoreHoursOverride, setFallbackShoreHoursOverride] = useState<number | undefined>(undefined);
 
   const {
-    electricalRevision,
-    hasNodes,
-    fallbackNodes,
-    fallbackEdges,
+    snapshot: { nodes, edges },
+    revision: electricalRevision,
+  } = useRevisionGatedSnapshot('electricalRevision', readElectricGraphSnapshot, selectHasNodes);
+  const hasNodes = nodes.length > 0;
+
+  const {
     waterNodes,
     season,
     viewMode,
-    storePresetId,
-    setStorePresetId,
+    storeRegionId,
+    setStoreRegionId,
+    storeMonth,
+    setStoreMonth,
     storeManualYieldOpen,
     setStoreManualYieldOpen,
     storeManualYieldInput,
@@ -51,53 +71,37 @@ export function useEnergyBalanceState() {
     storeShoreHoursOverride,
     setStoreShoreHoursOverride,
   } = usePlannerStore(
-    useShallow((state) => {
-      const hasRevision = typeof state.electricalRevision === 'number';
-      return {
-        electricalRevision: state.electricalRevision,
-        hasNodes: (state.nodes?.length ?? 0) > 0,
-        // Fallback für isolierte Unit-Test-Mocks ohne `electricalRevision`: im
-        // produktiven Store ist `electricalRevision` immer eine Zahl, sodass dort
-        // keine Subscription auf `state.nodes`/`state.edges` entsteht.
-        fallbackNodes: hasRevision ? null : state.nodes,
-        fallbackEdges: hasRevision ? null : state.edges,
-        waterNodes: state.waterNodes,
-        season: state.season,
-        viewMode: state.viewMode,
-        storePresetId: state.energyBalancePresetId,
-        setStorePresetId: state.setEnergyBalancePresetId,
-        storeManualYieldOpen: state.energyBalanceManualYieldOpen,
-        setStoreManualYieldOpen: state.setEnergyBalanceManualYieldOpen,
-        storeManualYieldInput: state.energyBalanceManualYieldInput,
-        setStoreManualYieldInput: state.setEnergyBalanceManualYieldInput,
-        storeDrivingHoursOverride: state.energyBalanceDrivingHoursOverride,
-        setStoreDrivingHoursOverride: state.setEnergyBalanceDrivingHoursOverride,
-        storeShoreEnabled: state.energyBalanceShoreEnabled,
-        setStoreShoreEnabled: state.setEnergyBalanceShoreEnabled,
-        storeShoreHoursOverride: state.energyBalanceShoreHoursOverride,
-        setStoreShoreHoursOverride: state.setEnergyBalanceShoreHoursOverride,
-      };
-    })
+    useShallow((state) => ({
+      waterNodes: state.waterNodes,
+      season: state.season,
+      viewMode: state.viewMode,
+      storeRegionId: state.energyBalanceRegionId,
+      setStoreRegionId: state.setEnergyBalanceRegionId,
+      storeMonth: state.energyBalanceMonth,
+      setStoreMonth: state.setEnergyBalanceMonth,
+      storeManualYieldOpen: state.energyBalanceManualYieldOpen,
+      setStoreManualYieldOpen: state.setEnergyBalanceManualYieldOpen,
+      storeManualYieldInput: state.energyBalanceManualYieldInput,
+      setStoreManualYieldInput: state.setEnergyBalanceManualYieldInput,
+      storeDrivingHoursOverride: state.energyBalanceDrivingHoursOverride,
+      setStoreDrivingHoursOverride: state.setEnergyBalanceDrivingHoursOverride,
+      storeShoreEnabled: state.energyBalanceShoreEnabled,
+      setStoreShoreEnabled: state.setEnergyBalanceShoreEnabled,
+      storeShoreHoursOverride: state.energyBalanceShoreHoursOverride,
+      setStoreShoreHoursOverride: state.setEnergyBalanceShoreHoursOverride,
+    }))
   );
-
-  const { nodes, edges } = useMemo(() => {
-    if (typeof electricalRevision !== 'number') {
-      return {
-        nodes: fallbackNodes ?? EMPTY_NODES,
-        edges: fallbackEdges ?? EMPTY_EDGES,
-      };
-    }
-    const state = usePlannerStore.getState();
-    return { nodes: state.nodes, edges: state.edges };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Snapshot der elektrischen Knoten/Kanten wird gezielt bei Änderungen von electricalRevision (bzw. hasNodes/fallback in Teil-Mocks) neu gelesen.
-  }, [electricalRevision, hasNodes, fallbackNodes, fallbackEdges]);
   const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts) ?? 0;
 
   // In Produktion sind die Store-Setter immer vorhanden; der Fallback greift nur
   // für isolierte Unit-Tests, die `usePlannerStore` partiell mocken.
-  const hasStoreOverrides = typeof setStorePresetId === 'function';
-  const selectedPresetId = hasStoreOverrides ? (storePresetId ?? null) : fallbackPresetId;
-  const setSelectedPresetId = hasStoreOverrides ? setStorePresetId : setFallbackPresetId;
+  const hasStoreOverrides = typeof setStoreRegionId === 'function' && typeof setStoreMonth === 'function';
+  const activeRegionId: SolarRegionId = hasStoreOverrides
+    ? (storeRegionId ?? DEFAULT_SOLAR_REGION_ID)
+    : fallbackRegionId;
+  const setSelectedRegionId = hasStoreOverrides ? setStoreRegionId : setFallbackRegionId;
+  const selectedMonth: SolarMonth | null = hasStoreOverrides ? (storeMonth ?? null) : fallbackMonth;
+  const setSelectedMonth = hasStoreOverrides ? setStoreMonth : setFallbackMonth;
   const manualYieldOpen = hasStoreOverrides ? Boolean(storeManualYieldOpen) : fallbackManualYieldOpen;
   const setManualYieldOpen = hasStoreOverrides ? setStoreManualYieldOpen : setFallbackManualYieldOpen;
   const manualYieldInput = hasStoreOverrides ? (storeManualYieldInput ?? '') : fallbackManualYieldInput;
@@ -113,7 +117,7 @@ export function useEnergyBalanceState() {
     ? setStoreShoreHoursOverride
     : setFallbackShoreHoursOverride;
 
-  const activePresetId: SolarYieldPresetId = selectedPresetId ?? defaultPresetForSeason(season);
+  const activeMonth: SolarMonth = selectedMonth ?? defaultMonthForSeason(season);
   const parsedManualYield =
     manualYieldOpen && manualYieldInput.trim() !== ''
       ? Number(manualYieldInput.replace(',', '.'))
@@ -129,7 +133,8 @@ export function useEnergyBalanceState() {
     season,
     calculatedSolarWatts,
     {
-      solarPresetId: activePresetId,
+      regionId: activeRegionId,
+      month: activeMonth,
       manualYieldKwhPerKwpDay,
       drivingHoursOverride,
       shoreChargingEnabled: shoreEnabled,
@@ -149,7 +154,8 @@ export function useEnergyBalanceState() {
       systemVoltage: metrics.systemVoltage ?? 12.8,
       calculatedSolarWatts,
       scenario: {
-        solarPresetId: activePresetId,
+        regionId: activeRegionId,
+        month: activeMonth,
         manualYieldKwhPerKwpDay,
         drivingHoursOverride,
         shoreChargingEnabled: shoreEnabled,
@@ -184,9 +190,11 @@ export function useEnergyBalanceState() {
     calculatedSolarWatts,
     metrics,
     balance,
-    activePresetId,
-    selectedPresetId,
-    setSelectedPresetId,
+    activeRegionId,
+    setSelectedRegionId,
+    activeMonth,
+    selectedMonth,
+    setSelectedMonth,
     manualYieldOpen,
     setManualYieldOpen,
     manualYieldInput,
@@ -219,8 +227,11 @@ export function EnergyBalanceView({
     calculatedSolarWatts,
     metrics,
     balance,
-    activePresetId,
-    setSelectedPresetId,
+    activeRegionId,
+    setSelectedRegionId,
+    activeMonth,
+    selectedMonth,
+    setSelectedMonth,
     manualYieldOpen,
     setManualYieldOpen,
     manualYieldInput,
@@ -239,19 +250,80 @@ export function EnergyBalanceView({
 
   const dcVoltageLabel = normalizeDisplayVoltage(balance.assumptions.systemVoltage);
 
+  const scenarioLabel = balance.assumptions.isManualYield
+    ? 'Manuell'
+    : `${balance.assumptions.monthLabel} ${balance.assumptions.regionLabel}`;
+  const statusParts = [
+    `Szenario ${scenarioLabel}`,
+    isConsumptionZero
+      ? AUTARKY_NOT_CALCULATED
+      : balance.status === 'self_sustaining'
+        ? `Netto-Bilanz +${formatFixedComma(balance.netBalanceAh, 1)} Ah pro Tag, Autarkie selbsttragend`
+        : `Netto-Bilanz −${formatFixedComma(Math.abs(balance.netBalanceAh), 1)} Ah pro Tag, Autarkie ${formatFixedComma(balance.netAutonomyDays ?? 0, 1)} Tage`,
+  ];
+  if (!isConsumptionZero && balance.firstDodBreachDay !== null) {
+    statusParts.push(
+      `Entladegrenze (${balance.assumptions.dodFloorPercent} % Ladezustand) erreicht an Tag ${balance.firstDodBreachDay}`
+    );
+  }
+  const statusSummary = `${statusParts.join('. ')}.`;
+  const [initialStatusSummary] = useState(statusSummary);
+  const [hasStatusChanged, setHasStatusChanged] = useState(false);
+  if (!hasStatusChanged && statusSummary !== initialStatusSummary) {
+    setHasStatusChanged(true);
+  }
+
+  const drivingHoursValueText = `${formatFixedComma(displayDrivingHours, 1)} Stunden pro Tag`;
+  const shoreHoursValueText =
+    shoreEnabled && shoreHoursOverride === undefined
+      ? `${formatFixedComma(displayShoreHours, 1)} Stunden pro Tag, Gerätewert`
+      : `${formatFixedComma(displayShoreHours, 1)} Stunden pro Tag`;
+
+  const fiveDaySocPoints = balance.fiveDaySoc
+    .map((point) => `Tag ${point.day}: ${Math.round(point.endOfDaySocPercent)} %`)
+    .join(', ');
+  const fiveDaySocBreachSuffix =
+    balance.firstDodBreachDay !== null
+      ? ` Entladegrenze erstmals unterschritten an Tag ${balance.firstDodBreachDay}.`
+      : '';
+  const fiveDaySocAriaLabel = `5-Tage-Verlauf Ladezustand: ${fiveDaySocPoints}. Entladegrenze ${balance.assumptions.dodFloorPercent} %.${fiveDaySocBreachSuffix}`;
+
   const barMaxHeightPx = 26;
   const dodLineBottomPx = Math.round(14 + (balance.assumptions.dodFloorPercent / 100) * barMaxHeightPx);
 
+  const monthlyBarMaxPx = 48;
+  const useYieldScale =
+    isConsumptionZero || balance.monthlyAutonomy.every((entry) => entry.dailyRechargeAh <= 0);
+  const maxMonthlyMetric = Math.max(
+    ...balance.monthlyAutonomy.map((entry) =>
+      useYieldScale ? entry.yieldKwhPerKwpDay : Math.max(entry.dailyRechargeAh, entry.dailyConsumptionAh)
+    ),
+    0.01
+  );
+  const consumptionThresholdBottomPx =
+    !useYieldScale && balance.consumption.totalAh > 0
+      ? Math.round(16 + (balance.consumption.totalAh / maxMonthlyMetric) * monthlyBarMaxPx)
+      : null;
+  const autarkSummaryText = isConsumptionZero
+    ? 'Ohne Verbrauch'
+    : formatAutarkMonthRange(balance.monthlyAutonomy);
+  const hasAnyAutarkMonth =
+    !isConsumptionZero && balance.monthlyAutonomy.some((entry) => entry.isSelfSustaining);
+
   return (
     <>
-      {/* 1. Header & Saison-/Region-Preset-Auswahl */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {hasStatusChanged ? statusSummary : ''}
+      </div>
+
+      {/* 1. Header & Europäische Reiseregion */}
       <div>
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
           {showHeading ? (
             <h2 className="text-sm font-semibold text-ink">Energiebilanz</h2>
           ) : (
             <span className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-              Solarertrag & Szenario
+              Solarertrag &amp; Szenario
             </span>
           )}
           <span className="font-mono text-xs text-ink-soft tabular-nums">
@@ -259,50 +331,57 @@ export function EnergyBalanceView({
           </span>
         </div>
 
-        <div
-          role="group"
-          aria-label="Solarertrag-Preset"
-          className="grid grid-cols-2 gap-1 rounded border border-rule/60 bg-accent/60 p-0.5"
-        >
-          {SOLAR_YIELD_PRESETS.map((preset) => {
-            const isActive = !balance.assumptions.isManualYield && activePresetId === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => {
-                  setSelectedPresetId(preset.id);
-                  setManualYieldOpen(false);
-                }}
-                className={`rounded px-2 py-1 text-xs leading-tight font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                  isActive
-                    ? 'bg-oxide font-semibold text-on-signal'
-                    : 'text-ink-soft hover:bg-surface-hover hover:text-ink'
-                }`}
-              >
-                {preset.shortLabel}
-              </button>
-            );
-          })}
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <label htmlFor="eb-region-select" className="text-xs font-medium text-ink-soft">
+            Reiseregion
+          </label>
+          <button
+            type="button"
+            aria-expanded={manualYieldOpen}
+            onClick={() => setManualYieldOpen((open) => !open)}
+            className="min-h-6 shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            {manualYieldOpen ? 'Region' : 'Manuell'}
+          </button>
         </div>
 
-        <div className="mt-1 flex items-center justify-between gap-2">
+        <select
+          id="eb-region-select"
+          value={activeRegionId}
+          onChange={(event) => {
+            setSelectedRegionId(event.target.value as SolarRegionId);
+            setManualYieldOpen(false);
+          }}
+          className="w-full rounded border border-control-border bg-surface-panel px-2 py-1.5 text-xs text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          {SOLAR_REGIONS.map((region) => (
+            <option key={region.id} value={region.id}>
+              {region.label} ({region.latitudeLabel} · Flachdach)
+            </option>
+          ))}
+        </select>
+
+        <div className="mt-1.5 flex items-center justify-between gap-2">
           <span
             className="min-w-0 flex-1 font-mono text-[11px] leading-snug break-words text-ink-soft tabular-nums"
             data-testid="eb-yield-caption"
           >
             {formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag ·{' '}
-            {balance.assumptions.presetCaption}
+            {balance.assumptions.isManualYield
+              ? `Manuell · ${balance.assumptions.monthLabel}`
+              : `${balance.assumptions.monthLabel} · Flachdach`}
           </span>
-          <button
-            type="button"
-            aria-expanded={manualYieldOpen}
-            onClick={() => setManualYieldOpen((open) => !open)}
-            className="min-h-6 shrink-0 rounded px-2 py-1 text-xs font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            {manualYieldOpen ? 'Preset' : 'Manuell'}
-          </button>
+          {selectedMonth !== null && (
+            <button
+              type="button"
+              data-testid="eb-unpin-month"
+              onClick={() => setSelectedMonth(null)}
+              aria-label={`${balance.assumptions.monthLabel} fixiert – Fixierung aufheben und zur Saison zurückkehren`}
+              className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-oxide/40 bg-oxide/10 px-2 py-0.5 font-mono text-[11px] font-medium text-oxide transition-colors hover:bg-oxide/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <span>{balance.assumptions.monthLabel} fixiert</span> <span aria-hidden="true">×</span>
+            </button>
+          )}
         </div>
 
         {manualYieldOpen && (
@@ -317,12 +396,97 @@ export function EnergyBalanceView({
               max="10"
               step="0.1"
               value={manualYieldInput}
-              placeholder={formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 1)}
+              placeholder={formatFixedComma(balance.assumptions.yieldKwhPerKwpDay, 2)}
               onChange={(event) => setManualYieldInput(event.target.value)}
               className="w-20 rounded border border-control-border bg-surface-panel px-2 py-0.5 text-right font-mono text-xs text-ink tabular-nums focus:ring-2 focus:ring-ring focus:outline-none"
             />
           </div>
         )}
+      </div>
+
+      {/* 1b. Jahresverlauf (Jan–Dez) */}
+      <div className="border-t border-rule/60 pt-2">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-ink">Jahresverlauf (Jan–Dez)</span>
+          <span
+            data-testid="eb-monthly-summary"
+            className={`font-mono text-[11px] font-medium ${
+              isConsumptionZero ? 'text-ink-soft' : hasAnyAutarkMonth ? 'text-moss' : 'text-signal'
+            }`}
+          >
+            {autarkSummaryText}
+          </span>
+        </div>
+
+        <div
+          data-testid="eb-monthly-chart"
+          role="group"
+          aria-label="Jahresverlauf Januar bis Dezember"
+          className="relative grid h-[86px] grid-cols-12 items-end gap-1 rounded border border-rule/50 bg-accent/50 px-2 pt-2.5 pb-1"
+        >
+          {consumptionThresholdBottomPx !== null && (
+            <div
+              style={{ bottom: `${consumptionThresholdBottomPx}px` }}
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 left-0 border-t border-dashed border-ink-soft/60"
+            />
+          )}
+
+          {balance.monthlyAutonomy.map((entry) => {
+            const isSelected = entry.month === activeMonth;
+            const metricValue = useYieldScale ? entry.yieldKwhPerKwpDay : entry.dailyRechargeAh;
+            const heightPx = Math.max(4, Math.round((metricValue / maxMonthlyMetric) * monthlyBarMaxPx));
+            const statusTone =
+              entry.status === 'no_consumption'
+                ? 'bg-ink-soft/45'
+                : entry.isSelfSustaining
+                  ? 'bg-moss'
+                  : 'bg-signal';
+            const statusText =
+              entry.status === 'no_consumption'
+                ? 'ohne Verbrauch'
+                : entry.isSelfSustaining
+                  ? 'selbsttragend'
+                  : 'Defizit';
+
+            return (
+              <button
+                key={entry.month}
+                type="button"
+                data-testid={`eb-month-${entry.month}`}
+                data-month={entry.month}
+                data-status={entry.status}
+                aria-pressed={isSelected}
+                aria-label={`${entry.monthLabel}: ${formatFixedComma(entry.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag, ${statusText}`}
+                title={`${entry.monthLabel}: ${formatFixedComma(entry.yieldKwhPerKwpDay, 2)} kWh/kWp/Tag · ${formatFixedComma(entry.dailySolarAh, 1)} Ah Solar`}
+                onClick={() => {
+                  setSelectedMonth(selectedMonth === entry.month ? null : entry.month);
+                  setManualYieldOpen(false);
+                }}
+                style={{ minWidth: 0 }}
+                className="group z-10 flex h-full w-full min-w-0 flex-col items-center justify-end gap-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 shrink-0 ${isSelected ? 'bg-oxide' : 'bg-transparent'}`}
+                />
+                <div
+                  style={{ height: `${heightPx}px` }}
+                  className={`w-full rounded-t-[2px] transition-opacity group-hover:opacity-85 ${statusTone} ${
+                    isSelected ? 'ring-2 ring-oxide ring-offset-1 ring-offset-surface-panel' : ''
+                  }`}
+                />
+                <span
+                  className={`font-mono text-[10px] leading-none ${
+                    isSelected ? 'font-semibold text-oxide' : 'text-ink-soft'
+                  }`}
+                >
+                  {entry.monthInitial}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 2. Primäre Kennzahlen: Tagesverbrauch vs. Tagesladung */}
@@ -405,7 +569,7 @@ export function EnergyBalanceView({
           className="rounded border border-rule/60 bg-accent/60 px-2.5 py-1.5 text-xs text-ink"
         >
           <div className="font-semibold text-ink">{AUTARKY_NOT_CALCULATED}</div>
-          <p className="text-muted-ink mt-0.5">Bei Verbrauchern die Nutzung in h/Tag eintragen.</p>
+          <p className="mt-0.5 text-ink-soft">Bei Verbrauchern die Nutzung in h/Tag eintragen.</p>
         </div>
       ) : balance.status === 'self_sustaining' ? (
         <div
@@ -457,11 +621,12 @@ export function EnergyBalanceView({
             max="6"
             step="0.5"
             value={displayDrivingHours}
+            aria-valuetext={drivingHoursValueText}
             onChange={(event) => setDrivingHoursOverride(Number(event.target.value))}
             className="h-1.5 w-full cursor-pointer accent-[var(--oxide)]"
           />
           {!balance.assumptions.hasB2bCharger && displayDrivingHours > 0 && (
-            <span className="text-muted-ink text-[11px]">Kein Ladebooster im Plan</span>
+            <span className="text-[11px] text-ink-soft">Kein Ladebooster im Plan</span>
           )}
         </div>
 
@@ -474,6 +639,7 @@ export function EnergyBalanceView({
               <button
                 type="button"
                 role="switch"
+                aria-label="Landstrom"
                 aria-checked={shoreEnabled}
                 onClick={() => setShoreEnabled((value) => !value)}
                 className={`min-h-6 rounded border px-2.5 py-1 text-xs leading-none font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
@@ -482,7 +648,7 @@ export function EnergyBalanceView({
                     : 'border-control-border bg-accent/60 text-ink-soft hover:text-ink'
                 }`}
               >
-                <span className="sr-only">Landstrom</span> {shoreEnabled ? 'Aktiv' : 'Aus'}
+                <span aria-hidden="true">{shoreEnabled ? 'Aktiv' : 'Aus'}</span>
               </button>
             </div>
             <div className="flex items-center gap-1.5">
@@ -511,11 +677,12 @@ export function EnergyBalanceView({
             step="0.5"
             disabled={!shoreEnabled}
             value={displayShoreHours}
+            aria-valuetext={shoreHoursValueText}
             onChange={(event) => setShoreHoursOverride(Number(event.target.value))}
             className="h-1.5 w-full cursor-pointer accent-[var(--oxide)] disabled:cursor-not-allowed disabled:opacity-40"
           />
           {shoreEnabled && !balance.assumptions.hasShoreCharger && displayShoreHours > 0 && (
-            <span className="text-muted-ink text-[11px]">Kein AC-Ladegerät im Plan</span>
+            <span className="text-[11px] text-ink-soft">Kein AC-Ladegerät im Plan</span>
           )}
         </div>
       </div>
@@ -525,12 +692,14 @@ export function EnergyBalanceView({
         <div className="mb-1 flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-ink">5-Tage-Verlauf (Ladezustand)</span>
           <span className="font-mono text-[11px] text-ink-soft tabular-nums">
-            Entladegrenze {balance.assumptions.dodFloorPercent} %
+            {balance.assumptions.monthShortLabel} · Entladegrenze {balance.assumptions.dodFloorPercent} %
           </span>
         </div>
 
         <div
           data-testid="eb-five-day-soc"
+          role="img"
+          aria-label={fiveDaySocAriaLabel}
           className="relative flex h-16 items-end justify-between gap-2 rounded border border-rule/50 bg-accent/50 px-2.5 pt-2 pb-1"
         >
           <div
@@ -547,6 +716,7 @@ export function EnergyBalanceView({
                 key={point.day}
                 data-day={point.day}
                 data-dod-breach={point.isFirstDodBreach ? 'first' : isBreach ? 'below' : 'ok'}
+                aria-hidden="true"
                 className="z-10 flex h-full flex-1 flex-col items-center justify-end gap-0.5"
               >
                 <span
@@ -660,20 +830,37 @@ export function EnergyBalanceView({
           </dl>
         )}
       </div>
+
+      <p className="border-t border-rule/60 pt-1.5 text-[11px] leading-snug text-ink-soft">
+        Region und Monat werden mit Plan, Link und Export gespeichert.
+      </p>
     </>
   );
 }
 
 export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {}) {
   const [expanded, setExpanded] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
   const state = useEnergyBalanceState();
-  const { hasNodes, viewMode, balance, activePresetId, isConsumptionZero } = state;
+  const { hasNodes, viewMode, balance, isConsumptionZero } = state;
 
-  if (viewMode !== 'electric' || !hasNodes) return null;
+  const isVisible = viewMode === 'electric' && hasNodes;
+
+  useDismissableLayer({
+    open: isVisible && !mobile && expanded,
+    refs: [cardRef],
+    returnFocusTo: triggerRef,
+    ignoreWhenModalOpen: true,
+    onDismiss: () => setExpanded(false),
+  });
+
+  if (!isVisible) return null;
 
   const scenarioLabel = balance.assumptions.isManualYield
     ? 'Manuell'
-    : getSolarYieldPreset(activePresetId).shortLabel;
+    : `${balance.assumptions.monthShortLabel} · ${balance.assumptions.regionLabel}`;
   const autarkyLabel = isConsumptionZero
     ? 'Ohne Verbrauch'
     : balance.status === 'self_sustaining'
@@ -687,6 +874,7 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
 
   return (
     <aside
+      ref={cardRef}
       // Keine Glass-Fläche: Die Kennzahlen liegen auf einer deckenden Fläche,
       // die Kante trennt sie vom Raster — dahinter durchscheinende Leitungen
       // würden die Zahlen lesen lassen wie ein HUD aus einem Spiel.
@@ -699,9 +887,11 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
       aria-label="Aktuelle Kennzahlen des Elektrikplans"
     >
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
+        aria-controls={panelId}
         className={
           mobile
             ? 'flex min-h-11 w-full items-center justify-between gap-1.5 rounded px-2.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
@@ -731,11 +921,13 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
           Inspector-Griff und oberhalb von „Hilfe & Fachwissen“. */}
       {expanded && (
         <section
+          id={panelId}
+          tabIndex={mobile ? undefined : 0}
           aria-label="Energiebilanz"
           className={
             mobile
               ? 'flex flex-col gap-2 border-t border-border bg-surface-panel p-3'
-              : 'absolute top-full right-0 z-popover mt-1.5 flex max-h-[max(14rem,calc(100dvh-24.5rem))] w-[380px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-[var(--de-rule-strong)] bg-surface-panel p-3 shadow-[var(--cad-shadow-overlay)] xl:right-12 2xl:right-0 2xl:max-h-[max(14rem,calc(100dvh-22rem))]'
+              : 'absolute top-full right-0 z-popover mt-1.5 flex max-h-[max(14rem,calc(100dvh-24.5rem))] w-[380px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 overflow-y-auto rounded border border-[var(--de-rule-strong)] bg-surface-panel p-3 shadow-[var(--cad-shadow-overlay)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none xl:right-12 2xl:right-0 2xl:max-h-[max(14rem,calc(100dvh-22rem))]'
           }
         >
           <EnergyBalanceView state={state} showHeading={!mobile} />

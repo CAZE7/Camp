@@ -84,10 +84,10 @@ export interface WebApplicationPotentialActionInput {
 /**
  * Alle neun kanonischen parametrisierten Werkzeuge der Auslieferung.
  *
- * Die zwei sekundären Einbettungsseiten (`/elektrik-planung/` und
- * `/camper-elektrik/batterie/`) stehen bewusst NICHT in dieser Liste, damit
- * KI-Assistenten und Schema.org-Consumer immer auf die kanonische Einzel-URL
- * routen.
+ * Die drei sekundären Einbettungsseiten (`/elektrik-planung/`,
+ * `/camper-elektrik/batterie/` und `/camper-elektrik/ladebooster/`) stehen
+ * bewusst NICHT in dieser Liste, damit KI-Assistenten und Schema.org-Consumer
+ * immer auf die kanonische Einzel-URL routen.
  */
 export const TOOL_DEEP_LINKS = [
   {
@@ -131,11 +131,13 @@ export const TOOL_DEEP_LINKS = [
     name: 'Solaranlagen-Rechner',
     pagePath: '/rechner/solaranlage/',
     queryTemplate:
-      '?dailyEnergyWh={dailyEnergyWh}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}',
+      '?dailyEnergyWh={dailyEnergyWh}&region={region}&month={month}&yieldKwhPerKwpDay={yieldKwhPerKwpDay}&systemVoltageV={systemVoltageV}&panelWatts={panelWatts}&winterDesign={winterDesign}&deratePercent={deratePercent}',
     exampleQuery:
-      '?dailyEnergyWh=1000&yieldKwhPerKwpDay=3&systemVoltageV=12&panelWatts=200&winterDesign=false&deratePercent=10',
+      '?dailyEnergyWh=1000&region=central_europe&month=6&systemVoltageV=12&panelWatts=200&deratePercent=10',
     queryParams: [
       'dailyEnergyWh',
+      'region',
+      'month',
       'yieldKwhPerKwpDay',
       'systemVoltageV',
       'panelWatts',
@@ -151,11 +153,12 @@ export const TOOL_DEEP_LINKS = [
     name: 'Wechselrichter-Rechner',
     pagePath: '/rechner/wechselrichter/',
     queryTemplate:
-      '?systemVoltageV={systemVoltageV}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}',
+      '?systemVoltageV={systemVoltageV}&loads[0].name={name}&loads[0].watts={watts}&loads[0].loadCategory={loadCategory}&loads[0].surgeMultiplier={surgeMultiplier}',
     exampleQuery:
       '?systemVoltageV=12&loads[0].watts=1000&loads[0].loadCategory=resistive&loads[1].watts=120&loads[1].loadCategory=compressor',
     queryParams: [
       'systemVoltageV',
+      'loads[0].name',
       'loads[0].watts',
       'loads[0].loadCategory',
       'loads[0].surgeMultiplier',

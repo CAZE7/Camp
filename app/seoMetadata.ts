@@ -3,8 +3,11 @@ import type { Metadata } from 'next';
 import { pageMetadata } from '@/app/siteMetadata';
 import { normalizeContentRevision } from '@/lib/seo/contentRevision';
 import { expectedOgTypeFor, pageByPath } from '@/lib/seo/inventory';
+import { previewImagesForPage } from '@/lib/seo/previewImages';
 import type { SeoPageContent } from '@/lib/seo/types';
 import { SITE_NAME } from '@/lib/site';
+
+export { previewImagesForPage };
 
 /**
  * Brücke zwischen Seiteninventar und Next-Metadaten.
@@ -21,6 +24,7 @@ export function metadataForPage(path: string): Metadata {
   const ogType = expectedOgTypeFor(page);
   const articleDate =
     ogType === 'article' && page.contentRevision ? normalizeContentRevision(page.contentRevision) : undefined;
+  const preview = previewImagesForPage(page);
 
   return pageMetadata({
     title: page.title,
@@ -37,7 +41,8 @@ export function metadataForPage(path: string): Metadata {
         }
       : {}),
     ...(ogType === 'article' ? { authors: [SITE_NAME] } : {}),
-    ...(page.ogImage ? { image: page.ogImage } : {}),
+    image: preview.twitterImage,
+    openGraphImages: preview.openGraphImages,
   });
 }
 

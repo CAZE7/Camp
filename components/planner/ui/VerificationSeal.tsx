@@ -4,6 +4,7 @@ import type React from 'react';
 import { useCallback, useId, useRef, useState } from 'react';
 import { BadgeCheck, ChevronDown, Info, ShieldAlert, ShieldQuestion, X } from 'lucide-react';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { VerificationSummary } from '../utils/verificationWarnings';
 import { computeChromeAnchoredTop, useClampedPopoverPosition } from './useClampedPopoverPosition';
 
@@ -105,6 +106,10 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
   const katalogRegeln = hasCoverage ? summary.exercised + summary.notApplicable : 0;
   const isPanel = variant === 'panel';
 
+  const chromeStateKey = usePlannerStore(
+    (state) => `${state.readOnlyShare ? '1' : '0'}:${state.plannerMessage ? '1' : '0'}`
+  );
+
   // Dynamische Verankerung unter dem Auslöser und allen sichtbaren Leisten
   // (Werkzeugleiste, ReadOnlyShareBanner, PlannerMessageSlot), analog zu
   // `TemplateMenuButton`. Unter 768 px übernimmt das mobile Blatt-Layout.
@@ -120,15 +125,19 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
       triggerBottom: trigger.getBoundingClientRect().bottom,
       chromeRects,
     });
-    panel.style.setProperty('--planner-verification-top', `${top}px`);
+    const nextTop = `${top}px`;
+    if (panel.style.getPropertyValue('--planner-verification-top') !== nextTop) {
+      panel.style.setProperty('--planner-verification-top', nextTop);
+    }
   }, []);
 
   useClampedPopoverPosition({
     open,
     onPosition: place,
     observeScroll: true,
-    observeMutations: true,
     resizeObserverSelector: VERIFICATION_CHROME_SELECTOR,
+    resizeObserverTargetRef: buttonRef,
+    repositionKey: `${variant}:${chromeStateKey}`,
   });
 
   return (
@@ -140,13 +149,17 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={panelId}
-        // Der zugängliche Name sagt auf jeder Breite dasselbe. Auf schmalen
-        // Geräten ist in der Werkzeugleiste nur das Symbol sichtbar; in der
-        // Panel-Variante (mobile Prüfungsansicht) steht der Text sichtbar da.
+        // In der Werkzeugleiste ist auf schmalen Breiten nur das Symbol
+        // sichtbar, daher braucht sie einen vollständigen `aria-label`. In der
+        // Panel-Variante (mobile Prüfungsansicht) steht der Text immer sichtbar
+        // da — dort leitet sich der zugängliche Name direkt aus dem sichtbaren
+        // Inhalt ab (WCAG 2.2 SC 2.5.3 Label in Name).
         aria-label={
-          hasCoverage
-            ? `Prüfbericht: ${summary.label}. ${summary.exercised} von ${katalogRegeln} Regeln des Katalogs angewandt, ${percent} % entschieden.`
-            : `Prüfbericht: ${summary.label}.`
+          isPanel
+            ? undefined
+            : hasCoverage
+              ? `Prüfbericht: ${summary.label}. ${summary.exercised} von ${katalogRegeln} Regeln des Katalogs angewandt, ${percent} % entschieden.`
+              : `Prüfbericht: ${summary.label}.`
         }
         onClick={() => setOpen((value) => !value)}
         className={
@@ -165,9 +178,12 @@ export function VerificationSeal({ summary, nextStep, variant = 'toolbar' }: Ver
                   {tone.label} · {summary.label}
                 </span>
                 {hasCoverage && (
-                  <span className="mt-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
-                    {summary.exercised}/{katalogRegeln} Regeln · {percent} %
-                  </span>
+                  <>
+                    {' '}
+                    <span className="mt-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
+                      {summary.exercised}/{katalogRegeln} Regeln · {percent} %
+                    </span>
+                  </>
                 )}
               </span>
             </span>

@@ -12,6 +12,7 @@ import { saveFailureNotice } from './planner/utils/saveFailureText';
 
 vi.mock('next/dynamic', async () => {
   const { OnboardingWizard } = await import('./planner/OnboardingWizard');
+  const { KabelplanDrawer } = await import('./planner/ui/KabelplanDrawer');
   const { ProjectLibraryModal } = await import('./planner/ui/ProjectLibraryModal');
   const { SharePlanModal } = await import('./planner/ui/SharePlanModal');
   const { ShortcutOverlay } = await import('./planner/ui/ShortcutOverlay');
@@ -20,6 +21,7 @@ vi.mock('next/dynamic', async () => {
     default: (loader: () => Promise<unknown>) => {
       const src = loader.toString();
       if (src.includes('OnboardingWizard')) return OnboardingWizard;
+      if (src.includes('KabelplanDrawer')) return KabelplanDrawer;
       if (src.includes('ProjectLibraryModal')) return ProjectLibraryModal;
       if (src.includes('SharePlanModal')) return SharePlanModal;
       if (src.includes('ShortcutOverlay')) return ShortcutOverlay;
@@ -77,6 +79,9 @@ vi.mock('./planner/ExpertPanel', () => ({
 }));
 const onboardingMock = vi.hoisted(() => ({
   hasOnboarded: true,
+  calculatedSolarWatts: 0,
+  sizingHandoff: {} as Record<string, unknown>,
+  clearSizingHandoff: vi.fn(),
 }));
 vi.mock('./planner/OnboardingWizard', () => ({
   OnboardingWizard: ({
@@ -121,11 +126,18 @@ vi.mock('./planner/ui/PlannerPhoneShell', () => ({
   PlannerPhoneNav: ({
     activeView,
     onSelectView,
+    pendingHandoffCount = 0,
   }: {
     activeView: string;
     onSelectView: (v: string) => void;
+    pendingHandoffCount?: number;
   }) => (
-    <nav data-testid="planner-phone-nav" aria-label="Planerbereiche" data-active={activeView}>
+    <nav
+      data-testid="planner-phone-nav"
+      aria-label="Planerbereiche"
+      data-active={activeView}
+      data-handoff-count={String(pendingHandoffCount)}
+    >
       {['bauteile', 'schaltplan', 'pruefung', 'mehr'].map((view) => (
         <button key={view} type="button" onClick={() => onSelectView(view)}>
           {view}
@@ -229,8 +241,31 @@ vi.mock('../store/usePlannerStore', () => ({
 }));
 
 vi.mock('../lib/store', () => ({
-  useAppStore: vi.fn((selector: (state: { hasOnboarded: boolean }) => unknown) =>
-    selector({ hasOnboarded: onboardingMock.hasOnboarded })
+  useAppStore: Object.assign(
+    vi.fn(
+      (
+        selector: (state: {
+          hasOnboarded: boolean;
+          calculatedSolarWatts: number;
+          sizingHandoff: Record<string, unknown>;
+          clearSizingHandoff: () => void;
+        }) => unknown
+      ) =>
+        selector({
+          hasOnboarded: onboardingMock.hasOnboarded,
+          calculatedSolarWatts: onboardingMock.calculatedSolarWatts,
+          sizingHandoff: onboardingMock.sizingHandoff,
+          clearSizingHandoff: onboardingMock.clearSizingHandoff,
+        })
+    ),
+    {
+      getState: () => ({
+        hasOnboarded: onboardingMock.hasOnboarded,
+        calculatedSolarWatts: onboardingMock.calculatedSolarWatts,
+        sizingHandoff: onboardingMock.sizingHandoff,
+        clearSizingHandoff: onboardingMock.clearSizingHandoff,
+      }),
+    }
   ),
 }));
 
@@ -454,10 +489,14 @@ describe('PlannerInner — responsives Layout', () => {
     expect(column('planner-sidebar').className).toContain('md:flex');
     expect(screen.getByTestId('planner-canvas-column').className).toContain('flex');
 
-    // Inspector liegt zwischen 768 und 1279 px als Overlay über dem Canvas …
+    // Inspector liegt zwischen 768 und 1279 px als Overlay im relativen
+    // Arbeitsbereich (unterhalb aller Kopf-Banner) …
     const aside = screen.getByRole('complementary', { name: 'Eigenschaften' });
     expect(aside).toHaveAttribute('id', 'inspector-panel');
-    expect(aside.className).toContain('md:fixed');
+    expect(aside.className).not.toContain('md:fixed');
+    expect(aside.className).toContain('md:absolute');
+    expect(aside.className).toContain('md:inset-y-0');
+    expect(aside.className).toContain('md:right-0');
     expect(aside.className).toContain('md:w-80'); // 320 px Slide-over
     // … und dockt erst ab 1280 px als echte Spalte an.
     expect(aside.className).toContain('xl:static');
@@ -761,6 +800,64 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     expect(plannerState.pasteClipboard).toHaveBeenCalledTimes(1);
   });
 
+  it('ignoriert Delete, Backspace und Ctrl+D/C/V in Stromkreise- und Einlinien-Ansicht, lässt aber Undo/Redo/Save aktiv', () => {
+    const previousPlanView = plannerState.planView;
+    const previousViewMode = plannerState.viewMode;
+    const onSaveEvent = vi.fn();
+    window.addEventListener('planner-save', onSaveEvent);
+
+    try {
+      render(<PlannerInner />);
+      plannerState.viewMode = 'electric';
+      plannerState.selectedNodes = [{ id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: {} }];
+
+      for (const planView of ['circuits', 'single-line'] as const) {
+        vi.clearAllMocks();
+        plannerState.planView = planView;
+
+        const delEvent = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true });
+        document.dispatchEvent(delEvent);
+        expect(delEvent.defaultPrevented).toBe(false);
+
+        const bsEvent = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
+        document.dispatchEvent(bsEvent);
+        expect(bsEvent.defaultPrevented).toBe(false);
+
+        const dupEvent = new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(dupEvent);
+        expect(dupEvent.defaultPrevented).toBe(false);
+
+        const copyEvent = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(copyEvent);
+        expect(copyEvent.defaultPrevented).toBe(false);
+
+        const pasteEvent = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(pasteEvent);
+        expect(pasteEvent.defaultPrevented).toBe(false);
+
+        expect(plannerState.deleteSelected).not.toHaveBeenCalled();
+        expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+        expect(plannerState.copySelected).not.toHaveBeenCalled();
+        expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+
+        // Workspace-level undo/redo/save remain active.
+        const undoEvent = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(undoEvent);
+        expect(undoEvent.defaultPrevented).toBe(true);
+        expect(plannerState.undo).toHaveBeenCalledTimes(1);
+
+        const saveEvent = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+        document.dispatchEvent(saveEvent);
+        expect(saveEvent.defaultPrevented).toBe(true);
+        expect(onSaveEvent).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      window.removeEventListener('planner-save', onSaveEvent);
+      plannerState.planView = previousPlanView;
+      plannerState.viewMode = previousViewMode;
+    }
+  });
+
   it('ignoriert Ctrl+D/C/V in Eingabefeldern und bei offenem Dialog', () => {
     render(
       <div>
@@ -789,6 +886,99 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
     } finally {
       dialog.remove();
+    }
+  });
+
+  it('ignoriert Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y und Ctrl+S bei offenem Dialog oder gedrückter Alt-Taste', () => {
+    const onSaveEvent = vi.fn();
+    window.addEventListener('planner-save', onSaveEvent);
+
+    try {
+      render(<PlannerInner />);
+
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      const dialogButton = document.createElement('button');
+      dialogButton.type = 'button';
+      dialogButton.textContent = 'Schließen';
+      dialog.appendChild(dialogButton);
+      document.body.appendChild(dialog);
+      try {
+        dialogButton.focus();
+
+        const blockedDialogEvents = [
+          new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true, bubbles: true }),
+          new KeyboardEvent('keydown', {
+            key: 'z',
+            ctrlKey: true,
+            shiftKey: true,
+            cancelable: true,
+            bubbles: true,
+          }),
+          new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true, bubbles: true }),
+          new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true, bubbles: true }),
+        ];
+        for (const event of blockedDialogEvents) {
+          dialogButton.dispatchEvent(event);
+          expect(event.defaultPrevented).toBe(false);
+        }
+
+        expect(plannerState.undo).not.toHaveBeenCalled();
+        expect(plannerState.redo).not.toHaveBeenCalled();
+        expect(onSaveEvent).not.toHaveBeenCalled();
+      } finally {
+        dialog.remove();
+      }
+
+      // AltGr / Ctrl+Alt darf weder Undo/Redo noch Speichern auslösen.
+      const blockedAltEvents = [
+        new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, altKey: true, cancelable: true }),
+        new KeyboardEvent('keydown', {
+          key: 'z',
+          ctrlKey: true,
+          shiftKey: true,
+          altKey: true,
+          cancelable: true,
+        }),
+        new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, altKey: true, cancelable: true }),
+        new KeyboardEvent('keydown', { key: 's', ctrlKey: true, altKey: true, cancelable: true }),
+      ];
+      for (const event of blockedAltEvents) {
+        document.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+
+      expect(plannerState.undo).not.toHaveBeenCalled();
+      expect(plannerState.redo).not.toHaveBeenCalled();
+      expect(onSaveEvent).not.toHaveBeenCalled();
+
+      // Ohne offenen Dialog und ohne Alt funktionieren alle vier Kürzel weiter normal.
+      const undoEvent = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(undoEvent);
+      expect(undoEvent.defaultPrevented).toBe(true);
+      expect(plannerState.undo).toHaveBeenCalledTimes(1);
+
+      const redoShiftEvent = new KeyboardEvent('keydown', {
+        key: 'z',
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+      document.dispatchEvent(redoShiftEvent);
+      expect(redoShiftEvent.defaultPrevented).toBe(true);
+      expect(plannerState.redo).toHaveBeenCalledTimes(1);
+
+      const redoYEvent = new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(redoYEvent);
+      expect(redoYEvent.defaultPrevented).toBe(true);
+      expect(plannerState.redo).toHaveBeenCalledTimes(2);
+
+      const saveEvent = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(saveEvent);
+      expect(saveEvent.defaultPrevented).toBe(true);
+      expect(onSaveEvent).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('planner-save', onSaveEvent);
     }
   });
 
@@ -1067,6 +1257,53 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     expect(setSelectedEdges).not.toHaveBeenCalled();
   });
 
+  it('stellt beim Schließen des Kabelplan-Drawers per Escape den Fokus auf action-kabelplan wieder her, wenn der Fokus im Drawer lag', () => {
+    plannerState.isKabelplanOpen = true;
+    const { rerender } = render(
+      <div>
+        <button type="button" data-testid="action-kabelplan">
+          Kabelplan
+        </button>
+        <PlannerInner />
+      </div>
+    );
+
+    const closeButton = screen.getByTestId('kabelplan-close');
+    closeButton.focus();
+    expect(closeButton).toHaveFocus();
+
+    const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    document.dispatchEvent(escEvent);
+
+    expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+    expect(screen.getByTestId('action-kabelplan')).toHaveFocus();
+
+    // Umgekehrt: Wechselt die Ansicht nach circuits, während der Fokus außerhalb des Drawers liegt,
+    // darf der Fokus nicht gestohlen werden.
+    const externalButton = document.createElement('button');
+    externalButton.textContent = 'Stromkreise';
+    document.body.appendChild(externalButton);
+    try {
+      externalButton.focus();
+      expect(externalButton).toHaveFocus();
+      plannerState.planView = 'circuits';
+      rerender(
+        <div>
+          <button type="button" data-testid="action-kabelplan">
+            Kabelplan
+          </button>
+          <PlannerInner />
+        </div>
+      );
+      expect(screen.queryByTestId('kabelplan-drawer')).not.toBeInTheDocument();
+      expect(externalButton).toHaveFocus();
+    } finally {
+      externalButton.remove();
+      plannerState.planView = 'detail';
+      plannerState.isKabelplanOpen = false;
+    }
+  });
+
   it('ignoriert bereits per defaultPrevented behandeltes Escape (z. B. Inline-Picker), ohne Auswahl oder Inspector zu schließen', () => {
     plannerState.selectedNodes = [{ id: 'bat-1' }];
     plannerState.selectedEdges = [{ id: 'e-1' }];
@@ -1211,6 +1448,254 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
       plannerState.focusMode = false;
       plannerState.setFocusMode = previousSetFocusMode;
       plannerState.selectedNodes = [];
+    }
+  });
+});
+
+describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    plannerState.isInspectorOpen = false;
+    plannerState.selectedNodes = [];
+    plannerState.selectedEdges = [];
+    plannerState.nodes = [];
+    plannerState.edges = [];
+    plannerState.waterNodes = [];
+    plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.readOnlyShare = false;
+    viewportMock.phone = false;
+    onboardingMock.hasOnboarded = false;
+    onboardingMock.calculatedSolarWatts = 0;
+    onboardingMock.sizingHandoff = {};
+    onboardingMock.clearSizingHandoff.mockClear();
+  });
+
+  it('unterdrückt automatisches Onboarding bei vorgemerkter Rechner-Übergabe und dockt SizingHandoffBar am Desktop vor der Statuszeile an', () => {
+    onboardingMock.hasOnboarded = false;
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 125,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 24,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 2400,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+    };
+
+    render(<PlannerInner />);
+
+    // Kein blockierendes Onboarding-Modal bei pending handoff, hasOnboarded bleibt unverändert false.
+    expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument();
+    expect(onboardingMock.hasOnboarded).toBe(false);
+
+    // Angedockte Leiste im Dokumentfluss innerhalb der Canvas-Spalte.
+    const handoffBar = screen.getByTestId('sizing-handoff-bar');
+    expect(handoffBar).toHaveAttribute('data-variant', 'docked-desktop');
+    const canvasColumn = screen.getByTestId('planner-canvas-column');
+    expect(canvasColumn).toContainElement(handoffBar);
+    expect(screen.getByTestId('planner-canvas-surface')).not.toContainElement(handoffBar);
+
+    // Manuelles Öffnen über Event funktioniert trotz vorgemerkter Übergabe.
+    act(() => {
+      window.dispatchEvent(new CustomEvent('planner-open-onboarding'));
+    });
+    expect(screen.getByTestId('onboarding')).toBeInTheDocument();
+  });
+
+  it('unterdrückt automatisches Onboarding bei calculatedSolarWatts > 0 und öffnet nach Verwerfen nicht plötzlich Onboarding', () => {
+    onboardingMock.hasOnboarded = false;
+    onboardingMock.calculatedSolarWatts = 500;
+
+    render(<PlannerInner />);
+
+    expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
+    expect(screen.getByText(/500 W/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-dismiss'));
+    expect(onboardingMock.clearSizingHandoff).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument();
+  });
+
+  it('dockt SizingHandoffBar auf dem Handy außerhalb der inerten Fläche an, minimiert auf Schaltplan-Badge und öffnet bei Tippen wieder', () => {
+    viewportMock.phone = true;
+    onboardingMock.hasOnboarded = false;
+    onboardingMock.sizingHandoff = {
+      heater: {
+        heaterId: 'planar-2d',
+        heaterName: 'Autoterm Air 2D',
+        heaterClassKw: 2,
+        fuelType: 'Diesel',
+        heatLoadW: 1600,
+        electricWatts: 29,
+        supportedVoltages: [12, 24],
+        updatedAt: 1000,
+      },
+    };
+
+    render(<PlannerInner />);
+
+    expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument();
+    const surface = screen.getByTestId('planner-canvas-surface');
+    expect(surface).toHaveAttribute('inert');
+
+    const handoffBar = screen.getByTestId('sizing-handoff-bar');
+    expect(handoffBar).toHaveAttribute('data-variant', 'docked-mobile');
+    expect(surface).not.toContainElement(handoffBar);
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
+
+    // Minimieren blendet Leiste aus und zeigt Badge am Schaltplan-Tab.
+    fireEvent.click(screen.getByTestId('sizing-handoff-minimize'));
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '1');
+
+    // Tippen auf Schaltplan öffnet die Leiste wieder und entfernt das Badge.
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
+  });
+
+  it('blendet SizingHandoffBar im Schreibschutz (readOnlyShare) aus ohne sizingHandoff zu löschen', () => {
+    plannerState.readOnlyShare = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 400;
+
+    render(<PlannerInner />);
+
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    expect(onboardingMock.clearSizingHandoff).not.toHaveBeenCalled();
+  });
+
+  it('meldet Verwerfen der Rechner-Übergabe über setPlannerMessage und stellt Fokus auf den Canvas wieder her', async () => {
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 400;
+    const setPlannerMessageMock = vi.fn();
+    plannerState.setPlannerMessage = setPlannerMessageMock;
+
+    const canvasTarget = document.createElement('div');
+    canvasTarget.className = 'de-canvas';
+    canvasTarget.setAttribute('tabindex', '-1');
+    document.body.appendChild(canvasTarget);
+
+    try {
+      render(<PlannerInner />);
+      const dismissBtn = screen.getByTestId('sizing-handoff-dismiss');
+      dismissBtn.focus();
+      expect(document.activeElement).toBe(dismissBtn);
+
+      fireEvent.click(dismissBtn);
+
+      expect(setPlannerMessageMock).toHaveBeenCalledWith({
+        type: 'info',
+        message: 'Rechner-Übergabe verworfen.',
+      });
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(canvasTarget);
+      });
+    } finally {
+      canvasTarget.remove();
+    }
+  });
+
+  it('stellt Fokus beim Übernehmen auf den ersten aktualisierten Knoten wieder her und fällt auf main#main zurück', async () => {
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 1200,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+    };
+    onboardingMock.clearSizingHandoff.mockImplementationOnce(() => {
+      onboardingMock.sizingHandoff = {};
+    });
+    plannerState.applySizingHandoff = vi.fn(() => ({
+      appliedCount: 1,
+      updatedNodeIds: ['bat-1'],
+      createdNodeIds: [],
+      updatedEdgeIds: [],
+      undersizedMppt: [],
+      adjustedFuseEdges: [],
+      cableSkippedExceedsStandardRange: false,
+    }));
+
+    const nodeEl = document.createElement('div');
+    nodeEl.className = 'react-flow__node';
+    nodeEl.setAttribute('data-id', 'bat-1');
+    nodeEl.setAttribute('tabindex', '0');
+    document.body.appendChild(nodeEl);
+
+    try {
+      const { unmount } = render(<PlannerInner />);
+      const applyBtn = screen.getByTestId('sizing-handoff-apply');
+      applyBtn.focus();
+      fireEvent.click(applyBtn);
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(nodeEl);
+      });
+      unmount();
+    } finally {
+      nodeEl.remove();
+      delete plannerState.applySizingHandoff;
+    }
+
+    // Fallback auf main#main, wenn weder Zielknoten noch Canvas vorhanden sind.
+    onboardingMock.calculatedSolarWatts = 300;
+    const mainEl = document.createElement('main');
+    mainEl.id = 'main';
+    mainEl.setAttribute('tabindex', '-1');
+    document.body.appendChild(mainEl);
+
+    try {
+      render(<PlannerInner />);
+      const dismissBtn = screen.getByTestId('sizing-handoff-dismiss');
+      dismissBtn.focus();
+      fireEvent.click(dismissBtn);
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(mainEl);
+      });
+    } finally {
+      mainEl.remove();
+    }
+  });
+
+  it('überspringt Fokus-Wiederherstellung, wenn ein Dialog offen ist', async () => {
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 300;
+
+    const canvasTarget = document.createElement('div');
+    canvasTarget.className = 'de-canvas';
+    canvasTarget.setAttribute('tabindex', '-1');
+    document.body.appendChild(canvasTarget);
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+
+    try {
+      render(<PlannerInner />);
+      const dismissBtn = screen.getByTestId('sizing-handoff-dismiss');
+      dismissBtn.focus();
+      fireEvent.click(dismissBtn);
+
+      await act(async () => {
+        await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+      });
+      expect(document.activeElement).not.toBe(canvasTarget);
+    } finally {
+      canvasTarget.remove();
+      dialog.remove();
     }
   });
 });

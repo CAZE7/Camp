@@ -3,12 +3,19 @@ import { act, render } from '@testing-library/react';
 import { Position, useReactFlow, type Edge } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CableEdge, { type CableEdgeData } from './CableEdge';
-import { usePlannerStore } from '../../store/usePlannerStore';
+import {
+  usePlannerStore,
+  getElectricalSnapshot,
+  getSnapshotCumulativeDrop,
+} from '../../store/usePlannerStore';
 import type { PlannerFlowNode } from '../../store/slices/types';
 import { clearCableRoutes, publishCableRoutes } from './utils/cableRouteStore';
 import type { PathResult } from './utils/pathfinding';
 import { crossingSegmentsNear } from './utils/routingCache';
-import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
+import * as currentFlow from '../../lib/electricalGraph/currentFlow';
+import * as dcVoltageIslands from '../../lib/electricalGraph/dcVoltageIslands';
+import * as vdeStandards from '../../lib/vde-standards';
+import * as terminals from '../../lib/domain/terminals';
 import { assessCableSelection } from '../../lib/electrical';
 import { type MockBaseEdgeProps } from '../../test-helpers/reactflowMocks';
 
@@ -384,7 +391,9 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
     ];
     const currentOf = () => {
       const state = usePlannerStore.getState();
-      return getCableCurrents(state.nodes, state.edges).byEdgeId.get('e1')?.operatingCurrent ?? null;
+      return (
+        currentFlow.getCableCurrents(state.nodes, state.edges).byEdgeId.get('e1')?.operatingCurrent ?? null
+      );
     };
 
     act(() => {
@@ -427,5 +436,265 @@ describe('CableEdge drag render performance & lazy fallback routing', () => {
     expect(shown(after!)).not.toBe(shown(before!));
     expect(container.textContent).toContain(shown(after!));
     expect(container.textContent).not.toContain(shown(before!));
+  });
+
+  it('aktualisiert kumulierte Spannungsfall-Fehler in CableEdge sofort nach einer Wirkungsgrad-Änderung', () => {
+    // e1 (bat -> sh: 2 m, 16 mm²) + e2 (sh -> inv: 0,5 m, 16 mm²) mit 800 W Wechselrichter.
+    // Bei efficiency 0,95 liegt der Gesamt-Drop unter 3 %; bei 0,40 überschreitet der
+    // kumulierte Drop an sh + e2 das 3 %-Limit, obwohl state.edges referenzgleich bleibt.
+    const nodes: PlannerFlowNode[] = [
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { nominalVoltage: 12.8, capacity: 200 } },
+      { id: 'sh', type: 'shunt', position: { x: 240, y: 0 }, data: { label: 'Shunt' } },
+      {
+        id: 'inv',
+        type: 'inverter',
+        position: { x: 480, y: 0 },
+        data: { watts: 800, continuousPower: 800, efficiency: 0.95 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e1',
+        source: 'bat',
+        target: 'sh',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 2, crossSection: 16, fuseSize: 100, edgeDomain: 'DC_12V' },
+      },
+      {
+        id: 'e2',
+        source: 'sh',
+        target: 'inv',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { length: 0.5, crossSection: 16, fuseSize: 100, edgeDomain: 'DC_12V' },
+      },
+    ];
+
+    act(() => {
+      usePlannerStore.setState({ nodes, edges });
+      publishCableRoutes(
+        new Map([
+          ['e1', makePublishedRoute(0)],
+          ['e2', makePublishedRoute(1)],
+        ])
+      );
+    });
+
+    const { container } = render(
+      <svg>
+        <CableEdge
+          id="e2"
+          source="sh"
+          target="inv"
+          sourceX={240}
+          sourceY={0}
+          targetX={480}
+          targetY={0}
+          sourcePosition={Position.Right}
+          targetPosition={Position.Left}
+          data={edges[1]!.data}
+          selected={true}
+          sourceHandle="plus"
+          targetHandle="plus"
+        />
+      </svg>
+    );
+
+    const edgesRefBefore = usePlannerStore.getState().edges;
+    expect(container.querySelector('.edge-label--error')).toBeNull();
+
+    act(() => {
+      usePlannerStore.getState().updateNodeData('inv', { efficiency: 0.4 });
+    });
+
+    expect(usePlannerStore.getState().edges).toBe(edgesRefBefore);
+    expect(container.querySelector('.edge-label--error')).not.toBeNull();
+    expect(container.textContent).toContain('Gesamt-Drop');
+
+    act(() => {
+      usePlannerStore.getState().updateNodeData('inv', { efficiency: 0.95 });
+    });
+
+    expect(container.querySelector('.edge-label--error')).toBeNull();
+  });
+
+  it('does not re-render unrelated CableEdge instances when presentation-only label or notes change', () => {
+    const { nodes, edges, routes } = buildMultiNodePlan();
+    const profilerCounts = new Map<string, number>();
+    const handleRender = onProfilerRender(profilerCounts);
+
+    act(() => {
+      usePlannerStore.setState({ nodes, edges });
+      publishCableRoutes(routes);
+    });
+
+    render(
+      <svg>
+        {edges.map((edge, index) => (
+          <MemoizedEdgeSlot
+            key={edge.id}
+            edge={edge}
+            sourceX={index * 200}
+            sourceY={0}
+            targetX={(index + 1) * 200}
+            targetY={0}
+            onRender={handleRender}
+          />
+        ))}
+      </svg>
+    );
+
+    profilerCounts.clear();
+    baseEdgeRenderCounts.clear();
+
+    // Editing label/notes on n5 (connected only to e4) must not re-render unrelated edges (e1, e2, e3, e5).
+    act(() => {
+      usePlannerStore
+        .getState()
+        .updateNodeData('n5', { label: 'Kompressorkühlbox', notes: 'Unter dem Bett' });
+    });
+
+    for (const unrelatedId of ['e1', 'e2', 'e3', 'e5']) {
+      expect(profilerCounts.get(unrelatedId) ?? 0).toBe(0);
+      expect(baseEdgeRenderCounts.get(unrelatedId) ?? 0).toBe(0);
+    }
+  });
+
+  it('invokes getCableCurrents and getSystemVoltage zero times across 20 position-only drag frames and updates on electrical mutation', () => {
+    const { nodes, edges, routes } = buildMultiNodePlan();
+    const profilerCounts = new Map<string, number>();
+    const handleRender = onProfilerRender(profilerCounts);
+
+    act(() => {
+      usePlannerStore.setState({ nodes, edges, electricalRevision: 1 });
+      publishCableRoutes(routes);
+    });
+
+    const getCableCurrentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+    const resolveDcVoltageIslandsSpy = vi.spyOn(dcVoltageIslands, 'resolveDcVoltageIslands');
+    const getSystemVoltageSpy = vi.spyOn(vdeStandards, 'getSystemVoltage');
+    const formatWireIdSpy = vi.spyOn(terminals, 'formatWireId');
+
+    const { container } = render(
+      <svg>
+        {edges.map((edge, index) => (
+          <MemoizedEdgeSlot
+            key={edge.id}
+            edge={edge}
+            sourceX={index * 200}
+            sourceY={0}
+            targetX={(index + 1) * 200}
+            targetY={0}
+            onRender={handleRender}
+          />
+        ))}
+      </svg>
+    );
+
+    const mountSnapshot = getElectricalSnapshot(usePlannerStore.getState());
+    expect(getSystemVoltageSpy).toHaveBeenCalled();
+    expect(mountSnapshot.dcSystemVoltage).toBe(12.8);
+    expect(mountSnapshot.totalWatts).toBe(84);
+    expect(mountSnapshot.wireIdByEdgeId.get('e1')).toBe('-W01');
+    expect(mountSnapshot.wireIdByEdgeId.get('e4')).toBe('-W04');
+
+    // Clear counts after initial mount and run 20 position-only drag frames.
+    getCableCurrentsSpy.mockClear();
+    resolveDcVoltageIslandsSpy.mockClear();
+    getSystemVoltageSpy.mockClear();
+    formatWireIdSpy.mockClear();
+    profilerCounts.clear();
+
+    for (let frame = 1; frame <= 20; frame++) {
+      act(() => {
+        usePlannerStore.getState().onNodesChange([
+          {
+            type: 'position',
+            id: 'n5',
+            position: { x: 960 + frame * 10, y: frame * 6 },
+            dragging: frame < 20,
+          },
+        ]);
+      });
+      expect(getElectricalSnapshot(usePlannerStore.getState())).toBe(mountSnapshot);
+    }
+
+    expect(getCableCurrentsSpy).toHaveBeenCalledTimes(0);
+    expect(resolveDcVoltageIslandsSpy).toHaveBeenCalledTimes(0);
+    expect(getSystemVoltageSpy).toHaveBeenCalledTimes(0);
+    expect(formatWireIdSpy).toHaveBeenCalledTimes(0);
+
+    // Mutate electrical properties -> electricalRevision increments and snapshot + mounted edges update.
+    const revBeforeMutation = usePlannerStore.getState().electricalRevision;
+    const dropBefore = getSnapshotCumulativeDrop(mountSnapshot, 'n4');
+    const currentBefore = mountSnapshot.currentModel.byEdgeId.get('e4')?.operatingCurrent ?? 0;
+
+    act(() => {
+      usePlannerStore.getState().updateNodeData('n5', { watts: 480 });
+    });
+
+    const stateAfterWatts = usePlannerStore.getState();
+    expect(stateAfterWatts.electricalRevision).toBe(revBeforeMutation + 1);
+    const snapshotAfterWatts = getElectricalSnapshot(stateAfterWatts);
+    expect(snapshotAfterWatts).not.toBe(mountSnapshot);
+    expect(snapshotAfterWatts.totalWatts).toBe(504);
+    expect(snapshotAfterWatts.currentModel.byEdgeId.get('e4')?.operatingCurrent).toBeGreaterThan(
+      currentBefore
+    );
+    expect(getSnapshotCumulativeDrop(snapshotAfterWatts, 'n4')).toBeGreaterThan(dropBefore);
+
+    // Change battery voltage -> dcSystemVoltage updates.
+    act(() => {
+      usePlannerStore.getState().updateNodeData('n1', { nominalVoltage: 25.6 });
+    });
+    const snapshotAfterVoltage = getElectricalSnapshot(usePlannerStore.getState());
+    expect(snapshotAfterVoltage.dcSystemVoltage).toBe(25.6);
+
+    // Reorder edges -> wireId updates.
+    const reorderedEdges = [...edges.slice(1), edges[0]!];
+    act(() => {
+      usePlannerStore.getState().setEdges(reorderedEdges);
+    });
+    const snapshotAfterEdges = getElectricalSnapshot(usePlannerStore.getState());
+    expect(snapshotAfterEdges.wireIdByEdgeId.get('e1')).toBe('-W05');
+    expect(snapshotAfterEdges.wireIdByEdgeId.get('e2')).toBe('-W01');
+    expect(container.textContent).toContain('-W05');
+
+    getCableCurrentsSpy.mockRestore();
+    resolveDcVoltageIslandsSpy.mockRestore();
+    getSystemVoltageSpy.mockRestore();
+    formatWireIdSpy.mockRestore();
+  });
+
+  it('invalidates the electrical snapshot when waterNodes change even while electricalRevision stays unchanged', () => {
+    const { nodes, edges } = buildMultiNodePlan();
+    const waterNodeA: PlannerFlowNode = {
+      id: 'w-tank',
+      type: 'freshWaterTank',
+      position: { x: 0, y: 0 },
+      data: { label: 'Frischwasser A' },
+    };
+    const waterNodeB: PlannerFlowNode = {
+      id: 'w-tank',
+      type: 'freshWaterTank',
+      position: { x: 50, y: 0 },
+      data: { label: 'Frischwasser B' },
+    };
+
+    act(() => {
+      usePlannerStore.setState({ nodes, edges, waterNodes: [waterNodeA], electricalRevision: 3 });
+    });
+    const revBefore = usePlannerStore.getState().electricalRevision;
+    const snapBefore = getElectricalSnapshot(usePlannerStore.getState());
+    expect(snapBefore.waterNodesMap.get('w-tank')?.data.label).toBe('Frischwasser A');
+
+    act(() => {
+      usePlannerStore.getState().setWaterNodes([waterNodeB]);
+    });
+    expect(usePlannerStore.getState().electricalRevision).toBe(revBefore);
+    const snapAfter = getElectricalSnapshot(usePlannerStore.getState());
+    expect(snapAfter).not.toBe(snapBefore);
+    expect(snapAfter.waterNodesMap.get('w-tank')?.data.label).toBe('Frischwasser B');
   });
 });

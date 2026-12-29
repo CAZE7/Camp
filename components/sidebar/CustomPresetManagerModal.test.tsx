@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomPresetManagerModal } from './CustomPresetManagerModal';
+import { ConfirmDialogHost } from '../ui/ConfirmDialog';
 import { resetCustomPresetsCacheForTests } from './useCustomPresets';
 import { CUSTOM_PRESETS_STORAGE_KEY } from '../../lib/storageKeys';
 
@@ -10,9 +11,14 @@ describe('CustomPresetManagerModal', () => {
     resetCustomPresetsCacheForTests();
   });
 
-  it('supports create, update, duplicate, delete, and Escape close', () => {
+  it('supports create, update, duplicate, confirmed delete, and Escape close', async () => {
     const onClose = vi.fn();
-    render(<CustomPresetManagerModal open onClose={onClose} />);
+    render(
+      <>
+        <CustomPresetManagerModal open onClose={onClose} />
+        <ConfirmDialogHost />
+      </>
+    );
 
     expect(screen.getByRole('dialog', { name: 'Eigene Modelle verwalten' })).toBeInTheDocument();
     expect(screen.getByTestId('custom-preset-close-btn')).toBeInTheDocument();
@@ -35,9 +41,15 @@ describe('CustomPresetManagerModal', () => {
     fireEvent.click(screen.getByTestId('custom-preset-duplicate'));
     expect(screen.getByTestId('custom-preset-feedback')).toHaveTextContent('Kopie');
 
-    // Delete copy
+    // Delete copy (requires confirmation)
     fireEvent.click(screen.getByTestId('custom-preset-delete'));
-    expect(screen.getByTestId('custom-preset-feedback')).toHaveTextContent('gelöscht');
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Bitte bestätigen' });
+    expect(confirmDialog).toHaveTextContent('Meine 280Ah Batterie (Kopie)');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('custom-preset-feedback')).toHaveTextContent('gelöscht');
+    });
 
     // Escape closes modal
     fireEvent.keyDown(document, { key: 'Escape' });
@@ -160,5 +172,218 @@ describe('CustomPresetManagerModal', () => {
     fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Delta 150Ah' } });
     fireEvent.click(screen.getByTestId('custom-preset-save'));
     expect(statusRegion).toHaveTextContent('„Delta 150Ah“ gespeichert.');
+  });
+
+  it('renders electrical spec fields for powerstation and saves a preset with formatted summary', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'powerstation' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Meine DELTA Pro' } });
+    fireEvent.change(screen.getByTestId('custom-preset-manufacturer'), { target: { value: 'EcoFlow' } });
+    fireEvent.change(screen.getByTestId('custom-preset-model'), { target: { value: 'DELTA Pro' } });
+
+    fireEvent.change(screen.getByLabelText('Kapazität (Wh)'), { target: { value: '3600' } });
+    fireEvent.change(screen.getByLabelText('Nennspannung (V)'), { target: { value: '12.8' } });
+    fireEvent.change(screen.getByLabelText('Max. DC-Ausgang (A)'), { target: { value: '30' } });
+    expect(screen.queryByLabelText('Max. 12-V-Ausgang (A)')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('230-V-Dauerleistung (W)'), { target: { value: '3600' } });
+    fireEvent.change(screen.getByLabelText('Lade-Wirkungsgrad (%)'), { target: { value: '90' } });
+    fireEvent.click(screen.getByLabelText('Integrierter FI-Schutzschalter (RCD)'));
+    fireEvent.click(screen.getByLabelText('Herstellernachweis: keine glatten Gleichfehlerströme'));
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    expect(screen.getByTestId('custom-preset-feedback')).toHaveTextContent('gespeichert');
+    const list = screen.getByTestId('custom-preset-list');
+    expect(list).toHaveTextContent('Meine DELTA Pro');
+    expect(list).toHaveTextContent('3600 Wh · LiFePO4 · 3600 W AC');
+  });
+
+  it('omits cleared optional powerstation fields on save and updates the summary pill', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'powerstation' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Bluetti AC180' } });
+    fireEvent.change(screen.getByTestId('custom-preset-manufacturer'), { target: { value: 'Bluetti' } });
+    fireEvent.change(screen.getByTestId('custom-preset-model'), { target: { value: 'AC180' } });
+    fireEvent.change(screen.getByLabelText('Max. PV-Spannung (V)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Max. DC-Ausgang (A)'), { target: { value: '' } });
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      specsSummary: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.data).not.toHaveProperty('maxPvVoltage');
+    expect(stored[0]?.data).not.toHaveProperty('maxDcOutAmps');
+    expect(stored[0]?.specsSummary).toBe('2048 Wh · LiFePO4 · 2400 W AC · 12 V');
+  });
+
+  it('disables JSON export when no presets exist and enables it after saving a preset', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    const exportBtn = screen.getByTestId('custom-preset-export-btn');
+    expect(exportBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Export Akku' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    expect(exportBtn).toBeEnabled();
+  });
+
+  it('keeps selected preset and form values intact when delete confirmation is cancelled', async () => {
+    render(
+      <>
+        <CustomPresetManagerModal open onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'powerstation' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Meine Powerstation' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Edit form field without saving, then trigger delete and cancel
+    fireEvent.change(screen.getByTestId('custom-preset-label'), {
+      target: { value: 'Meine Powerstation (Entwurf)' },
+    });
+    fireEvent.click(screen.getByTestId('custom-preset-delete'));
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Bitte bestätigen' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Abbrechen' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Bitte bestätigen' })).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('custom-preset-list')).toHaveTextContent('Meine Powerstation');
+    expect(screen.getByTestId('custom-preset-label')).toHaveValue('Meine Powerstation (Entwurf)');
+    expect(screen.getByTestId('custom-preset-delete')).toBeEnabled();
+  });
+
+  it('resets search, feedback, selection, and form state when closed and reopened', () => {
+    const { rerender } = render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'powerstation' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Reopen Station' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+    fireEvent.change(screen.getByTestId('custom-preset-search'), { target: { value: 'Reopen' } });
+
+    expect(screen.getByTestId('custom-preset-feedback')).toHaveTextContent('gespeichert');
+    expect(screen.getByTestId('custom-preset-search')).toHaveValue('Reopen');
+    expect(screen.getByTestId('custom-preset-delete')).toBeEnabled();
+
+    // Close and reopen modal
+    rerender(<CustomPresetManagerModal open={false} onClose={() => {}} />);
+    expect(screen.queryByTestId('custom-preset-manager-modal')).not.toBeInTheDocument();
+
+    rerender(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    expect(screen.getByTestId('custom-preset-search')).toHaveValue('');
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    expect(screen.getByRole('alert')).toHaveTextContent('');
+    expect(screen.getByTestId('custom-preset-type')).toHaveValue('battery');
+    expect(screen.getByTestId('custom-preset-label')).toHaveValue('');
+    expect(screen.getByTestId('custom-preset-delete')).toBeDisabled();
+  });
+
+  it('derives max="10000" from NODE_DATA_SCHEMA for fusedBusbar slot rating inputs', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'fusedBusbar' } });
+
+    for (const slotNum of [1, 2, 3, 4]) {
+      const slotInput = screen.getByLabelText(`Abgang F${slotNum} Strom in A`);
+      expect(slotInput).toHaveAttribute('max', '10000');
+    }
+  });
+
+  it('moves focus to the adjacent remaining option with tabIndex="0" when deleting one of multiple presets', async () => {
+    render(
+      <>
+        <CustomPresetManagerModal open onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    for (const label of ['Alpha 100Ah', 'Beta 200Ah', 'Gamma 300Ah']) {
+      fireEvent.click(screen.getByTestId('custom-preset-new'));
+      fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: label } });
+      fireEvent.click(screen.getByTestId('custom-preset-save'));
+    }
+
+    const listbox = screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+    const betaOption = within(listbox).getByRole('option', { name: /Beta 200Ah/ });
+    fireEvent.click(betaOption);
+
+    const deleteBtn = screen.getByTestId('custom-preset-delete');
+    act(() => {
+      deleteBtn.focus();
+    });
+    fireEvent.click(deleteBtn);
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Bitte bestätigen' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      const remainingListbox = screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' });
+      const gammaOption = within(remainingListbox).getByRole('option', { name: /Gamma 300Ah/ });
+      expect(gammaOption).toHaveFocus();
+      expect(gammaOption).toHaveAttribute('tabindex', '0');
+    });
+  });
+
+  it('moves focus to the "Neues Modell" button when deleting the last remaining preset', async () => {
+    render(
+      <>
+        <CustomPresetManagerModal open onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Einziges Modell' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const deleteBtn = screen.getByTestId('custom-preset-delete');
+    act(() => {
+      deleteBtn.focus();
+    });
+    fireEvent.click(deleteBtn);
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Bitte bestätigen' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('custom-preset-new')).toHaveFocus();
+    });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('returns focus to the delete button when delete confirmation is cancelled', async () => {
+    render(
+      <>
+        <CustomPresetManagerModal open onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Bleibt bestehen' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const deleteBtn = screen.getByTestId('custom-preset-delete');
+    act(() => {
+      deleteBtn.focus();
+    });
+    fireEvent.click(deleteBtn);
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Bitte bestätigen' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Abbrechen' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Bitte bestätigen' })).not.toBeInTheDocument();
+      expect(deleteBtn).toHaveFocus();
+    });
   });
 });

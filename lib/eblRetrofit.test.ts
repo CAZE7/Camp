@@ -11,6 +11,8 @@ import { buildConductionGraph } from './verify/graph';
 import { buildPortGraph } from './verify/topology';
 import { computeCableCurrents, getCableCurrents } from './electricalGraph/currentFlow';
 import { calculateEnergyBalance } from './energyBalance';
+import { NODE_DATA_SCHEMA, sanitizeNodeDataBySchema } from './nodeSchema';
+import { SOLAR_FUSE_ISC_FACTOR } from './solar';
 
 describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () => {
   it('enthält alle 6 unterstützten OEM-EBL-Modelle mit eindeutigen IDs', () => {
@@ -392,5 +394,184 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     expect(busMinus?.data?.role).toBe('negative');
     expect('pole' in (busPlus?.data ?? {})).toBe(false);
     expect('pole' in (busMinus?.data ?? {})).toBe(false);
+  });
+
+  it('emittiert ausschließlich kanonische NODE_DATA_SCHEMA-Schlüssel ohne Sanitizer-Verluste über alle Modelle und Optionen', () => {
+    const featureVariants: Partial<EblRetrofitConfig>[] = [
+      {
+        solarWp: 0,
+        keepShorePower: false,
+        boosterAmps: 0,
+        shuntMode: 'internal',
+        inverterWatts: 0,
+        enableNvs: false,
+        trennrelaisMode: 'disabled',
+      },
+      {
+        solarWp: 200,
+        keepShorePower: true,
+        boosterAmps: 30,
+        shuntMode: 'external',
+        inverterWatts: 0,
+        enableNvs: false,
+        trennrelaisMode: 'booster-loop',
+      },
+      {
+        solarWp: 400,
+        keepShorePower: true,
+        boosterAmps: 50,
+        shuntMode: 'external',
+        inverterWatts: 2000,
+        enableNvs: true,
+        trennrelaisMode: 'disabled',
+      },
+      {
+        solarWp: 300,
+        keepShorePower: true,
+        boosterAmps: 70,
+        shuntMode: 'internal',
+        inverterWatts: 1200,
+        enableNvs: false,
+        trennrelaisMode: 'active',
+      },
+    ];
+
+    for (const model of EBL_MODELS) {
+      for (const variant of featureVariants) {
+        const cfg: EblRetrofitConfig = {
+          ...DEFAULT_EBL_RETROFIT_CONFIG,
+          ...variant,
+          eblModelId: model.id,
+        };
+        const plan = buildEblRetrofitPlan(cfg);
+
+        for (const node of plan.nodes) {
+          const nodeType = node.type;
+          expect(nodeType, `Fehlender node.type auf ${node.id}`).toBeDefined();
+          const schema = nodeType ? NODE_DATA_SCHEMA[nodeType] : undefined;
+          expect(schema, `Unbekannter node.type "${String(nodeType)}" auf ${node.id}`).toBeDefined();
+
+          const dataRecord = (node.data ?? {}) as Record<string, unknown>;
+          for (const key of Object.keys(dataRecord)) {
+            expect(
+              key in schema!,
+              `Nicht-Schema-Feld "${key}" auf Knoten ${node.id} (${nodeType}) bei ${model.id}`
+            ).toBe(true);
+          }
+
+          const sanitized = sanitizeNodeDataBySchema(nodeType, dataRecord);
+          expect(
+            sanitized.removedFields,
+            `sanitizeNodeDataBySchema entfernte Felder auf ${node.id} (${nodeType}) bei ${model.id}`
+          ).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it('setzt erwartete kanonische Werte auf Starterbatterie, Solar, Landstrom, Booster, MPPT, Hauptsicherung und NVS', () => {
+    const config: EblRetrofitConfig = {
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      solarWp: 400,
+      keepShorePower: true,
+      boosterAmps: 50,
+      inverterWatts: 2000,
+      enableNvs: true,
+    };
+    const plan = buildEblRetrofitPlan(config);
+
+    const starterBatt = plan.nodes.find((n) => n.id === 'ebl-starter-batt');
+    expect(starterBatt?.data?.alternatorAmps).toBe(140);
+    expect('alternatorMaxAmps' in (starterBatt?.data ?? {})).toBe(false);
+
+    const solar = plan.nodes.find((n) => n.id === 'ebl-solar');
+    expect(solar?.data?.amps).toBe(Number((config.solarWp / 18.6).toFixed(1)));
+    expect('imp' in (solar?.data ?? {})).toBe(false);
+    expect('panelsInSeries' in (solar?.data ?? {})).toBe(false);
+    expect('panelsInParallel' in (solar?.data ?? {})).toBe(false);
+
+    const shore = plan.nodes.find((n) => n.id === 'ebl-shore');
+    expect(shore?.data?.rating).toBe(16);
+    expect(shore?.data?.hasRcd).toBe(true);
+    expect(shore?.data?.systemForm).toBe('TN-S');
+    expect('amps' in (shore?.data ?? {})).toBe(false);
+    expect('hasLs' in (shore?.data ?? {})).toBe(false);
+    expect('rcdCurrentMa' in (shore?.data ?? {})).toBe(false);
+    expect('lsAmps' in (shore?.data ?? {})).toBe(false);
+
+    const booster = plan.nodes.find((n) => n.id === 'ebl-booster');
+    expect(booster?.data?.controlSignal).toBe('dplus');
+    expect('dcdcControlSignal' in (booster?.data ?? {})).toBe(false);
+    expect('dcdcInputVoltage' in (booster?.data ?? {})).toBe(false);
+    expect('dcdcOutputVoltage' in (booster?.data ?? {})).toBe(false);
+
+    const mppt = plan.nodes.find((n) => n.id === 'ebl-mppt');
+    expect(mppt?.data?.maxPvVoltage).toBe(100);
+    expect('maxInputVoltage' in (mppt?.data ?? {})).toBe(false);
+
+    const mainFuse = plan.nodes.find((n) => n.id === 'ebl-main-fuse');
+    expect(mainFuse?.data?.rating).toBe(plan.summary.mainFuseAmps);
+    expect('fuseSize' in (mainFuse?.data ?? {})).toBe(false);
+    expect('fuseOffset' in (mainFuse?.data ?? {})).toBe(false);
+
+    const nvs = plan.nodes.find((n) => n.id === 'ebl-nvs');
+    expect(nvs?.data?.transferSwitchAmps).toBe(16);
+    expect(nvs?.data?.interlocked).toBe(true);
+    expect('amps' in (nvs?.data ?? {})).toBe(false);
+  });
+
+  it('setzt edgeDomain Solar und dimensioniert die PV-Sicherung aus Isc für 200, 300 und 400 Wp', () => {
+    const cases: ReadonlyArray<{
+      solarWp: EblRetrofitConfig['solarWp'];
+      expectedFuse: number;
+      expectedCrossSection: number;
+    }> = [
+      { solarWp: 200, expectedFuse: 20, expectedCrossSection: 10 },
+      { solarWp: 300, expectedFuse: 30, expectedCrossSection: 10 },
+      { solarWp: 400, expectedFuse: 40, expectedCrossSection: 16 },
+    ];
+
+    for (const { solarWp, expectedFuse, expectedCrossSection } of cases) {
+      const plan = buildEblRetrofitPlan({
+        ...DEFAULT_EBL_RETROFIT_CONFIG,
+        solarWp,
+      });
+
+      const solarNode = plan.nodes.find((n) => n.id === 'ebl-solar');
+      expect(solarNode, `Solar-Knoten für ${solarWp} Wp`).toBeDefined();
+      const isc = solarNode?.data?.isc as number;
+      expect(isc).toBeGreaterThan(0);
+
+      const solarPlus = plan.edges.find((e) => e.id === 'e-solar-to-mppt-plus');
+      const solarMinus = plan.edges.find((e) => e.id === 'e-solar-to-mppt-minus');
+      const mpptPlus = plan.edges.find((e) => e.id === 'e-mppt-to-busplus');
+      const mpptMinus = plan.edges.find((e) => e.id === 'e-mppt-to-busminus');
+
+      expect(solarPlus?.data?.edgeDomain, `Plus-Domäne für ${solarWp} Wp`).toBe('Solar');
+      expect(solarMinus?.data?.edgeDomain, `Minus-Domäne für ${solarWp} Wp`).toBe('Solar');
+      expect(solarPlus?.data?.crossSection).toBe(expectedCrossSection);
+      expect(solarMinus?.data?.crossSection).toBe(expectedCrossSection);
+      expect(solarPlus?.data?.fuseSize, `PV-Sicherung für ${solarWp} Wp`).toBe(expectedFuse);
+      expect(solarPlus?.data?.fuseSize as number).toBeGreaterThanOrEqual(isc * SOLAR_FUSE_ISC_FACTOR);
+
+      // MPPT-Ausgang bleibt 12-V-DC-Domäne
+      expect(mpptPlus?.data?.edgeDomain).toBe('DC_12V');
+      expect(mpptMinus?.data?.edgeDomain).toBe('DC_12V');
+
+      const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+      expect(
+        report.events.filter((e) => e.severity === 'CRITICAL_SAFETY' || e.severity === 'CODE_VIOLATION'),
+        `Sicherheitsverstöße für ${solarWp} Wp`
+      ).toEqual([]);
+    }
+
+    // Bei 0 Wp werden weder Solar-Knoten noch Solar-Leitungen erzeugt
+    const noSolarPlan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      solarWp: 0,
+    });
+    expect(noSolarPlan.nodes.find((n) => n.id === 'ebl-solar')).toBeUndefined();
+    expect(noSolarPlan.edges.find((e) => e.id === 'e-solar-to-mppt-plus')).toBeUndefined();
+    expect(noSolarPlan.edges.find((e) => e.id === 'e-solar-to-mppt-minus')).toBeUndefined();
   });
 });

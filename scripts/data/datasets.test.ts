@@ -46,8 +46,17 @@ import {
   isInterlockedTransferSwitch,
 } from '../../lib/electricalGraph/acSystem';
 import { DECLARABLE_BANK_TOPOLOGIES, deriveBatteryBanks } from '../../lib/electricalGraph/batteryBank';
+import {
+  DC_ISOLATING_CONVERTER_TYPES,
+  resolveDcVoltageIslands,
+} from '../../lib/electricalGraph/dcVoltageIslands';
 import { HEATER_CATALOG } from '../../lib/heaterCatalog';
-import { HEIZLAST_CONSTANTS, REFERENZ_AUSSENTEMPERATUR_C } from '../../lib/heizlast';
+import {
+  DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+  HEIZLAST_CONSTANTS,
+  HEIZUNG_INSULATION_THICKNESS_OPTIONS,
+  REFERENZ_AUSSENTEMPERATUR_C,
+} from '../../lib/heizlast';
 import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from '../../lib/materials';
 import { PEUKERT_EXPONENT } from '../../lib/peukert';
 import { pageByPath } from '../../lib/seo/inventory';
@@ -66,15 +75,26 @@ import {
   PLANNER_CAPABILITY_MANIFEST_FEATURES,
   type PlannerCapabilityId,
 } from '../../lib/seo/plannerCapabilities';
+import { VEHICLE_TEMPLATE_IDS, toolDeepLinkById } from '../../lib/seo/toolDeepLinks';
 import { SITE_ORIGIN } from '../../lib/site';
-import { DEFAULT_YIELD_KWH_PER_KWP_DAY } from '../../lib/solarSizing';
 import {
+  DEFAULT_SOLAR_REGION_ID,
+  DEFAULT_SUMMER_MONTH,
+  DEFAULT_WINTER_MONTH,
+  REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY,
+  SOLAR_MONTHS,
+  SOLAR_REGIONS,
+  SOLAR_REGION_IDS,
+} from '../../lib/solarIrradiance';
+import { DEFAULT_MPPT_EFFICIENCY, DEFAULT_YIELD_KWH_PER_KWP_DAY } from '../../lib/solarSizing';
+import {
+  DEFAULT_SYSTEM_VOLTAGE,
   VDE_BATTERY_DOD,
   VDE_CHARGE_DERATING_FACTOR,
   VDE_SOLAR_VMP_VOLTAGE,
-  VDE_SOLAR_WINTER_REDUCTION,
 } from '../../lib/vde-standards';
-import { vehicleTemplates } from '../../lib/vehicleTemplates';
+import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates } from '../../lib/vehicleTemplates';
+import { checkPowerstationDcOutAmpacity } from '../../lib/verify/ampacity';
 import { buildConductionGraph } from '../../lib/verify/graph';
 import { RULE_MATRIX } from '../../lib/verify/rules';
 import { buildPortGraph } from '../../lib/verify/topology';
@@ -100,10 +120,15 @@ import {
   WATER_RULE_SEVERITIES,
   recommendedPressureDiameterMm,
 } from '../../lib/water';
+import PowerstationNode from '../../components/nodes/PowerstationNode';
 import WaterNode from '../../components/nodes/WaterNode';
 import { FlowCanvas } from '../../components/planner/FlowCanvas';
 import { useLiveValidation } from '../../components/planner/hooks/useLiveValidation';
-import { PLANNER_TEMPLATES, TEMPLATES_DICT } from '../../components/planner/templates';
+import {
+  PLANNER_TEMPLATES,
+  TEMPLATE_POWERSTATION_HYBRID,
+  TEMPLATES_DICT,
+} from '../../components/planner/templates';
 import { KabelplanDrawer } from '../../components/planner/ui/KabelplanDrawer';
 import {
   type BomCableLugEntry,
@@ -115,6 +140,7 @@ import {
 } from '../../components/planner/utils/bom';
 import { exportPlanImage } from '../../components/planner/utils/exportPlanImage';
 import { buildPrintReportHtml } from '../../components/planner/utils/printReport';
+import { CABLE_SIZING_BOUNDS } from '../../components/rechner/inputBounds';
 import { HARDWARE_PRESETS } from '../../components/registry/hardwarePresets';
 import {
   DATA_FILE_NAMES,
@@ -224,6 +250,108 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
     const cableSizingCalc = cap.calculators.find((entry) => entry.id === 'cable-sizing');
     expect(cableSizingCalc).toBeDefined();
+    const cableCurrentInput = cableSizingCalc?.inputs.find((input) => input.name === 'currentA');
+    const cableLengthInput = cableSizingCalc?.inputs.find((input) => input.name === 'lengthM');
+    expect(cableCurrentInput && 'bounds' in cableCurrentInput ? cableCurrentInput.bounds : undefined).toEqual(
+      CABLE_SIZING_BOUNDS.currentA
+    );
+    expect(cableLengthInput && 'bounds' in cableLengthInput ? cableLengthInput.bounds : undefined).toEqual(
+      CABLE_SIZING_BOUNDS.lengthM
+    );
+
+    const solarCalc = cap.calculators.find((entry) => entry.id === 'solar-sizing');
+    expect(solarCalc).toBeDefined();
+    expect(solarCalc?.deepLink.queryParams).toEqual(expect.arrayContaining(['region', 'month']));
+    const solarRegionInput = solarCalc?.inputs.find((input) => input.name === 'region');
+    const solarMonthInput = solarCalc?.inputs.find((input) => input.name === 'month');
+    expect(solarRegionInput).toMatchObject({
+      name: 'region',
+      type: 'string',
+      required: false,
+      default: DEFAULT_SOLAR_REGION_ID,
+      enum: [...SOLAR_REGION_IDS],
+    });
+    expect(solarMonthInput).toMatchObject({
+      name: 'month',
+      type: 'number',
+      required: false,
+      default: DEFAULT_SUMMER_MONTH,
+      enum: [...SOLAR_MONTHS],
+    });
+    const solarMpptEfficiencyInput = solarCalc?.inputs.find((input) => input.name === 'mpptEfficiency');
+    expect(solarMpptEfficiencyInput).toMatchObject({
+      name: 'mpptEfficiency',
+      type: 'number',
+      unit: '1',
+      required: false,
+      urlParam: false,
+      default: DEFAULT_MPPT_EFFICIENCY,
+      bounds: { min: 0.01, max: 1 },
+    });
+    expect(solarCalc?.formulas.effectiveChargeVoltageV).toContain(String(Number(DEFAULT_SYSTEM_VOLTAGE)));
+    expect(solarCalc?.formulas.expectedChargeCurrentA).toContain(String(DEFAULT_MPPT_EFFICIENCY));
+    expect(solarCalc?.modelLimits.join('\n')).toContain(
+      Number(DEFAULT_SYSTEM_VOLTAGE).toLocaleString('de-DE')
+    );
+    expect(solarCalc?.modelLimits.join('\n')).toContain(`${Math.round(DEFAULT_MPPT_EFFICIENCY * 100)} %`);
+    expect(solarCalc?.outputs.map((output) => output.name)).toEqual(
+      expect.arrayContaining(['regionId', 'month', 'seasonFactor', 'monthlyCoverage'])
+    );
+    expect(JSON.stringify(solarCalc)).not.toContain('0.35');
+    expect(JSON.stringify(solarCalc)).not.toContain('35 %');
+
+    const heatLoadCalc = cap.calculators.find((entry) => entry.id === 'heat-load');
+    expect(heatLoadCalc).toBeDefined();
+    const heatLoadDeepLink = toolDeepLinkById('heat-load');
+    expect(heatLoadCalc?.deepLink.queryParams).toEqual([...heatLoadDeepLink.queryParams]);
+    const heatLoadVehicleInput = heatLoadCalc?.inputs.find((input) => input.name === 'vehicle');
+    expect(heatLoadVehicleInput).toMatchObject({
+      name: 'vehicle',
+      type: 'string',
+      required: false,
+      urlParam: true,
+      default: DEFAULT_VEHICLE_TEMPLATE.id,
+      enum: [...VEHICLE_TEMPLATE_IDS],
+    });
+    const heatLoadNonUrlInputs = (heatLoadCalc?.inputs ?? []).filter((input) => input.name !== 'vehicle');
+    expect(heatLoadNonUrlInputs).toHaveLength(9);
+    for (const input of heatLoadNonUrlInputs) {
+      expect(input, `heat-load input ${input.name} muss urlParam: false tragen`).toMatchObject({
+        urlParam: false,
+      });
+    }
+    const heatLoadInsulationInput = heatLoadCalc?.inputs.find(
+      (input) => input.name === 'insulationThicknessMm'
+    );
+    expect(heatLoadInsulationInput).toMatchObject({
+      name: 'insulationThicknessMm',
+      type: 'number',
+      unit: 'mm',
+      required: true,
+      urlParam: false,
+      default: DEFAULT_HEIZUNG_INSULATION_THICKNESS_MM,
+      enum: [...HEIZUNG_INSULATION_THICKNESS_OPTIONS],
+    });
+    expect(heatLoadInsulationInput && 'bounds' in heatLoadInsulationInput).toBe(false);
+
+    const inverterCalc = cap.calculators.find((entry) => entry.id === 'inverter-sizing');
+    expect(inverterCalc).toBeDefined();
+    expect(inverterCalc?.deepLink.queryParams).toContain('loads[0].name');
+    const inverterLoadNameInput = inverterCalc?.inputs.find((input) => input.name === 'loads[].name');
+    expect(inverterLoadNameInput).toMatchObject({
+      name: 'loads[].name',
+      type: 'string',
+      required: false,
+      urlParam: true,
+      maxLength: 60,
+    });
+    const inverterEfficiencyInput = inverterCalc?.inputs.find((input) => input.name === 'efficiency');
+    expect(inverterEfficiencyInput).toMatchObject({ name: 'efficiency', urlParam: false });
+
+    const batteryCalc = cap.calculators.find((entry) => entry.id === 'battery-sizing');
+    const chargeWindowInput = batteryCalc?.inputs.find((input) => input.name === 'chargeWindowHours');
+    expect(chargeWindowInput).toMatchObject({ name: 'chargeWindowHours', urlParam: false });
+
     const allCeilingLimits = [...cap.modelLimits, ...(cableSizingCalc?.modelLimits ?? [])].join('\n');
     expect(allCeilingLimits).toContain(`${MAX_STANDARD_CROSS_SECTION_MM2} mm²`);
     expect(allCeilingLimits).toContain(String(MAX_MODELED_DESIGN_CURRENT_A));
@@ -268,7 +396,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
     expect(plannerTool).toBeDefined();
     expect(plannerPage?.webApplication).toBeDefined();
-    expect(PLANNER_CAPABILITIES).toHaveLength(21);
+    expect(PLANNER_CAPABILITIES).toHaveLength(24);
     expect(new Set(PLANNER_CAPABILITIES.map((entry) => entry.id)).size).toBe(PLANNER_CAPABILITIES.length);
 
     expect(plannerTool!.features).toHaveLength(PLANNER_CAPABILITY_MANIFEST_FEATURES.length);
@@ -340,6 +468,13 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       'custom-hardware-presets': [CUSTOM_PRESET_NODE_TYPES, createCustomPreset],
       'conduit-bundling': [analyzeConduitAssignments, countDistinctConduitCircuits, estimateConduitLength],
       'single-line-mode': [SINGLE_LINE_PLANNER_CAPABILITIES],
+      'powerstation-modeling': [
+        PowerstationNode,
+        TEMPLATE_POWERSTATION_HYBRID,
+        checkPowerstationDcOutAmpacity,
+      ],
+      'dc-voltage-islands': [DC_ISOLATING_CONVERTER_TYPES, resolveDcVoltageIslands],
+      'regional-solar-energy-balance': [SOLAR_REGIONS, SOLAR_REGION_IDS],
     };
 
     for (const capability of PLANNER_CAPABILITIES) {
@@ -376,15 +511,34 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     }
   });
 
-  it('battery-solar-constants.json stimmt exakt mit lib/vde-standards.ts, lib/peukert.ts, lib/batterySizing.ts und lib/solarSizing.ts überein', () => {
+  it('battery-solar-constants.json stimmt exakt mit lib/vde-standards.ts, lib/peukert.ts, lib/batterySizing.ts, lib/solarIrradiance.ts und lib/solarSizing.ts überein', () => {
     const dataset = buildBatterySolarConstantsDataset('abc1234');
     expect(dataset.constants.VDE_BATTERY_DOD).toEqual(VDE_BATTERY_DOD);
     expect(dataset.constants.PEUKERT_EXPONENT).toEqual(PEUKERT_EXPONENT);
     expect(dataset.constants.VDE_CHARGE_DERATING_FACTOR).toBe(VDE_CHARGE_DERATING_FACTOR);
-    expect(dataset.constants.VDE_SOLAR_WINTER_REDUCTION).toBe(VDE_SOLAR_WINTER_REDUCTION);
+    expect('VDE_SOLAR_WINTER_REDUCTION' in dataset.constants).toBe(false);
     expect(dataset.constants.VDE_SOLAR_VMP_VOLTAGE).toBe(Number(VDE_SOLAR_VMP_VOLTAGE));
+    expect(dataset.constants.DEFAULT_SYSTEM_VOLTAGE).toBe(Number(DEFAULT_SYSTEM_VOLTAGE));
+    expect(dataset.constants.DEFAULT_MPPT_EFFICIENCY).toBe(DEFAULT_MPPT_EFFICIENCY);
     expect(dataset.constants.DEFAULT_YIELD_KWH_PER_KWP_DAY).toBe(DEFAULT_YIELD_KWH_PER_KWP_DAY);
+    expect(dataset.constants.SOLAR_REGIONS).toEqual(
+      SOLAR_REGIONS.map((region) => ({
+        ...region,
+        monthlyYieldKwhPerKwpDay: [...region.monthlyYieldKwhPerKwpDay],
+      }))
+    );
+    expect(dataset.constants.SOLAR_REGION_IDS).toEqual([...SOLAR_REGION_IDS]);
+    expect(dataset.constants.DEFAULT_SOLAR_REGION_ID).toBe(DEFAULT_SOLAR_REGION_ID);
+    expect(dataset.constants.DEFAULT_SUMMER_MONTH).toBe(DEFAULT_SUMMER_MONTH);
+    expect(dataset.constants.DEFAULT_WINTER_MONTH).toBe(DEFAULT_WINTER_MONTH);
+    expect(dataset.constants.REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY).toBe(
+      REFERENCE_SUMMER_YIELD_KWH_PER_KWP_DAY
+    );
     expect(dataset.constants.DEFAULT_CHARGE_WINDOW_HOURS).toBe(DEFAULT_CHARGE_WINDOW_HOURS);
+    expect(dataset.formulas.solarEffectiveYieldKwhPerKwpDay).toContain('SOLAR_REGIONS');
+    expect(dataset.formulas.solarEffectiveYieldKwhPerKwpDay).not.toContain('0.35');
+    expect(dataset.formulas.solarEffectiveChargeVoltageV).toContain(String(Number(DEFAULT_SYSTEM_VOLTAGE)));
+    expect(dataset.formulas.solarExpectedChargeCurrentA).toContain(String(DEFAULT_MPPT_EFFICIENCY));
   });
 
   it('heater-catalog.json stimmt exakt mit lib/heaterCatalog.ts, lib/vehicleTemplates.ts und lib/heizlast.ts überein', () => {
@@ -472,11 +626,101 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(eblNode?.trennrelaisMode).toBe('disabled');
     expect(eblNode?.hasInternalShunt).toBe(true);
     expect(eblNode?.shuntRouting).toBe('external');
+    expect(eblNode?.presetId).toBe('schaudt-ebl-99');
+
+    const nvsTemplate = dataset.templates.find((t) => t.id === 'nvs-230v');
+    expect(nvsTemplate).toBeDefined();
+    const atsNode = (nvsTemplate?.nodes as Array<Record<string, unknown>>).find((n) => n.id === 'ats-1');
+    expect(atsNode).toBeDefined();
+    expect(atsNode?.interlocked).toBe(true);
+
+    const psTemplate = dataset.templates.find((t) => t.id === 'powerstation-hybrid');
+    expect(psTemplate).toBeDefined();
+    const psNode = (psTemplate?.nodes as Array<Record<string, unknown>>).find((n) => n.id === 'ps-1');
+    expect(psNode).toBeDefined();
+    expect(psNode?.capacityWh).toBe(2048);
+    expect(psNode?.maxDcInAmps).toBe(60);
+    expect(psNode?.maxDcOutAmps).toBe(30);
+    expect(psNode?.presetId).toBe('ecoflow-delta-2-max');
+    const psFuseboxNode = (psTemplate?.nodes as Array<Record<string, unknown>>).find(
+      (n) => n.id === 'fusebox-1'
+    );
+    expect(psFuseboxNode?.fused).toBe(true);
+    const psDcdcNode = (psTemplate?.nodes as Array<Record<string, unknown>>).find((n) => n.id === 'dcdc-1');
+    expect(psDcdcNode?.controlSignal).toBe('voltage');
+    expect(psDcdcNode?.presetId).toBe('ecoflow-alternator-charger-800w');
+  });
+
+  it('Drift-Schutz: summarizeNodeData streicht keine primitiven Elektro- oder Schutzfelder aus TEMPLATES_DICT', () => {
+    /**
+     * Explizit ausgeschlossene reine UI-/Layout-Felder in `node.data`, die nicht
+     * in den öffentlichen `templates.json`-Datensatz gehören. Jedes andere
+     * primitive Feld (`string`, `number`, `boolean`) in `TEMPLATES_DICT` muss in
+     * `summarizeNodeData()` erhalten bleiben.
+     */
+    const UI_ONLY_NODE_DATA_KEYS: ReadonlySet<string> = new Set([]);
+
+    const dataset = buildTemplatesDataset('abc1234');
+    const stripped: string[] = [];
+
+    for (const template of dataset.templates) {
+      const liveGraph = TEMPLATES_DICT[template.id];
+      expect(liveGraph).toBeDefined();
+      const exportedById = new Map(
+        (template.nodes as Array<Record<string, unknown>>).map((node) => [String(node.id), node])
+      );
+
+      for (const liveNode of liveGraph!.nodes) {
+        const liveData = liveNode.data as Record<string, unknown> | undefined;
+        if (!liveData) continue;
+        const exportedNode = exportedById.get(liveNode.id);
+        expect(exportedNode, `Knoten ${template.id}/${liveNode.id} fehlt in templates.json`).toBeDefined();
+
+        for (const [key, value] of Object.entries(liveData)) {
+          if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+            continue;
+          }
+          if (UI_ONLY_NODE_DATA_KEYS.has(key)) continue;
+          if (exportedNode?.[key] !== value) {
+            stripped.push(`${template.id}.${liveNode.id}.${key}=${JSON.stringify(value)}`);
+          }
+        }
+      }
+    }
+
+    expect(stripped, 'Primitive Elektro-/Schutzfelder wurden in summarizeNodeData gestrichen').toEqual([]);
+  });
+
+  it('Drift-Schutz: jede AMP-*-Regel-ID aus useLiveValidation.ts ist in RULE_MATRIX registriert', () => {
+    const liveValidationSource = readFileSync(
+      join(process.cwd(), 'components', 'planner', 'hooks', 'useLiveValidation.ts'),
+      'utf8'
+    );
+    const registeredRuleIds = new Set<string>(RULE_MATRIX.map((spec) => spec.id));
+    const emittedAmpRuleIds = new Set<string>();
+
+    for (const match of liveValidationSource.matchAll(/ruleId:\s*['"](AMP-\d{3}-[a-z0-9-]+)['"]/g)) {
+      if (match[1]) emittedAmpRuleIds.add(match[1]);
+    }
+
+    expect(emittedAmpRuleIds.size).toBeGreaterThan(0);
+
+    const unregistered: string[] = [];
+    for (const emittedId of [...emittedAmpRuleIds].sort()) {
+      // Dokumentierter Live-Fallback-Suffix `-unknown` für fehlende Eingabedaten (Regel M)
+      const canonicalId = emittedId.endsWith('-unknown') ? emittedId.slice(0, -'-unknown'.length) : emittedId;
+      if (!registeredRuleIds.has(canonicalId)) {
+        unregistered.push(emittedId);
+      }
+    }
+
+    expect(unregistered, 'AMP-*-Regel-IDs in useLiveValidation.ts fehlen in RULE_MATRIX').toEqual([]);
   });
 
   it('verification-rules.json stimmt exakt mit RULE_MATRIX überein und erhält clause: null', () => {
     const dataset = buildVerificationRulesDataset('abc1234');
     expect(dataset.dataset).toBe('verification-rules');
+    expect(dataset.summary.totalRules).toBe(40);
     expect(dataset.summary.totalRules).toBe(RULE_MATRIX.length);
     expect(dataset.rules).toHaveLength(RULE_MATRIX.length);
     expect(dataset.passes).toHaveLength(5);
@@ -529,6 +773,12 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     const backfeedRule = parsed.rules.find((item) => item.id === 'NET-004-ac-backfeed');
     expect(backfeedRule).toBeDefined();
     expect(backfeedRule?.clause).toBeNull();
+
+    const amp012Rule = dataset.rules.find((item) => item.id === 'AMP-012-powerstation-dc-out');
+    expect(amp012Rule).toBeDefined();
+    expect(amp012Rule?.pass).toBe(3);
+    expect(amp012Rule?.provenance).toBe('MODEL_ASSUMPTION');
+    expect(amp012Rule?.limitation).toBeTruthy();
   });
 
   it('hardware-presets.json stimmt exakt mit components/registry/hardwarePresets.ts überein', () => {
@@ -613,7 +863,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.plannerTemplateId).toBe('ebl-retrofit');
   });
 
-  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 21 PLANNER_CAPABILITIES', () => {
+  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 24 PLANNER_CAPABILITIES', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
     const planerMdFile = generatePageMarkdownFiles().find((entry) => entry.markdownPath === '/planer.md');

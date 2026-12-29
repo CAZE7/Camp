@@ -65,6 +65,14 @@ export function markErrorEdgesZIndex(
 
   return edges.map((edge) => {
     if (edge.type === 'waterPipe') return edge;
+    const edgeVoltage = cableCurrents.byEdgeId.get(edge.id)?.voltage;
+    const edgeContext =
+      typeof edgeVoltage === 'number' &&
+      Number.isFinite(edgeVoltage) &&
+      edgeVoltage > 0 &&
+      edgeVoltage !== dcSystemVoltage
+        ? { ...passContext, dcSystemVoltage: edgeVoltage }
+        : passContext;
     const inputs = edgeDropInputs(
       edge,
       nodeMap.get(edge.source) ?? modelNodeMap.get(edge.source),
@@ -72,7 +80,7 @@ export function markErrorEdgesZIndex(
       modelNodes,
       modelEdges,
       routeLengthPx(edge.id),
-      passContext
+      edgeContext
     );
     const { hasDropError } = hasVoltageDropError({
       ...inputs,

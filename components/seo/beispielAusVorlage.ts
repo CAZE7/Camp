@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 
 import type { CableEdgeData } from '@/lib/domain/cableEdgeData';
+import { PLANNER_TEMPLATES } from '@/lib/planner/templateCatalog';
 import type { ContentTable, SeoPageContent } from '@/lib/seo/types';
 
 import { TEMPLATES_DICT } from '../planner/templates';
@@ -88,6 +89,7 @@ const NODE_LABEL: Record<string, string> = {
 const EDGE_LABEL: Record<string, string> = {
   'e-batt-fuse': 'Batterie + → Sicherungskasten',
   'e-batt-gnd': 'Batterie − → Massepunkt',
+  'e-gnd': 'Minus-Sammelschiene → Massepunkt',
   'e-fuse-light': 'Sicherungskasten → LED-Beleuchtung',
   'e-fuse-usb': 'Sicherungskasten → USB-Steckdosen',
   'e-fuse-cool': 'Sicherungskasten → Kühlbox',
@@ -315,7 +317,9 @@ export function leitungsTabelle(templateId: BeispielVorlageId): ContentTable {
     const label =
       edge.id === 'e-batt-minus' && edge.source === 'battery-1'
         ? 'Bordbatterie − → Minus-Sammelschiene'
-        : EDGE_LABEL[edge.id];
+        : edge.id === 'e-gnd' && edge.source === 'ps-1'
+          ? 'Powerstation 12 V Out − → Massepunkt'
+          : EDGE_LABEL[edge.id];
     if (!label) throw new Error(`Beispieltabelle: Kante ${edge.id} ohne Beschriftung`);
     const data = edge.data;
     if (!data || data.length === undefined || data.crossSection === undefined) {
@@ -338,6 +342,7 @@ export type VorlagenKennwerte = {
   dailyEnergyWh: number;
   has230v: boolean;
   isEbl: boolean;
+  isPowerstation: boolean;
   componentCount: number;
   cableCount: number;
 };
@@ -391,6 +396,7 @@ export function vorlagenKennwerte(templateId: BeispielVorlageId): VorlagenKennwe
     template.edges.some((edge) => edge.data?.edgeDomain === 'AC_230V');
 
   const isEbl = template.nodes.some((node) => node.type === 'electroblock');
+  const isPowerstation = Boolean(powerstation);
 
   return {
     systemVoltage,
@@ -400,6 +406,7 @@ export function vorlagenKennwerte(templateId: BeispielVorlageId): VorlagenKennwe
     dailyEnergyWh: tagesenergieWh(templateId),
     has230v,
     isEbl,
+    isPowerstation,
     componentCount: template.nodes.length,
     cableCount: template.edges.length,
   };
@@ -433,4 +440,30 @@ export function mitVorlagenTabellen(page: SeoPageContent, templateId: BeispielVo
       answer: entry.answer.replaceAll('{{tagesWh}}', wh),
     })),
   };
+}
+
+const BEISPIEL_TEMPLATE_IDS = new Set<string>(Object.keys(TEMPLATES_DICT));
+
+function isBeispielVorlageId(id: string): id is BeispielVorlageId {
+  return BEISPIEL_TEMPLATE_IDS.has(id);
+}
+
+const BEISPIEL_TEMPLATE_BY_PATH: ReadonlyMap<string, BeispielVorlageId> = new Map(
+  PLANNER_TEMPLATES.flatMap((template) => {
+    if (!template.detailPath) return [];
+    if (!isBeispielVorlageId(template.id)) {
+      throw new Error(`Planer-Vorlage "${template.id}" für ${template.detailPath} fehlt in TEMPLATES_DICT.`);
+    }
+    return [[template.detailPath, template.id] as const];
+  })
+);
+
+/**
+ * Hydriert eine Beispiel-Detailseite anhand ihres `page.path` über
+ * `PLANNER_TEMPLATES.detailPath`. Alle anderen Seiten werden unverändert
+ * zurückgegeben.
+ */
+export function hydrateBeispielPage(page: SeoPageContent): SeoPageContent {
+  const templateId = BEISPIEL_TEMPLATE_BY_PATH.get(page.path);
+  return templateId ? mitVorlagenTabellen(page, templateId) : page;
 }

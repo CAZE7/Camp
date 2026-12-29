@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { ChevronDown, SearchX, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listPresetManufacturers, normalizePresetManufacturer } from './registry';
@@ -15,10 +16,21 @@ import {
 } from './sidebar/catalog';
 import { CategorySection } from './sidebar/CategorySection';
 import { ComponentTile } from './sidebar/ComponentTile';
-import { CustomPresetManagerModal } from './sidebar/CustomPresetManagerModal';
 import { SidebarSearch } from './sidebar/SidebarSearch';
 import { getDisplaySystemVoltage } from './planner/utils/systemVoltageLabel';
-import { usePlannerStore } from '../store/usePlannerStore';
+import type { PlannerState } from '../store/slices/types';
+import { useRevisionGatedSnapshot } from './planner/hooks/useRevisionGatedSnapshot';
+
+const EMPTY_NODES: PlannerState['nodes'] = [];
+
+const DynamicCustomPresetManagerModal = dynamic(
+  () => import('./sidebar/CustomPresetManagerModal').then((mod) => mod.CustomPresetManagerModal),
+  { ssr: false, loading: () => null }
+);
+
+function readElectricNodes(state: PlannerState) {
+  return state.nodes ?? EMPTY_NODES;
+}
 
 interface SidebarProps {
   mode?: 'electric' | 'water';
@@ -56,22 +68,16 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
   const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
   const [presetManagerOpen, setPresetManagerOpen] = useState(false);
   const managePresetsBtnRef = useRef<HTMLButtonElement>(null);
+  const resetFiltersBtnRef = useRef<HTMLButtonElement>(null);
   const brandSelectRef = useRef<HTMLSelectElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchAnnounceTimerRef = useRef<number | null>(null);
-  const electricalRevision = usePlannerStore((state) => state.electricalRevision);
-  // Fallback für isolierte Unit-Test-Mocks ohne `electricalRevision`: im
-  // produktiven Store ist `electricalRevision` immer eine Zahl, sodass dort
-  // keine Subscription auf `state.nodes` entsteht.
-  const fallbackNodes = usePlannerStore((state) =>
-    typeof state.electricalRevision === 'number' ? null : (state.nodes ?? [])
+  const pendingDeleteFocusRef = useRef<number | null>(null);
+  const { snapshot: electricNodes } = useRevisionGatedSnapshot('electricalRevision', readElectricNodes);
+  const derivedSystemVoltage = useMemo(
+    () => (mode !== 'electric' ? 12 : getDisplaySystemVoltage(electricNodes)),
+    [mode, electricNodes]
   );
-  const derivedSystemVoltage = useMemo(() => {
-    if (mode !== 'electric') return 12;
-    const nodes = fallbackNodes ?? usePlannerStore.getState().nodes ?? [];
-    return getDisplaySystemVoltage(nodes);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Systemspannung wird gezielt bei Änderungen von electricalRevision (bzw. fallbackNodes in Teil-Mocks) neu abgeleitet.
-  }, [mode, electricalRevision, fallbackNodes]);
   const activeComponents = useComponentCatalog(mode);
   const {
     systemVoltage,
@@ -285,6 +291,41 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
     listRef.current?.querySelector<HTMLButtonElement>('[data-testid="sidebar-item"]')?.focus();
   }, []);
 
+  const handleDeleteCustomPreset = useCallback(
+    (presetId: string) => {
+      const deletedIndex = filteredCustomPresets.findIndex((item) => item.presetId === presetId);
+      pendingDeleteFocusRef.current = deletedIndex >= 0 ? deletedIndex : 0;
+      removePreset(presetId);
+    },
+    [filteredCustomPresets, removePreset]
+  );
+
+  useEffect(() => {
+    const deletedIndex = pendingDeleteFocusRef.current;
+    if (deletedIndex === null) return;
+    pendingDeleteFocusRef.current = null;
+
+    if (filteredCustomPresets.length > 0) {
+      const customSection = listRef.current?.querySelector<HTMLElement>(
+        '[data-testid="sidebar-custom-presets-section"]'
+      );
+      const rows = Array.from(
+        customSection?.querySelectorAll<HTMLButtonElement>('[data-testid="sidebar-item"]') ?? []
+      );
+      const targetRow = rows[Math.min(deletedIndex, rows.length - 1)];
+      if (targetRow) {
+        targetRow.focus();
+        return;
+      }
+    }
+
+    if (hasAnyResult && managePresetsBtnRef.current) {
+      managePresetsBtnRef.current.focus();
+    } else {
+      resetFiltersBtnRef.current?.focus();
+    }
+  }, [filteredCustomPresets, hasAnyResult]);
+
   return (
     <aside
       data-testid="sidebar"
@@ -337,7 +378,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 data-testid="sidebar-brand-select"
                 value={effectiveBrand ?? ''}
                 onChange={(event) => handleBrandSelect(event.target.value || null)}
-                className="h-8 w-full min-w-0 appearance-none rounded border border-border bg-surface-raised py-1 pr-7 pl-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="h-8 w-full min-w-0 appearance-none rounded border border-control-border bg-surface-raised py-1 pr-7 pl-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <option value="">Alle Hersteller ({manufacturers.length})</option>
                 {manufacturers.map((brand) => (
@@ -479,24 +520,25 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 </button>
               </div>
               {customPresetsOpen && filteredCustomPresets.length > 0 && (
-                <div role="listbox" aria-label="Eigene Modelle" className="pb-1">
+                <ul aria-label="Eigene Modelle" className="m-0 list-none p-0 pb-1">
                   {filteredCustomPresets.map((comp) => {
                     const key = `custom:${comp.presetId ?? ''}:${comp.type}:${comp.label}`;
                     return (
-                      <ComponentTile
-                        key={key}
-                        comp={comp}
-                        onMobileAdd={onMobileAdd}
-                        accent="preset"
-                        selected={selectedComponent === key}
-                        onSelect={() => setSelectedComponent(key)}
-                        onNavigate={navigateRows}
-                        onRenameCustomPreset={renamePreset}
-                        onDeleteCustomPreset={removePreset}
-                      />
+                      <li key={key}>
+                        <ComponentTile
+                          comp={comp}
+                          onMobileAdd={onMobileAdd}
+                          accent="preset"
+                          selected={selectedComponent === key}
+                          onSelect={() => setSelectedComponent(key)}
+                          onNavigate={navigateRows}
+                          onRenameCustomPreset={renamePreset}
+                          onDeleteCustomPreset={handleDeleteCustomPreset}
+                        />
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               )}
             </section>
           </>
@@ -527,6 +569,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
             <p className="cad-empty__title">Keine Treffer für „{searchTerm}“</p>
             <p>Prüfe die Schreibweise oder setze den Filter zurück.</p>
             <button
+              ref={resetFiltersBtnRef}
               type="button"
               onClick={handleResetFilters}
               className="cad-btn cad-btn--line mt-1 min-h-11 self-start"
@@ -536,11 +579,13 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
           </div>
         )}
       </div>
-      <CustomPresetManagerModal
-        open={presetManagerOpen}
-        onClose={() => setPresetManagerOpen(false)}
-        returnFocusRef={managePresetsBtnRef}
-      />
+      {presetManagerOpen && (
+        <DynamicCustomPresetManagerModal
+          open={presetManagerOpen}
+          onClose={() => setPresetManagerOpen(false)}
+          returnFocusRef={managePresetsBtnRef}
+        />
+      )}
     </aside>
   );
 }

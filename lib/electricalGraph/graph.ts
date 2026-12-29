@@ -101,7 +101,7 @@ export interface ElectricalCircuit {
 export interface PowerSystem {
   id: string;
   voltageClass: SystemVoltageClass;
-  nominalVoltage: Volts;
+  nominalVoltage: Volts | null;
   bankId?: string;
 }
 
@@ -460,8 +460,11 @@ export function systemVoltageOf(graph: ElectricalGraph): Volts {
     questions: [],
     bankOfBattery: new Map(),
   });
-  if (bank && bank.nominalVoltage > 0) return bank.nominalVoltage;
-  return graph.powerSystems[0]?.nominalVoltage ?? volts(12);
+  if (bank && bank.nominalVoltage !== null && bank.nominalVoltage > 0) return bank.nominalVoltage;
+  const fallbackPowerSystem = graph.powerSystems.find(
+    (sys) => sys.nominalVoltage !== null && sys.nominalVoltage > 0
+  );
+  return fallbackPowerSystem?.nominalVoltage ?? volts(12);
 }
 
 /**
@@ -487,7 +490,7 @@ export function electricalGraphHash(graph: ElectricalGraph): string {
   }
   for (const bank of graph.batteryBanks) {
     parts.push(
-      `B|${bank.id}|${bank.topology}|${bank.seriesCount}x${bank.parallelCount}|${bank.nominalVoltage}|${bank.capacityAh}`
+      `B|${bank.id}|${bank.topology}|${bank.seriesCount}x${bank.parallelCount}|${bank.nominalVoltage ?? 'null'}|${bank.capacityAh}`
     );
   }
   return fnv1a(parts.join('\n'));

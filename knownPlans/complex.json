@@ -38,7 +38,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 2.5,
+          "crossSection": 4,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -54,7 +54,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 1.5,
+          "crossSection": 4,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -70,7 +70,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 1.5,
+          "crossSection": 2.5,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -134,7 +134,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 10,
+          "crossSection": 16,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -373,13 +373,12 @@
       {
         "data": {
           "autoWired": false,
-          "crossSection": 16,
+          "crossSection": 25,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 25,
-          "fuseType": "midi",
+          "fuseType": "classT",
           "fuseWarning": false,
-          "i2A": 54,
           "length": 5
         },
         "id": "e-starter-dcdc",
@@ -636,9 +635,9 @@
       "busbar-plus": 0.024,
       "charger-1": 0,
       "charger-2": 0,
-      "cons-fan": 0.261,
-      "cons-fridge": 0.238,
-      "cons-heat": 0.261,
+      "cons-fan": 0.187,
+      "cons-fridge": 0.179,
+      "cons-heat": 0.164,
       "cons-induct": 0,
       "fusebox-1": 0.049,
       "inverter-1": 0.089,
@@ -652,7 +651,7 @@
       "e-auto-3": 5,
       "e-auto-4": 3.33,
       "e-auto-5": 3.33,
-      "e-auto-6": 0,
+      "e-auto-6": 12.9,
       "e-auto-7": 29.69,
       "e-auto-8": 20,
       "e-auto-9": 23.7,
@@ -668,7 +667,7 @@
       "e-fuse-heat": 3.33,
       "e-inv-induct": 2.17,
       "e-shore-inv": 2.17,
-      "e-solar-charger": 0,
+      "e-solar-charger": 12.9,
       "e-starter-dcdc": 23.7
     },
     "systemVoltage": 12.8
@@ -860,8 +859,7 @@
         "data": {
           "crossSection": 16,
           "fuseSize": 40,
-          "fuseType": "midi",
-          "i2A": 54,
+          "fuseType": "classT",
           "length": 5
         },
         "id": "e-starter-dcdc",

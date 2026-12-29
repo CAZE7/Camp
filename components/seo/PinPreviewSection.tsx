@@ -17,17 +17,26 @@ import { cn } from '@/lib/utils';
  * und die beiden Aktionslinks ermöglichen cookiefreies Merken auf Pinterest
  * (ohne externes `pinit.js`) sowie den direkten PNG-Download.
  */
-export function PinPreviewSection({ pins, className }: { pins: readonly PinCard[]; className?: string }) {
+export function PinPreviewSection({
+  pins,
+  className,
+  headingAs = 'h2',
+}: {
+  pins: readonly PinCard[];
+  className?: string;
+  headingAs?: 'h2' | 'h3' | 'p';
+}) {
   if (pins.length === 0) return null;
 
   const isMulti = pins.length > 1;
   const heading = isMulti ? 'Merkkarten zum Speichern' : 'Merkkarte zum Speichern';
+  const HeadingTag = headingAs;
 
   return (
     <section aria-labelledby="merkkarte-titel" className={cn('scroll-mt-20', className)}>
-      <h2 id="merkkarte-titel" className="h2 border-b border-rule pb-3">
+      <HeadingTag id="merkkarte-titel" className="h2 border-b border-rule pb-3">
         {heading}
-      </h2>
+      </HeadingTag>
       <div className={isMulti ? 'mt-5 grid gap-6 sm:grid-cols-2 lg:max-w-2xl' : 'mt-5 max-w-xs'}>
         {pins.map((pin) => {
           const pinSrc = `${SITE_BASE_PATH}/pins/${pin.filename}`;

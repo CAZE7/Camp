@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import { metadataFor } from '@/app/seoMetadata';
+import { CalculatorRenderer } from '@/components/rechner/CalculatorRenderer';
 import { SeoPage } from '@/components/seo/SeoPage';
 import { SPANNUNGSABFALL_12V_CONTENT } from '@/lib/seo/content/spannungsabfall-12v';
 
@@ -12,5 +13,12 @@ import { SPANNUNGSABFALL_12V_CONTENT } from '@/lib/seo/content/spannungsabfall-1
 export const metadata: Metadata = metadataFor(SPANNUNGSABFALL_12V_CONTENT);
 
 export default function Spannungsabfall12VPage() {
-  return <SeoPage page={SPANNUNGSABFALL_12V_CONTENT} />;
+  return (
+    <SeoPage
+      page={SPANNUNGSABFALL_12V_CONTENT}
+      calculatorSlots={{
+        spannungsabfall: <CalculatorRenderer calculator="spannungsabfall" />,
+      }}
+    />
+  );
 }

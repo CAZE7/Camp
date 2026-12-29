@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PlannerDashboard, warningDedupeKey } from './PlannerDashboard';
+import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { toPng } from 'html-to-image';
 import { track } from '@/components/analytics/Analytics';
 import { TEMPLATE_KASTENWAGEN } from './templates';
@@ -698,6 +699,50 @@ describe('PlannerDashboard - Mission 3 feedback', () => {
     expect(screen.queryByTestId('action-feedback')).not.toBeInTheDocument();
     view.unmount();
   });
+
+  it('blendet den Meldungsplatz bei offenem AccessibleDialog ohne document.body-MutationObserver aus und stellt ihn beim Schließen wieder her', () => {
+    mockPlannerMessage = { type: 'info', message: 'Aktion wartet hinter Dialog.' };
+    const observeSpy = vi.spyOn(MutationObserver.prototype, 'observe');
+
+    try {
+      const { rerender, unmount } = render(
+        <>
+          <PlannerDashboard />
+          <AccessibleDialog open={false} onClose={vi.fn()} title="Inline-Dialog" portalContainer={null}>
+            <p>Inhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      expect(observeSpy).not.toHaveBeenCalledWith(document.body, expect.anything());
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'false');
+      expect(screen.getByTestId('planner-message-slot')).toHaveTextContent('Aktion wartet hinter Dialog.');
+
+      rerender(
+        <>
+          <PlannerDashboard />
+          <AccessibleDialog open onClose={vi.fn()} title="Inline-Dialog" portalContainer={null}>
+            <p>Inhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'true');
+
+      rerender(
+        <>
+          <PlannerDashboard />
+          <AccessibleDialog open={false} onClose={vi.fn()} title="Inline-Dialog" portalContainer={null}>
+            <p>Inhalt</p>
+          </AccessibleDialog>
+        </>
+      );
+      expect(screen.getByTestId('planner-message-slot')).toHaveAttribute('data-empty', 'false');
+      expect(screen.getByTestId('planner-message-slot')).toHaveTextContent('Aktion wartet hinter Dialog.');
+
+      unmount();
+    } finally {
+      observeSpy.mockRestore();
+    }
+  });
 });
 
 describe('PlannerDashboard - Image Export', () => {
@@ -1015,5 +1060,65 @@ describe('PlannerDashboard — Kabelplan-Menüregistrierung', () => {
 
     expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
     expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('meldet Kabelplan in Werkzeugleiste, Ansicht- und Überlaufmenü in der Stromkreise-Ansicht trotz isKabelplanOpen als inaktiv und ungeprüft', () => {
+    mockState.planView = 'circuits';
+    mockState.lastCanvasView = 'single-line';
+    mockState.isKabelplanOpen = true;
+    renderDashboard();
+
+    const toolbarBtn = screen.getByTestId('action-kabelplan');
+    expect(toolbarBtn).not.toBeDisabled();
+    expect(toolbarBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(toolbarBtn).not.toHaveClass('cad-btn--active');
+
+    openMenu('ansicht');
+    const ansichtItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(ansichtItem).not.toBeDisabled();
+    expect(ansichtItem).toHaveAttribute('aria-checked', 'false');
+
+    openMoreMenu();
+    const overflowItem = screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' });
+    expect(overflowItem).not.toBeDisabled();
+    expect(overflowItem).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(overflowItem);
+    expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
+    expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
+
+    mockSetPlanView.mockClear();
+    mockSetKabelplanOpen.mockClear();
+
+    fireEvent.click(toolbarBtn);
+    expect(mockSetPlanView).toHaveBeenCalledWith('single-line');
+    expect(mockSetKabelplanOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('stellt aktive und geprüfte Kabelplan-Indikatoren bei Rückkehr aus der Stromkreise-Ansicht wieder her', () => {
+    mockState.planView = 'circuits';
+    mockState.isKabelplanOpen = true;
+    const { rerender } = renderDashboard();
+
+    expect(screen.getByTestId('action-kabelplan')).toHaveAttribute('aria-pressed', 'false');
+
+    mockState.planView = 'detail';
+    rerender(<PlannerDashboard />);
+
+    const toolbarBtn = screen.getByTestId('action-kabelplan');
+    expect(toolbarBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(toolbarBtn).toHaveClass('cad-btn--active');
+
+    openMenu('ansicht');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+
+    openMoreMenu();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Kabelplan' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
   });
 });

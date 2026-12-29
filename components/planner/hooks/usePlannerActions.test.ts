@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { PLANNER_SHORTCUTS, usePlannerActions, type PlannerMenuGroup } from './usePlannerActions';
+import { PLANNER_DISABLED_COPY } from '../../../store/plannerCapabilities';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import {
@@ -21,12 +22,12 @@ const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.res
 const requestProjectImportChoice = vi.fn((): Promise<'new' | 'replace' | 'cancel'> => Promise.resolve('new'));
 const pickTextFile = vi.fn((): Promise<{ name: string; text: string } | null> => Promise.resolve(null));
 const exportPlanImageMock = vi.fn(
-  (_format?: 'png' | 'svg'): Promise<{ type: 'success' | 'error' | 'info'; message: string }> =>
+  (_format?: 'png' | 'svg' | 'pinterest'): Promise<{ type: 'success' | 'error' | 'info'; message: string }> =>
     Promise.resolve({ type: 'success', message: 'ok' })
 );
 
 vi.mock('../utils/exportPlanImage', () => ({
-  exportPlanImage: (format?: 'png' | 'svg') => exportPlanImageMock(format),
+  exportPlanImage: (format?: 'png' | 'svg' | 'pinterest') => exportPlanImageMock(format),
 }));
 
 vi.mock('../../ui/ConfirmDialog', () => ({
@@ -624,6 +625,65 @@ describe('usePlannerActions — Datei-Menü SVG-Export', () => {
       })
     );
   });
+
+  it('enthält action-export-pinterest nach action-export-svg, ruft exportPlanImage("pinterest") auf und sperrt bei leerem Plan / Stromkreise-Ansicht', async () => {
+    const onFeedback = vi.fn();
+    exportPlanImageMock.mockResolvedValueOnce({
+      type: 'success',
+      message: 'Pinterest-Pin exportiert.',
+    });
+
+    const { result, rerender } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    const dateiItems = result.current.menus.datei[0]?.items ?? [];
+    const pinItem = dateiItems[3];
+    expect(pinItem?.testId).toBe('action-export-pinterest');
+    expect(pinItem?.label).toBe('Pinterest-Pin exportieren (2:3, 1000 × 1500)');
+    expect(pinItem?.disabled).toBe(true);
+
+    act(() => {
+      usePlannerStore.getState().applyTemplate('kastenwagen');
+    });
+    rerender();
+
+    const enabledPinItem = result.current.menus.datei[0]?.items[3];
+    expect(enabledPinItem?.disabled).toBe(false);
+
+    act(() => {
+      enabledPinItem?.run();
+    });
+
+    await waitFor(() => expect(exportPlanImageMock).toHaveBeenCalledWith('pinterest'));
+    await waitFor(() =>
+      expect(onFeedback).toHaveBeenCalledWith({
+        type: 'success',
+        message: 'Pinterest-Pin exportiert.',
+      })
+    );
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits' });
+    });
+    rerender();
+
+    const circuitsPinItem = result.current.menus.datei[0]?.items[3];
+    expect(circuitsPinItem?.disabled).toBe(true);
+    expect(circuitsPinItem?.hint).toBe('Nur im Schaltplan');
+
+    exportPlanImageMock.mockClear();
+    onFeedback.mockClear();
+    await act(async () => {
+      await result.current.exportPinterest();
+    });
+    expect(exportPlanImageMock).not.toHaveBeenCalled();
+    expect(onFeedback).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
+
+    act(() => {
+      usePlannerStore.setState({ planView: 'detail' });
+    });
+  });
 });
 
 describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () => {
@@ -685,7 +745,9 @@ describe('usePlannerActions — Schreibgeschützte Ansicht (readOnlyShare)', () 
       canApplySizingHandoff: false,
       canOpenOnboarding: false,
       canResetPlan: false,
+      canEditGraphElements: false,
       canEditDetailTopology: false,
+      canRunAutoFix: false,
       canRunAutoLayout: false,
       canUseComponentPalette: false,
       canToggleBackboneGrouping: false,
@@ -806,6 +868,7 @@ describe('usePlannerActions — Routing-Befunde, Export-Sperre und Tastaturkürz
     // Zweiter Aufruf während der erste läuft wird blockiert.
     await act(async () => {
       await result.current.exportSvg();
+      await result.current.exportPinterest();
     });
     expect(exportPlanImageMock).toHaveBeenCalledTimes(1);
 
@@ -834,17 +897,48 @@ describe('usePlannerActions — Routing-Befunde, Export-Sperre und Tastaturkürz
     expect(result.current.busy).toBeNull();
   });
 
-  it('enthält Teilen & Forum-Export (action-share-plan) in der Ausgabe-Gruppe des Überlaufmenüs', () => {
+  it('enthält Teilen & Forum-Export (action-share-plan) und Pinterest-Pin (action-export-pinterest) in der Ausgabe-Gruppe des Überlaufmenüs', () => {
     const onFeedback = vi.fn();
-    const { result } = renderHook(() =>
+    const { result, rerender } = renderHook(() =>
       usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
     );
 
     const ausgabeGroup = result.current.overflow.find((group) => group.label === 'Ausgabe');
     expect(ausgabeGroup).toBeDefined();
-    const shareItem = ausgabeGroup?.items.find((item) => item.testId === 'action-share-plan');
-    expect(shareItem).toBeDefined();
+    const itemTestIds = ausgabeGroup?.items.map((item) => item.testId) ?? [];
+    const pngIndex = itemTestIds.indexOf('action-export-image');
+    const pinIndex = itemTestIds.indexOf('action-export-pinterest');
+    const shareIndex = itemTestIds.indexOf('action-share-plan');
+    expect(pngIndex).toBeGreaterThanOrEqual(0);
+    expect(pinIndex).toBe(pngIndex + 1);
+    expect(shareIndex).toBe(pinIndex + 1);
+
+    const desktopPin = result.current.menus.datei[0]?.items[3];
+    const overflowPin = ausgabeGroup?.items[pinIndex];
+    expect(overflowPin?.label).toBe('Pinterest-Pin exportieren (2:3, 1000 × 1500)');
+    expect(overflowPin?.disabled).toBe(desktopPin?.disabled);
+    expect(overflowPin?.title).toBe(desktopPin?.title);
+
+    const shareItem = ausgabeGroup?.items[shareIndex];
     expect(shareItem?.label).toBe('Teilen & Forum-Export…');
+
+    act(() => {
+      usePlannerStore.getState().applyTemplate('kastenwagen');
+      usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits' });
+    });
+    rerender();
+
+    const circuitsDesktopPin = result.current.menus.datei[0]?.items[3];
+    const circuitsOverflowPin = result.current.overflow
+      .find((group) => group.label === 'Ausgabe')
+      ?.items.find((item) => item.testId === 'action-export-pinterest');
+    expect(circuitsOverflowPin?.disabled).toBe(true);
+    expect(circuitsOverflowPin?.hint).toBe(circuitsDesktopPin?.hint);
+    expect(circuitsOverflowPin?.title).toBe(circuitsDesktopPin?.title);
+
+    act(() => {
+      usePlannerStore.setState({ planView: 'detail' });
+    });
   });
 });
 
@@ -1027,17 +1121,17 @@ describe('usePlannerActions — Stromkreise-Ansicht (Canvas-Aktionen & Bildexpor
       'einfache Raster-Ordnung'
     );
 
-    // Detailplan im Read-Only-Share-Modus: keine irreführenden Ansichts-Tooltips
+    // Detailplan im Read-Only-Share-Modus: Schreibschutz-Begründung statt irreführender Ansichts-Tooltips
     act(() => {
       usePlannerStore.setState({ readOnlyShare: true });
     });
     rerender();
-    expect(
-      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-autowire-menu')?.title
-    ).toBeUndefined();
-    expect(
-      findItem(result.current.menus.ansicht, (i) => i.label === 'Komponentenpalette')?.title
-    ).toBeUndefined();
+    expect(findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-autowire-menu')?.title).toBe(
+      PLANNER_DISABLED_COPY.readOnlyReason
+    );
+    expect(findItem(result.current.menus.ansicht, (i) => i.label === 'Komponentenpalette')?.title).toBe(
+      PLANNER_DISABLED_COPY.readOnlyReason
+    );
 
     // Einlinien-Ansicht: Detail-Tooltips bleiben aktiv, Schaltplan-Befehle bleiben ohne Tooltip aktiv
     act(() => {
@@ -1436,7 +1530,12 @@ describe('usePlannerActions — Gemeinsames Domänen-, Ansichts- und Automatik-H
     vi.clearAllMocks();
     usePlannerStore.getState().clearPlan();
     usePlannerStore.getState().applyTemplate('kastenwagen');
-    usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', readOnlyShare: false });
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'detail',
+      readOnlyShare: false,
+      waterNodes: [{ id: 'tank-1', type: 'waterTank', position: { x: 0, y: 0 }, data: {} } as never],
+    });
   });
 
   const findWerkzeug = (groups: PlannerMenuGroup[], testId: string) =>
@@ -1627,5 +1726,212 @@ describe('usePlannerActions — EBL-Umrüstung planen (Menüleiste & gemeinsame 
     } finally {
       window.removeEventListener('open-ebl-wizard', onOpenWizard);
     }
+  });
+
+  it('deaktiviert Duplizieren, Kopieren, Einfügen und Auswahl löschen in Stromkreise- und Einlinien-Ansicht mit deutschem Detailplan-Hinweis', () => {
+    const bat = {
+      id: 'b1',
+      type: 'battery',
+      position: { x: 0, y: 0 },
+      data: { label: 'Batterie' },
+    };
+
+    for (const planView of ['circuits', 'single-line'] as const) {
+      usePlannerStore.setState({
+        readOnlyShare: false,
+        viewMode: 'electric',
+        planView,
+        nodes: [bat],
+        selectedNodes: [bat],
+        selectedEdges: [],
+        clipboardNodes: [bat],
+        clipboardDomain: 'electric',
+        canUndo: true,
+        canRedo: true,
+      });
+
+      const { result } = renderHook(() =>
+        usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+      );
+
+      expect(result.current.capabilities.canMutatePlan).toBe(true);
+      expect(result.current.capabilities.canEditGraphElements).toBe(false);
+      expect(result.current.copyDisabled).toBe(true);
+      expect(result.current.pasteDisabled).toBe(true);
+      expect(result.current.duplicateDisabled).toBe(true);
+
+      const editItems = result.current.menus.bearbeiten.flatMap((group) => group.items);
+      for (const label of ['Duplizieren', 'Kopieren', 'Einfügen', 'Auswahl löschen']) {
+        const item = editItems.find((entry) => entry.label === label);
+        expect(item?.disabled).toBe(true);
+        expect(item?.hint).toBe('Nur im Detailplan');
+        expect(item?.title).toBe('Nur im Detailplan verfügbar');
+      }
+
+      // Workspace-level history & save remain enabled in non-detail views.
+      expect(editItems.find((entry) => entry.label === 'Rückgängig')?.disabled).toBe(false);
+      expect(editItems.find((entry) => entry.label === 'Wiederholen')?.disabled).toBe(false);
+      expect(editItems.find((entry) => entry.label === 'Speichern bestätigen')?.disabled).toBe(false);
+    }
+
+    // Switching back to detail restores all element edit actions and shortcut hints.
+    usePlannerStore.setState({ planView: 'detail' });
+    const { result: detailResult } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+    expect(detailResult.current.capabilities.canEditGraphElements).toBe(true);
+    expect(detailResult.current.copyDisabled).toBe(false);
+    expect(detailResult.current.pasteDisabled).toBe(false);
+    expect(detailResult.current.duplicateDisabled).toBe(false);
+    const detailItems = detailResult.current.menus.bearbeiten.flatMap((group) => group.items);
+    expect(detailItems.find((entry) => entry.label === 'Duplizieren')?.disabled).toBe(false);
+    expect(detailItems.find((entry) => entry.label === 'Duplizieren')?.hint).toBe('Strg + D');
+    expect(detailItems.find((entry) => entry.label === 'Auswahl löschen')?.disabled).toBe(false);
+    expect(detailItems.find((entry) => entry.label === 'Auswahl löschen')?.hint).toBe('Entf');
+  });
+});
+
+describe('usePlannerActions — Zentrale Sperrbegründungen über alle Zustände', () => {
+  const findItem = (
+    groups: PlannerMenuGroup[],
+    predicate: (item: PlannerMenuGroup['items'][number]) => boolean
+  ) => groups.flatMap((group) => group.items).find(predicate);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'detail',
+      readOnlyShare: false,
+      selectedNodes: [],
+      selectedEdges: [],
+    });
+  });
+
+  it('liefert im schreibgeschützten Modus eine deutsche Schreibschutz-Begründung für alle gesperrten mutierenden Menüeinträge', () => {
+    usePlannerStore.setState({ readOnlyShare: true });
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    const readOnlyItems = [
+      findItem(result.current.menus.datei, (i) => i.testId === 'action-project-open'),
+      findItem(result.current.menus.datei, (i) => i.testId === 'action-project-library'),
+      findItem(result.current.menus.datei, (i) => i.label === 'Neuen leeren Plan starten'),
+      findItem(result.current.menus.bearbeiten, (i) => i.label === 'Rückgängig'),
+      findItem(result.current.menus.bearbeiten, (i) => i.label === 'Wiederholen'),
+      findItem(result.current.menus.bearbeiten, (i) => i.label === 'Duplizieren'),
+      findItem(result.current.menus.bearbeiten, (i) => i.label === 'Kopieren'),
+      findItem(result.current.menus.bearbeiten, (i) => i.label === 'Einfügen'),
+      findItem(result.current.menus.bearbeiten, (i) => i.label === 'Auswahl löschen'),
+      findItem(result.current.menus.bearbeiten, (i) => i.label === 'Speichern bestätigen'),
+      findItem(result.current.menus.bearbeiten, (i) => i.testId === 'action-align-left'),
+      findItem(result.current.menus.bearbeiten, (i) => i.testId === 'action-distribute-horizontal'),
+      findItem(result.current.menus.ansicht, (i) => i.label === 'Komponentenpalette'),
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-autowire-menu'),
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout-v2-menu'),
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-optimize-routing'),
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout'),
+      findItem(result.current.menus.werkzeuge, (i) => i.label === 'Hauptstromkreis gruppieren'),
+      findItem(result.current.menus.planung, (i) => i.label === 'Bauteil hinzufügen …'),
+      findItem(result.current.menus.planung, (i) => i.testId === 'action-template-kastenwagen'),
+      findItem(result.current.menus.planung, (i) => i.testId === 'action-template-ebl-wizard'),
+      findItem(result.current.menus.hilfe, (i) => i.label === 'Einführung erneut öffnen'),
+      findItem(result.current.overflow, (i) => i.testId === 'action-reset'),
+    ];
+
+    for (const item of readOnlyItems) {
+      expect(item?.disabled).toBe(true);
+      expect(item?.title).toBe(PLANNER_DISABLED_COPY.readOnlyReason);
+    }
+    expect(result.current.automationHints).toEqual({
+      autoWire: PLANNER_DISABLED_COPY.readOnlyHint,
+      layoutV2: PLANNER_DISABLED_COPY.readOnlyHint,
+      optimizeRouting: PLANNER_DISABLED_COPY.readOnlyHint,
+      gridLayout: PLANNER_DISABLED_COPY.readOnlyHint,
+    });
+  });
+
+  it('zeigt in der Stromkreise-Ansicht präzise Ansichts-Tooltips auf Ausrichten und Verteilen', () => {
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits', readOnlyShare: false });
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    const align = findItem(result.current.menus.bearbeiten, (i) => i.testId === 'action-align-left');
+    const distribute = findItem(
+      result.current.menus.bearbeiten,
+      (i) => i.testId === 'action-distribute-horizontal'
+    );
+    expect(align?.disabled).toBe(true);
+    expect(align?.title).toBe(PLANNER_DISABLED_COPY.schematicViewOnlyReason);
+    expect(distribute?.disabled).toBe(true);
+    expect(distribute?.title).toBe(PLANNER_DISABLED_COPY.schematicViewOnlyReason);
+  });
+
+  it('zeigt auf leerem Elektrik- und Wasserplan Leerplan-Tooltips und priorisiert Wasser-Domänenhinweise korrekt', () => {
+    usePlannerStore.getState().clearPlan();
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'detail', readOnlyShare: false });
+    const { result, rerender } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-image')?.title).toBe(
+      PLANNER_DISABLED_COPY.emptyPlanReason
+    );
+    expect(findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-autowire-menu')?.title).toBe(
+      PLANNER_DISABLED_COPY.emptyPlanReason
+    );
+    expect(findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout-v2-menu')?.title).toBe(
+      PLANNER_DISABLED_COPY.emptyPlanReason
+    );
+    expect(
+      findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-optimize-routing')?.title
+    ).toBe(PLANNER_DISABLED_COPY.noEdgesReason);
+    expect(result.current.automationHints).toEqual({
+      autoWire: PLANNER_DISABLED_COPY.emptyPlanHint,
+      layoutV2: PLANNER_DISABLED_COPY.emptyPlanHint,
+      optimizeRouting: PLANNER_DISABLED_COPY.noEdgesHint,
+      gridLayout: PLANNER_DISABLED_COPY.emptyPlanHint,
+    });
+
+    act(() => {
+      usePlannerStore.setState({ viewMode: 'water', waterNodes: [] });
+    });
+    rerender();
+
+    expect(findItem(result.current.menus.datei, (i) => i.testId === 'action-export-image')?.title).toBe(
+      PLANNER_DISABLED_COPY.emptyPlanReason
+    );
+    expect(findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-autowire-menu')?.title).toBe(
+      PLANNER_DISABLED_COPY.waterAutoWireReason
+    );
+    expect(findItem(result.current.menus.werkzeuge, (i) => i.testId === 'action-layout-v2-menu')?.title).toBe(
+      PLANNER_DISABLED_COPY.emptyPlanReason
+    );
+    expect(result.current.automationHints).toEqual({
+      autoWire: PLANNER_DISABLED_COPY.waterElectricOnlyHint,
+      layoutV2: PLANNER_DISABLED_COPY.emptyPlanHint,
+      optimizeRouting: PLANNER_DISABLED_COPY.waterElectricOnlyHint,
+      gridLayout: PLANNER_DISABLED_COPY.emptyPlanHint,
+    });
+  });
+
+  it('zeigt Auswahl-Vorbedingungen auf deaktivierten Ausrichten- und Verteilen-Einträgen im Detailplan', () => {
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: vi.fn() })
+    );
+
+    const align = findItem(result.current.menus.bearbeiten, (i) => i.testId === 'action-align-left');
+    const distribute = findItem(
+      result.current.menus.bearbeiten,
+      (i) => i.testId === 'action-distribute-horizontal'
+    );
+    expect(align?.disabled).toBe(true);
+    expect(align?.title).toBe(PLANNER_DISABLED_COPY.alignMinSelectionReason);
+    expect(distribute?.disabled).toBe(true);
+    expect(distribute?.title).toBe(PLANNER_DISABLED_COPY.distributeMinSelectionReason);
   });
 });

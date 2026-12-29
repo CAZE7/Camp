@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { AccessibleDialog } from './AccessibleDialog';
+import { AccessibleDialog, getDialogOpenSnapshot, subscribeDialogOpen } from './AccessibleDialog';
 
 function renderDialog(onClose = vi.fn()) {
   render(
@@ -221,5 +221,224 @@ describe('AccessibleDialog', () => {
 
     fireEvent.keyDown(document, { key: 'Tab' });
     expect(closeButton).toHaveFocus();
+  });
+
+  it('notifies dialog-open subscribers across nested, inline, and custom-portal dialogs', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeDialogOpen(listener);
+    const customPortal = document.createElement('div');
+    customPortal.className = 'planner-shell';
+    document.body.appendChild(customPortal);
+
+    try {
+      expect(getDialogOpenSnapshot()).toBe(false);
+
+      function MultiDialogHarness() {
+        const [portalOpen, setPortalOpen] = useState(false);
+        const [inlineOpen, setInlineOpen] = useState(false);
+        return (
+          <div>
+            <button type="button" onClick={() => setPortalOpen((value) => !value)}>
+              Portal umschalten
+            </button>
+            <button type="button" onClick={() => setInlineOpen((value) => !value)}>
+              Inline umschalten
+            </button>
+            <AccessibleDialog
+              open={portalOpen}
+              onClose={() => setPortalOpen(false)}
+              title="Warnzentrale"
+              portalContainer={customPortal}
+            >
+              <p>Portal-Inhalt</p>
+            </AccessibleDialog>
+            <AccessibleDialog
+              open={inlineOpen}
+              onClose={() => setInlineOpen(false)}
+              title="Experten-Panel"
+              portalContainer={null}
+            >
+              <p>Inline-Inhalt</p>
+            </AccessibleDialog>
+          </div>
+        );
+      }
+
+      const { unmount } = render(<MultiDialogHarness />);
+      expect(getDialogOpenSnapshot()).toBe(false);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Portal umschalten' }));
+      expect(getDialogOpenSnapshot()).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Inline umschalten' }));
+      expect(getDialogOpenSnapshot()).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(2);
+
+      // Closing one dialog while another remains open keeps snapshot true
+      fireEvent.click(screen.getByRole('button', { name: 'Inline umschalten' }));
+      expect(getDialogOpenSnapshot()).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(3);
+
+      // Closing the last dialog resets snapshot to false
+      fireEvent.click(screen.getByRole('button', { name: 'Portal umschalten' }));
+      expect(getDialogOpenSnapshot()).toBe(false);
+      expect(listener).toHaveBeenCalledTimes(4);
+
+      unmount();
+    } finally {
+      unsubscribe();
+      customPortal.remove();
+    }
+  });
+
+  it('restores focus via resolveReturnFocus when the original trigger unmounts on close', async () => {
+    function FallbackResolverHarness() {
+      const [open, setOpen] = useState(false);
+      const [triggerMounted, setTriggerMounted] = useState(true);
+      const fallbackRef = useRef<HTMLButtonElement>(null);
+
+      return (
+        <div>
+          {triggerMounted && (
+            <button type="button" onClick={() => setOpen(true)}>
+              Löschen-Auslöser
+            </button>
+          )}
+          <button ref={fallbackRef} type="button">
+            Überlebende Aktion
+          </button>
+          <AccessibleDialog
+            open={open}
+            onClose={() => {
+              setTriggerMounted(false);
+              setOpen(false);
+            }}
+            resolveReturnFocus={() => fallbackRef.current}
+            title="Löschdialog"
+          >
+            <button type="button">Bestätigen</button>
+          </AccessibleDialog>
+        </div>
+      );
+    }
+
+    render(<FallbackResolverHarness />);
+    const trigger = screen.getByRole('button', { name: 'Löschen-Auslöser' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: 'Löschdialog' })).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Überlebende Aktion' })).toHaveFocus();
+    });
+  });
+
+  it('keeps focus inside the parent dialog in openDialogStack when a nested dialog closes after its trigger unmounts', async () => {
+    function NestedUnmountHarness() {
+      const [outerOpen, setOuterOpen] = useState(true);
+      const [innerOpen, setInnerOpen] = useState(false);
+      const [rowMounted, setRowMounted] = useState(true);
+
+      return (
+        <>
+          <main id="main" tabIndex={-1} data-testid="app-background">
+            <button type="button">Hintergrund</button>
+          </main>
+          <AccessibleDialog open={outerOpen} onClose={() => setOuterOpen(false)} title="Äußeres Modal">
+            <button type="button">Neues Element</button>
+            {rowMounted && (
+              <button type="button" onClick={() => setInnerOpen(true)}>
+                Eintrag löschen
+              </button>
+            )}
+          </AccessibleDialog>
+          <AccessibleDialog
+            open={innerOpen}
+            onClose={() => {
+              setRowMounted(false);
+              setInnerOpen(false);
+            }}
+            title="Innerer Bestätigungsdialog"
+            showClose={false}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setRowMounted(false);
+                setInnerOpen(false);
+              }}
+            >
+              Fortfahren
+            </button>
+          </AccessibleDialog>
+        </>
+      );
+    }
+
+    render(<NestedUnmountHarness />);
+    const bgRoot = screen.getByTestId('app-background').parentElement!;
+    const outerDialog = screen.getByRole('dialog', { name: 'Äußeres Modal' });
+    const rowDeleteButton = screen.getByRole('button', { name: 'Eintrag löschen' });
+    rowDeleteButton.focus();
+    fireEvent.click(rowDeleteButton);
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: 'Innerer Bestätigungsdialog' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Innerer Bestätigungsdialog' })).not.toBeInTheDocument();
+      expect(outerDialog.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(document.body);
+    });
+    expect(bgRoot).toHaveAttribute('inert');
+  });
+
+  it('falls back to main#main when trigger and custom fallbacks are unavailable', async () => {
+    function MainFallbackHarness() {
+      const [open, setOpen] = useState(false);
+      const [triggerMounted, setTriggerMounted] = useState(true);
+
+      return (
+        <main id="main" tabIndex={-1}>
+          {triggerMounted && (
+            <button type="button" onClick={() => setOpen(true)}>
+              Einziger Auslöser
+            </button>
+          )}
+          <AccessibleDialog
+            open={open}
+            onClose={() => {
+              setTriggerMounted(false);
+              setOpen(false);
+            }}
+            title="Hinweisdialog"
+          >
+            <button type="button">OK</button>
+          </AccessibleDialog>
+        </main>
+      );
+    }
+
+    render(<MainFallbackHarness />);
+    const trigger = screen.getByRole('button', { name: 'Einziger Auslöser' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: 'Hinweisdialog' })).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => {
+      expect(document.querySelector('main#main')).toHaveFocus();
+    });
   });
 });

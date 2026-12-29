@@ -57,7 +57,7 @@
  * Schicht (ADR 0008): reine Domäne, keine UI-/Geometrie-Importe.
  */
 
-import { calculateBoosterInputCurrent, resolveDcdcSideVoltages } from '../alternator';
+import { calculateBoosterInputCurrent } from '../alternator';
 import { FUSED_BUSBAR_MINUS_HANDLES, FUSED_BUSBAR_PLUS_HANDLES } from '../domain/fusedBusbar';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { converterEfficiencyFraction } from '../domain/converterEfficiency';
@@ -73,7 +73,13 @@ import {
   type SolarStringTopology,
 } from '../solar';
 import { compareIds } from '../sortOrder';
-import { deriveBatteryBanks } from './batteryBank';
+import { isInterlockedTransferSwitch } from './acSystem';
+import { deriveBatteryBanks, type BatteryBankModel } from './batteryBank';
+import {
+  resolveDcdcSideVoltages,
+  resolveDcVoltageIslands,
+  type DcVoltageIslandModel,
+} from './dcVoltageIslands';
 
 // ============================================================================
 // 1. TYPEN
@@ -195,6 +201,8 @@ export interface CableCurrentModel {
   byEdgeId: ReadonlyMap<string, CableCurrentExplanation>;
   /** DC-Systemspannung der Auslegung in V. */
   systemVoltageV: number;
+  /** Aufgelöste DC-Spannungsinseln desselben Plans (einmalig mitgerechnet). */
+  dcVoltageIslands: DcVoltageIslandModel;
   /** Knoten-ID → topologische Rolle (nur für Bauteile mit Doppelrolle gesetzt). */
   dualRoleTopology: ReadonlyMap<string, DualRoleTopology>;
   /** Modell-Hinweise (nie lautlose Vereinfachungen). */
@@ -323,9 +331,13 @@ interface NetMember {
   node: string;
   /** Bauteiltyp des Originalknotens (`dcdcCharger`, `inverter`, …). */
   nodeType: string;
+  /** Verriegelte Netzvorrangschaltung (ATS mit `interlocked === true`). */
+  isInterlockedTransferSwitch: boolean;
   isFlexibleSource: boolean;
   isFixedSource: boolean;
   isSink: boolean;
+  /** Darf Durchleitungsstrom tragen, auch wenn `isFixedSource` gilt (z. B. EBL-Verteilungsblock). */
+  allowsPassThrough: boolean;
   /** Lastnachfrage in A (null = nicht deklariert) — relevant, wenn isSink. */
   loadDemand: number | null;
   /** Versorgungsfähigkeit in A (null = nicht deklariert) — relevant, wenn isFixedSource. */
@@ -343,7 +355,10 @@ interface FlowNet {
   kind: NetKind;
   members: Map<string, NetMember>;
   cables: NetCable[];
-  adjacency: Map<string, Array<{ edgeId: string; other: string }>>;
+  adjacency: Map<
+    string,
+    Array<{ edgeId: string; other: string; fromHandle: string | null; toHandle: string | null }>
+  >;
   /** Kanten-ID → Endpunkte (Netzknoten). */
   endpoints: Map<string, { from: string; to: string }>;
   /**
@@ -386,6 +401,7 @@ interface PlanIndex {
   stringOfBattery: Map<string, string>;
   /** Interne String-Kabel: edgeId → String-ID. */
   internalEdgeOfString: Map<string, string>;
+  bankModel: BatteryBankModel;
   notes: string[];
 }
 
@@ -526,6 +542,7 @@ function buildPlanIndex(nodes: readonly Node[], edges: readonly Edge<CableEdgeDa
     strings,
     stringOfBattery,
     internalEdgeOfString,
+    bankModel,
     notes,
   };
 }
@@ -535,43 +552,126 @@ interface AcOutputLoad {
   hasUnknownLoad: boolean;
 }
 
+type TransferSwitchInputHandle = 'ac_inv_in' | 'ac_shore_in';
+
+function transferSwitchInputHandleOf(handleId: string | null | undefined): TransferSwitchInputHandle | null {
+  if (handleId === 'ac_inv_in' || handleId === 'ac_shore_in') return handleId;
+  return null;
+}
+
+/**
+ * Verriegelte Netzvorrangschaltung (ATS): `ac_inv_in` und `ac_shore_in` sind
+ * gegeneinander isoliert. Fehlende oder unbekannte Handles schließen konservativ
+ * nicht aus (fail-closed), und nicht verriegelte ATS koppeln alle Ports.
+ */
+function isBlockedTransferSwitchTransition(
+  node: Node | undefined,
+  entryInput: TransferSwitchInputHandle | null | undefined,
+  exitHandle: string | null | undefined
+): boolean {
+  if (!isInterlockedTransferSwitch(node)) return false;
+  const exitInput = transferSwitchInputHandleOf(exitHandle);
+  return entryInput !== null && entryInput !== undefined && exitInput !== null && entryInput !== exitInput;
+}
+
+function isBlockedNetTransferSwitchTransition(
+  net: FlowNet,
+  nodeId: string,
+  entryInput: TransferSwitchInputHandle | null | undefined,
+  exitHandle: string | null
+): boolean {
+  if (net.kind !== 'ac') return false;
+  const member = net.members.get(nodeId);
+  if (!member?.isInterlockedTransferSwitch) return false;
+  const exitInput = transferSwitchInputHandleOf(exitHandle);
+  return entryInput !== null && entryInput !== undefined && exitInput !== null && entryInput !== exitInput;
+}
+
+function withAtsInput(
+  atsInputs: ReadonlyMap<string, TransferSwitchInputHandle>,
+  atsId: string,
+  inputHandle: TransferSwitchInputHandle | null
+): ReadonlyMap<string, TransferSwitchInputHandle> {
+  if (inputHandle === null || atsInputs.get(atsId) === inputHandle) return atsInputs;
+  const next = new Map(atsInputs);
+  next.set(atsId, inputHandle);
+  return next;
+}
+
 /**
  * AC-Ausgangslast (W) eines Wechselrichters (BFS über AC-Kanten ab der
  * Ausgangsseite — `ac_in` und `shorePower` werden nicht überschritten, damit
  * direkte Landstrom-Verbraucher nicht dem Wechselrichter zugeschlagen werden).
  */
 function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => AcOutputLoad {
-  const acAdjacency = new Map<string, Array<{ other: string; isTargetAcIn: boolean }>>();
+  const acAdjacency = new Map<
+    string,
+    Array<{ other: string; fromHandle: string | null; toHandle: string | null; isTargetAcIn: boolean }>
+  >();
   for (const edge of index.validEdges) {
     if (index.edgeDomain.get(edge.id) !== 'AC_230V') continue;
     const a = acAdjacency.get(edge.source) ?? [];
-    a.push({ other: edge.target, isTargetAcIn: false });
+    a.push({
+      other: edge.target,
+      fromHandle: edge.sourceHandle ?? null,
+      toHandle: edge.targetHandle ?? null,
+      isTargetAcIn: false,
+    });
     acAdjacency.set(edge.source, a);
     const b = acAdjacency.get(edge.target) ?? [];
-    b.push({ other: edge.source, isTargetAcIn: edge.targetHandle === 'ac_in' });
+    b.push({
+      other: edge.source,
+      fromHandle: edge.targetHandle ?? null,
+      toHandle: edge.sourceHandle ?? null,
+      isTargetAcIn: edge.targetHandle === 'ac_in',
+    });
     acAdjacency.set(edge.target, b);
   }
+  const visitKeyOf = (nodeId: string, atsInputs: ReadonlyMap<string, TransferSwitchInputHandle>): string =>
+    isInterlockedTransferSwitch(index.nodeById.get(nodeId))
+      ? `${nodeId}\0${atsInputs.get(nodeId) ?? ''}`
+      : nodeId;
+
   return (inverterId: string): AcOutputLoad => {
-    const visited = new Set<string>([inverterId]);
-    const queue = [inverterId];
+    const emptyAtsInputs = new Map<string, TransferSwitchInputHandle>();
+    const visited = new Set<string>([visitKeyOf(inverterId, emptyAtsInputs)]);
+    const queue: Array<{ nodeId: string; atsInputs: ReadonlyMap<string, TransferSwitchInputHandle> }> = [
+      { nodeId: inverterId, atsInputs: emptyAtsInputs },
+    ];
     let total = 0;
     let hasUnknownLoad = false;
     while (queue.length > 0) {
       const current = queue.shift();
       if (current === undefined) break;
-      for (const step of acAdjacency.get(current) ?? []) {
-        if (current === inverterId && step.isTargetAcIn) continue;
+      const currentNode = index.nodeById.get(current.nodeId);
+      const currentIsInterlockedAts = isInterlockedTransferSwitch(currentNode);
+      const enteredInput = current.atsInputs.get(current.nodeId) ?? null;
+      for (const step of acAdjacency.get(current.nodeId) ?? []) {
+        if (current.nodeId === inverterId && step.isTargetAcIn) continue;
+        if (isBlockedTransferSwitchTransition(currentNode, enteredInput, step.fromHandle)) continue;
+        let nextAtsInputs = current.atsInputs;
+        if (currentIsInterlockedAts) {
+          nextAtsInputs = withAtsInput(
+            nextAtsInputs,
+            current.nodeId,
+            transferSwitchInputHandleOf(step.fromHandle)
+          );
+        }
         const next = step.other;
-        if (visited.has(next)) continue;
-        visited.add(next);
         const node = index.nodeById.get(next);
+        if (isInterlockedTransferSwitch(node)) {
+          nextAtsInputs = withAtsInput(nextAtsInputs, next, transferSwitchInputHandleOf(step.toHandle));
+        }
+        const key = visitKeyOf(next, nextAtsInputs);
+        if (visited.has(key)) continue;
+        visited.add(key);
         if (node?.type === 'shorePower') continue;
         if (node?.type === 'consumer230v') {
           const w = numberField(node.data as Record<string, unknown>, 'watts');
           if (w === null) hasUnknownLoad = true;
           else total += w;
         }
-        queue.push(next);
+        queue.push({ nodeId: next, atsInputs: nextAtsInputs });
       }
     }
     return { watts: total, hasUnknownLoad };
@@ -583,12 +683,18 @@ function buildAcIslandWatts(index: PlanIndex): (inverterId: string) => AcOutputL
  * Kehrt aus `buildSolarGraph` zurück, damit Kantenstrom und Quellenstrom
  * (MPP-Zuleitung) aus EINER Graphanalyse entstehen.
  */
+type SolarPolarity = 'plus' | 'minus' | 'unknown';
+
+const SOLAR_TERMINAL_POLARITIES: readonly SolarPolarity[] = ['plus', 'minus', 'unknown'];
+
+const solarTerminalKey = (nodeId: string, polarity: SolarPolarity): string => `${nodeId}\0${polarity}`;
+
 interface SolarGraph {
   adjacency: Map<string, Array<{ edgeId: string; other: string }>>;
   isSolarNode: (nodeId: string) => boolean;
   /** Destinationsknoten (nicht-solar), die von `start` über Solar-Kanten erreichbar sind. */
   targetsOf: (start: string) => string[];
-  /** Alle Pfade von `start` zu EINEM Ziel nutzen `edgeId`? */
+  /** Alle Pfade von `start` (über mind. einen aktiven Pol) zu EINEM Ziel nutzen `edgeId`? */
   allPathsUseEdge: (start: string, edgeId: string) => boolean;
   /** Panels, deren gesamter Strom die Kante `edgeId` durchfließt (bestimmte Topologie). */
   panelsFeeding: (edgeId: string) => string[];
@@ -596,11 +702,28 @@ interface SolarGraph {
   panelsFeedingNode: (nodeId: string) => string[];
   /** Panels mit mehrdeutiger Speisung (Pfade enden an verschiedenen nicht-solaren Knoten). */
   ambiguousPanels: () => string[];
+  /** Solar-Panels mit gemischten polarisierten und unpolarisierten Kanten (Polaritäts-Mehrdeutigkeit). */
+  polarityAmbiguousPanels: () => string[];
   panelWatts: (nodeId: string) => number | null;
 }
 
 function buildSolarGraph(index: PlanIndex): SolarGraph {
   const adjacency = new Map<string, Array<{ edgeId: string; other: string }>>();
+  const polarizedAdjacency = new Map<
+    string,
+    Array<{ edgeId: string; otherNodeId: string; otherPolarity: SolarPolarity }>
+  >();
+  const polaritiesByPanel = new Map<string, Set<SolarPolarity>>();
+
+  const isSolarNode = (nodeId: string): boolean => isSolarType(index.nodeById.get(nodeId)?.type);
+
+  const recordPanelPolarity = (nodeId: string, polarity: SolarPolarity): void => {
+    if (!isSolarNode(nodeId)) return;
+    const set = polaritiesByPanel.get(nodeId) ?? new Set<SolarPolarity>();
+    set.add(polarity);
+    polaritiesByPanel.set(nodeId, set);
+  };
+
   for (const edge of index.validEdges) {
     if (index.edgeDomain.get(edge.id) !== 'Solar') continue;
     const a = adjacency.get(edge.source) ?? [];
@@ -609,49 +732,100 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     const b = adjacency.get(edge.target) ?? [];
     b.push({ edgeId: edge.id, other: edge.source });
     adjacency.set(edge.target, b);
+
+    const pSource: SolarPolarity = handlePolarity(edge.sourceHandle) ?? 'unknown';
+    const pTarget: SolarPolarity = handlePolarity(edge.targetHandle) ?? 'unknown';
+    recordPanelPolarity(edge.source, pSource);
+    recordPanelPolarity(edge.target, pTarget);
+
+    const sourceKey = solarTerminalKey(edge.source, pSource);
+    const targetKey = solarTerminalKey(edge.target, pTarget);
+    const pa = polarizedAdjacency.get(sourceKey) ?? [];
+    pa.push({ edgeId: edge.id, otherNodeId: edge.target, otherPolarity: pTarget });
+    polarizedAdjacency.set(sourceKey, pa);
+    const pb = polarizedAdjacency.get(targetKey) ?? [];
+    pb.push({ edgeId: edge.id, otherNodeId: edge.source, otherPolarity: pSource });
+    polarizedAdjacency.set(targetKey, pb);
   }
-  const isSolarNode = (nodeId: string): boolean => isSolarType(index.nodeById.get(nodeId)?.type);
 
   const panelIds = index.sortedNodes.filter((node) => isSolarType(node.type)).map((node) => node.id);
 
-  const targetsOf = (start: string): string[] => {
+  /**
+   * Erreichbare nicht-solare Zielknoten ausgehend von einem Pol `(start, startPolarity)`.
+   *
+   * Interne Panel-Übergänge folgen der physikalischen Stromrichtung:
+   * - Vorwärts (`plus`): Eintritt am `minus`-Pol eines Serien-Panels führt intern zum `plus`-Pol.
+   * - Rückleiter (`minus`): Eintritt am `plus`-Pol eines Serien-Panels führt intern zum `minus`-Pol.
+   * - Unpolarisiert (`unknown`): kein interner Polwechsel.
+   *
+   * Dadurch wird der gegenpolige Rückleiter nie als Parallelpfad zum Hinleiter behandelt,
+   * während Serienverbindungen (`plus`↔`minus`) über beliebig viele Module durchgängig bleiben.
+   */
+  const targetsOfTerminal = (
+    start: string,
+    startPolarity: SolarPolarity,
+    excludedEdgeId?: string
+  ): string[] => {
+    const startKey = solarTerminalKey(start, startPolarity);
+    if (!polarizedAdjacency.has(startKey)) return [];
     const targets = new Set<string>();
-    const walkFrom = (nodeId: string, seen: Set<string>): void => {
-      for (const edge of adjacency.get(nodeId) ?? []) {
-        const next = edge.other;
-        if (seen.has(next)) continue;
-        if (!isSolarNode(next)) {
-          targets.add(next);
+    const seen = new Set<string>([startKey]);
+    const queue: Array<{ nodeId: string; polarity: SolarPolarity }> = [
+      { nodeId: start, polarity: startPolarity },
+    ];
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const key = solarTerminalKey(current.nodeId, current.polarity);
+      for (const edge of polarizedAdjacency.get(key) ?? []) {
+        if (excludedEdgeId !== undefined && edge.edgeId === excludedEdgeId) continue;
+        if (!isSolarNode(edge.otherNodeId)) {
+          targets.add(edge.otherNodeId);
           continue;
         }
-        seen.add(next);
-        walkFrom(next, seen);
+        const nextKey = solarTerminalKey(edge.otherNodeId, edge.otherPolarity);
+        if (!seen.has(nextKey)) {
+          seen.add(nextKey);
+          queue.push({ nodeId: edge.otherNodeId, polarity: edge.otherPolarity });
+        }
+        // Gerichteter interner Serien-Übergang durch das nächste Solarmodul.
+        if (startPolarity === 'plus' && edge.otherPolarity === 'minus') {
+          const oppKey = solarTerminalKey(edge.otherNodeId, 'plus');
+          if (!seen.has(oppKey)) {
+            seen.add(oppKey);
+            queue.push({ nodeId: edge.otherNodeId, polarity: 'plus' });
+          }
+        } else if (startPolarity === 'minus' && edge.otherPolarity === 'plus') {
+          const oppKey = solarTerminalKey(edge.otherNodeId, 'minus');
+          if (!seen.has(oppKey)) {
+            seen.add(oppKey);
+            queue.push({ nodeId: edge.otherNodeId, polarity: 'minus' });
+          }
+        }
       }
-    };
-    walkFrom(start, new Set<string>([start]));
+    }
+    return [...targets].sort();
+  };
+
+  const targetsOf = (start: string): string[] => {
+    const targets = new Set<string>();
+    for (const polarity of SOLAR_TERMINAL_POLARITIES) {
+      for (const target of targetsOfTerminal(start, polarity)) {
+        targets.add(target);
+      }
+    }
     return [...targets].sort();
   };
 
   const allPathsUseEdge = (start: string, edgeId: string): boolean => {
-    let foundPathWithoutEdge = false;
-    const visit = (current: string, visited: Set<string>): void => {
-      if (foundPathWithoutEdge) return;
-      for (const edge of adjacency.get(current) ?? []) {
-        if (foundPathWithoutEdge) return;
-        if (edge.edgeId === edgeId) continue;
-        const next = edge.other;
-        if (visited.has(next)) continue;
-        if (!isSolarNode(next)) {
-          foundPathWithoutEdge = true;
-          return;
-        }
-        visited.add(next);
-        visit(next, visited);
-        visited.delete(next);
+    for (const polarity of SOLAR_TERMINAL_POLARITIES) {
+      const terminalTargets = targetsOfTerminal(start, polarity);
+      if (terminalTargets.length !== 1) continue;
+      if (targetsOfTerminal(start, polarity, edgeId).length === 0) {
+        return true;
       }
-    };
-    visit(start, new Set<string>([start]));
-    return !foundPathWithoutEdge;
+    }
+    return false;
   };
 
   const panelsFeeding = (edgeId: string): string[] => {
@@ -680,6 +854,13 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
       return targets.length > 1;
     });
 
+  const polarityAmbiguousPanels = (): string[] =>
+    panelIds.filter((panelId) => {
+      const polarities = polaritiesByPanel.get(panelId);
+      if (!polarities || !polarities.has('unknown')) return false;
+      return polarities.has('plus') || polarities.has('minus');
+    });
+
   return {
     adjacency,
     isSolarNode,
@@ -688,6 +869,7 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     panelsFeeding,
     panelsFeedingNode,
     ambiguousPanels,
+    polarityAmbiguousPanels,
     panelWatts: (nodeId: string) =>
       numberField(index.nodeById.get(nodeId)?.data as Record<string, unknown>, 'watts'),
   };
@@ -697,7 +879,7 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
  * Solar-Stringstrom (A) einer Solar-Kante: alle Panels, deren gesamter
  * Strom die Kante durchfließt (Reihe: alle Panels vor der Kante; Parallel:
  * nur der eigene Ast). Mehrdeutige Speisung (ein Panel speist zwei Sinks)
- * ⇒ nicht bestimmbar (null) — keine Stillschätzung.
+ * oder ungeklärte Polarität ⇒ nicht bestimmbar (null) — keine Stillschätzung (Regel M).
  */
 function buildSolarCableCurrent(
   index: PlanIndex,
@@ -712,7 +894,13 @@ function buildSolarCableCurrent(
       `Solar-Speisung mehrdeutig (Panel ${ambiguous.join(', ')} erreicht mehrere Sink-Knoten über Solar-Kabel) — betroffene Solar-Kabel sind nicht bestimmbar.`
     );
   }
-  // Solar-Komponente, in der ein mehrdeutiges Panel hängt ⇒ Kante null.
+  const polarityAmbiguous = graph.polarityAmbiguousPanels();
+  if (solarTopology.ambiguousEdges.length > 0 || polarityAmbiguous.length > 0) {
+    notes.push(
+      'Solar-Polarität mehrdeutig (fehlende oder gemischte Polaritäts-Handles im PV-Kreis) — betroffene Solar-Kabel sind nicht bestimmbar.'
+    );
+  }
+  // Solar-Komponente, in der ein mehrdeutiges Panel oder eine unpolarisierte Zwischenkante hängt ⇒ Kante null.
   const componentOf = (start: string): Set<string> => {
     const seen = new Set<string>([start]);
     const stack = [start];
@@ -730,6 +918,13 @@ function buildSolarCableCurrent(
   for (const panelId of ambiguous) {
     for (const nodeId of componentOf(panelId)) ambiguousComponents.add(nodeId);
   }
+  for (const panelId of polarityAmbiguous) {
+    for (const nodeId of componentOf(panelId)) ambiguousComponents.add(nodeId);
+  }
+  for (const ambEdge of solarTopology.ambiguousEdges) {
+    for (const nodeId of componentOf(ambEdge.sourceId)) ambiguousComponents.add(nodeId);
+    for (const nodeId of componentOf(ambEdge.targetId)) ambiguousComponents.add(nodeId);
+  }
 
   for (const edge of index.validEdges) {
     if (index.edgeDomain.get(edge.id) !== 'Solar') continue;
@@ -739,8 +934,17 @@ function buildSolarCableCurrent(
     }
     const feeding = graph.panelsFeeding(edge.id);
     if (feeding.length === 0) {
-      // Kein Panel mit bestimmter Speisung: entweder unbestimmt (kein Panel
-      // mit W-/A-Angabe) oder leer (Panel ohne Angabe).
+      // Regel M: Erreicht mindestens ein Panel der Komponente einen Sink, ist der Strom
+      // wegen paralleler/unbestimmter Pfade nicht bestimmbar (null) — niemals still 0 A.
+      const component = componentOf(edge.source);
+      const hasLivePanel = [...component].some(
+        (nodeId) => graph.isSolarNode(nodeId) && graph.targetsOf(nodeId).length > 0
+      );
+      if (hasLivePanel) {
+        currentOf.set(edge.id, null);
+        continue;
+      }
+      // Isolierter/offener Solar-Kreis ohne Sink: 0 A bei deklarierter Panel-Angabe, sonst null.
       const anyPanelDeclared = [edge.source, edge.target].some((nodeId) => {
         if (!graph.isSolarNode(nodeId)) return false;
         const data = index.nodeById.get(nodeId)?.data as Record<string, unknown> | undefined;
@@ -780,9 +984,30 @@ function buildFlowNet(
   kind: NetKind,
   systemVoltageV: number,
   acIslandWattsOf: (inverterId: string) => AcOutputLoad,
-  solarGraph: SolarGraph
+  solarGraph: SolarGraph,
+  dcIslands: DcVoltageIslandModel,
+  hasExplicitVoltageOverride: boolean,
+  dcdcSideVoltagesCache: Map<string, { vIn: number; vOut: number }>
 ): FlowNet {
-  const floor = systemVoltageV * 0.9375; // Entladeschlussspannung (AUDIT ELE-005)
+  const nodeDcVoltageOf = (nodeId: string, converterSide?: 'input' | 'output'): number | null => {
+    if (hasExplicitVoltageOverride) return systemVoltageV;
+    const islandId =
+      converterSide === 'input'
+        ? (dcIslands.converterInputIslandId.get(nodeId) ?? dcIslands.islandIdByNodeId.get(nodeId))
+        : converterSide === 'output'
+          ? (dcIslands.converterOutputIslandId.get(nodeId) ?? dcIslands.islandIdByNodeId.get(nodeId))
+          : dcIslands.islandIdByNodeId.get(nodeId);
+    if (islandId === undefined) return systemVoltageV;
+    const island = dcIslands.islandById.get(islandId);
+    if (!island) return systemVoltageV;
+    if (island.nominalVoltageV !== null) return island.nominalVoltageV;
+    if (island.status === 'unassigned-bank-topology') return island.cellVoltageV;
+    return null;
+  };
+  const floorOf = (nodeId: string, converterSide?: 'input' | 'output'): number | null => {
+    const v = nodeDcVoltageOf(nodeId, converterSide);
+    return v !== null && v > 0 ? v * 0.9375 : null; // Entladeschlussspannung (AUDIT ELE-005)
+  };
 
   const inverterChargerAmpsOf = (node: Node): number | null => {
     const amps = numberField(node.data as Record<string, unknown>, 'chargerAmps');
@@ -794,6 +1019,8 @@ function buildFlowNet(
     const island = acIslandWattsOf(node.id).watts;
     const loadW = Math.max(own ?? 0, island);
     if (loadW <= 0) return null;
+    const floor = floorOf(node.id);
+    if (floor === null) return null;
     const eta = converterEfficiencyFraction('inverter', numberField(data, 'efficiency'));
     return loadW / floor / eta;
   };
@@ -810,16 +1037,21 @@ function buildFlowNet(
     const chargerA = inverterChargerAmpsOf(node);
     let chargerAcA = 0;
     if (chargerA !== null) {
+      const dcVoltageV = nodeDcVoltageOf(node.id);
+      if (dcVoltageV === null) return null;
       const effRaw = numberField(data, 'chargerEfficiency');
       const eta = converterEfficiencyFraction('inverterCharger', effRaw);
-      chargerAcA = roundCurrent((chargerA * systemVoltageV) / AC_VOLTAGE_V / eta);
+      chargerAcA = roundCurrent((chargerA * dcVoltageV) / AC_VOLTAGE_V / eta);
     }
     return passThroughA + chargerAcA;
   };
   const consumerDemandOf = (node: Node): number | null => {
     const data = node.data as Record<string, unknown>;
     const watts = numberField(data, 'watts');
-    if (watts !== null) return watts / floor;
+    if (watts !== null) {
+      const floor = floorOf(node.id);
+      return floor === null ? null : watts / floor;
+    }
     const amps = numberField(data, 'amps');
     if (amps !== null) return amps;
     return null;
@@ -845,6 +1077,8 @@ function buildFlowNet(
       // (P_PV / 18 V) als Batteriestrom verwendet — bei 12,8 V rund 25 %
       // zu niedrig (Ladekabel/Sicherung unterdimensioniert), bei 48 V zu hoch.
       // Der Regler begrenzt auf seinen Ausgangsnennstrom (`amps`).
+      const dcVoltageV = nodeDcVoltageOf(node.id, 'output');
+      if (dcVoltageV === null) return null;
       const data = node.data as Record<string, unknown>;
       const rated = numberField(data, 'amps');
       const effRaw = numberField(data, 'efficiency');
@@ -852,7 +1086,7 @@ function buildFlowNet(
         node.type === 'mpptController' ? 'mpptController' : 'charger',
         effRaw
       );
-      const batteryA = (solarW * eta) / systemVoltageV;
+      const batteryA = (solarW * eta) / dcVoltageV;
       const capped = rated !== null && rated > 0 ? Math.min(rated, batteryA) : batteryA;
       return roundCurrent(capped);
     }
@@ -860,7 +1094,10 @@ function buildFlowNet(
     const amps = numberField(data, 'amps');
     if (amps !== null) return amps;
     const watts = numberField(data, 'watts');
-    if (watts !== null) return watts / floor;
+    if (watts !== null) {
+      const floor = floorOf(node.id, 'output');
+      return floor === null ? null : watts / floor;
+    }
     return null;
   };
   const acLoadDemandOf = (node: Node): number | null => {
@@ -872,9 +1109,11 @@ function buildFlowNet(
     if (node.type === 'acBatteryCharger' || node.type === 'electroblock') {
       const amps = numberField(data, 'amps');
       if (amps !== null && amps > 0) {
+        const dcVoltageV = nodeDcVoltageOf(node.id, 'output');
+        if (dcVoltageV === null) return null;
         const effRaw = numberField(data, 'efficiency');
         const eta = converterEfficiencyFraction('acBatteryCharger', effRaw);
-        return roundCurrent((amps * systemVoltageV) / AC_VOLTAGE_V / eta);
+        return roundCurrent((amps * dcVoltageV) / AC_VOLTAGE_V / eta);
       }
     }
     const watts = numberField(data, 'watts');
@@ -894,14 +1133,24 @@ function buildFlowNet(
 
   const members = new Map<string, NetMember>();
   const cables: NetCable[] = [];
-  const adjacency = new Map<string, Array<{ edgeId: string; other: string }>>();
+  const adjacency = new Map<
+    string,
+    Array<{ edgeId: string; other: string; fromHandle: string | null; toHandle: string | null }>
+  >();
   const endpoints = new Map<string, { from: string; to: string }>();
   const planEnds = new Map<string, { source: string; target: string }>();
 
   const memberFor = (node: Node, kind: NetKind): NetMember => {
     const type = node.type ?? '';
     const label = nodeLabelOf(node);
-    const base = { nodeId: '', node: node.id, nodeType: type, label };
+    const base = {
+      nodeId: '',
+      node: node.id,
+      nodeType: type,
+      isInterlockedTransferSwitch: isInterlockedTransferSwitch(node),
+      allowsPassThrough: false,
+      label,
+    };
     if (node.type === 'battery') {
       return {
         ...base,
@@ -939,13 +1188,21 @@ function buildFlowNet(
           const acIn = hasAcInConnection(node.id);
           const data = node.data as Record<string, unknown>;
           const acInLimit = numberField(data, 'acInputLimitAmps');
+          const hasValidAcInLimit = acInLimit !== null && acInLimit > 0;
+          const chargerA = inverterChargerAmpsOf(node);
           const invDemand = inverterAcInputDemandOf(node);
-          const acLoad =
-            invDemand !== null && invDemand > 0
-              ? invDemand
-              : acInLimit !== null && acInLimit > 0
-                ? acInLimit
-                : null;
+          let acLoad: number | null;
+          if (invDemand === null) {
+            acLoad = null;
+          } else if (chargerA === null && hasValidAcInLimit) {
+            acLoad = Math.max(invDemand, acInLimit);
+          } else if (invDemand > 0) {
+            acLoad = invDemand;
+          } else if (hasValidAcInLimit) {
+            acLoad = acInLimit;
+          } else {
+            acLoad = null;
+          }
           return {
             ...base,
             nodeId: node.id,
@@ -1021,12 +1278,18 @@ function buildFlowNet(
           let loadDemand: number | null = null;
           if (supply !== null && !hasSolarFeed) {
             if (type === 'dcdcCharger') {
-              const { vIn, vOut } = resolveDcdcSideVoltages(
-                node.id,
-                index.sortedNodes,
-                index.validEdges,
-                systemVoltageV
-              );
+              let sideVoltages = dcdcSideVoltagesCache.get(node.id);
+              if (!sideVoltages) {
+                sideVoltages = resolveDcdcSideVoltages(
+                  node.id,
+                  index.sortedNodes,
+                  index.validEdges,
+                  systemVoltageV,
+                  hasExplicitVoltageOverride ? undefined : dcIslands
+                );
+                dcdcSideVoltagesCache.set(node.id, sideVoltages);
+              }
+              const { vIn, vOut } = sideVoltages;
               loadDemand = roundCurrent(
                 calculateBoosterInputCurrent({ outputAmps: supply, efficiency, vIn, vOut })
               );
@@ -1067,6 +1330,7 @@ function buildFlowNet(
           isFlexibleSource: false,
           isFixedSource: supply !== null,
           isSink: false,
+          allowsPassThrough: true,
           loadDemand: null,
           supply,
         };
@@ -1150,6 +1414,9 @@ function buildFlowNet(
     }
   };
 
+  const memberKeyOf = (node: Node): string =>
+    node.type === 'battery' ? (index.stringOfBattery.get(node.id) ?? node.id) : node.id;
+
   for (const edge of index.validEdges) {
     const domain = index.edgeDomain.get(edge.id);
     if (domain === undefined) continue;
@@ -1175,21 +1442,40 @@ function buildFlowNet(
       if (sourcePol === null && targetPol === null) continue; // keine bestimmbare Polarität
     }
 
-    const sourceMember = memberFor(sourceNode, kind);
-    const targetMember = memberFor(targetNode, kind);
-    if (sourceMember.nodeId === targetMember.nodeId) continue; // String-intern o. Selbstschleife
+    const sourceKey = memberKeyOf(sourceNode);
+    const targetKey = memberKeyOf(targetNode);
+    if (sourceKey === targetKey) continue; // String-intern o. Selbstschleife
+
+    let sourceMember = members.get(sourceKey);
+    if (!sourceMember) {
+      sourceMember = memberFor(sourceNode, kind);
+      members.set(sourceKey, sourceMember);
+    }
+    let targetMember = members.get(targetKey);
+    if (!targetMember) {
+      targetMember = memberFor(targetNode, kind);
+      members.set(targetKey, targetMember);
+    }
 
     cables.push({ edgeId: edge.id, from: sourceMember.nodeId, to: targetMember.nodeId });
     endpoints.set(edge.id, { from: sourceMember.nodeId, to: targetMember.nodeId });
     planEnds.set(edge.id, { source: sourceNode.id, target: targetNode.id });
     const adjA = adjacency.get(sourceMember.nodeId) ?? [];
-    adjA.push({ edgeId: edge.id, other: targetMember.nodeId });
+    adjA.push({
+      edgeId: edge.id,
+      other: targetMember.nodeId,
+      fromHandle: edge.sourceHandle ?? null,
+      toHandle: edge.targetHandle ?? null,
+    });
     adjacency.set(sourceMember.nodeId, adjA);
     const adjB = adjacency.get(targetMember.nodeId) ?? [];
-    adjB.push({ edgeId: edge.id, other: sourceMember.nodeId });
+    adjB.push({
+      edgeId: edge.id,
+      other: sourceMember.nodeId,
+      fromHandle: edge.targetHandle ?? null,
+      toHandle: edge.sourceHandle ?? null,
+    });
     adjacency.set(targetMember.nodeId, adjB);
-    if (!members.has(sourceMember.nodeId)) members.set(sourceMember.nodeId, sourceMember);
-    if (!members.has(targetMember.nodeId)) members.set(targetMember.nodeId, targetMember);
   }
 
   for (const list of adjacency.values()) list.sort((a, b) => compareIds(a.edgeId, b.edgeId));
@@ -1231,10 +1517,12 @@ function enumeratePaths(
   const nodeStack: string[] = [start];
   const edgeStack: string[] = [];
 
-  const dfs = (current: string): void => {
+  const dfs = (current: string, entryHandle: string | null): void => {
     if (paths.length >= PATH_CAP) return;
+    const entryInput = transferSwitchInputHandleOf(entryHandle);
     for (const edge of net.adjacency.get(current) ?? []) {
       if (paths.length >= PATH_CAP) return;
+      if (isBlockedNetTransferSwitchTransition(net, current, entryInput, edge.fromHandle)) continue;
       const next = edge.other;
       if (visited.has(next)) continue;
       const member = net.members.get(next);
@@ -1245,7 +1533,7 @@ function enumeratePaths(
         paths.push({ nodes: [...nodeStack], edges: [...edgeStack] });
       } else if (canPass(next)) {
         visited.add(next);
-        dfs(next);
+        dfs(next, edge.toHandle);
         visited.delete(next);
       }
       nodeStack.pop();
@@ -1253,7 +1541,7 @@ function enumeratePaths(
     }
   };
 
-  if (!isTerminus(start)) dfs(start);
+  if (!isTerminus(start)) dfs(start, null);
   return paths;
 }
 
@@ -1270,19 +1558,43 @@ function canReach(
   excludedEdgeId?: string
 ): boolean {
   if (isTerminus(start)) return false;
-  const visited = new Set<string>([start]);
-  const queue: string[] = [start];
+  const isInterlockedAts = (nodeId: string): boolean =>
+    net.kind === 'ac' && net.members.get(nodeId)?.isInterlockedTransferSwitch === true;
+  const visitKeyOf = (nodeId: string, atsInputs: ReadonlyMap<string, TransferSwitchInputHandle>): string =>
+    isInterlockedAts(nodeId) ? `${nodeId}\0${atsInputs.get(nodeId) ?? ''}` : nodeId;
+  const emptyAtsInputs = new Map<string, TransferSwitchInputHandle>();
+  const visited = new Set<string>([visitKeyOf(start, emptyAtsInputs)]);
+  const queue: Array<{ nodeId: string; atsInputs: ReadonlyMap<string, TransferSwitchInputHandle> }> = [
+    { nodeId: start, atsInputs: emptyAtsInputs },
+  ];
   for (let head = 0; head < queue.length; head++) {
     const current = queue[head];
     if (current === undefined) continue;
-    for (const edge of net.adjacency.get(current) ?? []) {
+    const currentIsInterlockedAts = isInterlockedAts(current.nodeId);
+    const enteredInput = current.atsInputs.get(current.nodeId) ?? null;
+    for (const edge of net.adjacency.get(current.nodeId) ?? []) {
       if (excludedEdgeId !== undefined && edge.edgeId === excludedEdgeId) continue;
+      if (isBlockedNetTransferSwitchTransition(net, current.nodeId, enteredInput, edge.fromHandle)) {
+        continue;
+      }
+      let nextAtsInputs = current.atsInputs;
+      if (currentIsInterlockedAts) {
+        nextAtsInputs = withAtsInput(
+          nextAtsInputs,
+          current.nodeId,
+          transferSwitchInputHandleOf(edge.fromHandle)
+        );
+      }
       const next = edge.other;
-      if (visited.has(next)) continue;
-      visited.add(next);
+      if (isInterlockedAts(next)) {
+        nextAtsInputs = withAtsInput(nextAtsInputs, next, transferSwitchInputHandleOf(edge.toHandle));
+      }
+      const key = visitKeyOf(next, nextAtsInputs);
+      if (visited.has(key)) continue;
+      visited.add(key);
       if (!net.members.has(next)) continue;
       if (isTerminus(next)) return true;
-      if (canPass(next)) queue.push(next);
+      if (canPass(next)) queue.push({ nodeId: next, atsInputs: nextAtsInputs });
     }
   }
   return false;
@@ -1645,6 +1957,7 @@ function applyFlow(
 /** Bauteiltypen, die einen gerichteten Ein- und Ausgang haben. */
 const DIRECTED_CONVERTER_TYPES = new Set([
   'inverter',
+  'powerstation',
   'acBatteryCharger',
   'charger',
   'mpptController',
@@ -1678,8 +1991,11 @@ function restrictToConverterSide(
   if (paths.length === 0) return { paths: [], note: null };
   if (!DIRECTED_CONVERTER_TYPES.has(member.nodeType)) return { paths: [...paths], note: null };
   // DC-Klemmen eines Kombi-Wechselrichters sind bidirektional auf denselben
-  // Anschlüssen (`plus`/`minus`), keine getrennten Ein-/Ausgangsklemmen.
-  if (member.nodeType === 'inverter' && net.kind !== 'ac') return { paths: [...paths], note: null };
+  // Anschlüssen (`plus`/`minus`), keine getrennten Ein-/Ausgangsklemmen;
+  // Powerstation ist im DC-Netz eine flexible Quelle.
+  if ((member.nodeType === 'inverter' || member.nodeType === 'powerstation') && net.kind !== 'ac') {
+    return { paths: [...paths], note: null };
+  }
   const nodeId = member.node;
   const matchesSide = (path: PathResult): boolean => {
     const first = path.edges[0];
@@ -1690,6 +2006,11 @@ function restrictToConverterSide(
   };
   const preferred = paths.filter(matchesSide);
   if (preferred.length === 0) {
+    // Powerstation hat getrennte AC-Buchsen (`ac_in` als Eingang, `ac_out` als Ausgang):
+    // Keine Rückspeisung über `ac_in` und kein Landstrombezug über `ac_out`.
+    if (member.nodeType === 'powerstation' && net.kind === 'ac') {
+      return { paths: [], note: null };
+    }
     return {
       paths: [...paths],
       note: `Ein-/Ausgangsseite des Bauteils „${member.label}“ (${nodeId}) ist aus der Verdrahtung nicht bestimmbar — gerechnet wird über alle erreichbaren Anschlüsse; Anschlussrichtung prüfen.`,
@@ -1711,7 +2032,8 @@ function runNetFlows(
   flows: Map<string, CableFlowState>,
   notes: string[],
   splitInfo: Map<string, EdgeSplitInfo>,
-  dataFor: (edgeId: string) => CableConductance
+  dataFor: (edgeId: string) => CableConductance,
+  dcIslands?: DcVoltageIslandModel
 ): void {
   const flexibleSources: string[] = [];
   const fixedSources: string[] = [];
@@ -1727,9 +2049,37 @@ function runNetFlows(
 
   const passThrough = (nodeId: string): boolean => {
     const member = net.members.get(nodeId);
-    return member !== undefined && !member.isFlexibleSource && !member.isFixedSource && !member.isSink;
+    return (
+      member !== undefined &&
+      !member.isFlexibleSource &&
+      (!member.isFixedSource || member.allowsPassThrough) &&
+      !member.isSink
+    );
   };
   const isFlexible = (nodeId: string): boolean => net.members.get(nodeId)?.isFlexibleSource === true;
+
+  // Bei geteilten Minus-Sammelschienen / Fahrzeugmasse kehrt der Rückstrom einer
+  // DC-Last bzw. eines Wandlers nur zu den Batterien SEINER DC-Insel zurück (KCL).
+  const isFlexibleInIsland = (member: NetMember, side: 'sink' | 'source'): ((nodeId: string) => boolean) => {
+    if (net.kind !== 'minus' || !dcIslands) return isFlexible;
+    const targetIslandId =
+      side === 'sink'
+        ? (dcIslands.converterInputIslandId.get(member.node) ?? dcIslands.islandIdByNodeId.get(member.node))
+        : (dcIslands.converterOutputIslandId.get(member.node) ?? dcIslands.islandIdByNodeId.get(member.node));
+    if (!targetIslandId) return isFlexible;
+    const hasIslandFlex = flexibleSources.some((flexId) => {
+      const flexMember = net.members.get(flexId);
+      return flexMember !== undefined && dcIslands.islandIdByNodeId.get(flexMember.node) === targetIslandId;
+    });
+    if (!hasIslandFlex) return isFlexible;
+    return (nodeId: string): boolean => {
+      const candidate = net.members.get(nodeId);
+      return (
+        candidate?.isFlexibleSource === true &&
+        dcIslands.islandIdByNodeId.get(candidate.node) === targetIslandId
+      );
+    };
+  };
 
   // (b) Lastfluss: jede Last → flexible Quellen, volle Last (Regel A1/A2).
   for (const sinkId of sinks) {
@@ -1738,7 +2088,7 @@ function runNetFlows(
     const demand = member.loadDemand;
     if (demand === null || !(demand > 0)) continue; // Datenlücke → unten ausgewiesen
     if (flexibleSources.length === 0) continue; // (a2) übernimmt die Speisung
-    const paths = enumeratePaths(net, sinkId, isFlexible, passThrough);
+    const paths = enumeratePaths(net, sinkId, isFlexibleInIsland(member, 'sink'), passThrough);
     if (paths.length === 0) {
       notes.push(
         `Last „${member.label}“ (${sinkId}) hat keinen Versorgungspfad zu einer flexiblen Quelle — ihr Strom wird nicht eingeordnet.`
@@ -1792,6 +2142,7 @@ function runNetFlows(
       const cached = mandatorySumCache.get(sinkId);
       if (cached !== undefined) return cached;
       const total = fixedSources.reduce((sum, id) => {
+        if (passThrough(id)) return sum;
         const m = net.members.get(id);
         if (m === undefined || m.supply === null || !(m.supply > 0)) return sum;
         if (hasBypass(sinkId, id)) return sum;
@@ -1810,7 +2161,12 @@ function runNetFlows(
 
       let handled = false;
       if (net.kind !== 'ac' && flexibleSources.length > 0) {
-        const chargePathsRaw = enumeratePaths(net, sourceId, isFlexible, passThrough);
+        const chargePathsRaw = enumeratePaths(
+          net,
+          sourceId,
+          isFlexibleInIsland(member, 'source'),
+          passThrough
+        );
         const chargeRestricted = restrictToConverterSide(net, member, chargePathsRaw, 'source');
         if (chargeRestricted.note !== null) notes.push(chargeRestricted.note);
         const chargePaths = chargeRestricted.paths;
@@ -1834,30 +2190,34 @@ function runNetFlows(
           );
           handled = true;
           // (a4b) Pflichtspeisung: Lasten, die nur über diese Quelle
-          // versorgt werden können (Reihen-Topologie).
-          for (const sinkId of sinks) {
-            const sinkMember = net.members.get(sinkId);
-            const demand = sinkMember?.loadDemand ?? null;
-            if (demand === null || !(demand > 0)) continue;
-            if (hasBypass(sinkId, sourceId)) continue;
-            const paths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
-            if (paths.length === 0) continue;
-            // Alle Pflichtquellen dieser Last: Pro-Rata nach Versorgungsfähigkeit.
-            const mandatorySum = mandatorySumFor(sinkId);
-            const amount = demand * (mandatorySum > 0 ? supply / mandatorySum : 1);
-            if (!(amount > 1e-9)) continue;
-            applyFlow(
-              net,
-              flows,
-              paths,
-              Math.min(demand, amount),
-              sourceId,
-              member.label,
-              'source',
-              'load',
-              splitInfo,
-              dataFor
-            );
+          // versorgt werden können (Reihen-Topologie). Durchleitungs-Quellen
+          // (z. B. EBL-Verteilungsblock) werden übersprungen, weil Schritt (b)
+          // ihre nachgelagerten Lasten bereits zur Batterie durchleitet.
+          if (!passThrough(sourceId)) {
+            for (const sinkId of sinks) {
+              const sinkMember = net.members.get(sinkId);
+              const demand = sinkMember?.loadDemand ?? null;
+              if (demand === null || !(demand > 0)) continue;
+              if (hasBypass(sinkId, sourceId)) continue;
+              const paths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
+              if (paths.length === 0) continue;
+              // Alle Pflichtquellen dieser Last: Pro-Rata nach Versorgungsfähigkeit.
+              const mandatorySum = mandatorySumFor(sinkId);
+              const amount = demand * (mandatorySum > 0 ? supply / mandatorySum : 1);
+              if (!(amount > 1e-9)) continue;
+              applyFlow(
+                net,
+                flows,
+                paths,
+                Math.min(demand, amount),
+                sourceId,
+                member.label,
+                'source',
+                'load',
+                splitInfo,
+                dataFor
+              );
+            }
           }
         }
       }
@@ -1874,7 +2234,7 @@ function runNetFlows(
           if (demand === null || !(demand > 0)) continue;
           const rawPaths = enumeratePaths(net, sourceId, (nodeId) => nodeId === sinkId, passThrough);
           const restricted =
-            net.kind === 'ac' && member.isSink
+            net.kind === 'ac' && (member.isSink || member.nodeType === 'powerstation')
               ? restrictToConverterSide(net, member, rawPaths, 'source')
               : { paths: rawPaths, note: null };
           if (restricted.paths.length === 0) continue;
@@ -1917,33 +2277,34 @@ function runNetFlows(
 
 /**
  * Eine Kante ist UNBESTIMMBAR, wenn mindestens eine Last ohne Stromangabe
- * (loadDemand = null) existiert, von der JEDE Leitungspfad zur flexiblen
- * Quelle durch diese Kante läuft. Dann ist ihr Strom nicht berechenbar —
- * und darf nicht als 0 A ausgegeben werden.
+ * (loadDemand = null) existiert, die eine speisende Quelle (flexible Quelle
+ * oder fixe Quelle mit supply > 0) erreichen kann und deren JEDER
+ * Leitungspfad zu einer solchen Quelle durch diese Kante läuft. Dann ist ihr
+ * Strom nicht berechenbar — und darf nicht als 0 A ausgegeben werden.
  */
 function undeterminedEdge(net: FlowNet, edgeId: string): boolean {
   const nullSinks: string[] = [];
-  let hasFlexibleSource = false;
+  let hasSource = false;
+  const isSupplyingSource = (member: NetMember | undefined): boolean =>
+    member !== undefined &&
+    (member.isFlexibleSource || (member.isFixedSource && member.supply !== null && member.supply > 0));
+
   for (const [nodeId, member] of net.members) {
     if (member.isSink && member.loadDemand === null) nullSinks.push(nodeId);
-    if (member.isFlexibleSource) hasFlexibleSource = true;
+    if (isSupplyingSource(member)) hasSource = true;
   }
-  if (nullSinks.length === 0 || !hasFlexibleSource) return false;
+  if (nullSinks.length === 0 || !hasSource) return false;
 
-  const isFlexible = (nodeId: string): boolean => net.members.get(nodeId)?.isFlexibleSource === true;
+  const isSource = (nodeId: string): boolean => isSupplyingSource(net.members.get(nodeId));
   const canPass = (nodeId: string): boolean => {
     const member = net.members.get(nodeId);
     return member !== undefined && !member.isFlexibleSource && !member.isSink;
   };
 
   for (const sinkId of nullSinks) {
-    const anySourceReachable = canReach(
-      net,
-      sinkId,
-      (nodeId) => nodeId !== sinkId && isFlexible(nodeId),
-      canPass,
-      edgeId
-    );
+    const isTarget = (nodeId: string): boolean => nodeId !== sinkId && isSource(nodeId);
+    if (!canReach(net, sinkId, isTarget, canPass)) continue;
+    const anySourceReachable = canReach(net, sinkId, isTarget, canPass, edgeId);
     if (!anySourceReachable) return true;
   }
   return false;
@@ -1965,12 +2326,49 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   const index = buildPlanIndex(input.nodes, input.edges);
   notes.push(...index.notes);
   const systemVoltageV = input.systemVoltageV ?? toNumber(getSystemVoltage(input.nodes as Node[]));
+  const hasExplicitVoltageOverride =
+    typeof input.systemVoltageV === 'number' &&
+    Number.isFinite(input.systemVoltageV) &&
+    input.systemVoltageV > 0;
+  const dcIslands = resolveDcVoltageIslands(index.sortedNodes, index.validEdges, {
+    batteryBanks: index.bankModel,
+    systemVoltageOverrideV: hasExplicitVoltageOverride ? input.systemVoltageV : undefined,
+    fallbackVoltageV: systemVoltageV,
+  });
   const acIslandWattsOf = buildAcIslandWatts(index);
   const solarGraph = buildSolarGraph(index);
   const solarTopology = solarArrayTopologyOf(index.sortedNodes, index.validEdges);
-  const plusNet = buildFlowNet(index, 'plus', systemVoltageV, acIslandWattsOf, solarGraph);
-  const minusNet = buildFlowNet(index, 'minus', systemVoltageV, acIslandWattsOf, solarGraph);
-  const acNet = buildFlowNet(index, 'ac', systemVoltageV, acIslandWattsOf, solarGraph);
+  const dcdcSideVoltagesCache = new Map<string, { vIn: number; vOut: number }>();
+  const plusNet = buildFlowNet(
+    index,
+    'plus',
+    systemVoltageV,
+    acIslandWattsOf,
+    solarGraph,
+    dcIslands,
+    hasExplicitVoltageOverride,
+    dcdcSideVoltagesCache
+  );
+  const minusNet = buildFlowNet(
+    index,
+    'minus',
+    systemVoltageV,
+    acIslandWattsOf,
+    solarGraph,
+    dcIslands,
+    hasExplicitVoltageOverride,
+    dcdcSideVoltagesCache
+  );
+  const acNet = buildFlowNet(
+    index,
+    'ac',
+    systemVoltageV,
+    acIslandWattsOf,
+    solarGraph,
+    dcIslands,
+    hasExplicitVoltageOverride,
+    dcdcSideVoltagesCache
+  );
   const solarCurrents = buildSolarCableCurrent(index, solarGraph, solarTopology, notes);
 
   const flows = new Map<string, CableFlowState>();
@@ -1981,7 +2379,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     ['minus', minusNet],
     ['ac', acNet],
   ];
-  for (const [, net] of nets) runNetFlows(net, flows, notes, splitInfo, dataFor);
+  for (const [, net] of nets) runNetFlows(net, flows, notes, splitInfo, dataFor, dcIslands);
 
   // ── Dual-Rollen-Klassifikation (Auftrag Phase 3) ────────────────────────
   // Erst hier, nach dem Bau aller drei Netze, ist entscheidbar, WIE ein
@@ -2053,6 +2451,13 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   // ── Kanten-Erklärungen ──────────────────────────────────────────────────
   const byEdgeId = new Map<string, CableCurrentExplanation>();
   const nodeById = index.nodeById;
+  const edgeDcVoltageOf = (edgeId: string): number => {
+    if (hasExplicitVoltageOverride) return systemVoltageV;
+    const islandId = dcIslands.islandIdByEdgeId.get(edgeId);
+    if (!islandId) return systemVoltageV;
+    const island = dcIslands.islandById.get(islandId);
+    return island?.nominalVoltageV ?? systemVoltageV;
+  };
 
   for (const edge of index.sortedEdges) {
     const sourceNode = nodeById.get(edge.source);
@@ -2078,7 +2483,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
         edge.id,
         buildExplanation(
           edge,
-          voltageFor(domain, systemVoltageV),
+          voltageFor(domain, edgeDcVoltageOf(edge.id)),
           explicit,
           [],
           upstreamFor(flows.get(edge.id)),
@@ -2169,7 +2574,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
         edge.id,
         buildExplanation(
           edge,
-          systemVoltageV,
+          edgeDcVoltageOf(edge.id),
           operating,
           state ? [...state.contributions].sort((a, b) => compareIds(a.componentId, b.componentId)) : [],
           state ? [...state.sources].sort() : [],
@@ -2238,7 +2643,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
       edge.id,
       buildExplanation(
         edge,
-        voltageFor(domain, systemVoltageV),
+        voltageFor(domain, edgeDcVoltageOf(edge.id)),
         operatingCurrent,
         flow
           ? [...flow.contributions].sort(
@@ -2271,7 +2676,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     );
   }
 
-  return { byEdgeId, systemVoltageV, dualRoleTopology, notes };
+  return { byEdgeId, systemVoltageV, dcVoltageIslands: dcIslands, dualRoleTopology, notes };
 }
 
 function netContaining(

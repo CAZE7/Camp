@@ -856,4 +856,28 @@ describe('DOM-003 — deklaratives node.data-Schema (lib/nodeSchema.ts)', () => 
       }
     );
   });
+
+  describe('powerstation.chargerEfficiency-Validierung (1–100 %)', () => {
+    it('akzeptiert chargerEfficiency im Bereich 1 bis 100 und verwirft ungültige Werte', () => {
+      expect(getNumericFieldBounds('powerstation', 'chargerEfficiency')).toEqual({
+        min: 1,
+        max: 100,
+        allowZero: true,
+      });
+
+      for (const validValue of [1, 85, 90, 100]) {
+        expect(isNodeDataFieldValid('powerstation', 'chargerEfficiency', validValue)).toBe(true);
+        const sanitized = sanitizeNodeDataBySchema('powerstation', { chargerEfficiency: validValue });
+        expect(sanitized.removedFields).toEqual([]);
+        expect(sanitized.data.chargerEfficiency).toBe(validValue);
+      }
+
+      for (const invalidValue of [0, -5, 101, Number.NaN, '90%']) {
+        expect(isNodeDataFieldValid('powerstation', 'chargerEfficiency', invalidValue)).toBe(false);
+        const sanitized = sanitizeNodeDataBySchema('powerstation', { chargerEfficiency: invalidValue });
+        expect(sanitized.removedFields).toEqual(['chargerEfficiency']);
+        expect(sanitized.data.chargerEfficiency).toBeUndefined();
+      }
+    });
+  });
 });

@@ -115,7 +115,8 @@ describe('VDE-Konsistenz: keine hardcoded Magic-Numbers', () => {
     expect(content).toMatch(/converterEfficiencyFraction/);
     expect(content).toMatch(/summarizeHouseBankCapacity/);
     expect(houseBankHelper).toMatch(/VDE_BATTERY_DOD/);
-    expect(content).toMatch(/VDE_SOLAR_WINTER_REDUCTION/);
+    expect(content).toMatch(/getMonthlySolarFactor/);
+    expect(content).not.toMatch(/VDE_SOLAR_WINTER_REDUCTION/);
     expect(content).toMatch(/VDE_SOLAR_VMP_VOLTAGE/);
     expect(content).toMatch(/VDE_CHARGE_DERATING_FACTOR/);
   });

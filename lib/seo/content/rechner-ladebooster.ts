@@ -47,6 +47,9 @@ export const RECHNER_LADEBOOSTER_CONTENT: SeoPageContent = {
     {
       id: 'rechner',
       heading: 'Batterie, Fahrzeit und Lichtmaschine eingeben',
+      body: [
+        'Trage Kapazität und Chemie deiner Aufbaubatterie, die gewünschte Fahrzeit bis zur Nachladung sowie den Nennstrom deiner Lichtmaschine ein. Der Rechner ermittelt daraus den Ziel-Ladestrom im passenden C-Raten-Fenster, ordnet die Geräteklasse zu und schätzt die gesamte Lichtmaschinenlast ab.',
+      ],
       calculator: 'ladebooster',
     },
     {

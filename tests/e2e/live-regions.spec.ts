@@ -210,4 +210,121 @@ test.describe('WCAG 4.1.3 Live-Regions auf /planer/', () => {
     await expect(searchInput).toBeFocused();
     await expect(slot).toHaveAttribute('data-empty', 'true');
   });
+
+  test('SizingHandoffBar: Zielkabel-Select zeigt Fokus-Umriss, Verwerfen meldet Status und Fokus verlässt BODY', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Übergabe-Fokus- und Live-Region-Vertrag wird einmal im Desktop-Projekt (1440x900) geprüft.'
+    );
+
+    const seedWithCableHandoff = async () => {
+      await page.addInitScript(() => {
+        localStorage.clear();
+        localStorage.setItem(
+          'elektroplaner-planner-v1',
+          JSON.stringify({
+            state: {
+              nodes: [
+                {
+                  id: 'bat-e2e-1',
+                  type: 'battery',
+                  position: { x: 160, y: 160 },
+                  data: { label: 'Aufbaubatterie', capacity: 200, nominalVoltage: 12 },
+                },
+                {
+                  id: 'bus-e2e-1',
+                  type: 'busbar',
+                  position: { x: 460, y: 160 },
+                  data: { label: 'Sammelschiene' },
+                },
+              ],
+              edges: [
+                {
+                  id: 'edge-e2e-1',
+                  source: 'bat-e2e-1',
+                  target: 'bus-e2e-1',
+                  type: 'cable',
+                  data: { edgeDomain: 'DC_12V', crossSection: 10, fuseSize: 40 },
+                },
+              ],
+              waterNodes: [],
+              waterEdges: [],
+              viewMode: 'electric',
+              season: 'summer',
+              isSidebarOpen: true,
+            },
+            version: 1,
+          })
+        );
+        localStorage.setItem(
+          'elektroplaner-preferences-v1',
+          JSON.stringify({
+            state: {
+              calculatedSolarWatts: 0,
+              hasOnboarded: true,
+              sizingHandoff: {
+                cable: {
+                  currentA: 40,
+                  lengthM: 2,
+                  crossSectionMm2: 16,
+                  fuseA: 50,
+                  maxFuseA: 50,
+                  voltageDropPercent: 1.2,
+                  criterion: 'voltageDrop',
+                  updatedAt: 1000,
+                },
+              },
+            },
+            version: 2,
+          })
+        );
+      });
+
+      await page.goto('/planer/');
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+        timeout: 30_000,
+      });
+      await expect(page.getByTestId('sizing-handoff-bar')).toBeVisible();
+    };
+
+    await seedWithCableHandoff();
+
+    // 1. Zielkabel-Select nutzt NativeSelect mit sichtbarem Fokus-Umriss und >= 44 px Höhe
+    const select = page.getByTestId('sizing-handoff-target-cable');
+    await expect(select).toBeVisible();
+    await expect(select).toHaveAttribute('data-slot', 'native-select');
+    const selectBox = await select.boundingBox();
+    expect(selectBox).not.toBeNull();
+    expect(selectBox!.height).toBeGreaterThanOrEqual(44);
+
+    // Fokus per Tastatur auslösen, damit :focus-visible aktiv ist
+    const dismissBtn = page.getByTestId('sizing-handoff-dismiss');
+    await dismissBtn.focus();
+    await page.keyboard.press('Tab');
+    await expect(select).toBeFocused();
+    const outlineStyle = await select.evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(outlineStyle).not.toBe('none');
+
+    // 2. Verwerfen per Enter meldet deutschen Status und stellt Fokus außerhalb von BODY wieder her
+    await dismissBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('sizing-handoff-bar')).toHaveCount(0);
+
+    const slot = page.getByTestId('planner-message-slot');
+    await expect(slot).toHaveAttribute('data-empty', 'false');
+    await expect(slot).toContainText('Rechner-Übergabe verworfen.');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
+
+    // 3. Übernehmen per Enter stellt Fokus ebenfalls außerhalb von BODY wieder her
+    await seedWithCableHandoff();
+    const applyBtn = page.getByTestId('sizing-handoff-apply');
+    await applyBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('sizing-handoff-bar')).toHaveCount(0);
+    await expect(slot).toHaveAttribute('data-empty', 'false');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName ?? null)).not.toBe('BODY');
+  });
 });

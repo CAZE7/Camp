@@ -301,14 +301,11 @@ export function AutoFixReviewDialog({
             <hr className="border-border" />
 
             <div data-testid="auto-fix-manual-items">
-              <h4
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                className="mb-2.5 text-xs font-semibold text-foreground"
-              >
-                Verbleibende manuelle Punkte ({activeSimulation.remainingManualItems.length})
-              </h4>
+              <div role="status" aria-live="polite" aria-atomic="true">
+                <h4 className="mb-2.5 text-xs font-semibold text-foreground">
+                  Verbleibende manuelle Punkte ({activeSimulation.remainingManualItems.length})
+                </h4>
+              </div>
               {activeSimulation.remainingManualItems.length === 0 ? (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Keine verbleibenden manuellen Punkte.

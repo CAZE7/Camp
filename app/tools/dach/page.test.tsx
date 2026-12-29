@@ -8,16 +8,29 @@ import { DachPanel } from './components/DachPanel';
 import { useAppStore } from '@/lib/store';
 import { DACH_PLANER_STORAGE_KEY, PLANNER_STORAGE_KEY } from '@/lib/storageKeys';
 
-const { screenToFlowPositionMock, rfMockState } = vi.hoisted(() => ({
-  screenToFlowPositionMock: vi.fn(({ x, y }: { x: number; y: number }) => ({
-    x: x - 60,
-    y: y + 100,
-  })),
-  rfMockState: {
-    latestNodes: [] as Node<RoofNodeData>[],
-    shouldThrow: false,
-  },
-}));
+const { screenToFlowPositionMock, zoomInMock, zoomOutMock, fitViewMock, rfStoreSetStateMock, rfMockState } =
+  vi.hoisted(() => ({
+    screenToFlowPositionMock: vi.fn(({ x, y }: { x: number; y: number }) => ({
+      x: x - 60,
+      y: y + 100,
+    })),
+    zoomInMock: vi.fn(),
+    zoomOutMock: vi.fn(),
+    fitViewMock: vi.fn(),
+    rfStoreSetStateMock: vi.fn(),
+    rfMockState: {
+      latestNodes: [] as Node<RoofNodeData>[],
+      shouldThrow: false,
+      storeState: {
+        nodesDraggable: true,
+        nodesConnectable: true,
+        elementsSelectable: true,
+        transform: [0, 0, 1] as [number, number, number],
+        minZoom: 0.2,
+        maxZoom: 2,
+      },
+    },
+  }));
 
 // Mock Zustand store
 vi.mock('@/lib/store', () => {
@@ -58,15 +71,24 @@ vi.mock('@xyflow/react', async () => {
     ...actual,
     useReactFlow: () => ({
       screenToFlowPosition: screenToFlowPositionMock,
+      zoomIn: zoomInMock,
+      zoomOut: zoomOutMock,
+      fitView: fitViewMock,
+    }),
+    useStore: <T,>(selector: (state: typeof rfMockState.storeState) => T) => selector(rfMockState.storeState),
+    useStoreApi: () => ({
+      setState: rfStoreSetStateMock,
     }),
     ReactFlow: ({
       children,
       nodes,
+      onNodesChange,
       onDrop,
       onDragOver,
     }: {
       children: React.ReactNode;
       nodes?: Node<RoofNodeData>[];
+      onNodesChange?: (changes: Array<{ type: string; id: string; selected?: boolean }>) => void;
       onDrop?: React.DragEventHandler;
       onDragOver?: React.DragEventHandler;
     }) => {
@@ -85,12 +107,43 @@ vi.mock('@xyflow/react', async () => {
             if (onDragOver) onDragOver(e);
           }}
         >
+          {(nodes ?? [])
+            .filter((n) => n.type === 'roofSolar' || n.type === 'roofWindow')
+            .map((n) => (
+              <div
+                key={n.id}
+                data-id={n.id}
+                data-testid={`mock-node-${n.id}`}
+                tabIndex={0}
+                className="react-flow__node"
+                onClick={() =>
+                  onNodesChange?.(
+                    (nodes ?? [])
+                      .filter((item) => item.type === 'roofSolar' || item.type === 'roofWindow')
+                      .map((item) => ({ type: 'select', id: item.id, selected: item.id === n.id }))
+                  )
+                }
+              />
+            ))}
           {children}
         </div>
       );
     },
     Background: () => <div data-testid="rf-background" />,
-    Controls: () => <div data-testid="rf-controls" />,
+    Controls: ({
+      children,
+      'aria-label': ariaLabel,
+    }: {
+      children?: React.ReactNode;
+      'aria-label'?: string;
+    }) => (
+      <div data-testid="rf-controls" aria-label={ariaLabel}>
+        {children}
+      </div>
+    ),
+    ControlButton: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+      <button {...props}>{children}</button>
+    ),
     Panel: ({ children }: { children: React.ReactNode }) => <div data-testid="rf-panel">{children}</div>,
     useNodesState: (initialNodes: unknown[] | (() => unknown[])) => {
       const [nodes, setNodes] = React.useState(
@@ -101,7 +154,14 @@ vi.mock('@xyflow/react', async () => {
 
       return [nodes, setNodes, onNodesChange];
     },
-    applyNodeChanges: (_changes: unknown[], nodes: unknown[]) => nodes,
+    applyNodeChanges: (
+      changes: Array<{ type: string; id?: string; selected?: boolean }>,
+      nodes: Array<{ id: string; selected?: boolean }>
+    ) =>
+      nodes.map((node) => {
+        const selectChange = changes.find((c) => c.type === 'select' && c.id === node.id);
+        return selectChange ? { ...node, selected: selectChange.selected } : node;
+      }),
     ReactFlowProvider: ({ children }: { children: React.ReactNode }) => (
       <div data-testid="rf-provider">{children}</div>
     ),
@@ -121,6 +181,10 @@ describe('DachPlanerPage', () => {
     window.localStorage.clear();
     rfMockState.latestNodes = [];
     rfMockState.shouldThrow = false;
+    rfMockState.storeState.nodesDraggable = true;
+    rfMockState.storeState.nodesConnectable = true;
+    rfMockState.storeState.elementsSelectable = true;
+    rfMockState.storeState.transform = [0, 0, 1];
     screenToFlowPositionMock.mockImplementation(({ x, y }: { x: number; y: number }) => ({
       x: x - 60,
       y: y + 100,
@@ -251,6 +315,61 @@ describe('DachPlanerPage', () => {
     // The newly added solar panel starts at (40, 60) and overlaps solar-1 at (40, 100).
     const overlapWarnings = await screen.findAllByText(/überlappt sich mit einem anderen Element/i);
     expect(overlapWarnings.length).toBe(2);
+  });
+
+  it('exposes role="alert" on warning containers wrapping semantic ul/li lists', async () => {
+    screenToFlowPositionMock.mockReturnValue({ x: 400, y: 300 });
+    render(<DachPlanerPage />);
+
+    // Trigger an out-of-bounds critical placement warning
+    const mockReactFlow = document.querySelector('.react-flow-mock')!;
+    const dropEvent = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 600,
+      clientY: 300,
+    });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: {
+        getData: vi.fn().mockReturnValue('roofSolar'),
+        dropEffect: 'move',
+      },
+    });
+    fireEvent(mockReactFlow, dropEvent);
+
+    // Trigger overlap warnings
+    const addSolarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+    fireEvent.click(addSolarBtn);
+
+    expect(await screen.findByText(/ragt .* über die rechte Kante/i)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/überlappt sich mit einem anderen Element/i)).length
+    ).toBeGreaterThanOrEqual(2);
+
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(2);
+
+    const criticalAlert = alerts.find((el) =>
+      within(el).queryByRole('heading', { level: 2, name: 'Hinweise' })
+    );
+    const overlapAlert = alerts.find((el) =>
+      within(el).queryByRole('heading', { level: 2, name: 'Überlappung' })
+    );
+
+    expect(criticalAlert).toBeDefined();
+    expect(overlapAlert).toBeDefined();
+
+    for (const alertContainer of [criticalAlert!, overlapAlert!]) {
+      expect(alertContainer.tagName).toBe('DIV');
+      const list = within(alertContainer).getByRole('list');
+      expect(list.tagName).toBe('UL');
+      expect(list).not.toHaveAttribute('role');
+      const items = within(list).getAllByRole('listitem');
+      expect(items.length).toBeGreaterThanOrEqual(1);
+      for (const item of items) {
+        expect(item.tagName).toBe('LI');
+      }
+    }
   });
 
   it('restores persisted layout from localStorage on mount', async () => {
@@ -426,19 +545,181 @@ describe('DachPlanerPage', () => {
       // Vehicle strip sits above the canvas and floating ReactFlow Panel is omitted
       expect(screen.getByTestId('dach-mobile-vehicle-bar')).toBeInTheDocument();
       expect(screen.queryByTestId('rf-panel')).not.toBeInTheDocument();
-      expect(screen.getByTestId('dach-mobile-dock')).toBeInTheDocument();
+      const dock = screen.getByTestId('dach-mobile-dock');
+      expect(dock).toBeInTheDocument();
+      expect(dock.className).toContain('flex-col-reverse');
       expect(screen.getByTestId('dach-handoff-card')).toBeInTheDocument();
 
-      // Open component picker sheet and add a window
-      fireEvent.click(screen.getByRole('button', { name: /Bauteile/i }));
+      const componentsBtn = screen.getByRole('button', { name: /Bauteile/i });
+      const editorBtn = screen.getByRole('button', { name: /Anpassen/i });
+      const handoffBtn = screen.getByRole('button', { name: /200 W/i });
+
+      // Collapsed buttons expose aria-expanded="false" without dangling aria-controls
+      for (const btn of [componentsBtn, editorBtn, handoffBtn]) {
+        expect(btn).toHaveAttribute('aria-expanded', 'false');
+        expect(btn).not.toHaveAttribute('aria-controls');
+      }
+
+      // Open component picker sheet: focus moves to sheet, DOM places triggers before sheet
+      fireEvent.click(componentsBtn);
+      const sheet = screen.getByTestId('dach-mobile-sheet');
+      expect(sheet).toBeInTheDocument();
+      expect(sheet).toHaveAttribute('id', 'dach-mobile-sheet-panel');
+      expect(sheet).toHaveAttribute('tabindex', '0');
+      expect(componentsBtn).toHaveAttribute('aria-expanded', 'true');
+      expect(componentsBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+      expect(editorBtn).not.toHaveAttribute('aria-controls');
+      expect(handoffBtn).not.toHaveAttribute('aria-controls');
+      expect(Boolean(componentsBtn.compareDocumentPosition(sheet) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(
+        true
+      );
+      expect(document.activeElement).toBe(sheet);
+
+      // Switching tabs transfers focus back to the sheet and moves aria-controls
+      const closeBtn = screen.getByRole('button', { name: 'Unteres Panel schließen' });
+      closeBtn.focus();
+      expect(document.activeElement).toBe(closeBtn);
+      fireEvent.click(editorBtn);
+      expect(editorBtn).toHaveAttribute('aria-expanded', 'true');
+      expect(editorBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
+      expect(componentsBtn).not.toHaveAttribute('aria-controls');
+      expect(document.activeElement).toBe(sheet);
+
+      // Escape dismisses the sheet and restores focus to the last-opened tab button
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(editorBtn);
+      expect(editorBtn).not.toHaveAttribute('aria-controls');
+
+      // Re-open components sheet and close via explicit close button -> focus returns to Bauteile
+      fireEvent.click(componentsBtn);
+      expect(document.activeElement).toBe(screen.getByTestId('dach-mobile-sheet'));
+      fireEvent.click(screen.getByRole('button', { name: 'Unteres Panel schließen' }));
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(componentsBtn);
+
+      // Re-open components sheet and add a window -> closes sheet and restores focus to Bauteile
+      fireEvent.click(componentsBtn);
       expect(screen.getByTestId('dach-mobile-sheet')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
       expect(rfMockState.latestNodes.some((n) => n.type === 'roofWindow')).toBe(true);
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(componentsBtn);
 
       // Open handoff sheet — still keeps single unique dach-handoff-card
-      fireEvent.click(screen.getByRole('button', { name: /200 W/i }));
+      fireEvent.click(handoffBtn);
+      expect(handoffBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
       expect(screen.getAllByTestId('dach-handoff-card')).toHaveLength(1);
       expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
+  });
+
+  it('exposes German canvas controls without English fallback labels', () => {
+    render(<DachPlanerPage />);
+
+    const controls = screen.getByTestId('rf-controls');
+    expect(controls).toHaveAttribute('aria-label', 'Kartensteuerung');
+
+    for (const label of ['Vergrößern', 'Verkleinern', 'Ansicht einpassen', 'Interaktivität umschalten']) {
+      const btn = within(controls).getByRole('button', { name: label });
+      expect(btn).toHaveAttribute('title', label);
+    }
+
+    for (const english of ['Zoom In', 'Zoom Out', 'Fit View', 'Toggle Interactivity']) {
+      expect(screen.queryByRole('button', { name: english })).not.toBeInTheDocument();
+    }
+
+    fireEvent.click(within(controls).getByRole('button', { name: 'Vergrößern' }));
+    fireEvent.click(within(controls).getByRole('button', { name: 'Verkleinern' }));
+    fireEvent.click(within(controls).getByRole('button', { name: 'Ansicht einpassen' }));
+    fireEvent.click(within(controls).getByRole('button', { name: 'Interaktivität umschalten' }));
+
+    expect(zoomInMock).toHaveBeenCalledTimes(1);
+    expect(zoomOutMock).toHaveBeenCalledTimes(1);
+    expect(fitViewMock).toHaveBeenCalledTimes(1);
+    expect(rfStoreSetStateMock).toHaveBeenCalledWith({
+      nodesDraggable: false,
+      nodesConnectable: false,
+      elementsSelectable: false,
+    });
+  });
+
+  it('deletes a selected roof item on desktop, announces removal, persists state, and manages focus', () => {
+    render(<DachPlanerPage />);
+
+    // Add a second item (roofWindow) so deleting solar-1 moves focus to the remaining node
+    fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
+    const windowNode = rfMockState.latestNodes.find((n) => n.type === 'roofWindow');
+    expect(windowNode).toBeDefined();
+
+    // Select solar-1
+    fireEvent.click(screen.getByTestId('mock-node-solar-1'));
+    const deleteBtn = screen.getByRole('button', { name: 'Solarpanel entfernen' });
+    expect(deleteBtn.className).toContain('min-h-11');
+    expect(deleteBtn.className).toContain('border-destructive');
+    expect(deleteBtn.className).toContain('text-destructive');
+
+    fireEvent.click(deleteBtn);
+
+    expect(rfMockState.latestNodes.some((n) => n.id === 'solar-1')).toBe(false);
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      /Solarpanel wurde entfernt\. Noch 1 Element auf dem Dach\./
+    );
+    expect(document.activeElement).toBe(screen.getByTestId(`mock-node-${windowNode!.id}`));
+    expect(document.activeElement).not.toBe(document.body);
+
+    const store = useAppStore();
+    expect(store.setCalculatedSolarWatts).toHaveBeenLastCalledWith(0);
+
+    // Select and delete the remaining window -> focus moves to desktop sidebar
+    fireEvent.click(screen.getByTestId(`mock-node-${windowNode!.id}`));
+    fireEvent.click(screen.getByRole('button', { name: 'Dachfenster entfernen' }));
+
+    expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(
+      /Dachfenster wurde entfernt\. Keine Elemente mehr auf dem Dach\./
+    );
+    const aside = screen.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    expect(document.activeElement).toBe(aside);
+    expect(document.activeElement).not.toBe(document.body);
+
+    const persisted = JSON.parse(window.localStorage.getItem(DACH_PLANER_STORAGE_KEY) ?? '{}') as {
+      nodes?: Array<{ id: string }>;
+    };
+    expect(persisted.nodes).toEqual([]);
+  });
+
+  it('deletes a selected roof item from the mobile editor sheet and returns focus to the Anpassen dock trigger', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 1023px)',
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      render(<DachPlanerPage />);
+
+      // Select solar-1 and open the mobile editor sheet
+      fireEvent.click(screen.getByTestId('mock-node-solar-1'));
+      const editorBtn = screen.getByRole('button', { name: /Anpassen/i });
+      fireEvent.click(editorBtn);
+
+      const deleteBtn = screen.getByRole('button', { name: 'Solarpanel entfernen' });
+      fireEvent.click(deleteBtn);
+
+      expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(editorBtn);
+      expect(document.activeElement).not.toBe(document.body);
+      expect(screen.getByTestId('dach-status-announcement')).toHaveTextContent(/Solarpanel wurde entfernt\./);
     } finally {
       matchMediaSpy.mockRestore();
     }
@@ -551,5 +832,71 @@ describe('DachPanel non-drag position controls', () => {
         mockedStore.mockReset();
       }
     }
+  });
+
+  it('validates watts, width, and height via ValidatingInput with aria-invalid, merged aria-describedby, and role=alert', () => {
+    const updateWatts = vi.fn();
+    const updateWidth = vi.fn();
+    const updateHeight = vi.fn();
+
+    render(
+      <DachPanel
+        selectedNode={selectedSolarNode}
+        updateSelectedNodeWatts={updateWatts}
+        updateSelectedNodeWidth={updateWidth}
+        updateSelectedNodeHeight={updateHeight}
+        updateSelectedNodePosition={vi.fn()}
+        nudgeSelectedNode={vi.fn()}
+        deleteSelectedNode={vi.fn()}
+        totalRoofSolarWatts={200}
+      />
+    );
+
+    const wattsInput = screen.getByLabelText('Leistung (Wp)') as HTMLInputElement;
+    const widthInput = screen.getByLabelText('Breite (cm)') as HTMLInputElement;
+    const heightInput = screen.getByLabelText('Länge (cm)') as HTMLInputElement;
+
+    // Invalid negative wattage
+    fireEvent.focus(wattsInput);
+    fireEvent.change(wattsInput, { target: { value: '-50' } });
+    expect(wattsInput).toHaveAttribute('aria-invalid', 'true');
+    expect(wattsInput).toHaveAttribute('aria-describedby', 'watts-unit dach-watts-input-error');
+    const wattsError = document.getElementById('dach-watts-input-error');
+    expect(wattsError).toHaveAttribute('role', 'alert');
+    expect(wattsError).toHaveTextContent('Wert darf nicht negativ sein.');
+    expect(updateWatts).not.toHaveBeenCalled();
+
+    // Blur reverts invalid text back to last valid value
+    fireEvent.blur(wattsInput);
+    expect(wattsInput.value).toBe('200');
+    expect(wattsInput).not.toHaveAttribute('aria-invalid');
+
+    // Invalid negative width
+    fireEvent.focus(widthInput);
+    fireEvent.change(widthInput, { target: { value: '-10' } });
+    expect(widthInput).toHaveAttribute('aria-invalid', 'true');
+    expect(widthInput).toHaveAttribute('aria-describedby', 'width-unit dach-width-input-error');
+    const widthError = document.getElementById('dach-width-input-error');
+    expect(widthError).toHaveAttribute('role', 'alert');
+    expect(widthError).toHaveTextContent('Wert muss mindestens 10 cm betragen.');
+    expect(updateWidth).not.toHaveBeenCalled();
+
+    // Invalid below-minimum height
+    fireEvent.focus(heightInput);
+    fireEvent.change(heightInput, { target: { value: '-10' } });
+    expect(heightInput).toHaveAttribute('aria-invalid', 'true');
+    expect(heightInput).toHaveAttribute('aria-describedby', 'height-unit dach-height-input-error');
+    const heightError = document.getElementById('dach-height-input-error');
+    expect(heightError).toHaveAttribute('role', 'alert');
+    expect(heightError).toHaveTextContent('Wert muss mindestens 10 cm betragen.');
+    expect(updateHeight).not.toHaveBeenCalled();
+
+    // Valid values pass through
+    fireEvent.change(wattsInput, { target: { value: '350' } });
+    fireEvent.change(widthInput, { target: { value: '120' } });
+    fireEvent.change(heightInput, { target: { value: '80' } });
+    expect(updateWatts).toHaveBeenCalledWith(350);
+    expect(updateWidth).toHaveBeenCalledWith(120);
+    expect(updateHeight).toHaveBeenCalledWith(80);
   });
 });

@@ -12,7 +12,10 @@ import {
 } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import type { PlannerState } from '../../../store/slices/types';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { useRevisionGatedSnapshot } from '../hooks/useRevisionGatedSnapshot';
+import { getMemoizedSingleLineProjection } from '../utils/singleLineProjection';
 import {
   CANVAS_SEARCH_STATE_EVENT,
   CLOSE_CANVAS_SEARCH_EVENT,
@@ -65,6 +68,22 @@ function isFocusableVisible(element: HTMLElement): boolean {
   return true;
 }
 
+function readSearchGraphSnapshot(state: PlannerState) {
+  return {
+    nodes: state.nodes,
+    edges: state.edges,
+    waterNodes: state.waterNodes,
+    waterEdges: state.waterEdges,
+  };
+}
+
+function selectSearchGraphInvalidationKey(state: PlannerState): string {
+  const isWater = state.viewMode === 'water';
+  const planNodeCount = isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0);
+  const planEdgeCount = isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0);
+  return `${state.viewMode}:${state.planView}:${state.electricalRevision ?? 0}:${planNodeCount}:${planEdgeCount}`;
+}
+
 function CanvasSearchPanel({
   variant,
   query,
@@ -77,52 +96,35 @@ function CanvasSearchPanel({
   const [activeIndex, setActiveIndex] = useState(0);
   const hasFocusedCurrentRef = useRef(false);
 
-  const {
-    viewMode,
-    contentRevision,
-    planNodeCount,
-    planEdgeCount,
-    fallbackNodes,
-    fallbackEdges,
-    fallbackWaterNodes,
-    fallbackWaterEdges,
-  } = usePlannerStore(
-    useShallow((state) => {
-      const isWater = state.viewMode === 'water';
-      const hasContentRev = typeof state.contentRevision === 'number';
-      return {
-        viewMode: state.viewMode,
-        contentRevision: state.contentRevision,
-        planNodeCount: isWater ? (state.waterNodes?.length ?? 0) : (state.nodes?.length ?? 0),
-        planEdgeCount: isWater ? (state.waterEdges?.length ?? 0) : (state.edges?.length ?? 0),
-        fallbackNodes: hasContentRev ? null : state.nodes,
-        fallbackEdges: hasContentRev ? null : state.edges,
-        fallbackWaterNodes: hasContentRev ? null : state.waterNodes,
-        fallbackWaterEdges: hasContentRev ? null : state.waterEdges,
-      };
-    })
+  const { viewMode, planView, electricalRevision } = usePlannerStore(
+    useShallow((state) => ({
+      viewMode: state.viewMode,
+      planView: state.planView,
+      electricalRevision: state.electricalRevision,
+    }))
+  );
+
+  const { snapshot: graphArrays } = useRevisionGatedSnapshot(
+    'contentRevision',
+    readSearchGraphSnapshot,
+    selectSearchGraphInvalidationKey
   );
 
   const graphSource = useMemo(() => {
-    const state = usePlannerStore.getState();
+    const singleLineProjection =
+      viewMode === 'electric' && planView === 'single-line'
+        ? getMemoizedSingleLineProjection(graphArrays.nodes, graphArrays.edges, electricalRevision ?? 0)
+        : null;
     return {
       viewMode,
-      nodes: fallbackNodes ?? state.nodes,
-      edges: fallbackEdges ?? state.edges,
-      waterNodes: fallbackWaterNodes ?? state.waterNodes,
-      waterEdges: fallbackWaterEdges ?? state.waterEdges,
+      planView,
+      singleLineProjection,
+      nodes: graphArrays.nodes,
+      edges: graphArrays.edges,
+      waterNodes: graphArrays.waterNodes,
+      waterEdges: graphArrays.waterEdges,
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Graph-Arrays werden gezielt bei Änderungen von viewMode, contentRevision oder Elementanzahl (bzw. Fallback-Arrays in Teil-Mocks) über getState() gelesen.
-  }, [
-    viewMode,
-    contentRevision,
-    planNodeCount,
-    planEdgeCount,
-    fallbackNodes,
-    fallbackEdges,
-    fallbackWaterNodes,
-    fallbackWaterEdges,
-  ]);
+  }, [viewMode, planView, electricalRevision, graphArrays]);
 
   const totalElements = useMemo(() => countSearchableElements(graphSource), [graphSource]);
 
@@ -312,7 +314,19 @@ function CanvasSearchPanel({
                   {badgeText}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-semibold text-ink">{match.title}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">
+                      {match.title}
+                    </span>
+                    {match.viewHint && (
+                      <span
+                        data-testid={`canvas-search-result-hint-${index}`}
+                        className="shrink-0 rounded border border-rule bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                      >
+                        {match.viewHint}
+                      </span>
+                    )}
+                  </span>
                   <span className="block truncate font-mono text-xs text-muted-foreground">
                     {match.subtitle}
                   </span>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { ReactFlowProvider } from '@xyflow/react';
 import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
@@ -9,8 +9,10 @@ import { PlannerSidebar } from './planner/PlannerSidebar';
 import { PlannerInspector } from './planner/PlannerInspector';
 import { PlannerDashboard } from './planner/PlannerDashboard';
 import { FlowCanvas } from './planner/FlowCanvas';
-import { KabelplanDrawer } from './planner/ui/KabelplanDrawer';
+import { restoreKabelplanTriggerFocus } from './planner/utils/kabelplanFocus';
 import { PlannerStatusBar } from './planner/ui/PlannerStatusBar';
+import { SizingHandoffBar } from './planner/ui/SizingHandoffBar';
+import { DIALOG_SELECTOR } from './planner/ui/overlayRoute';
 import { usePlannerEntryPlan } from './planner/hooks/usePlannerEntryPlan';
 import { isShortcutOverlayToggleEvent } from './planner/hooks/usePlannerActions';
 import {
@@ -41,7 +43,9 @@ import { isReadOnlyShareHash } from '../store/sharePlan';
 import { CanvasSkeleton } from './ui/Skeleton';
 import { Lock, Minimize2, X } from 'lucide-react';
 import { useAppStore } from '../lib/store';
+import { countPendingHandoffs, EMPTY_SIZING_HANDOFF, type SizingHandoffState } from '../lib/sizingHandoff';
 import { usePlannerStore } from '../store/usePlannerStore';
+import type { ApplySizingHandoffOptions } from '../store/slices/types';
 import { selectPlannerCapabilities } from '../store/plannerCapabilities';
 import { selectActiveProjectTitle, useProjectLibraryStore } from '../store/useProjectLibraryStore';
 import { forgetAuxiliaryBrowserStorage, plannerStorageState, restoreFirstVisit } from '../store/freshVisit';
@@ -128,6 +132,11 @@ const DynamicShortcutOverlay = dynamic(
 
 const DynamicProjectImportDialogHost = dynamic(
   () => import('./ui/ProjectImportDialog').then((mod) => mod.ProjectImportDialogHost),
+  { ssr: false, loading: () => null }
+);
+
+const DynamicKabelplanDrawer = dynamic(
+  () => import('./planner/ui/KabelplanDrawer').then((mod) => mod.KabelplanDrawer),
   { ssr: false, loading: () => null }
 );
 
@@ -228,6 +237,79 @@ function ProjectImportDialogShell() {
   }, []);
 
   return hasPending ? <DynamicProjectImportDialogHost /> : null;
+}
+
+/**
+ * Stellt den Tastaturfokus nach dem Entfernen der `SizingHandoffBar` wieder her
+ * (WCAG 2.2 SC 2.4.3), wenn der Browser `document.activeElement` auf `body`
+ * zurückgesetzt hat. Überspringt die Fokusbewegung, falls inzwischen ein
+ * modaler Dialog geöffnet oder ein anderes Bedienelement fokussiert wurde.
+ */
+function tryFocusStableElement(element: HTMLElement | null): boolean {
+  if (!element || !element.isConnected || element.closest('[inert]')) return false;
+  element.focus({ preventScroll: true });
+  return document.activeElement === element;
+}
+
+function restoreFocusAfterSizingHandoff(preferredNodeIds: readonly string[] = []): void {
+  if (typeof window === 'undefined') return;
+  window.requestAnimationFrame(() => {
+    if (document.querySelector(DIALOG_SELECTOR) !== null) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) {
+      return;
+    }
+
+    for (const nodeId of preferredNodeIds) {
+      const escaped =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(nodeId)
+          : nodeId.replace(/["\\]/g, '\\$&');
+      const nodeEl = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${escaped}"]`);
+      if (tryFocusStableElement(nodeEl)) return;
+    }
+
+    const canvasEl = document.querySelector<HTMLElement>('.de-canvas[tabindex="-1"]');
+    if (tryFocusStableElement(canvasEl)) return;
+
+    const mainEl = document.querySelector<HTMLElement>('main#main');
+    tryFocusStableElement(mainEl);
+  });
+}
+
+/**
+ * Isoliert die `nodes`/`edges`-Abos für die Übergabe-Leiste von `PlannerShell`,
+ * damit Ziehen/Zoomen auf der Zeichenfläche `PlannerShell` 0× neu rendert.
+ */
+function DockedSizingHandoffBar({
+  variant,
+  handoff,
+  calculatedSolarWatts,
+  onApply,
+  onDismiss,
+  onMinimize,
+}: {
+  variant: 'docked-desktop' | 'docked-mobile';
+  handoff: SizingHandoffState;
+  calculatedSolarWatts: number;
+  onApply: (options?: ApplySizingHandoffOptions) => void;
+  onDismiss: () => void;
+  onMinimize?: () => void;
+}) {
+  const nodes = usePlannerStore((state) => state.nodes);
+  const edges = usePlannerStore((state) => state.edges);
+  return (
+    <SizingHandoffBar
+      variant={variant}
+      handoff={handoff}
+      calculatedSolarWatts={calculatedSolarWatts}
+      nodes={nodes}
+      edges={edges}
+      onApply={onApply}
+      onDismiss={onDismiss}
+      onMinimize={onMinimize}
+    />
+  );
 }
 
 export default function PlannerInner() {
@@ -370,6 +452,26 @@ function PlannerShell() {
   }, [phoneView]);
 
   const hasOnboarded = useAppStore((state) => state.hasOnboarded);
+  const calculatedSolarWatts = useAppStore((state) => state.calculatedSolarWatts) ?? 0;
+  const sizingHandoff = useAppStore((state) => state.sizingHandoff) ?? EMPTY_SIZING_HANDOFF;
+  const [handoffDismissed, setHandoffDismissed] = useState(false);
+  const [handoffMinimized, setHandoffMinimized] = useState(false);
+  const [manualOnboardingOpen, setManualOnboardingOpen] = useState(false);
+  const pendingHandoffCount =
+    countPendingHandoffs(sizingHandoff) +
+    (!sizingHandoff.solar && !sizingHandoff.roofSolar && calculatedSolarWatts > 0 && !handoffDismissed
+      ? 1
+      : 0);
+  const hasPendingHandoff =
+    countPendingHandoffs(sizingHandoff) > 0 || (calculatedSolarWatts > 0 && !handoffDismissed);
+  useEffect(() => {
+    const onOpenOnboarding = () => {
+      if (!selectPlannerCapabilities(usePlannerStore.getState()).canOpenOnboarding) return;
+      setManualOnboardingOpen(true);
+    };
+    window.addEventListener('planner-open-onboarding', onOpenOnboarding);
+    return () => window.removeEventListener('planner-open-onboarding', onOpenOnboarding);
+  }, []);
   const isInspectorOpen = usePlannerStore((state) => state.isInspectorOpen);
   const setInspectorOpen = usePlannerStore((state) => state.setInspectorOpen);
   const isKabelplanOpen = usePlannerStore((state) => state.isKabelplanOpen);
@@ -526,6 +628,9 @@ function PlannerShell() {
 
     const restore = () => {
       seen = false;
+      setManualOnboardingOpen(false);
+      setHandoffDismissed(false);
+      setHandoffMinimized(false);
       useProjectLibraryStore.getState().resetOnSiteDataCleared();
       restoreFirstVisit();
       void forgetAuxiliaryBrowserStorage().then(() => {
@@ -568,6 +673,8 @@ function PlannerShell() {
   }, [focusMode]);
 
   const canvasSearchOpenRef = useRef(false);
+  const kabelplanTriggerRef = useRef<HTMLElement | null>(null);
+  const shouldRestoreKabelplanFocusRef = useRef(false);
 
   useEffect(() => {
     const onSearchState = (event: Event) => {
@@ -580,8 +687,9 @@ function PlannerShell() {
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const hasOpenDialog = () => document.querySelector('[role="dialog"]') !== null;
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
-        if (document.querySelector('[role="dialog"]')) return;
+        if (hasOpenDialog()) return;
         event.preventDefault();
         window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
         return;
@@ -590,41 +698,44 @@ function PlannerShell() {
       // — dann gibt es kein `matches`, und der Handler darf trotzdem nicht werfen.
       const target = event.target as HTMLElement | null;
       if (target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'z') {
+        if (hasOpenDialog()) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand(event.shiftKey ? 'redo' : 'undo');
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
-        if (usePlannerStore.getState().readOnlyShare) return;
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'y') {
+        if (hasOpenDialog()) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand('redo');
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
+        if (hasOpenDialog()) return;
         // Der Plan wird ohnehin laufend lokal gespeichert; Ctrl+S bestätigt das
         // nur sichtbar, statt den Browser-Speichern-Dialog zu öffnen.
         event.preventDefault();
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;
         window.dispatchEvent(new CustomEvent('planner-save'));
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd') {
-        if (usePlannerStore.getState().readOnlyShare) return;
-        if (document.querySelector('[role="dialog"]')) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
+        if (hasOpenDialog()) return;
         event.preventDefault();
         executePlannerEditCommand('duplicate');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
-        if (usePlannerStore.getState().readOnlyShare) return;
-        if (document.querySelector('[role="dialog"]')) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
+        if (hasOpenDialog()) return;
         if (window.getSelection()?.toString()) return;
         event.preventDefault();
         executePlannerEditCommand('copy');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
-        if (usePlannerStore.getState().readOnlyShare) return;
-        if (document.querySelector('[role="dialog"]')) return;
+        if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
+        if (hasOpenDialog()) return;
         event.preventDefault();
         executePlannerEditCommand('paste');
       } else if (event.key === 'Escape') {
         if (event.defaultPrevented) return;
         // Ein offener Dialog (Stückliste, Reset-Rückfrage, Onboarding) hat
         // Vorrang — sonst würden zwei Ebenen gleichzeitig schließen.
-        if (document.querySelector('[role="dialog"]')) return;
+        if (hasOpenDialog()) return;
         const state = usePlannerStore.getState();
         if (
           canvasSearchOpenRef.current ||
@@ -642,6 +753,17 @@ function PlannerShell() {
         }
         if (state.isKabelplanOpen && state.viewMode === 'electric' && state.planView !== 'circuits') {
           event.preventDefault();
+          const drawerEl = document.querySelector('[data-testid="kabelplan-drawer"]');
+          const activeEl = document.activeElement;
+          const focusWasInsideDrawer = Boolean(
+            drawerEl && activeEl instanceof Node && drawerEl.contains(activeEl)
+          );
+          if (focusWasInsideDrawer) {
+            const restored = restoreKabelplanTriggerFocus(kabelplanTriggerRef);
+            if (!restored) {
+              shouldRestoreKabelplanFocusRef.current = true;
+            }
+          }
           state.setKabelplanOpen?.(false);
           return;
         }
@@ -653,9 +775,9 @@ function PlannerShell() {
         state.setSelectedEdges([]);
         state.setInspectorOpen(false);
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (document.querySelector('[role="dialog"]')) return;
+        if (hasOpenDialog()) return;
         const state = usePlannerStore.getState();
-        if (state.readOnlyShare) return;
+        if (!selectPlannerCapabilities(state).canEditGraphElements) return;
         if (state.selectedNodes.length > 0 || state.selectedEdges.length > 0) {
           event.preventDefault();
           void confirmDeleteSelection();
@@ -765,9 +887,12 @@ function PlannerShell() {
    *
    *  < 768 px  : Blatt über dem Arbeitsbereich (`max-md:absolute inset-0`),
    *              Sichtbarkeit über den Fußleisten-Schalter (`activeTab`).
-   *  768–1279  : Slide-over von rechts, 320 px, mit Backdrop (`md:fixed`).
-   *              Es beginnt unter Menü- und Werkzeugleiste, damit Prüfbericht
-   *              und andere Kopfleisten-Knöpfe nicht unter dem Blatt liegen.
+   *  768–1279  : Slide-over von rechts, 320 px, mit Backdrop (`md:absolute
+   *              md:inset-y-0 md:right-0`), verankert im relativen
+   *              `planner-workspace`. Dadurch schließt es bündig mit dem
+   *              Backdrop unterhalb von Menüleiste, Werkzeugleiste sowie
+   *              dynamischen Bannern (`PlannerMessageSlot`, `ReadOnlyShareBanner`)
+   *              ab, ohne deren Bedienelemente zu überdecken.
    *  ≥ 1280 px : dritte Spalte; eingeklappt bleibt sie als 0-px-Spalte im
    *              Layout (kein Overlay, kein Schatten), `invisible` nimmt sie
    *              aus der Tastatur-Reihenfolge.
@@ -779,7 +904,7 @@ function PlannerShell() {
     'min-h-0 flex-col bg-surface-panel',
     activeTab === 'inspector' ? 'max-md:absolute max-md:inset-0 max-md:z-sheet max-md:flex' : 'max-md:hidden',
     isInspectorOpen
-      ? 'md:fixed md:bottom-0 md:right-0 md:top-[calc(var(--cad-menubar-h)+var(--cad-toolbar-h))] md:z-sheet md:flex md:w-80 md:flex-none md:border-l md:border-border'
+      ? 'md:absolute md:inset-y-0 md:right-0 md:z-sheet md:flex md:w-80 md:flex-none md:border-l md:border-border'
       : 'md:hidden',
     isInspectorOpen
       ? 'xl:static xl:z-auto xl:flex xl:w-[288px] xl:flex-none 2xl:w-[320px]'
@@ -796,9 +921,36 @@ function PlannerShell() {
   const canShowKabelplan =
     Boolean(isKabelplanOpen) && viewMode === 'electric' && !focusMode && planView !== 'circuits';
   const phoneKabelplanOpen = phoneChrome && canShowKabelplan;
+  const prevCanShowKabelplanRef = useRef(canShowKabelplan);
+
+  useEffect(() => {
+    const wasOpen = prevCanShowKabelplanRef.current;
+    prevCanShowKabelplanRef.current = canShowKabelplan;
+
+    if (canShowKabelplan && !wasOpen) {
+      const activeEl = document.activeElement;
+      if (activeEl instanceof HTMLElement && activeEl.getAttribute('data-testid') === 'action-kabelplan') {
+        kabelplanTriggerRef.current = activeEl;
+      } else {
+        kabelplanTriggerRef.current = null;
+      }
+      shouldRestoreKabelplanFocusRef.current = false;
+      return;
+    }
+
+    if (!canShowKabelplan && wasOpen && shouldRestoreKabelplanFocusRef.current) {
+      shouldRestoreKabelplanFocusRef.current = false;
+      restoreKabelplanTriggerFocus(kabelplanTriggerRef);
+    }
+  }, [canShowKabelplan]);
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomain = usePlannerStore((state) => state.toggleDomain);
   const activeDomains = useMemo(() => new Set(activeDomainList), [activeDomainList]);
+  const canvasPanelId = `${useId()}-canvas-panel`;
+  const [activeCanvasDomainTabId, setActiveCanvasDomainTabId] = useState<string | null>(null);
+  const handleActiveCanvasDomainTabIdChange = useCallback((tabId: string | null) => {
+    setActiveCanvasDomainTabId(tabId);
+  }, []);
 
   /**
    * Dokument-Sperre: Der Planer IST das Dokument auf `/planer/`, kein Abschnitt
@@ -814,8 +966,87 @@ function PlannerShell() {
     return () => root.classList.remove('planner-root-active');
   }, []);
 
+  const showSizingHandoff =
+    viewMode === 'electric' && capabilities.canApplySizingHandoff && hasPendingHandoff;
+
+  const handleApplySizingHandoff = useCallback(
+    (options?: ApplySizingHandoffOptions) => {
+      const planner = usePlannerStore.getState();
+      if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
+      const result = planner.applySizingHandoff?.(
+        sizingHandoff,
+        handoffDismissed ? 0 : calculatedSolarWatts,
+        options
+      );
+      useAppStore.getState().clearSizingHandoff?.();
+      setHandoffDismissed(true);
+      setHandoffMinimized(false);
+      const preferredNodeIds = result ? [...result.updatedNodeIds, ...result.createdNodeIds] : [];
+      restoreFocusAfterSizingHandoff(preferredNodeIds);
+      if (!result) return;
+      if (result.undersizedMppt.length > 0) {
+        const first = result.undersizedMppt[0]!;
+        planner.setPlannerMessage?.({
+          type: 'error',
+          message: `Werte übernommen — Achtung: ${first.label} (${first.ratedAmps} A) ist unterdimensioniert (mind. ${first.requiredAmps} A).`,
+        });
+      } else if (result.cableSkippedExceedsStandardRange) {
+        planner.setPlannerMessage?.({
+          type: 'error',
+          message:
+            'Kabelübergabe übersprungen: Bei der beibehaltenen Spannung überschreitet die Leitung die zulässige Normreihe.',
+        });
+      } else if (result.appliedCount > 0) {
+        const nodeCount = result.updatedNodeIds.length + result.createdNodeIds.length;
+        const edgeCount = result.updatedEdgeIds.length;
+        const summary =
+          nodeCount > 0 && edgeCount > 0
+            ? `${nodeCount} Bauteil${nodeCount === 1 ? '' : 'e'} und ${edgeCount} Leitung${edgeCount === 1 ? '' : 'en'}`
+            : edgeCount > 0
+              ? `${edgeCount} Leitung${edgeCount === 1 ? '' : 'en'}`
+              : `${nodeCount} Bauteil${nodeCount === 1 ? '' : 'e'}`;
+        const clampedFuse = result.adjustedFuseEdges.find((entry) => entry.clamped);
+        if (clampedFuse) {
+          planner.setPlannerMessage?.({
+            type: 'info',
+            message: `${summary} übernommen — Sicherung wurde zum Leitungsschutz von ${clampedFuse.previousFuseSize} A auf ${clampedFuse.nextFuseSize} A begrenzt (Rückgängig verfügbar).`,
+          });
+        } else {
+          planner.setPlannerMessage?.({
+            type: 'success',
+            message: `${summary} aus der Rechner-Übergabe im Schaltplan übernommen (Rückgängig verfügbar).`,
+          });
+        }
+      } else {
+        planner.setPlannerMessage?.({
+          type: 'info',
+          message: 'Leitungsreferenz aus dem Rechner zur Kenntnis genommen.',
+        });
+      }
+    },
+    [calculatedSolarWatts, handoffDismissed, sizingHandoff]
+  );
+
+  const handleDismissSizingHandoff = useCallback(() => {
+    const planner = usePlannerStore.getState();
+    if (!selectPlannerCapabilities(planner).canApplySizingHandoff) return;
+    useAppStore.getState().clearSizingHandoff?.();
+    setHandoffDismissed(true);
+    setHandoffMinimized(false);
+    planner.setPlannerMessage?.({
+      type: 'info',
+      message: 'Rechner-Übergabe verworfen.',
+    });
+    restoreFocusAfterSizingHandoff();
+  }, []);
+
+  const showOnboardingWizard =
+    capabilities.canOpenOnboarding &&
+    (manualOnboardingOpen || (!hasOnboarded && !hasPendingHandoff && !handoffDismissed));
+
   const handleOnboardingComplete = useCallback(
     (outcome: OnboardingOutcome) => {
+      setManualOnboardingOpen(false);
       if (phoneChrome && (outcome === 'custom' || outcome === 'template')) {
         setActiveTab('canvas');
         setPhoneView('schaltplan');
@@ -838,9 +1069,7 @@ function PlannerShell() {
       {...{ [PHONE_SHELL_ATTRIBUTE]: phoneChrome ? 'true' : 'false' }}
       className={`planner-shell relative flex h-dvh min-h-0 w-full shrink-0 flex-col overflow-hidden bg-background font-sans ${focusMode ? 'planner-shell--focus' : ''} ${isDarkPlanner ? 'dark' : ''}`.trimEnd()}
     >
-      {!hasOnboarded && capabilities.canOpenOnboarding && (
-        <DynamicOnboardingWizard onComplete={handleOnboardingComplete} />
-      )}
+      {showOnboardingWizard && <DynamicOnboardingWizard onComplete={handleOnboardingComplete} />}
       <ConfirmDialogHost />
       <ProjectImportDialogShell />
       <ProjectLibraryModalShell />
@@ -869,7 +1098,10 @@ function PlannerShell() {
       */}
       {!phoneChrome && (
         <div data-testid="planner-desktop-chrome" className="flex shrink-0 flex-col">
-          <PlannerDashboard />
+          <PlannerDashboard
+            domainPanelId={canvasPanelId}
+            onActiveDomainTabIdChange={handleActiveCanvasDomainTabIdChange}
+          />
         </div>
       )}
       {phoneChrome && <PlannerPhoneHeader projectName={projectName} />}
@@ -915,6 +1147,8 @@ function PlannerShell() {
               onOpenDetail={openPhoneDetail}
               activeDomains={activeDomains}
               onToggleDomain={toggleDomain}
+              domainPanelId={canvasPanelId}
+              onActiveDomainTabIdChange={handleActiveCanvasDomainTabIdChange}
             />
           )}
           {/*
@@ -929,6 +1163,12 @@ function PlannerShell() {
           */}
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             <div
+              id={canvasPanelId}
+              role="tabpanel"
+              aria-labelledby={activeCanvasDomainTabId ?? undefined}
+              aria-label={
+                activeCanvasDomainTabId ? undefined : viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan'
+              }
               data-testid="planner-canvas-surface"
               className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
               inert={
@@ -974,8 +1214,12 @@ function PlannerShell() {
                 blieb davon 0×0 px (im Browser gemessen 2026-11-10). */}
             <ExpertPanel open={expertOpen} onOpenChange={setExpertOpen} phoneSheet={phoneChrome} />
             {phoneKabelplanOpen && (
-              <KabelplanDrawer
+              <DynamicKabelplanDrawer
                 phoneSheet
+                returnFocusRef={kabelplanTriggerRef}
+                onClose={() => {
+                  shouldRestoreKabelplanFocusRef.current = true;
+                }}
                 onSelectRowMobile={() => {
                   setKabelplanOpen?.(false);
                   setPhoneView('schaltplan');
@@ -997,7 +1241,25 @@ function PlannerShell() {
           </div>
 
           {/* Synchronisierter Kabelplan-Drawer unterhalb der Zeichenfläche */}
-          {!phoneChrome && canShowKabelplan && <KabelplanDrawer />}
+          {!phoneChrome && canShowKabelplan && (
+            <DynamicKabelplanDrawer
+              returnFocusRef={kabelplanTriggerRef}
+              onClose={() => {
+                shouldRestoreKabelplanFocusRef.current = true;
+              }}
+            />
+          )}
+
+          {/* Angedockte Rechner-Übergabe im Dokumentfluss über der Statuszeile */}
+          {!phoneChrome && showSizingHandoff && (
+            <DockedSizingHandoffBar
+              variant="docked-desktop"
+              handoff={sizingHandoff}
+              calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
+              onApply={handleApplySizingHandoff}
+              onDismiss={handleDismissSizingHandoff}
+            />
+          )}
 
           {/* Statuszeile unter der Zeichenfläche: Cursor, Zoom, Raster,
               Prüfstatus — wie in Konstruktionswerkzeugen üblich. In der
@@ -1072,11 +1334,23 @@ function PlannerShell() {
           Ansicht — in beiden Fällen schiebt er den Inhalt nach oben, statt ihn
           zu überdecken (Spec §5.3). Vorher lag er zusätzlich im Layer, und
           nach dem Schließen eines Blattes fehlte er in der Hülle. */}
+      {phoneChrome && showSizingHandoff && !handoffMinimized && (
+        <DockedSizingHandoffBar
+          variant="docked-mobile"
+          handoff={sizingHandoff}
+          calculatedSolarWatts={handoffDismissed ? 0 : calculatedSolarWatts}
+          onApply={handleApplySizingHandoff}
+          onDismiss={handleDismissSizingHandoff}
+          onMinimize={() => setHandoffMinimized(true)}
+        />
+      )}
+
       {phoneChrome && <PlannerPhoneMessageBar entryMessage={entryMessage} />}
 
       {phoneChrome && (
         <PlannerPhoneNav
           activeView={phoneView}
+          pendingHandoffCount={showSizingHandoff && handoffMinimized ? pendingHandoffCount : 0}
           // Ein Fußziel schließt offene Blätter (Katalog/Detail): Danach ist
           // genau die gewählte Ansicht sichtbar (Spec §7, „eine Ebene“).
           onSelectView={(view) => {
@@ -1084,6 +1358,9 @@ function PlannerShell() {
             setExpertOpen(false);
             setKabelplanOpen?.(false);
             setPhoneView(view);
+            if (view === 'schaltplan' && handoffMinimized) {
+              setHandoffMinimized(false);
+            }
           }}
         />
       )}

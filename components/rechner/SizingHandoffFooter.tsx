@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Link2 } from 'lucide-react';
 
+import { useClipboardCopy } from '@/components/planner/hooks/useClipboardCopy';
 import { buttonVariants } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 /**
@@ -14,7 +15,7 @@ import { cn } from '@/lib/utils';
  * Speichert das geprüfte Rechenergebnis über `onTransfer` im gemeinsamen
  * `useAppStore().sizingHandoff` und navigiert per Next.js `<Link>` direkt in
  * den Schaltplan (`/planer/`) — optional zusätzlich in den Dach-Planer
- * (`/tools/dach/`) sowie mit direkter Link-Kopierfunktion für die fünf
+ * (`/tools/dach/`) sowie mit direkter Link-Kopierfunktion für die sechs
  * elektrischen Rechner.
  */
 
@@ -25,6 +26,8 @@ export interface SizingHandoffFooterProps {
   summary: string;
   /** Primärer Link-Text (Standard: „In den Schaltplan übernehmen“). */
   primaryLabel?: string;
+  /** Deaktiviert die Übergabe in den Schaltplan (z. B. bei unvollständigen Eingaben). */
+  transferDisabled?: boolean;
   /** Optionale Sekundäraktion (z. B. vom Solarrechner in den Dach-Planer). */
   secondaryAction?: {
     label: string;
@@ -35,89 +38,95 @@ export interface SizingHandoffFooterProps {
   shareQuery?: string;
 }
 
+const HANDOFF_WRAP = 'h-auto min-h-11 max-w-full gap-1.5 py-2 text-left whitespace-normal';
+const PRIMARY_CLASS = cn(buttonVariants({ size: 'sm' }), HANDOFF_WRAP);
+const OUTLINE_CLASS = cn(buttonVariants({ variant: 'outline', size: 'sm' }), HANDOFF_WRAP);
+const ICON_CLASS = 'size-4 shrink-0';
+const ARROW_ICON = <ArrowRight className={ICON_CLASS} aria-hidden="true" />;
+
 export function SizingHandoffFooter({
   onTransfer,
   summary,
   primaryLabel = 'In den Schaltplan übernehmen',
+  transferDisabled = false,
   secondaryAction,
   shareQuery,
 }: SizingHandoffFooterProps) {
-  const [copied, setCopied] = useState(false);
-  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (resetTimerRef.current !== null) {
-        clearTimeout(resetTimerRef.current);
-      }
-    };
-  }, []);
+  const {
+    copiedTarget,
+    statusMessage: copyStatusMessage,
+    error: copyError,
+    fallbackText,
+    copy: copyToClipboard,
+  } = useClipboardCopy<'link'>(2000);
+  const copied = copiedTarget === 'link';
 
   const handleCopyLink = () => {
-    if (typeof window === 'undefined') return;
-    const normalizedQuery =
-      shareQuery === undefined
-        ? window.location.search
-        : shareQuery.startsWith('?') || shareQuery === ''
-          ? shareQuery
-          : `?${shareQuery}`;
-    const url = `${window.location.origin}${window.location.pathname}${normalizedQuery}`;
-
-    const markCopied = () => {
-      setCopied(true);
-      if (resetTimerRef.current !== null) {
-        clearTimeout(resetTimerRef.current);
-      }
-      resetTimerRef.current = setTimeout(() => {
-        setCopied(false);
-        resetTimerRef.current = null;
-      }, 2000);
-    };
-
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(url).then(markCopied, () => {
-        // Clipboard-Zugriff kann in restriktiven Browser-Kontexten verweigert werden.
-      });
-    }
+    const query = shareQuery && shareQuery[0] !== '?' ? `?${shareQuery}` : (shareQuery ?? '');
+    void copyToClipboard({
+      target: 'link',
+      text: `${location.origin}${location.pathname}${query}`,
+      statusMessage: 'Link in die Zwischenablage kopiert.',
+      errorMessage: 'Zwischenablage nicht verfügbar — Link manuell kopieren:',
+    });
   };
+
+  const CopyIcon = copied ? Check : Link2;
+  const primaryContent = (
+    <>
+      {primaryLabel}
+      {ARROW_ICON}
+    </>
+  );
 
   return (
     <div className="border-t border-rule pt-3">
+      <span aria-live="polite" aria-atomic="true" className="sr-only">
+        {copyStatusMessage}
+      </span>
       <p className="caption-xs text-ink-soft">{summary}</p>
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <Link
-          href="/planer/"
-          onClick={onTransfer}
-          className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'min-h-11 gap-1.5')}
-        >
-          {primaryLabel}
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </Link>
+        {transferDisabled ? (
+          <button type="button" disabled className={PRIMARY_CLASS}>
+            {primaryContent}
+          </button>
+        ) : (
+          <Link href="/planer/" onClick={onTransfer} className={PRIMARY_CLASS}>
+            {primaryContent}
+          </Link>
+        )}
         {secondaryAction && (
           <Link
             href={secondaryAction.href}
             onClick={secondaryAction.onTransfer ?? onTransfer}
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'min-h-11 gap-1.5')}
+            className={OUTLINE_CLASS}
           >
             {secondaryAction.label}
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            {ARROW_ICON}
           </Link>
         )}
         {shareQuery !== undefined && (
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'min-h-11 gap-1.5')}
-          >
-            {copied ? (
-              <Check className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Link2 className="h-4 w-4" aria-hidden="true" />
-            )}
-            <span>{copied ? 'Link kopiert' : 'Link kopieren'}</span>
+          <button type="button" onClick={handleCopyLink} className={OUTLINE_CLASS}>
+            <CopyIcon className={ICON_CLASS} aria-hidden="true" />
+            {`Link kopier${copied ? 't' : 'en'}`}
           </button>
         )}
       </div>
+      {copyError && (
+        <div role="alert" className="mt-3 space-y-1.5">
+          <p className="caption-xs font-medium text-signal">{copyError}</p>
+          {fallbackText && (
+            <Input
+              type="text"
+              readOnly
+              aria-label="Konfigurations-Link"
+              value={fallbackText}
+              onFocus={(e) => e.target.select()}
+              className="bg-bone font-mono text-xs!"
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

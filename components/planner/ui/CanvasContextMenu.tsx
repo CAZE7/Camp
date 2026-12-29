@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { usePlannerStore } from '../../../store/usePlannerStore';
+import { resolvePlannerDisabledReasons, selectPlannerCapabilities } from '../../../store/plannerCapabilities';
 import { getMemoizedSingleLineProjection } from '../../../lib/domain/singleLineProjection';
 import { requestFullFit } from '../../../lib/planner/viewportIntent';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
@@ -95,11 +96,20 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     selectedNodeIds.has(targetId) &&
     selectedDomainNodes.length > 1;
 
+  const capabilities = selectPlannerCapabilities({ readOnlyShare, viewMode, planView });
+  const canEditGraphElements = capabilities.canEditGraphElements;
+
   const canPaste =
-    !readOnlyShare &&
+    canEditGraphElements &&
     clipboardNodes.length > 0 &&
     (clipboardDomain === null || clipboardDomain === undefined || clipboardDomain === viewMode);
   const pasteDisabled = !canPaste;
+  const pasteTooltip = resolvePlannerDisabledReasons({
+    readOnlyShare,
+    viewMode,
+    planView,
+    canPaste,
+  }).paste;
   const fitViewDisabled = activeDomainNodes.length === 0;
   const clearSelectionDisabled = totalSelectedCount === 0;
 
@@ -164,6 +174,8 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     lockedWaypoints.length >= 2;
   const ref = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const pointerDownInsideRef = useRef(false);
+  const restoringFocusRef = useRef(false);
 
   const closeMenu = useCallback(
     (restoreFocus = false) => {
@@ -171,7 +183,12 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
       if (restoreFocus) {
         const target = previousFocusRef.current;
         if (target?.isConnected) {
-          target.focus();
+          restoringFocusRef.current = true;
+          try {
+            target.focus();
+          } finally {
+            restoringFocusRef.current = false;
+          }
         }
       }
     },
@@ -183,6 +200,18 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
     if (active instanceof HTMLElement && !ref.current?.contains(active)) {
       previousFocusRef.current = active;
     }
+  }, []);
+
+  useEffect(() => {
+    const resetPointerDown = () => {
+      pointerDownInsideRef.current = false;
+    };
+    window.addEventListener('pointerup', resetPointerDown, true);
+    window.addEventListener('pointercancel', resetPointerDown, true);
+    return () => {
+      window.removeEventListener('pointerup', resetPointerDown, true);
+      window.removeEventListener('pointercancel', resetPointerDown, true);
+    };
   }, []);
 
   // Capture: React Flow schluckt Escape auf dem Weg nach oben.
@@ -215,7 +244,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   useClampedPopoverPosition({
     open: true,
     onPosition: place,
-    repositionKey: `${state.targetType}:${state.targetId ?? ''}:${headerLabel ?? ''}:${deleteLabel}:${String(readOnlyShare)}:${String(pasteDisabled)}:${String(fitViewDisabled)}:${String(clearSelectionDisabled)}:${String(canResetRoute)}`,
+    repositionKey: `${state.targetType}:${state.targetId ?? ''}:${headerLabel ?? ''}:${deleteLabel}:${String(readOnlyShare)}:${String(canEditGraphElements)}:${String(pasteDisabled)}:${String(fitViewDisabled)}:${String(clearSelectionDisabled)}:${String(canResetRoute)}`,
   });
 
   useEffect(() => {
@@ -242,7 +271,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
 
   const deleteTarget = async () => {
     const store = usePlannerStore.getState();
-    if (store.readOnlyShare) return;
+    if (!selectPlannerCapabilities(store).canEditGraphElements) return;
     // Menü zuerst ohne Fokus-Rückgabe schließen: Die Rückfrage ist ein eigener
     // Dialog — Fokus darf nicht hinter das Modal zurückspringen.
     closeMenu(false);
@@ -323,7 +352,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   const duplicateTarget = () => {
     if (state.targetType !== 'node' || !state.targetId) return;
     const store = usePlannerStore.getState();
-    if (store.readOnlyShare) return;
+    if (!selectPlannerCapabilities(store).canEditGraphElements) return;
     if (ensureNodeSelectionForCommand(store, state.targetId)) {
       executePlannerEditCommand('duplicate');
     }
@@ -333,7 +362,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
   const copyTarget = () => {
     if (state.targetType !== 'node' || !state.targetId) return;
     const store = usePlannerStore.getState();
-    if (store.readOnlyShare) return;
+    if (!selectPlannerCapabilities(store).canEditGraphElements) return;
     if (ensureNodeSelectionForCommand(store, state.targetId)) {
       executePlannerEditCommand('copy');
     }
@@ -342,7 +371,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
 
   const pasteTarget = () => {
     const store = usePlannerStore.getState();
-    if (store.readOnlyShare) return;
+    if (!selectPlannerCapabilities(store).canEditGraphElements) return;
     executePlannerEditCommand('paste');
     closeMenu(true);
   };
@@ -392,7 +421,21 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         top: Math.max(VIEWPORT_MARGIN, state.y),
         width: MENU_WIDTH,
       }}
-      onKeyDown={(event) => handleMenuKeyDown(event, closeMenu)}
+      onPointerDownCapture={() => {
+        pointerDownInsideRef.current = true;
+      }}
+      onKeyDown={(event) =>
+        handleMenuKeyDown(event, closeMenu, {
+          horizontalGroupSelector: '[data-menu-horizontal-group="true"]',
+        })
+      }
+      onBlur={(event) => {
+        if (restoringFocusRef.current) return;
+        const nextFocused = event.relatedTarget as Node | null;
+        if (nextFocused && ref.current?.contains(nextFocused)) return;
+        if (nextFocused === null && pointerDownInsideRef.current) return;
+        closeMenu(false);
+      }}
     >
       {headerLabel && (
         <p
@@ -410,11 +453,17 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
               <p role="presentation" className="mb-1 text-xs font-semibold text-muted-foreground">
                 Fein verschieben
               </p>
-              <div className="grid grid-cols-3 gap-1" role="group" aria-label={nudgeGroupLabel}>
+              <div
+                className="grid grid-cols-3 gap-1"
+                role="group"
+                aria-label={nudgeGroupLabel}
+                data-menu-horizontal-group="true"
+              >
                 <span aria-hidden="true" />
                 <button
                   type="button"
                   role="menuitem"
+                  tabIndex={-1}
                   className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(0, -NUDGE_STEP)}
                   aria-label={`${nudgeTargetLabel} nach oben verschieben`}
@@ -425,6 +474,8 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <button
                   type="button"
                   role="menuitem"
+                  tabIndex={-1}
+                  data-menu-axis="horizontal"
                   className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(-NUDGE_STEP, 0)}
                   aria-label={`${nudgeTargetLabel} nach links verschieben`}
@@ -435,6 +486,8 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <button
                   type="button"
                   role="menuitem"
+                  tabIndex={-1}
+                  data-menu-axis="horizontal"
                   className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(NUDGE_STEP, 0)}
                   aria-label={`${nudgeTargetLabel} nach rechts verschieben`}
@@ -445,6 +498,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
                 <button
                   type="button"
                   role="menuitem"
+                  tabIndex={-1}
                   className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   onClick={() => nudgeTarget(0, NUDGE_STEP)}
                   aria-label={`${nudgeTargetLabel} nach unten verschieben`}
@@ -455,25 +509,33 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
               </div>
             </div>
           )}
-          {!readOnlyShare && state.targetType === 'node' && state.targetId && (
+          {canEditGraphElements && state.targetType === 'node' && state.targetId && (
             <>
-              <button type="button" role="menuitem" className={ITEM_CLASS} onClick={duplicateTarget}>
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                className={ITEM_CLASS}
+                onClick={duplicateTarget}
+              >
                 <CopyPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {duplicateLabel}
               </button>
-              <button type="button" role="menuitem" className={ITEM_CLASS} onClick={copyTarget}>
+              <button type="button" role="menuitem" tabIndex={-1} className={ITEM_CLASS} onClick={copyTarget}>
                 <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {copyLabel}
               </button>
             </>
           )}
-          {state.targetType === 'node' && state.targetId && (
+          {!capabilities.isReadOnly && state.targetType === 'node' && state.targetId && (
             <button
               type="button"
               role="menuitem"
+              tabIndex={-1}
               className={ITEM_CLASS}
               disabled={pasteDisabled}
               aria-disabled={pasteDisabled ? 'true' : undefined}
+              title={pasteTooltip}
               onClick={pasteTarget}
             >
               <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -481,25 +543,38 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
             </button>
           )}
           {canReconnectInInspector && (
-            <button type="button" role="menuitem" className={ITEM_CLASS} onClick={reconnectTarget}>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={ITEM_CLASS}
+              onClick={reconnectTarget}
+            >
               <ArrowLeftRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               Verbindung umhängen
             </button>
           )}
           {canResetRoute && (
-            <button type="button" role="menuitem" className={ITEM_CLASS} onClick={resetRouteTarget}>
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={ITEM_CLASS}
+              onClick={resetRouteTarget}
+            >
               <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
               Verlauf zurücksetzen
             </button>
           )}
-          <button type="button" role="menuitem" className={ITEM_CLASS} onClick={focusTarget}>
+          <button type="button" role="menuitem" tabIndex={-1} className={ITEM_CLASS} onClick={focusTarget}>
             <Crosshair className="h-4 w-4 shrink-0" aria-hidden="true" />
             Ansehen und markieren
           </button>
-          {!readOnlyShare && (
+          {canEditGraphElements && (
             <button
               type="button"
               role="menuitem"
+              tabIndex={-1}
               className={`${ITEM_BASE_CLASS} text-destructive`}
               onClick={() => void deleteTarget()}
             >
@@ -511,14 +586,16 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
         </>
       )}
 
-      {state.targetType === 'pane' && (
+      {!capabilities.isReadOnly && state.targetType === 'pane' && (
         <>
           <button
             type="button"
             role="menuitem"
+            tabIndex={-1}
             className={ITEM_CLASS}
             disabled={pasteDisabled}
             aria-disabled={pasteDisabled ? 'true' : undefined}
+            title={pasteTooltip}
             onClick={pasteTarget}
           >
             <ClipboardPaste className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -531,6 +608,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
       <button
         type="button"
         role="menuitem"
+        tabIndex={-1}
         className={ITEM_CLASS}
         disabled={fitViewDisabled}
         aria-disabled={fitViewDisabled ? 'true' : undefined}
@@ -545,6 +623,7 @@ export function CanvasContextMenu({ state, onClose }: { state: ContextMenuState;
       <button
         type="button"
         role="menuitem"
+        tabIndex={-1}
         className={ITEM_CLASS}
         disabled={clearSelectionDisabled}
         aria-disabled={clearSelectionDisabled ? 'true' : undefined}

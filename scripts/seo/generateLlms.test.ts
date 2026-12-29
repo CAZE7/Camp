@@ -1,14 +1,31 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { hydrateBeispielPage } from '../../components/seo/beispielAusVorlage';
+import { DACH_BOARDS } from '../../lib/pinterest/dachCatalog';
+import { PLANNER_TEMPLATES } from '../../lib/planner/templateCatalog';
 import {
   generateLlmsFullTxt,
   generateLlmsTopicBundles,
   generateLlmsTxt,
   LLMS_TOPIC_BUNDLES,
+  markdownPathForRoute,
 } from '../../lib/seo/llms';
+import { PIN_CARDS } from '../../lib/seo/pinCards';
+import { auditPinsRssExports } from './auditExport';
+import { checkEmptyMarkdownTables, checkUnexpandedTemplateTokens } from './checks';
 import { checkLlmsArtifacts, runGenerateLlms } from './generateLlms';
 
 const tempDirs: string[] = [];
@@ -24,8 +41,12 @@ function seedCheckedInLlmsFiles(
   transform: (content: string) => string = (value) => value
 ): void {
   writeFileSync(join(dir, 'llms.txt'), transform(generateLlmsTxt()), 'utf8');
-  writeFileSync(join(dir, 'llms-full.txt'), transform(generateLlmsFullTxt()), 'utf8');
-  for (const bundle of generateLlmsTopicBundles()) {
+  writeFileSync(
+    join(dir, 'llms-full.txt'),
+    transform(generateLlmsFullTxt(undefined, hydrateBeispielPage)),
+    'utf8'
+  );
+  for (const bundle of generateLlmsTopicBundles(undefined, hydrateBeispielPage)) {
     writeFileSync(join(dir, bundle.fileName), transform(bundle.content), 'utf8');
   }
 }
@@ -41,8 +62,10 @@ describe('scripts/seo/generateLlms --check', () => {
   it('besteht bei übereinstimmenden llms-Dateien und ignoriert fehlende/zusätzliche Build-Artefakte', () => {
     const dir = createTempDir();
     seedCheckedInLlmsFiles(dir);
-    // Ignorierte Build-Artefakte wie rss.xml oder *.md dürfen --check nicht beeinflussen.
+    // Ignorierte Build-Artefakte wie rss.xml, pins/rss.xml oder *.md dürfen --check nicht beeinflussen.
     writeFileSync(join(dir, 'rss.xml'), 'stale-untracked-rss', 'utf8');
+    mkdirSync(join(dir, 'pins'), { recursive: true });
+    writeFileSync(join(dir, 'pins', 'rss.xml'), 'stale-untracked-pins-rss', 'utf8');
     writeFileSync(join(dir, 'extra.md'), '# untracked', 'utf8');
 
     const check = checkLlmsArtifacts(dir);
@@ -64,6 +87,7 @@ describe('scripts/seo/generateLlms --check', () => {
     expect(err.join('')).toBe('');
     expect(existsSync(join(dir, '.well-known'))).toBe(false);
     expect(readFileSync(join(dir, 'rss.xml'), 'utf8')).toBe('stale-untracked-rss');
+    expect(readFileSync(join(dir, 'pins', 'rss.xml'), 'utf8')).toBe('stale-untracked-pins-rss');
   });
 
   it('meldet bei CRLF-Zeilenenden auf der Platte keinen Fehlalarm', () => {
@@ -78,7 +102,7 @@ describe('scripts/seo/generateLlms --check', () => {
     const dir = createTempDir();
     seedCheckedInLlmsFiles(dir);
     const driftedIndex = `${generateLlmsTxt()}\n<!-- drift -->\n`;
-    const validFull = generateLlmsFullTxt();
+    const validFull = generateLlmsFullTxt(undefined, hydrateBeispielPage);
     writeFileSync(join(dir, 'llms.txt'), driftedIndex, 'utf8');
 
     const out: string[] = [];
@@ -151,5 +175,87 @@ describe('scripts/seo/generateLlms --check', () => {
       expect(existsSync(join(dir, bundle.fileName))).toBe(true);
       expect(log).toContain(bundle.fileName);
     }
+    expect(existsSync(join(dir, 'pins', 'rss.xml'))).toBe(true);
+    expect(log).toContain(join(dir, 'pins', 'rss.xml'));
+    const aggregatePinsRss = readFileSync(join(dir, 'pins', 'rss.xml'), 'utf8');
+    expect(aggregatePinsRss).toContain('xmlns:media="http://search.yahoo.com/mrss/"');
+    expect(aggregatePinsRss).not.toContain('length="0"');
+
+    let totalBoardPins = 0;
+    for (const board of DACH_BOARDS) {
+      const boardRssPath = join(dir, 'pins', 'rss', `${board.slug}.xml`);
+      expect(existsSync(boardRssPath), boardRssPath).toBe(true);
+      const boardXml = readFileSync(boardRssPath, 'utf8');
+      expect(boardXml).not.toContain('length="0"');
+      totalBoardPins += (boardXml.match(/<item>/g) ?? []).length;
+    }
+    expect(totalBoardPins).toBe(51);
+
+    const firstCard = PIN_CARDS[0]!;
+    const expectedFirstSize = statSync(join('public', 'pins', firstCard.filename)).size;
+    expect(aggregatePinsRss).toContain(`length="${expectedFirstSize}"`);
+
+    const fullContent = readFileSync(join(dir, 'llms-full.txt'), 'utf8');
+    const elektrikContent = readFileSync(join(dir, 'llms-elektrik.txt'), 'utf8');
+    const beispieleContent = readFileSync(join(dir, 'llms-beispiele.txt'), 'utf8');
+    expect(checkUnexpandedTemplateTokens(join(dir, 'llms-full.txt'), fullContent)).toEqual([]);
+    expect(checkEmptyMarkdownTables(join(dir, 'llms-full.txt'), fullContent)).toEqual([]);
+    expect(checkUnexpandedTemplateTokens(join(dir, 'llms-elektrik.txt'), elektrikContent)).toEqual([]);
+    expect(checkEmptyMarkdownTables(join(dir, 'llms-elektrik.txt'), elektrikContent)).toEqual([]);
+    expect(checkUnexpandedTemplateTokens(join(dir, 'llms-beispiele.txt'), beispieleContent)).toEqual([]);
+    expect(checkEmptyMarkdownTables(join(dir, 'llms-beispiele.txt'), beispieleContent)).toEqual([]);
+
+    for (const template of PLANNER_TEMPLATES) {
+      expect(template.detailPath).toBeDefined();
+      const mdPath = join(dir, markdownPathForRoute(template.detailPath!).replace(/^\/+/, ''));
+      expect(existsSync(mdPath), mdPath).toBe(true);
+      const mdContent = readFileSync(mdPath, 'utf8');
+      expect(checkUnexpandedTemplateTokens(mdPath, mdContent)).toEqual([]);
+      expect(checkEmptyMarkdownTables(mdPath, mdContent)).toEqual([]);
+    }
+
+    expect(
+      checkUnexpandedTemplateTokens(
+        'llms-beispiele.txt',
+        `${beispieleContent}\nVerbrauch: {{tagesWh}} Wh`
+      ).map((finding) => finding.rule)
+    ).toEqual(['llms-platzhalter']);
+    expect(
+      checkEmptyMarkdownTables(
+        'llms-beispiele.txt',
+        `${beispieleContent}\n| Bauteil | Wert |\n| --- | --- |\n`
+      ).map((finding) => finding.rule)
+    ).toEqual(['markdown-tabelle-leer']);
+  });
+
+  it('auditPinsRssExports besteht bei synchronen Feeds und schlägt bei fehlendem Board-Feed, Drift oder 0-Byte-Enclosure fehl', () => {
+    const outDir = createTempDir('audit-pins-rss-');
+    mkdirSync(join(outDir, 'pins'), { recursive: true });
+    for (const card of PIN_CARDS) {
+      copyFileSync(join('public', 'pins', card.filename), join(outDir, 'pins', card.filename));
+    }
+
+    expect(
+      runGenerateLlms([], {
+        publicDir: outDir,
+        pinsDir: join(outDir, 'pins'),
+        stdout: () => undefined,
+      })
+    ).toBe(0);
+
+    expect(auditPinsRssExports(outDir, '')).toEqual([]);
+
+    // Zero-byte enclosure triggers both enclosure and drift findings
+    const firstBoardPath = join(outDir, 'pins', 'rss', `${DACH_BOARDS[0]!.slug}.xml`);
+    const originalBoardXml = readFileSync(firstBoardPath, 'utf8');
+    writeFileSync(firstBoardPath, originalBoardXml.replace(/length="\d+"/, 'length="0"'), 'utf8');
+    const zeroFindings = auditPinsRssExports(outDir, '');
+    expect(zeroFindings.map((finding) => finding.rule)).toContain('pins-rss-enclosure');
+    expect(zeroFindings.map((finding) => finding.rule)).toContain('pins-board-rss-drift');
+
+    // Missing board feed fails with pins-board-rss-fehlt
+    rmSync(firstBoardPath);
+    const missingFindings = auditPinsRssExports(outDir, '');
+    expect(missingFindings.map((finding) => finding.rule)).toContain('pins-board-rss-fehlt');
   });
 });

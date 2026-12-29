@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { DACH_BOARDS } from '@/lib/pinterest/dachCatalog';
 import { INDEXNOW_KEY, INDEXNOW_KEY_FILE, INDEXNOW_KEY_PATH } from '@/lib/seo/indexnow';
 import { LLMS_TOPIC_BUNDLE_PATHS } from '@/lib/seo/llms';
 import { ROBOTS_ALLOW, ROBOTS_DISALLOW, robotsAllows, robotsExportViolations } from '@/lib/seo/robotsPolicy';
 import { siteUrl } from '@/lib/site';
 
 import robots from './robots';
+
+const PINS_BOARD_RSS_PATHS = DACH_BOARDS.map((board) => `/pins/rss/${board.slug}.xml`);
 
 describe('robots', () => {
   const rules = robots().rules;
@@ -47,6 +50,10 @@ describe('robots', () => {
     }
     expect(robotsAllows('/.well-known/llms.txt')).toBe(true);
     expect(robotsAllows('/rss.xml')).toBe(true);
+    expect(robotsAllows('/pins/rss.xml')).toBe(true);
+    for (const boardRssPath of PINS_BOARD_RSS_PATHS) {
+      expect(robotsAllows(boardRssPath)).toBe(true);
+    }
     expect(robotsAllows('/robots.txt')).toBe(true);
     expect(robotsAllows(INDEXNOW_KEY_PATH)).toBe(true);
     expect(robotsAllows('/sitemap.xml')).toBe(true);
@@ -72,6 +79,8 @@ describe('robots', () => {
         ...LLMS_TOPIC_BUNDLE_PATHS,
         '/.well-known/llms.txt',
         '/rss.xml',
+        '/pins/rss.xml',
+        ...PINS_BOARD_RSS_PATHS,
         '/index.md',
         '/camper-elektrik/kabelquerschnitt.md',
         '/robots.txt',

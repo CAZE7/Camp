@@ -17,6 +17,7 @@ const ALL_REASONS: readonly ConnectionRejectionReason[] = [
   'polarity-mismatch',
   'solar-requires-mppt',
   'incompatible-battery-chemistry',
+  'incompatible-battery-voltage',
   'busbar-short-circuit',
   'ac-dual-source-backfeed',
   'duplicate-edge',

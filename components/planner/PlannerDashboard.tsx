@@ -15,7 +15,7 @@ import { PlannerMenubar, PlannerPhoneMenu } from './ui/PlannerMenubar';
 import { PlannerToolbar } from './ui/PlannerToolbar';
 import { SaveIndicator } from './ui/SaveIndicator';
 import { WarningCenter } from './ui/WarningCenter';
-import { PlannerMessageSlot, type PlannerMessage } from './ui/PlannerMessageSlot';
+import { PlannerMessageSlot, useDialogOpen, type PlannerMessage } from './ui/PlannerMessageSlot';
 import { PHONE_CHROME_QUERY } from './ui/breakpoints';
 import { canOpenOverlay } from './ui/overlayRoute';
 import { VerificationSeal } from './ui/VerificationSeal';
@@ -37,15 +37,34 @@ export { warningDedupeKey };
 /** Eine Meldung im Meldungsplatz (siehe `ui/PlannerMessageSlot.tsx`). */
 type ActionFeedback = PlannerMessage;
 
-export function PlannerDashboard() {
+export interface PlannerDashboardProps {
+  domainPanelId?: string;
+  onActiveDomainTabIdChange?: (tabId: string | null) => void;
+}
+
+export function PlannerDashboard({ domainPanelId, onActiveDomainTabIdChange }: PlannerDashboardProps = {}) {
   return (
     <WithPlannerValidation>
-      {(validation) => <PlannerDashboardContent validation={validation} />}
+      {(validation) => (
+        <PlannerDashboardContent
+          validation={validation}
+          domainPanelId={domainPanelId}
+          onActiveDomainTabIdChange={onActiveDomainTabIdChange}
+        />
+      )}
     </WithPlannerValidation>
   );
 }
 
-function PlannerDashboardContent({ validation }: { validation: PlannerValidationState }) {
+function PlannerDashboardContent({
+  validation,
+  domainPanelId,
+  onActiveDomainTabIdChange,
+}: {
+  validation: PlannerValidationState;
+  domainPanelId?: string;
+  onActiveDomainTabIdChange?: (tabId: string | null) => void;
+}) {
   // EINE Meldung für den ganzen Planer (Meldungsplatz): Aktionsmeldungen und
   // Einstiegstext schreiben in denselben Store-Eintrag. Kein zweiter Kanal.
   const feedback = usePlannerStore((state) => state.plannerMessage) as ActionFeedback | null;
@@ -192,19 +211,10 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
   /**
    * Ein sichtbarer modaler Dialog hat Vorrang (Overlay-Regel 1 und 3): Der
    * Meldungsplatz zeichnet dann nichts, damit kein Toast über einem
-   * Bestätigungsdialog klebt. Beobachtet wird das DOM — Dialoge kommen aus
-   * vielen Komponenten (`AccessibleDialog`, `ConfirmDialog`, BoM, Review) und
-   * melden sich bewusst nicht über die Route, weil sie ihre Vorgängerebene
-   * beim Schließen wiederherstellen.
+   * Bestätigungsdialog klebt. Der Zustand kommt direkt aus dem gemeinsamen
+   * `AccessibleDialog`-Stapel über `useDialogOpen()`.
    */
-  const [dialogOpen, setDialogOpen] = useState(false);
-  useEffect(() => {
-    const sync = () => setDialogOpen(document.querySelector('[role="dialog"]') !== null);
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: false });
-    return () => observer.disconnect();
-  }, []);
+  const dialogOpen = useDialogOpen();
 
   const activeProjectTitle = useProjectLibraryStore(selectActiveProjectTitle);
   const openProjectsModal = useProjectLibraryStore((state) => state.openModal);
@@ -222,6 +232,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         onOpenMenu={(menu) => setOpenMenu(menu)}
         onOpenProjects={openProjectsModal}
         projectsDisabled={!capabilities.canSwitchProject}
+        projectsDisabledReason={actions.disabledReasons.projects}
         status={
           <span className="hidden items-center gap-2 sm:flex">
             {/* B-12 (QA-Bericht): Die Kopfzeile zählt die Ansicht, die offen ist —
@@ -255,8 +266,11 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
         onLoadTemplate={actions.loadTemplate}
         onOpenEblWizard={actions.openEblWizard}
         readOnly={!capabilities.canMutatePlan}
+        disabledReasons={actions.disabledReasons}
         viewMode={viewMode}
         onSelectViewMode={setViewMode}
+        domainPanelId={domainPanelId}
+        onActiveDomainTabIdChange={onActiveDomainTabIdChange}
         planView={planView}
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode(!focusMode)}
@@ -270,6 +284,7 @@ function PlannerDashboardContent({ validation }: { validation: PlannerValidation
             menus={actions.menus}
             onOpenProjects={openProjectsModal}
             projectsDisabled={!capabilities.canSwitchProject}
+            projectsDisabledReason={actions.disabledReasons.projects}
           />
         }
         statusArea={

@@ -10,7 +10,9 @@ import {
   cableLoopResistanceOhm,
   internalResistanceMilliOhmOf,
   isFuseType,
+  isFuseTypeRatedForCurrent,
   isFuseTypeRatedForVoltage,
+  maxCurrentAOfFuseType,
   maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
 } from './shortCircuit';
@@ -336,6 +338,37 @@ describe('DOM-002 — Abschaltvermögen der Sicherung', () => {
     // Expliziter Datenblattwert überschreibt die Tabelle auch bei 51,2 V
     expect(breakingCapacityAOf('mega', 5000, 51.2)).toBe(5000);
   });
+
+  it('Katalog-Nennstromgrenzen (minCurrentA/maxCurrentA) lehnen nicht existierende Bauform-Nennströme ab', () => {
+    // Jede Bauform trägt gültige, geordnete Katalog-Stromgrenzen
+    for (const ft of ['ato', 'midi', 'mega', 'anl', 'mrbf', 'classT'] as const) {
+      expect(FUSE_SPECS[ft].minCurrentA).toBeGreaterThan(0);
+      expect(FUSE_SPECS[ft].maxCurrentA).toBeGreaterThanOrEqual(FUSE_SPECS[ft].minCurrentA);
+      expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].minCurrentA)).toBe(true);
+      expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].maxCurrentA)).toBe(true);
+      expect(isFuseTypeRatedForCurrent(ft, FUSE_SPECS[ft].maxCurrentA + 1)).toBe(false);
+    }
+
+    // Reale Fehlstempel, die früher vergeben wurden, werden strikt abgelehnt
+    expect(isFuseTypeRatedForCurrent('anl', 5)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('anl', 10)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('anl', 35)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('mrbf', 15)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('mrbf', 30)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('mega', 25)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('mega', 40)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('midi', 20)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('midi', 30)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('ato', 40)).toBe(true);
+    expect(isFuseTypeRatedForCurrent('ato', 50)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('classT', 15)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('classT', 100)).toBe(true);
+
+    // Ungültige Eingaben
+    expect(isFuseTypeRatedForCurrent('unknown', 30)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('ato', 0)).toBe(false);
+    expect(isFuseTypeRatedForCurrent('ato', Number.NaN)).toBe(false);
+  });
 });
 
 describe('DOM-002 — Regelanker begründet die Bauformwahl', () => {
@@ -462,5 +495,72 @@ describe('Spannungsskalierung des Batterie-Innenwiderstands (24 V / 48 V)', () =
     const ik = bankShortCircuitCurrentA(parallel48);
     expect(ik).toBeCloseTo(8533.33, 1);
     expect(ik!).toBeLessThan(breakingCapacityAOf('classT', undefined, 51.2)!);
+  });
+});
+
+describe('bank-scoped short-circuit helpers (starter & house bankId)', () => {
+  it('wertet Starter- und Aufbaubank in einem Dual-Voltage-Plan unabhängig über bankId aus', () => {
+    const starter = battery('starter', {
+      role: 'starter',
+      capacity: 80,
+      chemistry: 'AGM',
+      nominalVoltage: 12,
+    });
+    const house = battery('house', {
+      role: 'house',
+      capacity: 100,
+      chemistry: 'LiFePO4',
+      nominalVoltage: 51.2,
+    });
+    const nodes = [starter, house];
+
+    // Starterbank: 80 Ah AGM @ 12 V → Ri = 5 × (100/80) = 6,25 mΩ → Ik = 12 / 0,00625 = 1920 A
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:starter')).toBeCloseTo(6.25, 6);
+    expect(bankShortCircuitCurrentA(nodes, 12, undefined, 'bank:starter')).toBeCloseTo(1920, 4);
+    expect(shortCircuitAtFuseA(nodes, 0, 16, 12, undefined, 'bank:starter')).toBeCloseTo(1920, 4);
+    expect(shortCircuitAtFuseA(nodes, 0.3, 1.5, 12, undefined, 'bank:starter')!).toBeLessThan(1000);
+
+    // Aufbaubank: 100 Ah LiFePO4 @ 51,2 V → Ri = 3 × (51,2/12,8) = 12 mΩ → Ik = 51,2 / 0,012 ≈ 4266,67 A
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:house')).toBeCloseTo(12, 6);
+    expect(bankShortCircuitCurrentA(nodes, 51.2, undefined, 'bank:house')).toBeCloseTo(4266.67, 1);
+    // Ohne bankId bleibt die bestehende Hausbank-Semantik unverändert
+    expect(bankShortCircuitCurrentA(nodes, 51.2)).toBeCloseTo(4266.67, 1);
+  });
+
+  it('liefert null für unbekannte oder unassigned bankId', () => {
+    const b1 = battery('b1', { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 });
+    const b2 = battery('b2', { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 });
+    const nodes = [b1, b2];
+
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:missing')).toBeNull();
+    expect(bankShortCircuitCurrentA(nodes, 12.8, undefined, 'bank:missing')).toBeNull();
+    expect(shortCircuitAtFuseA(nodes, 0, 16, 12.8, undefined, 'bank:missing')).toBeNull();
+
+    // Beide Aufbaubatterien ohne gemeinsame bankId sind unassigned → null
+    expect(bankEquivalentRiMilliOhm(nodes, undefined, 'bank:b1')).toBeNull();
+    expect(bankShortCircuitCurrentA(nodes, 12.8, undefined, 'bank:b1')).toBeNull();
+    expect(shortCircuitAtFuseA(nodes, 0, 16, 12.8, undefined, 'bank:b1')).toBeNull();
+  });
+});
+
+describe('FUSE_SPECS — Nennstrom-Obergrenzen je Bauform', () => {
+  it('definiert belegte Hersteller-Obergrenzen für alle Bauformen', () => {
+    expect(FUSE_SPECS.ato.maxCurrentA).toBe(40);
+    expect(FUSE_SPECS.midi.maxCurrentA).toBe(200);
+    expect(FUSE_SPECS.mega.maxCurrentA).toBe(500);
+    expect(FUSE_SPECS.anl.maxCurrentA).toBe(500);
+    expect(FUSE_SPECS.mrbf.maxCurrentA).toBe(300);
+    expect(FUSE_SPECS.classT.maxCurrentA).toBe(400);
+  });
+
+  it('maxCurrentAOfFuseType liefert den Katalogwert oder null bei unbekannter Bauform', () => {
+    expect(maxCurrentAOfFuseType('ato')).toBe(40);
+    expect(maxCurrentAOfFuseType('midi')).toBe(200);
+    expect(maxCurrentAOfFuseType('mega')).toBe(500);
+    expect(maxCurrentAOfFuseType('anl')).toBe(500);
+    expect(maxCurrentAOfFuseType('mrbf')).toBe(300);
+    expect(maxCurrentAOfFuseType('classT')).toBe(400);
+    expect(maxCurrentAOfFuseType('unbekannt')).toBeNull();
+    expect(maxCurrentAOfFuseType(undefined)).toBeNull();
   });
 });

@@ -51,6 +51,8 @@ export const PLAN_FIELDS = [
   'waterNodes',
   'waterEdges',
   'season',
+  'energyBalanceRegionId',
+  'energyBalanceMonth',
   'vehicleTemplateId',
 ] as const;
 /**
@@ -91,6 +93,8 @@ function pickPersistedReferences(state: PlannerState): Partial<PlannerState> {
   return {
     viewMode: state.viewMode,
     season: state.season,
+    energyBalanceRegionId: state.energyBalanceRegionId,
+    energyBalanceMonth: state.energyBalanceMonth,
     vehicleTemplateId: state.vehicleTemplateId,
     nodes: state.nodes,
     edges: state.edges,
@@ -385,4 +389,11 @@ export function restorePlannerRecoverySnapshot(entry: PlannerRecoveryEntry): Res
 }
 
 export type { PlannerState } from './slices/types';
-export { getDerivedSystemState, plannerGraphSignature } from './slices/graphInternals';
+export type { DcVoltageElementTarget, ElectricalSnapshot } from './slices/graphInternals';
+export {
+  getDerivedSystemState,
+  getElectricalSnapshot,
+  getSnapshotCumulativeDrop,
+  plannerGraphSignature,
+  resolveDcVoltageForElement,
+} from './slices/graphInternals';

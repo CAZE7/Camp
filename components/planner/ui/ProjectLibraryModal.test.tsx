@@ -12,11 +12,15 @@ import { usePlannerStore } from '../../../store/usePlannerStore';
 import type { PlannerMenus } from '../hooks/usePlannerActions';
 import { PlannerMenubar, PlannerPhoneMenu } from './PlannerMenubar';
 import { ProjectLibraryModal } from './ProjectLibraryModal';
+import { ConfirmDialogHost, type ConfirmDialogOptions } from '../../ui/ConfirmDialog';
 
-const requestConfirm = vi.fn((_message: string): Promise<boolean> => Promise.resolve(true));
+const requestConfirm = vi.fn((_message: string, _options?: ConfirmDialogOptions): Promise<boolean> =>
+  Promise.resolve(true)
+);
 
-vi.mock('../../ui/ConfirmDialog', () => ({
-  requestConfirm: (message: string) => requestConfirm(message),
+vi.mock('../../ui/ConfirmDialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../ui/ConfirmDialog')>()),
+  requestConfirm: (message: string, options?: ConfirmDialogOptions) => requestConfirm(message, options),
 }));
 
 function createMemoryStorage(): MinimalStorage {
@@ -241,5 +245,89 @@ describe('ProjectLibraryModal — CRUD, Tastatur und Fallback', () => {
       INDEXEDDB_FALLBACK_NOTICE
     );
     expect(screen.getByTestId('project-create-btn')).toBeDisabled();
+  });
+
+  it('hält den Fokus nach bestätigtem Projekt-Löschen innerhalb des Modals (nächste Zeile, vorherige Zeile, Neues-Projekt-Button)', async () => {
+    const actualConfirm =
+      await vi.importActual<typeof import('../../ui/ConfirmDialog')>('../../ui/ConfirmDialog');
+    requestConfirm.mockImplementation((message, options) => actualConfirm.requestConfirm(message, options));
+
+    // Drei Projekte anlegen: p1 (aktiv), p2, p3
+    const p1Id = useProjectLibraryStore.getState().activeProjectId!;
+    const p2 = await useProjectLibraryStore.getState().duplicateProject(p1Id);
+    expect(p2).not.toBeNull();
+    const p3 = await useProjectLibraryStore.getState().duplicateProject(p1Id);
+    expect(p3).not.toBeNull();
+
+    useProjectLibraryStore.getState().openModal();
+    render(
+      <main id="main" tabIndex={-1}>
+        <ProjectLibraryModal />
+        <ConfirmDialogHost />
+      </main>
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Projekte' });
+    const getRenderedOrder = () =>
+      Array.from(dialog.querySelectorAll<HTMLElement>('[data-testid^="project-item-"]')).map((el) =>
+        el.getAttribute('data-testid')!.replace('project-item-', '')
+      );
+
+    // 1) Abbrechen gibt Fokus an den ursprünglichen Löschen-Button zurück
+    const initialOrder = getRenderedOrder();
+    expect(initialOrder).toHaveLength(3);
+    const firstRowDelete = screen.getByTestId(`project-delete-${initialOrder[0]!}`);
+    firstRowDelete.focus();
+    fireEvent.click(firstRowDelete);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Bitte bestätigen' })).not.toBeInTheDocument()
+    );
+    expect(firstRowDelete).toHaveFocus();
+
+    // 2) Erste Zeile löschen -> Fokus wandert zur nächsten überlebenden Zeile im Modal
+    const nextRowId = initialOrder[1]!;
+    fireEvent.click(firstRowDelete);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(useProjectLibraryStore.getState().projects).toHaveLength(2);
+      expect(screen.getByTestId(`project-rename-${nextRowId}`)).toHaveFocus();
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+
+    // 3) Letzte Zeile von zweien löschen -> Fokus wandert zur vorherigen überlebenden Zeile
+    const twoRowOrder = getRenderedOrder();
+    expect(twoRowOrder).toHaveLength(2);
+    const lastRowDelete = screen.getByTestId(`project-delete-${twoRowOrder[1]!}`);
+    const prevRowId = twoRowOrder[0]!;
+    lastRowDelete.focus();
+    fireEvent.click(lastRowDelete);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(useProjectLibraryStore.getState().projects).toHaveLength(1);
+      expect(screen.getByTestId(`project-rename-${prevRowId}`)).toHaveFocus();
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+
+    // 4) Einziges verbliebenes Projekt löschen -> Fokus wandert zum „Neues Projekt“-Button
+    const onlyRowId = getRenderedOrder()[0]!;
+    const onlyRowDelete = screen.getByTestId(`project-delete-${onlyRowId}`);
+    onlyRowDelete.focus();
+    fireEvent.click(onlyRowDelete);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('project-create-btn')).toHaveFocus();
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

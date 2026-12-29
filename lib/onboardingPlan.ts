@@ -521,6 +521,15 @@ export function buildVehicleOnboardingPlan(selection: OnboardingSelection): Buil
     coreAndSourceItems.push(`${inverterWatts}W 230V-Wechselrichter`);
   }
 
+  if (selection.sources.landstrom || inverterWatts > 0) {
+    nodes.push({
+      id: 'ground-1',
+      type: 'ground',
+      position: { x: 420, y: 700 },
+      data: { label: 'Massepunkt' },
+    });
+  }
+
   coreAndSourceItems.push('Plus/Minus Busbar & Smart Shunt', 'Sicherungskasten');
 
   const consumerItems: string[] = [];

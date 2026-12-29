@@ -1,3 +1,4 @@
+import { createRef } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edge } from '@xyflow/react';
@@ -150,12 +151,29 @@ describe('KabelplanDrawer', () => {
     render(<KabelplanDrawer />);
 
     const row = screen.getByTestId('kabelplan-row-e-dc-fridge');
-    fireEvent.click(row);
+    expect(row).not.toHaveAttribute('aria-selected');
+    expect(row).not.toHaveAttribute('tabindex');
+
+    const selectButton = screen.getByTestId('kabelplan-select-e-dc-fridge');
+    expect(selectButton).toHaveAttribute('aria-pressed', 'false');
+    expect(selectButton.className).toContain('min-h-11');
+
+    // Klick auf den expliziten Zeilenauswahl-Button löst handleSelectRow genau einmal aus (stopPropagation).
+    fireEvent.click(selectButton);
 
     expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-dc-fridge');
     expect(row).toHaveAttribute('data-selected', 'true');
-    expect(row).toHaveAttribute('aria-selected', 'true');
+    expect(selectButton).toHaveAttribute('aria-pressed', 'true');
     expect(focusListener).toHaveBeenCalledTimes(1);
+
+    // Zeigerklick direkt auf die Tabellenzeile funktioniert weiterhin für Mausnutzer.
+    const mainRow = screen.getByTestId('kabelplan-row-e-dc-main');
+    fireEvent.click(mainRow);
+    expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-dc-main');
+    expect(mainRow).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByTestId('kabelplan-select-e-dc-main')).toHaveAttribute('aria-pressed', 'true');
+    expect(selectButton).toHaveAttribute('aria-pressed', 'false');
+    expect(focusListener).toHaveBeenCalledTimes(2);
 
     // Canvas-Selektion einer anderen Kante hebt die zugehörige Zeile hervor und scrollt sie hinein.
     const acRow = screen.getByTestId('kabelplan-row-e-ac');
@@ -165,6 +183,7 @@ describe('KabelplanDrawer', () => {
       usePlannerStore.getState().setSelectedEdges([edgesFixture[3]!]);
     });
     expect(acRow).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByTestId('kabelplan-select-e-ac')).toHaveAttribute('aria-pressed', 'true');
     expect(scrollSpy).toHaveBeenCalled();
 
     window.removeEventListener('planner-focus-element', focusListener);
@@ -223,25 +242,123 @@ describe('KabelplanDrawer', () => {
     expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-fridge')?.data?.crossSection).toBe(6);
   });
 
-  it('unterstützt Tastatur-Resize, 44-px-Touch-Ziele und öffnet den Druckbericht über den BOM-Dialog', () => {
+  it('unterstützt Tastatur-Resize, Ein-Zeiger-Höhenschritte, 44-px-Touch-Ziele und öffnet den Druckbericht über den BOM-Dialog', () => {
     const bomListener = vi.fn();
     window.addEventListener('show-bom-modal', bomListener);
-    render(<KabelplanDrawer />);
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 1000 });
+    try {
+      render(<KabelplanDrawer />);
 
-    const handle = screen.getByTestId('kabelplan-resize-handle');
-    const initialVal = Number(handle.getAttribute('aria-valuenow'));
-    fireEvent.keyDown(handle, { key: 'ArrowUp' });
-    expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThan(initialVal);
+      const drawer = screen.getByTestId('kabelplan-drawer');
+      const handle = screen.getByTestId('kabelplan-resize-handle');
+      const initialVal = Number(handle.getAttribute('aria-valuenow'));
+      fireEvent.keyDown(handle, { key: 'ArrowUp' });
+      const afterArrowUp = Number(handle.getAttribute('aria-valuenow'));
+      expect(afterArrowUp).toBe(initialVal + 24);
 
-    const printBtn = screen.getByTestId('kabelplan-print-report');
-    expect(printBtn.className).toContain('min-h-11');
-    fireEvent.click(printBtn);
-    expect(bomListener).toHaveBeenCalledTimes(1);
+      const heightGroup = screen.getByRole('group', { name: 'Höhe des Kabelplans' });
+      const increaseBtn = within(heightGroup).getByTestId('kabelplan-height-increase');
+      const decreaseBtn = within(heightGroup).getByTestId('kabelplan-height-decrease');
+      expect(increaseBtn).toHaveAttribute('aria-label', 'Kabelplan vergrößern');
+      expect(decreaseBtn).toHaveAttribute('aria-label', 'Kabelplan verkleinern');
+      expect(increaseBtn.className).toContain('min-h-11');
+      expect(increaseBtn.className).toContain('min-w-11');
+      expect(decreaseBtn.className).toContain('min-h-11');
+      expect(decreaseBtn.className).toContain('min-w-11');
 
-    fireEvent.click(screen.getByTestId('kabelplan-close'));
-    expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
+      fireEvent.click(increaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(afterArrowUp + 48);
+      expect(drawer.style.height).toBe(`${afterArrowUp + 48}px`);
 
-    window.removeEventListener('show-bom-modal', bomListener);
+      fireEvent.click(decreaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(afterArrowUp);
+      expect(drawer.style.height).toBe(`${afterArrowUp}px`);
+
+      const printBtn = screen.getByTestId('kabelplan-print-report');
+      expect(printBtn.className).toContain('min-h-11');
+      fireEvent.click(printBtn);
+      expect(bomListener).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByTestId('kabelplan-close'));
+      expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        writable: true,
+        value: originalInnerHeight,
+      });
+      window.removeEventListener('show-bom-modal', bomListener);
+    }
+  });
+
+  it('klemmt Ein-Zeiger-Höhenschritte an MIN/MAX, setzt aria-disabled ohne Fokusverlust und behandelt sehr niedrige Viewports', () => {
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 800 });
+    try {
+      const { unmount } = render(<KabelplanDrawer />);
+      const drawer = screen.getByTestId('kabelplan-drawer');
+      const handle = screen.getByTestId('kabelplan-resize-handle');
+      const increaseBtn = screen.getByTestId('kabelplan-height-increase');
+      const decreaseBtn = screen.getByTestId('kabelplan-height-decrease');
+
+      // Bei 800 px Viewport-Höhe: maxDrawerHeight = 320, Start = 280
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(280);
+      expect(increaseBtn).not.toHaveAttribute('aria-disabled');
+      expect(decreaseBtn).not.toHaveAttribute('aria-disabled');
+
+      // Bis zur Obergrenze (320 px) vergrößern und Fokus behalten
+      increaseBtn.focus();
+      fireEvent.click(increaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(320);
+      expect(drawer.style.height).toBe('320px');
+      expect(increaseBtn).toHaveAttribute('aria-disabled', 'true');
+      expect(increaseBtn).not.toBeDisabled();
+      expect(increaseBtn).toHaveFocus();
+
+      // Weiterer Klick an der Obergrenze ist ein No-op und behält den Fokus
+      fireEvent.click(increaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(320);
+      expect(increaseBtn).toHaveFocus();
+
+      // Bis zur Untergrenze (180 px) verkleinern und Fokus behalten
+      decreaseBtn.focus();
+      fireEvent.click(decreaseBtn); // 272
+      expect(increaseBtn).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(decreaseBtn); // 224
+      fireEvent.click(decreaseBtn); // 180 (geklemmt)
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(180);
+      expect(drawer.style.height).toBe('180px');
+      expect(decreaseBtn).toHaveAttribute('aria-disabled', 'true');
+      expect(decreaseBtn).not.toBeDisabled();
+      expect(decreaseBtn).toHaveFocus();
+
+      // Weiterer Klick an der Untergrenze ist ein No-op
+      fireEvent.click(decreaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(180);
+      expect(decreaseBtn).toHaveFocus();
+
+      unmount();
+
+      // Sehr niedriger Viewport (400 px -> maxDrawerHeight === MIN_DRAWER_HEIGHT === 180): beide Buttons aria-disabled
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 400 });
+      render(<KabelplanDrawer />);
+      const shortHandle = screen.getByTestId('kabelplan-resize-handle');
+      const shortInc = screen.getByTestId('kabelplan-height-increase');
+      const shortDec = screen.getByTestId('kabelplan-height-decrease');
+      expect(Number(shortHandle.getAttribute('aria-valuenow'))).toBe(180);
+      expect(shortInc).toHaveAttribute('aria-disabled', 'true');
+      expect(shortDec).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(shortInc);
+      fireEvent.click(shortDec);
+      expect(Number(shortHandle.getAttribute('aria-valuenow'))).toBe(180);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        writable: true,
+        value: originalInnerHeight,
+      });
+    }
   });
 
   it('zeigt 24 V DC / 48 V DC im Filter, Betriebsmittelkennzeichen, Polarität und kumulierten Spannungsfall', () => {
@@ -386,11 +503,299 @@ describe('KabelplanDrawer', () => {
     const drawer = screen.getByTestId('kabelplan-drawer');
     expect(drawer).toHaveAttribute('data-phone-sheet', 'true');
     expect(screen.queryByTestId('kabelplan-resize-handle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-height-increase')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-height-decrease')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('kabelplan-row-e-dc-main'));
     expect(onSelectRowMobile).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId('kabelplan-close'));
     expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
+  });
+
+  it('trennt Warnungen- und Hinweise-Filter und zeigt Statusgründe sichtbar in der Tabelle', () => {
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.setEdges([
+        ...edgesFixture,
+        {
+          id: 'e-solar-hint',
+          source: 'pv-1',
+          target: 'mppt-1',
+          sourceHandle: 'plus',
+          targetHandle: 'pv-in',
+          type: 'cableEdge',
+          data: { edgeDomain: 'Solar', length: 3.0, lengthIsAssumption: true, crossSection: 6 },
+        },
+      ]);
+    });
+
+    render(<KabelplanDrawer />);
+
+    expect(screen.getByTestId('kabelplan-filter-warnings')).toHaveTextContent('Warnungen (1)');
+    expect(screen.getByTestId('kabelplan-filter-hints')).toHaveTextContent('Hinweise (1)');
+
+    // Sichtbare Status-Badges ohne Hover
+    expect(screen.getByTestId('kabelplan-status-e-dc-fridge')).toHaveTextContent(/Spannungsfall|Querschnitt/);
+    expect(screen.getByTestId('kabelplan-status-e-solar-hint')).toHaveTextContent(
+      'Länge ist Planungsannahme'
+    );
+
+    // Hinweise-Filter zeigt nur Hinweis-Zeilen (nicht Warnungen)
+    fireEvent.click(screen.getByTestId('kabelplan-filter-hints'));
+    expect(screen.getByTestId('kabelplan-row-e-solar-hint')).toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-row-e-dc-fridge')).not.toBeInTheDocument();
+
+    // Warnungen-Filter zeigt nur elektrische Warnungen
+    fireEvent.click(screen.getByTestId('kabelplan-filter-warnings'));
+    expect(screen.getByTestId('kabelplan-row-e-dc-fridge')).toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-row-e-solar-hint')).not.toBeInTheDocument();
+  });
+
+  it('rendert im phoneSheet-Modus gestapelte Karten mit horizontal scrollbarer Filterleiste und Inline-Bearbeitung', () => {
+    render(<KabelplanDrawer phoneSheet />);
+
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByTestId('kabelplan-card-list')).toBeInTheDocument();
+    expect(screen.getByTestId('kabelplan-mobile-filters')).toBeInTheDocument();
+
+    const fridgeCard = screen.getByTestId('kabelplan-row-e-dc-fridge');
+    expect(fridgeCard).toHaveTextContent('-W02');
+    expect(fridgeCard).toHaveTextContent('Sicherungskasten');
+    expect(fridgeCard).toHaveTextContent('Kompressor-Kühlschrank');
+    expect(fridgeCard).toHaveTextContent('15 A ATO');
+    expect(within(fridgeCard).getByTestId('kabelplan-status-e-dc-fridge')).toBeInTheDocument();
+
+    const lengthInput = within(fridgeCard).getByTestId('kabelplan-length-e-dc-fridge');
+    fireEvent.focus(lengthInput);
+    fireEvent.change(lengthInput, { target: { value: '3,5' } });
+    fireEvent.blur(lengthInput);
+    expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-fridge')?.data?.length).toBe(3.5);
+  });
+
+  it('erfüllt WCAG 2.2 für Warn-SVG (role="img"), sichtbare Zellinhalte ohne title, 24-px-Größenregler und Fokus-Rückkehr', () => {
+    const triggerRef = createRef<HTMLButtonElement>();
+    render(
+      <div>
+        <button ref={triggerRef} type="button" data-testid="action-kabelplan">
+          Kabelplan
+        </button>
+        <KabelplanDrawer returnFocusRef={triggerRef} />
+      </div>
+    );
+
+    // 24-px-Mindestzielhöhe am Größenregler (SC 2.5.8)
+    const handle = screen.getByTestId('kabelplan-resize-handle');
+    expect(handle.className).toContain('h-6');
+    expect(handle.className).not.toContain('h-3');
+
+    // Warn-SVG hat explizite role="img" (SC 1.1.1)
+    const fridgeRow = screen.getByTestId('kabelplan-row-e-dc-fridge');
+    const warnIcon = within(fridgeRow).getByRole('img', { name: 'Spannungsfall überschritten' });
+    expect(warnIcon).toBeInTheDocument();
+
+    // Warn- und Hinweisgründe sowie Endpunkte/Anschlüsse sind sichtbar ohne Hover-title (SC 2.1.1)
+    const statusBadge = within(fridgeRow).getByTestId('kabelplan-status-e-dc-fridge');
+    expect(statusBadge).not.toHaveAttribute('title');
+    expect(statusBadge.className).toContain('break-words');
+    expect(fridgeRow.querySelectorAll('[title]')).toHaveLength(0);
+    expect(fridgeRow).toHaveTextContent('Länge ist Planungsannahme');
+
+    // Fokus kehrt beim Schließen über die Schließen-Schaltfläche zur Auslöse-Schaltfläche zurück (SC 2.4.3)
+    const closeBtn = screen.getByTestId('kabelplan-close');
+    closeBtn.focus();
+    fireEvent.click(closeBtn);
+    expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
+    expect(triggerRef.current).toHaveFocus();
+  });
+
+  it('nutzt im phoneSheet-Modus ebenfalls explizite Auswahl-Buttons ohne aria-selected/tabIndex auf li und role="img" auf Warn-SVGs', () => {
+    render(<KabelplanDrawer phoneSheet />);
+
+    const fridgeCard = screen.getByTestId('kabelplan-row-e-dc-fridge');
+    expect(fridgeCard).not.toHaveAttribute('aria-selected');
+    expect(fridgeCard).not.toHaveAttribute('tabindex');
+    expect(fridgeCard.querySelectorAll('[title]')).toHaveLength(0);
+
+    const selectButton = within(fridgeCard).getByTestId('kabelplan-select-e-dc-fridge');
+    expect(selectButton).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(selectButton);
+    expect(selectButton).toHaveAttribute('aria-pressed', 'true');
+
+    expect(within(fridgeCard).getByRole('img', { name: 'Spannungsfall überschritten' })).toBeInTheDocument();
+  });
+
+  it('überspringt die Fokus-Rückkehr, wenn das Ziel deaktiviert ist', () => {
+    render(
+      <div>
+        <button type="button" data-testid="action-kabelplan" disabled>
+          Kabelplan
+        </button>
+        <KabelplanDrawer />
+      </div>
+    );
+
+    const closeBtn = screen.getByTestId('kabelplan-close');
+    closeBtn.focus();
+    fireEvent.click(closeBtn);
+    expect(screen.getByTestId('action-kabelplan')).not.toHaveFocus();
+  });
+
+  it('rendert genau eine höfliche Status-Live-Region im Desktop-Modus, startet still und meldet Trefferzahlen inkl. 0-Treffer ohne Fokusverlust', () => {
+    const { container } = render(<KabelplanDrawer />);
+
+    const liveRegions = container.querySelectorAll('[role="status"][aria-live="polite"][aria-atomic="true"]');
+    expect(liveRegions).toHaveLength(1);
+    const liveRegion = screen.getByTestId('kabelplan-filter-status');
+    expect(liveRegion).toHaveClass('sr-only');
+    expect(liveRegion.textContent).toBe('');
+
+    // Singular: 1 Leitung (Warnungen)
+    const warningsBtn = screen.getByTestId('kabelplan-filter-warnings');
+    warningsBtn.focus();
+    fireEvent.click(warningsBtn);
+    expect(warningsBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter Warnungen: 1 Leitung angezeigt.');
+
+    // Wiederholter Klick auf denselben Filter erzwingt DOM-Textänderung via NBSP
+    fireEvent.click(warningsBtn);
+    expect(warningsBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter Warnungen: 1 Leitung angezeigt.\u00A0');
+
+    // 0 Treffer (Hinweise: keine reine Hinweis-Leitung im Standard-Fixture)
+    const hintsBtn = screen.getByTestId('kabelplan-filter-hints');
+    hintsBtn.focus();
+    fireEvent.click(hintsBtn);
+    expect(hintsBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter Hinweise: 0 Leitungen angezeigt.');
+
+    // Plural: Alle (4 Leitungen)
+    const allBtn = screen.getByTestId('kabelplan-filter-all');
+    allBtn.focus();
+    fireEvent.click(allBtn);
+    expect(allBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter Alle: 4 Leitungen angezeigt.');
+  });
+
+  it('rendert im phoneSheet-Modus ebenfalls genau eine stille Status-Live-Region und meldet Filteränderungen ohne Fokusverlust', () => {
+    const { container } = render(<KabelplanDrawer phoneSheet />);
+
+    const liveRegions = container.querySelectorAll('[role="status"][aria-live="polite"][aria-atomic="true"]');
+    expect(liveRegions).toHaveLength(1);
+    const liveRegion = screen.getByTestId('kabelplan-filter-status');
+    expect(liveRegion.textContent).toBe('');
+
+    const dcBtn = screen.getByTestId('kabelplan-filter-DC_12V');
+    dcBtn.focus();
+    fireEvent.click(dcBtn);
+    expect(dcBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter 12 V DC: 2 Leitungen angezeigt.');
+
+    const acBtn = screen.getByTestId('kabelplan-filter-AC_230V');
+    acBtn.focus();
+    fireEvent.click(acBtn);
+    expect(acBtn).toHaveFocus();
+    expect(liveRegion.textContent).toBe('Filter 230 V AC: 1 Leitung angezeigt.');
+  });
+
+  it('behält bei Klick auf einen gebündelten Rückleiter den Einlinienplan aktiv (auch beim Rücksprung aus Stromkreise)', () => {
+    const focusListener = vi.fn();
+    const feedbackListener = vi.fn();
+    window.addEventListener('planner-focus-element', focusListener);
+    window.addEventListener('planner-action-feedback', feedbackListener);
+
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'electric',
+        planView: 'single-line',
+        lastCanvasView: 'single-line',
+        electricalRevision: 77,
+        nodes: [
+          {
+            id: 'bat-1',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: 'Aufbaubatterie', capacity: 200 },
+          },
+          {
+            id: 'bus-plus',
+            type: 'busbar',
+            position: { x: 200, y: 0 },
+            data: { label: 'Plus-Schiene' },
+          },
+          {
+            id: 'bus-minus',
+            type: 'busbar',
+            position: { x: 200, y: 180 },
+            data: { label: 'Minus-Schiene' },
+          },
+          {
+            id: 'c-1',
+            type: 'consumer',
+            position: { x: 420, y: 80 },
+            data: { label: 'Kühlbox', watts: 45 },
+          },
+        ],
+        edges: [
+          {
+            id: 'e-bat-plus',
+            source: 'bat-1',
+            sourceHandle: 'plus',
+            target: 'bus-plus',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V', crossSection: 35, fuseSize: 150, length: 1.5 },
+          },
+          {
+            id: 'e-bat-minus',
+            source: 'bat-1',
+            sourceHandle: 'minus',
+            target: 'bus-minus',
+            targetHandle: 'minus',
+            data: { edgeDomain: 'DC_12V', crossSection: 35, length: 1.5 },
+          },
+          {
+            id: 'e-c1-plus',
+            source: 'bus-plus',
+            sourceHandle: 'plus',
+            target: 'c-1',
+            targetHandle: 'plus',
+            data: { edgeDomain: 'DC_12V', crossSection: 4, fuseSize: 15, length: 2.5 },
+          },
+          {
+            id: 'e-c1-minus',
+            source: 'bus-minus',
+            sourceHandle: 'minus',
+            target: 'c-1',
+            targetHandle: 'minus',
+            data: { edgeDomain: 'DC_12V', crossSection: 4, length: 2.5 },
+          },
+        ],
+      });
+    });
+
+    try {
+      render(<KabelplanDrawer />);
+      fireEvent.click(screen.getByTestId('kabelplan-row-e-c1-minus'));
+
+      expect(usePlannerStore.getState().planView).toBe('single-line');
+      expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-c1-minus');
+      expect(focusListener).toHaveBeenCalledTimes(1);
+      expect(feedbackListener).not.toHaveBeenCalled();
+
+      // From circuits view with lastCanvasView === 'single-line', clicking a bundled return cable returns to single-line.
+      act(() => {
+        usePlannerStore.getState().setPlanView('circuits');
+      });
+      expect(usePlannerStore.getState().planView).toBe('circuits');
+      expect(usePlannerStore.getState().lastCanvasView).toBe('single-line');
+
+      fireEvent.click(screen.getByTestId('kabelplan-row-e-c1-minus'));
+      expect(usePlannerStore.getState().planView).toBe('single-line');
+      expect(usePlannerStore.getState().selectedEdges[0]?.id).toBe('e-c1-minus');
+      expect(feedbackListener).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('planner-focus-element', focusListener);
+      window.removeEventListener('planner-action-feedback', feedbackListener);
+    }
   });
 });

@@ -273,7 +273,30 @@ export const LEAD_SYSTEM_VOLTAGE: Volts = volts(12.0);
  */
 export function getBaseBatteryVoltage(nodes: readonly Node[], preferredBatteryId?: string): Volts {
   const batteries = nodes.filter((n) => n.type === 'battery');
-  if (batteries.length === 0) return DEFAULT_SYSTEM_VOLTAGE;
+  if (batteries.length === 0) {
+    const powerstations = nodes.filter((n) => n.type === 'powerstation');
+    if (powerstations.length === 0) return DEFAULT_SYSTEM_VOLTAGE;
+    const orderedPs = preferredBatteryId
+      ? [
+          ...powerstations.filter((p) => p.id === preferredBatteryId),
+          ...powerstations.filter((p) => p.id !== preferredBatteryId),
+        ]
+      : powerstations;
+    const primaryPs = orderedPs[0];
+    if (!primaryPs) return DEFAULT_SYSTEM_VOLTAGE;
+    const psNominalVoltage = parseQuantity(
+      (primaryPs.data as { nominalVoltage?: unknown })?.nominalVoltage,
+      volts
+    );
+    if (psNominalVoltage !== null && psNominalVoltage > 0) {
+      return psNominalVoltage;
+    }
+    const psChemistry = normalizeBatteryChemistry((primaryPs.data as { chemistry?: unknown })?.chemistry);
+    if (psChemistry === 'AGM' || psChemistry === 'Gel' || psChemistry === 'Blei') {
+      return LEAD_SYSTEM_VOLTAGE;
+    }
+    return DEFAULT_SYSTEM_VOLTAGE;
+  }
 
   const ordered = preferredBatteryId
     ? [
@@ -302,7 +325,7 @@ export function getBaseBatteryVoltage(nodes: readonly Node[], preferredBatteryId
 
 export function getSystemVoltage(nodes: Node[], preferredBatteryId?: string): Volts {
   const batteries = nodes.filter((n) => n.type === 'battery');
-  if (batteries.length === 0) return DEFAULT_SYSTEM_VOLTAGE;
+  if (batteries.length === 0) return getBaseBatteryVoltage(nodes, preferredBatteryId);
 
   const baseVoltage = getBaseBatteryVoltage(nodes, preferredBatteryId);
   const ordered = preferredBatteryId
@@ -333,7 +356,12 @@ export function getSystemVoltage(nodes: Node[], preferredBatteryId?: string): Vo
   const bankModel = deriveBatteryBanks(nodes, baseVoltage);
   const bankId = bankModel.bankOfBattery.get(primary.id);
   const bank = bankId ? bankModel.banks.find((candidate) => candidate.id === bankId) : undefined;
-  if (bank && bank.declared && (bank.topology === 'series' || bank.topology === 'series-parallel')) {
+  if (
+    bank &&
+    bank.declared &&
+    (bank.topology === 'series' || bank.topology === 'series-parallel') &&
+    bank.nominalVoltage !== null
+  ) {
     return bank.nominalVoltage;
   }
 

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_COMPONENT_SPECS } from '../registry/builtinComponents';
 import { resolveHandleAccessibleName } from '../planner/FlowCanvas';
 import { getTerminalAccessibleLabel, getTerminalDotColor, getTerminalPinLabel } from './ElectricTerminal';
+import PowerstationNode from './PowerstationNode';
 
 const CONNECTABLE_ELECTRIC_SPECS = BUILTIN_COMPONENT_SPECS.filter(
   (spec) => spec.mode === 'electric' && spec.id !== 'conduit'
@@ -61,8 +62,19 @@ describe('ElectricTerminal — unified domain handles across all 18 electric nod
         ).toBeDefined();
 
         if (!match) continue;
-        const expectedPin = getTerminalPinLabel(nodeType, expectedHandle.id, expectedHandle.type);
-        const expectedLabel = getTerminalAccessibleLabel(nodeType, expectedHandle.id, expectedHandle.type);
+        // PowerstationNode overrides DC-Out labels dynamically from nominalVoltage (default 12.8 V -> 12V)
+        const expectedPin =
+          nodeType === 'powerstation' && expectedHandle.id === 'dc_out_plus'
+            ? '12V+'
+            : nodeType === 'powerstation' && expectedHandle.id === 'dc_out_minus'
+              ? '12V−'
+              : getTerminalPinLabel(nodeType, expectedHandle.id, expectedHandle.type);
+        const expectedLabel =
+          nodeType === 'powerstation' && expectedHandle.id === 'dc_out_plus'
+            ? '12V Out Plus – DC-Ausgang'
+            : nodeType === 'powerstation' && expectedHandle.id === 'dc_out_minus'
+              ? '12V Out Minus – DC-Ausgang'
+              : getTerminalAccessibleLabel(nodeType, expectedHandle.id, expectedHandle.type);
         const pin = match.querySelector<HTMLElement>('.electric-terminal__pin');
         expect(pin, `Missing visible pin marking on ${nodeType} ${expectedHandle.id}`).not.toBeNull();
         expect(pin?.textContent).toBe(expectedPin);
@@ -226,6 +238,21 @@ describe('ElectricTerminal — unified domain handles across all 18 electric nod
     atsWrapper.append(atsShore, atsInv);
     expect(resolveHandleAccessibleName(atsShore)).toBe('Land – Landstrom 230V');
     expect(resolveHandleAccessibleName(atsInv)).toBe('WR – Wechselrichter 230V');
+
+    const groundWrapper = document.createElement('div');
+    groundWrapper.className = 'react-flow__node react-flow__node-ground';
+    const groundHandle = document.createElement('div');
+    groundHandle.className = 'react-flow__handle target';
+    groundHandle.dataset.handleid = 'minus';
+    groundWrapper.appendChild(groundHandle);
+    expect(resolveHandleAccessibleName(groundHandle)).toBe('GND Masse');
+  });
+
+  it('uses GND and GND Masse (not PE) for ground terminal pins and accessible labels', () => {
+    expect(getTerminalPinLabel('ground', 'minus', 'target')).toBe('GND');
+    expect(getTerminalPinLabel('ground', 'minus', 'source')).toBe('GND');
+    expect(getTerminalAccessibleLabel('ground', 'minus', 'target')).toBe('GND Masse');
+    expect(getTerminalAccessibleLabel('ground', 'minus', 'source')).toBe('GND Masse');
   });
 
   it('distinguishes fusedBusbar slot inputs (Eingang) from slot outputs (Abgang)', () => {
@@ -243,5 +270,57 @@ describe('ElectricTerminal — unified domain handles across all 18 electric nod
     expect(measureBlock).not.toBe('');
     expect(measureBlock).not.toContain('--wire-ac');
     expect(measureBlock).toContain('--node-measure');
+  });
+
+  it('uses voltage-neutral DC-Out defaults in ElectricTerminal and dynamic voltage labels on PowerstationNode', () => {
+    expect(getTerminalPinLabel('powerstation', 'dc_out_plus', 'source')).toBe('DC-Out+');
+    expect(getTerminalPinLabel('powerstation', 'dc_out_minus', 'source')).toBe('DC-Out−');
+    expect(getTerminalAccessibleLabel('powerstation', 'dc_out_plus', 'source')).toBe(
+      'DC-Out Plus – DC-Ausgang'
+    );
+    expect(getTerminalAccessibleLabel('powerstation', 'dc_out_minus', 'source')).toBe(
+      'DC-Out Minus – DC-Ausgang'
+    );
+
+    const cases: Array<{ nominalVoltage: number | undefined; expectedClass: number }> = [
+      { nominalVoltage: 25.6, expectedClass: 24 },
+      { nominalVoltage: 51.2, expectedClass: 48 },
+      { nominalVoltage: undefined, expectedClass: 12 },
+      { nominalVoltage: 0, expectedClass: 12 },
+    ];
+
+    for (const { nominalVoltage, expectedClass } of cases) {
+      const { container, unmount } = render(
+        <ReactFlowProvider>
+          <PowerstationNode
+            id={`ps-${expectedClass}`}
+            type="powerstation"
+            data={{
+              label: `PS ${expectedClass}V`,
+              nominalVoltage,
+            }}
+            isConnectable
+            selected={false}
+            dragging={false}
+            draggable
+            selectable
+            deletable
+            zIndex={0}
+            positionAbsoluteX={0}
+            positionAbsoluteY={0}
+          />
+        </ReactFlowProvider>
+      );
+
+      const dcPlus = container.querySelector<HTMLElement>('.react-flow__handle[data-handleid="dc_out_plus"]');
+      const dcMinus = container.querySelector<HTMLElement>(
+        '.react-flow__handle[data-handleid="dc_out_minus"]'
+      );
+      expect(dcPlus?.querySelector('.electric-terminal__pin')?.textContent).toBe(`${expectedClass}V+`);
+      expect(dcPlus?.getAttribute('data-handle-label')).toBe(`${expectedClass}V Out Plus – DC-Ausgang`);
+      expect(dcMinus?.querySelector('.electric-terminal__pin')?.textContent).toBe(`${expectedClass}V−`);
+      expect(dcMinus?.getAttribute('data-handle-label')).toBe(`${expectedClass}V Out Minus – DC-Ausgang`);
+      unmount();
+    }
   });
 });

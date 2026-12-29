@@ -1,10 +1,15 @@
 import { type Node, type Edge } from '@xyflow/react';
-import type { Volts } from '../../lib/units';
+import { volts, type Volts } from '../../lib/units';
 import type { GraphSnapshot, PlannerState } from './types';
 // AUDIT T1: join() rief für Objekt-Werte '[object Object]' auf — dieselbe
 // Signatur für zwei verschiedene Pläne. safeText ist join-kompatibel für alle
 // Primitiven, die hier tatsächlich vorkommen.
 import { safeText } from '../../lib/safeText';
+import { formatWireId } from '../../lib/domain/terminals';
+import { getSystemVoltage } from '../../lib/vde-standards';
+import { getCableCurrents, type CableCurrentModel } from '../../lib/electricalGraph/currentFlow';
+import type { DcVoltageIsland, DcVoltageIslandModel } from '../../lib/electricalGraph/dcVoltageIslands';
+import { relevantCumulativeDrop } from '../../lib/autoWire';
 
 /**
  * Graph-interne Hilfsstrukturen des Planner-Stores (M6-5).
@@ -162,42 +167,48 @@ let signatureNodesRef: Node[] | undefined;
 let signatureEdgesRef: Edge[] | undefined;
 let lastPlannerGraphSignature = '';
 
+/**
+ * Reine Darstellungsfelder auf `node.data`, die weder Stromfluss noch
+ * Spannungsfall oder Sicherungs-/Validierungsregeln beeinflussen.
+ */
+const PLANNER_NODE_DATA_IGNORED_FIELDS: ReadonlySet<string> = new Set(['label', 'notes']);
+
+/**
+ * Referenz-Cache für die kanonische Serialisierung von `node.data`.
+ * Bei Drag-Frames oder Auswahländerungen bleibt `node.data` referenzgleich,
+ * sodass unveränderte Knoten in O(1) aufgelöst werden.
+ */
+const nodeDataSignatureCache = new WeakMap<object, string>();
+
+function canonicalNodeDataSignature(data: unknown): string {
+  if (data === null || typeof data !== 'object') {
+    return data === undefined ? '' : JSON.stringify(canonicalLayoutValue(data));
+  }
+  const cached = nodeDataSignatureCache.get(data);
+  if (cached !== undefined) return cached;
+  let serialized: string;
+  if (Array.isArray(data)) {
+    serialized = JSON.stringify(canonicalLayoutValue(data));
+  } else {
+    const out: Record<string, unknown> = {};
+    const record = data as Record<string, unknown>;
+    for (const key of Object.keys(record).sort()) {
+      if (PLANNER_NODE_DATA_IGNORED_FIELDS.has(key)) continue;
+      const entry = record[key];
+      if (entry === undefined || typeof entry === 'function') continue;
+      out[key] = canonicalLayoutValue(entry);
+    }
+    serialized = JSON.stringify(out);
+  }
+  nodeDataSignatureCache.set(data, serialized);
+  return serialized;
+}
+
 /** @internal für Tests exportiert. */
 export function plannerGraphSignature(nodes: Node[], edges: Edge[]): string {
   if (nodes === signatureNodesRef && edges === signatureEdgesRef) return lastPlannerGraphSignature;
   const nodeSig = nodes
-    .map((n) =>
-      [
-        n.id,
-        n.type,
-        n.data?.watts,
-        n.data?.amps,
-        n.data?.totalAmps,
-        n.data?.nominalVoltage,
-        n.data?.chemistry,
-        // AUDIT CACHE-001: Diese Felder ändern Ströme/Warnungen, fehlten aber
-        // in der Signatur — calculatePathVoltageDrop lieferte nach einer
-        // continuousPower-/rating-Änderung STALE Werte aus dem Cache, bis ein
-        // anderes getracktes Feld sich änderte (falsch-grüne Spannungsfall-
-        // Anzeige). capacity/hours treiben die Kapazitäts-, rating/hasRcd die
-        // Warn-Berechnung.
-        n.data?.continuousPower,
-        n.data?.capacity,
-        n.data?.hours,
-        n.data?.rating,
-        n.data?.hasRcd,
-        // AUDIT ELE-005: BMS-Grenzwerte ändern BMS-Warnungen und damit die
-        // Cache-Eingabe — fehlen sie in der Signatur, liefert
-        // calculatePathVoltageDrop nach einer BMS-Änderung stale Werte.
-        n.data?.bmsContinuousDischarge,
-        n.data?.bmsPeakDischarge,
-        n.data?.bmsContinuousCharge,
-        n.data?.hasInternalBms,
-        n.data?.hasExternalBms,
-      ]
-        .map((value) => safeText(value))
-        .join('|')
-    )
+    .map((n) => `${safeText(n.id)}|${safeText(n.type)}|${canonicalNodeDataSignature(n.data)}`)
     .join('~');
   const edgeSig = edges
     .map((e) =>
@@ -219,6 +230,162 @@ export function plannerGraphSignature(nodes: Node[], edges: Edge[]): string {
   signatureNodesRef = nodes;
   signatureEdgesRef = edges;
   return lastPlannerGraphSignature;
+}
+
+/**
+ * Vorberechneter elektrischer Snapshot für eine `electricalRevision`.
+ *
+ * Alle gemounteten `CableEdge`-Instanzen teilen sich diesen einen Snapshot.
+ * Reine Positions-Updates während eines Knoten-Drags (`onNodesChange`) lassen
+ * `electricalRevision`, `edges`, `waterNodes` und `nodes.length` unverändert,
+ * sodass jede Kante alle elektrischen Ableitungen in O(1) aus dem Cache liest
+ * statt Solver, Batterie-Scans und lineare Wire-ID-Suchen pro Frame neu zu
+ * starten.
+ */
+export interface ElectricalSnapshot {
+  readonly electricalRevision: number;
+  readonly nodes: Node[];
+  readonly edges: Edge[];
+  readonly waterNodes: Node[];
+  readonly nodesLength: number;
+  readonly nodesMap: Map<string, Node>;
+  readonly waterNodesMap: Map<string, Node>;
+  readonly totalWatts: number;
+  readonly electricalVersion: string;
+  readonly dcSystemVoltage: Volts;
+  readonly dcVoltageIslands: DcVoltageIslandModel;
+  readonly currentModel: CableCurrentModel;
+  readonly wireIdByEdgeId: Map<string, string>;
+  readonly cumulativeDropByNodeId: Map<string, Volts>;
+}
+
+export type DcVoltageElementTarget =
+  { readonly edgeId: string; readonly nodeId?: never } | { readonly nodeId: string; readonly edgeId?: never };
+
+function resolvedIslandNominalVoltage(island: DcVoltageIsland | undefined): Volts | undefined {
+  if (!island) return undefined;
+  if (island.status === 'voltage-conflict' || island.status === 'unassigned-bank-topology') {
+    return undefined;
+  }
+  const voltage = island.nominalVoltageV;
+  if (typeof voltage !== 'number' || !Number.isFinite(voltage) || voltage <= 0) {
+    return undefined;
+  }
+  return volts(voltage);
+}
+
+type ElectricalSnapshotInput = Pick<PlannerState, 'electricalRevision' | 'nodes' | 'edges' | 'waterNodes'>;
+
+let cachedElectricalSnapshot: ElectricalSnapshot | null = null;
+
+/**
+ * Liefert den geteilten elektrischen Snapshot für den aktuellen Planstand.
+ *
+ * Wird wiederverwendet, solange `electricalRevision`, `edges`, `waterNodes`
+ * und `nodes.length` unverändert sind (z. B. während reiner Positions-Drags).
+ * Invalidiert automatisch bei jeder elektrischen Revision sowie bei direkten
+ * `usePlannerStore.setState`-Aufrufen (z. B. in Tests), die `edges`,
+ * `waterNodes` oder die Knotenanzahl austauschen.
+ */
+export function getElectricalSnapshot(state: ElectricalSnapshotInput): ElectricalSnapshot {
+  if (
+    cachedElectricalSnapshot !== null &&
+    cachedElectricalSnapshot.electricalRevision === state.electricalRevision &&
+    cachedElectricalSnapshot.edges === state.edges &&
+    cachedElectricalSnapshot.waterNodes === state.waterNodes &&
+    cachedElectricalSnapshot.nodesLength === state.nodes.length
+  ) {
+    return cachedElectricalSnapshot;
+  }
+
+  const { nodesMap, waterNodesMap, totalWatts } = getDerivedSystemState(state.nodes, state.waterNodes);
+  const electricalVersion = plannerGraphSignature(state.nodes, state.edges);
+  const dcSystemVoltage = getSystemVoltage(state.nodes);
+  const currentModel = getCableCurrents(state.nodes, state.edges);
+  const dcVoltageIslands = currentModel.dcVoltageIslands;
+  const wireIdByEdgeId = new Map<string, string>();
+  for (let i = 0; i < state.edges.length; i++) {
+    const edge = state.edges[i];
+    if (edge) {
+      wireIdByEdgeId.set(edge.id, formatWireId(i));
+    }
+  }
+
+  cachedElectricalSnapshot = {
+    electricalRevision: state.electricalRevision,
+    nodes: state.nodes,
+    edges: state.edges,
+    waterNodes: state.waterNodes,
+    nodesLength: state.nodes.length,
+    nodesMap,
+    waterNodesMap,
+    totalWatts,
+    electricalVersion,
+    dcSystemVoltage,
+    dcVoltageIslands,
+    currentModel,
+    wireIdByEdgeId,
+    cumulativeDropByNodeId: new Map(),
+  };
+
+  return cachedElectricalSnapshot;
+}
+
+/**
+ * Löst die DC-Insel-Nennspannung (V) für eine Leitung oder einen Knoten aus
+ * dem gecachten `ElectricalSnapshot` auf.
+ *
+ * - Leitung (`edgeId`): prüft zuerst `dcVoltageIslands.islandIdByEdgeId` und
+ *   liefert bei `voltage-conflict` oder `unassigned-bank-topology` strikt
+ *   `undefined` statt still auf die globale Systemspannung zurückzufallen
+ *   (Regel M). Liegt keine DC-Insel-Zuordnung vor, wird
+ *   `currentModel.byEdgeId.get(edgeId)?.voltage` herangezogen.
+ * - Knoten (`nodeId`): prüft `dcVoltageIslands.islandIdByNodeId` (reguläre
+ *   Knoten und einseitige Wandler wie `mpptController`) sowie
+ *   `converterOutputIslandId` (zweiseitige Wandler wie `dcdcCharger`). Bei
+ *   Konflikt oder unentschiedener Bank-Topologie strikt `undefined` (Regel M).
+ */
+export function resolveDcVoltageForElement(
+  snapshot: ElectricalSnapshot,
+  target: DcVoltageElementTarget
+): Volts | undefined {
+  if (target.edgeId !== undefined) {
+    const islandId = snapshot.dcVoltageIslands.islandIdByEdgeId.get(target.edgeId);
+    if (islandId !== undefined) {
+      return resolvedIslandNominalVoltage(snapshot.dcVoltageIslands.islandById.get(islandId));
+    }
+    const modelVoltage = snapshot.currentModel.byEdgeId.get(target.edgeId)?.voltage;
+    if (typeof modelVoltage === 'number' && Number.isFinite(modelVoltage) && modelVoltage > 0) {
+      return volts(modelVoltage);
+    }
+    return undefined;
+  }
+
+  const islandId =
+    snapshot.dcVoltageIslands.islandIdByNodeId.get(target.nodeId) ??
+    snapshot.dcVoltageIslands.converterOutputIslandId.get(target.nodeId);
+  if (islandId === undefined) return undefined;
+  return resolvedIslandNominalVoltage(snapshot.dcVoltageIslands.islandById.get(islandId));
+}
+
+/**
+ * Liest den kumulierten Spannungsfall am Quellknoten lazy aus dem Snapshot.
+ * Einmal pro Knoten und Revision berechnet, danach O(1) ohne erneuten
+ * Signatur- oder Spannungs-Scan.
+ */
+export function getSnapshotCumulativeDrop(snapshot: ElectricalSnapshot, nodeId: string): Volts {
+  const cached = snapshot.cumulativeDropByNodeId.get(nodeId);
+  if (cached !== undefined) return cached;
+  const resolvedVoltage = resolveDcVoltageForElement(snapshot, { nodeId }) ?? snapshot.dcSystemVoltage;
+  const value = relevantCumulativeDrop(
+    nodeId,
+    snapshot.nodesMap,
+    snapshot.edges,
+    snapshot.nodes,
+    resolvedVoltage
+  );
+  snapshot.cumulativeDropByNodeId.set(nodeId, value);
+  return value;
 }
 
 /**

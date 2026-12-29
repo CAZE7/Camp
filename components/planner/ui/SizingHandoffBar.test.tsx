@@ -349,4 +349,252 @@ describe('SizingHandoffBar (inverter handoff)', () => {
 
     expect(screen.getByTestId('sizing-handoff-fuse-change')).toHaveTextContent('40 A → 32 A');
   });
+
+  it('shows clean German out-of-range warning for stale voltageDrop handoff with null recommendation and no voltage conflict', () => {
+    const onApply = vi.fn();
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { designator: 'BAT-1', nominalVoltage: 12.8, role: 'house' },
+      },
+      { id: 'bus-1', type: 'busbar' as const, position: { x: 100, y: 0 }, data: { designator: 'BUS-1' } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-1',
+        source: 'bat-1',
+        target: 'bus-1',
+        selected: true,
+        data: { edgeDomain: 'DC_12V', crossSection: 16, fuseSize: 40 },
+      },
+    ];
+
+    render(
+      <SizingHandoffBar
+        handoff={{
+          voltageDrop: {
+            currentA: 200,
+            lengthM: 10,
+            crossSectionMm2: 2.5,
+            dropV: 28.57,
+            dropPercent: 238.1,
+            recommendedCrossSectionMm2: null,
+            verdict: 'kritisch',
+            systemVoltageV: 12,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        edges={edges}
+        onApply={onApply}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    const alert = screen.getByTestId('sizing-handoff-cable-exceeds-range');
+    expect(alert).toHaveTextContent('Bei 12 V überschreitet diese Leitung');
+    expect(alert).toHaveTextContent('Normreihe');
+    expect(alert).toHaveTextContent(
+      'Leitung aufteilen, Strecke verkürzen oder eine höhere Spannungsebene prüfen.'
+    );
+    expect(alert.textContent).not.toContain('auf  V');
+    expect(screen.queryByTestId('sizing-handoff-fuse-change')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sizing-handoff-apply')).toHaveTextContent('Verstanden');
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({ targetEdgeId: null });
+  });
+
+  it('rendert docked-desktop kompakt mit Spannungskonflikt-Steuerung und docked-mobile mit Minimieren-Button', () => {
+    const onApply = vi.fn();
+    const onMinimize = vi.fn();
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbaubatterie', capacity: 100, nominalVoltage: 12, role: 'house' },
+      },
+    ];
+    const handoff = {
+      battery: {
+        recommendedNominalAh: 125,
+        chemistry: 'LiFePO4' as const,
+        systemVoltageV: 24,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 2400,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+    };
+
+    const { unmount } = render(
+      <SizingHandoffBar
+        variant="docked-desktop"
+        handoff={handoff}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        onApply={onApply}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-bar')).toHaveAttribute('data-variant', 'docked-desktop');
+    expect(screen.getByTestId('sizing-handoff-voltage-conflict')).toHaveTextContent(
+      'Spannungskonflikt: Rechner 24 V vs. Plan 12 V'
+    );
+    fireEvent.click(screen.getByTestId('voltage-policy-apply'));
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenCalledWith({ voltagePolicy: 'apply-handoff', targetEdgeId: null });
+    unmount();
+
+    render(
+      <SizingHandoffBar
+        variant="docked-mobile"
+        handoff={handoff}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+        onMinimize={onMinimize}
+      />
+    );
+
+    expect(screen.getByTestId('sizing-handoff-bar')).toHaveAttribute('data-variant', 'docked-mobile');
+    fireEvent.click(screen.getByTestId('sizing-handoff-minimize'));
+    expect(onMinimize).toHaveBeenCalledTimes(1);
+  });
+
+  it('rendert Zielkabel-Auswahl über NativeSelect ohne outline-none mit Label-Verknüpfung in Desktop- und Mobilvariante', () => {
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: { designator: 'BAT-1', nominalVoltage: 12 },
+      },
+      { id: 'bus-1', type: 'busbar' as const, position: { x: 100, y: 0 }, data: { designator: 'BUS-1' } },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      { id: 'e-1', source: 'bat-1', target: 'bus-1', data: { edgeDomain: 'DC_12V', crossSection: 10 } },
+    ];
+    const cableHandoff = {
+      cable: {
+        currentA: 40,
+        lengthM: 2,
+        crossSectionMm2: 16,
+        fuseA: 50,
+        maxFuseA: 50,
+        voltageDropPercent: 1.2,
+        criterion: 'voltageDrop' as const,
+        updatedAt: 1000,
+      },
+    };
+
+    for (const variant of ['docked-desktop', 'docked-mobile'] as const) {
+      const { unmount } = render(
+        <SizingHandoffBar
+          variant={variant}
+          handoff={cableHandoff}
+          calculatedSolarWatts={0}
+          nodes={nodes}
+          edges={edges}
+          onApply={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      );
+
+      const select = screen.getByRole('combobox', { name: 'Zielkabel:' }) as HTMLSelectElement;
+      expect(select).toBe(screen.getByTestId('sizing-handoff-target-cable'));
+      expect(select).toHaveAttribute('data-slot', 'native-select');
+      expect(select.className).toContain('min-h-11');
+      expect(select.className).toContain('focus-visible:ring-2');
+      expect(select.className).not.toContain('outline-none');
+      expect(select.className).not.toContain('focus:outline-none');
+      unmount();
+    }
+  });
+
+  it('previews Powerstation (EcoFlow DELTA 2 Max) updates by default and toggles to discrete nodes', () => {
+    const onApply = vi.fn();
+    const nodes: PlannerFlowNode[] = [
+      {
+        id: 'ps-1',
+        type: 'powerstation' as const,
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'EcoFlow DELTA 2 Max',
+          capacityWh: 2048,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          continuousPower: 2400,
+          watts: 2400,
+        },
+      },
+    ];
+    const handoff = {
+      battery: {
+        recommendedNominalAh: 250,
+        chemistry: 'LiFePO4' as const,
+        systemVoltageV: 12 as const,
+        chargeCurrentA: 50,
+        dailyEnergyWh: 1800,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      inverter: {
+        continuousWatts: 3000,
+        peakSurgeWatts: 6000,
+        dcInputAmps: 270,
+        systemVoltageV: 12 as const,
+        updatedAt: 1001,
+      },
+    };
+
+    render(
+      <SizingHandoffBar
+        variant="docked-desktop"
+        handoff={handoff}
+        calculatedSolarWatts={0}
+        nodes={nodes}
+        onApply={onApply}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    const updateBtn = screen.getByTestId('powerstation-target-update');
+    const discreteBtn = screen.getByTestId('powerstation-target-discrete');
+    expect(updateBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(discreteBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(updateBtn.className).toContain('min-h-11');
+    expect(discreteBtn.className).toContain('min-h-11');
+
+    expect(screen.getByText('Powerstation (EcoFlow DELTA 2 Max) · Kapazität:')).toBeInTheDocument();
+    expect(screen.getByText('2.048 Wh → 3.000 Wh LiFePO4')).toBeInTheDocument();
+    expect(screen.getByText('Powerstation (EcoFlow DELTA 2 Max) · AC:')).toBeInTheDocument();
+    expect(screen.getByText('2.400 W → 3.000 W (6.000 W Spitze)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({
+      targetEdgeId: null,
+      powerstationTarget: 'powerstation',
+    });
+
+    fireEvent.click(discreteBtn);
+    expect(discreteBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(updateBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Batterie:')).toBeInTheDocument();
+    expect(screen.getByText('neu: 250 Ah LiFePO4')).toBeInTheDocument();
+    expect(screen.getByText('Wechselrichter:')).toBeInTheDocument();
+    expect(screen.getByText('neu: 3.000 W (6.000 W Spitze)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('sizing-handoff-apply'));
+    expect(onApply).toHaveBeenLastCalledWith({
+      targetEdgeId: null,
+      powerstationTarget: 'discrete',
+    });
+  });
 });

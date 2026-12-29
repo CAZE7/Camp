@@ -79,40 +79,61 @@ export interface FuseVoltageBand {
 
 /**
  * Einheitlicher DC-Sicherungskatalog (Hersteller-Datenblattanker, VERIFIED):
- * maximale zulässige DC-Nennspannung (`maxVoltageV`) und spannungsabhängiges
- * Abschaltvermögen je Bauform.
+ * maximale zulässige DC-Nennspannung (`maxVoltageV`), zulässiger
+ * Nennstrombereich laut Herstellerkatalog (`minCurrentA`–`maxCurrentA`) und
+ * spannungsabhängiges Abschaltvermögen je Bauform.
  */
 export interface FuseSpec {
   readonly maxVoltageV: number;
+  readonly minCurrentA: number;
+  readonly maxCurrentA: number;
   readonly breakingCapacityByVoltage: readonly FuseVoltageBand[];
 }
 
 /**
  * Einheitliche DC-Spezifikation je Bauform (Littelfuse + Blue Sea):
- * Standard-Kfz-/Bolzensicherungen (`ato`, `midi`, `mega`, `anl`) sind
- * konservativ auf max. 32 V DC begrenzt; 48-V-Systeme (51,2 V nominal)
- * erfordern `mrbf` (bis 58 V DC / 2 kA) oder `classT` (bis 160 V DC / 20 kA)
- * bzw. explizite Datenblattwerte (`fuseMaxVoltageV` + `fuseBreakingCapacity`).
+ * - Spannungsfestigkeit: Standard-Kfz-/Bolzensicherungen (`ato`, `midi`,
+ *   `mega`, `anl`) sind konservativ auf max. 32 V DC begrenzt; 48-V-Systeme
+ *   (51,2 V nominal) erfordern `mrbf` (bis 58 V DC / 2 kA) oder `classT`
+ *   (bis 160 V DC / 20 kA) bzw. explizite Datenblattwerte (`fuseMaxVoltageV` +
+ *   `fuseBreakingCapacity`).
+ * - Nennstrombereiche laut Herstellerkatalog (`minCurrentA`–`maxCurrentA`):
+ *   - `ato` (ISO 8820-3 / Littelfuse 257): 1–40 A
+ *   - `midi` (Littelfuse MIDI 498 / Blue Sea AMI): 30–200 A
+ *   - `mega` (Littelfuse MEGA 298): 40–500 A
+ *   - `anl` (Littelfuse / Blue Sea ANL): konservativ 35–500 A
+ *   - `mrbf` (Blue Sea / Bussmann MRBF 5175–5191): 30–300 A
+ *   - `classT` (Littelfuse JLLN / Bussmann JJN 160 VDC / Blue Sea 5112–5121): 100–400 A
  */
 export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   ato: {
     maxVoltageV: 32,
+    minCurrentA: 1,
+    maxCurrentA: 40,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 1_000 }],
   },
   midi: {
     maxVoltageV: 32,
+    minCurrentA: 30,
+    maxCurrentA: 200,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
   },
   mega: {
     maxVoltageV: 32,
+    minCurrentA: 40,
+    maxCurrentA: 500,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 2_000 }],
   },
   anl: {
     maxVoltageV: 32,
+    minCurrentA: 35,
+    maxCurrentA: 500,
     breakingCapacityByVoltage: [{ maxVolts: 32, capacity: 6_000 }],
   },
   mrbf: {
     maxVoltageV: 58,
+    minCurrentA: 30,
+    maxCurrentA: 300,
     breakingCapacityByVoltage: [
       { maxVolts: 16, capacity: 10_000 }, // 12-V-Systeme inkl. Ladefenster (@14 V DC)
       { maxVolts: 32, capacity: 5_000 }, // 24-V-Systeme (@32 V DC)
@@ -121,6 +142,8 @@ export const FUSE_SPECS: Record<FuseType, FuseSpec> = {
   },
   classT: {
     maxVoltageV: 160,
+    minCurrentA: 100,
+    maxCurrentA: 400,
     breakingCapacityByVoltage: [{ maxVolts: 160, capacity: 20_000 }],
   },
 };
@@ -233,29 +256,43 @@ export function batteryShortCircuitCurrentA(node: Node | undefined): number | nu
 const RI_UNIFORM_EPSILON = 1e-6;
 const VOLTAGE_UNIFORM_EPSILON = 0.01;
 
-interface ResolvedHouseBank {
+interface ResolvedBank {
   bank: BatteryBank & { topology: Exclude<BatteryBank['topology'], 'unassigned'> };
   members: readonly Node[];
 }
 
 /**
- * Löst die eindeutige, deklarierte (bzw. Einzel-)Hausbank aus `deriveBatteryBanks`
- * auf. Gibt `null` zurück, sobald keine Hausbank existiert, mehrere getrennte
+ * Löst eine eindeutige, deklarierte (bzw. Einzel-)Batteriebank aus
+ * `deriveBatteryBanks` auf.
+ *
+ * - Mit expliziter `bankId`: wertet genau diese Bank aus (Starter- ODER
+ *   Aufbaubank), sodass Dual-Voltage-Inseln ihren eigenen Kurzschlussstrom
+ *   erhalten.
+ * - Ohne `bankId`: bisheriges Verhalten — löst die eindeutige Hausbank auf.
+ *
+ * Gibt `null` zurück, sobald die Zielbank fehlt, mehrere unentschiedene
  * Hausbänke vorliegen oder die Topologie `unassigned` ist (Regel M: kein
  * stiller Fallback auf Parallelschaltung).
  */
-function resolveHouseBank(
+function resolveTargetBank(
   batteries: readonly Node[],
-  bankModel?: BatteryBankModel
-): ResolvedHouseBank | null {
+  bankModel?: BatteryBankModel,
+  bankId?: string
+): ResolvedBank | null {
   const batteryNodes = batteries.filter((node) => node.type === 'battery');
   if (batteryNodes.length === 0) return null;
 
   const model = bankModel ?? deriveBatteryBanks(batteryNodes, DEFAULT_SYSTEM_VOLTAGE);
-  const houseBanks = model.banks.filter((bank) => bank.role === 'house');
-  if (houseBanks.length !== 1) return null;
+  let bank: BatteryBank | undefined;
+  if (bankId !== undefined) {
+    bank = model.banks.find((candidate) => candidate.id === bankId);
+    if (!bank) return null;
+  } else {
+    const houseBanks = model.banks.filter((candidate) => candidate.role === 'house');
+    if (houseBanks.length !== 1) return null;
+    bank = houseBanks[0]!;
+  }
 
-  const bank = houseBanks[0]!;
   if (bank.topology === 'unassigned') return null;
 
   const byId = new Map(batteryNodes.map((node) => [node.id, node]));
@@ -267,7 +304,7 @@ function resolveHouseBank(
   return { bank: { ...bank, topology: bank.topology }, members };
 }
 
-function equivalentRiFromResolved({ bank, members }: ResolvedHouseBank): number | null {
+function equivalentRiFromResolved({ bank, members }: ResolvedBank): number | null {
   const ris: number[] = [];
   for (const member of members) {
     const ri = internalResistanceMilliOhmOf(member);
@@ -295,23 +332,26 @@ function equivalentRiFromResolved({ bank, members }: ResolvedHouseBank): number 
 }
 
 /**
- * Ersatz-Innenwiderstand (mΩ) der Haus-Batteriebank gemäß deklarierter
+ * Ersatz-Innenwiderstand (mΩ) der Batteriebank gemäß deklarierter
  * Banktopologie (`single`, `parallel`, `series`, `series-parallel`).
- * Starterbatterien gehören fachlich nicht in den Haus-Kreis.
- * `null`, wenn die Hausbank `unassigned` ist, mehrere getrennte Hausbänke
+ * Ohne `bankId` gilt die Haus-Batteriebank (Starterbatterien gehören fachlich
+ * nicht in den Haus-Kreis); mit `bankId` wird genau diese Bank (Starter oder
+ * Aufbau) ausgewertet.
+ * `null`, wenn die Zielbank `unassigned` ist, mehrere getrennte Hausbänke
  * vorliegen, ein Block keinen schätzbaren Ri besitzt oder eine
  * `series-parallel`-Bank uneinheitliche Block-Innenwiderstände hat.
  */
 export function bankEquivalentRiMilliOhm(
   batteries: readonly Node[],
-  bankModel?: BatteryBankModel
+  bankModel?: BatteryBankModel,
+  bankId?: string
 ): number | null {
-  const resolved = resolveHouseBank(batteries, bankModel);
+  const resolved = resolveTargetBank(batteries, bankModel, bankId);
   return resolved ? equivalentRiFromResolved(resolved) : null;
 }
 
 /**
- * Systemspannung der Bank fürs Ik-Modell — `null`, wenn die Haus-Bank keine
+ * Systemspannung der Bank fürs Ik-Modell — `null`, wenn die Zielbank keine
  * EINHEITLICHE Nennspannung hat (BEFUND K-3, Reparatur 2026-11-06) oder ihre
  * Topologie `unassigned` ist.
  *
@@ -323,7 +363,7 @@ export function bankEquivalentRiMilliOhm(
  * deklarierter Block ist nicht „gemischt", sondern undeklariert, und dafür
  * bleibt das bisherige Verhalten erhalten (Golden-Master-neutral).
  */
-function bankVoltage({ bank, members }: ResolvedHouseBank): number | null {
+function bankVoltage({ bank, members }: ResolvedBank): number | null {
   const voltages = members.map(nominalVoltageOf);
   const reference = voltages[0]!;
   const uniform = voltages.every((voltage) => Math.abs(voltage - reference) <= VOLTAGE_UNIFORM_EPSILON);
@@ -338,13 +378,15 @@ function bankVoltage({ bank, members }: ResolvedHouseBank): number | null {
 /**
  * Max. Kurzschlussstrom (A) der Bank unmittelbar an den Polklemmen —
  * konservativ OHNE jede Leitungsdämpfung.
+ * Mit optionaler `bankId` wird genau diese Bank (Starter oder Aufbau) berechnet.
  */
 export function bankShortCircuitCurrentA(
   batteries: readonly Node[],
   _systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE,
-  bankModel?: BatteryBankModel
+  bankModel?: BatteryBankModel,
+  bankId?: string
 ): number | null {
-  const resolved = resolveHouseBank(batteries, bankModel);
+  const resolved = resolveTargetBank(batteries, bankModel, bankId);
   if (!resolved) return null;
   const ri = equivalentRiFromResolved(resolved);
   if (ri === null) return null;
@@ -363,6 +405,7 @@ export function cableLoopResistanceOhm(lengthM: number, crossSectionMm2: number)
 /**
  * Kurzschlussstrom (A) am Sicherungseinbauort: Ik = U / (Ri_bank + R_Leitung).
  * `fuseOffsetM` fehlt → 0 m (Polnähe = ungünstigster Fall, s. Dateikopf).
+ * Mit optionaler `bankId` wird genau diese Bank (Starter oder Aufbau) berechnet.
  * null, wenn die Bank nicht schätzbar ist.
  */
 export function shortCircuitAtFuseA(
@@ -370,9 +413,10 @@ export function shortCircuitAtFuseA(
   fuseOffsetM: number | undefined,
   crossSectionMm2: number | undefined,
   _systemVoltage: number = DEFAULT_SYSTEM_VOLTAGE,
-  bankModel?: BatteryBankModel
+  bankModel?: BatteryBankModel,
+  bankId?: string
 ): number | null {
-  const resolved = resolveHouseBank(batteries, bankModel);
+  const resolved = resolveTargetBank(batteries, bankModel, bankId);
   if (!resolved) return null;
   const ri = equivalentRiFromResolved(resolved);
   if (ri === null) return null;
@@ -394,6 +438,12 @@ export function maxVoltageVOfFuseType(fuseType: unknown): number | null {
   return FUSE_SPECS[fuseType].maxVoltageV;
 }
 
+/** Maximaler Nennstrom (A) einer Sicherungsbauform laut Katalog, sonst null. */
+export function maxCurrentAOfFuseType(fuseType: unknown): number | null {
+  if (!isFuseType(fuseType)) return null;
+  return FUSE_SPECS[fuseType].maxCurrentA;
+}
+
 /**
  * Prüft, ob die Standard-Bauform für die angegebene DC-Systemspannung zugelassen
  * ist (`systemVoltageV <= FUSE_SPECS[fuseType].maxVoltageV`).
@@ -405,6 +455,19 @@ export function isFuseTypeRatedForVoltage(fuseType: unknown, systemVoltageV: num
     return false;
   }
   return systemVoltageV <= maxVoltageV;
+}
+
+/**
+ * Prüft, ob die Standard-Bauform für den angegebenen Nennstrom im
+ * Herstellerkatalog existiert (`minCurrentA <= fuseSizeA <= maxCurrentA`).
+ */
+export function isFuseTypeRatedForCurrent(fuseType: unknown, fuseSizeA: number): boolean {
+  if (!isFuseType(fuseType)) return false;
+  if (typeof fuseSizeA !== 'number' || !Number.isFinite(fuseSizeA) || fuseSizeA <= 0) {
+    return false;
+  }
+  const spec = FUSE_SPECS[fuseType];
+  return fuseSizeA >= spec.minCurrentA && fuseSizeA <= spec.maxCurrentA;
 }
 
 /**

@@ -24,8 +24,12 @@ export interface PlannerCapabilities {
   canOpenOnboarding: boolean;
   /** Darf den Plan leeren (`clearPlan` / Reset-Dialog). */
   canResetPlan: boolean;
+  /** Darf Bauteile/Leitungen im Graphen löschen, duplizieren, kopieren und einfügen. */
+  canEditGraphElements: boolean;
   /** Darf Einzeladern und Detail-Topologie bearbeiten (z. B. Automatisch verbinden). */
   canEditDetailTopology: boolean;
+  /** Darf automatische Korrektur-Vorschläge (Auto-Fix) prüfen und übernehmen. */
+  canRunAutoFix: boolean;
   /** Darf automatische Anordnung (ELK, Raster) und Kabelrouting-Optimierung ausführen. */
   canRunAutoLayout: boolean;
   /** Darf die Komponentenpalette öffnen und neue Bauteile daraus platzieren. */
@@ -48,7 +52,9 @@ export const EDITABLE_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Obje
   canApplySizingHandoff: true,
   canOpenOnboarding: true,
   canResetPlan: true,
+  canEditGraphElements: true,
   canEditDetailTopology: true,
+  canRunAutoFix: true,
   canRunAutoLayout: true,
   canUseComponentPalette: true,
   canToggleBackboneGrouping: true,
@@ -62,7 +68,25 @@ export const SINGLE_LINE_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = O
   canApplySizingHandoff: true,
   canOpenOnboarding: true,
   canResetPlan: true,
+  canEditGraphElements: false,
   canEditDetailTopology: false,
+  canRunAutoFix: false,
+  canRunAutoLayout: false,
+  canUseComponentPalette: false,
+  canToggleBackboneGrouping: false,
+});
+
+export const CIRCUITS_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Object.freeze({
+  isReadOnly: false,
+  canMutatePlan: true,
+  canSwitchProject: true,
+  canSaveLocally: true,
+  canApplySizingHandoff: true,
+  canOpenOnboarding: true,
+  canResetPlan: true,
+  canEditGraphElements: false,
+  canEditDetailTopology: false,
+  canRunAutoFix: false,
   canRunAutoLayout: false,
   canUseComponentPalette: false,
   canToggleBackboneGrouping: false,
@@ -76,7 +100,9 @@ export const WATER_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Object.
   canApplySizingHandoff: true,
   canOpenOnboarding: true,
   canResetPlan: true,
+  canEditGraphElements: true,
   canEditDetailTopology: true,
+  canRunAutoFix: false,
   canRunAutoLayout: true,
   canUseComponentPalette: true,
   canToggleBackboneGrouping: false,
@@ -90,7 +116,9 @@ export const READ_ONLY_PLANNER_CAPABILITIES: Readonly<PlannerCapabilities> = Obj
   canApplySizingHandoff: false,
   canOpenOnboarding: false,
   canResetPlan: false,
+  canEditGraphElements: false,
   canEditDetailTopology: false,
+  canRunAutoFix: false,
   canRunAutoLayout: false,
   canUseComponentPalette: false,
   canToggleBackboneGrouping: false,
@@ -188,9 +216,8 @@ export function selectPlannerCapabilities(
 ): PlannerCapabilities {
   if (state?.readOnlyShare) return READ_ONLY_PLANNER_CAPABILITIES;
   if (state?.viewMode === 'water') return WATER_PLANNER_CAPABILITIES;
-  if (state?.planView === 'single-line' || state?.planView === 'circuits') {
-    return SINGLE_LINE_PLANNER_CAPABILITIES;
-  }
+  if (state?.planView === 'circuits') return CIRCUITS_PLANNER_CAPABILITIES;
+  if (state?.planView === 'single-line') return SINGLE_LINE_PLANNER_CAPABILITIES;
   return EDITABLE_PLANNER_CAPABILITIES;
 }
 
@@ -262,3 +289,11 @@ export function selectPlannerContentCapabilities(
     (hasRoutableEdges ? 16 : 0);
   return PLANNER_CONTENT_CAPABILITY_TABLE[key]!;
 }
+
+export {
+  PLANNER_DISABLED_COPY,
+  resolvePlannerDisabledReasons,
+  type PlannerBusyState,
+  type PlannerDisabledReasonInput,
+  type PlannerDisabledReasons,
+} from './plannerDisabledReasons';

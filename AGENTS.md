@@ -91,7 +91,8 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
 - `npm run dev` · `npm run build` · `npm test` · `npm run typecheck` ·
   `npm run typecheck:tests` · `npm run lint` · `npm run format:check`
 - Datenschutz-Gate (CI-Parität): `PRIVACY_NOTICE_GATE=block npm run ci:verify-privacy-notice`
-- LLMs-Sync-Gate (CI-Parität): `npm run seo:llms:check` (schreibfreier Abgleich von `public/llms.txt`, `public/llms-full.txt` und allen `public/llms-*.txt`-Themenpaketen; Teil von `npm run check` und `quality.yml`) · bei Drift neu erzeugen mit `npm run seo:llms`
+- LLMs-Sync-Gate (CI-Parität): `npm run seo:llms:check` (schreibfreier Abgleich aller 6 `public/llms*.txt`-Pakete: `llms.txt`, `llms-full.txt` und 4 Themenpakete; Teil von `npm run check` und `quality.yml`) · bei Drift neu erzeugen mit `npm run seo:llms`
+- Pin-Sync-Gate (CI-Parität): `npm run design:pins:check` (bei Drift: `npm run design:pins`); bei Änderungen an Pin-Pipeline oder Pin-Design zusätzlich `python3 -m unittest scripts/design/test_buildPinImages.py`
 - Workflow-/Shell-Lint (CI-Parität): `actionlint .github/workflows/*.yml` · `shellcheck scripts/git-hooks/pre-commit scripts/git-hooks/pre-push scripts/maintenance/cleanup-merged-branches.sh`
 - Workflow-/Merge-Queue- & Doku-Gate (CI-Parität): `npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts scripts/maintenance/syncMainRuleset.test.ts`
 - Ruleset-/Merge-Queue-Drift-Check (lokal, Repo-Admin/`gh`): `npm run maintenance:sync-main-ruleset -- --dry-run` (Anwenden: `--execute`)
@@ -104,11 +105,14 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
   - `pre-push`: erzwingt Node.js 22+ (Fail-Fast) und startet `npm run check`,
     `npm run routing:audit` sowie `npm run perf:edge-routing` (inkl.
     sub-quadratischem Skalierungs-Gate 3×/1× < 4,5).
-- **Gate vor jedem Commit: `npm run check` grün** (lint + format + 2×
-  typecheck + Coverage + LLMs-Sync). CI-Reihenfolge: [`docs/CI.md`](docs/CI.md).
+- **Pflicht-Checks vor jedem Commit/PR:** `npm run check` grün (`lint`, `format:check`, `npm run typecheck`, `npm run typecheck:tests`, Unit-Tests via `npm run test:coverage` bzw. `npm test`, `npm run seo:llms:check` für alle 6 `public/llms*.txt`-Pakete) sowie `npm run design:pins:check` (plus `python3 -m unittest scripts/design/test_buildPinImages.py` bei Änderungen an Pin-Pipeline oder Pin-Design). CI-Reihenfolge: [`docs/CI.md`](docs/CI.md).
 
 ## 8. Harte Regeln
 
+- **Deutscher Klartext-Vertrag im UI:** Niemals interne Fehlercodes, Rule-IDs, Formelvariablen oder rohe Enum-Strings (z. B. `TOPO-007`, `DERATE_FACTOR`, `I1=0`, `Q_total`, rohe Enum-Bezeichner) in sichtbaren Nutzertexten ausgeben. Alle sichtbaren UI-Texte müssen klares, verständliches Deutsch sein.
+- **1:1 CI-Workflow-Spiegelung:** Jede Änderung in `.github/workflows/*.yml` muss 1:1 nach `docs/ci/workflows/*.yml` gespiegelt werden (erzwungen durch `scripts/ci/workflows.test.ts`).
+- **Barrierefreiheit auf Canvas-Nodes:** Keine manuellen `role=`- oder `aria-label=`-Attribute in `components/nodes/*.tsx` setzen (erzwungen durch `components/nodes/bauteilGruppe.dom.test.tsx`); stattdessen native `<label>`-Elemente und semantische HTML-Steuerelemente verwenden.
+- **Marken- & Domain-Konsistenz:** Immer `12v-planer.de` verwenden — niemals `elektroplaner-camper.de`.
 - Responsive 375 / 768 / 1440 px. Touch = Maus (Drag-Handle, Long-Press,
   Tap-to-Connect). Inspector: Slide-over < 1280 px, Docking ≥ 1280 px
   (288 px, ab 1536 px 320 px).

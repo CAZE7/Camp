@@ -1,9 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 
-import { DEFAULT_PREVIEW_IMAGE } from '@/app/siteMetadata';
 import { FaqAkkordeon } from '@/components/elektrik/FaqAkkordeon';
-import { CalculatorRenderer } from '@/components/rechner/CalculatorRenderer';
 import { PageShell } from '@/components/brand/PageShell';
 import { buttonVariants } from '@/components/ui/button';
 import {
@@ -19,15 +17,15 @@ import {
   type JsonLdNode,
 } from '@/lib/seo/jsonLd';
 import { pageByPath, webApplicationForCalculator } from '@/lib/seo/inventory';
-import { siteUrl } from '@/lib/site';
-import { freigegebeneBilder, bildZuSchemaKnoten } from '@/lib/seo/bildSitemap';
 import { collectPageNormCitations, resolveNormCitations } from '@/lib/seo/normCatalog';
 import { pinCardsForPath } from '@/lib/seo/pinCards';
+import { structuredDataImagesForPage } from '@/lib/seo/previewImages';
 import { potentialActionInputForTool, toolDeepLinkByPath } from '@/lib/seo/toolDeepLinks';
 import { topicOf } from '@/lib/seo/topics';
-import type { ContentSection, SeoPageContent } from '@/lib/seo/types';
+import type { CalculatorId, ContentSection, SeoPageContent } from '@/lib/seo/types';
 
 import { breadcrumbsFor } from './breadcrumbsFor';
+import { InlineLink } from './InlineLink';
 import { PinPreviewSection } from './PinPreviewSection';
 import { RichText } from './RichText';
 
@@ -61,15 +59,12 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
     ? (pageByPath(page.path)?.webApplication ?? webApplicationForCalculator(calculatorId))
     : undefined;
   const deepLink = toolDeepLinkByPath(page.path);
-  // Dieselbe Liste wie die Bild-Sitemap. Mit leerer Liste bleibt der Graph
-  // bitidentisch zum vorherigen Stand — kein Bild wird erfunden.
-  const bilder = freigegebeneBilder().filter((bild) => bild.seite === page.path);
-  const bildKnoten = bilder.map((bild) => bildZuSchemaKnoten(bild, siteUrl(bild.pfad)));
-  const articleImage =
-    bildKnoten.length > 0 ? bildKnoten : siteUrl(page.ogImage?.path ?? DEFAULT_PREVIEW_IMAGE.path);
+  const { webPageImages, media: articleImage } = structuredDataImagesForPage(page);
   const articleCitations = collectPageNormCitations(page.sources);
 
   const hasExtraWebApplication = extraNodes.some((node) => node['@type'] === 'WebApplication');
+  const hasWebApplication = hasCalculator || hasExtraWebApplication;
+  const applicationId = hasWebApplication ? pageNodeId(page.path, 'webapplication') : undefined;
 
   return jsonLdGraph([
     webPageNode({
@@ -79,13 +74,10 @@ export function jsonLdFor(page: SeoPageContent, extraNodes: readonly JsonLdNode[
       dateModified: page.contentRevision,
       breadcrumbId: pageNodeId(page.path, 'breadcrumb'),
       type: isCollection ? 'CollectionPage' : 'WebPage',
-      mainEntityId: isCollection
-        ? itemListId
-        : hasCalculator || hasExtraWebApplication
-          ? pageNodeId(page.path, 'webapplication')
-          : articleId,
-      ...(bildKnoten.length > 0 ? { images: bildKnoten } : {}),
+      mainEntityId: isCollection ? itemListId : (applicationId ?? articleId),
+      images: webPageImages,
       hasPartIds: [
+        ...(applicationId ? [applicationId] : []),
         ...(articleId ? [articleId] : []),
         ...(faqEntries.length > 0 ? [pageNodeId(page.path, 'faq')] : []),
         pageNodeId(page.path, 'breadcrumb'),
@@ -154,6 +146,7 @@ export function SeoPage({
   children,
   afterHeader,
   extraJsonLdNodes,
+  calculatorSlots,
 }: {
   page: SeoPageContent;
   /** Zusätzlicher Inhalt zwischen Abschnitten und Fragen (z. B. Themenverzeichnis). */
@@ -171,6 +164,12 @@ export function SeoPage({
   afterHeader?: React.ReactNode;
   /** Seitenspezifische Knoten (z. B. die Rangliste des Ladebooster-Vergleichs). */
   extraJsonLdNodes?: readonly JsonLdNode[];
+  /**
+   * Routenspezifische Rechner-Slots für Abschnitte mit `section.calculator`.
+   * Bewusst injiziert statt statisch importiert, damit rechnerfreie Seiten
+   * keine Rechner-Client-Bundles oder Berechnungsmodule mitladen.
+   */
+  calculatorSlots?: Partial<Record<CalculatorId, React.ReactNode>>;
 }) {
   const breadcrumb = breadcrumbsFor(page);
   const topic = topicOf(page.topicId);
@@ -200,7 +199,12 @@ export function SeoPage({
         {afterHeader}
 
         {page.sections.map((section) => (
-          <Section key={section.id} section={section} />
+          <Section
+            key={section.id}
+            section={section}
+            pagePath={page.path}
+            calculatorSlots={calculatorSlots}
+          />
         ))}
 
         {children}
@@ -294,11 +298,25 @@ export function SeoPage({
 }
 
 /** Ein Abschnitt: Überschrift, Inhaltsteile in fester Reihenfolge, Verweise. */
-function Section({ section }: { section: ContentSection }) {
+function Section({
+  section,
+  pagePath,
+  calculatorSlots,
+}: {
+  section: ContentSection;
+  pagePath: string;
+  calculatorSlots?: Partial<Record<CalculatorId, React.ReactNode>>;
+}) {
   const headingId = `${section.id}-titel`;
   if (section.table?.rowIds && section.table.rowIds.length !== section.table.rows.length) {
     throw new Error(
       `Tabelle „${section.heading}“: ${section.table.rowIds.length} Sprungmarken für ${section.table.rows.length} Zeilen.`
+    );
+  }
+  const calculatorSlot = section.calculator ? calculatorSlots?.[section.calculator] : undefined;
+  if (section.calculator && calculatorSlot == null) {
+    throw new Error(
+      `Abschnitt „${section.heading}“ auf ${pagePath} verlangt Rechner „${section.calculator}“, aber kein passender Eintrag in calculatorSlots wurde übergeben.`
     );
   }
 
@@ -321,11 +339,7 @@ function Section({ section }: { section: ContentSection }) {
         </div>
       )}
 
-      {section.calculator && (
-        <div className="mt-5">
-          <CalculatorRenderer calculator={section.calculator} />
-        </div>
-      )}
+      {section.calculator && <div className="mt-5">{calculatorSlot}</div>}
 
       {section.definitions && (
         <dl className="prose-measure mt-4 space-y-2 text-md">
@@ -524,7 +538,7 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
     <p className={hasDetails ? 'caption-xs mt-4 text-ink-soft' : 'caption-xs text-ink-soft'}>
       Inhaltlicher Stand: <time dateTime={page.contentRevision}>{page.contentRevision}</time>. Keine fachliche
       Prüfung durch Dritte — Rechenwege, Quellen und Grenzen stehen offen, siehe{' '}
-      <Link href="/ueber-12v-planer/">Über 12V-Planer</Link>.
+      <InlineLink href="/ueber-12v-planer/">Über 12V-Planer</InlineLink>.
     </p>
   );
 
@@ -550,15 +564,9 @@ function TrustBlock({ page }: { page: SeoPageContent }) {
                       {norms.length > 0 && (
                         <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm">
                           {norms.map((norm) => (
-                            <a
-                              key={norm.id}
-                              href={norm.url}
-                              rel="nofollow noopener noreferrer"
-                              target="_blank"
-                              className="underline underline-offset-2 hover:text-ink"
-                            >
+                            <InlineLink key={norm.id} href={norm.url}>
                               {norm.code} ({norm.publisher})
-                            </a>
+                            </InlineLink>
                           ))}
                         </span>
                       )}

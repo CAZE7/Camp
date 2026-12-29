@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { serializePlannerProject } from '../../../store/projectFile';
 import { decodeSharePlan } from '../../../store/sharePlan';
+import { designatorMapFor } from '../../nodes/designators';
 import { TEMPLATE_KASTENWAGEN } from '../templates';
 import {
   buildCircuitTableCsv,
@@ -11,6 +12,8 @@ import {
   getMemoizedCircuitTable,
   resetCircuitTableCache,
 } from './circuitTable';
+
+vi.mock('../../nodes/designators', { spy: true });
 
 describe('circuitTable', () => {
   beforeEach(() => {
@@ -467,5 +470,184 @@ describe('circuitTable', () => {
     expect(ac?.fuseSizeA).toBeNull();
     expect(ac?.status).toBe('warning');
     expect(ac?.statusMessage).toBe('Keine Sicherung eingetragen');
+  });
+
+  it('resolves fusedBusbar slot fuses (including ul248-classT) with status ok and no false missing-fuse warning', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4 48V', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'dist-1',
+        type: 'fusedBusbar',
+        position: { x: 250, y: 0 },
+        data: {
+          label: 'Sicherungsverteiler',
+          rating: 1000,
+          slot1Rating: 200,
+          slot1FuseType: 'ul248-classT',
+          slot1Label: 'Heizung',
+          slot2Rating: 60,
+          slot2FuseType: 'mrbf',
+          slot2Label: 'Kühlbox',
+        },
+      },
+      {
+        id: 'cons-1',
+        type: 'consumer',
+        position: { x: 550, y: 0 },
+        data: { label: 'Standheizung', watts: 120, hours: 4 },
+      },
+      {
+        id: 'cons-2',
+        type: 'consumer',
+        position: { x: 550, y: 180 },
+        data: { label: 'Kompressorkühlbox', watts: 60, hours: 8 },
+      },
+    ];
+
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat-plus',
+        source: 'bat-48',
+        target: 'dist-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 50, length: 0.5 },
+      },
+      {
+        id: 'e-bat-minus',
+        source: 'bat-48',
+        target: 'dist-1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 50, length: 0.5 },
+      },
+      // Minus edge listed before plus edge to verify BFS does not miss slot-1-plus
+      {
+        id: 'e-slot1-minus',
+        source: 'dist-1',
+        target: 'cons-1',
+        sourceHandle: 'slot-1-minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 2 },
+      },
+      {
+        id: 'e-slot1-plus',
+        source: 'dist-1',
+        target: 'cons-1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 2 },
+      },
+      {
+        id: 'e-slot2-plus',
+        source: 'dist-1',
+        target: 'cons-2',
+        sourceHandle: 'slot-2-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 6, length: 2 },
+      },
+    ];
+
+    const table = deriveCircuitTable(nodes, edges, { season: 'summer', plannerErrors: [] });
+    const heater = table.rows.find((r) => r.consumerNodeId === 'cons-1');
+    expect(heater?.fuseNodeId).toBe('dist-1');
+    expect(heater?.fuseSizeA).toBe(200);
+    expect(heater?.fuseLabel).toBe('200 A Class T');
+    expect(heater?.status).toBe('ok');
+    expect(heater?.statusMessage).toBe('OK');
+
+    const fridge = table.rows.find((r) => r.consumerNodeId === 'cons-2');
+    expect(fridge?.fuseNodeId).toBe('dist-1');
+    expect(fridge?.fuseSizeA).toBe(60);
+    expect(fridge?.fuseLabel).toBe('60 A MRBF');
+    expect(fridge?.status).toBe('ok');
+  });
+
+  it('gives fusedBusbar slot rating and type precedence over stale edge.data.fuseSize mirrors in deriveCircuitTable', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4 12V', nominalVoltage: 12.8, capacity: 200, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'dist-1',
+        type: 'fusedBusbar',
+        position: { x: 250, y: 0 },
+        data: {
+          label: 'Victron Lynx Distributor',
+          rating: 1000,
+          slot1Rating: 20,
+          slot1FuseType: 'mega',
+        },
+      },
+      {
+        id: 'cons-1',
+        type: 'consumer',
+        position: { x: 550, y: 0 },
+        data: { label: 'Kühlbox', watts: 60, hours: 8 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat-plus',
+        source: 'bat-12',
+        target: 'dist-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 35, length: 0.5 },
+      },
+      {
+        id: 'e-slot1-plus',
+        source: 'dist-1',
+        target: 'cons-1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 10, length: 2, fuseSize: 10, fuseType: 'ato' },
+      },
+    ];
+
+    const table = deriveCircuitTable(nodes, edges, { season: 'summer', plannerErrors: [] });
+    const row = table.rows.find((r) => r.consumerNodeId === 'cons-1');
+    expect(row?.fuseSizeA).toBe(20);
+    expect(row?.fuseLabel).toBe('20 A MEGA');
+    expect(row?.status).toBe('ok');
+    expect(row?.statusMessage).toBe('OK');
+  });
+
+  it('preserves persisted data.designator via resolvedDesignator fallback and defaults to empty string when absent', () => {
+    vi.mocked(designatorMapFor).mockReturnValueOnce(new Map());
+
+    const nodes: Node[] = [
+      {
+        id: 'cons-persisted',
+        type: 'consumer',
+        position: { x: 0, y: 0 },
+        data: { label: 'Kühlbox', watts: 45, hours: 6, designator: 'E9' },
+      },
+      {
+        id: 'cons-empty',
+        type: 'consumer',
+        position: { x: 0, y: 100 },
+        data: { label: 'Leselampe', watts: 10, hours: 2 },
+      },
+    ];
+
+    const table = deriveCircuitTable(nodes, [], { season: 'summer', plannerErrors: [] });
+    const persistedRow = table.rows.find((row) => row.consumerNodeId === 'cons-persisted');
+    const emptyRow = table.rows.find((row) => row.consumerNodeId === 'cons-empty');
+
+    expect(persistedRow?.designator).toBe('E9');
+    expect(emptyRow?.designator).toBe('');
+
+    const csv = buildCircuitTableCsv(table.rows, table.totals);
+    expect(csv).toContain('E9;Kühlbox;');
+    expect(csv).toContain('\r\n;Leselampe;');
   });
 });

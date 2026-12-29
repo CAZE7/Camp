@@ -2,6 +2,8 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Sidebar } from './Sidebar';
 import { usePlannerStore } from '../store/usePlannerStore';
+import { resetCustomPresetsCacheForTests } from './sidebar/useCustomPresets';
+import { CUSTOM_PRESETS_STORAGE_KEY } from '../lib/storageKeys';
 
 describe('Sidebar Component', () => {
   beforeEach(() => {
@@ -356,7 +358,7 @@ describe('Sidebar Component', () => {
       expect(screen.queryByText('Victron LiFePO4 12,8V 100Ah Smart')).not.toBeInTheDocument();
     });
 
-    it('zeigt Eigene Modelle an und erlaubt Umbenennen und Löschen ohne verschachtelte Buttons', () => {
+    it('zeigt Eigene Modelle als semantische Liste an und erlaubt Pfeilnavigation, Umbenennen und Löschen ohne Listbox-Verstoß', () => {
       window.localStorage.setItem(
         'elektroplaner-custom-presets-v1',
         JSON.stringify([
@@ -386,19 +388,46 @@ describe('Sidebar Component', () => {
       );
       try {
         render(<Sidebar />);
+        const customSection = screen.getByTestId('sidebar-custom-presets-section');
         expect(screen.getByRole('button', { name: /Eigene Modelle/i })).toBeInTheDocument();
-        expect(screen.getByText('Mein Lynx Custom')).toBeInTheDocument();
 
-        // Rename custom preset
+        // Semantische Liste statt role="listbox" mit unzulässigen Kind-Buttons
+        const customList = within(customSection).getByRole('list', { name: 'Eigene Modelle' });
+        const customItems = within(customList).getAllByRole('listitem');
+        expect(customItems).toHaveLength(1);
+        expect(within(customSection).queryByRole('listbox')).not.toBeInTheDocument();
+        expect(within(customSection).queryByRole('option')).not.toBeInTheDocument();
+
+        const customTileButton = within(customItems[0]!).getByRole('button', {
+          name: /Hinzufügen: Mein Lynx Custom\./,
+        });
+        expect(customTileButton).not.toHaveAttribute('role');
+        expect(customTileButton).not.toHaveAttribute('aria-selected');
+
+        // Fokus markiert die Zeile per data-selected und Pfeilnavigation funktioniert
+        act(() => {
+          customTileButton.focus();
+        });
+        expect(customTileButton).toHaveAttribute('data-selected', 'true');
+        fireEvent.keyDown(customTileButton, { key: 'ArrowUp' });
+        expect(document.activeElement).not.toBe(customTileButton);
+        expect(document.activeElement).toHaveAttribute('data-testid', 'sidebar-item');
+        fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowDown' });
+        expect(document.activeElement).toBe(customTileButton);
+
+        // Rename custom preset (Formular sitzt gültig im <li>)
         fireEvent.click(screen.getByTestId('custom-preset-rename'));
+        const renameForm = within(customList).getByTestId('custom-preset-rename-form');
+        expect(renameForm.closest('li')).toBeInTheDocument();
         const renameInput = screen.getByLabelText(/Neuer Name für Mein Lynx Custom/i);
         fireEvent.change(renameInput, { target: { value: 'Mein Lynx 1000A' } });
         fireEvent.click(screen.getByTestId('custom-preset-rename-confirm'));
         expect(screen.getByText('Mein Lynx 1000A')).toBeInTheDocument();
 
-        // Delete custom preset
+        // Delete custom preset — leere Liste wird nicht mehr gerendert
         fireEvent.click(screen.getByTestId('custom-preset-delete'));
         expect(screen.queryByText('Mein Lynx 1000A')).not.toBeInTheDocument();
+        expect(within(customSection).queryByRole('list', { name: 'Eigene Modelle' })).not.toBeInTheDocument();
       } finally {
         window.localStorage.removeItem('elektroplaner-custom-presets-v1');
       }
@@ -433,6 +462,145 @@ describe('Sidebar Component', () => {
       expect(headingText.className).not.toContain('truncate');
       expect(headingText.className).toContain('whitespace-nowrap');
       expect(customSection).toHaveTextContent('Verwalten');
+    });
+
+    it('bewegt den Fokus nach dem Löschen eines eigenen Modells auf die benachbarte Zeile', () => {
+      window.localStorage.setItem(
+        CUSTOM_PRESETS_STORAGE_KEY,
+        JSON.stringify([
+          {
+            id: 'custom:alpha',
+            type: 'battery',
+            mode: 'electric',
+            label: 'Eigenes Modell Alpha',
+            manufacturer: 'Eigenbau',
+            model: 'Alpha',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: '100 Ah · LiFePO4',
+            supportedVoltages: [12],
+            data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 'custom:beta',
+            type: 'battery',
+            mode: 'electric',
+            label: 'Eigenes Modell Beta',
+            manufacturer: 'Eigenbau',
+            model: 'Beta',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: '200 Ah · LiFePO4',
+            supportedVoltages: [12],
+            data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+            createdAt: '2026-01-01T00:00:01.000Z',
+            updatedAt: '2026-01-01T00:00:01.000Z',
+          },
+        ])
+      );
+      resetCustomPresetsCacheForTests();
+      try {
+        render(<Sidebar />);
+        const customSection = screen.getByTestId('sidebar-custom-presets-section');
+        const deleteButtons = within(customSection).getAllByTestId('custom-preset-delete');
+        expect(deleteButtons).toHaveLength(2);
+
+        act(() => {
+          deleteButtons[0]!.focus();
+        });
+        fireEvent.click(deleteButtons[0]!);
+
+        const remainingRows = within(customSection).getAllByTestId('sidebar-item');
+        expect(remainingRows).toHaveLength(1);
+        expect(remainingRows[0]).toHaveTextContent('Eigenes Modell Beta');
+        expect(remainingRows[0]).toHaveFocus();
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
+    it('bewegt den Fokus nach dem Löschen des letzten eigenen Modells auf „Verwalten“', () => {
+      window.localStorage.setItem(
+        CUSTOM_PRESETS_STORAGE_KEY,
+        JSON.stringify([
+          {
+            id: 'custom:solo',
+            type: 'battery',
+            mode: 'electric',
+            label: 'Letztes Eigenes Modell',
+            manufacturer: 'Eigenbau',
+            model: 'Solo',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: '100 Ah · LiFePO4',
+            supportedVoltages: [12],
+            data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ])
+      );
+      resetCustomPresetsCacheForTests();
+      try {
+        render(<Sidebar />);
+        const deleteBtn = screen.getByTestId('custom-preset-delete');
+        act(() => {
+          deleteBtn.focus();
+        });
+        fireEvent.click(deleteBtn);
+
+        expect(screen.queryByText('Letztes Eigenes Modell')).not.toBeInTheDocument();
+        expect(screen.getByTestId('sidebar-manage-custom-presets')).toHaveFocus();
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
+    it('bewegt den Fokus auf „Filter zurücksetzen“, wenn das Löschen des einzigen Suchtreffers den Leerzustand zeigt', () => {
+      window.localStorage.setItem(
+        CUSTOM_PRESETS_STORAGE_KEY,
+        JSON.stringify([
+          {
+            id: 'custom:unikat',
+            type: 'battery',
+            mode: 'electric',
+            label: 'UnikatZ999Akku',
+            manufacturer: 'Eigenbau',
+            model: 'Z999',
+            category: 'Eigene Modelle',
+            description: 'Eigenes Modell',
+            specsSummary: '100 Ah · LiFePO4',
+            supportedVoltages: [12],
+            data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ])
+      );
+      resetCustomPresetsCacheForTests();
+      try {
+        render(<Sidebar />);
+        const searchInput = screen.getByPlaceholderText('Komponente suchen…');
+        fireEvent.change(searchInput, { target: { value: 'UnikatZ999Akku' } });
+
+        const deleteBtn = screen.getByTestId('custom-preset-delete');
+        act(() => {
+          deleteBtn.focus();
+        });
+        fireEvent.click(deleteBtn);
+
+        expect(screen.getByText(/Keine Treffer für/)).toBeInTheDocument();
+        const resetButtons = screen.getAllByRole('button', { name: 'Filter zurücksetzen' });
+        const emptyStateResetBtn = resetButtons[resetButtons.length - 1]!;
+        expect(emptyStateResetBtn).toHaveFocus();
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
     });
   });
 });
