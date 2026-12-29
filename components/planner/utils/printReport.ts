@@ -210,7 +210,7 @@ function cableScheduleBlock(bom: BomData): string {
   if (schedule.length === 0) return '';
   const rows = schedule
     .map((row) => {
-      const dcVoltage = row.displayVoltageV ?? bom.systemVoltageV;
+      const dcVoltage = row.voltageUnverifiable ? undefined : (row.displayVoltageV ?? bom.systemVoltageV);
       const domainLabel =
         row.domain === 'AC_230V'
           ? '230 V AC'
@@ -221,7 +221,10 @@ function cableScheduleBlock(bom: BomData): string {
               : 'DC';
       const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
       const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
-      const dropText = `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %${row.hasDropError ? ' (!)' : ''}`;
+      const dropText =
+        row.voltageDropPercent === null
+          ? '—'
+          : `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %${row.hasDropError ? ' (!)' : ''}`;
       return `<tr>
         <td class="mono"><strong>${escapeHtml(row.wireId)}</strong></td>
         <td>${escapeHtml(fromText)}</td>

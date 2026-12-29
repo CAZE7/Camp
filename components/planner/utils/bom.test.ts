@@ -20,6 +20,7 @@ import { relevantCumulativeDrop } from '../../../lib/autoWire/sizing';
 import { createCustomPreset } from '../../../lib/domain/customPresets';
 import { buildEblRetrofitPlan, DEFAULT_EBL_RETROFIT_CONFIG } from '../../../lib/eblRetrofit';
 import { PX_PER_METER } from '../../../lib/units';
+import { verifyPlan } from '../../../lib/verify';
 import { getSystemVoltage } from '../../../lib/vde-standards';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
 import { ERROR_EDGE_Z_INDEX, markErrorEdgesZIndex } from './errorEdges';
@@ -2747,5 +2748,298 @@ describe('buildCableSchedule & buildBom — keine erfundenen B16-AC-Schalter', (
     expect(bom.fuses?.find((f) => f.key === 'mcb:16')?.count).toBe(1);
     expect(bom.fuses?.find((f) => f.key === 'rcbo:16')?.count).toBe(1);
     expect(bom.fuses).toHaveLength(3);
+  });
+});
+
+describe('buildCableSchedule — per-island DC voltage and unverifiable islands', () => {
+  const noRoute = () => undefined;
+
+  it('resolves 12 V starter vs 24 V house booster islands and matches verifyPlan VDR-001', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Starterbatterie 12V', nominalVoltage: 12, chemistry: 'AGM', role: 'starter' },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: { x: 240, y: 0 },
+        data: { label: 'Ladebooster 12/24-30', amps: 30, efficiency: 0.9 },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: { x: 480, y: 0 },
+        data: { label: 'Aufbaubank 24V', nominalVoltage: 25.6, chemistry: 'LiFePO4', role: 'house' },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-starter',
+        source: 'starter',
+        target: 'dcdc',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 3, crossSection: 16 },
+      },
+      {
+        id: 'e-house',
+        source: 'dcdc',
+        target: 'house',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+      },
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    const starterRow = schedule.find((r) => r.edgeId === 'e-starter');
+    const houseRow = schedule.find((r) => r.edgeId === 'e-house');
+
+    expect(starterRow).toBeDefined();
+    expect(houseRow).toBeDefined();
+
+    // Starter island is 12 V, house island is 24 V (25.6 V nominal -> 24 V display)
+    expect(starterRow?.displayVoltageV).toBe(12);
+    expect(starterRow?.voltageUnverifiable).toBeUndefined();
+    expect(starterRow?.voltageDropPercent).toBeGreaterThan(3);
+    expect(starterRow?.hasDropError).toBe(true);
+
+    expect(houseRow?.displayVoltageV).toBe(24);
+    expect(houseRow?.voltageUnverifiable).toBeUndefined();
+    expect(houseRow?.voltageDropPercent).not.toBeNull();
+    expect(houseRow?.voltageDropPercent).toBeLessThan(3);
+    expect(houseRow?.hasDropError).toBe(false);
+
+    // Parity with verifyPlan VDR-001 on the 12 V starter edge
+    const report = verifyPlan({ nodes, edges, options: { profile: 'CAMP_MODEL', context: 'VEHICLE' } });
+    const starterFinding = report.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.entity.id === 'e-starter'
+    );
+    const houseFinding = report.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.entity.id === 'e-house'
+    );
+    expect(starterFinding).toBeDefined();
+    expect(starterFinding?.kind).toBe('VIOLATION');
+    expect(starterFinding?.message).toContain('von 12 V');
+    expect(houseFinding).toBeUndefined();
+  });
+
+  it('resolves 12 V starter vs 48 V house booster islands and matches verifyPlan VDR-001', () => {
+    const nodes: Node[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Starterbatterie 12V', nominalVoltage: 12, chemistry: 'AGM', role: 'starter' },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: { x: 240, y: 0 },
+        data: { label: 'Ladebooster 12/48-15', amps: 15, efficiency: 0.9 },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: { x: 480, y: 0 },
+        data: { label: 'Aufbaubank 48V', nominalVoltage: 51.2, chemistry: 'LiFePO4', role: 'house' },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-starter-48',
+        source: 'starter',
+        target: 'dcdc',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 3, crossSection: 16 },
+      },
+      {
+        id: 'e-house-48',
+        source: 'dcdc',
+        target: 'house',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 10 },
+      },
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    const starterRow = schedule.find((r) => r.edgeId === 'e-starter-48');
+    const houseRow = schedule.find((r) => r.edgeId === 'e-house-48');
+
+    expect(starterRow?.displayVoltageV).toBe(12);
+    expect(starterRow?.voltageUnverifiable).toBeUndefined();
+    expect(starterRow?.voltageDropPercent).toBeGreaterThan(3);
+    expect(starterRow?.hasDropError).toBe(true);
+
+    expect(houseRow?.displayVoltageV).toBe(48);
+    expect(houseRow?.voltageUnverifiable).toBeUndefined();
+    expect(houseRow?.voltageDropPercent).not.toBeNull();
+    expect(houseRow?.voltageDropPercent).toBeLessThan(3);
+    expect(houseRow?.hasDropError).toBe(false);
+
+    const report = verifyPlan({ nodes, edges, options: { profile: 'CAMP_MODEL', context: 'VEHICLE' } });
+    const starterFinding = report.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.entity.id === 'e-starter-48'
+    );
+    const houseFinding = report.events.find(
+      (ev) => ev.ruleId === 'VDR-001-voltage-drop-edge' && ev.entity.id === 'e-house-48'
+    );
+    expect(starterFinding).toBeDefined();
+    expect(starterFinding?.kind).toBe('VIOLATION');
+    expect(starterFinding?.message).toContain('von 12 V');
+    expect(houseFinding).toBeUndefined();
+  });
+
+  it('marks voltage-conflict DC islands as unverifiable without falling back to global voltage', () => {
+    const nodes: Node[] = [
+      {
+        id: 'b12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie 12V', nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'b24',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: 'Batterie 24V', nominalVoltage: 25.6, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bus',
+        type: 'busbar',
+        position: { x: 240, y: 60 },
+        data: { label: 'Plus-Schiene' },
+      },
+      {
+        id: 'load',
+        type: 'consumer',
+        position: { x: 480, y: 60 },
+        data: { label: 'Verbraucher', watts: 120 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-b12',
+        source: 'b12',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+      },
+      {
+        id: 'e-b24',
+        source: 'b24',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+      },
+      {
+        id: 'e-load',
+        source: 'bus',
+        target: 'load',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 3, crossSection: 4 },
+      },
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    expect(schedule).toHaveLength(3);
+    for (const row of schedule) {
+      expect(row.voltageUnverifiable).toBe(true);
+      expect(row.voltageDropPercent).toBeNull();
+      expect(row.hasDropError).toBe(false);
+      expect(row.displayVoltageV).toBeUndefined();
+      expect(row.hasWarning).toBe(true);
+      expect(row.warningReason).toContain('Spannungskonflikt');
+    }
+
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+    const csv = bomToCsv(bom, { planFingerprint: 'fp-conflict', documentStatus: 'Entwurf' });
+    expect(csv).toContain('ΔU —');
+    const json = JSON.parse(bomToJson(bom)) as {
+      cableSchedule?: Array<{
+        edgeId: string;
+        voltageDropPercent: number | null;
+        voltageUnverifiable?: boolean;
+        displayVoltageV?: number;
+      }>;
+    };
+    const jsonRow = json.cableSchedule?.find((r) => r.edgeId === 'e-load');
+    expect(jsonRow?.voltageDropPercent).toBeNull();
+    expect(jsonRow?.voltageUnverifiable).toBe(true);
+    expect(jsonRow?.displayVoltageV).toBeUndefined();
+  });
+
+  it('marks unassigned-bank-topology DC islands as unverifiable without global fallback', () => {
+    const nodes: Node[] = [
+      {
+        id: 'ub1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie A', nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'ub2',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: 'Batterie B', nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'ubus',
+        type: 'busbar',
+        position: { x: 240, y: 60 },
+        data: { label: 'Plus-Schiene' },
+      },
+      {
+        id: 'uload',
+        type: 'consumer',
+        position: { x: 480, y: 60 },
+        data: { label: 'Verbraucher', watts: 120 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'eu-1',
+        source: 'ub1',
+        target: 'ubus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+      },
+      {
+        id: 'eu-2',
+        source: 'ub2',
+        target: 'ubus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+      },
+      {
+        id: 'eu-load',
+        source: 'ubus',
+        target: 'uload',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 3, crossSection: 4 },
+      },
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, { routeOf: noRoute });
+    expect(schedule).toHaveLength(3);
+    for (const row of schedule) {
+      expect(row.voltageUnverifiable).toBe(true);
+      expect(row.voltageDropPercent).toBeNull();
+      expect(row.hasDropError).toBe(false);
+      expect(row.displayVoltageV).toBeUndefined();
+      expect(row.hasWarning).toBe(true);
+      expect(row.warningReason).toContain('Verschaltung ungeklärt');
+    }
   });
 });

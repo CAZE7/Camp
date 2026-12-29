@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { VDE_SIZES } from '../../../lib/electrical';
+import { getElectricalSnapshot } from '../../../store/slices/graphInternals';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { FilterStatusLiveRegion } from '../../ui/FilterStatusLiveRegion';
 import { formatCrossSectionDe, getMemoizedCableSchedule, type CableScheduleRow } from '../utils/bom';
@@ -92,6 +93,12 @@ function compareScheduleRows(a: CableScheduleRow, b: CableScheduleRow, key: Sort
       cmp = a.crossSectionMm2 - b.crossSectionMm2;
       break;
     case 'voltageDropPercent':
+      if (a.voltageDropPercent === null || b.voltageDropPercent === null) {
+        if (a.voltageDropPercent === null && b.voltageDropPercent === null) {
+          return a.wireId.localeCompare(b.wireId, 'de', { numeric: true });
+        }
+        return a.voltageDropPercent === null ? 1 : -1;
+      }
       cmp = a.voltageDropPercent - b.voltageDropPercent;
       break;
     case 'fuseLabel':
@@ -285,8 +292,12 @@ export function KabelplanDrawer({
   // lösen keine Neuberechnung des Kabelplans aus (Befund B15).
   const { scheduleRows, displaySystemVoltage } = useMemo(() => {
     const state = usePlannerStore.getState();
+    const snapshot = getElectricalSnapshot(state);
     return {
-      scheduleRows: getMemoizedCableSchedule(state.nodes, state.edges, electricalRevision, plannerErrors),
+      scheduleRows: getMemoizedCableSchedule(state.nodes, state.edges, electricalRevision, plannerErrors, {
+        dcVoltageIslands: snapshot.dcVoltageIslands,
+        currentModel: snapshot.currentModel,
+      }),
       displaySystemVoltage: getDisplaySystemVoltage(state.nodes),
     };
   }, [electricalRevision, plannerErrors]);
@@ -778,7 +789,11 @@ export function KabelplanDrawer({
                           row.hasDropError ? 'font-semibold text-destructive' : 'font-medium text-foreground'
                         }`}
                       >
-                        <span>{formatNumberDe(row.voltageDropPercent, 2)} %</span>
+                        <span>
+                          {row.voltageDropPercent === null
+                            ? '—'
+                            : `${formatNumberDe(row.voltageDropPercent, 2)} %`}
+                        </span>
                         {row.hasDropError && (
                           <AlertTriangle size={13} role="img" aria-label="Spannungsfall überschritten" />
                         )}
@@ -999,7 +1014,11 @@ export function KabelplanDrawer({
                       }`}
                     >
                       <span className="inline-flex items-center justify-end gap-1">
-                        <span>{formatNumberDe(row.voltageDropPercent, 2)} %</span>
+                        <span>
+                          {row.voltageDropPercent === null
+                            ? '—'
+                            : `${formatNumberDe(row.voltageDropPercent, 2)} %`}
+                        </span>
                         {row.hasDropError && (
                           <AlertTriangle size={13} role="img" aria-label="Spannungsfall überschritten" />
                         )}

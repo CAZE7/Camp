@@ -798,4 +798,95 @@ describe('KabelplanDrawer', () => {
       window.removeEventListener('planner-action-feedback', feedbackListener);
     }
   });
+
+  it('rendert unverifizierbaren Spannungsfall als Gedankenstrich und sortiert null-Werte hinter Zahlen', () => {
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.setNodes([
+        {
+          id: 'b12',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie 12V', nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+        },
+        {
+          id: 'b24',
+          type: 'battery',
+          position: { x: 0, y: 120 },
+          data: { label: 'Batterie 24V', nominalVoltage: 25.6, chemistry: 'LiFePO4' },
+        },
+        {
+          id: 'bus',
+          type: 'busbar',
+          position: { x: 240, y: 60 },
+          data: { label: 'Plus-Schiene' },
+        },
+        {
+          id: 'shore-1',
+          type: 'shorePower',
+          position: { x: 0, y: 300 },
+          data: { label: 'Landstrom CEE 230V' },
+        },
+        {
+          id: 'ac-1',
+          type: 'consumer230v',
+          position: { x: 240, y: 300 },
+          data: { label: 'Steckdose', watts: 1200, hours: 1 },
+        },
+      ]);
+      store.setEdges([
+        {
+          id: 'e-conflict',
+          source: 'b12',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+        },
+        {
+          id: 'e-conflict-2',
+          source: 'b24',
+          target: 'bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          type: 'cableEdge',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+        },
+        {
+          id: 'e-ac-ok',
+          source: 'shore-1',
+          target: 'ac-1',
+          sourceHandle: 'ac-out',
+          targetHandle: 'ac-in',
+          type: 'cableEdge',
+          data: {
+            edgeDomain: 'AC_230V',
+            length: 2,
+            crossSection: 2.5,
+            fuseSize: 16,
+            acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6 },
+          },
+        },
+      ]);
+    });
+
+    render(<KabelplanDrawer />);
+
+    const conflictRow = screen.getByTestId('kabelplan-row-e-conflict');
+    expect(conflictRow).toHaveTextContent('—');
+    expect(conflictRow).not.toHaveTextContent('— %');
+    expect(screen.getByTestId('kabelplan-status-e-conflict')).toHaveTextContent('Spannungskonflikt');
+
+    const sortBtn = screen.getByRole('button', { name: /ΔU \(%\)/ });
+    // Ascending: numeric AC row first, null DC conflict rows after
+    fireEvent.click(sortBtn);
+    const ascRows = screen.getAllByTestId(/^kabelplan-row-/);
+    expect(ascRows[0]).toHaveAttribute('data-testid', 'kabelplan-row-e-ac-ok');
+
+    // Descending: numeric AC row STILL before null DC conflict rows
+    fireEvent.click(sortBtn);
+    const descRows = screen.getAllByTestId(/^kabelplan-row-/);
+    expect(descRows[0]).toHaveAttribute('data-testid', 'kabelplan-row-e-ac-ok');
+  });
 });
