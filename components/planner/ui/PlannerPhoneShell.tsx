@@ -838,6 +838,8 @@ function PhoneMoreView({
       hasActiveNodes: storeContentCapabilities.hasActiveNodes,
       hasRoutableEdges: storeContentCapabilities.hasRoutableEdges,
       busy: actions.busy,
+      hasSelectedNodes: !actions.copyDisabled && !actions.duplicateDisabled,
+      canPaste: !actions.pasteDisabled,
     });
   const automationHints =
     actions.automationHints ??
@@ -882,6 +884,7 @@ function PhoneMoreView({
       type="button"
       data-testid={testId}
       disabled={disabled}
+      title={disabled ? hint || undefined : undefined}
       onClick={onClick}
       className="flex min-h-12 w-full items-center gap-3 border-b border-border px-3 py-2 text-left text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
     >
@@ -1002,8 +1005,8 @@ function PhoneMoreView({
             </p>
             {row(
               'Kopieren',
-              !capabilities.canEditGraphElements
-                ? 'Nur im Detailplan verfügbar'
+              !capabilities.canEditGraphElements || actions.copyDisabled
+                ? disabledReasons.copyOrDuplicate
                 : 'Ausgewählte Bauteile in die Zwischenablage kopieren',
               actions.copySelected,
               'action-copy',
@@ -1011,8 +1014,8 @@ function PhoneMoreView({
             )}
             {row(
               'Einfügen',
-              !capabilities.canEditGraphElements
-                ? 'Nur im Detailplan verfügbar'
+              !capabilities.canEditGraphElements || actions.pasteDisabled
+                ? disabledReasons.paste
                 : 'Bauteile aus der Zwischenablage einfügen',
               actions.pasteClipboard,
               'action-paste',
@@ -1020,8 +1023,8 @@ function PhoneMoreView({
             )}
             {row(
               'Duplizieren',
-              !capabilities.canEditGraphElements
-                ? 'Nur im Detailplan verfügbar'
+              !capabilities.canEditGraphElements || actions.duplicateDisabled
+                ? disabledReasons.copyOrDuplicate
                 : 'Ausgewählte Bauteile direkt verdoppeln',
               actions.duplicateSelected,
               'action-duplicate',
@@ -1036,7 +1039,7 @@ function PhoneMoreView({
           {row(
             'Kabelplan',
             !domainCapabilities.hasKabelplan
-              ? 'Nur im Elektrikplan verfügbar'
+              ? disabledReasons.kabelplan
               : 'Leitungsliste, Querschnitte und Kabelschuhe',
             () => {
               if (!domainCapabilities.hasKabelplan) return;
@@ -1143,7 +1146,7 @@ function PhoneMoreView({
           {row('Tastaturkürzel', '', actions.openShortcuts, 'action-shortcuts')}
           {row(
             'Einführung erneut öffnen',
-            '',
+            !capabilities.canOpenOnboarding ? disabledReasons.mutatePlan : '',
             () => {
               if (!selectPlannerCapabilities(usePlannerStore.getState()).canOpenOnboarding) return;
               setHasOnboarded(false);
