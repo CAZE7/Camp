@@ -21,6 +21,7 @@ import {
 import { isStarterBattery, looksLikeMinusBusbar, looksLikePlusBusbar } from './validation';
 import { isIntentPinned } from '../electricalGraph/intent';
 import { isInterlockedTransferSwitch } from '../electricalGraph/acSystem';
+import { busbarRoleOf } from '../domain/connectionPolicy';
 import { handleDomain } from '../domain/handleDomains';
 import { portSpecsForKind } from '../planner/layout-engine/ports';
 import { compareIds } from '../sortOrder';
@@ -341,6 +342,90 @@ export function addAcEdge(
 }
 
 export type Rails = { plus: Node; minus: Node };
+
+export interface PowerstationDcEndpoint {
+  nodeId: string;
+  handle: string;
+}
+
+export interface PowerstationDcDistribution {
+  /** Vorhandener zweipoliger Sicherungsverteiler (`fusedBusbar`), falls vorhanden. */
+  fusedBusbar?: Node;
+  /** Gewählte Plus-Sammelschiene (oder `fusedBusbar`), falls vorhanden. */
+  plusBusbar?: Node;
+  /** Gewählte Minus-Sammelschiene (oder `fusedBusbar`), falls vorhanden. */
+  minusBusbar?: Node;
+  /** Gewählter 12-V-Sicherungskasten (`fuse`), falls vorhanden. */
+  fuseBox?: Node;
+  /** Verteilpunkt für Plus-Abgänge zu 12-V-Verbrauchern. */
+  plusDist: PowerstationDcEndpoint;
+  /** Verteilpunkt für Minus-Rückleiter zu 12-V-Verbrauchern und Masse. */
+  minusDist: PowerstationDcEndpoint;
+}
+
+export interface ResolvePowerstationDcDistributionInput {
+  powerstation: Node;
+  dcBusbars: readonly Node[];
+  fusedBusbars: readonly Node[];
+  fuseBox?: Node;
+}
+
+/**
+ * Löst Plus- und Minus-DC-Verteilpunkte für einen Powerstation-Plan unabhängig
+ * voneinander anhand der deklarierten Sammelschienen-Rolle (`busbarRoleOf`) und
+ * der einpoligen Bauteilregeln (`fuse` ist streng Plus-polig) auf.
+ *
+ * Legt keine neuen Knoten an — ohne geeignete Sammelschiene fällt der jeweilige
+ * Pol direkt auf `powerstation:dc_out_plus` bzw. `powerstation:dc_out_minus` zurück.
+ */
+export function resolvePowerstationDcDistribution(
+  input: ResolvePowerstationDcDistributionInput
+): PowerstationDcDistribution {
+  const { powerstation, dcBusbars, fusedBusbars, fuseBox } = input;
+  const primaryFusedBusbar = fusedBusbars[0];
+
+  let plusBusbar: Node | undefined;
+  let minusBusbar: Node | undefined;
+
+  if (primaryFusedBusbar) {
+    plusBusbar = primaryFusedBusbar;
+    minusBusbar = primaryFusedBusbar;
+  } else if (dcBusbars.length > 0) {
+    const classified = dcBusbars.map((node) => ({
+      node,
+      role: busbarRoleOf(node.data as Record<string, unknown> | undefined),
+    }));
+
+    plusBusbar =
+      classified.find((entry) => entry.role === 'positive')?.node ??
+      classified.find((entry) => entry.role === 'dual')?.node ??
+      classified.find((entry) => entry.role === 'unknown')?.node;
+
+    minusBusbar =
+      classified.find((entry) => entry.role === 'negative')?.node ??
+      classified.find((entry) => entry.role === 'dual')?.node ??
+      classified.find((entry) => entry.role === 'unknown' && entry.node.id !== plusBusbar?.id)?.node;
+  }
+
+  const plusDist: PowerstationDcEndpoint = fuseBox
+    ? { nodeId: fuseBox.id, handle: 'plus' }
+    : plusBusbar
+      ? { nodeId: plusBusbar.id, handle: 'plus' }
+      : { nodeId: powerstation.id, handle: 'dc_out_plus' };
+
+  const minusDist: PowerstationDcEndpoint = minusBusbar
+    ? { nodeId: minusBusbar.id, handle: 'minus' }
+    : { nodeId: powerstation.id, handle: 'dc_out_minus' };
+
+  return {
+    fusedBusbar: primaryFusedBusbar,
+    plusBusbar,
+    minusBusbar,
+    fuseBox,
+    plusDist,
+    minusDist,
+  };
+}
 
 /** @internal für Unit-Tests exportiert. */
 
