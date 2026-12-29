@@ -20,7 +20,36 @@ describe('StepperSlider', () => {
     expect(screen.getByRole('button', { name: 'Innentemperatur verringern' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Innentemperatur erhöhen' })).toBeInTheDocument();
     expect(screen.getByRole('slider', { name: 'Innentemperatur Schieberegler' })).toBeInTheDocument();
-    expect(screen.getByText('20.0°C')).toBeInTheDocument();
+    expect(screen.getByText('20,0°C')).toBeInTheDocument();
+  });
+
+  it('formats fractional and thousands values with German locale separators', () => {
+    const handleChange = vi.fn();
+    const { rerender } = render(
+      <StepperSlider
+        min={0}
+        max={5}
+        step={0.1}
+        value={1}
+        onChange={handleChange}
+        unit=" m²"
+        ariaLabel="Fensterfläche"
+      />
+    );
+    expect(screen.getByText('1,0 m²')).toBeInTheDocument();
+
+    rerender(
+      <StepperSlider
+        min={0}
+        max={5000}
+        step={100}
+        value={1500}
+        onChange={handleChange}
+        unit=" W"
+        ariaLabel="Leistung"
+      />
+    );
+    expect(screen.getByText('1.500 W')).toBeInTheDocument();
   });
 
   it('calls onChange with decremented value when minus button is clicked', () => {
