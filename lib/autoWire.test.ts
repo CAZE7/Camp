@@ -1614,20 +1614,31 @@ describe('M6-8 — AUDIT-Testgruppen', () => {
 
   // Gruppe 1 (Issue 2) ── 3+ Batterien, paarweise Kompatibilität ───────────
   it('verdrahtet eine inkompatible Zweitbatterie nicht auf die 12-V-Schiene (Issue 2)', () => {
-    // V2: Die verträgliche Batterie (x1) ist jetzt ausdrücklich als Teil der
-    // Hausbank erklärt — nur dann verdrahtet AutoWire sie. Die 24-V-Batterie
-    // (x2) bleibt auch MIT Erklärung außen vor: eine Erklärung macht eine
-    // unzulässige Verschaltung nicht zulässig.
+    // V2: Die verträgliche Batterie (x1) ist als Teil der 12,8-V-Hausbank
+    // erklärt — AutoWire verdrahtet sie. Die 24-V-Batterie (x2) bleibt außen vor.
     const bank = { bankId: 'haus', bankTopology: 'parallel' };
     const nodes = [
       n('h', 'battery', { label: 'Aufbau', chemistry: 'LiFePO4', ...bank }),
       n('x1', 'battery', { label: 'Zweit', chemistry: 'LiFePO4', nominalVoltage: 12.8, ...bank }),
-      n('x2', 'battery', { label: 'Dritt', chemistry: 'LiFePO4', nominalVoltage: 24, ...bank }),
+      n('x2', 'battery', { label: 'Dritt', chemistry: 'LiFePO4', nominalVoltage: 24 }),
     ];
     const res = performAutoWiring(nodes);
     expect(res).not.toBeNull();
     expect(res!.edges.filter((ed) => ed.source === 'x2' || ed.target === 'x2')).toHaveLength(0);
     expect(res!.edges.filter((ed) => ed.source === 'x1').length).toBeGreaterThanOrEqual(2);
+
+    // Wird die 24-V-Batterie zusätzlich in dieselbe Bank erklärt, stuft
+    // `deriveBatteryBanks` die gesamte Bank auf `unassigned` zurück: weder x2
+    // noch x1 werden still parallel verdrahtet.
+    const mixedBankRes = performAutoWiring([
+      n('h', 'battery', { label: 'Aufbau', chemistry: 'LiFePO4', ...bank }),
+      n('x1', 'battery', { label: 'Zweit', chemistry: 'LiFePO4', nominalVoltage: 12.8, ...bank }),
+      n('x2', 'battery', { label: 'Dritt', chemistry: 'LiFePO4', nominalVoltage: 24, ...bank }),
+    ]);
+    expect(mixedBankRes).not.toBeNull();
+    expect(mixedBankRes!.edges.filter((ed) => ed.source === 'x2' || ed.target === 'x2')).toHaveLength(0);
+    expect(mixedBankRes!.edges.filter((ed) => ed.source === 'x1' || ed.target === 'x1')).toHaveLength(0);
+    expect(mixedBankRes!.report.conflicts.some((c) => c.ruleId === 'AUTO-BANK-001')).toBe(true);
   });
 
   it('legt zwei verträgliche Batterien parallel auf Schiene und Shunt (Issue 2)', () => {

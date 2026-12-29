@@ -894,6 +894,7 @@ describe('Auto-Wire: keine Warnungen nach performAutoWiring', () => {
       makeNode('a1', 'consumer230v', { label: 'Steckdose', watts: 300, hours: 1 }),
       makeNode('p1', 'shorePower', { label: 'Landstrom', hasRcd: true }),
       makeNode('c1', 'consumer', { label: 'Pumpe', watts: 40, hours: 2 }),
+      makeNode('g1', 'ground', { label: 'Massepunkt' }),
     ];
     const { nodes: n, edges: e } = runAutoWire(nodes);
 
@@ -1026,6 +1027,7 @@ describe('Auto-Wire: keine Warnungen nach performAutoWiring', () => {
       makeNode('c1', 'consumer', { label: 'Standheizung', watts: 80, hours: 4 }),
       makeNode('s1', 'solar', { label: 'Panel', watts: 200 }),
       makeNode('m1', 'mpptController', { label: 'MPPT', amps: 30 }),
+      makeNode('g1', 'ground', { label: 'Massepunkt' }),
     ];
     const { nodes: n, edges: e, season } = runAutoWire(nodes, { season: 'winter' });
 
@@ -1042,6 +1044,7 @@ describe('Auto-Wire: keine Warnungen nach performAutoWiring', () => {
       makeNode('c1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
       makeNode('i1', 'inverter', { label: 'Inverter', watts: 900, hasRcd: true }),
       makeNode('a1', 'consumer230v', { label: 'Steckdose', watts: 300, hours: 1 }),
+      makeNode('g1', 'ground', { label: 'Massepunkt' }),
     ];
 
     const first = runAutoWire(nodes);

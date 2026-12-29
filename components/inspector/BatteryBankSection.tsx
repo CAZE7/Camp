@@ -306,7 +306,11 @@ export function BatteryBankSection({
             <dl className="flex flex-col gap-0.5 text-muted-foreground">
               <div className="flex justify-between gap-2">
                 <dt>Spannung</dt>
-                <dd className="font-medium text-foreground">{ownBank.nominalVoltage} V</dd>
+                <dd className="font-medium text-foreground">
+                  {ownBank.nominalVoltage !== null
+                    ? `${ownBank.nominalVoltage} V`
+                    : 'Unklar (abweichende Spannungen)'}
+                </dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt>Kapazität</dt>
@@ -321,7 +325,9 @@ export function BatteryBankSection({
             </dl>
             {ownBank.topology === 'unassigned' && (
               <p className="mt-2 text-warn-warning">
-                Noch nicht erklärt — die Bank zählt bis dahin wie ihre schwächste Einzelbatterie.
+                {ownBank.nominalVoltage === null
+                  ? 'Spannungskonflikt — Batterien mit unterschiedlicher Nennspannung können nicht als gemeinsame Bank berechnet werden.'
+                  : 'Noch nicht erklärt — die Bank zählt bis dahin wie ihre schwächste Einzelbatterie.'}
               </p>
             )}
           </div>

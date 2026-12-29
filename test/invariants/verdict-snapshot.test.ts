@@ -96,16 +96,19 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) kann AutoWire
     // die Hauptsicherung selektiv über 100 A anheben (AMP-005|VIOLATION 1 → 0).
     // VDR-001/VDR-002 prüfen jetzt auch den DC-Eingang des Wechselrichters.
+    // GND-001 prüft 230-V-Fahrzeugpläne nun auch ohne platzierten Massepunkt
+    // (failed 1 → 2, notApplicable 14 → 13).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '31fda3b8a6c73167',
-    decisionRatio: 0.7692307692307693,
-    coverage: { passed: 19, failed: 1, unprovable: 6, notApplicable: 14 },
+    certificateHash: 'efc7effebe1d60ed',
+    decisionRatio: 0.7777777777777778,
+    coverage: { passed: 19, failed: 2, unprovable: 6, notApplicable: 13 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 5,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-Zweige erhalten keine
       // nicht existierende MRBF-Bauform mehr (UNVERIFIABLE: 1 → 3).
       'AMP-004-breaking-capacity|UNVERIFIABLE': 3,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
+      'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
       'RCD-001-rcd-deviation|VIOLATION': 1,
@@ -116,10 +119,12 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // Nach Erweiterung von VDE_AMPACITY/MAX_CROSS_SECTION (95–185 mm²) trägt der
     // 152-A-Hauptstrang 120 mm² mit passender Sicherung (AMP-001|VIOLATION 9 → 0).
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen.
+    // GND-001 prüft 230-V-Fahrzeugpläne nun auch ohne platzierten Massepunkt
+    // (failed 3 → 4, notApplicable 12 → 11).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'e5e40eaae29846ad',
-    decisionRatio: 0.75,
-    coverage: { passed: 18, failed: 3, unprovable: 7, notApplicable: 12 },
+    certificateHash: 'd6340250de2dc913',
+    decisionRatio: 0.7586206896551724,
+    coverage: { passed: 18, failed: 4, unprovable: 7, notApplicable: 11 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 6,
       // Katalog-Nennstromgrenzen in applyFuseTypes: 5-A-/25-A-Zweige erhalten
@@ -127,6 +132,7 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
       'AMP-004-breaking-capacity|UNVERIFIABLE': 4,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
       'AMP-005-selectivity|VIOLATION': 1,
+      'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-001-pen-forbidden|UNVERIFIABLE': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 2,
@@ -140,13 +146,15 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
   },
   complex: {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen;
-    // Verdikt, Abdeckung und Befunde bleiben unverändert.
-    verdict: 'INCOMPLETE',
-    certificateHash: '22fba73e86da67bd',
-    decisionRatio: 0.9,
-    coverage: { passed: 27, failed: 0, unprovable: 3, notApplicable: 10 },
+    // GND-001 prüft 230-V-Fahrzeugpläne nun auch ohne platzierten Massepunkt
+    // (verdict INCOMPLETE → NON_COMPLIANT, failed 0 → 1, notApplicable 10 → 9).
+    verdict: 'NON_COMPLIANT',
+    certificateHash: '034e130f2f7033be',
+    decisionRatio: 0.9032258064516129,
+    coverage: { passed: 27, failed: 1, unprovable: 3, notApplicable: 9 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 2,
+      'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,
     },

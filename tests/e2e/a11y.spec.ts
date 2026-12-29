@@ -1247,6 +1247,72 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
   });
 });
 
+test.describe('axe: Dach-Planer Warnlisten (WCAG 2.2 SC 1.3.1 & SC 4.1.3)', () => {
+  test('Hinweis- und Überlappungslisten behalten Listensemantik innerhalb von role="alert" ohne axe-Verstöße', async ({
+    page,
+  }) => {
+    await page.goto('/tools/dach/');
+    await expect(page.locator('body')).not.toBeEmpty();
+    await page.waitForLoadState('networkidle');
+
+    const width = page.viewportSize()?.width ?? 0;
+
+    // Dreimaliges Hinzufügen eines Solarpanels erzeugt sowohl Überlappungen
+    // als auch eine Überschreitung der rechten Safe-Zone-Kante.
+    for (let i = 0; i < 3; i += 1) {
+      if (width < 1024) {
+        const dock = page.getByTestId('dach-mobile-dock');
+        await expect(dock).toBeVisible({ timeout: 30_000 });
+        await dock.getByRole('button', { name: /Bauteile/i }).click();
+        const sheet = page.getByTestId('dach-mobile-sheet');
+        await expect(sheet).toBeVisible();
+        await sheet.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
+        await expect(sheet).toBeHidden();
+      } else {
+        await page.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
+      }
+    }
+
+    const aside = page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    const alerts = aside.getByRole('alert');
+    await expect(alerts).toHaveCount(2);
+
+    const criticalAlert = alerts.filter({
+      has: page.getByRole('heading', { level: 2, name: 'Hinweise' }),
+    });
+    const overlapAlert = alerts.filter({
+      has: page.getByRole('heading', { level: 2, name: 'Überlappung' }),
+    });
+
+    await expect(criticalAlert).toHaveCount(1);
+    await expect(overlapAlert).toHaveCount(1);
+
+    for (const alertRegion of [criticalAlert, overlapAlert]) {
+      const list = alertRegion.getByRole('list');
+      await expect(list).toHaveCount(1);
+      await expect(list).not.toHaveAttribute('role', 'alert');
+      expect(await list.getByRole('listitem').count()).toBeGreaterThanOrEqual(1);
+    }
+
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+
+    expect(
+      blocking,
+      blocking
+        .map(
+          (v) =>
+            `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+              .map((n) => String(n.target).slice(0, 120))
+              .join('\n  → ')}`
+        )
+        .join('\n')
+    ).toEqual([]);
+  });
+});
+
 test.describe('axe & WCAG 2.2: Solaranlagen-Rechner Monatsbalken (SC 2.5.8 & SC 1.4.10)', () => {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`Monatsbalken erfüllen 24x24 px Zielgröße ohne Seiten-Überlauf (${colorScheme})`, async ({

@@ -221,6 +221,7 @@ export const TEMPLATE_ALLROUNDER = {
       position: { x: 980, y: 540 },
       data: { label: '230V Steckdose', watts: 300, hours: 1 },
     },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -346,6 +347,15 @@ export const TEMPLATE_ALLROUNDER = {
         acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
       },
     },
+    {
+      id: 'e-gnd',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'ground-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16 },
+    },
   ] as Edge<CableEdgeData>[],
 };
 
@@ -457,6 +467,7 @@ export const TEMPLATE_AUTARK = {
       position: { x: 980, y: 540 },
       data: { label: 'E-Bike-Lader / Reisekocher (230 V)', watts: 500, hours: 0.5 },
     },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -596,6 +607,15 @@ export const TEMPLATE_AUTARK = {
         edgeDomain: 'AC_230V',
         acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
       },
+    },
+    {
+      id: 'e-gnd',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'ground-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16 },
     },
   ] as Edge<CableEdgeData>[],
 };
@@ -806,6 +826,7 @@ export const TEMPLATE_AUTARK_24V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1000, hours: 0.5 },
     },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -955,6 +976,15 @@ export const TEMPLATE_AUTARK_24V = {
         acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
       },
     },
+    {
+      id: 'e-gnd',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'ground-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16 },
+    },
   ] as Edge<CableEdgeData>[],
 };
 
@@ -1077,6 +1107,7 @@ export const TEMPLATE_AUTARK_48V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1800, hours: 0.5 },
     },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1226,6 +1257,15 @@ export const TEMPLATE_AUTARK_48V = {
         acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
       },
     },
+    {
+      id: 'e-gnd',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'ground-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16 },
+    },
   ] as Edge<CableEdgeData>[],
 };
 
@@ -1301,6 +1341,7 @@ export const TEMPLATE_NVS_230V = {
       position: { x: 980, y: 120 },
       data: { label: '230-V-Steckdosenkreis', watts: 500, hours: 1 },
     },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 660 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1416,6 +1457,15 @@ export const TEMPLATE_NVS_230V = {
         edgeDomain: 'AC_230V',
         acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
       },
+    },
+    {
+      id: 'e-gnd',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'ground-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16 },
     },
   ] as Edge<CableEdgeData>[],
 };
@@ -1541,6 +1591,7 @@ export const TEMPLATE_EBL_RETROFIT = {
       position: { x: 1180, y: 400 },
       data: { label: 'LED-Licht & Wasserpumpe', watts: 35, hours: 4 },
     },
+    { id: 'ground-1', type: 'ground', position: { x: 640, y: 660 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1666,6 +1717,15 @@ export const TEMPLATE_EBL_RETROFIT = {
       type: 'cableEdge',
       data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'ato' },
     },
+    {
+      id: 'e-gnd',
+      source: 'busbar-minus',
+      sourceHandle: 'minus',
+      target: 'ground-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16 },
+    },
   ] as Edge<CableEdgeData>[],
 };
 
@@ -1778,6 +1838,7 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
       position: { x: 960, y: 340 },
       data: { label: 'Kaffeemaschine 230 V', watts: 1200, hours: 0.3, loadClass: 'II', acSourceId: 'ps-1' },
     },
+    { id: 'ground-1', type: 'ground', position: { x: 600, y: 460 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1899,6 +1960,15 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
         edgeDomain: 'AC_230V',
         acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
       },
+    },
+    {
+      id: 'e-gnd',
+      source: 'ps-1',
+      sourceHandle: 'dc_out_minus',
+      target: 'ground-1',
+      targetHandle: 'minus',
+      type: 'cableEdge',
+      data: { length: 1, crossSection: 16, edgeDomain: 'DC_12V' },
     },
   ] as Edge<CableEdgeData>[],
 };

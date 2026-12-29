@@ -46,6 +46,7 @@ function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
     handleChangeFuseI2,
     handleChangeAcProtection,
     setEdgeIntent,
+    setEdgeLockedWaypoints,
     reconnectEdge,
     deleteSelected,
     duplicateSelected,
@@ -73,6 +74,7 @@ function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
       handleChangeFuseI2: state.handleChangeFuseI2,
       handleChangeAcProtection: state.handleChangeAcProtection,
       setEdgeIntent: state.setEdgeIntent,
+      setEdgeLockedWaypoints: state.setEdgeLockedWaypoints,
       reconnectEdge: state.reconnectEdge,
       deleteSelected: state.deleteSelected,
       duplicateSelected: state.duplicateSelected,
@@ -181,6 +183,11 @@ function PlannerInspectorBody({ hideHeader }: { hideHeader: boolean }) {
           onChangeFuseI2={handleChangeFuseI2}
           onChangeAcProtection={handleChangeAcProtection}
           onChangeIntent={handleChangeIntent}
+          onChangeLockedWaypoints={
+            readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
+              ? undefined
+              : setEdgeLockedWaypoints
+          }
           onReconnectEdge={
             readOnlyShare || (viewMode === 'electric' && planView === 'single-line')
               ? undefined

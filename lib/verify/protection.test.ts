@@ -194,10 +194,64 @@ describe('lib/verify/protection — GND-001 (Masseanbindung)', () => {
     expect(floatingInverter.events[0]?.severity).toBe('CODE_VIOLATION');
   });
 
-  it('lässt 230-V-Pläne ohne Massepunkt (Einleiter-Modell, NET-003) und stationäre Pläne unbeanstandet', () => {
-    const noGround = checkChassisBond(contextOf(shorePlan()));
-    expect(noGround.status).toBe('PASS');
-    expect(noGround.evaluatedEntities).toBe(0);
+  it('meldet FAIL bei 230-V-Plänen ohne Massepunkt in VEHICLE- und MARINE-Kontexten', () => {
+    for (const ctx of ['VEHICLE', 'MARINE'] as const) {
+      for (const fixture of [shorePlan(), islandPlan()]) {
+        const passContext: PassContext = {
+          nodes: fixture.nodes,
+          edges: fixture.edges,
+          graph: buildConductionGraph(fixture.nodes, fixture.edges, { context: ctx }),
+          options: verificationOptions({ context: ctx }),
+        };
+        const check = checkChassisBond(passContext);
+        expect(check.status, ctx).toBe('FAIL');
+        expect(check.evaluatedEntities, ctx).toBe(1);
+        expect(check.events).toHaveLength(1);
+        const event = check.events[0];
+        expect(event?.severity).toBe('CODE_VIOLATION');
+        expect(event?.entity).toEqual({ kind: 'system', id: 'chassis-bond' });
+        expect(event?.calculatedValue).toBe(0);
+        expect(event?.allowedLimit).toBe(CHASSIS_BOND_MIN_MM2);
+        expect(event?.unit).toBe('mm²');
+        expect(event?.message).toContain('ohne Massepunkt');
+        expect(event?.message).toContain('kein Massepunkt');
+        expect(event?.autoFixRemedy).toContain('Massepunkt');
+        expect(event?.autoFixRemedy).toContain('16 mm²');
+      }
+    }
+  });
+
+  it('verbessert das Ergebnis nicht, wenn ein unangeschlossener Massepunkt aus einem 230-V-Plan entfernt wird', () => {
+    const withUnconnectedGround: FixturePlan = {
+      nodes: [...shorePlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],
+      edges: [...shorePlan().edges],
+    };
+    const before = checkChassisBond(contextOf(withUnconnectedGround));
+    const after = checkChassisBond(contextOf(shorePlan()));
+    expect(before.status).toBe('FAIL');
+    expect(after.status).toBe('FAIL');
+    expect(before.events[0]?.message).toContain('ohne angeschlossene Masseleitung');
+    expect(after.events[0]?.message).toContain('ohne Massepunkt');
+  });
+
+  it('lässt reine DC-Pläne ohne Massepunkt und stationäre 230-V-Pläne unbeanstandet', () => {
+    const dcWithoutGround: FixturePlan = {
+      nodes: healthyDcPlan().nodes.filter((node) => node.type !== 'ground'),
+      edges: withoutEdge(healthyDcPlan(), 'e-bond').edges,
+    };
+    const dcCheck = checkChassisBond(contextOf(dcWithoutGround));
+    expect(dcCheck.status).toBe('PASS');
+    expect(dcCheck.evaluatedEntities).toBe(0);
+
+    const stationaryNoGround: PassContext = {
+      nodes: shorePlan().nodes,
+      edges: shorePlan().edges,
+      graph: buildConductionGraph(shorePlan().nodes, shorePlan().edges, { context: 'STATIONARY' }),
+      options: verificationOptions({ context: 'STATIONARY' }),
+    };
+    const checkNoGround = checkChassisBond(stationaryNoGround);
+    expect(checkNoGround.status).toBe('PASS');
+    expect(checkNoGround.evaluatedEntities).toBe(0);
 
     const floatingStationary: FixturePlan = {
       nodes: [...shorePlan().nodes, fixtureNode('gnd1', 'ground', { label: 'Massepunkt' })],

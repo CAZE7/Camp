@@ -7,6 +7,7 @@ import {
 } from './batteryBank';
 import type { Node } from '../domain/graph';
 import { amps, volts } from '../units';
+import { getSystemVoltage } from '../vde-standards';
 import { NODE_DATA_SCHEMA } from '../nodeSchema';
 
 const battery = (id: string, data: Record<string, unknown> = {}): Node => ({
@@ -278,14 +279,59 @@ describe('V2-BANK — explizites Batteriebank-Modell', () => {
     expect(model.banks[0]!.chemistry).toBe('');
   });
 
-  it('ungleiche Nennspannungen in einer Bank werden gemeldet, nicht gemittelt', () => {
-    const model = deriveBatteryBanks([
+  it('ungleiche Nennspannungen in einer Bank stufen die Bank auf unassigned mit nominalVoltage null zurück', () => {
+    const parallelModel = deriveBatteryBanks([
       battery('b1', { bankId: 'mix', bankTopology: 'parallel', nominalVoltage: 12.8 }),
       battery('b2', { bankId: 'mix', bankTopology: 'parallel', nominalVoltage: 25.6 }),
     ]);
-    expect(model.questions.some((question) => question.kind === 'voltage-mismatch')).toBe(true);
-    // Maßgeblich ist die kleinste Spannung (sichere Seite).
-    expect(model.banks[0]!.nominalVoltage).toBe(volts(12.8));
+    expect(parallelModel.questions.some((question) => question.kind === 'voltage-mismatch')).toBe(true);
+    expect(parallelModel.banks[0]).toMatchObject({
+      topology: 'unassigned',
+      declared: false,
+      seriesCount: 1,
+      parallelCount: 1,
+      nominalVoltage: null,
+      voltageClass: 'unknown',
+    });
+
+    const seriesNodes = [
+      battery('b1', { bankId: 'mix-s', bankTopology: 'series', nominalVoltage: 12 }),
+      battery('b2', { bankId: 'mix-s', bankTopology: 'series', nominalVoltage: 24 }),
+    ];
+    const seriesModel = deriveBatteryBanks(seriesNodes);
+    expect(seriesModel.questions.some((question) => question.kind === 'voltage-mismatch')).toBe(true);
+    expect(seriesModel.banks[0]).toMatchObject({
+      topology: 'unassigned',
+      declared: false,
+      seriesCount: 1,
+      parallelCount: 1,
+      nominalVoltage: null,
+      voltageClass: 'unknown',
+    });
+    // getSystemVoltage darf für eine gemischtspannige Serienbank keine erfundene 24-V-Spannung liefern.
+    expect(getSystemVoltage(seriesNodes)).toBe(volts(12));
+
+    const seriesParallelModel = deriveBatteryBanks([
+      battery('b1', {
+        bankId: 'mix-sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+        nominalVoltage: 12,
+      }),
+      battery('b2', { bankId: 'mix-sp', bankTopology: 'series-parallel', nominalVoltage: 24 }),
+      battery('b3', { bankId: 'mix-sp', bankTopology: 'series-parallel', nominalVoltage: 12 }),
+      battery('b4', { bankId: 'mix-sp', bankTopology: 'series-parallel', nominalVoltage: 12 }),
+    ]);
+    expect(seriesParallelModel.questions.some((question) => question.kind === 'voltage-mismatch')).toBe(true);
+    expect(seriesParallelModel.banks[0]).toMatchObject({
+      topology: 'unassigned',
+      declared: false,
+      seriesCount: 1,
+      parallelCount: 1,
+      nominalVoltage: null,
+      voltageClass: 'unknown',
+    });
   });
 
   it('Starterbatterien sind immer eine eigene single-Bank und machen nichts mehrdeutig', () => {

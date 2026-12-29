@@ -47,16 +47,15 @@ import {
   mm2,
   parseQuantity,
   quantityOr,
-  volts,
   watts,
   ZERO_WATTS,
-  type Volts,
 } from './units';
 import {
   AUTO_EDGE_PREFIX,
   isAutoWiredEdge,
   connectionKey,
   edgeCrossSection,
+  batteryVoltagesCompatible,
   chemistriesParallelSafe,
   planningLength,
   type CableEdge,
@@ -706,6 +705,39 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
     );
   }
 
+  const grounds = stableNodeOrder(nodesByType['ground'] || []);
+  for (const ground of grounds) {
+    const groundId = ground.id;
+    const connectsToMinus = (e: CableEdge): boolean =>
+      (!e.sourceHandle || e.sourceHandle.includes('minus')) &&
+      ((e.source === dcMinusDistId && e.target === groundId) ||
+        (e.target === dcMinusDistId && e.source === groundId) ||
+        (e.source === powerstation.id && e.target === groundId) ||
+        (e.target === powerstation.id && e.source === groundId));
+    const hasDirectGroundBond = [...userEdges, ...newEdges].some(connectsToMinus);
+    if (!hasDirectGroundBond) {
+      const groundEdge = addDcEdge(
+        newEdges,
+        dcEdges,
+        edgeIdRef,
+        existingConnections,
+        dcMinusDistId,
+        groundId,
+        { sourceHandle: dcMinusDistHandle, targetHandle: 'minus' },
+        meters(1)
+      );
+      if (groundEdge) {
+        groundEdge.data!.crossSection = mm2(16);
+      }
+    }
+    for (const edge of [...userEdges, ...newEdges]) {
+      if (!connectsToMinus(edge) || !edge.data) continue;
+      const current = edgeCrossSection(edge);
+      edge.data.crossSection = current > mm2(16) ? current : mm2(16);
+      edge.data.edgeDomain = 'DC_12V';
+    }
+  }
+
   assignStableAutoEdgeIds(newEdges, userEdges, previousAutoEdgeIdsByConnection);
   const previousFuseSizesByEdgeId = restorePreviousAutoEdgeData(newEdges, existingEdges);
 
@@ -880,7 +912,10 @@ export function performAutoWiring(
   const bankModel = deriveBatteryBanks(currentNodes, baseBatteryVoltage);
   const houseBank = primaryHouseBank(bankModel);
   const sysVoltage =
-    houseBank && houseBank.declared && houseBank.batteryIds.includes(batteryNode.id)
+    houseBank &&
+    houseBank.declared &&
+    houseBank.nominalVoltage !== null &&
+    houseBank.batteryIds.includes(batteryNode.id)
       ? houseBank.nominalVoltage
       : getSystemVoltage(currentNodes, batteryNode.id);
   for (const question of bankModel.questions) {
@@ -1070,12 +1105,10 @@ export function performAutoWiring(
   };
 
   // ── Backbone: Batteriebank → Plus-Schiene & Shunt → Minus-Schiene ──
-  const voltageOf = (b: Node): Volts => quantityOr(b.data?.nominalVoltage, volts, baseBatteryVoltage);
-  // AUDIT AUTO-003: chemiegenau statt nur „Blei vs. Li" — AGM ‖ Gel wird
-  // genauso blockiert wie LiFePO4 ‖ Li-Ion (Ladeschlussspannungen/-
-  // spannungsfenster vertragen sich nicht).
+  // AUDIT AUTO-003: chemiegenau + nennspannungsgleich (±0,01 V) — AGM ‖ Gel
+  // und 12 V ‖ 24 V werden gleichermaßen blockiert.
   const safeToParallel = (a: Node, b: Node): boolean =>
-    voltageOf(a) === voltageOf(b) && chemistriesParallelSafe(a, b);
+    chemistriesParallelSafe(a, b) && batteryVoltagesCompatible(a, b);
 
   const houseBankOfBattery = new Map<string, BatteryBank>();
   for (const bank of bankModel.banks) {

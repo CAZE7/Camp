@@ -525,6 +525,19 @@
     border-radius: 8px;
   }
 
+  .cable-segment-handle:focus {
+    outline: none;
+  }
+  .cable-segment-handle:focus-visible {
+    outline: 3px solid var(--oxide);
+    outline-offset: 4px;
+    border-radius: 9999px;
+  }
+  .cable-segment-handle:focus-visible .cable-segment-handle__knob {
+    stroke: var(--oxide);
+    stroke-width: 2.5px;
+  }
+
   .react-flow__edgeupdater {
     cursor: grab;
   }

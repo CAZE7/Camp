@@ -1,5 +1,5 @@
 import { type Connection, type Edge } from '@xyflow/react';
-import { RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RadioCardGroup, RadioCardOption } from '@/components/ui/RadioCardGroup';
 import { InspectorField, InspectorNumberField } from './InspectorField';
@@ -7,6 +7,9 @@ import { InspectorReadOnlyContext, InspectorSection, useInspectorReadOnly } from
 import { formatFuseTypeOption, RcdTypeSelectField } from './ProtectionControls';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { useCableRoute } from '../edges/utils/cableRouteStore';
+import { extractDraggableSegments, nudgeOrthogonalSegment, waypointsEqual } from '../edges/utils/segmentDrag';
+import { PLANNER_SNAP_GRID } from '../planner/grid';
+import type { Point } from '../../lib/routing/geometry';
 import { PX_PER_METER } from '../../lib/units';
 import { COMMON_RULES } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
@@ -56,6 +59,8 @@ export interface EdgeInspectorProps {
   onChangeAcProtection?: (id: string, acProtection: AcProtectionDescriptor | undefined) => void;
   /** V2-INTENT-002: Verbindlichkeit der Leitung gegenüber der Automatik. */
   onChangeIntent?: (id: string, intent: 'auto' | 'user' | 'locked') => void;
+  /** Manuell verschobene Wegpunkte einer Leitung festschreiben (WCAG 2.5.7 Einzelzeiger-Alternative). */
+  onChangeLockedWaypoints?: (id: string, lockedWaypoints: readonly Point[]) => void;
   /** P0-3: auswählbare Verlegebedingungen (Temperatur, Bündelung, Leitungstyp). */
   onChangeCableConditions?: (id: string, patch: CableConditionPatch) => void;
   /** UX-009: Zerstörungsfreies Umhängen von Quell- oder Zielanschluss. */
@@ -113,6 +118,7 @@ export function EdgeInspector({
   onChangeFuseI2,
   onChangeAcProtection,
   onChangeIntent,
+  onChangeLockedWaypoints,
   onChangeCableConditions,
   onReconnectEdge,
   nodes,
@@ -174,6 +180,18 @@ export function EdgeInspector({
   // (dieselbe Quelle wie das Kanten-Label) statt einer fiktiven Konstante.
   // Beim Drag des Plans ändert sich die Schätzung live (gedrosselt).
   const globalRoute = useCableRoute(edge.id);
+  const routeWaypoints = globalRoute?.waypoints ?? [];
+  const draggableSegments =
+    !isReadOnly && allowRouteReset && Boolean(onChangeLockedWaypoints)
+      ? extractDraggableSegments(routeWaypoints)
+      : [];
+  const handleNudgeSegment = (segmentIndex: number, deltaPx: number) => {
+    if (isReadOnly || !allowRouteReset || !onChangeLockedWaypoints) return;
+    const nextWaypoints = nudgeOrthogonalSegment(routeWaypoints, segmentIndex, deltaPx, PLANNER_SNAP_GRID);
+    if (!waypointsEqual(routeWaypoints, nextWaypoints)) {
+      onChangeLockedWaypoints(edge.id, nextWaypoints);
+    }
+  };
   const lengthEstimateM =
     globalRoute !== undefined ? Math.round((globalRoute.length / PX_PER_METER) * 10) / 10 : undefined;
   // Bewusst kein calculateMaxFuse: das wirft für Nicht-Normquerschnitte aus
@@ -481,6 +499,87 @@ export function EdgeInspector({
             )}
           </div>
         </InspectorSection>
+        {draggableSegments.length > 0 && (
+          <InspectorSection title="Kabelverlauf" summary={`${draggableSegments.length} Segmente`} defaultOpen>
+            <div className="flex flex-col gap-2" data-testid="edge-segment-nudge-section">
+              <p className="text-xs text-muted-foreground">
+                Segmente schrittweise um {PLANNER_SNAP_GRID[0]} px auf dem Raster verschieben.
+              </p>
+              <ul className="flex flex-col gap-2">
+                {draggableSegments.map((segment, idx) => {
+                  const segmentNumber = idx + 1;
+                  const isHorizontal = segment.orientation === 'horizontal';
+                  return (
+                    <li
+                      key={`${segment.index}-${segment.orientation}`}
+                      className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1"
+                    >
+                      <span className="min-w-0 text-xs font-medium text-foreground">
+                        Segment {segmentNumber}{' '}
+                        <span className="font-normal text-muted-foreground">
+                          ({isHorizontal ? 'horizontal' : 'vertikal'})
+                        </span>
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {isHorizontal ? (
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-up`}
+                              aria-label={`Segment ${segmentNumber} nach oben verschieben`}
+                              onClick={() => handleNudgeSegment(segment.index, -PLANNER_SNAP_GRID[1])}
+                            >
+                              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-down`}
+                              aria-label={`Segment ${segmentNumber} nach unten verschieben`}
+                              onClick={() => handleNudgeSegment(segment.index, PLANNER_SNAP_GRID[1])}
+                            >
+                              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-left`}
+                              aria-label={`Segment ${segmentNumber} nach links verschieben`}
+                              onClick={() => handleNudgeSegment(segment.index, -PLANNER_SNAP_GRID[0])}
+                            >
+                              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="min-h-11 min-w-11 shrink-0"
+                              data-testid={`edge-segment-nudge-${segment.index}-right`}
+                              aria-label={`Segment ${segmentNumber} nach rechts verschieben`}
+                              onClick={() => handleNudgeSegment(segment.index, PLANNER_SNAP_GRID[0])}
+                            >
+                              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </InspectorSection>
+        )}
         {showIntent && (
           <InspectorSection title="Automatik & Routing" summary={intentSummary}>
             <div className="flex flex-col gap-3">
