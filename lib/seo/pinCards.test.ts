@@ -190,6 +190,14 @@ describe('pinCards manifest & generated PNG assets', () => {
       '/camper-elektrik/lifepo4-umruesten/',
       '/camper-elektrik/standby-charger/',
       '/camper-elektrik/powerstation-oder-festverbau/',
+      '/camper-elektrik/',
+      '/camper-elektrik/batterie/',
+      '/camper-elektrik/stromverbrauch/',
+      '/camper-elektrik/laden/',
+      '/camper-elektrik/spannungsabfall/',
+      '/camper-elektrik/agm/',
+      '/camper-elektrik/wechselrichter/',
+      '/camper-elektrik/schaltplan-programme/',
     ];
     for (const route of requiredCoveredRoutes) {
       expect(pinCardsForPath(route).length, `Keine Pin-Karte für Route ${route}`).toBeGreaterThanOrEqual(1);
