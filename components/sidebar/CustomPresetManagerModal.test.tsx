@@ -386,4 +386,129 @@ describe('CustomPresetManagerModal', () => {
       expect(deleteBtn).toHaveFocus();
     });
   });
+
+  it('persists displayed dropdown defaults for dcdcCharger, fuse, shorePower, and powerstation with hasRcd without toggling selects', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // dcdcCharger -> controlSignal: 'dplus'
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'dcdcCharger' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Booster 30A' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // fuse -> fuseType: 'midi'
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'fuse' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Sicherung 100A' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // shorePower -> systemForm: 'TN-S'
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'shorePower' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Landstrom 16A' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // powerstation with hasRcd checked -> rcdType: 'A'
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'powerstation' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Powerstation FI' } });
+    fireEvent.click(screen.getByLabelText('Integrierter FI-Schutzschalter (RCD)'));
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      type: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(4);
+    expect(stored.find((p) => p.type === 'dcdcCharger')?.data.controlSignal).toBe('dplus');
+    expect(stored.find((p) => p.type === 'fuse')?.data.fuseType).toBe('midi');
+    expect(stored.find((p) => p.type === 'shorePower')?.data.systemForm).toBe('TN-S');
+    expect(stored.find((p) => p.type === 'powerstation')?.data.rcdType).toBe('A');
+  });
+
+  it('persists inverter nominalVoltage (synced to systemVoltageV) and busbar polarity role', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // Inverter with nominalVoltage: 24
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'inverter' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'MultiPlus 24/3000' } });
+    fireEvent.change(screen.getByLabelText('Nennspannung (V)'), { target: { value: '24' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Busbar with negative role
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'busbar' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Minus-Sammelschiene' } });
+    const roleSelect = screen.getByLabelText('Polarität / Rolle') as HTMLSelectElement;
+    expect(Array.from(roleSelect.options).map((o) => o.textContent)).toEqual([
+      'Plus (+)',
+      'Minus (−)',
+      'Zweipolig (+/-)',
+    ]);
+    fireEvent.change(roleSelect, { target: { value: 'negative' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    // Busbar with dual role
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'busbar' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Lynx Distributor' } });
+    fireEvent.change(screen.getByLabelText('Polarität / Rolle'), { target: { value: 'dual' } });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      label: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(stored).toHaveLength(3);
+    const inv = stored.find((p) => p.label === 'MultiPlus 24/3000');
+    expect(inv?.data.nominalVoltage).toBe(24);
+    expect(inv?.data.systemVoltageV).toBe(24);
+    expect(stored.find((p) => p.label === 'Minus-Sammelschiene')?.data.role).toBe('negative');
+    expect(stored.find((p) => p.label === 'Lynx Distributor')?.data.role).toBe('dual');
+  });
+
+  it('shows inline German error, blocks saving on out-of-range values, and preserves input for correction', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    // Out-of-range efficiency (120) on inverter
+    fireEvent.change(screen.getByTestId('custom-preset-type'), { target: { value: 'inverter' } });
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Test Wechselrichter' } });
+    const effInput = screen.getByLabelText('Wirkungsgrad (%)') as HTMLInputElement;
+    fireEvent.change(effInput, { target: { value: '120' } });
+
+    expect(effInput).toHaveAttribute('aria-invalid', 'true');
+    const describedBy = effInput.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)).toHaveTextContent('Erlaubter Bereich: 0 bis 100.');
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/Wirkungsgrad \(%\)/);
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    expect(effInput).toHaveValue(120);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+
+    // Correct the value and save succeeds
+    fireEvent.change(effInput, { target: { value: '93' } });
+    expect(effInput).not.toHaveAttribute('aria-invalid');
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    expect(screen.getByRole('status')).toHaveTextContent('„Test Wechselrichter“ gespeichert.');
+    expect(screen.getByRole('alert')).toHaveTextContent('');
+
+    // Negative capacity on battery is also rejected
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    fireEvent.change(screen.getByTestId('custom-preset-label'), { target: { value: 'Ungültige Batterie' } });
+    const capInput = screen.getByLabelText('Kapazität (Ah)') as HTMLInputElement;
+    fireEvent.change(capInput, { target: { value: '-50' } });
+    expect(capInput).toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+    expect(screen.getByRole('alert')).toHaveTextContent(/Kapazität \(Ah\)/);
+    expect(capInput).toHaveValue(-50);
+    const stored = JSON.parse(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY) ?? '[]') as Array<{
+      label: string;
+    }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.label).toBe('Test Wechselrichter');
+  });
 });
