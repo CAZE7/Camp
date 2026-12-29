@@ -5,6 +5,8 @@ import type { Edge, Node, NodeProps, NodeTypes } from '@xyflow/react';
 import { FlowCanvas } from './FlowCanvas';
 import * as errorEdgesModule from './utils/errorEdges';
 import { ERROR_EDGE_Z_INDEX } from './utils/errorEdges';
+import * as leitungAriaModule from './utils/leitungAria';
+import { LEITUNG_ROLLENBESCHREIBUNG } from './utils/leitungAria';
 import { resetSingleLineProjectionCache } from './utils/singleLineProjection';
 import * as currentFlow from '../../lib/electricalGraph/currentFlow';
 import type { PathResult } from '../edges/utils/pathfinding';
@@ -1021,5 +1023,294 @@ describe('FlowCanvas render-count and isolation regressions', () => {
       updatePlannerState({ nodes: nearNodes });
     });
     expect(metrics.lastEdgesProp[0]?.zIndex).toBeUndefined();
+  });
+
+  it('skips applyLeitungAria and getCableCurrents on 30 drag frames in detail view with stored lengths', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-explicit',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 6, length: 2.5 },
+      },
+    ];
+    plannerState = { ...createInitialPlannerState(nodes, edges), electricalRevision: 1 };
+    const ariaSpy = vi.spyOn(leitungAriaModule, 'applyLeitungAria');
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+
+    render(<FlowCanvas />);
+    const initialEdge = metrics.lastEdgesProp[0];
+    expect(initialEdge?.ariaLabel).toBe('Gleichstromleitung, 6 Quadratmillimeter, 2,5 Meter');
+    expect(
+      (initialEdge?.domAttributes as Record<string, string | undefined> | undefined)?.['aria-roledescription']
+    ).toBe(LEITUNG_ROLLENBESCHREIBUNG);
+
+    const ariaCallsAfterMount = ariaSpy.mock.calls.length;
+    const currentsCallsAfterMount = currentsSpy.mock.calls.length;
+    expect(ariaCallsAfterMount).toBeGreaterThan(0);
+
+    for (let frame = 1; frame <= 30; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'consumer-1' ? { ...node, position: { x: 300 + frame * 10, y: frame * 5 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    expect(ariaSpy).toHaveBeenCalledTimes(ariaCallsAfterMount);
+    expect(currentsSpy).toHaveBeenCalledTimes(currentsCallsAfterMount);
+    expect(metrics.lastEdgesProp[0]?.ariaLabel).toBe('Gleichstromleitung, 6 Quadratmillimeter, 2,5 Meter');
+    expect(
+      (metrics.lastEdgesProp[0]?.domAttributes as Record<string, string | undefined> | undefined)?.[
+        'aria-roledescription'
+      ]
+    ).toBe(LEITUNG_ROLLENBESCHREIBUNG);
+  });
+
+  it('skips applyLeitungAria and getCableCurrents on 15 drag frames with cached cableRoutes', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 10, y: 0 },
+        data: { label: 'Verbraucher', watts: 120 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-routed-aria',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 4 },
+      },
+    ];
+    mockCableRoutes = new Map<string, PathResult>([
+      [
+        'cable-routed-aria',
+        {
+          path: 'M 0,0 L 350,0',
+          waypoints: [
+            { x: 0, y: 0 },
+            { x: 350, y: 0 },
+          ],
+          labelX: 175,
+          labelY: 0,
+          offsetX: 0,
+          offsetY: 0,
+          length: 350,
+          bends: 0,
+          crossings: 0,
+          usedSearch: 'astar',
+        },
+      ],
+    ]);
+    plannerState = { ...createInitialPlannerState(nodes, edges), electricalRevision: 1 };
+    const ariaSpy = vi.spyOn(leitungAriaModule, 'applyLeitungAria');
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+
+    render(<FlowCanvas />);
+    const expectedLabel = metrics.lastEdgesProp[0]?.ariaLabel;
+    expect(expectedLabel).toContain('Gleichstromleitung, 4 Quadratmillimeter, 3,5 Meter');
+    expect(
+      (metrics.lastEdgesProp[0]?.domAttributes as Record<string, string | undefined> | undefined)?.[
+        'aria-roledescription'
+      ]
+    ).toBe(LEITUNG_ROLLENBESCHREIBUNG);
+
+    const ariaCallsAfterMount = ariaSpy.mock.calls.length;
+    const currentsCallsAfterMount = currentsSpy.mock.calls.length;
+
+    for (let frame = 1; frame <= 15; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'consumer-1' ? { ...node, position: { x: 10 + frame * 12, y: frame * 3 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    expect(ariaSpy).toHaveBeenCalledTimes(ariaCallsAfterMount);
+    expect(currentsSpy).toHaveBeenCalledTimes(currentsCallsAfterMount);
+    expect(metrics.lastEdgesProp[0]?.ariaLabel).toBe(expectedLabel);
+    expect(
+      (metrics.lastEdgesProp[0]?.domAttributes as Record<string, string | undefined> | undefined)?.[
+        'aria-roledescription'
+      ]
+    ).toBe(LEITUNG_ROLLENBESCHREIBUNG);
+  });
+
+  it('skips applyLeitungAria and getCableCurrents on 20 drag frames in single-line view while preserving ARIA', async () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'c1',
+        type: 'consumer',
+        position: { x: 300, y: 0 },
+        data: { label: 'Verbraucher', watts: 600 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-plus',
+        source: 'bat',
+        target: 'c1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 10, length: 4 },
+      },
+      {
+        id: 'e-minus',
+        source: 'bat',
+        target: 'c1',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 10, length: 4 },
+      },
+    ];
+
+    plannerState = {
+      ...createInitialPlannerState(nodes, edges),
+      planView: 'single-line',
+      electricalRevision: 1,
+    };
+    const ariaSpy = vi.spyOn(leitungAriaModule, 'applyLeitungAria');
+    const currentsSpy = vi.spyOn(currentFlow, 'getCableCurrents');
+
+    render(<FlowCanvas />);
+    await waitFor(() => {
+      expect(metrics.lastEdgesProp).toHaveLength(1);
+    });
+
+    const expectedLabel = metrics.lastEdgesProp[0]?.ariaLabel;
+    expect(expectedLabel).toBe('Gleichstromleitung, 10 Quadratmillimeter, 4,0 Meter');
+    expect(
+      (metrics.lastEdgesProp[0]?.domAttributes as Record<string, string | undefined> | undefined)?.[
+        'aria-roledescription'
+      ]
+    ).toBe(LEITUNG_ROLLENBESCHREIBUNG);
+
+    const ariaCallsAfterProjection = ariaSpy.mock.calls.length;
+    const currentsCallsAfterProjection = currentsSpy.mock.calls.length;
+
+    for (let frame = 1; frame <= 20; frame += 1) {
+      act(() => {
+        const nextNodes = plannerState.nodes.map((node) =>
+          node.id === 'c1' ? { ...node, position: { x: 300 + frame * 10, y: frame * 4 } } : node
+        );
+        updatePlannerState({ nodes: nextNodes });
+      });
+    }
+
+    expect(ariaSpy).toHaveBeenCalledTimes(ariaCallsAfterProjection);
+    expect(currentsSpy).toHaveBeenCalledTimes(currentsCallsAfterProjection);
+    expect(metrics.lastEdgesProp[0]?.ariaLabel).toBe(expectedLabel);
+    expect(
+      (metrics.lastEdgesProp[0]?.domAttributes as Record<string, string | undefined> | undefined)?.[
+        'aria-roledescription'
+      ]
+    ).toBe(LEITUNG_ROLLENBESCHREIBUNG);
+  });
+
+  it('updates ariaLabel live when dragging an endpoint-distance fallback edge and when electricalRevision increments', () => {
+    const nodes: Node[] = [
+      {
+        id: 'battery-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Batterie', nominalVoltage: 12, capacity: 100, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'consumer-1',
+        type: 'consumer',
+        position: { x: 200, y: 0 },
+        data: { label: 'Verbraucher', watts: 60 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'cable-fallback-aria',
+        source: 'battery-1',
+        target: 'consumer-1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V' },
+      },
+    ];
+    plannerState = { ...createInitialPlannerState(nodes, edges), electricalRevision: 1 };
+
+    render(<FlowCanvas />);
+    expect(metrics.lastEdgesProp[0]?.ariaLabel).toContain('2,0 Meter');
+
+    // Drag consumer to x = 800 (8.0 m) -> endpoint-distance fallback updates ariaLabel live
+    act(() => {
+      const farNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, position: { x: 800, y: 0 } } : node
+      );
+      updatePlannerState({ nodes: farNodes });
+    });
+    expect(metrics.lastEdgesProp[0]?.ariaLabel).toContain('8,0 Meter');
+
+    // Now set an explicit length and bump electricalRevision -> electrical edit refreshes ariaLabel
+    act(() => {
+      const updatedEdges = plannerState.edges.map((edge) =>
+        edge.id === 'cable-fallback-aria'
+          ? { ...edge, data: { ...edge.data, length: 3, crossSection: 16 } }
+          : edge
+      );
+      updatePlannerState({ edges: updatedEdges, electricalRevision: 2 });
+    });
+    expect(metrics.lastEdgesProp[0]?.ariaLabel).toBe('Gleichstromleitung, 16 Quadratmillimeter, 3,0 Meter');
+
+    // Electrical edit on node watts with auto-sized crossSection updates ariaLabel when electricalRevision increments
+    act(() => {
+      const autoSizedEdges = plannerState.edges.map((edge) =>
+        edge.id === 'cable-fallback-aria'
+          ? { ...edge, data: { edgeDomain: 'DC_12V' as const, length: 5 } }
+          : edge
+      );
+      updatePlannerState({ edges: autoSizedEdges, electricalRevision: 3 });
+    });
+    const lowLoadLabel = metrics.lastEdgesProp[0]?.ariaLabel;
+    expect(lowLoadLabel).toContain('5,0 Meter');
+
+    act(() => {
+      const highLoadNodes = plannerState.nodes.map((node) =>
+        node.id === 'consumer-1' ? { ...node, data: { ...node.data, watts: 600 } } : node
+      );
+      updatePlannerState({ nodes: highLoadNodes, electricalRevision: 4 });
+    });
+    const highLoadLabel = metrics.lastEdgesProp[0]?.ariaLabel;
+    expect(highLoadLabel).toContain('5,0 Meter');
+    expect(highLoadLabel).not.toBe(lowLoadLabel);
   });
 });

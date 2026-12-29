@@ -1,8 +1,11 @@
 import type { Edge, Node } from '@xyflow/react';
 
 import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
+import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
+import { solarArrayTopologyOf, type SolarArrayTopology } from '../../../lib/solar';
+import { getSystemVoltage } from '../../../lib/vde-standards';
 import type { PathResult } from '../../edges/utils/pathfinding';
-import { evaluateCableEdge } from '../../edges/utils/voltageDrop';
+import { evaluateCableEdge, type EdgeDropPassContext } from '../../edges/utils/voltageDrop';
 
 /**
  * Leitungs-Semantik der Zeichenfläche (analog zu `bauteilAria.ts`).
@@ -35,6 +38,14 @@ export type LeitungAriaContext = {
   nodeById?: ReadonlyMap<string, Node>;
   edges?: readonly Edge[];
   route?: Pick<PathResult, 'length' | 'fallbackHitsObstacles' | 'tightMarginUsed'>;
+  viewMode?: 'electric' | 'water';
+  passContext?: EdgeDropPassContext;
+};
+
+export type ApplyLeitungAriaOptions = {
+  nodes?: readonly Node[];
+  edges?: readonly Edge[];
+  routes?: ReadonlyMap<string, Pick<PathResult, 'length' | 'fallbackHitsObstacles' | 'tightMarginUsed'>>;
   viewMode?: 'electric' | 'water';
 };
 
@@ -102,6 +113,10 @@ function cableName(edge: Edge, context?: LeitungAriaContext): string {
   const data = (edge.data ?? {}) as Partial<CableEdgeData>;
   const sourceNode = findNode(edge.source, context);
   const targetNode = findNode(edge.target, context);
+  const passContext = context?.passContext;
+  const operatingCurrent = passContext?.cableCurrents
+    ? (passContext.cableCurrents.byEdgeId.get(edge.id)?.operatingCurrent ?? 0)
+    : undefined;
 
   const evaluation = evaluateCableEdge({
     edge: edge as Edge<CableEdgeData>,
@@ -110,6 +125,10 @@ function cableName(edge: Edge, context?: LeitungAriaContext): string {
     nodes: context?.nodes,
     edges: context?.edges,
     routeLengthPx: context?.route?.length,
+    operatingCurrent,
+    dcSystemVoltage: passContext?.dcSystemVoltage,
+    solarTopology: passContext?.solarTopology,
+    getSolarTopology: passContext?.getSolarTopology,
     fallbackLengthMeters: 1,
   });
 
@@ -171,4 +190,54 @@ export function withLeitungAria<T extends Edge>(edge: T, context?: LeitungAriaCo
       'aria-roledescription': LEITUNG_ROLLENBESCHREIBUNG,
     },
   };
+}
+
+/**
+ * Beschriftet alle Kanten eines Durchlaufs mit deutschen Accessible Names und
+ * teilt dabei genau eine `nodeById`-Map sowie im Elektrik-Modus genau einen
+ * `EdgeDropPassContext` (`getCableCurrents`, `getSystemVoltage`, lazy
+ * `solarArrayTopologyOf`) über alle Kanten.
+ */
+export function applyLeitungAria<T extends Edge>(edges: T[], options?: ApplyLeitungAriaOptions): T[] {
+  if (edges.length === 0) return edges;
+
+  const viewMode = options?.viewMode;
+  const modelNodes = options?.nodes;
+  const modelEdges = options?.edges ?? edges;
+  const nodeById = modelNodes ? new Map(modelNodes.map((node) => [node.id, node])) : undefined;
+
+  let passContext: EdgeDropPassContext | undefined;
+  const hasElectricEdge = viewMode !== 'water' && edges.some((edge) => edge.type !== 'waterPipe');
+  if (hasElectricEdge) {
+    const dcSystemVoltage = getSystemVoltage((modelNodes ?? []) as Node[]);
+    const cableCurrents =
+      modelNodes && modelEdges
+        ? getCableCurrents(modelNodes as Node[], modelEdges as Edge<CableEdgeData>[])
+        : undefined;
+    let cachedSolarTopology: SolarArrayTopology | undefined;
+    passContext = {
+      cableCurrents,
+      dcSystemVoltage,
+      getSolarTopology:
+        modelNodes && modelEdges
+          ? () => {
+              if (cachedSolarTopology === undefined) {
+                cachedSolarTopology = solarArrayTopologyOf(modelNodes as Node[], modelEdges as Edge[]);
+              }
+              return cachedSolarTopology;
+            }
+          : undefined,
+    };
+  }
+
+  return edges.map((edge) =>
+    withLeitungAria(edge, {
+      nodes: modelNodes,
+      nodeById,
+      edges: modelEdges,
+      route: options?.routes?.get(edge.id),
+      viewMode,
+      passContext,
+    })
+  );
 }
