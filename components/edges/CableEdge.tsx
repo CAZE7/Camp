@@ -53,6 +53,10 @@ export type { CableEdgeData } from '../../lib/domain/cableEdgeData';
 import type { CableEdgeData } from '../../lib/domain/cableEdgeData';
 import { solarEdgeFuseFloorOf } from '../../lib/solar'; // ELE-007: 1,56×Isc-Sicherungsregel
 import { acCableComposition } from '../../lib/acProtection'; // DOM-001: Mehrleiter-Zusammensetzung
+import {
+  resolveEffectiveDcEdgeProtection,
+  type EffectiveDcEdgeProtection,
+} from '../../lib/domain/fusedBusbar';
 
 /**
  * React Flow 12 typisiert `EdgeProps` über den KANTEN-Typ, nicht mehr über die
@@ -190,6 +194,15 @@ export const collectEdgeErrors = (input: {
    * solarEdgeFuseFloorOf(...) herein.
    */
   fuseFloor?: number;
+  /**
+   * Aufgelöster wirksamer DC-Schutz aus `resolveEffectiveDcEdgeProtection`
+   * (z. B. aktiver `fusedBusbar`-Slot). Optional für direkte Testaufrufe —
+   * ohne Angabe gilt abwärtskompatibel `data?.fuseSize`.
+   */
+  effectiveProtection?: Pick<
+    EffectiveDcEdgeProtection,
+    'effectiveFuseSize' | 'batteryPoleFuseSize' | 'source'
+  >;
 }): EdgeError[] => {
   const {
     edgeDomain,
@@ -205,6 +218,7 @@ export const collectEdgeErrors = (input: {
     length,
     totalDropPercentage,
     fuseFloor,
+    effectiveProtection,
   } = input;
   const errors: EdgeError[] = [];
 
@@ -353,12 +367,25 @@ export const collectEdgeErrors = (input: {
   const minimumFuseCurrent = fuseFloor ?? I;
   const isSolarRule = fuseFloor !== undefined && fuseFloor > I;
 
+  const fallbackEdgeFuseSize =
+    typeof data?.fuseSize === 'number' && Number.isFinite(data.fuseSize) && data.fuseSize > 0
+      ? data.fuseSize
+      : null;
+  const effectiveFuseSize =
+    edgeDomain !== 'AC_230V' && effectiveProtection !== undefined
+      ? effectiveProtection.effectiveFuseSize
+      : fallbackEdgeFuseSize;
+  const batteryPoleFuseSize =
+    edgeDomain !== 'AC_230V' && effectiveProtection !== undefined
+      ? effectiveProtection.batteryPoleFuseSize
+      : fallbackEdgeFuseSize;
+
   // EIN Koordinationsurteil für alle Ungleichungen dieser Kante (Auftrag
   // Phase 7). Die Meldungen bleiben im Wortlaut der Chip-Anzeige; entschieden
   // wird `I_b ≤ I_n ≤ I_z` nur noch in `evaluateCableProtection`.
   const coordination = evaluateCableProtection({
     ib: I,
-    in: typeof data?.fuseSize === 'number' ? data.fuseSize : null,
+    in: effectiveFuseSize,
     iz: ampacityOfCableA,
   });
 
@@ -376,7 +403,7 @@ export const collectEdgeErrors = (input: {
     // weiter unten immer die lastbasierte Prüfung „Sicherung zu klein“,
     // auch ohne Tabellenzeile.
     const needsSourceFuse =
-      !data?.fuseSize &&
+      effectiveFuseSize === null &&
       edgeDomain !== 'AC_230V' &&
       HIGH_POWER_SOURCE_TYPES.has(sourceNodeType || '') &&
       targetNodeType !== 'fuse';
@@ -393,7 +420,7 @@ export const collectEdgeErrors = (input: {
       sizing.valid &&
       effectiveMaxFuse === 0 &&
       effectiveProvableMaxFuse === 0 &&
-      data?.fuseSize === undefined
+      effectiveFuseSize === null
     ) {
       errors.push({
         ruleId: 'fuse-no-recommendation',
@@ -401,24 +428,24 @@ export const collectEdgeErrors = (input: {
         message: 'Keine Empfehlung möglich / Querschnitt prüfen',
         source: 'Modell: kein Normquerschnitt für die Last absicherbar',
       });
-    } else if (data !== undefined && typeof data.fuseSize === 'number' && data.fuseSize > 0) {
+    } else if (effectiveFuseSize !== null && effectiveFuseSize > 0) {
       // Gesetzte Sicherung (0/undefined = nicht gesetzt — das gehört oben
       // zu fehlendem Quellschutz, nicht hierher; Bug-7-Pin). ELE-011:
       // kritisches „Sicherung zu groß“ nur gegen die aus der Tabelle
       // entscheidbare Grenze (`effectiveMaxFuse > 0`). Für Nicht-Norm oberhalb
       // des Modellrands ist `effectiveMaxFuse` 0 — dort gilt höchstens der
       // Lückenbefund (info) gegen `effectiveProvableMaxFuse`.
-      if (effectiveMaxFuse > 0 && data.fuseSize > effectiveMaxFuse) {
+      if (effectiveMaxFuse > 0 && effectiveFuseSize > effectiveMaxFuse) {
         errors.push({
           ruleId: 'fuse-too-large',
           severity: 'critical',
           message: 'Sicherung zu groß!',
-          measuredValue: data.fuseSize,
+          measuredValue: effectiveFuseSize,
           expectedValue: effectiveMaxFuse,
           unit: 'A',
           source: 'Modell: I_n ≤ FUSE_MAP[querschnitt] = 0,7 × Ampacity',
         });
-      } else if (effectiveProvableMaxFuse > 0 && data.fuseSize > effectiveProvableMaxFuse) {
+      } else if (effectiveProvableMaxFuse > 0 && effectiveFuseSize > effectiveProvableMaxFuse) {
         // ELE-011: Nicht-Normquerschnitt ohne Tabellenzeile — die geklemmte
         // Zeile (effectiveProvableMaxFuse) ist nur eine Untergrenze. Dazwischen
         // entscheidet das Modell nicht: Lückenbefund wie bei
@@ -426,8 +453,8 @@ export const collectEdgeErrors = (input: {
         errors.push({
           ruleId: 'fuse-undetermined',
           severity: 'info',
-          message: `Sicherung ${data.fuseSize} A — keine Tabellenzeile für ${crossSection} mm² (beweisbar bis ${effectiveProvableMaxFuse} A).`,
-          measuredValue: data.fuseSize,
+          message: `Sicherung ${effectiveFuseSize} A — keine Tabellenzeile für ${crossSection} mm² (beweisbar bis ${effectiveProvableMaxFuse} A).`,
+          measuredValue: effectiveFuseSize,
           expectedValue: effectiveProvableMaxFuse,
           unit: 'A',
           source:
@@ -435,7 +462,7 @@ export const collectEdgeErrors = (input: {
         });
       }
       const belowMinimum = isSolarRule
-        ? data.fuseSize < minimumFuseCurrent
+        ? effectiveFuseSize < minimumFuseCurrent
         : coordination.violations.includes('ib-over-in');
       if (belowMinimum) {
         errors.push({
@@ -449,8 +476,8 @@ export const collectEdgeErrors = (input: {
           // Leitung, sondern jedes noch so große Schutzorgan für diese Last.
           message: isSolarRule
             ? `Sicherung zu klein (Solar: ≥ 1,56 × Isc = ${Math.ceil(minimumFuseCurrent)}A)!`
-            : `Sicherung zu klein (${data.fuseSize}A < ${Math.ceil(minimumFuseCurrent)}A Last)!`,
-          measuredValue: data.fuseSize,
+            : `Sicherung zu klein (${effectiveFuseSize}A < ${Math.ceil(minimumFuseCurrent)}A Last)!`,
+          measuredValue: effectiveFuseSize,
           expectedValue: Math.ceil(minimumFuseCurrent * 10) / 10,
           unit: 'A',
           source: isSolarRule
@@ -472,7 +499,7 @@ export const collectEdgeErrors = (input: {
       edgeDomain !== 'AC_230V' &&
       batteryAtEnd &&
       length > FUSE_MAX_UNPROTECTED_LENGTH_M &&
-      !data?.fuseSize
+      batteryPoleFuseSize === null
     ) {
       errors.push({
         ruleId: 'main-fuse-distance',
@@ -490,8 +517,8 @@ export const collectEdgeErrors = (input: {
     // ungeschützt. Fehlt fuseOffset bei gesetzter fuseSize, ist das laut
     // S-03 ein kritischer Befund („Fehlen ist ein kritischer Befund“),
     // weil die 20-cm-Regel nicht prüfbar ist.
-    if (edgeDomain !== 'AC_230V' && batteryAtEnd && data?.fuseSize) {
-      if (data.fuseOffset === undefined) {
+    if (edgeDomain !== 'AC_230V' && batteryAtEnd && batteryPoleFuseSize !== null) {
+      if (data?.fuseOffset === undefined) {
         errors.push({
           ruleId: 'fuse-offset-missing',
           severity: 'critical',
@@ -869,6 +896,36 @@ const CableEdge = function ({
     electricalVersion,
   ]);
 
+  const effectiveProtection = useMemo(
+    () =>
+      edgeDomain === 'AC_230V'
+        ? undefined
+        : resolveEffectiveDcEdgeProtection(
+            {
+              sourceHandle: resolvedSourceHandle,
+              targetHandle: resolvedTargetHandle,
+              data,
+            },
+            sourceNode ??
+              (sourceNodeType ? { id: source, type: sourceNodeType, data: sNodeData } : undefined),
+            targetNode ?? (targetNodeType ? { id: target, type: targetNodeType, data: tNodeData } : undefined)
+          ),
+    [
+      edgeDomain,
+      resolvedSourceHandle,
+      resolvedTargetHandle,
+      data,
+      source,
+      target,
+      sourceNode,
+      targetNode,
+      sourceNodeType,
+      targetNodeType,
+      sNodeData,
+      tNodeData,
+    ]
+  );
+
   const { hasDropError, errors } = useMemo(() => {
     // Kumulierter Spannungsfall — einheitlich über die Shared-Helper berechnet.
     const { totalDropPercentage, hasDropError: dropError } = hasVoltageDropError({
@@ -920,11 +977,12 @@ const CableEdge = function ({
       crossSection,
       recommendedCrossSection,
       isPlus,
-      sourceNodeType: sourceNode?.type,
-      targetNodeType: targetNode?.type,
+      sourceNodeType: sourceNode?.type ?? sourceNodeType,
+      targetNodeType: targetNode?.type ?? targetNodeType,
       fuseFloor,
       length,
       totalDropPercentage,
+      effectiveProtection,
     });
 
     // EHRLICHE MELDUNG statt erfundener Zahl (Prinzip: Datenlücke ≠ Fehler):
@@ -954,12 +1012,17 @@ const CableEdge = function ({
     cumulativeDrop,
     sourceNode,
     targetNode,
+    sourceNodeType,
+    targetNodeType,
     source,
     target,
+    resolvedSourceHandle,
+    resolvedTargetHandle,
     data,
     recommendedCrossSection,
     isPlus,
     currentUndetermined,
+    effectiveProtection,
     sNodeData,
     tNodeData,
     electricalVersion,
@@ -1388,7 +1451,14 @@ const CableEdge = function ({
               </>
             ) : emphasized ? (
               <>
-                {data?.fuseSize && <span className="edge-label__fuse">{data.fuseSize}A Sicherung</span>}
+                {effectiveProtection?.effectiveFuseSize != null && (
+                  <span className="edge-label__fuse">
+                    {effectiveProtection.source === 'fused-busbar-slot' &&
+                    effectiveProtection.primarySlot !== null
+                      ? `${effectiveProtection.effectiveFuseSize}A Sicherung (Slot ${effectiveProtection.primarySlot.slot.slot})`
+                      : `${effectiveProtection.effectiveFuseSize}A Sicherung`}
+                  </span>
+                )}
                 {maxFuse > 0 && <span className="edge-label__hint">Max: {maxFuse}A</span>}
                 {errors.map((err, idx) => (
                   <span key={`${err.ruleId}-${idx}`} className="edge-label__error-message">
