@@ -17,6 +17,10 @@ const mockPlannerStoreState = {
   selectedNodes: [{ id: 'node-1' }],
   selectedEdges: [],
   handleChangeLength: vi.fn(),
+  setEdgeLockedWaypoints: vi.fn(),
+  reconnectEdge: vi.fn(),
+  alignSelectedNodes: vi.fn(),
+  distributeSelectedNodes: vi.fn(),
   deleteSelected: vi.fn(),
   updateNodeData: vi.fn(),
   isInspectorOpen: true,
@@ -59,6 +63,11 @@ type InspectorMockProps = {
   viewMode?: 'electric' | 'water';
   hideHeader?: boolean;
   onRecalculateCableLengths?: () => void;
+  onAlign?: () => void;
+  onDistribute?: () => void;
+  onReconnectEdge?: () => void;
+  onChangeLockedWaypoints?: () => void;
+  allowRouteReset?: boolean;
 };
 
 // Mock Inspector component
@@ -78,6 +87,13 @@ vi.mock('../Inspector', () => ({
       <span data-testid="prop-hasRecalculateCableLengths">
         {String(typeof props.onRecalculateCableLengths === 'function')}
       </span>
+      <span data-testid="prop-hasAlign">{String(typeof props.onAlign === 'function')}</span>
+      <span data-testid="prop-hasDistribute">{String(typeof props.onDistribute === 'function')}</span>
+      <span data-testid="prop-hasReconnectEdge">{String(typeof props.onReconnectEdge === 'function')}</span>
+      <span data-testid="prop-hasChangeLockedWaypoints">
+        {String(typeof props.onChangeLockedWaypoints === 'function')}
+      </span>
+      <span data-testid="prop-allowRouteReset">{String(Boolean(props.allowRouteReset))}</span>
     </div>
   ),
 }));
@@ -249,6 +265,82 @@ describe('PlannerInspector', () => {
       );
       rerender(<PlannerInspector />);
       expect(screen.getByTestId('prop-hasRecalculateCableLengths')).toHaveTextContent('false');
+    }
+  });
+
+  it('gates layout and detail-topology controls by view mode, plan view, and read-only capability', async () => {
+    const { usePlannerStore } = await import('../../store/usePlannerStore');
+
+    const cases = [
+      {
+        label: 'electric detail',
+        patch: { viewMode: 'electric' as const, planView: 'detail' as const, readOnlyShare: false },
+        expectedArrange: 'true',
+        expectedDetailTopology: 'true',
+      },
+      {
+        label: 'electric single-line',
+        patch: { viewMode: 'electric' as const, planView: 'single-line' as const, readOnlyShare: false },
+        expectedArrange: 'true',
+        expectedDetailTopology: 'false',
+      },
+      {
+        label: 'electric circuits',
+        patch: { viewMode: 'electric' as const, planView: 'circuits' as const, readOnlyShare: false },
+        expectedArrange: 'false',
+        expectedDetailTopology: 'false',
+      },
+      {
+        label: 'water with circuits planView',
+        patch: { viewMode: 'water' as const, planView: 'circuits' as const, readOnlyShare: false },
+        expectedArrange: 'true',
+        expectedDetailTopology: 'true',
+      },
+      {
+        label: 'read-only detail',
+        patch: { viewMode: 'electric' as const, planView: 'detail' as const, readOnlyShare: true },
+        expectedArrange: 'false',
+        expectedDetailTopology: 'false',
+      },
+      {
+        label: 'read-only water',
+        patch: { viewMode: 'water' as const, planView: 'detail' as const, readOnlyShare: true },
+        expectedArrange: 'false',
+        expectedDetailTopology: 'false',
+      },
+    ];
+
+    const first = cases[0]!;
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...mockPlannerStoreState,
+        ...first.patch,
+      }) as typeof usePlannerStore
+    );
+    const { rerender } = render(<PlannerInspector />);
+
+    for (const testCase of cases) {
+      vi.mocked(usePlannerStore).mockImplementation(
+        withSelector({
+          ...mockPlannerStoreState,
+          ...testCase.patch,
+        }) as typeof usePlannerStore
+      );
+      rerender(<PlannerInspector />);
+
+      expect(screen.getByTestId('prop-hasAlign'), testCase.label).toHaveTextContent(testCase.expectedArrange);
+      expect(screen.getByTestId('prop-hasDistribute'), testCase.label).toHaveTextContent(
+        testCase.expectedArrange
+      );
+      expect(screen.getByTestId('prop-hasReconnectEdge'), testCase.label).toHaveTextContent(
+        testCase.expectedDetailTopology
+      );
+      expect(screen.getByTestId('prop-hasChangeLockedWaypoints'), testCase.label).toHaveTextContent(
+        testCase.expectedDetailTopology
+      );
+      expect(screen.getByTestId('prop-allowRouteReset'), testCase.label).toHaveTextContent(
+        testCase.expectedDetailTopology
+      );
     }
   });
 });

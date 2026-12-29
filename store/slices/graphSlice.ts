@@ -1145,6 +1145,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   alignSelectedNodes: (mode: AlignMode) => {
     const current = get();
     if (current.readOnlyShare) return;
+    if (current.viewMode !== 'water' && current.planView === 'circuits') return;
     const isWater = current.viewMode === 'water';
     const domainNodes = isWater ? current.waterNodes : current.nodes;
     const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
@@ -1169,6 +1170,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   distributeSelectedNodes: (mode: DistributeMode) => {
     const current = get();
     if (current.readOnlyShare) return;
+    if (current.viewMode !== 'water' && current.planView === 'circuits') return;
     const isWater = current.viewMode === 'water';
     const domainNodes = isWater ? current.waterNodes : current.nodes;
     const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
