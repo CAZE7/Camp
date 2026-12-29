@@ -131,6 +131,11 @@ interface InspectorProps {
   onChangeFuseI2?: (id: string, i2A: number) => void;
   /** V2-INTENT-002: Verbindlichkeit der Leitung (Automatik/Nutzer/fixiert). */
   onChangeIntent?: (id: string, intent: 'auto' | 'user' | 'locked') => void;
+  /** Manuell verschobene Wegpunkte einer Leitung festschreiben. */
+  onChangeLockedWaypoints?: (
+    id: string,
+    lockedWaypoints: readonly import('../lib/routing/geometry').Point[]
+  ) => void;
   /** AUDIT DOM-001: AC-Schutzorgan (LS/RCBO, Charakteristik, Icn). */
   onChangeAcProtection?: (id: string, acProtection: CableEdgeData['acProtection']) => void;
   /** UX-009: Endpunkt einer Leitung zerstörungsfrei umhängen. */
@@ -1127,6 +1132,7 @@ export default function Inspector({
   onChangeCableConditions,
   onChangeFuseI2,
   onChangeIntent,
+  onChangeLockedWaypoints,
   onChangeAcProtection,
   onReconnectEdge,
   allowRouteReset = true,
@@ -1270,6 +1276,7 @@ export default function Inspector({
                 onChangeFuseI2={guardEdgeCallback(onChangeFuseI2)}
                 onChangeAcProtection={guardEdgeCallback(onChangeAcProtection)}
                 onChangeIntent={guardEdgeCallback(onChangeIntent)}
+                onChangeLockedWaypoints={guardEdgeCallback(onChangeLockedWaypoints)}
                 onReconnectEdge={readOnly ? undefined : onReconnectEdge}
                 nodes={nodes}
                 edges={edges}

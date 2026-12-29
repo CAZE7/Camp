@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import type { Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
+import { clearCableRoutes, publishCableRoutes } from '../edges/utils/cableRouteStore';
 import type { PlannerFlowNode, TypedNode } from '../nodes/types';
 import { InspectorField } from './InspectorField';
 import { BatteryBankSection } from './BatteryBankSection';
@@ -543,5 +544,71 @@ describe('Inspector ARIA-Audit: alle Feldhinweise verknüpft und ohne tote IDs',
     expect(combobox).not.toHaveAttribute('aria-controls');
     expect(combobox).not.toHaveAttribute('aria-activedescendant');
     expect(status).toHaveTextContent('Kein passendes Modell gefunden.');
+  });
+
+  it('prüft EdgeInspector mit Einzelzeiger-Segment-Steuerung auf eindeutige deutsche Button-Namen und saubere ARIA-Referenzen', () => {
+    const edgeWithRoute: Edge<CableEdgeData> = {
+      id: 'e-a11y-nudge',
+      source: 'bat-1',
+      target: 'bus-1',
+      data: {
+        edgeDomain: 'DC_12V',
+        length: 2,
+        crossSection: 6,
+      },
+    };
+
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            'e-a11y-nudge',
+            {
+              path: 'M 176 320 L 176 368 L 496 368 L 496 320',
+              waypoints: [
+                { x: 176, y: 320 },
+                { x: 176, y: 368 },
+                { x: 496, y: 368 },
+                { x: 496, y: 320 },
+              ],
+              labelX: 336,
+              labelY: 368,
+              offsetX: 0,
+              offsetY: 0,
+              length: 416,
+              bends: 2,
+              crossings: 0,
+              usedSearch: 'astar',
+            },
+          ],
+        ])
+      );
+    });
+
+    try {
+      const { container } = render(
+        <EdgeInspector
+          edge={edgeWithRoute}
+          onChangeLength={vi.fn()}
+          onChangeIntent={vi.fn()}
+          onChangeLockedWaypoints={vi.fn()}
+        />
+      );
+      assertInspectorHelpAccessibility(container);
+
+      const section = screen.getByTestId('edge-segment-nudge-section');
+      const buttons = Array.from(section.querySelectorAll('button'));
+      expect(buttons).toHaveLength(6);
+
+      const accessibleNames = buttons.map((btn) => btn.getAttribute('aria-label'));
+      expect(new Set(accessibleNames).size).toBe(6);
+      for (const name of accessibleNames) {
+        expect(name).toMatch(/^Segment \d+ nach (oben|unten|links|rechts) verschieben$/);
+      }
+    } finally {
+      act(() => {
+        clearCableRoutes();
+      });
+    }
   });
 });
