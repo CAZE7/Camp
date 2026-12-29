@@ -317,6 +317,61 @@ describe('DachPlanerPage', () => {
     expect(overlapWarnings.length).toBe(2);
   });
 
+  it('exposes role="alert" on warning containers wrapping semantic ul/li lists', async () => {
+    screenToFlowPositionMock.mockReturnValue({ x: 400, y: 300 });
+    render(<DachPlanerPage />);
+
+    // Trigger an out-of-bounds critical placement warning
+    const mockReactFlow = document.querySelector('.react-flow-mock')!;
+    const dropEvent = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 600,
+      clientY: 300,
+    });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: {
+        getData: vi.fn().mockReturnValue('roofSolar'),
+        dropEffect: 'move',
+      },
+    });
+    fireEvent(mockReactFlow, dropEvent);
+
+    // Trigger overlap warnings
+    const addSolarBtn = screen.getByRole('button', { name: /Solarpanel aufs Dach setzen/i });
+    fireEvent.click(addSolarBtn);
+
+    expect(await screen.findByText(/ragt .* über die rechte Kante/i)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText(/überlappt sich mit einem anderen Element/i)).length
+    ).toBeGreaterThanOrEqual(2);
+
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(2);
+
+    const criticalAlert = alerts.find((el) =>
+      within(el).queryByRole('heading', { level: 2, name: 'Hinweise' })
+    );
+    const overlapAlert = alerts.find((el) =>
+      within(el).queryByRole('heading', { level: 2, name: 'Überlappung' })
+    );
+
+    expect(criticalAlert).toBeDefined();
+    expect(overlapAlert).toBeDefined();
+
+    for (const alertContainer of [criticalAlert!, overlapAlert!]) {
+      expect(alertContainer.tagName).toBe('DIV');
+      const list = within(alertContainer).getByRole('list');
+      expect(list.tagName).toBe('UL');
+      expect(list).not.toHaveAttribute('role');
+      const items = within(list).getAllByRole('listitem');
+      expect(items.length).toBeGreaterThanOrEqual(1);
+      for (const item of items) {
+        expect(item.tagName).toBe('LI');
+      }
+    }
+  });
+
   it('restores persisted layout from localStorage on mount', async () => {
     window.localStorage.setItem(
       DACH_PLANER_STORAGE_KEY,

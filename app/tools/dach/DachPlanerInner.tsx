@@ -160,6 +160,17 @@ function DachPlanerCanvas() {
     [nodes]
   );
 
+  const invalidOverrunItems = useMemo(
+    () =>
+      invalidNodes
+        .map((n) => ({
+          id: n.id,
+          text: describeOverrun(n, roofWidthCm, roofHeightCm),
+        }))
+        .filter((item): item is { id: string; text: string } => Boolean(item.text)),
+    [invalidNodes, roofWidthCm, roofHeightCm]
+  );
+
   const overlappingNodes = useMemo(
     () => nodes.filter((n) => n.data?.isOverlapping && (n.type === 'roofSolar' || n.type === 'roofWindow')),
     [nodes]
@@ -454,33 +465,29 @@ function DachPlanerCanvas() {
   const validationStatusBlock = (
     <>
       {/* Validierungsliste */}
-      {invalidNodes.length > 0 && (
-        <div className="space-y-2">
+      {invalidOverrunItems.length > 0 && (
+        <div className="space-y-2" role="alert">
           <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-critical">
             Hinweise
           </h2>
-          <ul className="space-y-2" role="alert">
-            {invalidNodes.map((n) => {
-              const text = describeOverrun(n, roofWidthCm, roofHeightCm);
-              if (!text) return null;
-              return (
-                <li key={n.id} className="warn-card warn-card-critical text-sm">
-                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>{text}</span>
-                </li>
-              );
-            })}
+          <ul className="space-y-2">
+            {invalidOverrunItems.map(({ id, text }) => (
+              <li key={id} className="warn-card warn-card-critical text-sm">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                <span>{text}</span>
+              </li>
+            ))}
           </ul>
         </div>
       )}
 
       {/* Überlappungswarnung */}
       {overlappingNodes.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-2" role="alert">
           <h2 className="kicker flex items-center gap-2 text-sm leading-none font-medium text-warn-warning">
             Überlappung
           </h2>
-          <ul className="space-y-2" role="alert">
+          <ul className="space-y-2">
             {overlappingNodes.map((n) => (
               <li key={n.id} className="warn-card warn-card-warning text-sm">
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
