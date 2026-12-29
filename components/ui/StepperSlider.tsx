@@ -62,7 +62,7 @@ export function StepperSlider({
         className="flex h-11 min-h-11 w-11 min-w-11 touch-manipulation items-center justify-center rounded border border-control-border bg-surface-raised text-ink-soft transition-colors hover:bg-oxide/10 hover:text-oxide active:scale-95 disabled:opacity-40 disabled:hover:bg-surface-raised disabled:hover:text-ink-soft"
         aria-label={decrementAriaLabel}
       >
-        <Minus size={18} />
+        <Minus size={18} aria-hidden="true" />
       </button>
 
       <div className="flex flex-1 flex-col items-center justify-center gap-1 px-1">
@@ -89,7 +89,7 @@ export function StepperSlider({
         className="flex h-11 min-h-11 w-11 min-w-11 touch-manipulation items-center justify-center rounded border border-control-border bg-surface-raised text-ink-soft transition-colors hover:bg-oxide/10 hover:text-oxide active:scale-95 disabled:opacity-40 disabled:hover:bg-surface-raised disabled:hover:text-ink-soft"
         aria-label={incrementAriaLabel}
       >
-        <Plus size={18} />
+        <Plus size={18} aria-hidden="true" />
       </button>
     </div>
   );
