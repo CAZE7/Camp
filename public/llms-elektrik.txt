@@ -39,7 +39,7 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 - **Titel:** Camper-Elektrik planen: 12 V, Batterie, Solar und Schaltplan
 - **Beschreibung:** Der Weg durch die Camper-Elektrik: Verbrauch ermitteln, Kabel und Sicherungen auslegen, Batterie und Solar dimensionieren — mit Rechnern und Normbezug.
 - **Thema:** Camper-Elektrik
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Eine Elektrik im Camper wird nicht gezeichnet, sondern gerechnet: Erst der Verbrauch, dann die Leitung, dann die Absicherung — und am Ende der Plan, aus dem die Stückliste fällt. Diese Seite ist der Wegweiser durch die einzelnen Schritte.
 
@@ -428,7 +428,7 @@ Weil der Planer nur die genormte Reihe 1,5 · 2,5 · 4 · 6 · 10 · 16 · 25 ·
 - **Titel:** Spannungsabfall 12 V berechnen: Formel, Beispiel & Tabelle
 - **Beschreibung:** Spannungsabfall bei 12 V berechnen: Formel ΔU = 2·L·I/(κ·A), Rechenbeispiel mit 10 A über 5 m, Tabelle je Querschnitt und die 3-%-Grenze.
 - **Thema:** Spannungsabfall
-- **Stand:** 2026-11
+- **Stand:** 2026-12
 
 Den Spannungsabfall einer 12-V-Leitung berechnest du mit ΔU = (I · 2 · L) / (κ · A), mit κ = 58 m/(Ω·mm²) für Kupfer. Beispiel: 10 A über 5 m einfache Länge auf 2,5 mm² ergeben 0,69 V, das sind 5,75 % von 12 V und damit klar über der Planungsgrenze von 3 % (0,36 V). Mit 6 mm² sind es noch 0,29 V (2,39 %). Unten stehen die Herleitung, die Tabelle je Querschnitt und welche Grenze für welchen Verbraucher gilt.
 
@@ -551,7 +551,7 @@ Ja. Kupfer hat einen Temperaturkoeffizienten von etwa 0,4 %/K; bei betriebswarme
 - **Titel:** Sicherung berechnen (12 V): Größe, Ort und Bauform im Camper
 - **Beschreibung:** Sicherung für 12 V berechnen: Betriebsstrom ≤ Sicherung ≤ Belastbarkeit der Leitung. Mit Tabelle je Querschnitt, Beispielen und Sitz am Batteriepol.
 - **Thema:** Sicherung berechnen
-- **Stand:** 2026-11
+- **Stand:** 2026-12
 
 Die Sicherung für einen 12-V-Kreis berechnest du in zwei Schritten: Sie muss größer oder gleich dem Betriebsstrom des Verbrauchers sein und darf die Belastbarkeit der Leitung nicht überschreiten (I_B ≤ I_n ≤ I_z). Gewählt wird der kleinste Normwert in diesem Fenster, zum Beispiel 15 A für einen Verbraucher mit 12 A auf 2,5 mm². Sie schützt die Leitung, nicht das Gerät, und sitzt deshalb unmittelbar am Pluspol der Batterie.
 
@@ -717,7 +717,7 @@ Nein. Abgesichert wird jede Leitung einzeln, beginnend mit der Hauptleitung am B
 - **Titel:** Camper-Batterie dimensionieren: Kapazität richtig wählen
 - **Beschreibung:** Aufbaubatterie im Camper dimensionieren: Entladetiefe je Chemie, nutzbare Kapazität, Peukert-Effekt und Autarkie — vom Tagesbedarf zur Nennkapazität in Ah.
 - **Thema:** Batterie
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Nicht die Nennkapazität auf dem Etikett entscheidet über die Autarkie, sondern der Anteil, den die Chemie wirklich hergibt. Diese Seite rechnet vom Tagesbedarf zur benötigten Batteriegröße — und zeigt, welche Verluste dabei entstehen.
 
@@ -828,7 +828,7 @@ Die entnehmbare Kapazität sinkt, wenn schnell entladen wird. Bei einer 100-Ah-A
 - **Titel:** LiFePO4 im Camper: Kapazität, BMS und Grenzen
 - **Beschreibung:** LiFePO4 im Camper einsetzen: 90 % Entladetiefe, Peukert-Faktor, Entladeschlussspannung, BMS und Kurzschlussstrom — mit Rechenbeispiel.
 - **Thema:** LiFePO4
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Lithium-Eisenphosphat liefert bei gleicher Nennkapazität rund die doppelte nutzbare Kapazität einer AGM; für dieselbe nutzbare Energie braucht AGM etwa die doppelte Nennkapazität und wiegt rund das Vierfache. Der Preis dafür sind Ansprüche an das Ladegerät, an die Absicherung und an den sicheren Einbau — diese Seite benennt sie konkret.
 
@@ -1062,7 +1062,7 @@ Der SmartShunt kommt direkt in die Minusleitung der Aufbaubatterie: An seinen Ba
 - **Titel:** AGM und Gel im Camper: 50 % Entladetiefe richtig planen
 - **Beschreibung:** AGM und Gel im Camper: 50 % Entladetiefe, Peukert-Effekt, Ladungsverhalten und der ehrliche Vergleich zur LiFePO4 — mit Rechenbeispiel und Gewichtsabschätzung.
 - **Thema:** AGM
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 AGM und Gel sind robust, günstig und in fast jedem Fahrzeug zu finden. Ihre Grenze ist die Entladetiefe: Nutzbar ist nur die Hälfte der Nennkapazität — wer das einplant, plant ehrlich.
 
@@ -1158,7 +1158,7 @@ Rechnerisch ja, wenn Gewicht oder Autarkie knapp sind: Bei gleicher Nennkapazit�
 - **Titel:** Solar: Wie viel Watt braucht mein Camper?
 - **Beschreibung:** Solaranlage im Camper berechnen: Wie viel Watt Solarleistung für den Tagesbedarf? Sommer- und Winterfall, Verschattung, Laderegler und Rechenbeispiele.
 - **Thema:** Solar
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Die Frage „wie viel Watt passen aufs Dach?" ist die falsche Reihenfolge. Zuerst steht der Tagesbedarf, dann der Ertrag am Einbauort — erst danach die Frage, ob die Fläche reicht.
 
@@ -1290,7 +1290,7 @@ Das lässt sich nicht pauschal sagen: Eine Teilverschattung auf einem Panel wirk
 - **Titel:** MPPT-Laderegler auslegen: Spannung, Strom, Sicherung
 - **Beschreibung:** MPPT-Laderegler auslegen: Warum MPPT mehr bringt als PWM, wie das Spannungsfenster mit der Kalt-Leerlaufspannung gerechnet wird und welche Ströme gelten.
 - **Thema:** MPPT-Laderegler
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Der Laderegler ist die Schnittstelle zwischen Modul und Batterie. Wird er nur nach der Wattzahl gewählt, fällt der Fehler erst bei Kälte auf — dann, wenn die Leerlaufspannung des Moduls am höchsten ist und den Regler zerstören kann.
 
@@ -1521,7 +1521,7 @@ Bei häufiger Teilverschattung durch Dachluken, Bäume oder Markisen ist die Par
 - **Titel:** Wechselrichter im Camper auslegen: Strom, Kabel, Sicherung
 - **Beschreibung:** Wechselrichter im Camper dimensionieren: Eingangsstrom aus Leistung und Wirkungsgrad, Kabelquerschnitt, Absicherung und Leerlaufverbrauch.
 - **Thema:** Wechselrichter
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Ein Wechselrichter zieht bei 12 V Ströme, die jede andere Last im Fahrzeug in den Schatten stellen. Wer die Zuleitung nach Gefühl wählt, verliert Leistung in der Leitung — oder schmilzt sie.
 
@@ -1635,7 +1635,7 @@ Geräte mit Motor oder Elektronik (Kühlschrank-Kompressor, Ladegeräte, Pumpen)
 - **Titel:** 230 V im Camper: Landstrom, FI-Schutz und Absicherung
 - **Beschreibung:** 230-V-Anlage im Camper: CEE-Einspeisung, FI-Schutz mit 30 mA, Leitungsschutzschalter, Schutzleiterquerschnitt und die Erstprüfung durch eine Elektrofachkraft.
 - **Thema:** 230-V-Anlage
-- **Stand:** 2026-11
+- **Stand:** 2026-12
 
 Die 230-V-Seite ist der Teil der Camper-Elektrik, der nicht in Eigenregie fertig wird: Sie braucht eine Elektrofachkraft für Aufbau und Abnahme. Diese Seite erklärt, was dabei geprüft wird — damit man den Plan versteht und die richtigen Fragen stellt.
 
@@ -1896,7 +1896,7 @@ Ein Typ-AC-FI ist für Wechselrichter nicht geeignet. Je nach Schaltungstopologi
 - **Titel:** Schaltplan für den Camper zeichnen: Aufbau und Prüfung
 - **Beschreibung:** Camper-Schaltplan erstellen: von der Batterie über Verteiler, Sicherungen und Verbraucher bis zur Stückliste — mit Prüfliste für den Plan.
 - **Thema:** Schaltplan
-- **Stand:** 2026-10
+- **Stand:** 2026-12
 
 Ein Schaltplan ist kein Dokument für die Schublade: Er ist die Arbeitsanweisung für den Einbau und die Prüfliste für den, der ihn liest. Diese Seite zeigt den Aufbau — und was ein Plan enthalten muss, damit er die Prüfung übersteht.
 

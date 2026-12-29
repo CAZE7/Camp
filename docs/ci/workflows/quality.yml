@@ -52,6 +52,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Setup Node (Version aus .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -195,6 +196,19 @@ jobs:
         # identischem Doppellauf Exit-Code 1. Damit gehört die Forderung zum
         # Gate statt zur Goodwill-Liste.
         run: npm run routing:audit
+
+      - name: Redaktionelle Stand-Daten (contentRevision) aktuell?
+        # Prüft auf PRs und in der Merge Queue gegen den Basis-Commit, ob
+        # substanzielle Änderungen unter `lib/seo/content/` oder
+        # `lib/seo/staticContent/` ihr `contentRevision`-Feld aktualisiert haben.
+        # Rein nicht-redaktionelle Refactors werden automatisch erkannt oder
+        # über `[skip-revision-check]` / `Skip-Revision-Check: true` umgangen.
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: npm run seo:revision:check -- --base "$BASE_SHA"
 
       - name: LLMs-Artefakte synchron?
         # Prüft vor `npm run build` (das `public/llms*.txt` überschreibt)
