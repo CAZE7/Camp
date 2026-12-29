@@ -201,6 +201,7 @@ function ownBatteryCellVoltageV(node: Node): number {
  * (Spannungskonflikt innerhalb der Bank).
  */
 function resolveBankVoltageV(bank: BatteryBank, nodeById: ReadonlyMap<string, Node>): number | null {
+  if (bank.nominalVoltage === null) return null;
   const voltages: number[] = [];
   for (const id of bank.batteryIds) {
     const node = nodeById.get(id);

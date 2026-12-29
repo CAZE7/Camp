@@ -444,6 +444,42 @@ describe('evaluateConnection — strukturierte Ablehnungsgründe', () => {
     });
   });
 
+  it('meldet ungleiche Nennspannungen bei parallelen Batterien als incompatible-battery-voltage', () => {
+    const voltageNodes = new Map<string, ConnectionNode>([
+      ['b12', node('b12', 'battery', { chemistry: 'LiFePO4', nominalVoltage: 12.8 })],
+      ['b12b', node('b12b', 'battery', { chemistry: 'LiFePO4', nominalVoltage: 12.8 })],
+      ['b24', node('b24', 'battery', { chemistry: 'LiFePO4', nominalVoltage: 25.6 })],
+      ['b24agm', node('b24agm', 'battery', { chemistry: 'AGM', nominalVoltage: 24 })],
+    ]);
+    const evalV = (c: ReturnType<typeof conn>) =>
+      evaluateConnection({
+        connection: c,
+        getNode: (id) => voltageNodes.get(id),
+        viewMode: 'electric',
+        activeEdges: [],
+      });
+
+    // 12,8 V LiFePO4 ‖ 25,6 V LiFePO4 → blockiert als incompatible-battery-voltage
+    expect(evalV(conn('b12', 'b24', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'incompatible-battery-voltage',
+    });
+    expect(evalV(conn('b12', 'b24', 'minus', 'minus'))).toEqual({
+      allowed: false,
+      reason: 'incompatible-battery-voltage',
+    });
+
+    // Gleiche Nennspannung + gleiche Chemie + gleiche Polarität → erlaubt
+    expect(evalV(conn('b12', 'b12b', 'plus', 'plus'))).toEqual({ allowed: true });
+    expect(evalV(conn('b12', 'b12b', 'minus', 'minus'))).toEqual({ allowed: true });
+
+    // Bei abweichender Chemie bleibt incompatible-battery-chemistry vorrangig
+    expect(evalV(conn('b12', 'b24agm', 'plus', 'plus'))).toEqual({
+      allowed: false,
+      reason: 'incompatible-battery-chemistry',
+    });
+  });
+
   it('meldet Plus-Schiene ↔ Minus-Schiene als busbar-short-circuit', () => {
     expect(evalConn(conn('plusRail', 'minusRail', 'plus', 'plus'))).toEqual({
       allowed: false,

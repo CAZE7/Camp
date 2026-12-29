@@ -140,6 +140,36 @@ describe('useLiveValidation', () => {
       const { result } = renderHook(() => useLiveValidation(nodes, edges));
       expect(result.current.some((w) => w.id === 'battery-parallel-chemistry-e1-2')).toBe(false);
     });
+
+    it('warnt kritisch bei 12,8 V ‖ 25,6 V LiFePO4 auf einer Parallel-Kante', () => {
+      const nodes: Node[] = [
+        {
+          id: '1',
+          type: 'battery',
+          data: { label: 'Aufbau 12V', chemistry: 'LiFePO4', nominalVoltage: 12.8, capacity: 100 },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: '2',
+          type: 'battery',
+          data: { label: 'Aufbau 24V', chemistry: 'LiFePO4', nominalVoltage: 25.6, capacity: 100 },
+          position: { x: 200, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        { id: 'e1-2', source: '1', target: '2', sourceHandle: 'plus', targetHandle: 'plus' },
+      ];
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      const warning = result.current.find((w) => w.id === 'battery-parallel-voltage-e1-2');
+      expect(warning).toEqual(
+        expect.objectContaining({
+          category: 'safety',
+          type: 'critical',
+          ruleId: 'AUTO-003-parallel-voltage',
+          measuredValue: '12.8 V ‖ 25.6 V',
+        })
+      );
+    });
   });
 
   describe('Rule A6: MPPT-Voc-Fenster bei Kälte (ELE-007)', () => {

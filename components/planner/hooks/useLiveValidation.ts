@@ -11,7 +11,11 @@ import {
   SOLAR_DESIGN_MIN_TEMPERATURE_C,
   solarArrayTopologyOf,
 } from '../../../lib/solar'; // ELE-007
-import { chemistriesParallelSafe } from '../../../lib/autoWire/primitives'; // AUTO-003
+import {
+  batteryVoltagesCompatible,
+  chemistriesParallelSafe,
+  nominalVoltageOfBattery,
+} from '../../../lib/autoWire/primitives'; // AUTO-003
 import { isHouseBattery, reachesHouseBattery } from '../../../lib/autoWire/validation'; // TOPO-002
 import type { VerificationReport } from '../../../lib/verify';
 
@@ -598,11 +602,10 @@ export function useLiveValidation(
       });
     });
 
-    // --- Rule A5: Parallelschaltung inkompatibler Batterie-Chemien (AUTO-003) ---
-    // Auto-Wire legt AGM ‖ Gel nicht mehr auf die Schiene, aber Nutzer-Kanten
-    // sind weiterhin frei ziehbar: plus↔plus / minus↔minus zwischen Batterien
-    // ist eine Parallelschaltung — bei unterschiedlichen Chemien mit
-    // verschiedenen Ladeschlussspannungen lädt ein Partner dauerüber/unter.
+    // --- Rule A5: Parallelschaltung inkompatibler Batterie-Chemien oder -Spannungen (AUTO-003) ---
+    // Auto-Wire legt AGM ‖ Gel und 12 V ‖ 24 V nicht auf die Schiene, aber
+    // bestehende/importierte Pläne können solche Kanten enthalten:
+    // plus↔plus / minus↔minus zwischen Batterien ist eine Parallelschaltung.
     edges.forEach((edge) => {
       const sourceNode = nodeMap.get(edge.source);
       const targetNode = nodeMap.get(edge.target);
@@ -613,21 +616,40 @@ export function useLiveValidation(
       const tMinus = edge.targetHandle?.includes('minus') ?? false;
       const isParallel = (sPlus && tPlus) || (sMinus && tMinus);
       if (!isParallel) return; // plus↔minus = Serienfall, dafür gibt es A3
-      if (chemistriesParallelSafe(sourceNode, targetNode)) return;
-      warnings.push({
-        id: `battery-parallel-chemistry-${edge.id}`,
-        category: 'safety',
-        type: 'critical',
-        title: 'Batterie-Chemien nicht parallel-sicher',
-        focusId: edge.id,
-        focusType: 'edge',
-        ruleId: 'AUTO-003-parallel-chemistry',
-        measuredValue: `${nodeField(sourceNode, 'chemistry', '?')} ‖ ${nodeField(targetNode, 'chemistry', '?')}`,
-        expectedValue: 'identische Chemie (z. B. AGM ‖ AGM)',
-        unit: '',
-        source: 'Modell: Ladeschlussspannungen/Fenster je Chemie (AGM ~14,4–14,7 V, Gel ~14,1–14,4 V)',
-        message: `Kritisch: „${nodeLabel(sourceNode, 'Batterie')}“ (${nodeField(sourceNode, 'chemistry', '?')}) und „${nodeLabel(targetNode, 'Batterie')}“ (${nodeField(targetNode, 'chemistry', '?')}) sind parallel geschaltet. Unterschiedliche Chemien haben unterschiedliche Ladeschlussspannungen — ein Partner wird dauerhaft über- oder unterladen (Sulfatierung/Gasung). Trenne die Verbindung oder verwende identische Chemien.`,
-      });
+      if (!chemistriesParallelSafe(sourceNode, targetNode)) {
+        warnings.push({
+          id: `battery-parallel-chemistry-${edge.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-Chemien nicht parallel-sicher',
+          focusId: edge.id,
+          focusType: 'edge',
+          ruleId: 'AUTO-003-parallel-chemistry',
+          measuredValue: `${nodeField(sourceNode, 'chemistry', '?')} ‖ ${nodeField(targetNode, 'chemistry', '?')}`,
+          expectedValue: 'identische Chemie (z. B. AGM ‖ AGM)',
+          unit: '',
+          source: 'Modell: Ladeschlussspannungen/Fenster je Chemie (AGM ~14,4–14,7 V, Gel ~14,1–14,4 V)',
+          message: `Kritisch: „${nodeLabel(sourceNode, 'Batterie')}“ (${nodeField(sourceNode, 'chemistry', '?')}) und „${nodeLabel(targetNode, 'Batterie')}“ (${nodeField(targetNode, 'chemistry', '?')}) sind parallel geschaltet. Unterschiedliche Chemien haben unterschiedliche Ladeschlussspannungen — ein Partner wird dauerhaft über- oder unterladen (Sulfatierung/Gasung). Trenne die Verbindung oder verwende identische Chemien.`,
+        });
+      }
+      if (!batteryVoltagesCompatible(sourceNode, targetNode)) {
+        const vSource = nominalVoltageOfBattery(sourceNode);
+        const vTarget = nominalVoltageOfBattery(targetNode);
+        warnings.push({
+          id: `battery-parallel-voltage-${edge.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterien mit unterschiedlicher Nennspannung parallel geschaltet',
+          focusId: edge.id,
+          focusType: 'edge',
+          ruleId: 'AUTO-003-parallel-voltage',
+          measuredValue: `${vSource} V ‖ ${vTarget} V`,
+          expectedValue: 'identische Nennspannung (z. B. 12,8 V ‖ 12,8 V)',
+          unit: 'V',
+          source: 'Modell: Parallelschaltung erfordert identische Nennspannung (Toleranz ±0,01 V)',
+          message: `Kritisch: „${nodeLabel(sourceNode, 'Batterie')}“ (${vSource} V) und „${nodeLabel(targetNode, 'Batterie')}“ (${vTarget} V) haben unterschiedliche Nennspannungen und sind parallel geschaltet. Dabei fließen unkontrollierte Ausgleichsströme mit Kurzschluss- und Brandgefahr. Trenne die Verbindung oder verwende Batterien mit gleicher Nennspannung.`,
+        });
+      }
     });
 
     // --- Rule A6: MPPT-Hüllkurve (NsMp-Topologie, Kalt-Voc, max. PV-Isc, Startspannung, Parallel-Mismatch) ---
