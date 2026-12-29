@@ -460,12 +460,14 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
     );
 
     it('besteht AMP-004 bei 51,2 V mit Class T sowie mit MRBF bei Ik ≤ 2000 A', () => {
-      const classTCheck = checkBreakingCapacity(contextOf(plan48V({ fuseType: 'classT', fuseOffset: 0 })));
+      const classTCheck = checkBreakingCapacity(
+        contextOf(plan48V({ fuseType: 'classT', fuseSize: 100, fuseOffset: 0 }))
+      );
       expect(classTCheck.status).toBe('PASS');
 
       // 2,5 mm², fuseOffset = 1 m → R_cable ≈ 0,0138 Ω, Ri = 0,016 Ω → Ik ≈ 1719 A ≤ 2000 A
       const mrbfPass = checkBreakingCapacity(
-        contextOf(plan48V({ fuseType: 'mrbf', crossSection: 2.5, fuseOffset: 1, fuseSize: 20 }))
+        contextOf(plan48V({ fuseType: 'mrbf', crossSection: 2.5, fuseOffset: 1, fuseSize: 30 }))
       );
       expect(mrbfPass.status).toBe('PASS');
 
@@ -509,6 +511,154 @@ describe('lib/verify/ampacity — AMP-004 (Abschaltvermögen)', () => {
       expect(check.status).toBe('UNPROVABLE');
       expect(check.events[0]?.kind).toBe('UNVERIFIABLE');
     });
+  });
+
+  it('meldet VIOLATION bei 200-A-MEGA mit 2,5 m Offset und fehlendem Querschnitt (konservatives I_k(0 m))', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Wechselrichter-Kreis', watts: 1200, hours: 1 }),
+      ],
+      edges: [
+        fixtureEdge('e-main', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: undefined,
+          length: 3,
+          fuseSize: 200,
+          fuseType: 'mega',
+          fuseOffset: 2.5,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 50, length: 3 }),
+      ],
+    };
+    const check = checkBreakingCapacity(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(check.events).toHaveLength(1);
+    expect(check.events[0]).toMatchObject({
+      ruleId: 'AMP-004-breaking-capacity',
+      kind: 'VIOLATION',
+      calculatedValue: 2000,
+      unit: 'A',
+    });
+    expect(check.events[0]!.allowedLimit).toBeCloseTo(8533.33, 1);
+  });
+
+  it('meldet VIOLATION für nicht existierende Katalog-Nennströme (20 A Class T, 80 A ATO) selbst bei niedrigem I_k', () => {
+    const lowIkPlan = (fuseType: 'classT' | 'ato', fuseSize: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Batterie',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 18, // 12,8 V / 18 mΩ ≈ 711,1 A <= 1000 A
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Verbraucher', watts: 120, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-main', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseSize,
+          fuseType,
+          fuseOffset: 0.1,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    });
+
+    const classT20 = checkBreakingCapacity(contextOf(lowIkPlan('classT', 20)));
+    expect(classT20.status).toBe('FAIL');
+    expect(classT20.events).toHaveLength(1);
+    expect(classT20.events[0]).toMatchObject({
+      ruleId: 'AMP-004-breaking-capacity',
+      kind: 'VIOLATION',
+      calculatedValue: 20,
+      allowedLimit: 100,
+      unit: 'A',
+    });
+    expect(classT20.events[0]!.message).toContain('20 A');
+    expect(classT20.events[0]!.message).toContain('100–400 A');
+    expect(classT20.events[0]!.autoFixRemedy).toContain('fuseType');
+
+    const ato80 = checkBreakingCapacity(contextOf(lowIkPlan('ato', 80)));
+    expect(ato80.status).toBe('FAIL');
+    expect(ato80.events).toHaveLength(1);
+    expect(ato80.events[0]).toMatchObject({
+      ruleId: 'AMP-004-breaking-capacity',
+      kind: 'VIOLATION',
+      calculatedValue: 80,
+      allowedLimit: 40,
+      unit: 'A',
+    });
+    expect(ato80.events[0]!.message).toContain('80 A');
+    expect(ato80.events[0]!.message).toContain('1–40 A');
+    expect(ato80.events[0]!.autoFixRemedy).toContain('fuseBreakingCapacity');
+  });
+
+  it('akzeptiert alle Standard-Bauformen innerhalb ihres Katalogbereichs sowie Spezial-Sicherungen ohne fuseType mit Datenblattwerten', () => {
+    const planWithFuse = (edgePatch: Record<string, unknown>): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Batterie',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          internalResistance: 20, // I_k = 640 A <= 1000 A
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Verbraucher', watts: 120, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-main', 'bat1', 'plus', 'load1', 'plus', {
+          crossSection: 16,
+          length: 1,
+          fuseOffset: 0.1,
+          ...edgePatch,
+        }),
+        fixtureEdge('e-minus', 'load1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 1 }),
+      ],
+    });
+
+    const validPairs: Array<{ fuseType: string; fuseSize: number }> = [
+      { fuseType: 'ato', fuseSize: 1 },
+      { fuseType: 'ato', fuseSize: 40 },
+      { fuseType: 'midi', fuseSize: 30 },
+      { fuseType: 'midi', fuseSize: 200 },
+      { fuseType: 'mega', fuseSize: 40 },
+      { fuseType: 'mega', fuseSize: 500 },
+      { fuseType: 'anl', fuseSize: 35 },
+      { fuseType: 'anl', fuseSize: 500 },
+      { fuseType: 'mrbf', fuseSize: 30 },
+      { fuseType: 'mrbf', fuseSize: 300 },
+      { fuseType: 'classT', fuseSize: 100 },
+      { fuseType: 'classT', fuseSize: 400 },
+    ];
+    for (const pair of validPairs) {
+      const check = checkBreakingCapacity(contextOf(planWithFuse(pair)));
+      expect(check.status, `${pair.fuseType} ${pair.fuseSize} A`).toBe('PASS');
+      expect(check.events, `${pair.fuseType} ${pair.fuseSize} A`).toEqual([]);
+    }
+
+    // Spezial-Sicherung ohne fuseType mit expliziten Datenblattwerten bleibt zulässig
+    const customCheck = checkBreakingCapacity(
+      contextOf(
+        planWithFuse({
+          fuseType: undefined,
+          fuseSize: 20,
+          fuseBreakingCapacity: 10_000,
+          fuseMaxVoltageV: 80,
+        })
+      )
+    );
+    expect(customCheck.status).toBe('PASS');
+    expect(customCheck.events).toEqual([]);
   });
 });
 

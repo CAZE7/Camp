@@ -414,7 +414,13 @@ export function buildVehicleOnboardingPlan(selection: OnboardingSelection): Buil
       id: 'fusebox-1',
       type: 'fuse',
       position: { x: 660, y: 220 },
-      data: { label: 'Sicherungskasten', rating: 40, fuseType: 'classT' },
+      data: {
+        label: 'Sicherungskasten',
+        rating: 40,
+        ...(systemVoltage === 48
+          ? { fuseBreakingCapacity: 10_000, fuseMaxVoltageV: 80 }
+          : { fuseType: 'mrbf' }),
+      },
     }
   );
 

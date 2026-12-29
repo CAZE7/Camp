@@ -311,6 +311,18 @@ function mainBackboneSpec(
   return { crossSection: 50, fuseSize: 80 };
 }
 
+function dcFuseProtectionFields(fuseSize: number): {
+  fuseType?: 'mrbf' | 'classT';
+  fuseBreakingCapacity?: number;
+  fuseMaxVoltageV?: number;
+  i2A?: number;
+} {
+  if (fuseSize >= 100) return { fuseType: 'classT' };
+  const i2A = Number((fuseSize * 1.35).toFixed(1));
+  if (fuseSize >= 30) return { fuseType: 'mrbf', i2A };
+  return { fuseBreakingCapacity: 10_000, fuseMaxVoltageV: 32, i2A };
+}
+
 function makeDcEdge(params: {
   id: string;
   source: string;
@@ -322,6 +334,9 @@ function makeDcEdge(params: {
   edgeDomain?: 'DC_12V' | 'Solar';
   fuseSize?: number;
   fuseType?: 'ato' | 'midi' | 'mega' | 'anl' | 'mrbf' | 'classT';
+  fuseBreakingCapacity?: number;
+  fuseMaxVoltageV?: number;
+  i2A?: number;
   fuseOffset?: number;
   label?: string;
 }): PlannerEdge<CableEdgeData> {
@@ -337,6 +352,11 @@ function makeDcEdge(params: {
       edgeDomain: params.edgeDomain ?? 'DC_12V',
       ...(params.fuseSize !== undefined ? { fuseSize: params.fuseSize } : {}),
       ...(params.fuseType !== undefined ? { fuseType: params.fuseType } : {}),
+      ...(params.fuseBreakingCapacity !== undefined
+        ? { fuseBreakingCapacity: params.fuseBreakingCapacity }
+        : {}),
+      ...(params.fuseMaxVoltageV !== undefined ? { fuseMaxVoltageV: params.fuseMaxVoltageV } : {}),
+      ...(params.i2A !== undefined ? { i2A: params.i2A } : {}),
       ...(params.fuseOffset !== undefined ? { fuseOffset: params.fuseOffset } : {}),
       intent: 'auto',
     },
@@ -510,7 +530,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       label: `Hauptsicherung ${backbone.fuseSize}A`,
       designator: 'F1',
       rating: backbone.fuseSize,
-      fuseType: 'classT',
+      ...dcFuseProtectionFields(backbone.fuseSize),
     },
   });
 
@@ -657,7 +677,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       length: 0.3,
       crossSection: backbone.crossSection,
       fuseSize: backbone.fuseSize,
-      fuseType: 'classT',
+      ...dcFuseProtectionFields(backbone.fuseSize),
       fuseOffset: 0.2,
     }),
     makeDcEdge({
@@ -733,7 +753,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         length: 2.5,
         crossSection: spec.crossSection,
         fuseSize: spec.fuseSize,
-        fuseType: 'classT',
+        ...dcFuseProtectionFields(spec.fuseSize),
         fuseOffset: 0.2,
       }),
       makeDcEdge({
@@ -754,7 +774,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         length: 1.5,
         crossSection: spec.crossSection,
         fuseSize: spec.fuseSize,
-        fuseType: 'classT',
+        ...dcFuseProtectionFields(spec.fuseSize),
         fuseOffset: 0.2,
       }),
       makeDcEdge({
@@ -787,7 +807,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         crossSection: solarCrossSection,
         edgeDomain: 'Solar',
         fuseSize: solarFuse,
-        fuseType: 'classT',
+        ...dcFuseProtectionFields(solarFuse),
         fuseOffset: 0.2,
       }),
       makeDcEdge({
@@ -809,7 +829,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         length: 1.2,
         crossSection: mpptCrossSection,
         fuseSize: mpptFuse,
-        fuseType: 'classT',
+        ...dcFuseProtectionFields(mpptFuse),
         fuseOffset: 0.2,
       }),
       makeDcEdge({
@@ -835,7 +855,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       length: 1.2,
       crossSection: 25,
       fuseSize: 50,
-      fuseType: 'classT',
+      ...dcFuseProtectionFields(50),
       fuseOffset: 0.2,
     }),
     makeDcEdge({
@@ -856,7 +876,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
       length: 2.5,
       crossSection: 6,
       fuseSize: 20,
-      fuseType: 'classT',
+      ...dcFuseProtectionFields(20),
       fuseOffset: 0.2,
     }),
     makeDcEdge({
@@ -898,7 +918,7 @@ export function buildEblRetrofitPlan(config: EblRetrofitConfig): BuiltEblRetrofi
         length: 1.0,
         crossSection: invSpec.crossSection,
         ...(invSpec.fuseSize !== undefined
-          ? { fuseSize: invSpec.fuseSize, fuseType: 'classT' as const, fuseOffset: 0.2 }
+          ? { fuseSize: invSpec.fuseSize, ...dcFuseProtectionFields(invSpec.fuseSize), fuseOffset: 0.2 }
           : {}),
       }),
       makeDcEdge({

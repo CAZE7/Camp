@@ -405,6 +405,9 @@ export function cableLoopResistanceOhm(lengthM: number, crossSectionMm2: number)
 /**
  * Kurzschlussstrom (A) am Sicherungseinbauort: Ik = U / (Ri_bank + R_Leitung).
  * `fuseOffsetM` fehlt → 0 m (Polnähe = ungünstigster Fall, s. Dateikopf).
+ * Fehlt `crossSectionMm2` oder ist nicht positiv/endlich bei positivem
+ * `fuseOffsetM`, wird konservativ mit 0 Ω Leitungswiderstand (`I_k(0 m)`)
+ * gerechnet (Regel M — kein stiller Querschnitt-Fallback).
  * Mit optionaler `bankId` wird genau diese Bank (Starter oder Aufbau) berechnet.
  * null, wenn die Bank nicht schätzbar ist.
  */
@@ -422,11 +425,11 @@ export function shortCircuitAtFuseA(
   if (ri === null) return null;
   const length =
     typeof fuseOffsetM === 'number' && Number.isFinite(fuseOffsetM) && fuseOffsetM > 0 ? fuseOffsetM : 0;
-  const cs =
-    typeof crossSectionMm2 === 'number' && Number.isFinite(crossSectionMm2) && crossSectionMm2 > 0
-      ? crossSectionMm2
-      : 16;
-  const rTotal = ri / 1000 + cableLoopResistanceOhm(length, cs);
+  const hasValidCrossSection =
+    typeof crossSectionMm2 === 'number' && Number.isFinite(crossSectionMm2) && crossSectionMm2 > 0;
+  const loopResistanceOhm =
+    length > 0 && hasValidCrossSection ? cableLoopResistanceOhm(length, crossSectionMm2) : 0;
+  const rTotal = ri / 1000 + loopResistanceOhm;
   const voltage = bankVoltage(resolved);
   if (voltage === null) return null;
   return voltage / rTotal;
