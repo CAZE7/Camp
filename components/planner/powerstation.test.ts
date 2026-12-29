@@ -537,9 +537,10 @@ describe('Powerstation composite node — presets, template, safety checks & ene
     expect(hasEdge('dcdc-1', 'ps-1', 'minus', 'dc_in_minus', 'DC_12V')).toBe(true);
     expect(hasEdge('shore-1', 'ps-1', 'plus', 'ac_in', 'AC_230V')).toBe(true);
     expect(hasEdge('ps-1', 'fusebox-1', 'dc_out_plus', 'plus', 'DC_12V')).toBe(true);
-    expect(hasEdge('ps-1', 'fusebox-1', 'dc_out_minus', 'minus', 'DC_12V')).toBe(true);
+    expect(hasEdge('ps-1', 'fusebox-1', 'dc_out_minus', 'minus', 'DC_12V')).toBe(false);
     expect(hasEdge('fusebox-1', 'cons-fridge', 'plus', 'plus', 'DC_12V')).toBe(true);
-    expect(hasEdge('fusebox-1', 'cons-fridge', 'minus', 'minus', 'DC_12V')).toBe(true);
+    expect(hasEdge('fusebox-1', 'cons-fridge', 'minus', 'minus', 'DC_12V')).toBe(false);
+    expect(hasEdge('ps-1', 'cons-fridge', 'dc_out_minus', 'minus', 'DC_12V')).toBe(true);
     expect(hasEdge('ps-1', 'cons-coffee', 'ac_out', 'plus', 'AC_230V')).toBe(true);
 
     // Alle Auto-Kanten tragen lengthIsAssumption und einen Normquerschnitt
@@ -795,5 +796,113 @@ describe('Powerstation composite node — presets, template, safety checks & ene
         (e) => e.source === 'shore-1' && e.target === 'ps-1' && e.targetHandle === 'ac_in'
       )
     ).toBe(true);
+  });
+
+  it('erzeugt für alle Powerstation-DC-Verteiltopologien (fuse, positive/negative/dual busbar, fusedBusbar) 0 SYN-003-unknown-port- oder Polaritätsfehler', () => {
+    const basePs: Node = {
+      id: 'ps-1',
+      type: 'powerstation',
+      position: { x: 100, y: 120 },
+      data: {
+        label: 'EcoFlow DELTA 2 Max',
+        capacityWh: 2048,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        maxDcOutAmps: 30,
+        continuousPower: 2400,
+        neutralEarthBond: 'never',
+      },
+    };
+    const consumer: Node = {
+      id: 'cons-1',
+      type: 'consumer',
+      position: { x: 700, y: 120 },
+      data: { label: 'Kühlbox', watts: 45, hours: 8 },
+    };
+    const ground: Node = {
+      id: 'ground-1',
+      type: 'ground',
+      position: { x: 400, y: 280 },
+      data: { label: 'Massepunkt' },
+    };
+
+    const topologies: Array<{ name: string; extraNodes: Node[] }> = [
+      {
+        name: 'fuse box only',
+        extraNodes: [
+          {
+            id: 'fuse-1',
+            type: 'fuse',
+            position: { x: 400, y: 80 },
+            data: { label: '12V Sicherungskasten', rating: 30 },
+          },
+        ],
+      },
+      {
+        name: 'single positive busbar',
+        extraNodes: [
+          {
+            id: 'bus-pos',
+            type: 'busbar',
+            position: { x: 400, y: 80 },
+            data: { label: 'Plus-Schiene', role: 'positive', rating: 100 },
+          },
+        ],
+      },
+      {
+        name: 'single negative busbar',
+        extraNodes: [
+          {
+            id: 'bus-neg',
+            type: 'busbar',
+            position: { x: 400, y: 160 },
+            data: { label: 'Minus-Schiene', role: 'negative', rating: 100 },
+          },
+        ],
+      },
+      {
+        name: 'dual busbar',
+        extraNodes: [
+          {
+            id: 'bus-dual',
+            type: 'busbar',
+            position: { x: 400, y: 120 },
+            data: { label: 'DualBus', role: 'dual', rating: 100 },
+          },
+        ],
+      },
+      {
+        name: 'fusedBusbar + fuse',
+        extraNodes: [
+          {
+            id: 'lynx-1',
+            type: 'fusedBusbar',
+            position: { x: 360, y: 120 },
+            data: {
+              label: 'Lynx Distributor',
+              rating: 1000,
+              slot4Label: '12V Verbraucher',
+              slot4Rating: 30,
+            },
+          },
+          {
+            id: 'fuse-1',
+            type: 'fuse',
+            position: { x: 540, y: 80 },
+            data: { label: '12V Sicherungskasten', rating: 30 },
+          },
+        ],
+      },
+    ];
+
+    for (const topology of topologies) {
+      const result = performAutoWiring([basePs, ...topology.extraNodes, consumer, ground], []);
+      expect(result, topology.name).not.toBeNull();
+      const report = verificationReportFor(result!.nodes as Node[], result!.edges as Edge<CableEdgeData>[]);
+      const syntaxOrPolarity = report.events.filter(
+        (e) => e.ruleId === 'SYN-003-unknown-port' || e.ruleId.includes('polarity') || e.kind === 'VIOLATION'
+      );
+      expect(syntaxOrPolarity, `${topology.name}: ${JSON.stringify(syntaxOrPolarity, null, 2)}`).toEqual([]);
+    }
   });
 });

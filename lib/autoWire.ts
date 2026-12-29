@@ -60,13 +60,7 @@ import {
   planningLength,
   type CableEdge,
 } from './autoWire/primitives';
-import {
-  isAcEdge,
-  isSolarEdge,
-  isStarterBattery,
-  looksLikeMinusBusbar,
-  looksLikePlusBusbar,
-} from './autoWire/validation';
+import { isAcEdge, isSolarEdge, isStarterBattery } from './autoWire/validation';
 import { isFuseType } from './shortCircuit'; // DOM-002: Datenblattwerte der Sicherung
 import type { CableEdgeData } from './domain/cableEdgeData';
 import { applyFlowLayout } from './autoWire/placement';
@@ -88,6 +82,7 @@ import {
   addDcSeriesEdge,
   addAcEdge,
   FusedBusbarSlotAllocator,
+  resolvePowerstationDcDistribution,
   resolveRails,
   findOrCreate,
   healUserEdges,
@@ -116,7 +111,12 @@ export {
   applyFuseSizes,
   sizeAcEdges,
 } from './autoWire/sizing';
-export { resolveRails, healUserEdges, pickHouseBattery } from './autoWire/routing';
+export {
+  resolvePowerstationDcDistribution,
+  resolveRails,
+  healUserEdges,
+  pickHouseBattery,
+} from './autoWire/routing';
 export type { AutoWireReport } from './autoWire/conflicts';
 
 /** Stable identity for one generated cable, including parallel AC/DC domains. */
@@ -514,64 +514,87 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
     );
   }
 
-  // 4. 12-V-Verteilung (vorhandene `fuse` / DC-`busbar`) und 12-V-Verbraucher an `dc_out_plus` / `dc_out_minus`.
+  // 4. 12-V-Verteilung (vorhandene `fusedBusbar` / `fuse` / DC-`busbar`) und 12-V-Verbraucher an `dc_out_plus` / `dc_out_minus`.
   const existingFuses = stableNodeOrder(nodesByType['fuse'] || []);
   const existingBusbars = stableNodeOrder(nodesByType['busbar'] || []);
+  const existingFusedBusbars = stableNodeOrder(nodesByType['fusedBusbar'] || []);
   const dcBusbars = existingBusbars.filter(
     (b) =>
       !/\bac\b|230\s*v/i.test(safeText(b.data?.label)) &&
       !userEdges.some((e) => (e.source === b.id || e.target === b.id) && isAcEdge(e, nodeMap))
   );
   const fuseBoxNode = existingFuses[0];
-  let dcPlusDistId = powerstation.id;
-  let dcPlusDistHandle = 'dc_out_plus';
-  let dcMinusDistId = powerstation.id;
-  let dcMinusDistHandle = 'dc_out_minus';
+  const dcDistribution = resolvePowerstationDcDistribution({
+    powerstation,
+    dcBusbars,
+    fusedBusbars: existingFusedBusbars,
+    fuseBox: fuseBoxNode,
+  });
 
-  if (dcBusbars.length > 0) {
-    const plusBusbar = dcBusbars.find(looksLikePlusBusbar) ?? dcBusbars[0]!;
-    const minusBusbar =
-      dcBusbars.find(looksLikeMinusBusbar) ??
-      (dcBusbars.length > 1 ? dcBusbars.find((b) => b.id !== plusBusbar.id)! : plusBusbar);
+  if (dcDistribution.plusBusbar) {
     addDcEdge(
       newEdges,
       dcEdges,
       edgeIdRef,
       existingConnections,
       powerstation.id,
-      plusBusbar.id,
+      dcDistribution.plusBusbar.id,
       { sourceHandle: 'dc_out_plus', targetHandle: 'plus' },
       meters(1)
     );
-    addDcEdge(
-      newEdges,
-      dcEdges,
-      edgeIdRef,
-      existingConnections,
-      powerstation.id,
-      minusBusbar.id,
-      { sourceHandle: 'dc_out_minus', targetHandle: 'minus' },
-      meters(1)
-    );
     if (fuseBoxNode) {
-      addDcEdge(
-        newEdges,
-        dcEdges,
-        edgeIdRef,
-        existingConnections,
-        plusBusbar.id,
-        fuseBoxNode.id,
-        'plus',
-        meters(1)
-      );
-      dcPlusDistId = fuseBoxNode.id;
-      dcPlusDistHandle = 'plus';
-    } else {
-      dcPlusDistId = plusBusbar.id;
-      dcPlusDistHandle = 'plus';
+      if (dcDistribution.fusedBusbar && dcDistribution.plusBusbar.id === dcDistribution.fusedBusbar.id) {
+        const slotAllocator = new FusedBusbarSlotAllocator(dcDistribution.fusedBusbar, userEdges);
+        const fuseBoxSlot = slotAllocator.allocate(fuseBoxNode.id, 'fuse');
+        if (fuseBoxSlot !== null) {
+          const slotHandle = fusedBusbarSlotHandleId(fuseBoxSlot, 'plus');
+          if (
+            !existingConnections.has(`${fuseBoxNode.id}|${dcDistribution.fusedBusbar.id}|plus|${slotHandle}`)
+          ) {
+            addDcEdge(
+              newEdges,
+              dcEdges,
+              edgeIdRef,
+              existingConnections,
+              dcDistribution.fusedBusbar.id,
+              fuseBoxNode.id,
+              { sourceHandle: slotHandle, targetHandle: 'plus' },
+              meters(1)
+            );
+          }
+        } else {
+          conflicts.add({
+            kind: 'fused-busbar-slot-overflow',
+            severity: 'warning',
+            ruleId: 'AUTO-FUSED-BUSBAR-OVERFLOW',
+            message: `Alle 4 Sicherungsplätze am Sicherungsverteiler „${safeText(dcDistribution.fusedBusbar.data?.label) || dcDistribution.fusedBusbar.id}“ sind belegt — „${safeText(fuseBoxNode.data?.label) || fuseBoxNode.id}“ wurde auf die ungesicherte Durchgangsklemme (plus/minus) mit eigener Leitungssicherung gelegt.`,
+            edgeIds: [],
+            nodeIds: [dcDistribution.fusedBusbar.id, fuseBoxNode.id],
+          });
+          addDcEdge(
+            newEdges,
+            dcEdges,
+            edgeIdRef,
+            existingConnections,
+            dcDistribution.fusedBusbar.id,
+            fuseBoxNode.id,
+            'plus',
+            meters(1)
+          );
+        }
+      } else {
+        addDcEdge(
+          newEdges,
+          dcEdges,
+          edgeIdRef,
+          existingConnections,
+          dcDistribution.plusBusbar.id,
+          fuseBoxNode.id,
+          'plus',
+          meters(1)
+        );
+      }
     }
-    dcMinusDistId = minusBusbar.id;
-    dcMinusDistHandle = 'minus';
   } else if (fuseBoxNode) {
     addDcEdge(
       newEdges,
@@ -583,21 +606,25 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
       { sourceHandle: 'dc_out_plus', targetHandle: 'plus' },
       meters(1)
     );
+  }
+
+  if (dcDistribution.minusBusbar) {
     addDcEdge(
       newEdges,
       dcEdges,
       edgeIdRef,
       existingConnections,
       powerstation.id,
-      fuseBoxNode.id,
+      dcDistribution.minusBusbar.id,
       { sourceHandle: 'dc_out_minus', targetHandle: 'minus' },
       meters(1)
     );
-    dcPlusDistId = fuseBoxNode.id;
-    dcPlusDistHandle = 'plus';
-    dcMinusDistId = fuseBoxNode.id;
-    dcMinusDistHandle = 'minus';
   }
+
+  const dcPlusDistId = dcDistribution.plusDist.nodeId;
+  const dcPlusDistHandle = dcDistribution.plusDist.handle;
+  const dcMinusDistId = dcDistribution.minusDist.nodeId;
+  const dcMinusDistHandle = dcDistribution.minusDist.handle;
 
   const hasIncomingDcPolarity = (nodeId: string, polarity: 'plus' | 'minus'): boolean =>
     userEdges.some(
