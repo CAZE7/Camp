@@ -1491,8 +1491,8 @@ export function routeAllCables(
   });
   // ── DIAGNOSTIC: State C (Roh-Wegpunkte nach Routing, vor Postprocessing) ──
   recordPostRoutingState(
-    nodes as unknown as Parameters<typeof recordPostRoutingState>[0],
-    edges as unknown as Parameters<typeof recordPostRoutingState>[1],
+    nodes,
+    edges,
     raw.map((r) => ({
       edgeId: r.id,
       source: edgeById.get(r.id)?.source ?? '',
@@ -1630,8 +1630,8 @@ export function routeAllCables(
 
   // ── DIAGNOSTIC: State D (nach Nudge/BendMerge/Separation, vor Hopping) ──
   recordPostPostprocessingState(
-    nodes as unknown as Parameters<typeof recordPostPostprocessingState>[0],
-    edges as unknown as Parameters<typeof recordPostPostprocessingState>[1],
+    nodes,
+    edges,
     order.map((id) => ({
       edgeId: id,
       source: edgeById.get(id)?.source ?? '',

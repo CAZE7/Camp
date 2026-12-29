@@ -2064,10 +2064,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const { nodes, edges } = current;
 
     // ── DIAGNOSTIC: State A (initialer Plan vor AutoWire) ──
-    recordInitialState(
-      nodes as unknown as Parameters<typeof recordInitialState>[0],
-      edges as unknown as Parameters<typeof recordInitialState>[1]
-    );
+    recordInitialState(nodes, edges);
 
     const result = performAutoWiring(nodes, edges, {
       vehicleTemplateId: get().vehicleTemplateId,
@@ -2139,10 +2136,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     });
 
     // ── DIAGNOSTIC: State B (nach AutoWire + Platzierung, vor Routing) ──
-    recordPostAutoWireState(
-      preview.nodes as unknown as Parameters<typeof recordPostAutoWireState>[0],
-      preview.edges as unknown as Parameters<typeof recordPostAutoWireState>[1]
-    );
+    recordPostAutoWireState(preview.nodes, preview.edges);
 
     requestAutoFit();
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
