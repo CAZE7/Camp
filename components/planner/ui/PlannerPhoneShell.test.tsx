@@ -115,10 +115,20 @@ vi.mock('../utils/verificationWarnings', async (importOriginal) => {
     // auf 'good' — das fiel nicht auf, solange die Hülle kein Siegel rendert.
     verificationSummary: () => ({
       label: 'Alles geprüft',
+      headline: 'Alle geprüften Regeln sind erfüllt.',
       tone: 'ok',
+      passed: 28,
+      failed: 0,
+      unprovable: 0,
       exercised: 28,
       notApplicable: 11,
       decisionRatio: 0.89,
+      passes: [],
+      notAppliedRules: [],
+      limitations: [],
+      certificateHash: 'cert-mock',
+      planFingerprintHash: 'plan-mock',
+      engineVersion: '1.0.0',
     }),
   };
 });
@@ -476,6 +486,77 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(within(card).getByTestId('eb-five-day-soc')).toBeInTheDocument();
+  });
+
+  it('Prüfung: zeigt im Elektrikmodus Verdikt, nächsten Schritt und Prüfsiegel und blendet sie im Wassermodus zugunsten von Wasser-Hinweisen aus', () => {
+    const { rerender } = render(
+      <PlannerPhoneLayer
+        view="pruefung"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('phone-check-verdict')).toHaveTextContent('Alles geprüft');
+    expect(screen.getByText('Als Nächstes: Verbraucher ergänzen.')).toBeInTheDocument();
+    const sealToggle = screen.getByTestId('verification-seal-toggle');
+    expect(sealToggle).toBeInTheDocument();
+    expect(screen.queryByTestId('phone-check-water-note')).not.toBeInTheDocument();
+
+    // Siegel-Popover im Elektrikmodus öffnen und anschließend in den Wassermodus wechseln:
+    // Das Siegel und sein offenes Popover müssen ausgehängt werden.
+    fireEvent.click(sealToggle);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    planState.viewMode = 'water';
+    planState.waterWarning = 'Rückschlagventil nach der Druckpumpe fehlt.';
+    rerender(
+      <PlannerPhoneLayer
+        view="pruefung"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('phone-check-verdict')).not.toBeInTheDocument();
+    expect(screen.queryByText('Als Nächstes: Verbraucher ergänzen.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('verification-seal-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('phone-check-water-note')).toHaveTextContent(
+      'Im Wasserplan gibt es kein elektrisches Prüfsiegel'
+    );
+    expect(screen.getByTestId('phone-check-list')).toHaveTextContent(
+      'Rückschlagventil nach der Druckpumpe fehlt.'
+    );
+    expect(
+      screen.getByText(
+        'Wasserplan: Es gelten die Wasser-Hinweise; die elektrische Trassenprüfung läuft hier nicht.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('Prüfung: leerer Wasserplan zeigt „Keine offenen Befunde.“ ohne elektrisches Verdikt', () => {
+    planState.viewMode = 'water';
+    planState.waterNodes = [];
+    planState.waterEdges = [];
+    planState.waterWarning = null;
+
+    render(
+      <PlannerPhoneLayer
+        view="pruefung"
+        onSelectView={vi.fn()}
+        onOpenCatalog={vi.fn()}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Keine offenen Befunde.')).toBeInTheDocument();
+    expect(screen.getByTestId('phone-check-water-note')).toBeInTheDocument();
+    expect(screen.queryByTestId('phone-check-verdict')).not.toBeInTheDocument();
+    expect(screen.queryByText('Als Nächstes: Verbraucher ergänzen.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('verification-seal-toggle')).not.toBeInTheDocument();
   });
 
   it('Mehr: jede Aktion genau einmal, mit den Kennungen des Desktops inklusive SVG-Export, Teilen und Zwischenablage', () => {
