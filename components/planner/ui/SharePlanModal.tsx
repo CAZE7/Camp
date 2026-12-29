@@ -90,7 +90,7 @@ export function SharePlanModal() {
       let editUrl: string | null = null;
       let urlError: string | null = null;
 
-      if (!exportSnapshot.empty) {
+      if (!exportSnapshot.projectEmpty) {
         const {
           viewMode,
           season,
@@ -215,7 +215,18 @@ export function SharePlanModal() {
     }
   }, []);
 
-  const pinterestDisabled = Boolean(snapshot?.empty) || isCircuitsView || exportingPinterest;
+  const activeViewEmpty = Boolean(snapshot?.empty);
+  const activeDomainLabel = snapshot?.viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan';
+  const populatedDomainLabel = snapshot?.viewMode === 'water' ? 'Elektrik' : 'Wasser';
+  const activeViewEmptyMarkdownHint = activeViewEmpty
+    ? `Der aktive ${activeDomainLabel} ist leer — wechsle in den Bereich „${populatedDomainLabel}“, um eine Forum-Zusammenfassung zu erzeugen.`
+    : null;
+  const activeViewEmptyPinterestHint = activeViewEmpty
+    ? `Der aktive ${activeDomainLabel} ist leer — wechsle in den Bereich „${populatedDomainLabel}“, um einen Pinterest-Pin zu exportieren.`
+    : null;
+  const pinterestDisabled = activeViewEmpty || isCircuitsView || exportingPinterest;
+  const pinterestDisabledReason =
+    activeViewEmptyPinterestHint ?? (isCircuitsView ? PINTEREST_EXPORT_CIRCUITS_HINT : undefined);
   const liveStatusMessage = pinterestStatusMessage || copyStatusMessage;
 
   return (
@@ -236,7 +247,7 @@ export function SharePlanModal() {
         >
           {liveStatusMessage}
         </div>
-        {snapshot?.empty ? (
+        {snapshot?.projectEmpty ? (
           <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
             Der Plan ist noch leer — füge zuerst Bauteile hinzu, bevor du ihn teilst.
           </p>
@@ -349,7 +360,7 @@ export function SharePlanModal() {
                   <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                   Forum-Zusammenfassung (Markdown)
                 </span>
-                {snapshot && snapshot.warnings.length > 0 && (
+                {snapshot && !activeViewEmpty && snapshot.warnings.length > 0 && (
                   <span
                     data-testid="share-warnings-badge"
                     className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground"
@@ -361,15 +372,24 @@ export function SharePlanModal() {
                   </span>
                 )}
               </div>
-              <pre
-                data-testid="share-markdown-preview"
-                tabIndex={0}
-                role="region"
-                aria-labelledby="share-markdown-preview-label"
-                className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
-              >
-                {forumMarkdown}
-              </pre>
+              {activeViewEmptyMarkdownHint ? (
+                <p
+                  data-testid="share-markdown-empty-hint"
+                  className="rounded-md border border-border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground"
+                >
+                  {activeViewEmptyMarkdownHint}
+                </p>
+              ) : (
+                <pre
+                  data-testid="share-markdown-preview"
+                  tabIndex={0}
+                  role="region"
+                  aria-labelledby="share-markdown-preview-label"
+                  className="max-h-44 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                >
+                  {forumMarkdown}
+                </pre>
+              )}
             </section>
 
             {/* Pinterest-Pin-Export */}
@@ -390,10 +410,19 @@ export function SharePlanModal() {
                     Exportiert deinen Plan als Hochformat-Karte mit Kennzahlen — auf Mobilgeräten direkt fürs
                     Teilen-Menü oder als PNG-Datei zum Hochladen bei Pinterest.
                   </p>
-                  {isCircuitsView && (
-                    <p data-testid="share-pinterest-circuits-hint" className="text-xs text-muted-foreground">
-                      {PINTEREST_EXPORT_CIRCUITS_HINT}
+                  {activeViewEmptyPinterestHint ? (
+                    <p data-testid="share-pinterest-empty-hint" className="text-xs text-muted-foreground">
+                      {activeViewEmptyPinterestHint}
                     </p>
+                  ) : (
+                    isCircuitsView && (
+                      <p
+                        data-testid="share-pinterest-circuits-hint"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {PINTEREST_EXPORT_CIRCUITS_HINT}
+                      </p>
+                    )
                   )}
                 </div>
                 <Button
@@ -403,7 +432,7 @@ export function SharePlanModal() {
                   data-testid="share-export-pinterest"
                   onClick={() => void handleExportPinterest()}
                   disabled={pinterestDisabled}
-                  title={isCircuitsView ? PINTEREST_EXPORT_CIRCUITS_HINT : undefined}
+                  title={pinterestDisabledReason}
                   className="min-h-11 shrink-0 gap-1.5"
                 >
                   <Frame className="h-4 w-4" aria-hidden="true" />
