@@ -3031,3 +3031,101 @@ describe('NodeInspectors — Klartext-Vertrag für Feldhinweise', () => {
     expect(inverterHelps.some((text) => text.includes('(FI-Auslösung im Inselbetrieb)'))).toBe(true);
   });
 });
+
+describe('PowerstationInspector — Schema-Grenzen (NODE_DATA_SCHEMA.powerstation)', () => {
+  const powerstationNode: InspectorNode<'powerstation'> = {
+    id: 'ps-bounds',
+    type: 'powerstation',
+    position: { x: 0, y: 0 },
+    data: {
+      label: 'Powerstation',
+      capacityWh: 2048,
+      maxPvIsc: 15,
+      maxDcInAmps: 60,
+      maxDcOutAmps: 30,
+      continuousPower: 2400,
+      surgePower: 4800,
+      idleWatts: 25,
+      chargerEfficiency: 90,
+    },
+  };
+
+  it('lehnt Werte über dem Schema-Maximum auf allen 8 Powerstation-Feldern sowie 0,5 bei chargerEfficiency mit role=alert ab', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    render(<PowerstationInspector node={powerstationNode} onUpdateNodeData={onUpdateNodeData} />);
+
+    // Zugeklappte Sektionen öffnen
+    fireEvent.click(screen.getByRole('button', { name: /Speicher & Chemie/i }));
+    fireEvent.click(screen.getByRole('button', { name: /230-V-Wechselrichter & Netzform/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Ladegerät & AC-Bypass/i }));
+
+    const cases: Array<{
+      id: string;
+      invalid: string;
+      valid: string;
+      expectedPatch: Record<string, number>;
+    }> = [
+      {
+        id: 'ps-bounds-capacityWh',
+        invalid: '100001',
+        valid: '100000',
+        expectedPatch: { capacityWh: 100_000 },
+      },
+      { id: 'ps-bounds-maxPvIsc', invalid: '1001', valid: '1000', expectedPatch: { maxPvIsc: 1_000 } },
+      { id: 'ps-bounds-maxDcInAmps', invalid: '1001', valid: '1000', expectedPatch: { maxDcInAmps: 1_000 } },
+      {
+        id: 'ps-bounds-maxDcOutAmps',
+        invalid: '1001',
+        valid: '1000',
+        expectedPatch: { maxDcOutAmps: 1_000 },
+      },
+      {
+        id: 'ps-bounds-continuousPower',
+        invalid: '100001',
+        valid: '100000',
+        expectedPatch: { continuousPower: 100_000 },
+      },
+      {
+        id: 'ps-bounds-surgePower',
+        invalid: '100001',
+        valid: '100000',
+        expectedPatch: { surgePower: 100_000 },
+      },
+      { id: 'ps-bounds-idleWatts', invalid: '1001', valid: '1000', expectedPatch: { idleWatts: 1_000 } },
+      {
+        id: 'ps-bounds-chargerEfficiency',
+        invalid: '0,5',
+        valid: '1',
+        expectedPatch: { chargerEfficiency: 1 },
+      },
+      {
+        id: 'ps-bounds-chargerEfficiency',
+        invalid: '101',
+        valid: '100',
+        expectedPatch: { chargerEfficiency: 100 },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const input = document.getElementById(testCase.id) as HTMLInputElement | null;
+      expect(input, `Input ${testCase.id} muss gerendert sein`).not.toBeNull();
+
+      onUpdateNodeData.mockClear();
+      fireEvent.change(input!, { target: { value: testCase.invalid } });
+      expect(
+        onUpdateNodeData,
+        `${testCase.id}=${testCase.invalid} darf nicht speichern`
+      ).not.toHaveBeenCalled();
+      const errorEl = document.getElementById(`${testCase.id}-error`);
+      expect(errorEl, `${testCase.id}=${testCase.invalid} muss Fehler-Alert zeigen`).toHaveAttribute(
+        'role',
+        'alert'
+      );
+
+      onUpdateNodeData.mockClear();
+      fireEvent.change(input!, { target: { value: testCase.valid } });
+      expect(onUpdateNodeData).toHaveBeenCalledWith('ps-bounds', testCase.expectedPatch);
+      expect(document.getElementById(`${testCase.id}-error`)).toBeNull();
+    }
+  });
+});

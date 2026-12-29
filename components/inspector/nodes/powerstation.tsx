@@ -221,7 +221,7 @@ export function PowerstationInspector({
             value={capacityWh ?? ''}
             placeholder="z. B. 2048"
             onValidChange={(val) => onUpdateNodeData?.(node.id, { capacityWh: val })}
-            rules={[COMMON_RULES.strictlyPositive]}
+            rules={buildSchemaRules('powerstation', 'capacityWh', 'Wh', { strictlyPositive: true })}
           />
 
           <InspectorField controlId={`${node.id}-chemistry`} label="Zellchemie">
@@ -286,7 +286,7 @@ export function PowerstationInspector({
             placeholder="z. B. 15"
             onValidChange={(val) => onUpdateNodeData?.(node.id, { maxPvIsc: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { maxPvIsc: undefined })}
-            rules={[COMMON_RULES.strictlyPositive]}
+            rules={buildSchemaRules('powerstation', 'maxPvIsc', 'A', { strictlyPositive: true })}
           />
 
           <InspectorNumberField
@@ -301,7 +301,7 @@ export function PowerstationInspector({
             placeholder="z. B. 60"
             onValidChange={(val) => onUpdateNodeData?.(node.id, { maxDcInAmps: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { maxDcInAmps: undefined })}
-            rules={[COMMON_RULES.strictlyPositive]}
+            rules={buildSchemaRules('powerstation', 'maxDcInAmps', 'A', { strictlyPositive: true })}
           />
 
           <InspectorNumberField
@@ -316,7 +316,7 @@ export function PowerstationInspector({
             placeholder="z. B. 30"
             onValidChange={(val) => onUpdateNodeData?.(node.id, { maxDcOutAmps: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { maxDcOutAmps: undefined })}
-            rules={[COMMON_RULES.strictlyPositive]}
+            rules={buildSchemaRules('powerstation', 'maxDcOutAmps', 'A', { strictlyPositive: true })}
           />
         </div>
       </InspectorSection>
@@ -332,7 +332,7 @@ export function PowerstationInspector({
             value={continuousPower ?? ''}
             placeholder="z. B. 2400"
             onValidChange={(val) => onUpdateNodeData?.(node.id, { continuousPower: val })}
-            rules={[COMMON_RULES.strictlyPositive]}
+            rules={buildSchemaRules('powerstation', 'continuousPower', 'W', { strictlyPositive: true })}
           />
 
           <InspectorNumberField
@@ -346,7 +346,7 @@ export function PowerstationInspector({
             placeholder="z. B. 4800"
             onValidChange={(val) => onUpdateNodeData?.(node.id, { surgePower: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { surgePower: undefined })}
-            rules={[COMMON_RULES.strictlyPositive]}
+            rules={buildSchemaRules('powerstation', 'surgePower', 'W', { strictlyPositive: true })}
           />
 
           <InspectorNumberField
@@ -361,7 +361,7 @@ export function PowerstationInspector({
             placeholder="z. B. 25"
             onValidChange={(val) => onUpdateNodeData?.(node.id, { idleWatts: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { idleWatts: undefined })}
-            rules={[COMMON_RULES.positive]}
+            rules={buildSchemaRules('powerstation', 'idleWatts', 'W')}
           />
 
           <InspectorNumberField
@@ -526,7 +526,7 @@ export function PowerstationInspector({
             allowEmpty
             value={resolvedChargerEfficiency.isDefault ? '' : resolvedChargerEfficiency.percent}
             placeholder={`optional (Standard: ${DEFAULT_CONVERTER_EFFICIENCY_PERCENT.inverterCharger} %)`}
-            rules={[COMMON_RULES.efficiency]}
+            rules={buildSchemaRules('powerstation', 'chargerEfficiency', '%')}
             onValidChange={(val) => onUpdateNodeData?.(node.id, { chargerEfficiency: val })}
             onEmptyChange={() => onUpdateNodeData?.(node.id, { chargerEfficiency: undefined })}
           />
