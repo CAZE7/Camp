@@ -417,17 +417,17 @@ export function SizingHandoffBar({
       className={
         isDockedDesktop
           ? 'flex flex-wrap items-center gap-2'
-          : 'border-warn/40 bg-warn/10 mx-3.5 mt-2 flex flex-wrap items-center justify-between gap-2 border px-2.5 py-1.5'
+          : 'mx-3.5 mt-2 flex flex-wrap items-center justify-between gap-2 border border-warn/40 bg-warn/10 px-2.5 py-1.5'
       }
     >
       <div
         className={
           isDockedDesktop
-            ? 'border-warn/40 bg-warn/10 inline-flex items-center gap-1.5 border px-2 py-0.5 font-semibold text-ink'
+            ? 'inline-flex items-center gap-1.5 border border-warn/40 bg-warn/10 px-2 py-0.5 font-semibold text-ink'
             : 'flex items-center gap-1.5 font-semibold text-ink'
         }
       >
-        <AlertTriangle className="text-warn h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
         <span>
           Spannungskonflikt: Rechner {targetVoltageDisplay} V vs. Plan {schematicVoltageDisplay} V
         </span>
@@ -517,8 +517,8 @@ export function SizingHandoffBar({
           data-testid="sizing-handoff-cable-exceeds-range"
           className={
             isDockedDesktop
-              ? 'text-warn mt-1.5 flex items-start gap-1.5'
-              : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+              ? 'mt-1.5 flex items-start gap-1.5 text-warn'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-warn'
           }
           role="alert"
         >
@@ -551,8 +551,8 @@ export function SizingHandoffBar({
             className={
               selectedEdgeFuseUpdate.clamped
                 ? isDockedDesktop
-                  ? 'text-warn mt-1.5 flex items-start gap-1.5'
-                  : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+                  ? 'mt-1.5 flex items-start gap-1.5 text-warn'
+                  : 'mx-3.5 mb-2 flex items-start gap-1.5 text-warn'
                 : isDockedDesktop
                   ? 'mt-1.5 flex items-start gap-1.5 text-ink-soft'
                   : 'mx-3.5 mb-2 flex items-start gap-1.5 text-ink-soft'
@@ -581,7 +581,7 @@ export function SizingHandoffBar({
           }
           role="status"
         >
-          <AlertTriangle className="text-warn mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
           <span>
             Beim Übernehmen der neuen Solarleistung werden die hinterlegten Modul-Datenblattwerte
             zurückgesetzt und konservativ neu berechnet.
@@ -594,8 +594,8 @@ export function SizingHandoffBar({
         <p
           className={
             isDockedDesktop
-              ? 'text-warn mt-1.5 flex items-start gap-1.5'
-              : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+              ? 'mt-1.5 flex items-start gap-1.5 text-warn'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-warn'
           }
           role="alert"
         >

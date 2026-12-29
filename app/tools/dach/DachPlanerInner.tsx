@@ -699,7 +699,7 @@ function DachPlanerCanvas() {
                   className={cn(
                     'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
                     activeMobileSheet === 'components'
-                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      ? 'border-surface-inverted bg-surface-inverted text-ink-on-inverted hover:bg-surface-inverted/90'
                       : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
                   )}
                 >
@@ -717,7 +717,7 @@ function DachPlanerCanvas() {
                   className={cn(
                     'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
                     activeMobileSheet === 'editor'
-                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
+                      ? 'border-surface-inverted bg-surface-inverted text-ink-on-inverted hover:bg-surface-inverted/90'
                       : selectedNode
                         ? 'border-copper bg-surface-raised text-copper hover:bg-surface-hover'
                         : 'border-control-border bg-surface-raised text-ink hover:bg-surface-hover'
@@ -737,8 +737,8 @@ function DachPlanerCanvas() {
                   className={cn(
                     'inline-flex min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none',
                     activeMobileSheet === 'handoff'
-                      ? 'border-soot bg-soot text-paper hover:bg-soot/90'
-                      : 'border-copper bg-copper text-paper hover:bg-copper/90'
+                      ? 'border-surface-inverted bg-surface-inverted text-ink-on-inverted hover:bg-surface-inverted/90'
+                      : 'border-copper bg-copper text-on-signal hover:bg-copper/90'
                   )}
                 >
                   <span>{totalRoofSolarWatts} W</span>
