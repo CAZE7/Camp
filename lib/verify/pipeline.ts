@@ -29,6 +29,7 @@ import type { Node } from '../domain/graph';
 
 import {
   assumptionStatements,
+  createPassContext,
   verificationOptions,
   type PassContext,
   type VerificationOptions,
@@ -201,7 +202,7 @@ function coverageOf(checks: readonly CheckResult[], rulesApplied: number, rulesS
 export function verifyPlan(input: VerificationInput): VerificationReport {
   const options = verificationOptions(input.options ?? {});
   const graph = buildConductionGraph(input.nodes, input.edges, { context: options.context });
-  const context: PassContext = { nodes: input.nodes, edges: input.edges, graph, options };
+  const context = createPassContext(input.nodes, input.edges, graph, options);
   const { applied, skipped } = rulesForContext(options.profile, options.context);
   if (applied.length === 0) {
     // Kann nach der Validierung der Optionen nicht mehr eintreten; wenn doch,
@@ -271,7 +272,7 @@ export function verifyPlan(input: VerificationInput): VerificationReport {
 
   const limitations = [
     ...ENGINE_LIMITATIONS,
-    ...assumptionStatements(options),
+    ...assumptionStatements(options, context.conduitBundlingByEdge),
     ...(skipped.length > 0
       ? [`Nicht angewandt (Profil/Kontext): ${skipped.map((rule) => rule.id).join(', ')}.`]
       : []),
