@@ -52,7 +52,7 @@ import {
   FUSED_BUSBAR_ALL_HANDLES,
   FUSED_BUSBAR_MINUS_HANDLES,
   FUSED_BUSBAR_PLUS_HANDLES,
-  resolveFusedBusbarPlusSlotsForEdge,
+  resolveEffectiveDcEdgeProtection,
 } from '../domain/fusedBusbar';
 import {
   AC_BATTERY_CHARGER_AC_TARGET_HANDLES,
@@ -765,39 +765,34 @@ export function buildConductionGraph(
 
     let cableProtections: ProtectionPlacement[];
     if (!isAc) {
-      const resolvedSlots = resolveFusedBusbarPlusSlotsForEdge(edge, sourceNode, targetNode);
-      const slotProtections: ProtectionPlacement[] = resolvedSlots.map(({ node, endpoint, slot }) => ({
-        device: {
-          type: 'fuse',
-          productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
-          variant: slot.fuseType,
-          ratedCurrentA: slot.rating,
-          i2A: null,
-          breakingCapacityA: slot.breakingCapacityA,
-          maxVoltageV: slot.maxVoltageV,
-        },
-        host: 'node',
-        hostId: node.id,
-        positionFromSourceM: endpoint === 'source' ? 0 : lengthM,
-        assumedAtSource: false,
-      }));
+      const effectiveProtection = resolveEffectiveDcEdgeProtection(edge, sourceNode, targetNode);
+      const slotProtections: ProtectionPlacement[] = effectiveProtection.slots.map(
+        ({ node, endpoint, slot }) => ({
+          device: {
+            type: 'fuse',
+            productClass: slot.fuseType ? productClassOfFuseType(slot.fuseType) : null,
+            variant: slot.fuseType,
+            ratedCurrentA: slot.rating,
+            i2A: null,
+            breakingCapacityA: slot.breakingCapacityA,
+            maxVoltageV: slot.maxVoltageV,
+          },
+          host: 'node',
+          hostId: node.id,
+          positionFromSourceM: endpoint === 'source' ? 0 : lengthM,
+          assumedAtSource: false,
+        })
+      );
       if (slotProtections.length > 0) {
-        const hasSourceSideSlot = resolvedSlots.some((s) => s.endpoint === 'source');
-        const hasTargetSideSlot = resolvedSlots.some((s) => s.endpoint === 'target');
-        const hasBatteryAtUnfusedEnd =
-          (!hasSourceSideSlot && sourceNode.type === 'battery') ||
-          (!hasTargetSideSlot && targetNode.type === 'battery');
-        if (hasBatteryAtUnfusedEnd) {
-          // Batterie ↔ entfernter `fusedBusbar`-Slot (in beiden Kantenrichtungen):
-          // eine zusätzliche Inline-Sicherung am Batteriepol (AMP-003, ≤ 0,2 m) ist
-          // ein eigenes physisches Schutzorgan am Batteriende, während die
-          // Slot-Sicherung am entfernten Verteilerende sitzt.
-          cableProtections = [...slotProtections, ...protectionsOf(data, edge.id, isAc)];
-        } else {
-          // Der `fusedBusbar`-Slot ist die alleinige Schutzquelle für diese Leitung;
-          // veraltete Spiegelwerte auf `edge.data.fuseSize` (Altpläne) werden ignoriert.
-          cableProtections = slotProtections;
-        }
+        cableProtections = effectiveProtection.includeEdgeDataProtection
+          ? // Batterie ↔ entfernter `fusedBusbar`-Slot (in beiden Kantenrichtungen):
+            // eine zusätzliche Inline-Sicherung am Batteriepol (AMP-003, ≤ 0,2 m) ist
+            // ein eigenes physisches Schutzorgan am Batteriende, während die
+            // Slot-Sicherung am entfernten Verteilerende sitzt.
+            [...slotProtections, ...protectionsOf(data, edge.id, isAc)]
+          : // Der `fusedBusbar`-Slot ist die alleinige Schutzquelle für diese Leitung;
+            // veraltete Spiegelwerte auf `edge.data.fuseSize` (Altpläne) werden ignoriert.
+            slotProtections;
       } else {
         cableProtections = protectionsOf(data, edge.id, isAc);
         if (cableProtections.length === 0) {
