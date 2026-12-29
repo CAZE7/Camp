@@ -42,7 +42,7 @@ const RoofSolarNode = function ({
       <div
         data-testid="roof-solar-card"
         className={cn(
-          'relative flex h-full w-full items-center justify-center overflow-hidden border-2 bg-soot text-paper transition-colors',
+          'relative flex h-full w-full items-center justify-center overflow-hidden border-2 bg-surface-inverted text-ink-on-inverted transition-colors',
           selected ? 'ring-2 ring-copper ring-offset-2 ring-offset-paper' : '',
           state === 'invalid' && 'border-warn-critical bg-warn-critical-bg text-warn-critical',
           state === 'overlap' && 'border-warn-warning ring-2 ring-warn-warning/40',
@@ -55,14 +55,14 @@ const RoofSolarNode = function ({
           aria-hidden="true"
         />
 
-        <div className="bg-scrim-soft z-10 rounded-none px-2 py-1 text-center text-xs font-semibold text-paper">
+        <div className="z-10 rounded-none bg-surface-inverted/90 px-2 py-1 text-center text-xs font-semibold text-ink-on-inverted">
           {data.label || 'Solarpanel'}
           <br />
-          <span className="measure text-warn">
+          <span className="measure text-warn-on-inverted">
             {formatNumberDe(watts, 0)} W{vmp !== undefined ? ` · ${formatNumberDe(vmp)} V` : ''}
           </span>
           <br />
-          <span className="caption-xs opacity-80">
+          <span className="caption-xs text-ink-on-inverted-muted">
             {Math.round(width)}x{Math.round(height)}cm
           </span>
         </div>
@@ -76,7 +76,7 @@ const RoofSolarNode = function ({
         {(isInvalid || isOverlapping) && (
           <div
             className={cn(
-              'caption-xs absolute top-1 left-1 z-10 rounded-full px-2 py-0.5 font-bold text-paper',
+              'caption-xs absolute top-1 left-1 z-10 rounded-full px-2 py-0.5 font-bold text-on-signal',
               isInvalid ? 'bg-warn-critical' : 'bg-warn-warning'
             )}
             aria-hidden="true"

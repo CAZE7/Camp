@@ -274,16 +274,21 @@ export default function CamperAusbauguide() {
 
               <hr className="my-12 border-rule" />
 
-              <div className="mt-24 border border-rule bg-soot p-10 text-center text-paper shadow-lg md:p-14">
-                <h3 className={cn('mb-4 text-2xl font-semibold text-paper md:text-2xl', outfit.className)}>
+              <div className="mt-24 border border-rule bg-surface-inverted p-10 text-center text-ink-on-inverted shadow-lg md:p-14">
+                <h3
+                  className={cn(
+                    'mb-4 text-2xl font-semibold text-ink-on-inverted md:text-2xl',
+                    outfit.className
+                  )}
+                >
                   {CAMPER_AUSBAUGUIDE_CTA.heading}
                 </h3>
-                <p className="mx-auto mb-8 max-w-2xl text-base leading-relaxed text-paper/80 md:text-lg">
+                <p className="mx-auto mb-8 max-w-2xl text-base leading-relaxed text-ink-on-inverted-muted md:text-lg">
                   {CAMPER_AUSBAUGUIDE_CTA.body}
                 </p>
                 <Link
                   href={CAMPER_AUSBAUGUIDE_CTA.href}
-                  className="inline-flex min-h-12 items-center border border-paper bg-paper px-6 py-3 text-sm font-semibold text-ink hover:bg-bone focus-visible:ring-2 focus-visible:ring-paper focus-visible:ring-offset-2 focus-visible:ring-offset-soot focus-visible:outline-none"
+                  className="inline-flex min-h-12 items-center border border-ink-on-inverted bg-ink-on-inverted px-6 py-3 text-sm font-semibold text-surface-inverted hover:bg-ink-on-inverted/90 focus-visible:ring-2 focus-visible:ring-ink-on-inverted focus-visible:ring-offset-2 focus-visible:ring-offset-surface-inverted focus-visible:outline-none"
                 >
                   {CAMPER_AUSBAUGUIDE_CTA.label} →
                 </Link>

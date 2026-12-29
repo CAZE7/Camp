@@ -361,41 +361,43 @@ export function DachHandoffCard({
     <Card
       data-testid="dach-handoff-card"
       className={cn(
-        'w-72 max-w-full rounded-none border border-rule bg-soot text-paper shadow-xl ring-0',
+        'w-72 max-w-full rounded-none border border-rule bg-surface-inverted text-ink-on-inverted shadow-xl ring-0',
         className
       )}
     >
       <CardHeader className="pb-2">
-        <CardDescription className="kicker text-paper/70">Schaltplan-Übergabe</CardDescription>
-        <CardTitle className="flex items-baseline justify-between text-base font-semibold text-paper">
+        <CardDescription className="kicker text-ink-on-inverted-muted">Schaltplan-Übergabe</CardDescription>
+        <CardTitle className="flex items-baseline justify-between text-base font-semibold text-ink-on-inverted">
           <span>Solarleistung</span>
-          <span className="measure font-mono text-paper" aria-live="polite">
+          <span className="measure font-mono text-ink-on-inverted" aria-live="polite">
             {totalRoofSolarWatts} W
           </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="space-y-1.5 border-t border-paper/15 pt-3 text-xs">
+        <div className="space-y-1.5 border-t border-ink-on-inverted/15 pt-3 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-paper/70">Im Schaltplan:</span>
-            <span className="measure font-mono text-paper/85">
+            <span className="text-ink-on-inverted-muted">Im Schaltplan:</span>
+            <span className="measure font-mono text-ink-on-inverted">
               {schematicSolarWatts !== null ? `${schematicSolarWatts} W` : 'Kein Modul'}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-paper/70">Neuer Wert vom Dach:</span>
-            <span className={`measure font-mono font-semibold ${isSynced ? 'text-ok' : 'text-warn'}`}>
+            <span className="text-ink-on-inverted-muted">Neuer Wert vom Dach:</span>
+            <span
+              className={`measure font-mono font-semibold ${isSynced ? 'text-ok-on-inverted' : 'text-warn-on-inverted'}`}
+            >
               {totalRoofSolarWatts} <span>W</span>
             </span>
           </div>
           {isSynced && (
-            <p className="text-ok flex items-center gap-1.5 pt-0.5 text-xs">
+            <p className="flex items-center gap-1.5 pt-0.5 text-xs text-ok-on-inverted">
               <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Synchron mit Schaltplan</span>
             </p>
           )}
           <div
-            className="mt-2 h-1.5 w-full overflow-hidden bg-paper/15"
+            className="mt-2 h-1.5 w-full overflow-hidden bg-ink-on-inverted/15"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
@@ -410,12 +412,12 @@ export function DachHandoffCard({
         </div>
 
         {queuedItems.length > 0 && (
-          <div className="border-t border-paper/15 pt-3">
-            <p className="kicker mb-2 text-paper/70">Vorgemerkte Rechner-Werte</p>
-            <ul className="space-y-1.5 text-xs text-paper/90">
+          <div className="border-t border-ink-on-inverted/15 pt-3">
+            <p className="kicker mb-2 text-ink-on-inverted-muted">Vorgemerkte Rechner-Werte</p>
+            <ul className="space-y-1.5 text-xs text-ink-on-inverted">
               {queuedItems.map((item) => (
                 <li key={item.key} className="flex items-center gap-2">
-                  <Check className="text-ok h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <Check className="h-3.5 w-3.5 shrink-0 text-ok-on-inverted" aria-hidden="true" />
                   <span>{item.label}</span>
                 </li>
               ))}
@@ -427,7 +429,7 @@ export function DachHandoffCard({
           <Link
             href="/planer/"
             onClick={handleTransferAll}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 bg-copper px-3 py-2 text-xs font-medium text-paper transition-colors hover:bg-copper/90 focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
+            className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 bg-copper px-3 py-2 text-xs font-medium text-on-signal transition-colors hover:bg-copper/90 focus-visible:ring-2 focus-visible:ring-ink-on-inverted focus-visible:outline-none"
           >
             {queuedItems.length > 0 && totalRoofSolarWatts > 0
               ? `Alle ${totalValuesToTransfer} Werte in Schaltplan übernehmen`
@@ -441,7 +443,7 @@ export function DachHandoffCard({
             <Link
               href="/planer/"
               onClick={handleTransferRoofOnly}
-              className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center text-xs text-paper/70 transition-colors hover:text-paper focus-visible:ring-2 focus-visible:ring-paper focus-visible:outline-none"
+              className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center text-xs text-ink-on-inverted-muted transition-colors hover:text-ink-on-inverted focus-visible:ring-2 focus-visible:ring-ink-on-inverted focus-visible:outline-none"
             >
               Nur Dach übernehmen
             </Link>

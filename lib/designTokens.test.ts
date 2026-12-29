@@ -389,6 +389,75 @@ describe('D-1 Marken-Token-Fundament — Kontraste WCAG AA', () => {
   }
 });
 
+describe('WCAG 2.2 — Invertierte Flächen-Tokens (--surface-inverted) & Status-Defaults', () => {
+  const INVERTED_TOKENS = [
+    'surface-inverted',
+    'ink-on-inverted',
+    'ink-on-inverted-muted',
+    'warn-on-inverted',
+    'ok-on-inverted',
+  ] as const;
+
+  const INVERTED_TEXT_TOKENS = [
+    'ink-on-inverted',
+    'ink-on-inverted-muted',
+    'warn-on-inverted',
+    'ok-on-inverted',
+  ] as const;
+
+  const INVERTED_INDICATOR_TOKENS = ['ink-on-inverted', 'warn-on-inverted', 'ok-on-inverted'] as const;
+
+  it.each(INVERTED_TOKENS)('--%s ist in :root und .dark definiert', (name) => {
+    expect(rootTokens.has(name), `--${name} fehlt in :root`).toBe(true);
+    expect(darkTokens.has(name), `--${name} fehlt in .dark`).toBe(true);
+  });
+
+  it('registriert alle invertierten Tokens sowie --color-ok und --color-warn in @theme inline', () => {
+    const themeColors = new Map<string, string>();
+    ast.walkAtRules('theme', (atRule) => {
+      if (!atRule.params.split(/\s+/).includes('inline')) return;
+      atRule.walkDecls((decl) => {
+        if (decl.prop.startsWith('--color-')) {
+          themeColors.set(decl.prop, decl.value.trim());
+        }
+      });
+    });
+
+    const expected: Array<[themeProp: string, token: string]> = [
+      ['--color-surface-inverted', 'surface-inverted'],
+      ['--color-ink-on-inverted', 'ink-on-inverted'],
+      ['--color-ink-on-inverted-muted', 'ink-on-inverted-muted'],
+      ['--color-warn-on-inverted', 'warn-on-inverted'],
+      ['--color-ok-on-inverted', 'ok-on-inverted'],
+      ['--color-ok', 'ok'],
+      ['--color-warn', 'warn'],
+    ];
+
+    for (const [themeProp, token] of expected) {
+      expect(themeColors.get(themeProp), `@theme inline ${themeProp} → var(--${token})`).toBe(
+        `var(--${token})`
+      );
+    }
+  });
+
+  for (const theme of ['hell', 'dunkel'] as const) {
+    const block = theme === 'hell' ? rootTokens : darkTokens;
+
+    it.each(INVERTED_TEXT_TOKENS)(`[${theme}] %s auf surface-inverted ≥ 4,5:1 (WCAG 1.4.3)`, (fg) => {
+      const ratio = contrastRatio(colorOf(block, fg), colorOf(block, 'surface-inverted'));
+      expect(ratio, `--${fg} auf --surface-inverted (${theme})`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(INVERTED_INDICATOR_TOKENS)(
+      `[${theme}] Indikator %s auf surface-inverted ≥ 3:1 (WCAG 1.4.11)`,
+      (fg) => {
+        const ratio = contrastRatio(colorOf(block, fg), colorOf(block, 'surface-inverted'));
+        expect(ratio, `--${fg} auf --surface-inverted (${theme})`).toBeGreaterThanOrEqual(3);
+      }
+    );
+  }
+});
+
 /* ────────────────────────────────────────────────────────────────────────────
  * CSS-first Tailwind v4 (`@theme inline`): Jedes Farbtoken in `@theme inline`
  * verweist direkt auf eine primäre CSS-Variable in `:root` (globals.css oder
