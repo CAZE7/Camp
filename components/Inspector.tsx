@@ -1,12 +1,13 @@
 'use client';
 
+import { findFirstFocusableElement } from './ui/AccessibleDialog';
 import { requestConfirm } from './ui/ConfirmDialog';
 import {
   formatDeleteBundledEdgeConfirmMessage,
   formatDeleteSelectionConfirmMessage,
 } from './planner/utils/editCommands';
 import type React from 'react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
 import { Button } from '@/components/ui/button';
 import {
@@ -378,6 +379,7 @@ const MultiSelectionSummary = ({
   onDistribute,
   onDuplicate,
   onDelete,
+  returnFocusOnConfirm,
 }: {
   nodesCount: number;
   edgesCount: number;
@@ -388,6 +390,7 @@ const MultiSelectionSummary = ({
   onDistribute?: (mode: DistributeMode) => void;
   onDuplicate?: () => void;
   onDelete?: () => void;
+  returnFocusOnConfirm?: () => HTMLElement | null;
 }) => {
   const totalCount = nodesCount + edgesCount;
   const edgeSingular = viewMode === 'water' ? 'Rohr' : 'Leitung';
@@ -505,9 +508,9 @@ const MultiSelectionSummary = ({
               size="sm"
               data-testid="inspector-multi-delete"
               onClick={() => {
-                void requestConfirm(
-                  formatDeleteSelectionConfirmMessage(totalCount, bundledConductorCount)
-                ).then((ok) => {
+                void requestConfirm(formatDeleteSelectionConfirmMessage(totalCount, bundledConductorCount), {
+                  returnFocusOnConfirm,
+                }).then((ok) => {
                   if (ok) onDelete();
                 });
               }}
@@ -687,6 +690,7 @@ const NodeInspector = ({
   calculatedSolarWatts,
   viewMode = 'electric',
   readOnly = false,
+  returnFocusOnConfirm,
 }: {
   node: PlannerFlowNode;
   onDelete?: (nodeId: string) => void;
@@ -699,6 +703,7 @@ const NodeInspector = ({
   calculatedSolarWatts?: number;
   viewMode?: PlannerViewMode;
   readOnly?: boolean;
+  returnFocusOnConfirm?: () => HTMLElement | null;
 }) => {
   const [label, setLabel] = useState(node.data?.label || '');
   const [savingPresetOpen, setSavingPresetOpen] = useState(false);
@@ -1081,7 +1086,8 @@ const NodeInspector = ({
               size="sm"
               onClick={() => {
                 void requestConfirm(
-                  `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`
+                  `„${node.data?.label || node.type || 'Komponente'}“ wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.`,
+                  { returnFocusOnConfirm }
                 ).then((ok) => {
                   if (ok) onDelete(node.id);
                 });
@@ -1164,12 +1170,20 @@ export default function Inspector({
       ?.singleLineBundledEdgeIds?.length ?? 1;
   const effectiveBundledCount = bundledConductorCount ?? fallbackBundledCount;
 
+  const inspectorPanelRef = useRef<HTMLDivElement>(null);
+  const resolveInspectorFocusTarget = useCallback((): HTMLElement | null => {
+    const panel = inspectorPanelRef.current;
+    if (!panel || !panel.isConnected) return null;
+    return findFirstFocusableElement(panel) ?? panel;
+  }, []);
+
   const guardEdgeCallback = <T extends (...args: never[]) => void>(cb: T | undefined): T | undefined =>
     cb ? (readOnly ? ((() => {}) as T) : cb) : undefined;
 
   return (
     <InspectorReadOnlyContext.Provider value={readOnly}>
       <div
+        ref={inspectorPanelRef}
         tabIndex={0}
         className="panel de-inspector relative flex h-full w-full flex-col overflow-y-auto text-foreground"
       >
@@ -1208,6 +1222,7 @@ export default function Inspector({
             onDistribute={onDistribute}
             onDuplicate={onDuplicate}
             onDelete={onDelete ? () => onDelete() : undefined}
+            returnFocusOnConfirm={resolveInspectorFocusTarget}
           />
         ) : selectedNode ? (
           <NodeInspector
@@ -1232,6 +1247,7 @@ export default function Inspector({
             calculatedSolarWatts={calculatedSolarWatts}
             viewMode={viewMode}
             readOnly={readOnly}
+            returnFocusOnConfirm={resolveInspectorFocusTarget}
           />
         ) : selectedEdge ? (
           <div className="panel-section space-y-4">
@@ -1270,7 +1286,9 @@ export default function Inspector({
                     effectiveBundledCount > 1
                       ? formatDeleteBundledEdgeConfirmMessage(effectiveBundledCount)
                       : 'Diese Leitung wirklich löschen? Du kannst die Aktion anschließend rückgängig machen.';
-                  void requestConfirm(confirmMessage).then((ok) => {
+                  void requestConfirm(confirmMessage, {
+                    returnFocusOnConfirm: resolveInspectorFocusTarget,
+                  }).then((ok) => {
                     if (ok) onDelete();
                   });
                 }}

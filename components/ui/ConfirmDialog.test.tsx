@@ -1,5 +1,7 @@
+import { useRef, useState } from 'react';
 import { describe, it, expect } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AccessibleDialog } from './AccessibleDialog';
 import { ConfirmDialogHost, requestConfirm } from './ConfirmDialog';
 
 /**
@@ -52,5 +54,109 @@ describe('ConfirmDialog (keine nativen Browser-Dialoge)', () => {
     expect(screen.getByText('Neu')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
     await expect(newer).resolves.toBe(true);
+  });
+
+  it('moves focus to returnFocusOnConfirm on confirm when trigger unmounts and returns to trigger on cancel', async () => {
+    function ConfirmFocusHarness() {
+      const [mounted, setMounted] = useState(true);
+      const fallbackRef = useRef<HTMLButtonElement>(null);
+
+      return (
+        <div>
+          {mounted && (
+            <button
+              type="button"
+              onClick={() => {
+                void requestConfirm('Element löschen?', {
+                  returnFocusOnConfirm: () => fallbackRef.current,
+                }).then((ok) => {
+                  if (ok) setMounted(false);
+                });
+              }}
+            >
+              Element löschen
+            </button>
+          )}
+          <button ref={fallbackRef} type="button">
+            Fallback-Ziel
+          </button>
+          <ConfirmDialogHost />
+        </div>
+      );
+    }
+
+    render(<ConfirmFocusHarness />);
+    const trigger = screen.getByRole('button', { name: 'Element löschen' });
+    const fallback = screen.getByRole('button', { name: 'Fallback-Ziel' });
+
+    // Cancel keeps focus on original trigger
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+
+    // Escape keeps focus on original trigger
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+
+    // Confirm unmounts trigger and moves focus to fallback target
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Element löschen' })).not.toBeInTheDocument();
+      expect(fallback).toHaveFocus();
+    });
+  });
+
+  it('keeps focus inside a parent AccessibleDialog when ConfirmDialog confirms an action that unmounts the trigger', async () => {
+    function NestedConfirmHarness() {
+      const [rowMounted, setRowMounted] = useState(true);
+
+      return (
+        <>
+          <main id="main" tabIndex={-1}>
+            <button type="button">Hintergrund</button>
+          </main>
+          <AccessibleDialog open onClose={() => {}} title="Übergeordnetes Modal">
+            <button type="button">Überlebende Modal-Aktion</button>
+            {rowMounted && (
+              <button
+                type="button"
+                onClick={() => {
+                  void requestConfirm('Zeile entfernen?').then((ok) => {
+                    if (ok) setRowMounted(false);
+                  });
+                }}
+              >
+                Zeile löschen
+              </button>
+            )}
+          </AccessibleDialog>
+          <ConfirmDialogHost />
+        </>
+      );
+    }
+
+    render(<NestedConfirmHarness />);
+    const parentDialog = screen.getByRole('dialog', { name: 'Übergeordnetes Modal' });
+    const rowDelete = screen.getByRole('button', { name: 'Zeile löschen' });
+    rowDelete.focus();
+    fireEvent.click(rowDelete);
+
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Zeile löschen' })).not.toBeInTheDocument();
+      expect(parentDialog.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(document.body);
+    });
   });
 });
