@@ -1247,6 +1247,72 @@ test.describe('axe & Tastatur: Dach-Planer Mobile-Sheet', () => {
   });
 });
 
+test.describe('axe: Dach-Planer Warnlisten (WCAG 2.2 SC 1.3.1 & SC 4.1.3)', () => {
+  test('Hinweis- und Überlappungslisten behalten Listensemantik innerhalb von role="alert" ohne axe-Verstöße', async ({
+    page,
+  }) => {
+    await page.goto('/tools/dach/');
+    await expect(page.locator('body')).not.toBeEmpty();
+    await page.waitForLoadState('networkidle');
+
+    const width = page.viewportSize()?.width ?? 0;
+
+    // Dreimaliges Hinzufügen eines Solarpanels erzeugt sowohl Überlappungen
+    // als auch eine Überschreitung der rechten Safe-Zone-Kante.
+    for (let i = 0; i < 3; i += 1) {
+      if (width < 1024) {
+        const dock = page.getByTestId('dach-mobile-dock');
+        await expect(dock).toBeVisible({ timeout: 30_000 });
+        await dock.getByRole('button', { name: /Bauteile/i }).click();
+        const sheet = page.getByTestId('dach-mobile-sheet');
+        await expect(sheet).toBeVisible();
+        await sheet.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
+        await expect(sheet).toBeHidden();
+      } else {
+        await page.getByRole('button', { name: /Solarpanel aufs Dach setzen/i }).click();
+      }
+    }
+
+    const aside = page.getByRole('complementary', { name: 'Dach-Planer Werkzeuge' });
+    const alerts = aside.getByRole('alert');
+    await expect(alerts).toHaveCount(2);
+
+    const criticalAlert = alerts.filter({
+      has: page.getByRole('heading', { level: 2, name: 'Hinweise' }),
+    });
+    const overlapAlert = alerts.filter({
+      has: page.getByRole('heading', { level: 2, name: 'Überlappung' }),
+    });
+
+    await expect(criticalAlert).toHaveCount(1);
+    await expect(overlapAlert).toHaveCount(1);
+
+    for (const alertRegion of [criticalAlert, overlapAlert]) {
+      const list = alertRegion.getByRole('list');
+      await expect(list).toHaveCount(1);
+      await expect(list).not.toHaveAttribute('role', 'alert');
+      expect(await list.getByRole('listitem').count()).toBeGreaterThanOrEqual(1);
+    }
+
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+
+    expect(
+      blocking,
+      blocking
+        .map(
+          (v) =>
+            `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+              .map((n) => String(n.target).slice(0, 120))
+              .join('\n  → ')}`
+        )
+        .join('\n')
+    ).toEqual([]);
+  });
+});
+
 test.describe('axe & WCAG 2.2: Solaranlagen-Rechner Monatsbalken (SC 2.5.8 & SC 1.4.10)', () => {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`Monatsbalken erfüllen 24x24 px Zielgröße ohne Seiten-Überlauf (${colorScheme})`, async ({
@@ -1471,6 +1537,346 @@ test.describe('Reflow bei 320x640 (WCAG 2.2 SC 1.4.10): CalculatorShell & Sizing
       expect(metrics.ctaHeight).toBeGreaterThanOrEqual(44);
       expect(metrics.arrowWidth).not.toBeNull();
       expect(metrics.arrowWidth!).toBeGreaterThanOrEqual(15.5);
+    });
+  }
+});
+
+test.describe('Reflow bei 320x568 und 375x812 (WCAG 2.2 SC 1.4.10): Heizlast-Rechner InfoHint-Popovers', () => {
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 375, height: 812 },
+  ] as const) {
+    test(`alle sechs InfoHint-Popovers bleiben bei ${viewport.width}x${viewport.height} im Viewport ohne Überlauf`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'mobile-375',
+        'Mobile InfoHint-Reflow-Prüfung läuft einmalig im mobilen Projekt.'
+      );
+
+      await page.setViewportSize(viewport);
+      await page.goto('/tools/heizung/', { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+
+      const infoHints = page.locator('details:has(> summary[aria-label^="Erklärung zu "])');
+      await expect(infoHints).toHaveCount(6);
+
+      for (let i = 0; i < 6; i += 1) {
+        const hint = infoHints.nth(i);
+        const summary = hint.locator('> summary');
+        const panel = hint.locator('> div');
+        const label = (await summary.getAttribute('aria-label')) ?? `InfoHint #${i + 1}`;
+
+        await summary.scrollIntoViewIfNeeded();
+        await summary.click();
+        await expect(hint, `${label}: details sollte geöffnet sein`).toHaveAttribute('open', '');
+        await expect(panel, `${label}: Popover-Panel sollte sichtbar sein`).toBeVisible();
+
+        const metrics = await panel.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          const doc = document.documentElement;
+          return {
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            scrollWidth: doc.scrollWidth,
+            clientWidth: doc.clientWidth,
+          };
+        });
+
+        expect(metrics.left, `${label}: links abgeschnitten (${metrics.left}px)`).toBeGreaterThanOrEqual(0);
+        expect(
+          metrics.right,
+          `${label}: rechts abgeschnitten (${metrics.right}px > ${viewport.width}px)`
+        ).toBeLessThanOrEqual(viewport.width + 0.5);
+        expect(metrics.top, `${label}: oben abgeschnitten (${metrics.top}px)`).toBeGreaterThanOrEqual(0);
+        expect(
+          metrics.bottom,
+          `${label}: unten abgeschnitten (${metrics.bottom}px > ${viewport.height}px)`
+        ).toBeLessThanOrEqual(viewport.height + 0.5);
+        expect(
+          metrics.scrollWidth,
+          `${label}: horizontaler Dokumentüberlauf (${metrics.scrollWidth}px > ${metrics.clientWidth}px)`
+        ).toBeLessThanOrEqual(metrics.clientWidth);
+
+        await page.keyboard.press('Escape');
+        await expect(hint, `${label}: Escape sollte Popover schließen`).not.toHaveAttribute('open', '');
+        await expect(summary, `${label}: Fokus sollte nach Escape auf summary zurückkehren`).toBeFocused();
+      }
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 1.4.11: Formular-Bedienkanten im Planer (≥ 3:1 Kontrast)', () => {
+  async function measureBorderContrast(
+    page: Page,
+    selector: string
+  ): Promise<{
+    borderColor: string;
+    innerBg: string;
+    outerBg: string;
+    ratioVsInner: number;
+    ratioVsOuter: number;
+  }> {
+    return page.evaluate((sel) => {
+      const el = document.querySelector<HTMLElement>(sel);
+      if (!el) throw new Error(`Element nicht gefunden: ${sel}`);
+
+      type Rgba = { r: number; g: number; b: number; a: number };
+
+      const parseColor = (raw: string): Rgba => {
+        const match = raw.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+        if (!match) throw new Error(`Unbekanntes Farbformat: ${raw}`);
+        return {
+          r: Number(match[1]),
+          g: Number(match[2]),
+          b: Number(match[3]),
+          a: match[4] !== undefined ? Number(match[4]) : 1,
+        };
+      };
+
+      const blendOver = (fg: Rgba, bg: Rgba): Rgba => {
+        const a = fg.a + bg.a * (1 - fg.a);
+        if (a === 0) return { r: 255, g: 255, b: 255, a: 0 };
+        return {
+          r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+          g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+          b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+          a,
+        };
+      };
+
+      const effectiveBackground = (start: HTMLElement | null): Rgba => {
+        const layers: Rgba[] = [];
+        let cur: HTMLElement | null = start;
+        while (cur) {
+          const bg = parseColor(window.getComputedStyle(cur).backgroundColor);
+          if (bg.a > 0) {
+            layers.push(bg);
+            if (bg.a >= 0.999) break;
+          }
+          cur = cur.parentElement;
+        }
+        let acc: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+        for (let i = layers.length - 1; i >= 0; i -= 1) {
+          const layer = layers[i];
+          if (layer) acc = blendOver(layer, acc);
+        }
+        return acc;
+      };
+
+      const luminance = (c: Rgba): number => {
+        const channel = (v: number) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+      };
+
+      const contrast = (a: Rgba, b: Rgba): number => {
+        const la = luminance(a);
+        const lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+      };
+
+      const style = window.getComputedStyle(el);
+      const borderRaw = parseColor(style.borderTopColor);
+      const innerBg = effectiveBackground(el);
+      const outerBg = effectiveBackground(el.parentElement);
+      const borderOnInner = blendOver(borderRaw, innerBg);
+      const borderOnOuter = blendOver(borderRaw, outerBg);
+
+      return {
+        borderColor: style.borderTopColor,
+        innerBg: `rgb(${Math.round(innerBg.r)}, ${Math.round(innerBg.g)}, ${Math.round(innerBg.b)})`,
+        outerBg: `rgb(${Math.round(outerBg.r)}, ${Math.round(outerBg.g)}, ${Math.round(outerBg.b)})`,
+        ratioVsInner: contrast(borderOnInner, innerBg),
+        ratioVsOuter: contrast(borderOnOuter, outerBg),
+      };
+    }, selector);
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Formular-Rahmen auf /planer/?plan=default erreichen ≥ 3:1 Kontrast (${colorScheme})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'desktop-1440',
+        'Desktop-Inspektor und Sidebar werden im Desktop-Projekt bei 1280x800 geprüft.'
+      );
+
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/planer/?plan=default', { waitUntil: 'load' });
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+        timeout: 30_000,
+      });
+
+      // Onboarding-Dialog schließen, ohne den geladenen Standardplan zu leeren
+      const dialog = page.getByRole('dialog');
+      if ((await dialog.count()) > 0 && (await dialog.first().isVisible())) {
+        await dialog.first().getByRole('button', { name: 'Dialog schließen' }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+
+      // Falls der rechte Inspector eingeklappt ist, aufklappen
+      const vehicleSelect = page.getByTestId('inspector-vehicle-select');
+      if (!(await vehicleSelect.isVisible().catch(() => false))) {
+        const expandInspector = page.locator('button[aria-controls="inspector-panel"]');
+        if (await expandInspector.isVisible().catch(() => false)) {
+          await expandInspector.click();
+        }
+      }
+
+      // 1. Sidebar-Suchfeld, Hersteller-Filter und Fahrzeug-Auswahl im Idle-Inspektor
+      for (const control of [
+        { label: 'sidebar-search', selector: '[data-testid="sidebar-search"]' },
+        { label: 'sidebar-brand-select', selector: '[data-testid="sidebar-brand-select"]' },
+        { label: 'inspector-vehicle-select', selector: '[data-testid="inspector-vehicle-select"]' },
+      ]) {
+        await expect(page.locator(control.selector)).toBeVisible();
+        const m = await measureBorderContrast(page, control.selector);
+        expect(
+          m.ratioVsOuter,
+          `[${colorScheme}] ${control.label} Rahmen (${m.borderColor}) gegen Umfeld (${m.outerBg})`
+        ).toBeGreaterThanOrEqual(3);
+        expect(
+          m.ratioVsInner,
+          `[${colorScheme}] ${control.label} Rahmen (${m.borderColor}) gegen Fläche (${m.innerBg})`
+        ).toBeGreaterThanOrEqual(3);
+      }
+
+      // 2. Bauteil auswählen -> Bezeichnungsfeld im Inspector prüfen
+      const firstNode = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').first();
+      await expect(firstNode).toBeVisible();
+      await firstNode.click({ force: true });
+
+      const labelInput = page.locator('[data-testid="inspector-panel"] input[placeholder="Bezeichnung"]');
+      await expect(labelInput).toBeVisible();
+      const labelMetrics = await measureBorderContrast(
+        page,
+        '[data-testid="inspector-panel"] input[placeholder="Bezeichnung"]'
+      );
+      expect(
+        labelMetrics.ratioVsOuter,
+        `[${colorScheme}] Node-Bezeichnung Rahmen (${labelMetrics.borderColor}) gegen Umfeld (${labelMetrics.outerBg})`
+      ).toBeGreaterThanOrEqual(3);
+
+      // 3. Leitung auswählen -> RadioCardOption (Verbindlichkeit: unselektiert + selektiert)
+      const firstEdge = page.locator('.react-flow__edge-interaction').first();
+      await expect(firstEdge).toBeAttached();
+      await firstEdge.dispatchEvent('click');
+
+      const routingSectionToggle = page
+        .getByTestId('inspector-panel')
+        .getByText('Automatik & Routing')
+        .first();
+      await expect(routingSectionToggle).toBeVisible();
+      await routingSectionToggle.click();
+
+      const intentSelected = page.locator('[data-testid^="edge-intent-"][aria-checked="true"]').first();
+      const intentUnselected = page.locator('[data-testid^="edge-intent-"][aria-checked="false"]').first();
+      await expect(intentSelected).toBeVisible();
+      await expect(intentUnselected).toBeVisible();
+
+      for (const radio of [
+        {
+          label: 'edge-intent (selektiert)',
+          selector: '[data-testid^="edge-intent-"][aria-checked="true"]',
+        },
+        {
+          label: 'edge-intent (unselektiert)',
+          selector: '[data-testid^="edge-intent-"][aria-checked="false"]',
+        },
+      ]) {
+        const m = await measureBorderContrast(page, radio.selector);
+        expect(
+          m.ratioVsOuter,
+          `[${colorScheme}] ${radio.label} Rahmen (${m.borderColor}) gegen Umfeld (${m.outerBg})`
+        ).toBeGreaterThanOrEqual(3);
+        expect(
+          m.ratioVsInner,
+          `[${colorScheme}] ${radio.label} Rahmen (${m.borderColor}) gegen Fläche (${m.innerBg})`
+        ).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 3.3.1 / 1.4.10: BoundedField-Fehlermeldungen auf /tools/heizung/ ohne Überlappung', () => {
+  const BOUNDED_FIELDS = [
+    { id: 'temp-inside', label: 'Innentemperatur', invalidValue: '999' },
+    { id: 'temp-outside', label: 'Außentemperatur', invalidValue: '999' },
+    { id: 'window-area', label: 'Fensterfläche', invalidValue: '99' },
+    { id: 'insulation-coverage', label: 'Abdeckungsgrad der Dämmung', invalidValue: '999' },
+  ] as const;
+
+  const VIEWPORTS = [
+    { name: 'Desktop 1280x800', width: 1280, height: 800, project: 'desktop-1440' },
+    { name: 'Mobile 375x812', width: 375, height: 812, project: 'mobile-375' },
+    { name: 'Reflow 320x568', width: 320, height: 568, project: 'mobile-375' },
+  ] as const;
+
+  for (const vp of VIEWPORTS) {
+    test(`alle vier BoundedField-Fehlermeldungen überlappen bei ${vp.name} keinen StepperSlider und erzeugen keinen Überlauf`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== vp.project,
+        `BoundedField-Überlappungsprüfung für ${vp.name} läuft gezielt im Projekt ${vp.project}.`
+      );
+
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/tools/heizung/', { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+
+      for (const field of BOUNDED_FIELDS) {
+        const input = page.locator(`#${field.id}`);
+        await input.scrollIntoViewIfNeeded();
+        await input.fill(field.invalidValue);
+
+        const alert = page.locator(`#${field.id}-fehler`);
+        await expect(alert, `#${field.id}-fehler sollte sichtbar sein`).toBeVisible();
+        await expect(alert).toHaveAttribute('role', 'alert');
+        await expect(input).toHaveAttribute('aria-describedby', `${field.id}-fehler`);
+        await expect(input).toHaveAttribute('aria-invalid', 'true');
+
+        const position = await alert.evaluate((el) => window.getComputedStyle(el).position);
+        expect(position, `#${field.id}-fehler darf nicht absolut positioniert sein`).not.toBe('absolute');
+
+        const sliderContainer = page.locator(`div:has(> button[aria-label="${field.label} verringern"])`);
+        await expect(sliderContainer).toBeVisible();
+
+        const alertBox = await alert.boundingBox();
+        const sliderBox = await sliderContainer.boundingBox();
+        expect(alertBox, `#${field.id}-fehler ohne BoundingBox`).not.toBeNull();
+        expect(sliderBox, `StepperSlider für ${field.label} ohne BoundingBox`).not.toBeNull();
+
+        const overlaps =
+          alertBox!.x < sliderBox!.x + sliderBox!.width &&
+          alertBox!.x + alertBox!.width > sliderBox!.x &&
+          alertBox!.y < sliderBox!.y + sliderBox!.height &&
+          alertBox!.y + alertBox!.height > sliderBox!.y;
+        expect(
+          overlaps,
+          `${vp.name}: #${field.id}-fehler (${JSON.stringify(alertBox)}) überlappt StepperSlider (${JSON.stringify(sliderBox)})`
+        ).toBe(false);
+        expect(
+          alertBox!.y + alertBox!.height,
+          `${vp.name}: #${field.id}-fehler sollte oberhalb des StepperSliders enden`
+        ).toBeLessThanOrEqual(sliderBox!.y + 0.5);
+
+        const overflow = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        }));
+        expect(
+          overflow.scrollWidth,
+          `${vp.name}: #${field.id}-fehler verursacht horizontalen Überlauf (${overflow.scrollWidth}px > ${overflow.clientWidth}px)`
+        ).toBeLessThanOrEqual(overflow.clientWidth);
+      }
     });
   }
 });

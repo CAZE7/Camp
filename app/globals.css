@@ -41,6 +41,13 @@
   --color-surface-raised: var(--surface-raised);
   --color-surface-hover: var(--surface-hover);
   --color-surface-sheet: var(--surface-sheet);
+  --color-surface-inverted: var(--surface-inverted);
+  --color-ink-on-inverted: var(--ink-on-inverted);
+  --color-ink-on-inverted-muted: var(--ink-on-inverted-muted);
+  --color-warn-on-inverted: var(--warn-on-inverted);
+  --color-ok-on-inverted: var(--ok-on-inverted);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
   --color-rule-strong: var(--rule-strong);
   --color-sheet-rule: var(--sheet-rule);
   --color-chrome: var(--chrome-surface);
@@ -319,7 +326,7 @@
     --destructive: var(--error);
     --destructive-foreground: #ffffff;
     --border: var(--rule);
-    --input: var(--rule-strong);
+    --input: var(--control-border);
     --ring: var(--oxide);
     --chart-1: var(--oxide);
     --chart-2: var(--ok);
@@ -367,6 +374,11 @@
     --oak: var(--oxide);
     --moss: var(--ok);
     --soot: #1a1d20; /* invertierte Fläche (z. B. Header tone="soot") */
+    --surface-inverted: #1a1d20;
+    --ink-on-inverted: #f4f6f7;
+    --ink-on-inverted-muted: #b8c0c7;
+    --warn-on-inverted: #e3b464;
+    --ok-on-inverted: #79cf9f;
     --signal: var(--error);
 
     /* --- Planer: Semantische Leitungs- & Warn-Kodierung ---
@@ -527,6 +539,7 @@
     --surface-2: var(--surface-raised);
     --accent-line: var(--oxide);
     --border: var(--rule);
+    --input: var(--control-border);
     --control-border: var(--text-low);
     /* Ebenen sind themenunabhängig — hier nur gespiegelt, damit der
        Token-Guard beide Blöcke prüfen kann (keine dunkle Sonderregel). */
@@ -545,6 +558,11 @@
     --primary-foreground: var(--on-signal);
     --destructive-foreground: var(--surface-canvas);
     --soot: #101214;
+    --surface-inverted: #101214;
+    --ink-on-inverted: #e8ebee;
+    --ink-on-inverted-muted: #a6adb3;
+    --warn-on-inverted: #e5b45b;
+    --ok-on-inverted: #6fcf97;
 
     /* Canvas & Leitungen: Signal-Farben bleiben Signalfarben — auf dunklem
        Grund heller, damit sie ≥ 3:1 (grafisches Objekt) zur Fläche halten.

@@ -211,6 +211,21 @@ describe('GitHub-Actions-Workflows', () => {
       'Pinterest-Batch-Sync-Schritt (`npm run pinterest:generate-batch -- --check`) fehlt in quality.yml'
     ).toBe(pinsCheckIndex + 1);
     expect(qualitySteps[batchCheckIndex]?.['continue-on-error']).not.toBe(true);
+    const revisionCheckIndex = qualitySteps.findIndex((step) =>
+      step.run?.includes('npm run seo:revision:check')
+    );
+    expect(
+      revisionCheckIndex,
+      'contentRevision-Freshness-Schritt (`npm run seo:revision:check`) fehlt in quality.yml'
+    ).toBeGreaterThanOrEqual(0);
+    expect(qualitySteps[revisionCheckIndex]?.if).toContain("github.event_name == 'pull_request'");
+    expect(qualitySteps[revisionCheckIndex]?.if).toContain("github.event_name == 'merge_group'");
+    expect(qualitySteps[revisionCheckIndex]?.['continue-on-error']).not.toBe(true);
+    const qualityCheckout = qualitySteps.find((step) => step.uses?.startsWith('actions/checkout@'));
+    expect(
+      qualityCheckout?.with?.['fetch-depth'],
+      'quality-Job braucht fetch-depth: 0 für den Git-Diff-Freshness-Check'
+    ).toBe(0);
   });
 
   it('quality.yml ist als wiederverwendbarer Workflow aufrufbar', () => {

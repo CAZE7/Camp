@@ -444,7 +444,7 @@ export function HardwarePresetPicker({
               }}
               onKeyDown={handleSearchKeyDown}
               placeholder="Modell oder Marke suchen…"
-              className="min-h-11 w-full min-w-0 rounded border border-border bg-surface-raised py-2 pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring focus:outline-none"
+              className="min-h-11 w-full min-w-0 rounded border border-control-border bg-surface-raised py-2 pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring focus:outline-none"
             />
             {query && (
               <button

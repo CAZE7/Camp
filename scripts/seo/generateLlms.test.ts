@@ -189,7 +189,7 @@ describe('scripts/seo/generateLlms --check', () => {
       expect(boardXml).not.toContain('length="0"');
       totalBoardPins += (boardXml.match(/<item>/g) ?? []).length;
     }
-    expect(totalBoardPins).toBe(43);
+    expect(totalBoardPins).toBe(51);
 
     const firstCard = PIN_CARDS[0]!;
     const expectedFirstSize = statSync(join('public', 'pins', firstCard.filename)).size;

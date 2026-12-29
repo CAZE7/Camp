@@ -434,7 +434,7 @@ export const LLMS_TOPIC_BUNDLES: readonly LlmsTopicBundleSpec[] = [
     fileName: 'llms-tools.txt',
     path: '/llms-tools.txt',
     label: 'Werkzeuge & Rechner',
-    description: `Flaggschiff-Werkzeuge (Schaltplan-Planer inkl. Prüfregeln, Dach-Planer, Heizlast-Rechner), Einstieg, alle ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner und JSON-Datensätze.`,
+    description: `Flaggschiff-Werkzeuge (Schaltplan-Planer inkl. Prüfregeln, Dach-Planer, Heizlast-Rechner), Einstieg, alle ${CALCULATOR_DEEP_LINKS.length} Elektro-Rechner, Methodik & Quellen (Über 12V-Planer) und JSON-Datensätze.`,
   },
   {
     id: 'elektrik',
@@ -1176,8 +1176,8 @@ function topicBundleSpec(id: LlmsTopicBundleId): LlmsTopicBundleSpec {
 function selectBundlePages(id: LlmsTopicBundleId, canonical: readonly PageEntry[]): readonly PageEntry[] {
   switch (id) {
     case 'tools': {
-      // Flaggschiff-Werkzeuge (`Werkzeuge`, `Einstieg`, `/elektrik-planung/`) sowie alle `Rechner`.
-      const toolsSections = new Set<LlmsSection>(['Einstieg', 'Werkzeuge', 'Rechner']);
+      // Flaggschiff-Werkzeuge (`Werkzeuge`, `Einstieg`, `/elektrik-planung/`), alle `Rechner` sowie Methodik (`Über das Projekt`).
+      const toolsSections = new Set<LlmsSection>(['Einstieg', 'Werkzeuge', 'Rechner', 'Über das Projekt']);
       return canonical.filter(
         (page) => toolsSections.has(sectionForPage(page)) || page.path === '/elektrik-planung/'
       );

@@ -119,7 +119,7 @@ const BatteryNode = function ({ id, data, isConnectable, selected }: PlannerNode
             <span>Chemie:</span>
             <select
               autoFocus
-              className="min-h-11 rounded border border-border bg-background px-1 text-xs"
+              className="min-h-11 rounded border border-control-border bg-background px-1 text-xs"
               value={tempValue}
               onChange={(e) => setTempValue(e.target.value)}
               onBlur={handleBlur}

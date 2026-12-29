@@ -24,7 +24,7 @@ export const SCHALTPLAN_CONTENT: SeoPageContent = {
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.8,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   sections: [
     {
       id: 'aufbau',

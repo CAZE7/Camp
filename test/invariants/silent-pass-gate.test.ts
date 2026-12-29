@@ -552,4 +552,149 @@ describe('G6 — kein stilles UNVERIFIABLE → PASS', () => {
       expect(report.verdict, `${profile}: darf niemals COMPLIANT sein`).toBe('NON_COMPLIANT');
     }
   });
+
+  it('DC-DC-Booster an Spannungskonflikt- oder undeklarierter Batteriebank liefert niemals COMPLIANT', () => {
+    const buildPlan = (secondHouseVoltageV: number) => ({
+      nodes: [
+        {
+          id: 'starter',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Starterbatterie',
+            role: 'starter',
+            chemistry: 'AGM',
+            nominalVoltage: 12,
+            capacity: 80,
+          },
+        },
+        {
+          id: 'dcdc',
+          type: 'dcdcCharger',
+          position: { x: 200, y: 0 },
+          data: { label: 'Ladebooster 30A', amps: 30, efficiency: 92 },
+        },
+        {
+          id: 'house-bus',
+          type: 'busbar',
+          position: { x: 400, y: 0 },
+          data: { label: 'Aufbau Plus', role: 'positive' },
+        },
+        {
+          id: 'house-neg',
+          type: 'busbar',
+          position: { x: 400, y: 120 },
+          data: { label: 'Aufbau Minus', role: 'negative' },
+        },
+        {
+          id: 'h1',
+          type: 'battery',
+          position: { x: 600, y: 0 },
+          data: {
+            label: 'Aufbau 1',
+            role: 'house',
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            capacity: 100,
+          },
+        },
+        {
+          id: 'h2',
+          type: 'battery',
+          position: { x: 600, y: 120 },
+          data: {
+            label: 'Aufbau 2',
+            role: 'house',
+            chemistry: 'LiFePO4',
+            nominalVoltage: secondHouseVoltageV,
+            capacity: 100,
+          },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-in-p',
+          source: 'starter',
+          target: 'dcdc',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16, fuseSize: 50, fuseType: 'midi' },
+        },
+        {
+          id: 'e-in-m',
+          source: 'starter',
+          target: 'dcdc',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+        },
+        {
+          id: 'e-out-p',
+          source: 'dcdc',
+          target: 'house-bus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16, fuseSize: 50, fuseType: 'midi' },
+        },
+        {
+          id: 'e-out-m',
+          source: 'dcdc',
+          target: 'house-neg',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { edgeDomain: 'DC_12V', length: 2, crossSection: 16 },
+        },
+        {
+          id: 'e-h1-p',
+          source: 'house-bus',
+          target: 'h1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16, fuseSize: 50, fuseType: 'midi' },
+        },
+        {
+          id: 'e-h1-m',
+          source: 'h1',
+          target: 'house-neg',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+        },
+        {
+          id: 'e-h2-p',
+          source: 'house-bus',
+          target: 'h2',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16, fuseSize: 50, fuseType: 'midi' },
+        },
+        {
+          id: 'e-h2-m',
+          source: 'h2',
+          target: 'house-neg',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { edgeDomain: 'DC_12V', length: 1, crossSection: 16 },
+        },
+      ],
+    });
+
+    for (const [label, secondVoltageV] of [
+      ['voltage-conflict', 25.6],
+      ['unassigned-bank-topology', 12.8],
+    ] as const) {
+      const plan = buildPlan(secondVoltageV);
+      for (const profile of PROFILES) {
+        const report = verifyPlan({
+          nodes: plan.nodes as never,
+          edges: plan.edges as never,
+          options: { profile, context: 'VEHICLE' },
+        });
+        expect(
+          report.verdict,
+          `${label} / ${profile}: DC-DC an mehrdeutiger Batteriebank darf niemals COMPLIANT sein`
+        ).not.toBe('COMPLIANT');
+      }
+    }
+  });
 });

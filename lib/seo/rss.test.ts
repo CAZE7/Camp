@@ -164,9 +164,9 @@ describe('generatePinsRssXml', () => {
     );
   });
 
-  it('enthält alle 43 Pins mit XML-maskierten UTM-Links, guid, Board-Kategorie, pubDate, positiver Enclosure-Größe und media:content', () => {
+  it('enthält alle 51 Pins mit XML-maskierten UTM-Links, guid, Board-Kategorie, pubDate, positiver Enclosure-Größe und media:content', () => {
     const itemCount = (xml.match(/<item>/g) ?? []).length;
-    expect(itemCount).toBe(43);
+    expect(itemCount).toBe(51);
     expect(itemCount).toBe(batch.pins.length);
     expect(xml).not.toContain('length="0"');
 
@@ -202,7 +202,7 @@ describe('generatePinsRssXml', () => {
       );
     }
 
-    expect(seenGuids.size).toBe(43);
+    expect(seenGuids.size).toBe(51);
     expect(xml).not.toMatch(/utm_source=pinterest&utm_medium=/);
   });
 
@@ -231,12 +231,12 @@ describe('generateBoardPinsRssFeeds', () => {
   const pinByteSizes = makeDeterministicPinByteSizes();
   const feeds = generateBoardPinsRssFeeds(pinByteSizes, '');
 
-  it('erzeugt 6 Board-spezifische RSS-Feeds unter /pins/rss/<board-slug>.xml mit exakten Pin-Zahlen (Summe 43) ohne Fehlzuordnung', () => {
+  it('erzeugt 6 Board-spezifische RSS-Feeds unter /pins/rss/<board-slug>.xml mit exakten Pin-Zahlen (Summe 51) ohne Fehlzuordnung', () => {
     expect(feeds).toHaveLength(6);
     expect(PINS_BOARD_RSS_PATHS).toHaveLength(6);
     expect(feeds.map((feed) => feed.feedPath)).toEqual(PINS_BOARD_RSS_PATHS);
-    expect(feeds.map((feed) => feed.itemCount)).toEqual([5, 6, 14, 9, 4, 5]);
-    expect(feeds.reduce((sum, feed) => sum + feed.itemCount, 0)).toBe(43);
+    expect(feeds.map((feed) => feed.itemCount)).toEqual([6, 7, 20, 9, 4, 5]);
+    expect(feeds.reduce((sum, feed) => sum + feed.itemCount, 0)).toBe(51);
 
     const seenGuids = new Set<string>();
     for (const feed of feeds) {
@@ -260,7 +260,7 @@ describe('generateBoardPinsRssFeeds', () => {
       expect(generateBoardPinsRssXml(board.slug, pinByteSizes, '')).toBe(feed.xml);
     }
 
-    expect(seenGuids.size).toBe(43);
+    expect(seenGuids.size).toBe(51);
     expect(() => generateBoardPinsRssXml('unbekanntes-board' as DachBoardSlug, pinByteSizes, '')).toThrow(
       /Unbekannter DACH-Board-Slug/
     );

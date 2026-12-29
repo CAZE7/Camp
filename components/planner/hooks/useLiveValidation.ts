@@ -7,11 +7,19 @@ import {
   hasSmartAlternatorControlSignal,
 } from '../../../lib/alternator';
 import {
+  hasImplausibleSolarIsc,
   SOLAR_DEFAULT_STARTUP_VOLTAGE_OFFSET,
   SOLAR_DESIGN_MIN_TEMPERATURE_C,
   solarArrayTopologyOf,
+  solarImpOf,
+  solarIscOf,
+  solarPanelsOf,
 } from '../../../lib/solar'; // ELE-007
-import { chemistriesParallelSafe } from '../../../lib/autoWire/primitives'; // AUTO-003
+import {
+  batteryVoltagesCompatible,
+  chemistriesParallelSafe,
+  nominalVoltageOfBattery,
+} from '../../../lib/autoWire/primitives'; // AUTO-003
 import { isHouseBattery, reachesHouseBattery } from '../../../lib/autoWire/validation'; // TOPO-002
 import type { VerificationReport } from '../../../lib/verify';
 
@@ -598,11 +606,10 @@ export function useLiveValidation(
       });
     });
 
-    // --- Rule A5: Parallelschaltung inkompatibler Batterie-Chemien (AUTO-003) ---
-    // Auto-Wire legt AGM ‖ Gel nicht mehr auf die Schiene, aber Nutzer-Kanten
-    // sind weiterhin frei ziehbar: plus↔plus / minus↔minus zwischen Batterien
-    // ist eine Parallelschaltung — bei unterschiedlichen Chemien mit
-    // verschiedenen Ladeschlussspannungen lädt ein Partner dauerüber/unter.
+    // --- Rule A5: Parallelschaltung inkompatibler Batterie-Chemien oder -Spannungen (AUTO-003) ---
+    // Auto-Wire legt AGM ‖ Gel und 12 V ‖ 24 V nicht auf die Schiene, aber
+    // bestehende/importierte Pläne können solche Kanten enthalten:
+    // plus↔plus / minus↔minus zwischen Batterien ist eine Parallelschaltung.
     edges.forEach((edge) => {
       const sourceNode = nodeMap.get(edge.source);
       const targetNode = nodeMap.get(edge.target);
@@ -613,24 +620,72 @@ export function useLiveValidation(
       const tMinus = edge.targetHandle?.includes('minus') ?? false;
       const isParallel = (sPlus && tPlus) || (sMinus && tMinus);
       if (!isParallel) return; // plus↔minus = Serienfall, dafür gibt es A3
-      if (chemistriesParallelSafe(sourceNode, targetNode)) return;
-      warnings.push({
-        id: `battery-parallel-chemistry-${edge.id}`,
-        category: 'safety',
-        type: 'critical',
-        title: 'Batterie-Chemien nicht parallel-sicher',
-        focusId: edge.id,
-        focusType: 'edge',
-        ruleId: 'AUTO-003-parallel-chemistry',
-        measuredValue: `${nodeField(sourceNode, 'chemistry', '?')} ‖ ${nodeField(targetNode, 'chemistry', '?')}`,
-        expectedValue: 'identische Chemie (z. B. AGM ‖ AGM)',
-        unit: '',
-        source: 'Modell: Ladeschlussspannungen/Fenster je Chemie (AGM ~14,4–14,7 V, Gel ~14,1–14,4 V)',
-        message: `Kritisch: „${nodeLabel(sourceNode, 'Batterie')}“ (${nodeField(sourceNode, 'chemistry', '?')}) und „${nodeLabel(targetNode, 'Batterie')}“ (${nodeField(targetNode, 'chemistry', '?')}) sind parallel geschaltet. Unterschiedliche Chemien haben unterschiedliche Ladeschlussspannungen — ein Partner wird dauerhaft über- oder unterladen (Sulfatierung/Gasung). Trenne die Verbindung oder verwende identische Chemien.`,
-      });
+      if (!chemistriesParallelSafe(sourceNode, targetNode)) {
+        warnings.push({
+          id: `battery-parallel-chemistry-${edge.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-Chemien nicht parallel-sicher',
+          focusId: edge.id,
+          focusType: 'edge',
+          ruleId: 'AUTO-003-parallel-chemistry',
+          measuredValue: `${nodeField(sourceNode, 'chemistry', '?')} ‖ ${nodeField(targetNode, 'chemistry', '?')}`,
+          expectedValue: 'identische Chemie (z. B. AGM ‖ AGM)',
+          unit: '',
+          source: 'Modell: Ladeschlussspannungen/Fenster je Chemie (AGM ~14,4–14,7 V, Gel ~14,1–14,4 V)',
+          message: `Kritisch: „${nodeLabel(sourceNode, 'Batterie')}“ (${nodeField(sourceNode, 'chemistry', '?')}) und „${nodeLabel(targetNode, 'Batterie')}“ (${nodeField(targetNode, 'chemistry', '?')}) sind parallel geschaltet. Unterschiedliche Chemien haben unterschiedliche Ladeschlussspannungen — ein Partner wird dauerhaft über- oder unterladen (Sulfatierung/Gasung). Trenne die Verbindung oder verwende identische Chemien.`,
+        });
+      }
+      if (!batteryVoltagesCompatible(sourceNode, targetNode)) {
+        const vSource = nominalVoltageOfBattery(sourceNode);
+        const vTarget = nominalVoltageOfBattery(targetNode);
+        warnings.push({
+          id: `battery-parallel-voltage-${edge.id}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterien mit unterschiedlicher Nennspannung parallel geschaltet',
+          focusId: edge.id,
+          focusType: 'edge',
+          ruleId: 'AUTO-003-parallel-voltage',
+          measuredValue: `${vSource} V ‖ ${vTarget} V`,
+          expectedValue: 'identische Nennspannung (z. B. 12,8 V ‖ 12,8 V)',
+          unit: 'V',
+          source: 'Modell: Parallelschaltung erfordert identische Nennspannung (Toleranz ±0,01 V)',
+          message: `Kritisch: „${nodeLabel(sourceNode, 'Batterie')}“ (${vSource} V) und „${nodeLabel(targetNode, 'Batterie')}“ (${vTarget} V) haben unterschiedliche Nennspannungen und sind parallel geschaltet. Dabei fließen unkontrollierte Ausgleichsströme mit Kurzschluss- und Brandgefahr. Trenne die Verbindung oder verwende Batterien mit gleicher Nennspannung.`,
+        });
+      }
     });
 
     // --- Rule A6: MPPT-Hüllkurve (NsMp-Topologie, Kalt-Voc, max. PV-Isc, Startspannung, Parallel-Mismatch) ---
+    // Vorab: physikalische Plausibilität jedes Solarmoduls prüfen (gespeicherter Isc < Imp).
+    for (const panel of solarPanelsOf(nodes)) {
+      if (!hasImplausibleSolarIsc(panel)) continue;
+      const rawIsc = Number((panel.data as Record<string, unknown> | undefined)?.isc || 0);
+      const imp = Number(solarImpOf(panel));
+      const fallbackIsc = Number(solarIscOf(panel));
+      const rawIscText = rawIsc.toFixed(1).replace('.', ',');
+      const impText = imp.toFixed(1).replace('.', ',');
+      const fallbackIscText = fallbackIsc.toFixed(1).replace('.', ',');
+      warnings.push({
+        id: `solar-isc-implausible-${panel.id}`,
+        category: 'estimation',
+        type: 'warning',
+        title: 'Kurzschlussstrom des Solarmoduls unplausibel — Datenblatt prüfen',
+        focusId: panel.id,
+        focusType: 'node',
+        ruleId: 'ELE-007-isc-implausible',
+        measuredValue: `${rawIscText} A (unter Betriebsstrom ${impText} A)`,
+        expectedValue: `mindestens ${impText} A (Ersatzwert ${fallbackIscText} A)`,
+        unit: 'A',
+        source:
+          'Physikalische Plausibilitätsgrenze: Kurzschlussstrom ist bei Solarmodulen stets größer als der Betriebsstrom; konservativer Ersatzwert 1,25 × Betriebsstrom',
+        message: `Warnung: Am Solarmodul „${nodeLabel(
+          panel,
+          'Solarmodul'
+        )}“ ist ein Kurzschlussstrom von ${rawIscText} A eingetragen, der unter dem Betriebsstrom von ${impText} A liegt. Das ist physikalisch nicht möglich (z. B. nach einer Leistungsänderung ohne neue Modulwerte). Für Kabel, Sicherung und Laderegler wird daher konservativ mit ${fallbackIscText} A gerechnet. Bitte die Modulwerte anhand des Datenblatts im Inspektor prüfen.`,
+      });
+    }
+
     // Polaritätsbewusste NsMp-Topologie einmal pro Planlauf bestimmen.
     const solarTopology = solarArrayTopologyOf(nodes, edges);
 
@@ -1832,6 +1887,7 @@ export function useLiveValidation(
             : undefined;
 
         const boosterInputCurrentsA: number[] = [];
+        const unresolvableBoosters: string[] = [];
         for (const charger of connectedBoosters) {
           const cData = charger.data as Record<string, unknown> | undefined;
           const rawAmps = cData?.amps;
@@ -1839,13 +1895,18 @@ export function useLiveValidation(
             typeof rawAmps === 'number' && Number.isFinite(rawAmps) && rawAmps > 0 ? rawAmps : 0;
           if (outputAmps <= 0) continue;
           const efficiency = typeof cData?.efficiency === 'number' ? cData.efficiency : null;
-          const { vIn, vOut } = resolveDcdcSideVoltages(
+          const sideVoltages = resolveDcdcSideVoltages(
             charger.id,
             nodes,
             edges,
             sysVoltage,
             dcIslandsForAlternator
           );
+          if (!sideVoltages) {
+            unresolvableBoosters.push(nodeLabel(charger, 'Ladebooster'));
+            continue;
+          }
+          const { vIn, vOut } = sideVoltages;
           boosterInputCurrentsA.push(calculateBoosterInputCurrent({ outputAmps, efficiency, vIn, vOut }));
         }
 
@@ -1866,6 +1927,25 @@ export function useLiveValidation(
             remedy:
               'Trage im Inspektor der Starterbatterie den Nennstrom der Lichtmaschine (z. B. 150 A) ein, um die Auslastung zu prüfen.',
             message: `Hinweis: An „${starterName}“ ist ein Ladebooster angeschlossen, aber der Lichtmaschinen-Nennstrom ist nicht eingetragen. Ohne diese Angabe kann die Lichtmaschinen-Auslastung nicht geprüft werden.`,
+          });
+        } else if (unresolvableBoosters.length > 0) {
+          warnings.push({
+            id: `alternator-voltage-ambiguous-${starter.id}`,
+            category: 'estimation',
+            type: 'info',
+            status: 'incomplete',
+            unverified: true,
+            title: 'Lichtmaschinen-Auslastung nicht prüfbar (Batteriespannung unklar)',
+            focusId: starter.id,
+            focusType: 'node',
+            ruleId: 'ALT-001-alternator-voltage-ambiguous',
+            measuredValue: 'unbestimmt',
+            expectedValue: 'eindeutige Ein- und Ausgangsspannung am Ladebooster',
+            unit: '',
+            source: 'DC-Spannungsinseln (Eingangs- und Ausgangsspannung am Ladebooster)',
+            remedy:
+              'Widersprüchliche Batteriespannungen beheben oder für mehrere Batterien eine Bank-Topologie (Parallel/Serie) festlegen.',
+            message: `Hinweis: Die Lichtmaschinen-Auslastung an „${starterName}“ kann nicht berechnet werden, weil die Batteriespannung an ${unresolvableBoosters.map((name) => `„${name}“`).join(', ')} nicht eindeutig ist (Spannungskonflikt oder nicht festgelegte Bank-Topologie).`,
           });
         } else if (boosterInputCurrentsA.length > 0) {
           const stats = calculateAlternatorUtilization({

@@ -121,7 +121,7 @@ export const RECHNER_HUB_CONTENT: SeoPageContent = {
   priority: 'P0',
   changeFrequency: 'monthly',
   sitemapPriority: 0.9,
-  contentRevision: '2026-10',
+  contentRevision: '2026-12',
   itemList: itemListFromSections(
     RECHNER_HUB_SECTIONS.filter((section) => section.id === 'elektrik' || section.id === 'waerme-und-dach'),
     (link) => link.href !== '/camper-elektrik/spannungsabfall/'

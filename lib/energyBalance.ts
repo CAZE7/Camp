@@ -16,7 +16,9 @@
 
 import {
   converterEfficiencyFraction,
+  createShoreOnlyAcContext,
   DEFAULT_CONVERTER_EFFICIENCY_FRACTION,
+  isShoreOnlyConsumer230v,
   resolveConsumer230vEfficiency,
 } from './domain/converterEfficiency';
 import type { Edge, Node } from './domain/graph';
@@ -181,8 +183,12 @@ export interface ConsumptionComputationResult {
 export interface BatteryStatsResult {
   nominalCapacityAh: number;
   usableCapacityAh: number;
+  nominalEnergyWh: number;
+  usableEnergyWh: number;
   effectiveDod: number;
   batterySummary: string;
+  hasAmbiguousTopology: boolean;
+  hasMixedVoltages: boolean;
 }
 
 export interface EnergyBalancePrecomputed {
@@ -217,6 +223,8 @@ export interface DailyConsumptionBreakdown {
   dcConsumersWh: number;
   acConsumersAh: number;
   acConsumersWh: number;
+  /** Rein über Landstrom gespeiste 230-V-Verbraucher (belasten nicht die DC-Aufbaubatterie, Wh/Tag). */
+  shoreAcConsumersWh: number;
   inverterIdleAh: number;
   inverterIdleWh: number;
   /** Gekoppelte Wasserpumpen- und E-Boiler-Lasten aus dem Wasserplan (Ah/Tag). */
@@ -314,6 +322,14 @@ export interface EnergyBalanceResult {
   nominalCapacityAh: number;
   /** Peukert-korrigierte nutzbare Kapazität aller Aufbaubatterien in Ah. */
   usableCapacityAh: number;
+  /** Nennenergie aller Aufbaubatterien (inkl. Powerstations) in Wh. */
+  nominalEnergyWh: number;
+  /** Peukert-korrigierte nutzbare Energie aller Aufbaubatterien (inkl. Powerstations) in Wh. */
+  usableEnergyWh: number;
+  /** `true`, wenn mindestens eine Aufbaubank unentschieden ist (konservativer Einzelbatterie-Fallback). */
+  hasAmbiguousTopology: boolean;
+  /** `true`, wenn Aufbaubänke unterschiedliche Nennspannungen haben (Wh-Normierung aktiv). */
+  hasMixedVoltages: boolean;
   /** Kurzbezeichnung der Batteriebank (z. B. „200 Ah LiFePO4“). */
   batterySummary: string;
   /** 5-Tage-End-of-Day-SoC-Verlauf (Tag 1 bis Tag 5). */
@@ -355,11 +371,13 @@ function computeConsumption(
   let dcConsumersAh = 0;
   let acConsumersAh = 0;
   let rawAcConsumersWh = 0;
+  let shoreAcConsumersWh = 0;
   let inverterIdleAh = 0;
   let waterLoadsAh = 0;
   let maxAcHours = 0;
   let winterHeaterFactorApplied = false;
 
+  const shoreAcContext = createShoreOnlyAcContext(nodes, edges);
   const inverters: Node[] = [];
   const manualPumpConsumerIds: string[] = [];
   const manualBoilerConsumerIds: string[] = [];
@@ -384,6 +402,10 @@ function computeConsumption(
     } else if (node.type === 'consumer230v') {
       const watts = readNonNegativeNumber(data?.watts);
       const hours = readNonNegativeNumber(data?.hours);
+      if (isShoreOnlyConsumer230v(node.id, nodes, edges, shoreAcContext)) {
+        shoreAcConsumersWh += watts * hours;
+        continue;
+      }
       if (watts > 0 && hours > maxAcHours) {
         maxAcHours = hours;
       }
@@ -464,6 +486,7 @@ function computeConsumption(
       dcConsumersWh: dcConsumersAh * sysVoltage,
       acConsumersAh,
       acConsumersWh,
+      shoreAcConsumersWh,
       inverterIdleAh,
       inverterIdleWh: inverterIdleAh * sysVoltage,
       waterLoadsAh,
@@ -484,12 +507,26 @@ export function computeBatteryStats(
   precomputedHouseBank?: ReturnType<typeof summarizeHouseBankCapacity>
 ): BatteryStatsResult {
   const averageSystemCurrentA = dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0;
-  const base = precomputedHouseBank ?? summarizeHouseBankCapacity(nodes, { averageSystemCurrentA });
+  const base =
+    precomputedHouseBank ??
+    summarizeHouseBankCapacity(nodes, {
+      averageSystemCurrentA,
+      referenceVoltageV: sysVoltage,
+    });
+  const baseNominalAh =
+    base.hasMixedVoltages && base.nominalCapacityAh === 0 && sysVoltage > 0
+      ? base.nominalEnergyWh / sysVoltage
+      : base.nominalCapacityAh;
+  const baseUsableAh =
+    base.hasMixedVoltages && base.usableCapacityAh === 0 && sysVoltage > 0
+      ? base.usableEnergyWh / sysVoltage
+      : base.usableCapacityAh;
 
   let psNominalAh = 0;
   let psUsableAh = 0;
   let psWeightedDod = 0;
   let psTotalWh = 0;
+  let psUsableWh = 0;
   const psChemistries = new Set<string>();
 
   for (const node of nodes) {
@@ -502,6 +539,7 @@ export function computeBatteryStats(
     const dod = VDE_BATTERY_DOD[chem as keyof typeof VDE_BATTERY_DOD] ?? 0.9;
     const ah = wh / sysVoltage;
     psTotalWh += wh;
+    psUsableWh += wh * dod;
     psNominalAh += ah;
     psUsableAh += ah * dod;
     psWeightedDod += ah * dod;
@@ -510,28 +548,39 @@ export function computeBatteryStats(
 
   if (psNominalAh <= 0) {
     return {
-      nominalCapacityAh: base.nominalCapacityAh,
-      usableCapacityAh: base.usableCapacityAh,
+      nominalCapacityAh: baseNominalAh,
+      usableCapacityAh: baseUsableAh,
+      nominalEnergyWh: base.nominalEnergyWh,
+      usableEnergyWh: base.usableEnergyWh,
       effectiveDod: base.effectiveDod,
       batterySummary: base.batterySummary,
+      hasAmbiguousTopology: base.hasAmbiguousTopology,
+      hasMixedVoltages: base.hasMixedVoltages,
     };
   }
 
-  const nominalCapacityAh = base.nominalCapacityAh + psNominalAh;
-  const usableCapacityAh = base.usableCapacityAh + psUsableAh;
+  const nominalCapacityAh = baseNominalAh + psNominalAh;
+  const usableCapacityAh = baseUsableAh + psUsableAh;
+  const nominalEnergyWh = base.nominalEnergyWh + psTotalWh;
+  const usableEnergyWh = base.usableEnergyWh + psUsableWh;
   const effectiveDod =
     nominalCapacityAh > 0
-      ? (base.nominalCapacityAh * base.effectiveDod + psWeightedDod) / nominalCapacityAh
+      ? (baseNominalAh * base.effectiveDod + psWeightedDod) / nominalCapacityAh
       : base.effectiveDod;
   const psChemLabel = psChemistries.size === 1 ? Array.from(psChemistries)[0]! : 'Mix';
   const psLabel = `${Math.round(psTotalWh)} Wh ${psChemLabel} (Powerstation)`;
-  const batterySummary = base.nominalCapacityAh > 0 ? `${base.batterySummary} + ${psLabel}` : psLabel;
+  const batterySummary =
+    base.nominalEnergyWh > 0 || baseNominalAh > 0 ? `${base.batterySummary} + ${psLabel}` : psLabel;
 
   return {
     nominalCapacityAh,
     usableCapacityAh,
+    nominalEnergyWh,
+    usableEnergyWh,
     effectiveDod,
     batterySummary,
+    hasAmbiguousTopology: base.hasAmbiguousTopology,
+    hasMixedVoltages: base.hasMixedVoltages,
   };
 }
 
@@ -861,6 +910,10 @@ export function calculateEnergyBalance(input: EnergyBalanceInput): EnergyBalance
     netAutonomyDays,
     nominalCapacityAh: battery.nominalCapacityAh,
     usableCapacityAh: battery.usableCapacityAh,
+    nominalEnergyWh: battery.nominalEnergyWh,
+    usableEnergyWh: battery.usableEnergyWh,
+    hasAmbiguousTopology: battery.hasAmbiguousTopology,
+    hasMixedVoltages: battery.hasMixedVoltages,
     batterySummary: battery.batterySummary,
     fiveDaySoc: socPoints,
     firstDodBreachDay,

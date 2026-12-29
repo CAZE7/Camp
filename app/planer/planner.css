@@ -525,6 +525,19 @@
     border-radius: 8px;
   }
 
+  .cable-segment-handle:focus {
+    outline: none;
+  }
+  .cable-segment-handle:focus-visible {
+    outline: 3px solid var(--oxide);
+    outline-offset: 4px;
+    border-radius: 9999px;
+  }
+  .cable-segment-handle:focus-visible .cable-segment-handle__knob {
+    stroke: var(--oxide);
+    stroke-width: 2.5px;
+  }
+
   .react-flow__edgeupdater {
     cursor: grab;
   }
@@ -5118,7 +5131,7 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
   width: 100%;
   min-height: 44px;
   padding: 0.375rem 0.5rem;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--control-border);
   border-radius: 4px;
   background: var(--surface-raised);
   color: var(--text-high);
@@ -5130,7 +5143,7 @@ body:has(.planner-expert-panel--open) .planner-inspector-toggle {
     background-color var(--motion-press) var(--ease-out);
 }
 .insp-field__input:hover:not(:disabled):not(:focus) {
-  border-color: var(--text-low);
+  border-color: var(--text-high);
 }
 .insp-field__input:focus,
 .insp-field__input:focus-visible {

@@ -654,21 +654,21 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 5,
     title: 'Querschnitt der Masseanbindung',
     requirement:
-      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; ein im 230-V-Fahrzeug-/Bootsplan platzierter Massepunkt muss angeschlossen sein.',
+      'Die Anbindung an Chassis/Karosserie muss mindestens 16 mm² aufweisen; jeder 230-V-Fahrzeug- oder Bootsplan erfordert einen platzierten und angeschlossenen Massepunkt.',
     standard: 'CAMP-Modell (AutoWire-Mindestanbindung) + Fachpraxis Potentialausgleich',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
     formalTest:
-      '(Massepunkt vorhanden ∧ AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
+      '(AC-Quelle im Fahrzeug/Boot ⇒ ∃ Massepunkt ∧ ∃ Massekante) ∧ (∀ Kante mit Massepunkt-Endpunkt: A ≥ 16 mm²)',
     abortCriterion:
-      'Unangeschlossener Massepunkt bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
+      'Fehlender oder unangeschlossener Massepunkt bei 230-V-Anlage im Fahrzeug/Boot oder ∃ Massekante < 16 mm² → FAIL (CODE_VIOLATION)',
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe. Fehlt ein Massepunkt komplett, weist NET-003 den PE-Anschluss zur Karosserie als nicht überprüfbar aus.',
+      'Der Wert stammt aus der AutoWire-Vorgabe im Repo; DIN VDE 0100-721 setzt für die Potentialausgleichsleitung im Fahrzeug einen Mindestquerschnitt (in der Sekundärliteratur 4 mm² PE-flexibel) — die 16 mm² sind die konservativere Planungsvorgabe. Bei 230-V-Anlagen im Fahrzeug oder Boot schlägt ein fehlender Massepunkt bereits in GND-001 fehl; NET-003 weist zusätzlich den realen PE-Übergangswiderstand und die Abnahme vor Ort als nicht überprüfbar aus.',
   },
   {
     id: 'RCD-001-rcd-deviation',
@@ -700,13 +700,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     provenance: 'VERIFIED_NORM',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'AC-Insel mit Halbleiterquelle ⇒ residualType ∈ {B} ∨ gerätespezifischer Nachweis',
-    abortCriterion: 'Wechselrichter-Insel mit RCD Typ AC/A → FAIL (CRITICAL_SAFETY)',
+    abortCriterion:
+      'Wechselrichter-Insel mit RCD Typ AC → FAIL (CRITICAL_SAFETY); nicht belegter Typ A/F oder fehlende Typangabe → UNVERIFIABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: CRAFT_CONTEXTS,
     limitation:
-      'Die Zuordnung „Insel ⇒ glatte Gleichfehlerströme möglich“ ist eine konservative Modellannahme. Liegt ein Herstellernachweis („erzeugt keine glatten Gleichfehlerströme“) vor, ist Typ A zulässig — das Feld dafür ist nicht modelliert.',
+      'Die Zuordnung „Insel ⇒ glatte Gleichfehlerströme möglich“ ist eine konservative Modellannahme. Das Feld `rcdProofNoSmoothDc` ist am Wechselrichter-Knoten modelliert und erlaubt einen integrierten RCD Typ A oder F mit Herstellernachweis („erzeugt keine glatten Gleichfehlerströme“); ohne Nachweis oder bei Typ A/F auf AC-Leitungen bleibt der Befund UNVERIFIABLE.',
   },
   {
     id: 'RCD-003-rcd-position',
@@ -758,13 +759,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     provenance: 'VERIFIED_NORM',
     testProvenance: 'MODEL_ASSUMPTION',
     formalTest: 'Z_s(Leitung) + Z_vorgelagert ≤ (2/3)·U_0/I_a',
-    abortCriterion: 'Verdikt `fail` der AC-Bewertung → FAIL (CRITICAL_SAFETY); fehlende Daten → UNPROVABLE',
+    abortCriterion:
+      'Verdikt `fail` oder `breaking-capacity-fail` sowie DC-Sicherung auf 230-V-AC-Leitung → FAIL (CRITICAL_SAFETY); fehlendes Schutzorgan, fehlende Daten, `inverter-limited`, `borderline` oder Annahme-Warnung (`breaking-capacity-reach` / `descriptorAssumed`) → UNVERIFIABLE',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Die vorgelagerte Netzimpedanz ist eine deklarierte Annahme (0,8 Ω bzw. Niederimpedanz-Grenze 0,15 Ω); ein Messwert vor Ort schlägt sie. Wechselrichter-Ausgänge sind elektronisch strombegrenzt und werden als `inverter-limited` geführt, nicht als bestanden.',
+      'Ohne Angabe ist die vorgelagerte Netzimpedanz eine deklarierte Annahme (0,8 Ω bzw. Niederimpedanz-Grenze 0,15 Ω); ein deklarierter `prospectiveIkA`-Messwert an der Einspeisung überschreibt beide Annahmen (`U_0 / prospectiveIkA`). Wechselrichter-Ausgänge sind elektronisch strombegrenzt und werden als `inverter-limited` (UNVERIFIABLE) geführt, nicht als bestanden.',
   },
   {
     id: 'RCD-006-rcd-selectivity',

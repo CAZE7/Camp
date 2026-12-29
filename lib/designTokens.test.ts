@@ -389,6 +389,75 @@ describe('D-1 Marken-Token-Fundament — Kontraste WCAG AA', () => {
   }
 });
 
+describe('WCAG 2.2 — Invertierte Flächen-Tokens (--surface-inverted) & Status-Defaults', () => {
+  const INVERTED_TOKENS = [
+    'surface-inverted',
+    'ink-on-inverted',
+    'ink-on-inverted-muted',
+    'warn-on-inverted',
+    'ok-on-inverted',
+  ] as const;
+
+  const INVERTED_TEXT_TOKENS = [
+    'ink-on-inverted',
+    'ink-on-inverted-muted',
+    'warn-on-inverted',
+    'ok-on-inverted',
+  ] as const;
+
+  const INVERTED_INDICATOR_TOKENS = ['ink-on-inverted', 'warn-on-inverted', 'ok-on-inverted'] as const;
+
+  it.each(INVERTED_TOKENS)('--%s ist in :root und .dark definiert', (name) => {
+    expect(rootTokens.has(name), `--${name} fehlt in :root`).toBe(true);
+    expect(darkTokens.has(name), `--${name} fehlt in .dark`).toBe(true);
+  });
+
+  it('registriert alle invertierten Tokens sowie --color-ok und --color-warn in @theme inline', () => {
+    const themeColors = new Map<string, string>();
+    ast.walkAtRules('theme', (atRule) => {
+      if (!atRule.params.split(/\s+/).includes('inline')) return;
+      atRule.walkDecls((decl) => {
+        if (decl.prop.startsWith('--color-')) {
+          themeColors.set(decl.prop, decl.value.trim());
+        }
+      });
+    });
+
+    const expected: Array<[themeProp: string, token: string]> = [
+      ['--color-surface-inverted', 'surface-inverted'],
+      ['--color-ink-on-inverted', 'ink-on-inverted'],
+      ['--color-ink-on-inverted-muted', 'ink-on-inverted-muted'],
+      ['--color-warn-on-inverted', 'warn-on-inverted'],
+      ['--color-ok-on-inverted', 'ok-on-inverted'],
+      ['--color-ok', 'ok'],
+      ['--color-warn', 'warn'],
+    ];
+
+    for (const [themeProp, token] of expected) {
+      expect(themeColors.get(themeProp), `@theme inline ${themeProp} → var(--${token})`).toBe(
+        `var(--${token})`
+      );
+    }
+  });
+
+  for (const theme of ['hell', 'dunkel'] as const) {
+    const block = theme === 'hell' ? rootTokens : darkTokens;
+
+    it.each(INVERTED_TEXT_TOKENS)(`[${theme}] %s auf surface-inverted ≥ 4,5:1 (WCAG 1.4.3)`, (fg) => {
+      const ratio = contrastRatio(colorOf(block, fg), colorOf(block, 'surface-inverted'));
+      expect(ratio, `--${fg} auf --surface-inverted (${theme})`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(INVERTED_INDICATOR_TOKENS)(
+      `[${theme}] Indikator %s auf surface-inverted ≥ 3:1 (WCAG 1.4.11)`,
+      (fg) => {
+        const ratio = contrastRatio(colorOf(block, fg), colorOf(block, 'surface-inverted'));
+        expect(ratio, `--${fg} auf --surface-inverted (${theme})`).toBeGreaterThanOrEqual(3);
+      }
+    );
+  }
+});
+
 /* ────────────────────────────────────────────────────────────────────────────
  * CSS-first Tailwind v4 (`@theme inline`): Jedes Farbtoken in `@theme inline`
  * verweist direkt auf eine primäre CSS-Variable in `:root` (globals.css oder
@@ -1014,9 +1083,11 @@ describe('§10 B6 — destruktive Farbe nie als gefüllter Knopf', () => {
 describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', () => {
   const SURFACES = ['surface-canvas', 'surface-panel', 'surface-raised'] as const;
 
-  it('--control-border ist in :root und .dark definiert', () => {
+  it('--control-border und --input sind in :root und .dark definiert', () => {
     expect(rootTokens.has('control-border')).toBe(true);
     expect(darkTokens.has('control-border')).toBe(true);
+    expect(rootTokens.has('input')).toBe(true);
+    expect(darkTokens.has('input')).toBe(true);
   });
 
   for (const theme of ['hell', 'dunkel'] as const) {
@@ -1024,6 +1095,11 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     it.each(SURFACES)(`[${theme}] --control-border auf --%s ≥ 3:1 (WCAG 1.4.11)`, (surface) => {
       const ratio = contrastRatio(colorOf(block, 'control-border'), colorOf(block, surface));
       expect(ratio, `--control-border auf --${surface} (${theme})`).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(SURFACES)(`[${theme}] --input auf --%s ≥ 3:1 (WCAG 1.4.11)`, (surface) => {
+      const ratio = contrastRatio(colorOf(block, 'input'), colorOf(block, surface));
+      expect(ratio, `--input auf --${surface} (${theme})`).toBeGreaterThanOrEqual(3);
     });
 
     it(`[${theme}] Switch deaktiviert: Thumb (--control-border) auf Spur (--surface-raised) ≥ 3:1 (WCAG 1.4.11)`, () => {
@@ -1047,18 +1123,23 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     });
   }
 
-  it('verbietet border-rule auf Formularfeldern (<input>, <select>, DecimalInput, SelectTrigger, SwitchPrimitive.Root)', () => {
+  it('verbietet kontrastarme Rahmen-Tokens (border-border, border-rule, border-rule-strong, hover:border-rule-strong) auf Formularfeldern', () => {
     const ROOTS = ['app', 'components'] as const;
     const IGNORED = /\.(test|spec|stories)\.[jt]sx?$/;
     const CONTROL_TAGS = new Set([
       'input',
       'select',
+      'textarea',
+      'Input',
+      'NativeSelect',
       'DecimalInput',
+      'RadioCardOption',
       'SelectTrigger',
       'SelectPrimitive.Trigger',
       'SwitchPrimitive.Root',
     ]);
-    const BORDER_RULE_CLASS = /(?:^|[\s"'`:])border-rule(?=$|[\s"'`/])/;
+    const FORBIDDEN_BORDER_CLASS =
+      /(?:^|[\s"'`])((?:hover:)?border-rule-strong|(?:[a-z-]+:)?border-border|(?:[a-z-]+:)?border-rule)(?=$|[\s"'`/])/;
     const offenders: string[] = [];
 
     const walkFiles = (dir: string): string[] => {
@@ -1091,10 +1172,11 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
               for (const prop of node.attributes.properties) {
                 if (ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'className' && prop.initializer) {
                   const text = prop.initializer.getText(sf);
-                  if (BORDER_RULE_CLASS.test(text)) {
+                  const match = text.match(FORBIDDEN_BORDER_CLASS);
+                  if (match) {
                     const { line } = sf.getLineAndCharacterOfPosition(prop.getStart(sf));
                     offenders.push(
-                      `${file}:${line + 1} <${tagName}> nutzt border-rule statt border-control-border`
+                      `${file}:${line + 1} <${tagName}> nutzt ${match[1]} statt border-control-border`
                     );
                   }
                 }
@@ -1107,7 +1189,10 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
       }
     }
 
-    expect(offenders, `Formularfelder mit border-rule (WCAG 1.4.11):\n${offenders.join('\n')}`).toEqual([]);
+    expect(
+      offenders,
+      `Formularfelder mit kontrastarmem Rahmen-Token (WCAG 1.4.11):\n${offenders.join('\n')}`
+    ).toEqual([]);
   });
 
   it('erzwingt kontrastreiche Kanten- und Thumb-Tokens auf SwitchPrimitive.Root und SwitchPrimitive.Thumb', () => {

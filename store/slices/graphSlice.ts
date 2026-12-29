@@ -35,7 +35,6 @@ import {
 import { newEntityId } from '../../lib/id';
 import type { NodeDataPatch } from '../../components/nodes/types';
 import { getSystemVoltage } from '../../lib/vde-standards';
-import { solarVmpOf } from '../../lib/solar';
 import { DEFAULT_SOLAR_REGION_ID, isSolarMonth, isSolarRegionId } from '../../lib/solarIrradiance';
 import { performAutoWiring, relevantCumulativeDrop } from '../../lib/autoWire';
 import { pruneConduitNodes } from '../../lib/conduitAssignments';
@@ -52,6 +51,7 @@ import {
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
+  resolveSolarHandoffTarget,
 } from '../../lib/sizingHandoffPlanner';
 import { vehicleTemplates } from '../../lib/vehicleTemplates';
 import {
@@ -1145,6 +1145,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   alignSelectedNodes: (mode: AlignMode) => {
     const current = get();
     if (current.readOnlyShare) return;
+    if (current.viewMode !== 'water' && current.planView === 'circuits') return;
     const isWater = current.viewMode === 'water';
     const domainNodes = isWater ? current.waterNodes : current.nodes;
     const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
@@ -1169,6 +1170,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
   distributeSelectedNodes: (mode: DistributeMode) => {
     const current = get();
     if (current.readOnlyShare) return;
+    if (current.viewMode !== 'water' && current.planView === 'circuits') return;
     const isWater = current.viewMode === 'water';
     const domainNodes = isWater ? current.waterNodes : current.nodes;
     const selectedIds = new Set(current.selectedNodes.map((node) => node.id));
@@ -2064,10 +2066,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     const { nodes, edges } = current;
 
     // ── DIAGNOSTIC: State A (initialer Plan vor AutoWire) ──
-    recordInitialState(
-      nodes as unknown as Parameters<typeof recordInitialState>[0],
-      edges as unknown as Parameters<typeof recordInitialState>[1]
-    );
+    recordInitialState(nodes, edges);
 
     const result = performAutoWiring(nodes, edges, {
       vehicleTemplateId: get().vehicleTemplateId,
@@ -2139,10 +2138,7 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
     });
 
     // ── DIAGNOSTIC: State B (nach AutoWire + Platzierung, vor Routing) ──
-    recordPostAutoWireState(
-      preview.nodes as unknown as Parameters<typeof recordPostAutoWireState>[0],
-      preview.edges as unknown as Parameters<typeof recordPostAutoWireState>[1]
-    );
+    recordPostAutoWireState(preview.nodes, preview.edges);
 
     requestAutoFit();
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
@@ -2782,34 +2778,30 @@ export const createGraphSlice: PlannerSlice<GraphSlice> = (set, get) => ({
         ? solarTarget.vehicleId
         : null;
     if (solarTarget) {
-      const existingSolar = nextNodes.find((n) => n.type === 'solar');
-      if (existingSolar) {
-        const vmp = Number(solarVmpOf(existingSolar));
-        const amps = Math.round((solarTarget.watts / vmp) * 10) / 10;
+      const solarResolution = resolveSolarHandoffTarget(nextNodes, solarTarget.watts);
+      if (solarResolution.targetNode) {
+        const targetId = solarResolution.targetNode.id;
         nextNodes = nextNodes.map((n) =>
-          n.id === existingSolar.id
+          n.id === targetId
             ? {
                 ...n,
                 data: {
                   ...n.data,
-                  watts: solarTarget.watts,
-                  vmp,
-                  voltage: undefined,
-                  amps,
+                  ...solarResolution.dataPatch,
                 },
               }
             : n
         );
-        updatedNodeIds.push(existingSolar.id);
+        updatedNodeIds.push(targetId);
       } else {
         const created = buildElectricNode(
           'solar',
           'Solarmodul',
           { x: 100, y: 40 },
           {
-            watts: solarTarget.watts,
-            vmp: 18,
-            amps: Math.round((solarTarget.watts / 18) * 10) / 10,
+            watts: solarResolution.watts,
+            vmp: solarResolution.vmp,
+            amps: solarResolution.amps,
           }
         );
         nextNodes = nextNodes.concat(created);

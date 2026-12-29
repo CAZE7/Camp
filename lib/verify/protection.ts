@@ -33,9 +33,9 @@ import type { PassContext } from './context';
 import { auditEvent, checkOrNotApplicable, passedCheck } from './events';
 import { labelOfNode } from './graph';
 import { RCD_SELECTIVITY_RATIO_HEURISTIC } from './physics';
-import { sortedCables, upstreamChain } from './pathSearch';
+import { cachedUpstreamChain, portGraphFor, sortedCables } from './pathSearch';
 import { checkAcModelScope } from './acScope';
-import { buildPortGraph, type PortGraph } from './topology';
+import type { PortGraph } from './topology';
 import type {
   AuditEvent,
   AuditEventDetails,
@@ -415,7 +415,7 @@ function acSupplyPaths(
  * Verbraucher — und ausgewertet, ob ein FI auf DIESEM Pfad liegt.
  */
 export function analyseAcProtectionChains(context: PassContext): AcProtectionChain[] {
-  const portGraph = buildPortGraph(context.graph);
+  const portGraph = portGraphFor(context);
   const portsByNode = buildPortsByNode(portGraph);
   const supplies = acSupplies(context);
   const sourceIds = new Set(supplies.map((supply) => supply.nodeId));
@@ -656,7 +656,7 @@ function discoverInverterAcIslands(context: PassContext): InverterAcIsland[] {
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   if (inverters.length === 0) return [];
 
-  const portGraph = buildPortGraph(context.graph);
+  const portGraph = portGraphFor(context);
   const loads = new Set(acLoadNodes(context));
   const islands: InverterAcIsland[] = [];
 
@@ -1004,7 +1004,7 @@ export function checkLoopImpedance(context: PassContext): CheckResult {
   if (acCables.length === 0) return passedCheck(ruleId, 0);
 
   const nodeById = new Map(context.nodes.map((node) => [node.id, node]));
-  const portGraph = buildPortGraph(context.graph);
+  const portGraph = portGraphFor(context);
   const portsByNode = buildPortsByNode(portGraph);
   const supplies = acSupplies(context);
   const sourceIds = new Set(supplies.map((supply) => supply.nodeId));
@@ -1158,7 +1158,6 @@ export function prospectiveIkOf(data: Record<string, unknown> | undefined): numb
 
 export function checkRcdSelectivity(context: PassContext): CheckResult {
   const ruleId = 'RCD-006-rcd-selectivity' as const;
-  const portGraph = buildPortGraph(context.graph);
   const events: AuditEvent[] = [];
   let evaluated = 0;
 
@@ -1167,7 +1166,7 @@ export function checkRcdSelectivity(context: PassContext): CheckResult {
     const downstreamRcds = cable.protections.filter(isRcdPlacement);
     if (downstreamRcds.length === 0) continue;
 
-    const chain = upstreamChain(context.graph, portGraph, cable);
+    const chain = cachedUpstreamChain(context, cable);
     const upstreamRcds = chain.devices
       .filter((entry): entry is typeof entry & { placement: RcdPlacement } => isRcdPlacement(entry.placement))
       .sort((a, b) => {
@@ -1219,7 +1218,6 @@ export function checkChassisBond(context: PassContext): CheckResult {
       .filter((component) => component.behavior.kind === 'REFERENCE')
       .map((component) => component.nodeId)
   );
-  if (groundNodes.size === 0) return passedCheck(ruleId, 0);
 
   const isCraftOrVehicle = context.options.context === 'VEHICLE' || context.options.context === 'MARINE';
   const acSources = [...context.graph.components.values()]
@@ -1230,6 +1228,31 @@ export function checkChassisBond(context: PassContext): CheckResult {
     )
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   const requiresChassisBond = isCraftOrVehicle && acSources.length > 0;
+
+  if (groundNodes.size === 0) {
+    if (!requiresChassisBond) return passedCheck(ruleId, 0);
+    const sourceLabels = acSources.map((source) => labelOfNode(context.graph, source.nodeId)).join(', ');
+    const message = `230-V-Anlage (${sourceLabels}) ohne Massepunkt: Im Plan existiert kein Massepunkt für die vorgeschriebene Anbindung an die Fahrzeug- bzw. Bootsmasse.`;
+    return checkOrNotApplicable(
+      ruleId,
+      [
+        auditEvent({
+          ruleId,
+          entity: { kind: 'system', id: 'chassis-bond' },
+          severity: 'CODE_VIOLATION',
+          calculatedValue: 0,
+          allowedLimit: CHASSIS_BOND_MIN_MM2,
+          unit: 'mm²',
+          message,
+          autoFixRemedy: `Massepunkt-Knoten im Plan platzieren und mit mindestens ${CHASSIS_BOND_MIN_MM2} mm² an den gemeinsamen Minus-/PE-Potentialausgleich anbinden.`,
+          counterexample: acSources.map(
+            (source) => `${labelOfNode(context.graph, source.nodeId)} (ohne Massepunkt)`
+          ),
+        }),
+      ],
+      1
+    );
+  }
 
   const bondCables = sortedCables(context.graph).filter(
     (cable) => groundNodes.has(cable.from.nodeId) || groundNodes.has(cable.to.nodeId)

@@ -38,7 +38,7 @@ export function SidebarSearch({ value, onChange, onEnter }: SidebarSearchProps) 
             onChange('');
           }
         }}
-        className="focus:border-accent-line focus-visible:ring-accent-line min-h-11 w-full border border-rule-strong bg-surface-raised pr-12 pl-8 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2"
+        className="focus:border-accent-line focus-visible:ring-accent-line min-h-11 w-full border border-control-border bg-surface-raised pr-12 pl-8 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2"
       />
       {value && (
         <button

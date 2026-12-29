@@ -872,7 +872,7 @@ describe('checkStructuredData', () => {
     expect(findings.map((finding) => finding.rule)).toContain('json-ld-haspart');
   });
 
-  it('akzeptiert DataCatalog als sharedSiteType und prüft Pflichtfelder sowie verschachtelte Datasets inkl. license, version und dateModified', () => {
+  it('prüft DataCatalog auf Katalog-Routen inkl. Pflichtfelder und weist DataCatalog auf Nicht-Katalog-Routen zurück', () => {
     const datasetUrl = `${ORIGIN}${BASE}/data/capabilities.json`;
     const spdxLicense = 'https://spdx.org/licenses/ISC.html';
     const validCatalog = graph([
@@ -918,8 +918,45 @@ describe('checkStructuredData', () => {
       checkStructuredData('f', validCatalog, {
         origin: ORIGIN,
         basePath: BASE,
-        expectedTypes: ['WebPage'],
+        expectedTypes: ['WebPage', 'DataCatalog'],
         expectedDatasetUrls: [datasetUrl],
+      })
+    ).toEqual([]);
+
+    // Non-catalog indexable route: DataCatalog without inventory declaration triggers json-ld-inventar.
+    expect(
+      checkStructuredData('f', validCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['WebPage'],
+      }).map((f) => f.rule)
+    ).toContain('json-ld-inventar');
+
+    // Non-catalog route with forbidDataCatalog: rejects DataCatalog via json-ld-datacatalog.
+    expect(
+      checkStructuredData('f', validCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        forbidDataCatalog: true,
+      }).map((f) => f.rule)
+    ).toContain('json-ld-datacatalog');
+
+    // Non-catalog route without DataCatalog passes with forbidDataCatalog.
+    const pageWithoutCatalog = graph([
+      {
+        '@type': 'WebPage',
+        url: `${ORIGIN}${BASE}/seite/`,
+        name: 'Überschrift',
+        description: 'Beschreibung.',
+        isPartOf: { '@id': `${ORIGIN}${BASE}/#website` },
+      },
+    ]);
+    expect(
+      checkStructuredData('f', pageWithoutCatalog, {
+        origin: ORIGIN,
+        basePath: BASE,
+        expectedTypes: ['WebPage'],
+        forbidDataCatalog: true,
       })
     ).toEqual([]);
 
@@ -936,7 +973,7 @@ describe('checkStructuredData', () => {
       checkStructuredData('f', validCatalog, {
         origin: ORIGIN,
         basePath: BASE,
-        expectedTypes: ['WebPage'],
+        expectedTypes: ['WebPage', 'DataCatalog'],
         expectedDatasetUrls: [datasetUrl, `${ORIGIN}${BASE}/data/templates.json`],
       }).map((f) => f.rule)
     ).toContain('json-ld-datacatalog');

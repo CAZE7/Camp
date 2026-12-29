@@ -1087,6 +1087,208 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
       true
     );
   });
+
+  it('PWR-001: schließt rein landstromgespeiste 230-V-Lasten aus der Batteriebilanz aus (Reproduktionsplan)', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbau',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('led1', 'consumer', { label: 'LED', watts: 12.8, hours: 2 }),
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('heater230', 'consumer230v', { label: 'Heizlüfter', watts: 2000, hours: 2 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-heater', 'shore1', 'plus', 'heater230', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 3,
+        }),
+      ],
+    };
+
+    const check = checkEnergyBalance(contextOf(plan));
+    expect(check.status).toBe('PASS');
+    expect(check.events).toEqual([]);
+  });
+
+  it('PWR-001: unterscheidet bei verriegelter ATS und Mischplänen zwischen Landstrom- und WR-gestützten 230-V-Lasten', () => {
+    const baseNodes = [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbau',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      fixtureNode('inv1', 'inverter', { label: 'WR', continuousPower: 2500, efficiency: 90 }),
+      fixtureNode('ats1', 'transferSwitch', { label: 'ATS', interlocked: true, transferSwitchAmps: 16 }),
+      fixtureNode('heater230', 'consumer230v', { label: 'Heizlüfter', watts: 2000, hours: 2 }),
+    ];
+
+    // ATS mit Landstrom + WR → 2000 W * 2 h / 0,9 / 12,8 V = 347,2 Ah > ~90 Ah → FAIL
+    const atsWithInv = checkEnergyBalance(
+      contextOf({
+        nodes: baseNodes,
+        edges: [
+          fixtureEdge('e1', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+          fixtureEdge('e2', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+          fixtureEdge('e3', 'ats1', 'ac_out', 'heater230', 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+        ],
+      })
+    );
+    expect(atsWithInv.status).toBe('FAIL');
+
+    // ATS nur mit Landstrom → ausgeschlossen → PASS
+    const atsShoreOnly = checkEnergyBalance(
+      contextOf({
+        nodes: baseNodes,
+        edges: [
+          fixtureEdge('e1', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+          fixtureEdge('e3', 'ats1', 'ac_out', 'heater230', 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+        ],
+      })
+    );
+    expect(atsShoreOnly.status).toBe('PASS');
+
+    // Mischplan: Landstrom-Heizer ausgeschlossen, WR-Kaffeemaschine (1000 W * 1 h / 0,9 = 86,8 Ah < ~90 Ah) passt noch
+    const mixedPlan = checkEnergyBalance(
+      contextOf({
+        nodes: [
+          baseNodes[0]!,
+          baseNodes[1]!,
+          baseNodes[2]!,
+          fixtureNode('heater-shore', 'consumer230v', {
+            label: 'Heizlüfter',
+            watts: 2000,
+            hours: 2,
+            acSourceId: 'shore1',
+          }),
+          fixtureNode('coffee', 'consumer230v', { label: 'Kaffeemaschine', watts: 900, hours: 1 }),
+        ],
+        edges: [
+          fixtureEdge('e-inv-coffee', 'inv1', 'plus', 'coffee', 'plus', {
+            edgeDomain: 'AC_230V',
+            crossSection: 2.5,
+            length: 2,
+          }),
+        ],
+      })
+    );
+    expect(mixedPlan.status).toBe('PASS');
+  });
+
+  it('PWR-001: meldet UNVERIFIABLE und prüft konservativ gegen eine Einzelbatterie bei zwei undeklarierten Aufbaubatterien', () => {
+    // Zwei undeklarierte 100-Ah-12,8-V-Batterien → konservativ 100 Ah (~90 Ah ≈ 1152 Wh nutzbar).
+    // Tagesbedarf 1500 Wh würde bei naiver 200-Ah-Addition bestehen, muss aber konservativ FAIL + UNVERIFIABLE liefern.
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie 1',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bat2', 'battery', {
+          label: 'Aufbaubatterie 2',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 150, hours: 10 }), // 1500 Wh
+      ],
+      edges: [],
+    };
+    const check = checkEnergyBalance(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(
+      check.events.some(
+        (e) => e.kind === 'UNVERIFIABLE' && e.message.includes('Verschaltung mehrerer Aufbaubatterien')
+      )
+    ).toBe(true);
+    expect(check.events.some((e) => e.kind === 'VIOLATION')).toBe(true);
+  });
+
+  it('PWR-001: meldet UNVERIFIABLE und prüft gegen das Wh-Budget bei gemischten Bankspannungen (12,8 V + 25,6 V)', () => {
+    // 12,8 V 100 Ah (1280 Wh) + 25,6 V 100 Ah (2560 Wh) = 3840 Wh nominal, ~3456 Wh nutzbar.
+    // 3000 Wh Tagesbedarf liegt unter 3456 Wh → kein VIOLATION, aber UNVERIFIABLE-Hinweis wegen gemischter Spannungen.
+    const withinBudget: FixturePlan = {
+      nodes: [
+        fixtureNode('bat12', 'battery', {
+          label: 'Bank 12V',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'bank-12v',
+          bankTopology: 'single',
+        }),
+        fixtureNode('bat24', 'battery', {
+          label: 'Bank 24V',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 25.6,
+          bankId: 'bank-24v',
+          bankTopology: 'single',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 300, hours: 10 }), // 3000 Wh
+      ],
+      edges: [],
+    };
+    const okCheck = checkEnergyBalance(contextOf(withinBudget));
+    expect(okCheck.status).toBe('UNPROVABLE');
+    expect(
+      okCheck.events.some(
+        (e) => e.kind === 'UNVERIFIABLE' && e.message.includes('unterschiedliche Nennspannungen')
+      )
+    ).toBe(true);
+    expect(okCheck.events.some((e) => e.kind === 'VIOLATION')).toBe(false);
+
+    // 4000 Wh Tagesbedarf übersteigt 3456 Wh → FAIL mit Wh-Einheit + UNVERIFIABLE-Hinweis.
+    const overBudget: FixturePlan = {
+      nodes: [
+        ...withinBudget.nodes.slice(0, 2),
+        fixtureNode('load1', 'consumer', { label: 'Große Last', watts: 400, hours: 10 }), // 4000 Wh
+      ],
+      edges: [],
+    };
+    const failCheck = checkEnergyBalance(contextOf(overBudget));
+    expect(failCheck.status).toBe('FAIL');
+    expect(
+      failCheck.events.some(
+        (e) => e.kind === 'UNVERIFIABLE' && e.message.includes('unterschiedliche Nennspannungen')
+      )
+    ).toBe(true);
+    expect(failCheck.events.some((e) => e.kind === 'VIOLATION' && e.unit === 'Wh')).toBe(true);
+  });
 });
 
 describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {

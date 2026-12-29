@@ -27,7 +27,8 @@ import {
   type TerminalKind,
   type TerminalSpec,
 } from '../../../lib/domain/terminals';
-import { getCableCurrents } from '../../../lib/electricalGraph/currentFlow';
+import { getCableCurrents, type CableCurrentModel } from '../../../lib/electricalGraph/currentFlow';
+import type { DcVoltageIslandModel } from '../../../lib/electricalGraph/dcVoltageIslands';
 import { summarizeHouseBankCapacity } from '../../../lib/electricalGraph/houseBankCapacity';
 import { calculateEnergyBalance } from '../../../lib/energyBalance';
 import {
@@ -39,7 +40,7 @@ import {
   type SolarRegionId,
 } from '../../../lib/solarIrradiance';
 import type { PlannerError } from '../../../lib/planner/plannerError';
-import { PX_PER_METER } from '../../../lib/units';
+import { PX_PER_METER, volts } from '../../../lib/units';
 import { getSystemVoltage, isStarterBatteryNode } from '../../../lib/vde-standards';
 import { resolveWaterPipeType, WATER_PIPE_TYPE_LABELS, type WaterPipeType } from '../../../lib/water';
 import type { CableEdgeData } from '../../edges/CableEdge';
@@ -167,6 +168,7 @@ export interface CableScheduleRow {
   toPolarity?: string;
   domain: 'DC_12V' | 'AC_230V' | 'Solar';
   displayVoltageV?: number;
+  voltageUnverifiable?: boolean;
   currentA: number;
   lengthM: number;
   lengthSource: LengthSource;
@@ -174,7 +176,7 @@ export interface CableScheduleRow {
   crossSectionMm2: number;
   recommendedCrossSectionMm2: number;
   undersized: boolean;
-  voltageDropPercent: number;
+  voltageDropPercent: number | null;
   hasDropError: boolean;
   fuseLabel: string;
   fuseSizeA?: number;
@@ -453,6 +455,38 @@ export interface BuildCableScheduleOptions {
   routeOf?: RouteLookup;
   plannerErrors?: readonly PlannerError[];
   pathDropVoltsOf?: (nodeId: string) => number;
+  dcVoltageIslands?: DcVoltageIslandModel;
+  currentModel?: CableCurrentModel;
+}
+
+type EdgeDcVoltageResolution =
+  | { readonly status: 'resolved'; readonly voltageV: number }
+  | { readonly status: 'voltage-conflict' | 'unassigned-bank-topology'; readonly voltageV: null };
+
+function resolveScheduleEdgeDcVoltage(
+  edgeId: string,
+  dcVoltageIslands: DcVoltageIslandModel,
+  currentModel: CableCurrentModel,
+  fallbackSystemVoltageV: number
+): EdgeDcVoltageResolution {
+  const islandId = dcVoltageIslands.islandIdByEdgeId.get(edgeId);
+  if (islandId !== undefined) {
+    const island = dcVoltageIslands.islandById.get(islandId);
+    if (island) {
+      if (island.status === 'voltage-conflict' || island.status === 'unassigned-bank-topology') {
+        return { status: island.status, voltageV: null };
+      }
+      const nominal = island.nominalVoltageV;
+      if (typeof nominal === 'number' && Number.isFinite(nominal) && nominal > 0) {
+        return { status: 'resolved', voltageV: nominal };
+      }
+    }
+  }
+  const modelVoltage = currentModel.byEdgeId.get(edgeId)?.voltage;
+  if (typeof modelVoltage === 'number' && Number.isFinite(modelVoltage) && modelVoltage > 0) {
+    return { status: 'resolved', voltageV: modelVoltage };
+  }
+  return { status: 'resolved', voltageV: fallbackSystemVoltageV };
 }
 
 /**
@@ -473,18 +507,20 @@ export function buildCableSchedule(
   const edgesList = [...edges];
   const nodesMap = new Map(nodesList.map((n) => [n.id, n]));
   const designators = designatorMapFor(nodesList.map((n) => ({ id: n.id, type: n.type ?? null })));
-  const dcSystemVoltage = getSystemVoltage(nodesList);
-  const displayVoltageV = getDisplaySystemVoltage(nodesList);
-  const currentsByEdgeId = getCableCurrents(nodesList, edgesList).byEdgeId;
+  const fallbackSystemVoltageV = Number(getSystemVoltage(nodesList));
+  const currentModel = options.currentModel ?? getCableCurrents(nodesList, edgesList);
+  const dcVoltageIslands = options.dcVoltageIslands ?? currentModel.dcVoltageIslands;
+  const currentsByEdgeId = currentModel.byEdgeId;
   const dropCache = new Map<string, number>();
-  const resolveCumulativeDropVolts = (sourceNodeId: string): number => {
+  const resolveCumulativeDropVolts = (sourceNodeId: string, islandVoltageV: number): number => {
     if (pathDropVoltsOf) return pathDropVoltsOf(sourceNodeId);
-    const cached = dropCache.get(sourceNodeId);
+    const cacheKey = `${sourceNodeId}:${islandVoltageV}`;
+    const cached = dropCache.get(cacheKey);
     if (cached !== undefined) return cached;
     const computed = Number(
-      relevantCumulativeDrop(sourceNodeId, nodesMap, edgesList, nodesList, dcSystemVoltage)
+      relevantCumulativeDrop(sourceNodeId, nodesMap, edgesList, nodesList, volts(islandVoltageV))
     );
-    dropCache.set(sourceNodeId, computed);
+    dropCache.set(cacheKey, computed);
     return computed;
   };
   const errorByEdgeId = new Map<string, PlannerError>();
@@ -518,6 +554,13 @@ export function buildCableSchedule(
       lengthIsAssumption
     );
 
+    const edgeDcVoltage = resolveScheduleEdgeDcVoltage(
+      edge.id,
+      dcVoltageIslands,
+      currentModel,
+      fallbackSystemVoltageV
+    );
+
     const evaluation = evaluateCableEdge({
       edge,
       sourceNode,
@@ -526,19 +569,36 @@ export function buildCableSchedule(
       edges: edgesList,
       routeLengthPx: routed?.length,
       operatingCurrent: currentsByEdgeId.get(edge.id)?.operatingCurrent ?? 0,
-      dcSystemVoltage: Number(dcSystemVoltage),
+      dcSystemVoltage: edgeDcVoltage.voltageV,
       resolvedLengthMeters: lengthInfo.meters,
     });
     const domain = evaluation.edgeDomain;
-    const cumulativeDropVolts = domain === 'DC_12V' ? resolveCumulativeDropVolts(edge.source) : 0;
-    const { totalDropPercentage, hasDropError } = hasVoltageDropError({
-      isAC: evaluation.isAC,
-      I: evaluation.I,
-      length: evaluation.length,
-      crossSection: evaluation.crossSection,
-      sysVoltage: evaluation.sysVoltage,
-      cumulativeDropVolts,
-    });
+    const isDcVoltageUnverifiable = domain === 'DC_12V' && edgeDcVoltage.voltageV === null;
+    const rowDisplayVoltageV =
+      domain === 'DC_12V' && edgeDcVoltage.voltageV !== null
+        ? normalizeDisplayVoltage(edgeDcVoltage.voltageV)
+        : undefined;
+    let voltageDropPercent: number | null;
+    let hasDropError: boolean;
+    if (isDcVoltageUnverifiable) {
+      voltageDropPercent = null;
+      hasDropError = false;
+    } else {
+      const cumulativeDropVolts =
+        domain === 'DC_12V' && edgeDcVoltage.voltageV !== null
+          ? resolveCumulativeDropVolts(edge.source, edgeDcVoltage.voltageV)
+          : 0;
+      const dropResult = hasVoltageDropError({
+        isAC: evaluation.isAC,
+        I: evaluation.I,
+        length: evaluation.length,
+        crossSection: evaluation.crossSection,
+        sysVoltage: evaluation.sysVoltage,
+        cumulativeDropVolts,
+      });
+      voltageDropPercent = Math.round(dropResult.totalDropPercentage * 100) / 100;
+      hasDropError = dropResult.hasDropError;
+    }
 
     const fuse = formatScheduleFuseLabel(edge, sourceNode, targetNode, domain);
     const fromDesignator = resolvedDesignator(
@@ -577,8 +637,15 @@ export function buildCableSchedule(
     const edgeError = errorByEdgeId.get(edge.id);
     const warningReasons: string[] = [];
     if (edgeError) warningReasons.push(edgeError.message);
-    if (hasDropError) {
-      warningReasons.push(`Spannungsfall ${totalDropPercentage.toFixed(2).replace('.', ',')} %`);
+    if (isDcVoltageUnverifiable) {
+      warningReasons.push(
+        edgeDcVoltage.status === 'voltage-conflict'
+          ? 'Spannungskonflikt in der DC-Insel (Spannungsfall nicht prüfbar)'
+          : 'Batteriebank-Verschaltung ungeklärt (Spannungsfall nicht prüfbar)'
+      );
+    }
+    if (hasDropError && voltageDropPercent !== null) {
+      warningReasons.push(`Spannungsfall ${voltageDropPercent.toFixed(2).replace('.', ',')} %`);
     }
     if (evaluation.undersized) {
       warningReasons.push(
@@ -610,7 +677,8 @@ export function buildCableSchedule(
       ...(toDesignator ? { toDesignator } : {}),
       ...(toPolarity ? { toPolarity } : {}),
       domain,
-      ...(domain === 'DC_12V' ? { displayVoltageV } : {}),
+      ...(rowDisplayVoltageV !== undefined ? { displayVoltageV: rowDisplayVoltageV } : {}),
+      ...(isDcVoltageUnverifiable ? { voltageUnverifiable: true } : {}),
       currentA: Math.round(evaluation.I * 10) / 10,
       lengthM: Math.round(lengthInfo.meters * 100) / 100,
       lengthSource: lengthInfo.source,
@@ -618,7 +686,7 @@ export function buildCableSchedule(
       crossSectionMm2: evaluation.crossSection,
       recommendedCrossSectionMm2: evaluation.recommendedCrossSection,
       undersized: evaluation.undersized,
-      voltageDropPercent: Math.round(totalDropPercentage * 100) / 100,
+      voltageDropPercent,
       hasDropError,
       fuseLabel: fuse.fuseLabel,
       ...(fuse.fuseSizeA !== undefined ? { fuseSizeA: fuse.fuseSizeA } : {}),
@@ -640,6 +708,8 @@ let cachedScheduleRevision = -1;
 let cachedScheduleNodeCount = -1;
 let cachedScheduleEdgeCount = -1;
 let cachedScheduleErrors: readonly PlannerError[] | null = null;
+let cachedScheduleIslands: DcVoltageIslandModel | null = null;
+let cachedScheduleCurrentModel: CableCurrentModel | null = null;
 let cachedScheduleResult: CableScheduleRow[] = [];
 
 const EMPTY_PLANNER_ERRORS: readonly PlannerError[] = [];
@@ -659,11 +729,15 @@ export function getMemoizedCableSchedule(
   const errorsMatch =
     cachedScheduleErrors === plannerErrors ||
     (cachedScheduleErrors !== null && cachedScheduleErrors.length === 0 && plannerErrors.length === 0);
+  const islandsOption = options.dcVoltageIslands ?? null;
+  const currentModelOption = options.currentModel ?? null;
   if (
     cachedScheduleRevision === electricalRevision &&
     cachedScheduleNodeCount === nodes.length &&
     cachedScheduleEdgeCount === edges.length &&
     errorsMatch &&
+    cachedScheduleIslands === islandsOption &&
+    cachedScheduleCurrentModel === currentModelOption &&
     options.routeOf === undefined &&
     options.pathDropVoltsOf === undefined
   ) {
@@ -675,6 +749,8 @@ export function getMemoizedCableSchedule(
     cachedScheduleNodeCount = nodes.length;
     cachedScheduleEdgeCount = edges.length;
     cachedScheduleErrors = plannerErrors;
+    cachedScheduleIslands = islandsOption;
+    cachedScheduleCurrentModel = currentModelOption;
     cachedScheduleResult = result;
   }
   return result;
@@ -1214,6 +1290,8 @@ export function bomToJson(bom: BomData): string {
     ...(row.toDesignator ? { toDesignator: row.toDesignator } : {}),
     ...(row.toPolarity ? { toPolarity: row.toPolarity } : {}),
     domain: row.domain,
+    ...(row.displayVoltageV !== undefined ? { displayVoltageV: row.displayVoltageV } : {}),
+    ...(row.voltageUnverifiable ? { voltageUnverifiable: true } : {}),
     currentA: row.currentA,
     lengthM: Number(row.lengthM.toFixed(1)),
     crossSectionMm2: row.crossSectionMm2,
@@ -1359,7 +1437,8 @@ export function bomToCsv(bom: BomData, stamp: { planFingerprint: string; documen
     });
   }
   (bom.cableSchedule ?? []).forEach((row) => {
-    const dropText = `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %`;
+    const dropText =
+      row.voltageDropPercent === null ? '—' : `${row.voltageDropPercent.toFixed(2).replace('.', ',')} %`;
     const details = `${row.currentA} A · ΔU ${dropText} · Sicherung ${row.fuseLabel} · ${row.terminationSummary}`;
     const fromText = formatScheduleEndpoint(row.fromLabel, row.fromDesignator, row.fromPolarity);
     const toText = formatScheduleEndpoint(row.toLabel, row.toDesignator, row.toPolarity);
@@ -1465,6 +1544,12 @@ export interface ForumMarkdownMetrics {
   /** Exakte Nennspannung (z. B. 12,8 / 25,6 / 51,2 V) für die Ah/Tag-Rechnung. */
   nominalVoltage?: number;
   batteryCapacityAh?: number;
+  /** Gesamte Nennenergie der Aufbaubatterien in Wh (auch bei gemischten Bankspannungen genau). */
+  batteryEnergyWh?: number;
+  /** `true`, wenn mehrere Aufbaubatterien ohne festgelegte Verschaltung vorliegen. */
+  hasAmbiguousTopology?: boolean;
+  /** `true`, wenn Aufbaubatterien unterschiedliche Nennspannungen haben. */
+  hasMixedVoltages?: boolean;
   solarWatts?: number;
   inverterWatts?: number;
   dailyConsumptionWh?: number;
@@ -1511,7 +1596,9 @@ export function computeForumMetrics(
 ): ForumMarkdownMetrics {
   const nominalVoltage = Number(getSystemVoltage(nodes as Node[]));
   const systemVoltage = normalizeDisplayVoltage(nominalVoltage);
-  const { nominalCapacityAh: batteryCapacityAh } = summarizeHouseBankCapacity(nodes);
+  const houseBank = summarizeHouseBankCapacity(nodes);
+  const batteryCapacityAh = houseBank.nominalCapacityAh;
+  const batteryEnergyWh = houseBank.nominalEnergyWh;
   const { totalWatts: solarWatts } = summarizeSolarNodes(nodes);
   let inverterWatts = 0;
 
@@ -1542,6 +1629,9 @@ export function computeForumMetrics(
     systemVoltage,
     nominalVoltage,
     batteryCapacityAh: batteryCapacityAh > 0 ? Math.round(batteryCapacityAh) : undefined,
+    batteryEnergyWh: batteryEnergyWh > 0 ? Math.round(batteryEnergyWh) : undefined,
+    ...(houseBank.hasAmbiguousTopology ? { hasAmbiguousTopology: true } : {}),
+    ...(houseBank.hasMixedVoltages ? { hasMixedVoltages: true } : {}),
     solarWatts: solarWatts > 0 ? Math.round(solarWatts) : undefined,
     inverterWatts: inverterWatts > 0 ? Math.round(inverterWatts) : undefined,
     dailyConsumptionWh: dailyConsumptionWh > 0 ? Math.round(dailyConsumptionWh) : undefined,
@@ -1584,7 +1674,12 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
   const metrics = isWater ? undefined : options.metrics;
   const metricParts: string[] = [];
   if (metrics?.systemVoltage) metricParts.push(`Systemspannung: **${metrics.systemVoltage} V DC**`);
-  if (metrics?.batteryCapacityAh) metricParts.push(`Aufbaubatterie: **${metrics.batteryCapacityAh} Ah**`);
+  if (metrics?.hasMixedVoltages && metrics.batteryEnergyWh) {
+    metricParts.push(`Aufbaubatterie: **${metrics.batteryEnergyWh} Wh** (gemischte Spannungen)`);
+  } else if (metrics?.batteryCapacityAh) {
+    const suffix = metrics.hasAmbiguousTopology ? ' (Verschaltung offen, konservativ)' : '';
+    metricParts.push(`Aufbaubatterie: **${metrics.batteryCapacityAh} Ah**${suffix}`);
+  }
   if (metrics?.solarWatts) metricParts.push(`Solar: **${metrics.solarWatts} Wp**`);
   if (metrics?.inverterWatts) metricParts.push(`Wechselrichter: **${metrics.inverterWatts} W**`);
   if (metrics?.dailyConsumptionWh) {

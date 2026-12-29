@@ -39,7 +39,11 @@ import {
 import { buildPortGraph, type PortGraph } from './topology';
 import { nominalVoltageOfCable } from './graph';
 import { sortedCables } from './pathSearch';
-import { resolveConsumer230vEfficiency } from '../domain/converterEfficiency';
+import {
+  createShoreOnlyAcContext,
+  isShoreOnlyConsumer230v,
+  resolveConsumer230vEfficiency,
+} from '../domain/converterEfficiency';
 import type { AuditEvent, CableModel, CheckResult, CircuitComponent, LoadClass, PortRef } from './types';
 
 /** Lastklasse des Verbrauchers am Ende einer Leitung (sonst 'standard'). */
@@ -574,7 +578,8 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
   }
 
   const nodeById = new Map(context.nodes.map((node) => [node.id, node]));
-  const validPowerstations: Array<{ nominalAh: number; dod: number; exponentK: number }> = [];
+  const validPowerstations: Array<{ nominalAh: number; capacityWh: number; dod: number; exponentK: number }> =
+    [];
   let hasMissingPowerstationData = false;
 
   for (const ps of powerstations) {
@@ -607,10 +612,11 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     const dod = VDE_BATTERY_DOD[chemistry] ?? VDE_DOD_REFERENCE;
     const nominalAh = capacityWh / context.graph.systemVoltageV;
     const exponentK = peukertExponentOf(data);
-    validPowerstations.push({ nominalAh, dod, exponentK });
+    validPowerstations.push({ nominalAh, capacityWh, dod, exponentK });
   }
 
   const psNominalAh = validPowerstations.reduce((sum, entry) => sum + entry.nominalAh, 0);
+  const psNominalWh = validPowerstations.reduce((sum, entry) => sum + entry.capacityWh, 0);
   const psWeightedDodSum = validPowerstations.reduce((sum, entry) => sum + entry.nominalAh * entry.dod, 0);
   const psMaxPeukertExponent = validPowerstations.reduce(
     (max, entry) => (entry.exponentK > max ? entry.exponentK : max),
@@ -619,9 +625,13 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
 
   const initialBankSummary = summarizeHouseBankCapacity(context.nodes, {
     bankModel: context.graph.batteryBanks,
+    referenceVoltageV: context.graph.systemVoltageV,
   });
 
-  if (initialBankSummary.nominalCapacityAh + psNominalAh <= 0) {
+  if (
+    initialBankSummary.nominalEnergyWh + psNominalWh <= 0 &&
+    initialBankSummary.nominalCapacityAh + psNominalAh <= 0
+  ) {
     if (!hasMissingPowerstationData) {
       events.push(
         auditEvent({
@@ -642,10 +652,18 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     .filter((component) => component.behavior.kind === 'LOAD')
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
 
+  const shoreAcContext = createShoreOnlyAcContext(context.nodes, context.edges, context.graph.ac);
+
   let dailyWh = 0;
   let missing = 0;
   for (const load of loads) {
     const node = context.nodes.find((entry) => entry.id === load.nodeId);
+    if (
+      node?.type === 'consumer230v' &&
+      isShoreOnlyConsumer230v(node.id, context.nodes, context.edges, shoreAcContext)
+    ) {
+      continue;
+    }
     const data = node?.data as Record<string, unknown> | undefined;
     const watts = typeof data?.watts === 'number' && data.watts > 0 ? data.watts : null;
     const hours = typeof data?.hours === 'number' && data.hours >= 0 ? data.hours : null;
@@ -686,7 +704,35 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
   const bankSummary = summarizeHouseBankCapacity(context.nodes, {
     bankModel: context.graph.batteryBanks,
     averageSystemCurrentA: referenceCurrentA,
+    referenceVoltageV: context.graph.systemVoltageV,
   });
+  if (bankSummary.hasAmbiguousTopology) {
+    events.push(
+      auditEvent({
+        ruleId,
+        entity: { kind: 'system', id: 'energy' },
+        kind: 'UNVERIFIABLE',
+        message:
+          'Energiebilanz: Die Verschaltung mehrerer Aufbaubatterien ist noch nicht festgelegt — es wird konservativ nur mit der kleinsten Einzelbatterie gerechnet.',
+        autoFixRemedy:
+          'Verschaltung der Aufbaubatterien (z. B. Parallel- oder Reihenschaltung) im Batterie-Inspektor festlegen.',
+      })
+    );
+  }
+  if (bankSummary.hasMixedVoltages) {
+    events.push(
+      auditEvent({
+        ruleId,
+        entity: { kind: 'system', id: 'energy' },
+        kind: 'UNVERIFIABLE',
+        message:
+          'Energiebilanz: Die Aufbaubatterien haben unterschiedliche Nennspannungen — die Gesamtkapazität wird über die Energie in Wh statt über direkte Ah-Addition bewertet.',
+        autoFixRemedy:
+          'Nennspannungen der Aufbaubatterien angleichen oder getrennte Spannungsebenen im Plan sauber trennen.',
+      })
+    );
+  }
+
   const storageParallelUnits = Math.max(1, bankSummary.totalParallelStrings + validPowerstations.length);
   const psPerUnitCurrentA = referenceCurrentA / storageParallelUnits;
   const psUsableAh = validPowerstations.reduce(
@@ -694,8 +740,11 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
       sum + usableCapacityWithPeukertAh(entry.nominalAh, entry.dod, psPerUnitCurrentA, entry.exponentK),
     0
   );
+  const psUsableWh = psUsableAh * context.graph.systemVoltageV;
   const capacityAh = bankSummary.nominalCapacityAh + psNominalAh;
   const usableAh = bankSummary.usableCapacityAh + psUsableAh;
+  const capacityWh = bankSummary.nominalEnergyWh + psNominalWh;
+  const usableWh = bankSummary.usableEnergyWh + psUsableWh;
   const dod =
     capacityAh > 0
       ? (bankSummary.nominalCapacityAh * bankSummary.effectiveDod + psWeightedDodSum) / capacityAh
@@ -704,7 +753,21 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     bankSummary.houseBankCount > 0 ? bankSummary.maxPeukertExponent : 1,
     psMaxPeukertExponent
   );
-  if (usableAh + 1e-9 < loadAh) {
+  if (bankSummary.hasMixedVoltages) {
+    if (usableWh + 1e-6 < dailyWh) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity: { kind: 'system', id: 'energy' },
+          calculatedValue: dailyWh,
+          allowedLimit: usableWh,
+          unit: 'Wh',
+          message: `Energiebilanz: Tagesbedarf ${dailyWh.toFixed(0)} Wh übersteigt die nutzbare Energie ${usableWh.toFixed(0)} Wh (${capacityWh.toFixed(0)} Wh × DoD ${dod.toFixed(2)} × Peukert k = ${exponentK.toFixed(2)})${missing > 0 ? ` — ${missing} Verbraucher ohne vollständige Angaben, der Bedarf ist real höher` : ''}.`,
+          autoFixRemedy: `Speicherenergie auf ≥ ${Math.ceil(dailyWh / (dod * 0.9))} Wh erhöhen, Verbrauch senken oder Ladung (Solar/Landstrom) in die Bilanz aufnehmen.`,
+        })
+      );
+    }
+  } else if (usableAh + 1e-9 < loadAh) {
     events.push(
       auditEvent({
         ruleId,

@@ -875,7 +875,7 @@ export function BOMModal() {
               value={copyFallbackText || forumMarkdown}
               rows={4}
               onFocus={(e) => e.currentTarget.select()}
-              className="mt-1 w-full rounded border border-border bg-card p-2 font-mono text-xs"
+              className="mt-1 w-full rounded border border-control-border bg-card p-2 font-mono text-xs"
             />
           </div>
         )}

@@ -6,8 +6,11 @@ import { computeCableRouteFinalValidation } from './routeValidation';
 import type { RoutableNode } from './nodeGeometry';
 import {
   extractDraggableSegments,
+  findShiftedSegmentIndex,
   moveOrthogonalSegment,
   normalizeLockedWaypoints,
+  nudgeOrthogonalSegment,
+  SEGMENT_NUDGE_COARSE_STEP,
   snapToGrid,
   waypointsEqual,
 } from './segmentDrag';
@@ -146,6 +149,64 @@ describe('segmentDrag', () => {
         { x: 208, y: 128 },
       ]);
       expect(isOrthogonalPath(moved)).toBe(true);
+    });
+  });
+
+  describe('nudgeOrthogonalSegment & findShiftedSegmentIndex', () => {
+    const uRoute = [
+      { x: 176, y: 320 },
+      { x: 176, y: 368 },
+      { x: 496, y: 368 },
+      { x: 496, y: 320 },
+    ];
+
+    it('nudges a horizontal segment vertically by standard 16 px and coarse 64 px steps', () => {
+      const nudgedDown = nudgeOrthogonalSegment(uRoute, 1, 16);
+      expect(nudgedDown).toEqual([
+        { x: 176, y: 320 },
+        { x: 176, y: 384 },
+        { x: 496, y: 384 },
+        { x: 496, y: 320 },
+      ]);
+      expect(isOrthogonalPath(nudgedDown)).toBe(true);
+
+      const nudgedUpCoarse = nudgeOrthogonalSegment(uRoute, 1, -SEGMENT_NUDGE_COARSE_STEP);
+      expect(nudgedUpCoarse).toEqual([
+        { x: 176, y: 320 },
+        { x: 176, y: 304 },
+        { x: 496, y: 304 },
+        { x: 496, y: 320 },
+      ]);
+      expect(isOrthogonalPath(nudgedUpCoarse)).toBe(true);
+    });
+
+    it('nudges a vertical port-adjacent segment horizontally, preserves port endpoints, and tracks shifted index', () => {
+      const segments = extractDraggableSegments(uRoute);
+      const firstSegment = segments[0]!;
+      const nudgedLeft = nudgeOrthogonalSegment(uRoute, 0, -16);
+      expect(nudgedLeft).toEqual([
+        { x: 176, y: 320 },
+        { x: 160, y: 320 },
+        { x: 160, y: 368 },
+        { x: 496, y: 368 },
+        { x: 496, y: 320 },
+      ]);
+      expect(isOrthogonalPath(nudgedLeft)).toBe(true);
+
+      const shiftedIndex = findShiftedSegmentIndex(nudgedLeft, firstSegment, -16);
+      expect(shiftedIndex).toBe(1);
+
+      // Nudging back right collapses the stub and returns the segment to index 0
+      const shiftedSegments = extractDraggableSegments(nudgedLeft);
+      const nudgedBack = nudgeOrthogonalSegment(nudgedLeft, 1, 16);
+      expect(nudgedBack).toEqual(uRoute);
+      expect(findShiftedSegmentIndex(nudgedBack, shiftedSegments[1]!, 16)).toBe(0);
+    });
+
+    it('returns normalized waypoints unchanged for zero delta or invalid segment index', () => {
+      expect(nudgeOrthogonalSegment(uRoute, 1, 0)).toEqual(uRoute);
+      expect(nudgeOrthogonalSegment(uRoute, 99, 16)).toEqual(uRoute);
+      expect(nudgeOrthogonalSegment(uRoute, -1, 16)).toEqual(uRoute);
     });
   });
 

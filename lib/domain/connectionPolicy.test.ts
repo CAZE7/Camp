@@ -147,12 +147,19 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     expect(handlePolarity(undefined)).toBeNull();
   });
 
-  it('Sammelschienen-Rolle: data.role schlägt Label, sonst unknown', () => {
+  it('Sammelschienen-Rolle: data.role schlägt Label, Zweipol-Begriffe schlagen Plus/Minus, sonst unknown', () => {
     expect(busbarRoleOf({ role: 'positive' })).toBe('positive');
     expect(busbarRoleOf({ role: 'negative' })).toBe('negative');
+    expect(busbarRoleOf({ role: 'dual' })).toBe('dual');
     expect(busbarRoleOf({ label: 'Plus-Schiene' })).toBe('positive');
     expect(busbarRoleOf({ label: 'Minus-Schiene' })).toBe('negative');
+    expect(busbarRoleOf({ label: 'Blue Sea DualBus Plus 150A' })).toBe('dual');
+    expect(busbarRoleOf({ label: 'Zweipolige Sammelschiene Plus' })).toBe('dual');
+    expect(busbarRoleOf({ label: 'Blue Sea ST Blade 6-fach (Plus/Minus)' })).toBe('dual');
+    expect(busbarRoleOf({ label: 'Sammelschiene (+/-)' })).toBe('dual');
     expect(busbarRoleOf({ role: 'positive', label: 'Minus-Schiene' })).toBe('positive');
+    expect(busbarRoleOf({ role: 'positive', label: 'Blue Sea DualBus Plus 150A' })).toBe('positive');
+    expect(busbarRoleOf({ label: 'Blue Sea PowerBar 600A' })).toBe('unknown');
     expect(busbarRoleOf({})).toBe('unknown');
     expect(busbarRoleOf(undefined)).toBe('unknown');
   });
@@ -164,6 +171,8 @@ describe('connectionPolicy — eine Typ-Tabelle, zwei Verbraucher (AUDIT V1)', (
     expect(allowedPoleForNode('mainSwitch')).toBe('plus');
     expect(allowedPoleForNode('busbar', { role: 'positive' })).toBe('plus');
     expect(allowedPoleForNode('busbar', { role: 'negative' })).toBe('minus');
+    expect(allowedPoleForNode('busbar', { role: 'dual' })).toBeNull();
+    expect(allowedPoleForNode('busbar', { label: 'Blue Sea DualBus Plus 150A' })).toBeNull();
     expect(allowedPoleForNode('busbar', { label: 'Minus-Schiene' })).toBe('minus');
     expect(allowedPoleForNode('busbar', {})).toBeNull();
     expect(allowedPoleForNode('battery', {})).toBeNull();

@@ -22,6 +22,7 @@ import {
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
+  resolveSolarHandoffTarget,
 } from '@/lib/sizingHandoffPlanner';
 import { cn } from '@/lib/utils';
 import { getSystemVoltage } from '@/lib/vde-standards';
@@ -69,6 +70,11 @@ export function SizingHandoffBar({
   const solarTarget = useMemo(
     () => effectiveSolarHandoff(handoff, calculatedSolarWatts),
     [handoff, calculatedSolarWatts]
+  );
+
+  const solarHandoffTarget = useMemo(
+    () => (solarTarget ? resolveSolarHandoffTarget(nodes, solarTarget.watts) : null),
+    [nodes, solarTarget]
   );
 
   const schematicVoltageV = useMemo(
@@ -411,17 +417,17 @@ export function SizingHandoffBar({
       className={
         isDockedDesktop
           ? 'flex flex-wrap items-center gap-2'
-          : 'border-warn/40 bg-warn/10 mx-3.5 mt-2 flex flex-wrap items-center justify-between gap-2 border px-2.5 py-1.5'
+          : 'mx-3.5 mt-2 flex flex-wrap items-center justify-between gap-2 border border-warn/40 bg-warn/10 px-2.5 py-1.5'
       }
     >
       <div
         className={
           isDockedDesktop
-            ? 'border-warn/40 bg-warn/10 inline-flex items-center gap-1.5 border px-2 py-0.5 font-semibold text-ink'
+            ? 'inline-flex items-center gap-1.5 border border-warn/40 bg-warn/10 px-2 py-0.5 font-semibold text-ink'
             : 'flex items-center gap-1.5 font-semibold text-ink'
         }
       >
-        <AlertTriangle className="text-warn h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
         <span>
           Spannungskonflikt: Rechner {targetVoltageDisplay} V vs. Plan {schematicVoltageDisplay} V
         </span>
@@ -511,8 +517,8 @@ export function SizingHandoffBar({
           data-testid="sizing-handoff-cable-exceeds-range"
           className={
             isDockedDesktop
-              ? 'text-warn mt-1.5 flex items-start gap-1.5'
-              : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+              ? 'mt-1.5 flex items-start gap-1.5 text-warn'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-warn'
           }
           role="alert"
         >
@@ -545,8 +551,8 @@ export function SizingHandoffBar({
             className={
               selectedEdgeFuseUpdate.clamped
                 ? isDockedDesktop
-                  ? 'text-warn mt-1.5 flex items-start gap-1.5'
-                  : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+                  ? 'mt-1.5 flex items-start gap-1.5 text-warn'
+                  : 'mx-3.5 mb-2 flex items-start gap-1.5 text-warn'
                 : isDockedDesktop
                   ? 'mt-1.5 flex items-start gap-1.5 text-ink-soft'
                   : 'mx-3.5 mb-2 flex items-start gap-1.5 text-ink-soft'
@@ -564,13 +570,32 @@ export function SizingHandoffBar({
           </p>
         )}
 
+      {/* Solar Datasheet Reset Notice */}
+      {solarHandoffTarget?.willClearDatasheetFields && (
+        <p
+          data-testid="sizing-handoff-solar-datasheet-reset"
+          className={
+            isDockedDesktop
+              ? 'mt-1.5 flex items-start gap-1.5 text-ink-soft'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-ink-soft'
+          }
+          role="status"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
+          <span>
+            Beim Übernehmen der neuen Solarleistung werden die hinterlegten Modul-Datenblattwerte
+            zurückgesetzt und konservativ neu berechnet.
+          </span>
+        </p>
+      )}
+
       {/* Undersized MPPT Warning */}
       {undersizedMppt.length > 0 && (
         <p
           className={
             isDockedDesktop
-              ? 'text-warn mt-1.5 flex items-start gap-1.5'
-              : 'text-warn mx-3.5 mb-2 flex items-start gap-1.5'
+              ? 'mt-1.5 flex items-start gap-1.5 text-warn'
+              : 'mx-3.5 mb-2 flex items-start gap-1.5 text-warn'
           }
           role="alert"
         >
@@ -668,7 +693,7 @@ export function SizingHandoffBar({
                       value={selectedTargetEdgeId}
                       onChange={(e) => setUserPickedEdgeId(e.target.value)}
                       wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                      className="border-rule-strong bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                      className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
                     >
                       {eligibleCableEdges.map((edge) => (
                         <option key={edge.id} value={edge.id}>
@@ -829,7 +854,7 @@ export function SizingHandoffBar({
                 value={selectedTargetEdgeId}
                 onChange={(e) => setUserPickedEdgeId(e.target.value)}
                 wrapperClassName="w-auto min-w-[12rem] max-w-full"
-                className="border-rule-strong bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
+                className="border-control-border bg-paper py-1.5 pr-8 pl-2 font-mono text-[11px] font-medium text-ink focus:border-copper"
               >
                 {eligibleCableEdges.map((edge) => (
                   <option key={edge.id} value={edge.id}>

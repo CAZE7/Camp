@@ -657,6 +657,7 @@ export function checkStructuredData(
     expectedDateModified?: string;
     forbidDateModified?: boolean;
     expectedDatasetUrls?: readonly string[];
+    forbidDataCatalog?: boolean;
     expectedItemListCount?: number;
     expectedSoftwareHelpUrls?: readonly string[];
     expectedPotentialActionUrlTemplate?: string;
@@ -713,7 +714,7 @@ export function checkStructuredData(
         ? [value]
         : [];
   });
-  const sharedSiteTypes = new Set(['WebSite', 'Organization', 'Person', 'DataCatalog']);
+  const sharedSiteTypes = new Set(['WebSite', 'Organization', 'Person']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
   const citationAllowedOrigins = new Set([options.origin, ...NORM_PUBLISHER_ORIGINS]);
   const licenseAllowedOrigins = new Set([options.origin, ...LICENSE_ALLOWED_ORIGINS]);
@@ -1064,8 +1065,23 @@ export function checkStructuredData(
   }
 
   const dataCatalogs = nodes.filter((node) => node['@type'] === 'DataCatalog');
-  if (options.expectedDatasetUrls && options.expectedDatasetUrls.length > 0 && dataCatalogs.length === 0) {
-    add('fehler', 'json-ld-datacatalog', 'Kein DataCatalog-Knoten im JSON-LD gefunden.');
+  if (options.forbidDataCatalog && dataCatalogs.length > 0) {
+    add(
+      'fehler',
+      'json-ld-datacatalog',
+      `Unerwarteter DataCatalog-Knoten (${dataCatalogs.length}) auf einer Nicht-Katalog-Route.`
+    );
+  }
+  if (options.expectedDatasetUrls && options.expectedDatasetUrls.length > 0) {
+    if (dataCatalogs.length === 0) {
+      add('fehler', 'json-ld-datacatalog', 'Kein DataCatalog-Knoten im JSON-LD gefunden.');
+    } else if (dataCatalogs.length > 1) {
+      add(
+        'fehler',
+        'json-ld-datacatalog',
+        `${dataCatalogs.length} DataCatalog-Knoten im JSON-LD gefunden (erwartet: genau 1).`
+      );
+    }
   }
   for (const node of dataCatalogs) {
     const isNonEmptyString = (val: unknown): val is string =>

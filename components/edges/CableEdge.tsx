@@ -15,8 +15,12 @@ import { crossingSegmentsNear } from './utils/routingCache';
 import { cableStrokeWidth } from './utils/cableStyle';
 import {
   extractDraggableSegments,
+  findShiftedSegmentIndex,
   moveOrthogonalSegment,
+  nudgeOrthogonalSegment,
+  SEGMENT_NUDGE_COARSE_STEP,
   waypointsEqual,
+  type DraggableSegment,
   type SegmentOrientation,
 } from './utils/segmentDrag';
 import { PLANNER_SNAP_GRID } from '../planner/grid';
@@ -358,7 +362,7 @@ export const collectEdgeErrors = (input: {
     iz: ampacityOfCableA,
   });
 
-  if (isPlus) {
+  if (isPlus || edgeDomain === 'AC_230V') {
     // AC-Sicherungen sind explizit pflegbar (AutoWire setzt sie in
     // `sizeAcEdges`). Fehlende AC-Sicherung wird NICHT als „Sicherung fehlt!“
     // gemeldet (AC-Schutz ist FI/LS-Schutz), aber eine vorhandene Sicherung
@@ -544,6 +548,8 @@ const CableEdge = function ({
     previewWaypoints: readonly Point[];
   } | null>(null);
   const segmentDragCleanupRef = useRef<(() => void) | null>(null);
+  const segmentHandleRefs = useRef<Map<string, SVGGElement>>(new Map());
+  const pendingFocusHandleKeyRef = useRef<string | null>(null);
   // Auf schmalen Displays sind Kabel-Labels der größte Störfaktor: sie
   // überdecken bei 375 px mehr Fläche als der Plan selbst. Deshalb dort
   // ausgeblendet und erst bei Tap auf das Kabel als Tooltip eingeblendet.
@@ -1032,6 +1038,84 @@ const CableEdge = function ({
     [canDragSegments, activeWaypoints]
   );
 
+  React.useLayoutEffect(() => {
+    const pendingKey = pendingFocusHandleKeyRef.current;
+    if (!pendingKey) return;
+    const targetHandle = segmentHandleRefs.current.get(pendingKey);
+    if (!targetHandle) return;
+    pendingFocusHandleKeyRef.current = null;
+    if (typeof document !== 'undefined' && document.activeElement !== targetHandle) {
+      targetHandle.focus({ preventScroll: true });
+    }
+  }, [draggableSegments]);
+
+  const handleSegmentKeyDown = React.useCallback(
+    (event: React.KeyboardEvent<SVGGElement>, segment: DraggableSegment) => {
+      if (readOnlyShare || isSingleLine) return;
+
+      const isHorizontal = segment.orientation === 'horizontal';
+      const step = event.shiftKey ? SEGMENT_NUDGE_COARSE_STEP : PLANNER_SNAP_GRID[0];
+
+      switch (event.key) {
+        case 'ArrowUp':
+        case 'ArrowDown':
+        case 'ArrowLeft':
+        case 'ArrowRight': {
+          event.preventDefault();
+          event.stopPropagation();
+
+          let deltaPx = 0;
+          if (isHorizontal && event.key === 'ArrowUp') deltaPx = -step;
+          else if (isHorizontal && event.key === 'ArrowDown') deltaPx = step;
+          else if (!isHorizontal && event.key === 'ArrowLeft') deltaPx = -step;
+          else if (!isHorizontal && event.key === 'ArrowRight') deltaPx = step;
+
+          if (deltaPx === 0) return;
+
+          const nextWaypoints = nudgeOrthogonalSegment(
+            routeWaypoints,
+            segment.index,
+            deltaPx,
+            PLANNER_SNAP_GRID
+          );
+          if (waypointsEqual(routeWaypoints, nextWaypoints)) return;
+
+          const nextIndex = findShiftedSegmentIndex(nextWaypoints, segment, deltaPx, PLANNER_SNAP_GRID);
+          if (nextIndex !== null && nextIndex !== segment.index) {
+            pendingFocusHandleKeyRef.current = `${nextIndex}-${segment.orientation}`;
+          }
+
+          usePlannerStore.getState().setEdgeLockedWaypoints(id, nextWaypoints);
+          return;
+        }
+        case 'Home': {
+          event.preventDefault();
+          event.stopPropagation();
+          segmentDragCleanupRef.current?.();
+          setSegmentDrag(null);
+          pendingFocusHandleKeyRef.current = null;
+          usePlannerStore.getState().setEdgeIntent(id, 'auto');
+          return;
+        }
+        case 'Escape': {
+          event.preventDefault();
+          event.stopPropagation();
+          pendingFocusHandleKeyRef.current = null;
+          if (segmentDrag) {
+            segmentDragCleanupRef.current?.();
+            setSegmentDrag(null);
+          } else {
+            event.currentTarget.blur();
+          }
+          return;
+        }
+        default:
+          return;
+      }
+    },
+    [id, isSingleLine, readOnlyShare, routeWaypoints, segmentDrag]
+  );
+
   const startSegmentDrag = React.useCallback(
     (event: React.PointerEvent<SVGGElement>, segmentIndex: number, orientation: SegmentOrientation) => {
       if (readOnlyShare || isSingleLine) return;
@@ -1338,17 +1422,43 @@ const CableEdge = function ({
         </title>
       </path>
 
-      {draggableSegments.map((segment) => {
+      {draggableSegments.map((segment, segmentListIndex) => {
         const isDraggingThis = segmentDrag?.segmentIndex === segment.index;
         const isHorizontal = segment.orientation === 'horizontal';
         const cursor = isHorizontal ? 'ns-resize' : 'ew-resize';
         const handleTitle = isHorizontal ? 'Segment vertikal verschieben' : 'Segment horizontal verschieben';
+        const segmentNumber = segmentListIndex + 1;
+        const handleAriaLabel = isHorizontal
+          ? `Segment ${segmentNumber} von ${draggableSegments.length} vertikal verschieben`
+          : `Segment ${segmentNumber} von ${draggableSegments.length} horizontal verschieben`;
+        const currentCoord = Math.round(isHorizontal ? segment.midpoint.y : segment.midpoint.x);
+        const minCoord = Math.min(-10000, currentCoord - 1000);
+        const maxCoord = Math.max(10000, currentCoord + 1000);
+        const valueText = isHorizontal
+          ? `Y-Position ${currentCoord} Pixel`
+          : `X-Position ${currentCoord} Pixel`;
+        const handleKey = `${segment.index}-${segment.orientation}`;
         const iconStroke = isDraggingThis ? 'var(--surface-canvas)' : stroke;
         return (
           <g
-            key={`${segment.index}-${segment.orientation}`}
+            key={handleKey}
+            ref={(el) => {
+              if (el) {
+                segmentHandleRefs.current.set(handleKey, el);
+              } else {
+                segmentHandleRefs.current.delete(handleKey);
+              }
+            }}
             transform={`translate(${segment.midpoint.x}, ${segment.midpoint.y})`}
             className="nodrag nopan cable-segment-handle"
+            tabIndex={0}
+            role="slider"
+            aria-label={handleAriaLabel}
+            aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
+            aria-valuemin={minCoord}
+            aria-valuemax={maxCoord}
+            aria-valuenow={currentCoord}
+            aria-valuetext={valueText}
             data-testid={`cable-segment-handle-${segment.index}`}
             data-orientation={segment.orientation}
             data-dragging={isDraggingThis ? 'true' : 'false'}
@@ -1356,6 +1466,7 @@ const CableEdge = function ({
             onPointerDown={(event) => startSegmentDrag(event, segment.index, segment.orientation)}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => handleSegmentKeyDown(event, segment)}
           >
             <g style={{ transform: 'scale(calc(1 / max(0.25, var(--planner-viewport-zoom, 1))))' }}>
               <title>{handleTitle}</title>
@@ -1366,6 +1477,7 @@ const CableEdge = function ({
                 data-testid={`cable-segment-handle-hit-${segment.index}`}
               />
               <circle
+                className="cable-segment-handle__knob"
                 r={isDraggingThis ? 11 : 9}
                 fill={isDraggingThis ? stroke : 'var(--surface-panel)'}
                 stroke={isDraggingThis ? 'var(--text-high)' : stroke}

@@ -428,4 +428,37 @@ describe('Gemeinsame Kanten-Bewertung — 48V, 2s Solar und Verlegebedingungen',
     expect(evaluation.undersized).toBe(true);
     expect(hasVoltageDropError({ ...evaluation, cumulativeDropVolts: 0 }).hasDropError).toBe(true);
   });
+
+  it('fällt bei dcSystemVoltage: null nicht still auf getSystemVoltage zurück', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Aufbau 24V', nominalVoltage: 25.6 },
+      },
+      { id: 'load', type: 'consumer', position: { x: 200, y: 0 }, data: { watts: 240 } },
+    ] as Node[];
+    const e: Edge<CableEdgeData> = {
+      id: 'e-conflict',
+      source: 'bat',
+      target: 'load',
+      sourceHandle: 'plus',
+      targetHandle: 'plus',
+      data: { length: 3, crossSection: 16, edgeDomain: 'DC_12V' },
+    };
+
+    const evaluation = evaluateCableEdge({
+      edge: e,
+      sourceNode: nodes[0],
+      targetNode: nodes[1],
+      nodes,
+      edges: [e],
+      operatingCurrent: 10,
+      dcSystemVoltage: null,
+    });
+    expect(evaluation.voltageUnverifiable).toBe(true);
+    expect(evaluation.sysVoltage).toBe(0);
+    expect(evaluation.crossSection).toBe(16);
+  });
 });

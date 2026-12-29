@@ -590,6 +590,7 @@ function PhoneCheckView({
   onSelectView: (view: PhoneView) => void;
 }) {
   const viewMode = usePlannerStore((state) => state.viewMode);
+  const domainCapabilities = usePlannerStore(selectDomainCapabilities);
   const focusElement = usePlannerStore((state) => state.focusElement);
   const summary = validation.verificationSummary;
   const next = validation.nextStep;
@@ -618,22 +619,30 @@ function PhoneCheckView({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-border px-3 py-2.5">
         <h2 className="text-sm font-bold text-foreground">Prüfung</h2>
-        <p
-          className={`text-xs font-semibold ${summary.tone === 'bad' ? 'text-warn-critical' : 'text-moss'}`}
-          data-testid="phone-check-verdict"
-        >
-          {summary.label}
-        </p>
-        <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{next}</p>
-        {/* Siegel und Prüfbericht: Am Desktop sitzt das Siegel in der
-            Werkzeugleiste, die es in der Hülle nicht gibt (Spec §5.2). Ohne
-            diesen Zugang wäre der Bericht — Verdikt, Abdeckung, Modellgrenzen,
-            Zertifikat — auf dem Handy unerreichbar; die Fußleiste trägt nur die
-            Zahl. Dasselbe Bauteil, dieselbe Zusammenfassung, kein zweiter
-            Rechenweg. */}
-        <div className="mt-2.5">
-          <VerificationSeal summary={summary} nextStep={next} variant="panel" />
-        </div>
+        {domainCapabilities.hasElectricalVerification ? (
+          <>
+            <p
+              className={`text-xs font-semibold ${summary.tone === 'bad' ? 'text-warn-critical' : 'text-moss'}`}
+              data-testid="phone-check-verdict"
+            >
+              {summary.label}
+            </p>
+            <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{next}</p>
+            {/* Siegel und Prüfbericht: Am Desktop sitzt das Siegel in der
+                Werkzeugleiste, die es in der Hülle nicht gibt (Spec §5.2). Ohne
+                diesen Zugang wäre der Bericht — Verdikt, Abdeckung, Modellgrenzen,
+                Zertifikat — auf dem Handy unerreichbar; die Fußleiste trägt nur die
+                Zahl. Dasselbe Bauteil, dieselbe Zusammenfassung, kein zweiter
+                Rechenweg. */}
+            <div className="mt-2.5">
+              <VerificationSeal summary={summary} nextStep={next} variant="panel" />
+            </div>
+          </>
+        ) : (
+          <p className="mt-0.5 text-xs leading-relaxed text-ink-soft" data-testid="phone-check-water-note">
+            Im Wasserplan gibt es kein elektrisches Prüfsiegel — unten stehen die Hinweise zum Wassersystem.
+          </p>
+        )}
         {canOpenAutoFixReview && (
           <div className="mt-2.5 border-t border-border pt-2.5">
             <Button
@@ -838,6 +847,8 @@ function PhoneMoreView({
       hasActiveNodes: storeContentCapabilities.hasActiveNodes,
       hasRoutableEdges: storeContentCapabilities.hasRoutableEdges,
       busy: actions.busy,
+      hasSelectedNodes: !actions.copyDisabled && !actions.duplicateDisabled,
+      canPaste: !actions.pasteDisabled,
     });
   const automationHints =
     actions.automationHints ??
@@ -882,6 +893,7 @@ function PhoneMoreView({
       type="button"
       data-testid={testId}
       disabled={disabled}
+      title={disabled ? hint || undefined : undefined}
       onClick={onClick}
       className="flex min-h-12 w-full items-center gap-3 border-b border-border px-3 py-2 text-left text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
     >
@@ -1002,8 +1014,8 @@ function PhoneMoreView({
             </p>
             {row(
               'Kopieren',
-              !capabilities.canEditGraphElements
-                ? 'Nur im Detailplan verfügbar'
+              !capabilities.canEditGraphElements || actions.copyDisabled
+                ? disabledReasons.copyOrDuplicate
                 : 'Ausgewählte Bauteile in die Zwischenablage kopieren',
               actions.copySelected,
               'action-copy',
@@ -1011,8 +1023,8 @@ function PhoneMoreView({
             )}
             {row(
               'Einfügen',
-              !capabilities.canEditGraphElements
-                ? 'Nur im Detailplan verfügbar'
+              !capabilities.canEditGraphElements || actions.pasteDisabled
+                ? disabledReasons.paste
                 : 'Bauteile aus der Zwischenablage einfügen',
               actions.pasteClipboard,
               'action-paste',
@@ -1020,8 +1032,8 @@ function PhoneMoreView({
             )}
             {row(
               'Duplizieren',
-              !capabilities.canEditGraphElements
-                ? 'Nur im Detailplan verfügbar'
+              !capabilities.canEditGraphElements || actions.duplicateDisabled
+                ? disabledReasons.copyOrDuplicate
                 : 'Ausgewählte Bauteile direkt verdoppeln',
               actions.duplicateSelected,
               'action-duplicate',
@@ -1036,7 +1048,7 @@ function PhoneMoreView({
           {row(
             'Kabelplan',
             !domainCapabilities.hasKabelplan
-              ? 'Nur im Elektrikplan verfügbar'
+              ? disabledReasons.kabelplan
               : 'Leitungsliste, Querschnitte und Kabelschuhe',
             () => {
               if (!domainCapabilities.hasKabelplan) return;
@@ -1143,7 +1155,7 @@ function PhoneMoreView({
           {row('Tastaturkürzel', '', actions.openShortcuts, 'action-shortcuts')}
           {row(
             'Einführung erneut öffnen',
-            '',
+            !capabilities.canOpenOnboarding ? disabledReasons.mutatePlan : '',
             () => {
               if (!selectPlannerCapabilities(usePlannerStore.getState()).canOpenOnboarding) return;
               setHasOnboarded(false);

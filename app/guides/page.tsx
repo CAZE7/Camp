@@ -160,11 +160,11 @@ export default function GuidesOverview() {
           </div>
         </SiteSection>
 
-        <section className="grid gap-5 rounded border border-rule bg-soot p-5 text-paper md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
+        <section className="grid gap-5 rounded border border-rule bg-surface-inverted p-5 text-ink-on-inverted md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
           <div>
-            <p className="panel-title text-paper/70">VOM LESEN ZUM PLAN</p>
-            <h2 className="h2 mt-2 text-paper">Den Fahrplan in einen Schaltplan übersetzen.</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-paper/80">
+            <p className="panel-title text-ink-on-inverted-muted">VOM LESEN ZUM PLAN</p>
+            <h2 className="h2 mt-2 text-ink-on-inverted">Den Fahrplan in einen Schaltplan übersetzen.</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-on-inverted-muted">
               Bauteile auf die Fläche ziehen, verbinden lassen und Querschnitt, Absicherung und Stückliste
               ablesen. Ohne Konto, im Browser gespeichert.
             </p>

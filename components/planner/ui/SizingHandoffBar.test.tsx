@@ -597,4 +597,68 @@ describe('SizingHandoffBar (inverter handoff)', () => {
       powerstationTarget: 'discrete',
     });
   });
+
+  it('shows German datasheet reset notice when upgrading a preset solar panel to a different wattage and hides it when unchanged', () => {
+    const presetSolarNodes: PlannerFlowNode[] = [
+      {
+        id: 'sol-1',
+        type: 'solar' as const,
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Victron BlueSolar 115W Mono',
+          presetId: 'victron-bluesolar-115w-mono',
+          watts: 115,
+          vmp: 19.0,
+          amps: 6.04,
+          voc: 23.32,
+          isc: 6.61,
+          tempCoefficient: -0.0035,
+        },
+      },
+    ];
+
+    const { rerender } = render(
+      <SizingHandoffBar
+        handoff={{
+          solar: {
+            recommendedPeakWatts: 400,
+            panelWatts: 200,
+            panelCount: 2,
+            expectedChargeCurrentA: 25,
+            winterDesign: false,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={presetSolarNodes}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    const notice = screen.getByTestId('sizing-handoff-solar-datasheet-reset');
+    expect(notice).toHaveTextContent('Modul-Datenblattwerte');
+
+    // Same wattage re-apply keeps datasheet values -> no reset notice
+    rerender(
+      <SizingHandoffBar
+        handoff={{
+          solar: {
+            recommendedPeakWatts: 115,
+            panelWatts: 115,
+            panelCount: 1,
+            expectedChargeCurrentA: 8,
+            winterDesign: false,
+            updatedAt: 1001,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={presetSolarNodes}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('sizing-handoff-solar-datasheet-reset')).not.toBeInTheDocument();
+  });
 });

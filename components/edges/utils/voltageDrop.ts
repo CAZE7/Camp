@@ -2,7 +2,11 @@ import type { Node, Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../CableEdge';
 import {
   assessCableSelection,
+  DERATE_FACTOR,
   getEdgeDomain,
+  MAX_MODELED_AMPACITY_A,
+  MAX_MODELED_CROSS_SECTION_MM2,
+  thermalCrossSectionFor,
   voltageDropLimitPercent,
   type CableSelection,
 } from '../../../lib/electrical';
@@ -101,8 +105,8 @@ export type CableEdgeEvaluationInput = {
   targetPosition?: { x: number; y: number };
   /** Optionaler bereits aufgelöster Betriebsstrom (vermeidet doppelten Lookup in CableEdge). */
   operatingCurrent?: number;
-  /** Optionale bereits aufgelöste DC-Systemspannung (vermeidet doppelten Lookup in CableEdge). */
-  dcSystemVoltage?: number;
+  /** Optionale bereits aufgelöste DC-Systemspannung (vermeidet doppelten Lookup in CableEdge); `null` = DC-Inselspannung nicht bestimmbar (kein globaler Fallback). */
+  dcSystemVoltage?: number | null;
   /** Optionale bereits aufgelöste Solar-String-Topologie (vermeidet Neuberechnung pro Solar-Kante). */
   solarTopology?: SolarArrayTopology;
   /** Optionaler Lazy-Getter für die Solar-String-Topologie (wird nur für Solar-Kanten aufgerufen). */
@@ -117,6 +121,8 @@ export type CableEdgeEvaluation = EdgeDropInputs & {
   edgeDomain: 'DC_12V' | 'AC_230V' | 'Solar';
   lengthIsEstimated: boolean;
   selection: CableSelection;
+  /** `true`, wenn die DC-Inselspannung explizit nicht bestimmbar ist (z. B. Spannungskonflikt / ungeklärte Bank-Topologie). */
+  voltageUnverifiable?: boolean;
 };
 
 /**
@@ -180,6 +186,7 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
         : 0;
 
   let sysVoltage: number;
+  let voltageUnverifiable = false;
   if (isAC) {
     sysVoltage = AC_SYSTEM_VOLTAGE;
   } else if (isSolarPanelEdge) {
@@ -189,6 +196,12 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
     } else {
       sysVoltage = solarDropBasisVoltageOf(undefined);
     }
+  } else if (dcSystemVoltage === null) {
+    // Regel M: Bei explizit unbestimmbarer DC-Inselspannung (`voltage-conflict`
+    // oder `unassigned-bank-topology`) niemals still auf `getSystemVoltage`
+    // zurückfallen.
+    sysVoltage = 0;
+    voltageUnverifiable = true;
   } else {
     sysVoltage = dcSystemVoltage ?? getSystemVoltage((nodes ?? []) as Node[]);
   }
@@ -208,14 +221,38 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
       ? data.crossSection
       : undefined;
 
-  const selection = assessCableSelection(
-    I,
-    length,
-    storedCrossSection,
-    isAC ? 'AC_230V' : 'DC_12V',
-    sysVoltage,
-    cableConditions
-  );
+  let selection: CableSelection;
+  if (voltageUnverifiable) {
+    const thermalBoundary = thermalCrossSectionFor(I);
+    const recommendedCrossSection =
+      thermalBoundary.status === 'within-model'
+        ? thermalBoundary.crossSectionMm2
+        : MAX_MODELED_CROSS_SECTION_MM2;
+    const installedCrossSection = storedCrossSection ?? recommendedCrossSection;
+    const beyondModeledRange = thermalBoundary.status === 'outside-model';
+    selection = {
+      installedCrossSection,
+      recommendedCrossSection,
+      crossSectionIsStored: storedCrossSection !== undefined,
+      undersized: storedCrossSection !== undefined && installedCrossSection < recommendedCrossSection - 1e-9,
+      beyondModeledRange,
+      requiredTableCurrentA: beyondModeledRange ? I : null,
+      maximumModeledCurrentA:
+        thermalBoundary.status === 'outside-model'
+          ? thermalBoundary.maximumModeledCurrentA
+          : MAX_MODELED_AMPACITY_A * DERATE_FACTOR,
+      conditionsValid: true,
+    };
+  } else {
+    selection = assessCableSelection(
+      I,
+      length,
+      storedCrossSection,
+      isAC ? 'AC_230V' : 'DC_12V',
+      sysVoltage,
+      cableConditions
+    );
+  }
 
   return {
     edgeDomain,
@@ -228,6 +265,7 @@ export function evaluateCableEdge(input: CableEdgeEvaluationInput): CableEdgeEva
     undersized: selection.undersized,
     sysVoltage,
     selection,
+    ...(voltageUnverifiable ? { voltageUnverifiable: true } : {}),
   };
 }
 

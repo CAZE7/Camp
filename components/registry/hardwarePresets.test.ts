@@ -1039,6 +1039,148 @@ describe('Inline-Hardware-Preset-Helfer (listHardwarePresetsForType, getHardware
     expect(compareNodeToPreset(updatedBus).isModified).toBe(false);
   });
 
+  it('platziert blue-sea-dualbus-plus-150a mit role dual und zweipoliger Beschreibung', () => {
+    const dualBusPlus = getHardwarePresetById('blue-sea-dualbus-plus-150a')!;
+    expect(dualBusPlus.data.role).toBe('dual');
+    expect(dualBusPlus.description).toMatch(/zweipolig/i);
+    expect(dualBusPlus.specsSummary).toContain('Zweipolig (+/-)');
+
+    usePlannerStore.setState({ viewMode: 'electric', nodes: [], edges: [] });
+    usePlannerStore
+      .getState()
+      .addNode(dualBusPlus.type, dualBusPlus.label, { x: 100, y: 100 }, undefined, dualBusPlus.data);
+
+    const placed = usePlannerStore.getState().nodes.find((n) => n.type === 'busbar')!;
+    expect(placed).toBeDefined();
+    expect(placed.data.role).toBe('dual');
+    expect(placed.data.rating).toBe(150);
+    expect(compareNodeToPreset(placed).isModified).toBe(false);
+  });
+
+  it('bewahrt bestehende Polarität bei polungsneutralen Sammelschienen-Presets (PowerBar 600A) und fällt sonst auf positive zurück', () => {
+    const powerBar = getHardwarePresetById('blue-sea-powerbar-600a')!;
+    const dualBusPlus = getHardwarePresetById('blue-sea-dualbus-plus-150a')!;
+
+    // 1. Positive Sammelschiene -> PowerBar 600A behält positive, kein Drift
+    const posData: Record<string, unknown> = { label: 'Plus-Schiene', role: 'positive', rating: 250 };
+    const posPatch = buildHardwarePresetPatch(powerBar, posData);
+    expect(posPatch.role).toBe('positive');
+    expect(posPatch.rating).toBe(600);
+    expect(compareNodeToPreset({ type: 'busbar', data: { ...posData, ...posPatch } }).isModified).toBe(false);
+
+    // 2. Negative Sammelschiene im Store -> PowerBar 600A behält negative, kein Drift, Minus-Kabel bleiben intakt
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbaubatterie', capacity: 100, nominalVoltage: 12.8 },
+        },
+        {
+          id: 'bus-neg',
+          type: 'busbar',
+          position: { x: 240, y: 0 },
+          data: { label: 'Minus-Schiene', role: 'negative', rating: 250 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-minus',
+          source: 'bat-1',
+          target: 'bus-neg',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1 },
+        },
+      ],
+    });
+
+    const negNode = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-neg')!;
+    const negPatch = buildHardwarePresetPatch(powerBar, negNode.data as Record<string, unknown>);
+    expect(negPatch.role).toBe('negative');
+    usePlannerStore.getState().updateNodeData('bus-neg', negPatch);
+
+    const updatedNeg = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-neg')!;
+    expect(updatedNeg.data.role).toBe('negative');
+    expect(updatedNeg.data.rating).toBe(600);
+    expect(usePlannerStore.getState().edges).toHaveLength(1);
+    expect(usePlannerStore.getState().edges[0]?.id).toBe('e-minus');
+    expect(compareNodeToPreset(updatedNeg).isModified).toBe(false);
+
+    // 3. Zweipolige Sammelschiene -> PowerBar 600A behält dual, kein Drift
+    const dualToPowerBar = buildHardwarePresetPatch(powerBar, {
+      label: 'Verteiler',
+      role: 'dual',
+      rating: 150,
+    });
+    expect(dualToPowerBar.role).toBe('dual');
+    expect(
+      compareNodeToPreset({
+        type: 'busbar',
+        data: { label: 'Verteiler', role: 'dual', rating: 150, ...dualToPowerBar },
+      }).isModified
+    ).toBe(false);
+
+    // 4. Unbeschriftete Sammelschiene ohne role -> PowerBar 600A fällt auf positive zurück (nie undefined/unknown)
+    const unlabeledPatch = buildHardwarePresetPatch(powerBar, { label: 'Sammelschiene', rating: 250 });
+    expect(unlabeledPatch.role).toBe('positive');
+    expect(
+      compareNodeToPreset({
+        type: 'busbar',
+        data: { label: 'Sammelschiene', rating: 250, ...unlabeledPatch },
+      }).isModified
+    ).toBe(false);
+
+    // 5. Wechsel auf Blue Sea DualBus Plus 150A setzt role: 'dual' und behält gültige Leitungen auf beiden Polen
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      nodes: [
+        {
+          id: 'bat-1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Aufbaubatterie', capacity: 100, nominalVoltage: 12.8 },
+        },
+        {
+          id: 'bus-dual',
+          type: 'busbar',
+          position: { x: 240, y: 0 },
+          data: { label: 'Sammelschiene', role: 'positive', rating: 250 },
+        },
+      ],
+      edges: [
+        {
+          id: 'e-plus',
+          source: 'bat-1',
+          target: 'bus-dual',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1 },
+        },
+        {
+          id: 'e-minus',
+          source: 'bat-1',
+          target: 'bus-dual',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1 },
+        },
+      ],
+    });
+
+    const targetBus = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-dual')!;
+    const toDualPatch = buildHardwarePresetPatch(dualBusPlus, targetBus.data as Record<string, unknown>);
+    expect(toDualPatch.role).toBe('dual');
+    usePlannerStore.getState().updateNodeData('bus-dual', toDualPatch);
+
+    const updatedDual = usePlannerStore.getState().nodes.find((n) => n.id === 'bus-dual')!;
+    expect(updatedDual.data.role).toBe('dual');
+    expect(usePlannerStore.getState().edges).toHaveLength(2);
+    expect(compareNodeToPreset(updatedDual).isModified).toBe(false);
+  });
+
   it('löscht veraltete RCD-/Spannungs-, Sicherungs-i2A- und Landstrom-Felder beim Modellwechsel', () => {
     // 1. Wechselrichter mit hasRcd/rcdType/rcdProofNoSmoothDc/systemVoltageV -> reiner Wechselrichter ohne RCD
     const phoenix = getHardwarePresetById('victron-phoenix-12-500')!;
