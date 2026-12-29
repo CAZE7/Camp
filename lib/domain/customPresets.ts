@@ -7,8 +7,14 @@
  * abgewiesen statt still auf Defaults zurückzufallen.
  */
 
+import { BUILTIN_COMPONENT_DEFAULTS } from './componentDefaults';
 import { normalizeElectroblockNodeData } from './electroblock';
-import { sanitizeNodeDataBySchema, stripInstanceScopedNodeData } from '../nodeSchema';
+import {
+  getNumericFieldBounds,
+  sanitizeNodeDataBySchema,
+  stripInstanceScopedNodeData,
+  type NumericFieldBounds,
+} from '../nodeSchema';
 import { CUSTOM_PRESETS_STORAGE_KEY, type MinimalStorage } from '../storageKeys';
 import { HARDWARE_PRESET_NODE_TYPES } from './hardwarePresetMetadata';
 
@@ -83,6 +89,205 @@ export function isCustomPresetNodeType(value: unknown): value is CustomPresetNod
 
 export function modeForCustomPresetType(type: CustomPresetNodeType): 'electric' | 'water' {
   return type === 'pump' ? 'water' : 'electric';
+}
+
+const CUSTOM_PRESET_FORM_SELECT_DEFAULTS: Partial<
+  Record<CustomPresetNodeType, Readonly<Record<string, string>>>
+> = {
+  battery: { chemistry: 'LiFePO4' },
+  dcdcCharger: { controlSignal: 'dplus' },
+  busbar: { role: 'positive' },
+  fuse: { fuseType: 'midi' },
+  shorePower: { systemForm: 'TN-S' },
+  powerstation: { chemistry: 'LiFePO4' },
+};
+
+/**
+ * Liefert vollständige Startwerte für das Custom-Preset-Formular inkl. aller
+ * im Formular angezeigten Dropdown-Vorbelegungen, ohne `BUILTIN_COMPONENT_DEFAULTS`
+ * für reguläre Canvas-Bauteile zu verändern.
+ */
+export function getDefaultCustomPresetData(
+  type: CustomPresetNodeType
+): Record<string, CustomPresetDataValue> {
+  const base: Record<string, CustomPresetDataValue> =
+    type === 'pump'
+      ? { watts: 90, kind: 'fresh' }
+      : {
+          ...((BUILTIN_COMPONENT_DEFAULTS as Readonly<Record<string, Record<string, CustomPresetDataValue>>>)[
+            type
+          ] ?? {}),
+        };
+  return normalizeCustomPresetFormData(type, base);
+}
+
+/**
+ * Ergänzt fehlende Dropdown-Defaults (z. B. `controlSignal`, `fuseType`,
+ * `systemForm`, `rcdType` bei aktiviertem FI) beim Laden gespeicherter Presets
+ * im Formular und übernimmt bei Wechselrichtern eine vorhandene positive
+ * `systemVoltageV` als `nominalVoltage`.
+ */
+export function normalizeCustomPresetFormData(
+  type: CustomPresetNodeType,
+  rawData: Record<string, unknown>
+): Record<string, CustomPresetDataValue> {
+  const out: Record<string, CustomPresetDataValue> = {};
+  for (const [key, value] of Object.entries(rawData)) {
+    if (
+      value === null ||
+      value === undefined ||
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean' ||
+      (Array.isArray(value) && value.every((entry) => typeof entry === 'string'))
+    ) {
+      out[key] = value as CustomPresetDataValue;
+    }
+  }
+
+  const selectDefaults = CUSTOM_PRESET_FORM_SELECT_DEFAULTS[type];
+  if (selectDefaults) {
+    for (const [key, fallback] of Object.entries(selectDefaults)) {
+      const current = out[key];
+      if (typeof current !== 'string' || current.trim() === '') {
+        out[key] = fallback;
+      }
+    }
+  }
+
+  if (type === 'powerstation' && out.hasRcd === true) {
+    const currentRcdType = out.rcdType;
+    if (typeof currentRcdType !== 'string' || currentRcdType.trim() === '') {
+      out.rcdType = 'A';
+    }
+  }
+
+  if (type === 'inverter') {
+    const nominal = out.nominalVoltage;
+    const hasPositiveNominal = typeof nominal === 'number' && Number.isFinite(nominal) && nominal > 0;
+    const systemV = out.systemVoltageV;
+    if (!hasPositiveNominal && typeof systemV === 'number' && Number.isFinite(systemV) && systemV > 0) {
+      out.nominalVoltage = systemV;
+    }
+  }
+
+  return out;
+}
+
+const CUSTOM_PRESET_FIELD_LABELS: Readonly<Record<string, string>> = {
+  capacity: 'Kapazität (Ah)',
+  capacityWh: 'Kapazität (Wh)',
+  chemistry: 'Zellchemie',
+  nominalVoltage: 'Nennspannung (V)',
+  systemVoltageV: 'Nennspannung (V)',
+  bmsContinuousDischarge: 'BMS Dauerentladung (A)',
+  bmsPeakDischarge: 'BMS Peak-Entladung (A)',
+  bmsContinuousCharge: 'BMS Dauer-Ladestrom (A)',
+  amps: 'Strom (A)',
+  maxPvVoltage: 'Max. PV-Spannung (V)',
+  maxPvIsc: 'Max. PV-Isc (A)',
+  maxDcInAmps: 'Max. DC-Eingang (A)',
+  maxDcOutAmps: 'Max. DC-Ausgang (A)',
+  efficiency: 'Wirkungsgrad (%)',
+  startupVoltageOffset: 'Startspannungs-Offset (V)',
+  controlSignal: 'Steuersignal',
+  watts: 'Leistung (W)',
+  vmp: 'Vmp (V)',
+  voc: 'Voc (V)',
+  isc: 'Isc (A)',
+  continuousPower: 'Dauerleistung (W)',
+  surgePower: 'Spitzenleistung (W)',
+  idleWatts: 'Leerlaufverbrauch (W)',
+  chargerAmps: 'Integrierter Lader (A)',
+  chargerEfficiency: 'Lade-Wirkungsgrad (%)',
+  transferSwitchAmps: 'Transferschalter (A)',
+  acInputLimitAmps: 'AC-Eingangslimit (A)',
+  rating: 'Nennstrom (A)',
+  role: 'Polarität / Rolle',
+  fuseType: 'Bauform',
+  systemForm: 'Netzform',
+  neutralEarthBond: 'Netzform / N-PE',
+  rcdType: 'FI-Typ',
+  slot1Rating: 'Abgang F1 Strom (A)',
+  slot2Rating: 'Abgang F2 Strom (A)',
+  slot3Rating: 'Abgang F3 Strom (A)',
+  slot4Rating: 'Abgang F4 Strom (A)',
+};
+
+function formatSchemaBound(value: number): string {
+  return value.toLocaleString('de-DE');
+}
+
+export function formatNumericBoundsError(bounds: NumericFieldBounds): string {
+  if (bounds.min === 0 && !bounds.allowZero) {
+    return bounds.max !== undefined
+      ? `Muss größer als 0 und höchstens ${formatSchemaBound(bounds.max)} sein.`
+      : 'Muss größer als 0 sein.';
+  }
+  if (bounds.min !== undefined && bounds.max !== undefined) {
+    const base = `Erlaubter Bereich: ${formatSchemaBound(bounds.min)} bis ${formatSchemaBound(bounds.max)}.`;
+    return !bounds.allowZero && bounds.min < 0 && bounds.max > 0 ? `${base} Wert darf nicht 0 sein.` : base;
+  }
+  if (bounds.min !== undefined) {
+    return `Muss mindestens ${formatSchemaBound(bounds.min)} sein.`;
+  }
+  if (bounds.max !== undefined) {
+    return `Darf höchstens ${formatSchemaBound(bounds.max)} sein.`;
+  }
+  return 'Ungültiger Zahlenwert.';
+}
+
+export function isNumericValueWithinBounds(value: number, bounds: NumericFieldBounds): boolean {
+  if (!Number.isFinite(value)) return false;
+  if (!bounds.allowZero && value === 0) return false;
+  if (bounds.min !== undefined && value < bounds.min) return false;
+  if (bounds.max !== undefined && value > bounds.max) return false;
+  return true;
+}
+
+export interface CustomPresetFieldValidationError {
+  readonly field: string;
+  readonly label: string;
+  readonly message: string;
+  readonly bounds: NumericFieldBounds | null;
+}
+
+export type CustomPresetValidationResult =
+  | { readonly ok: true; readonly errors: readonly [] }
+  | {
+      readonly ok: false;
+      readonly errors: readonly CustomPresetFieldValidationError[];
+      readonly summary: string;
+    };
+
+/**
+ * Prüft Custom-Preset-Daten gegen `NODE_DATA_SCHEMA`, ohne ungültige Felder
+ * still zu entfernen. Liefert alle verletzten Felder inkl. deutscher
+ * Fehlermeldungen für Inline-Feedback und Alert-Banner.
+ */
+export function validateCustomPresetData(
+  type: CustomPresetNodeType,
+  data: Record<string, unknown>
+): CustomPresetValidationResult {
+  const { removedFields } = sanitizeNodeDataBySchema(type, data);
+  if (removedFields.length === 0) {
+    return { ok: true, errors: [] };
+  }
+
+  const errors: CustomPresetFieldValidationError[] = removedFields.map((field) => {
+    const bounds = getNumericFieldBounds(type, field);
+    const label = CUSTOM_PRESET_FIELD_LABELS[field] ?? 'Technischer Wert';
+    const message = bounds ? formatNumericBoundsError(bounds) : 'Ungültiger Wert.';
+    return { field, label, message, bounds };
+  });
+
+  const first = errors[0]!;
+  const summary =
+    errors.length === 1
+      ? `Speichern nicht möglich – „${first.label}“: ${first.message}`
+      : `Speichern nicht möglich – ungültige Werte bei: ${errors.map((err) => `„${err.label}“`).join(', ')}.`;
+
+  return { ok: false, errors, summary };
 }
 
 function normalizeVoltages(raw: unknown): CustomPresetVoltage[] | undefined {
