@@ -851,6 +851,9 @@ export function FloatingMetricsCard({ mobile = false }: { mobile?: boolean } = {
   useDismissableLayer({
     open: isVisible && !mobile && expanded,
     refs: [cardRef],
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
     returnFocusTo: triggerRef,
     ignoreWhenModalOpen: true,
     onDismiss: () => setExpanded(false),

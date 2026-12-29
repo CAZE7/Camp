@@ -215,4 +215,67 @@ describe('CanvasDisplayOptions · Mehrfach-Umschalter und Schließen', () => {
 
     matchMediaSpy.mockRestore();
   });
+
+  it('fängt Escape in der Capture-Phase vor einem Dokument-Bubble-Handler ab und weicht einem offenen Modal aus', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 2047.98px)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          onchange: null,
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+    const bubbleEscapeSpy = vi.fn();
+    const bubbleListener = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') bubbleEscapeSpy(event.defaultPrevented);
+    };
+    document.addEventListener('keydown', bubbleListener);
+
+    try {
+      const handlers = props();
+      render(<CanvasDisplayOptions {...handlers} />);
+
+      const trigger = screen.getByTestId('canvas-display-options');
+      fireEvent.click(trigger);
+      const domainBtn = screen.getByRole('button', { name: '12V' });
+      domainBtn.focus();
+
+      const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      fireEvent(domainBtn, escapeEvent);
+
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(escapeEvent.defaultPrevented).toBe(true);
+      expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(trigger);
+
+      // Bei offenem Modal darf das Popover Escape weder abfangen noch schließen.
+      fireEvent.click(trigger);
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        const modalEscapeEvent = new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        });
+        fireEvent(modal, modalEscapeEvent);
+
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        expect(modalEscapeEvent.defaultPrevented).toBe(false);
+        expect(bubbleEscapeSpy).toHaveBeenCalledTimes(1);
+        expect(bubbleEscapeSpy).toHaveBeenCalledWith(false);
+      } finally {
+        modal.remove();
+      }
+    } finally {
+      document.removeEventListener('keydown', bubbleListener);
+      matchMediaSpy.mockRestore();
+    }
+  });
 });

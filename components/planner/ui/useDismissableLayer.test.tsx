@@ -291,4 +291,101 @@ describe('useDismissableLayer', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(onDismiss).toHaveBeenCalledWith('escape');
   });
+
+  it('preempts a mount-time document bubble listener when capture-phase Escape guards are enabled', () => {
+    const onDismiss = vi.fn();
+    const callOrder: string[] = [];
+    const mountBubbleListener = vi.fn((event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        callOrder.push('bubble');
+        event.preventDefault();
+      }
+    });
+    document.addEventListener('keydown', mountBubbleListener);
+
+    try {
+      const { rerender } = render(
+        <TestLayer
+          open={false}
+          onDismiss={(reason) => {
+            callOrder.push('layer');
+            onDismiss(reason);
+          }}
+          options={{
+            escapeCapture: true,
+            preventEscapeDefault: true,
+            stopEscapePropagation: true,
+            respectDefaultPrevented: true,
+          }}
+        />
+      );
+
+      // Opening after the bubble listener was mounted still preempts it via capture phase.
+      rerender(
+        <TestLayer
+          open
+          onDismiss={(reason) => {
+            callOrder.push('layer');
+            onDismiss(reason);
+          }}
+          options={{
+            escapeCapture: true,
+            preventEscapeDefault: true,
+            stopEscapePropagation: true,
+            respectDefaultPrevented: true,
+          }}
+        />
+      );
+
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+      expect(onDismiss).toHaveBeenCalledWith('escape');
+      expect(callOrder).toEqual(['layer']);
+      expect(event.defaultPrevented).toBe(true);
+      expect(mountBubbleListener).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', mountBubbleListener);
+    }
+  });
+
+  it('yields completely to an open modal dialog even when capture-phase Escape guards are enabled', () => {
+    const onDismiss = vi.fn();
+    const modalBubbleListener = vi.fn((event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+      }
+    });
+    document.addEventListener('keydown', modalBubbleListener);
+
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+
+    try {
+      render(
+        <TestLayer
+          onDismiss={onDismiss}
+          options={{
+            escapeCapture: true,
+            preventEscapeDefault: true,
+            stopEscapePropagation: true,
+            ignoreWhenModalOpen: true,
+          }}
+        />
+      );
+
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      modal.dispatchEvent(event);
+
+      expect(onDismiss).not.toHaveBeenCalled();
+      expect(modalBubbleListener).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+    } finally {
+      modal.remove();
+      document.removeEventListener('keydown', modalBubbleListener);
+    }
+  });
 });

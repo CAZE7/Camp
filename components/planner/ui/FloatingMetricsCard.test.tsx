@@ -702,4 +702,54 @@ describe('FloatingMetricsCard · Energiebilanz-Drawer', () => {
     expect(screen.queryByTestId('eb-unpin-month')).not.toBeInTheDocument();
     expect(screen.getByTestId('eb-yield-caption')).toHaveTextContent(/Juni/);
   });
+
+  it('fängt Escape in der Capture-Phase vor einem Dokument-Bubble-Handler ab und weicht einem offenen Modal aus', () => {
+    const bubbleEscapeSpy = vi.fn();
+    const bubbleListener = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') bubbleEscapeSpy(event.defaultPrevented);
+    };
+    document.addEventListener('keydown', bubbleListener);
+
+    try {
+      render(<FloatingMetricsCard />);
+      const toggle = screen.getByRole('button', { name: /Energiebilanz/ });
+
+      fireEvent.click(toggle);
+      const region = screen.getByRole('region', { name: 'Energiebilanz' });
+      region.focus();
+
+      const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      fireEvent(region, escapeEvent);
+
+      expect(screen.queryByRole('region', { name: 'Energiebilanz' })).not.toBeInTheDocument();
+      expect(escapeEvent.defaultPrevented).toBe(true);
+      expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(toggle);
+
+      // Bei offenem Modal lässt das Popover Escape unverändert bis zum Bubble-Handler des Modals durch.
+      fireEvent.click(toggle);
+      expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        const modalEscapeEvent = new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        });
+        fireEvent(modal, modalEscapeEvent);
+
+        expect(screen.getByRole('region', { name: 'Energiebilanz' })).toBeInTheDocument();
+        expect(modalEscapeEvent.defaultPrevented).toBe(false);
+        expect(bubbleEscapeSpy).toHaveBeenCalledTimes(1);
+        expect(bubbleEscapeSpy).toHaveBeenCalledWith(false);
+      } finally {
+        modal.remove();
+      }
+    } finally {
+      document.removeEventListener('keydown', bubbleListener);
+    }
+  });
 });
