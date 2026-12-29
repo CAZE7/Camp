@@ -13,6 +13,8 @@ import { DACH_PLANER_STORAGE_KEY } from '@/lib/storageKeys';
 import { SAFE_MARGINS, validateRoofNodes } from '../validation';
 import { useAppStore } from '@/lib/store';
 
+export const MIN_ROOF_DIMENSION_CM = 10;
+
 export interface PersistedRoofNode {
   id: string;
   type: 'roofSolar' | 'roofWindow';
@@ -395,7 +397,7 @@ export function useDachNodes(
 
   const updateSelectedNodeWatts = useCallback(
     (watts: number) => {
-      if (!selectedNode || selectedNode.type !== 'roofSolar') return;
+      if (!selectedNode || selectedNode.type !== 'roofSolar' || !Number.isFinite(watts) || watts < 0) return;
       setNodes((nds: Node<RoofNodeData>[]) =>
         nds.map((node) => {
           if (node.id === selectedNode.id) {
@@ -416,7 +418,7 @@ export function useDachNodes(
 
   const updateSelectedNodeWidth = useCallback(
     (widthCm: number) => {
-      if (!selectedNode) return;
+      if (!selectedNode || !Number.isFinite(widthCm) || widthCm < MIN_ROOF_DIMENSION_CM) return;
       setNodes((nds: Node<RoofNodeData>[]) => {
         const nextNodes = nds.map((node) => {
           if (node.id === selectedNode.id) {
@@ -444,7 +446,7 @@ export function useDachNodes(
 
   const updateSelectedNodeHeight = useCallback(
     (heightCm: number) => {
-      if (!selectedNode) return;
+      if (!selectedNode || !Number.isFinite(heightCm) || heightCm < MIN_ROOF_DIMENSION_CM) return;
       setNodes((nds: Node<RoofNodeData>[]) => {
         const nextNodes = nds.map((node) => {
           if (node.id === selectedNode.id) {
@@ -469,6 +471,14 @@ export function useDachNodes(
     },
     [selectedNode, setNodes, validateNodes]
   );
+
+  const deleteSelectedNode = useCallback(() => {
+    if (!selectedNode) return;
+    setNodes((nds: Node<RoofNodeData>[]) => {
+      const nextNodes = nds.filter((node) => node.id !== selectedNode.id);
+      return validateNodes(nextNodes);
+    });
+  }, [selectedNode, setNodes, validateNodes]);
 
   const updateSelectedNodePosition = useCallback(
     (axis: 'x' | 'y', valueCm: number) => {
@@ -539,6 +549,7 @@ export function useDachNodes(
     updateSelectedNodeHeight,
     updateSelectedNodePosition,
     nudgeSelectedNode,
+    deleteSelectedNode,
     totalRoofSolarWatts,
     validateNodes,
     onNodeResize,
