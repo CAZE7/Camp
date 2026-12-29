@@ -632,6 +632,9 @@ const chemistryDefaultVoltageOf = (node: Node): number => {
  *   liefert die Funktion `{ vIn: fallbackSystemVoltageV, vOut: fallbackSystemVoltageV }`
  *   (Verhältnis 1,0 — abwärtskompatibel für bestehende 12-V-Pläne ohne
  *   explizite Spannungsangabe).
+ * - Regel M (kein stiller Fallback): Ist eine verbundene Wandler-Insel mehrdeutig
+ *   (`voltage-conflict` oder `unassigned-bank-topology`) oder hat trotz Batterien
+ *   keine aufgelöste `nominalVoltageV`, liefert die Funktion `undefined`.
  */
 export function resolveDcdcSideVoltages(
   chargerId: string,
@@ -639,7 +642,7 @@ export function resolveDcdcSideVoltages(
   edges?: readonly Edge[],
   fallbackSystemVoltageV = 12.8,
   dcIslands?: DcVoltageIslandModel
-): { vIn: number; vOut: number } {
+): { vIn: number; vOut: number } | undefined {
   const safeFallback =
     Number.isFinite(fallbackSystemVoltageV) && fallbackSystemVoltageV > 0 ? fallbackSystemVoltageV : 12.8;
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
@@ -697,7 +700,7 @@ export function resolveDcdcSideVoltages(
     return { voltage: defaultVoltage, hasExplicit: false };
   };
 
-  const resolveSide = (side: 'input' | 'output'): { voltage: number; hasExplicit: boolean } => {
+  const resolveSide = (side: 'input' | 'output'): { voltage: number; hasExplicit: boolean } | undefined => {
     const defaultIfEmpty = side === 'input' ? 12.0 : safeFallback;
     if (islandModel) {
       const islandId =
@@ -707,6 +710,12 @@ export function resolveDcdcSideVoltages(
       const island: DcVoltageIsland | undefined =
         islandId !== undefined ? islandModel.islandById.get(islandId) : undefined;
       if (island && island.batteryIds.length > 0) {
+        if (island.status === 'voltage-conflict' || island.status === 'unassigned-bank-topology') {
+          return undefined;
+        }
+        if (island.nominalVoltageV === null) {
+          return undefined;
+        }
         const sideBatteries = island.batteryIds
           .map((id) => nodeById.get(id))
           .filter((n): n is Node => n !== undefined);
@@ -717,11 +726,7 @@ export function resolveDcdcSideVoltages(
           (battery) => explicitNominalVoltageOf(battery) !== null
         );
         const hasExplicit = hasSeriesBank || hasExplicitNominal;
-        const islandVoltage = island.nominalVoltageV ?? island.cellVoltageV;
-        if (islandVoltage !== null) {
-          return { voltage: islandVoltage, hasExplicit };
-        }
-        return resolveFromBatteries(sideBatteries, defaultIfEmpty);
+        return { voltage: island.nominalVoltageV, hasExplicit };
       }
     }
 
@@ -733,6 +738,9 @@ export function resolveDcdcSideVoltages(
 
   const inputSide = resolveSide('input');
   const outputSide = resolveSide('output');
+  if (!inputSide || !outputSide) {
+    return undefined;
+  }
 
   if (!inputSide.hasExplicit && !outputSide.hasExplicit) {
     return { vIn: safeFallback, vOut: safeFallback };

@@ -1057,4 +1057,92 @@ describe('Polarisierter Solar-Graph — Zweileiter-PV-Kreise (PV+ und PV-)', () 
     expect(interModel.byEdgeId.get('e-inter')?.operatingCurrent).toBeNull();
     expect(interModel.byEdgeId.get('e-home')?.operatingCurrent).toBeNull();
   });
+
+  it('DC-DC-Booster an voltage-conflict- oder unassigned-bank-topology-Insel liefert operatingCurrent = null auf e-in-p (Regel M)', () => {
+    const buildScenario = (secondHouseVoltageV: number) => {
+      const nodes: PlanNode[] = [
+        node('starter', 'battery', {
+          label: 'Starterbatterie',
+          role: 'starter',
+          chemistry: 'AGM',
+          nominalVoltage: 12,
+          capacity: 80,
+        }),
+        node('dcdc', 'dcdcCharger', {
+          label: 'Orion-Tr Smart 30A',
+          amps: 30,
+          efficiency: 92,
+        }),
+        node('house-bus', 'busbar', { label: 'Aufbau Plus', role: 'positive' }),
+        node('house-neg', 'busbar', { label: 'Aufbau Minus', role: 'negative' }),
+        node('h1', 'battery', {
+          label: 'Aufbau 1',
+          role: 'house',
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          capacity: 100,
+        }),
+        node('h2', 'battery', {
+          label: 'Aufbau 2',
+          role: 'house',
+          chemistry: 'LiFePO4',
+          nominalVoltage: secondHouseVoltageV,
+          capacity: 100,
+        }),
+      ];
+      const edges: PlanEdge[] = [
+        edge('e-in-p', 'starter', 'dcdc', 'plus', 'plus', {
+          edgeDomain: 'DC_12V',
+          length: 2,
+          crossSection: 16,
+        }),
+        edge('e-in-m', 'starter', 'dcdc', 'minus', 'minus', {
+          edgeDomain: 'DC_12V',
+          length: 2,
+          crossSection: 16,
+        }),
+        edge('e-out-p', 'dcdc', 'house-bus', 'plus', 'plus', {
+          edgeDomain: 'DC_12V',
+          length: 2,
+          crossSection: 16,
+        }),
+        edge('e-out-m', 'dcdc', 'house-neg', 'minus', 'minus', {
+          edgeDomain: 'DC_12V',
+          length: 2,
+          crossSection: 16,
+        }),
+        edge('e-h1-p', 'house-bus', 'h1', 'plus', 'plus', {
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 16,
+        }),
+        edge('e-h1-m', 'h1', 'house-neg', 'minus', 'minus', {
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 16,
+        }),
+        edge('e-h2-p', 'house-bus', 'h2', 'plus', 'plus', {
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 16,
+        }),
+        edge('e-h2-m', 'h2', 'house-neg', 'minus', 'minus', {
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 16,
+        }),
+      ];
+      return { nodes, edges };
+    };
+
+    // voltage-conflict: 12.8 V + 25.6 V in derselben Aufbauinsel
+    const conflict = buildScenario(25.6);
+    const conflictModel = modelOf(conflict.nodes, conflict.edges);
+    expect(conflictModel.byEdgeId.get('e-in-p')?.operatingCurrent).toBeNull();
+
+    // unassigned-bank-topology: 2× 12.8 V ohne Bank-Deklaration
+    const unassigned = buildScenario(12.8);
+    const unassignedModel = modelOf(unassigned.nodes, unassigned.edges);
+    expect(unassignedModel.byEdgeId.get('e-in-p')?.operatingCurrent).toBeNull();
+  });
 });

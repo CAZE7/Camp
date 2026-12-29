@@ -52,7 +52,9 @@ export function ChargerInspector({
         : 0;
     if (outputAmps <= 0) return null;
     const systemVoltageV = nodes && nodes.length > 0 ? getSystemVoltage(nodes) : 12.8;
-    const { vIn, vOut } = resolveDcdcSideVoltages(node.id, nodes ?? [], edges, systemVoltageV, dcIslandModel);
+    const sideVoltages = resolveDcdcSideVoltages(node.id, nodes ?? [], edges, systemVoltageV, dcIslandModel);
+    if (!sideVoltages) return null;
+    const { vIn, vOut } = sideVoltages;
     const inputAmps = calculateBoosterInputCurrent({
       outputAmps,
       efficiency: node.data?.efficiency,

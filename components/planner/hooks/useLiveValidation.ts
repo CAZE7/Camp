@@ -1887,6 +1887,7 @@ export function useLiveValidation(
             : undefined;
 
         const boosterInputCurrentsA: number[] = [];
+        const unresolvableBoosters: string[] = [];
         for (const charger of connectedBoosters) {
           const cData = charger.data as Record<string, unknown> | undefined;
           const rawAmps = cData?.amps;
@@ -1894,13 +1895,18 @@ export function useLiveValidation(
             typeof rawAmps === 'number' && Number.isFinite(rawAmps) && rawAmps > 0 ? rawAmps : 0;
           if (outputAmps <= 0) continue;
           const efficiency = typeof cData?.efficiency === 'number' ? cData.efficiency : null;
-          const { vIn, vOut } = resolveDcdcSideVoltages(
+          const sideVoltages = resolveDcdcSideVoltages(
             charger.id,
             nodes,
             edges,
             sysVoltage,
             dcIslandsForAlternator
           );
+          if (!sideVoltages) {
+            unresolvableBoosters.push(nodeLabel(charger, 'Ladebooster'));
+            continue;
+          }
+          const { vIn, vOut } = sideVoltages;
           boosterInputCurrentsA.push(calculateBoosterInputCurrent({ outputAmps, efficiency, vIn, vOut }));
         }
 
@@ -1921,6 +1927,25 @@ export function useLiveValidation(
             remedy:
               'Trage im Inspektor der Starterbatterie den Nennstrom der Lichtmaschine (z. B. 150 A) ein, um die Auslastung zu prüfen.',
             message: `Hinweis: An „${starterName}“ ist ein Ladebooster angeschlossen, aber der Lichtmaschinen-Nennstrom ist nicht eingetragen. Ohne diese Angabe kann die Lichtmaschinen-Auslastung nicht geprüft werden.`,
+          });
+        } else if (unresolvableBoosters.length > 0) {
+          warnings.push({
+            id: `alternator-voltage-ambiguous-${starter.id}`,
+            category: 'estimation',
+            type: 'info',
+            status: 'incomplete',
+            unverified: true,
+            title: 'Lichtmaschinen-Auslastung nicht prüfbar (Batteriespannung unklar)',
+            focusId: starter.id,
+            focusType: 'node',
+            ruleId: 'ALT-001-alternator-voltage-ambiguous',
+            measuredValue: 'unbestimmt',
+            expectedValue: 'eindeutige Ein- und Ausgangsspannung am Ladebooster',
+            unit: '',
+            source: 'DC-Spannungsinseln (Eingangs- und Ausgangsspannung am Ladebooster)',
+            remedy:
+              'Widersprüchliche Batteriespannungen beheben oder für mehrere Batterien eine Bank-Topologie (Parallel/Serie) festlegen.',
+            message: `Hinweis: Die Lichtmaschinen-Auslastung an „${starterName}“ kann nicht berechnet werden, weil die Batteriespannung an ${unresolvableBoosters.map((name) => `„${name}“`).join(', ')} nicht eindeutig ist (Spannungskonflikt oder nicht festgelegte Bank-Topologie).`,
           });
         } else if (boosterInputCurrentsA.length > 0) {
           const stats = calculateAlternatorUtilization({
