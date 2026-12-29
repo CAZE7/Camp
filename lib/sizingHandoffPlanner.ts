@@ -13,6 +13,7 @@ import { sizeCable } from './cableSizing';
 import type { Edge, Node } from './domain/graph';
 import { edgeDomainOf } from './domain/handleDomains';
 import { calculateMaxFuse, maxFuseForDisplay } from './electrical';
+import { solarVmpOf, solarWattsOf } from './solar';
 import {
   checkHandoffVoltageCompatibility,
   type HandoffVoltageCompatibility,
@@ -409,4 +410,117 @@ export function listEligibleDcCableEdges(
   }
 
   return options;
+}
+
+export interface SolarHandoffDataPatch {
+  watts: number;
+  vmp: number;
+  voltage: undefined;
+  amps: number;
+  isc?: undefined;
+  voc?: undefined;
+  tempCoefficient?: undefined;
+  presetId?: undefined;
+}
+
+export interface ResolvedSolarHandoffTarget {
+  targetNode: Node | null;
+  watts: number;
+  vmp: number;
+  amps: number;
+  wattsChanged: boolean;
+  willClearDatasheetFields: boolean;
+  dataPatch: SolarHandoffDataPatch;
+}
+
+function hasSolarDatasheetFields(node: Node): boolean {
+  const data = node.data as Record<string, unknown> | undefined;
+  if (!data) return false;
+  const hasNumericField = (value: unknown): boolean =>
+    typeof value === 'number' && Number.isFinite(value) && value !== 0;
+  const hasPresetId = typeof data.presetId === 'string' && data.presetId.trim().length > 0;
+  return (
+    hasNumericField(data.isc) ||
+    hasNumericField(data.voc) ||
+    hasNumericField(data.tempCoefficient) ||
+    hasPresetId
+  );
+}
+
+/**
+ * Löst das Ziel-Solarmodul (`solar` oder `roofSolar`) für eine Solar-Übergabe
+ * auf und liefert das reine Daten-Patch-Objekt.
+ *
+ * Ändert sich die Modulleistung eines vorhandenen Panels, werden veraltete
+ * Datenblatt-/Preset-Felder (`isc`, `voc`, `tempCoefficient`, `presetId`)
+ * explizit geleert, damit nachgelagerte Auslegung und MPPT-Prüfung nicht mit
+ * veralteten Kurzschluss- oder Leerlaufwerten rechnen. Bei unveränderter
+ * Leistung bleiben vorhandene Datenblattwerte erhalten.
+ */
+export function resolveSolarHandoffTarget(
+  nodes: readonly Node[],
+  targetWatts: number
+): ResolvedSolarHandoffTarget {
+  const targetNode =
+    nodes.find((n) => n.type === 'solar') ?? nodes.find((n) => n.type === 'roofSolar') ?? null;
+
+  if (!targetNode) {
+    const vmp = 18;
+    const amps = Math.round((targetWatts / vmp) * 10) / 10;
+    return {
+      targetNode: null,
+      watts: targetWatts,
+      vmp,
+      amps,
+      wattsChanged: false,
+      willClearDatasheetFields: false,
+      dataPatch: {
+        watts: targetWatts,
+        vmp,
+        voltage: undefined,
+        amps,
+      },
+    };
+  }
+
+  const currentWatts = Number(solarWattsOf(targetNode));
+  const wattsChanged = Math.abs(currentWatts - targetWatts) > 1e-6;
+  const vmp = Number(solarVmpOf(targetNode));
+  const existingAmps =
+    typeof targetNode.data?.amps === 'number' &&
+    Number.isFinite(targetNode.data.amps) &&
+    targetNode.data.amps > 0
+      ? targetNode.data.amps
+      : null;
+  const amps =
+    !wattsChanged && existingAmps !== null ? existingAmps : Math.round((targetWatts / vmp) * 10) / 10;
+  const willClearDatasheetFields = wattsChanged && hasSolarDatasheetFields(targetNode);
+
+  const dataPatch: SolarHandoffDataPatch = wattsChanged
+    ? {
+        watts: targetWatts,
+        vmp,
+        voltage: undefined,
+        amps,
+        isc: undefined,
+        voc: undefined,
+        tempCoefficient: undefined,
+        presetId: undefined,
+      }
+    : {
+        watts: targetWatts,
+        vmp,
+        voltage: undefined,
+        amps,
+      };
+
+  return {
+    targetNode,
+    watts: targetWatts,
+    vmp,
+    amps,
+    wattsChanged,
+    willClearDatasheetFields,
+    dataPatch,
+  };
 }
