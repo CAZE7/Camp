@@ -34,6 +34,7 @@
  */
 
 import type { Node, Edge } from './domain/graph';
+import { handleDomain } from './domain/handleDomains';
 import { amps, quantityOr, volts, watts, type Amps, type Volts, type Watts } from './units';
 import { VDE_SOLAR_VMP_VOLTAGE } from './vde-standards';
 
@@ -70,8 +71,10 @@ const isSolarType = (type: string | undefined): boolean => type === 'solar' || t
 const isMpptOrChargerType = (type: string | undefined): boolean =>
   type === 'mpptController' || type === 'powerstation' || type === 'charger';
 
+const isBusbarType = (type: string | undefined): boolean => type === 'busbar' || type === 'fusedBusbar';
+
 const isPvPassthroughType = (type: string | undefined): boolean =>
-  isSolarType(type) || type === 'fuse' || type === 'conduit';
+  isSolarType(type) || type === 'fuse' || type === 'conduit' || isBusbarType(type);
 
 const dataOf = (node: Node | undefined): Record<string, unknown> | undefined => node?.data;
 
@@ -412,14 +415,18 @@ function pvSideReachablePanelIds(
   nodeById: ReadonlyMap<string, Node>,
   edges: readonly Edge[]
 ): Set<string> {
-  const adj = new Map<string, string[]>();
+  const controllerNode = nodeById.get(controllerId);
+  const enforceControllerSolarDomain =
+    controllerNode?.type === 'mpptController' || controllerNode?.type === 'powerstation';
+
+  const adj = new Map<string, Array<{ other: string; edge: Edge }>>();
   for (const edge of edges) {
     const s = adj.get(edge.source);
-    if (s) s.push(edge.target);
-    else adj.set(edge.source, [edge.target]);
+    if (s) s.push({ other: edge.target, edge });
+    else adj.set(edge.source, [{ other: edge.target, edge }]);
     const t = adj.get(edge.target);
-    if (t) t.push(edge.source);
-    else adj.set(edge.target, [edge.source]);
+    if (t) t.push({ other: edge.source, edge });
+    else adj.set(edge.target, [{ other: edge.source, edge }]);
   }
 
   const visited = new Set<string>([controllerId]);
@@ -428,7 +435,7 @@ function pvSideReachablePanelIds(
 
   while (queue.length > 0) {
     const id = queue.shift()!;
-    for (const next of adj.get(id) ?? []) {
+    for (const { other: next, edge } of adj.get(id) ?? []) {
       if (visited.has(next)) continue;
       const nextNode = nodeById.get(next);
       if (!nextNode) continue;
@@ -437,6 +444,14 @@ function pvSideReachablePanelIds(
         panelIds.add(next);
         queue.push(next);
       } else if (isPvPassthroughType(nextNode.type)) {
+        if (id === controllerId && enforceControllerSolarDomain && isBusbarType(nextNode.type)) {
+          const isSource = edge.source === controllerId;
+          const controllerHandle = isSource ? edge.sourceHandle : edge.targetHandle;
+          const controllerHandleType = isSource ? 'source' : 'target';
+          if (handleDomain(controllerNode.type, controllerHandle, controllerHandleType) !== 'Solar') {
+            continue;
+          }
+        }
         visited.add(next);
         queue.push(next);
       }
@@ -638,9 +653,6 @@ function edgePolarityOf(
   return pS ?? pT;
 }
 
-const isPvFusePassthroughType = (type: string | undefined): boolean =>
-  isSolarType(type) || type === 'conduit' || type === 'fuse' || type === 'busbar';
-
 function matchesTargetEdge(
   candidate: Edge,
   target: Pick<Edge, 'source' | 'target'> & Partial<Pick<Edge, 'id' | 'sourceHandle' | 'targetHandle'>>
@@ -669,7 +681,7 @@ function matchesTargetEdge(
  *
  * Mit `edges`-Kontext traversiert die Funktion den PV-Teilgraphen durch
  * Panels, Leerrohre (`conduit`), Sicherungen (`fuse`) und PV-Sammelschienen
- * (`busbar`) bis zum MPPT-/Laderegler, gruppiert alle speisenden Panels nach
+ * (`busbar`/`fusedBusbar`) bis zum MPPT-/Laderegler, gruppiert alle speisenden Panels nach
  * ihrem Serien-String (`solarArrayTopologyOf`) und summiert `Isc` über alle
  * parallelen Strings auf dieser Kante.
  *
@@ -739,7 +751,7 @@ export function solarEdgeFuseFloorOf(
         if (visited.has(link.other)) continue;
         const nextNode = byId.get(link.other);
         if (!nextNode) continue;
-        if (!isPvFusePassthroughType(nextNode.type)) {
+        if (!isPvPassthroughType(nextNode.type)) {
           return true;
         }
         visited.add(link.other);
