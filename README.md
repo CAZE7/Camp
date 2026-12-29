@@ -26,8 +26,9 @@ Planer direkt: [12v-planer.de/planer](https://12v-planer.de/planer/) ·
 KI-Index (`llms.txt`): [12v-planer.de/llms.txt](https://12v-planer.de/llms.txt) ·
 Volltext (`llms-full.txt`): [12v-planer.de/llms-full.txt](https://12v-planer.de/llms-full.txt) ·
 Referenzdatensätze (`/data/*.json`): [capabilities.json](https://12v-planer.de/data/capabilities.json)
-(Quellen: `public/llms.txt`, `public/llms-full.txt` und 6 Build-Zeit-Datensätze
-unter `public/data/*.json` aus `scripts/data/datasets.ts`)
+(Quellen: 7 `public/llms*.txt`-Pakete — `llms.txt`, `llms-full.txt` und 5
+Themenpakete — sowie 10 Build-Zeit-Datensätze unter `public/data/*.json` aus
+`scripts/data/datasets.ts`)
 
 ---
 
@@ -86,36 +87,36 @@ mit Migration).
 
 ## Funktionen (verifiziert)
 
-| Funktion                                                                             | Wo im Code                                                                        | Beleg                                                                              |
-| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Bauteil-Katalog mit Suche und Kategorien                                             | `components/Sidebar.tsx`, `components/registry/`                                  | `Sidebar.test.tsx`, `componentRegistry.test.tsx`                                   |
-| Schaltplan mit Zoom, Pan, Auswahl, Minimap (12 V / 24 V / 48 V DC & 230 V AC)        | `components/planner/FlowCanvas.tsx`                                               | `FlowCanvas.test.tsx`                                                              |
-| Automatische Verdrahtung (Backbone, Sicherungen, Querschnitte)                       | `lib/autoWire.ts`                                                                 | `autoWire.test.ts`, `vde-properties.test.ts`                                       |
-| Explizite Batteriebänke (`single`, `series`, `parallel`, `series-parallel`)          | `lib/electricalGraph/batteryBank.ts`                                              | `batteryBank.test.ts`                                                              |
-| Querschnitt nach Strombelastbarkeit **und** Spannungsfall (12 V / 24 V / 48 V)       | `lib/electrical.ts`, `lib/vde-standards.ts`, `lib/cableSizing.ts`                 | `electrical.test.ts`, `vde-standards.test.ts`, `cableSizing.test.ts`               |
-| Sicherungsauswahl, die nie über die Kabelgrenze geht                                 | `lib/electrical.ts` (`selectFuseSize`)                                            | Gesetz G1 in `vde-properties.test.ts`                                              |
-| Live-Prüfung mit Warn-Center (RCD, Überlast, Leerrohr-Füllgrad)                      | `components/planner/hooks/useLiveValidation.ts`                                   | `useLiveValidation.test.ts`                                                        |
-| 230-V-Rückspeisungsschutz (AC-Backfeed-Wächter)                                      | `lib/connectionRules.ts`, `lib/electricalGraph/acSystem.ts`                       | `connectionRules.test.ts`, `acSystem.test.ts`                                      |
-| Gemeinsame Karosseriemasse-Leitung für Rückleiterpfade                               | `lib/verify/graph.ts`, `lib/verify/topology.ts`                                   | `topology.test.ts`                                                                 |
-| Orthogonales Kabel-Routing mit Hindernisvermeidung                                   | `components/edges/utils/routeAll.ts` (globaler Pass)                              | `routeAll.test.ts`, `pathfinding.test.ts`, 15 Szenarien in `scripts/regression/`   |
-| Stückliste, **Kabelplan & Anschlüsse** sowie Kabelschuh-Bedarf                       | `components/planner/BOMModal.tsx`, `components/planner/utils/bom.ts`              | `BOMModal.test.tsx`, `bom.test.ts`, E2E `planner-flow.spec.ts`                     |
-| Synchronisierter Kabelplan-Drawer (Filter, Sortierung, Längen)                       | `components/planner/ui/KabelplanDrawer.tsx`                                       | `KabelplanDrawer.test.tsx`                                                         |
-| Endbezogene Kabelschuh-Liste (Rohrkabelschuhe/Aderendhülsen)                         | `components/planner/utils/bom.ts` (`buildCableSchedule`, `BomCableLugEntry`)      | `bom.test.ts`                                                                      |
-| Werkstatt-Druckpaket mit Kabelplan-Tabelle und Kabelmarkern                          | `components/planner/utils/printReport.ts`                                         | `printReport.test.ts`, E2E `print-report.spec.ts`                                  |
-| Strukturierter BOM-Export (JSON, CSV, Foren-Markdown)                                | `components/planner/utils/bom.ts` (`bomToJson`, `bomToCsv`, `bomToForumMarkdown`) | `bom.test.ts`, `BOMModal.test.tsx`                                                 |
-| Bild-Export des Plans (PNG)                                                          | `components/planner/PlannerDashboard.tsx`                                         | `PlannerDashboard.test.tsx`                                                        |
-| Undo/Redo, Auto-Layout und **7 Starter-Vorlagen**                                    | `store/usePlannerStore.ts`, `components/planner/templates.ts`                     | `usePlannerStore.test.ts`, `templates.test.ts`                                     |
-| Wassermodus (Frisch-/Grauwassertank, Pumpe, Ausgleichsbehälter, Vorfilter)           | `components/nodes/WaterNode.tsx`                                                  | `WaterNode.test.tsx`, `WaterPipeEdge.test.tsx`                                     |
-| Dachplaner, Heizlast- und 5 eigenständige Elektro-Rechner (12 V / 24 V / 48 V)       | `app/tools/dach/`, `app/tools/heizung/`, `app/rechner/`                           | `page.test.tsx`, `validation.test.ts`                                              |
-| Bedienung auf Handy, Tablet und Desktop                                              | `components/PlannerInner.tsx`                                                     | `PlannerInner.test.tsx`, E2E `responsive.spec.ts`                                  |
-| Vollbild-Anwendungsroute ohne Site-Chrome                                            | `app/planer/page.tsx`                                                             | `app/planer/page.test.tsx`, E2E `planner-flow.spec.ts`                             |
-| Maschinenlesbare Endpunkte: `llms.txt`, `llms-full.txt`, 6 `/data/*.json`-Datensätze | `scripts/seo/generateLlms.ts`, `scripts/data/datasets.ts`                         | `scripts/seo/*.test.ts`, `scripts/data/*.test.ts`, Export-Audit in `npm run build` |
-| Barrierefreiheit: axe-Gate über 9 Seiten × 4 Viewports                               | `tests/e2e/a11y.spec.ts`                                                          | 36 axe-Läufe gegen den gebauten Export, critical/serious = Fail                    |
-| Pixel-Baselines je Route, Viewport und Theme                                         | `tests/e2e/visual*.spec.ts`                                                       | 76 Baseline-Vergleiche, Pflege per `--update-snapshots`                            |
+| Funktion                                                                                              | Wo im Code                                                                        | Beleg                                                                              |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Bauteil-Katalog mit Suche und Kategorien                                                              | `components/Sidebar.tsx`, `components/registry/`                                  | `Sidebar.test.tsx`, `componentRegistry.test.tsx`                                   |
+| Schaltplan mit Zoom, Pan, Auswahl, Minimap (12 V / 24 V / 48 V DC & 230 V AC)                         | `components/planner/FlowCanvas.tsx`                                               | `FlowCanvas.test.tsx`                                                              |
+| Automatische Verdrahtung (Backbone, Sicherungen, Querschnitte)                                        | `lib/autoWire.ts`                                                                 | `autoWire.test.ts`, `vde-properties.test.ts`                                       |
+| Explizite Batteriebänke (`single`, `series`, `parallel`, `series-parallel`)                           | `lib/electricalGraph/batteryBank.ts`                                              | `batteryBank.test.ts`                                                              |
+| Querschnitt nach Strombelastbarkeit **und** Spannungsfall (12 V / 24 V / 48 V)                        | `lib/electrical.ts`, `lib/vde-standards.ts`, `lib/cableSizing.ts`                 | `electrical.test.ts`, `vde-standards.test.ts`, `cableSizing.test.ts`               |
+| Sicherungsauswahl, die nie über die Kabelgrenze geht                                                  | `lib/electrical.ts` (`selectFuseSize`)                                            | Gesetz G1 in `vde-properties.test.ts`                                              |
+| Live-Prüfung mit Warn-Center (RCD, Überlast, Leerrohr-Füllgrad)                                       | `components/planner/hooks/useLiveValidation.ts`                                   | `useLiveValidation.test.ts`                                                        |
+| 230-V-Rückspeisungsschutz (AC-Backfeed-Wächter)                                                       | `lib/connectionRules.ts`, `lib/electricalGraph/acSystem.ts`                       | `connectionRules.test.ts`, `acSystem.test.ts`                                      |
+| Gemeinsame Karosseriemasse-Leitung für Rückleiterpfade                                                | `lib/verify/graph.ts`, `lib/verify/topology.ts`                                   | `topology.test.ts`                                                                 |
+| Orthogonales Kabel-Routing mit Hindernisvermeidung                                                    | `components/edges/utils/routeAll.ts` (globaler Pass)                              | `routeAll.test.ts`, `pathfinding.test.ts`, 15 Szenarien in `scripts/regression/`   |
+| Stückliste, **Kabelplan & Anschlüsse** sowie Kabelschuh-Bedarf                                        | `components/planner/BOMModal.tsx`, `components/planner/utils/bom.ts`              | `BOMModal.test.tsx`, `bom.test.ts`, E2E `planner-flow.spec.ts`                     |
+| Synchronisierter Kabelplan-Drawer (Filter, Sortierung, Längen)                                        | `components/planner/ui/KabelplanDrawer.tsx`                                       | `KabelplanDrawer.test.tsx`                                                         |
+| Endbezogene Kabelschuh-Liste (Rohrkabelschuhe/Aderendhülsen)                                          | `components/planner/utils/bom.ts` (`buildCableSchedule`, `BomCableLugEntry`)      | `bom.test.ts`                                                                      |
+| Werkstatt-Druckpaket mit Kabelplan-Tabelle und Kabelmarkern                                           | `components/planner/utils/printReport.ts`                                         | `printReport.test.ts`, E2E `print-report.spec.ts`                                  |
+| Strukturierter BOM-Export (JSON, CSV, Foren-Markdown)                                                 | `components/planner/utils/bom.ts` (`bomToJson`, `bomToCsv`, `bomToForumMarkdown`) | `bom.test.ts`, `BOMModal.test.tsx`                                                 |
+| Bild-Export des Plans (PNG)                                                                           | `components/planner/PlannerDashboard.tsx`                                         | `PlannerDashboard.test.tsx`                                                        |
+| Undo/Redo, Auto-Layout und **8 Starter-Vorlagen**                                                     | `store/usePlannerStore.ts`, `components/planner/templates.ts`                     | `usePlannerStore.test.ts`, `templates.test.ts`                                     |
+| Wassermodus (Frisch-/Grauwassertank, Pumpe, Ausgleichsbehälter, Vorfilter)                            | `components/nodes/WaterNode.tsx`                                                  | `WaterNode.test.tsx`, `WaterPipeEdge.test.tsx`                                     |
+| Dachplaner, Heizlast- und 6 eigenständige Elektro-Rechner (12 V / 24 V / 48 V)                        | `app/tools/dach/`, `app/tools/heizung/`, `app/rechner/`                           | `page.test.tsx`, `validation.test.ts`                                              |
+| Bedienung auf Handy, Tablet und Desktop                                                               | `components/PlannerInner.tsx`                                                     | `PlannerInner.test.tsx`, E2E `responsive.spec.ts`                                  |
+| Vollbild-Anwendungsroute ohne Site-Chrome                                                             | `app/planer/page.tsx`                                                             | `app/planer/page.test.tsx`, E2E `planner-flow.spec.ts`                             |
+| Maschinenlesbare Endpunkte: 7 `llms*.txt`-Pakete (inkl. 5 Themenpakete), 10 `/data/*.json`-Datensätze | `scripts/seo/generateLlms.ts`, `scripts/data/datasets.ts`                         | `scripts/seo/*.test.ts`, `scripts/data/*.test.ts`, Export-Audit in `npm run build` |
+| Barrierefreiheit: axe-Gate über 9 Seiten × 4 Viewports                                                | `tests/e2e/a11y.spec.ts`                                                          | 36 axe-Läufe gegen den gebauten Export, critical/serious = Fail                    |
+| Pixel-Baselines je Route, Viewport und Theme                                                          | `tests/e2e/visual*.spec.ts`                                                       | 76 Baseline-Vergleiche, Pflege per `--update-snapshots`                            |
 
-### Starter-Vorlagen (7)
+### Starter-Vorlagen (8)
 
-`components/planner/templates.ts` stellt sieben sofort nutzbare Schaltplan-Vorlagen
+`components/planner/templates.ts` stellt acht sofort nutzbare Schaltplan-Vorlagen
 bereit (jeweils auch per Deep-Link `/planer/?template=...` aufrufbar):
 
 1. **Wochenend-Camper** (`minimalist`) — 12 V Minicamper/Bulli ohne 230 V
@@ -125,19 +126,26 @@ bereit (jeweils auch per Deep-Link `/planer/?template=...` aufrufbar):
 5. **Expedition 48 V** (`autark-48v`) — 48-V-Bordnetz mit 100 Ah LiFePO4 (51,2 V), 800 W Solar und 2000 W Wechselrichter
 6. **230 V mit Netzvorrangschaltung** (`nvs-230v`) — Landstrom (TN-S, 30-mA-FI), vorgelagertes Ladegerät und verriegelte 16-A-NVS
 7. **EBL-Nachrüstung** (`ebl-retrofit`) — Serien-Wohnmobil mit Elektroblock (Schaudt EBL / CBE DS300), LiFePO4, Ladebooster und Solar
+8. **Powerstation Hybrid** (`powerstation-hybrid`) — Tragbare 2048-Wh-LiFePO4-Powerstation (EcoFlow DELTA 2 Max) mit 200 W Solar, 800 W Alternator Charger ab Starterbatterie, CEE-Landstrom, 12-V-Sicherungskasten und 230-V-Abgang
 
 ### Maschinenlesbare Referenzdatensätze (`/data/*.json`)
 
-`npm run build` generiert neben `public/llms.txt` und `public/llms-full.txt`
-sechs statische JSON-Datensätze direkt aus `lib/` und `components/`
-(`scripts/data/datasets.ts`):
+`npm run build` generiert neben allen 7 `public/llms*.txt`-Paketen
+(`public/llms.txt`, `public/llms-full.txt` sowie den 5 Themenpaketen
+`llms-tools.txt`, `llms-elektrik.txt`, `llms-elektrik-praxis.txt`,
+`llms-beispiele.txt` und `llms-ausbau.txt`) 10 statische JSON-Datensätze direkt
+aus `lib/` und `components/` (`scripts/data/datasets.ts`):
 
 - `/data/capabilities.json` — Rechner-Spezifikationen, Parameter, Grenzen, Formeln und Deep-Links
 - `/data/cable-sizing-tables.json` — DIN-VDE-0298-4-Normquerschnitte, Strombelastbarkeiten, Sicherungen und 12-/24-/48-V-Referenztabellen
-- `/data/battery-solar-constants.json` — DoD, Peukert-Exponenten, Solar-Winterfaktor, MPP-Spannung und Wechselrichter-Kennwerte
+- `/data/battery-solar-constants.json` — DoD, Peukert-Exponenten, Ladezeit-Derating, regionale 12-Monats-Solar-Flachdachkurven (5 Regionen), MPP-Spannung und Wechselrichter-Kennwerte
 - `/data/heater-catalog.json` — Standheizungs-Katalog, Fahrzeugvorlagen und Heizlast-Konstanten
 - `/data/ladebooster-catalog.json` — Ladebooster-Katalog (30–120 A) mit Vergleichsattributen und Hersteller-Links
 - `/data/templates.json` — Kanonische Starter-Schaltpläne mit Metadaten und Deep-Links
+- `/data/verification-rules.json` — Alle 40 deterministischen Prüfregeln des Planers über 5 Passes mit Normbezügen, Provenance, Schweregraden, formalen Tests und Modellgrenzen
+- `/data/hardware-presets.json` — Kuratierte Hardware-Presets mit Datenblattwerten für Batterien, Powerstations, MPPT-Laderegler, Ladebooster, Ladegeräte, Solarmodule, Wechselrichter, Elektroblöcke (EBL), Sicherungsverteiler, Sammelschienen, Shunts, Hauptschalter, Sicherungen, Netzvorrangschaltungen (ATS), Landstromeinspeisungen und Wasserpumpen
+- `/data/water-rules.json` — Alle 12 deterministischen Hydraulik- und Winterfestigkeitsregeln des Wasserplaners mit Rohr-Innendurchmessern (10–25 mm), Tankverhältnis-Grenzwert (70 %), Druckleitungs-Staffelung und Energiebilanz-Kopplungsformel
+- `/data/ebl-retrofit-catalog.json` — OEM-Elektroblock-Katalog mit 6 Modellen (Schaudt EBL 99/119/211/227, CBE DS300, Nordelettronica NE355), Nachrüstoptionen für LiFePO4, Ladebooster, Solar und Wechselrichter sowie Herstellerhandbuch-Hinweisen
 
 ---
 
@@ -193,7 +201,7 @@ zurück in den Store** (Querschnitte, Sicherungen, Warnungen).
 | Canvas    | React Flow (`@xyflow/react`)                             | 12.11   |
 | State     | Zustand mit `persist`                                    | 5       |
 | Tests     | Vitest + Testing Library, fast-check (Property-Tests)    | 4 / 4.9 |
-| E2E       | Playwright (Chromium, 4 Viewport-Projekte)               | 1.63.0  |
+| E2E       | Playwright (Chromium, 4 Viewport-Projekte)               | 1.66.1  |
 | Sprache   | TypeScript `strict`                                      | 5.9     |
 | Node      | siehe `.nvmrc` (22)                                      | —       |
 
@@ -230,24 +238,24 @@ dokumentierte Messung aus dem README-Stand vor diesem PR (ebenfalls
 2026-10-12); sie wurden in diesem Sandbox-Lauf nicht erneut ausgeführt und
 sind an ihr Datum gebunden.
 
-| Prüfung                        | Befehl                                                  | Ergebnis                                                                                  |
-| ------------------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Typecheck (Produktionscode)    | `npm run typecheck`                                     | **0 Fehler**, `noUncheckedIndexedAccess` in der Basis-tsconfig                            |
-| Typecheck (inkl. Tests)        | `npm run typecheck:tests`                               | **0 Fehler** — Einheiten und Indexschärfe gelten auch in Tests                            |
-| Lint (ESLint 10, flat)         | `npm run lint`                                          | **0 Fehler** — u. a. consistent-type-imports, Tailwind-Sortierung                         |
-| Format (Prettier)              | `npm run format:check`                                  | sauber, inkl. Tailwind-Klassensortierung                                                  |
-| Unit-/Komponententests         | `npm test`                                              | **3309 Tests bestanden, 1 bedingt übersprungen, 241 Dateien**                             |
-| Coverage-Gate (lib/**)         | `npm run test:coverage`                                 | Schwellen: Zeilen 90, Branches 85, Funktionen 90, Statements 95                           |
-| Property-Tests (VDE) †         | `npx vitest run lib/vde-properties.test.ts`             | 35 Tests, ~17.000 generierte Fälle                                                        |
-| Routing-Invarianten †          | `npx vitest run components/edges/utils`                 | 25 Szenarien × 7 Invarianten                                                              |
-| Routing-Versatz (P0) †         | `npm run routing:audit -- --shifts`                     | 7×7-Plan-Translation: 0 Notfallpfade, 0× I1; I2 je Plan über Ratchet (Gate in `npm test`) |
-| Design-Token-Gate †            | `npx vitest run lib/designTokens.test.ts`               | 174 Tests, CSS per postcss geparst, WCAG-Kontrastpaare geprüft                            |
-| Build                          | `npm run build`                                         | erfolgreich, `./out` Static Export (Export-Audit: 31 Seiten geprüft)                      |
-| Lockfile-Gate †                | `npm run ci:verify-lockfile-gate`                       | greift (npm ci scheitert bei Drift); `npm ci` lief in diesem Lauf drift-frei              |
-| Dead-Code-Audit †              | `npm run audit:dead-code`                               | knip: letzter Lauf ohne Befund; braucht viel RAM (kein CI-Gate, ADR 0006)                 |
-| Accessibility (axe, E2E)       | `npm run e2e -- a11y`                                   | 36 Läufe (9 Seiten × 4 Viewports): 0 kritische/schwere Verstöße                           |
-| End-to-End (funktionale Suite) | `npx playwright test --grep-invert "hält die Baseline"` | 133 bestanden, 31 bedingt übersprungen, 0 Fehler (3,3 min)                                |
-| Visuelle Baselines †           | `npx playwright test --grep "hält die Baseline"`        | 76 Vergleiche grün (Routen × Viewports × Themes, plus DE-/Pixel-Baselines)                |
+| Prüfung                        | Befehl                                                  | Ergebnis                                                                                                              |
+| ------------------------------ | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Typecheck (Produktionscode)    | `npm run typecheck`                                     | **0 Fehler**, `noUncheckedIndexedAccess` in der Basis-tsconfig                                                        |
+| Typecheck (inkl. Tests)        | `npm run typecheck:tests`                               | **0 Fehler** — Einheiten und Indexschärfe gelten auch in Tests                                                        |
+| Lint (ESLint 10, flat)         | `npm run lint`                                          | **0 Fehler** — u. a. consistent-type-imports, Tailwind-Sortierung                                                     |
+| Format (Prettier)              | `npm run format:check`                                  | sauber, inkl. Tailwind-Klassensortierung                                                                              |
+| Unit-/Komponententests         | `npm test`                                              | **3309 Tests bestanden, 1 bedingt übersprungen, 241 Dateien**                                                         |
+| Coverage-Gate (lib/**)         | `npm run test:coverage`                                 | Schwellen: Zeilen 90, Branches 85, Funktionen 90, Statements 95                                                       |
+| Property-Tests (VDE) †         | `npx vitest run lib/vde-properties.test.ts`             | 35 Tests, ~17.000 generierte Fälle                                                                                    |
+| Routing-Invarianten †          | `npx vitest run components/edges/utils`                 | 25 Szenarien × 7 Invarianten                                                                                          |
+| Routing-Versatz (P0) †         | `npm run routing:audit -- --shifts`                     | 7×7-Plan-Translation: 0 Notfallpfade, 0× I1; I2 je Plan über Ratchet (Gate in `npm test`)                             |
+| Design-Token-Gate †            | `npx vitest run lib/designTokens.test.ts`               | 174 Tests, CSS per postcss geparst, WCAG-Kontrastpaare geprüft                                                        |
+| Build                          | `npm run build`                                         | erfolgreich, `./out` Static Export (Stand 2026-10-12: 31 Seiten geprüft; aktuell 62 Routen in `lib/seo/inventory.ts`) |
+| Lockfile-Gate †                | `npm run ci:verify-lockfile-gate`                       | greift (npm ci scheitert bei Drift); `npm ci` lief in diesem Lauf drift-frei                                          |
+| Dead-Code-Audit †              | `npm run audit:dead-code`                               | knip: letzter Lauf ohne Befund; braucht viel RAM (kein CI-Gate, ADR 0006)                                             |
+| Accessibility (axe, E2E)       | `npm run e2e -- a11y`                                   | 36 Läufe (9 Seiten × 4 Viewports): 0 kritische/schwere Verstöße                                                       |
+| End-to-End (funktionale Suite) | `npx playwright test --grep-invert "hält die Baseline"` | 133 bestanden, 31 bedingt übersprungen, 0 Fehler (3,3 min)                                                            |
+| Visuelle Baselines †           | `npx playwright test --grep "hält die Baseline"`        | 76 Vergleiche grün (Routen × Viewports × Themes, plus DE-/Pixel-Baselines)                                            |
 
 **Ehrlicher Stand zur Browser-Stufe:** `npm run check`, Build, axe-Gate und die
 funktionale E2E-Suite wurden für diesen PR am 2026-10-12 in einer
