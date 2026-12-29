@@ -43,6 +43,8 @@ export interface PlanExportSnapshot {
   warnings: ForumMarkdownWarning[];
   componentCount: number;
   empty: boolean;
+  projectComponentCount: number;
+  projectEmpty: boolean;
   viewMode: 'electric' | 'water';
   planFingerprint: string;
   hasCriticalFindings: boolean;
@@ -98,6 +100,8 @@ export function buildPlanExportSnapshot(
     month: energyBalanceMonth,
   };
   const viewMode: 'electric' | 'water' = state.viewMode === 'water' ? 'water' : 'electric';
+  const projectComponentCount = nodes.length + waterNodes.length;
+  const projectEmpty = projectComponentCount === 0;
 
   if (viewMode === 'water') {
     const bom = buildBom({ nodes: [], edges: [], waterNodes, waterEdges, customPresets });
@@ -122,6 +126,8 @@ export function buildPlanExportSnapshot(
       warnings: unifiedFindings.map(({ severity, message }) => ({ severity, message })),
       componentCount,
       empty,
+      projectComponentCount,
+      projectEmpty,
       viewMode,
       planFingerprint: 'kein-planstand',
       hasCriticalFindings: false,
@@ -157,6 +163,8 @@ export function buildPlanExportSnapshot(
     warnings: unifiedFindings.map(({ severity, message }) => ({ severity, message })),
     componentCount,
     empty,
+    projectComponentCount,
+    projectEmpty,
     viewMode,
     planFingerprint: assessment.planFingerprintHash ?? 'kein-planstand',
     hasCriticalFindings: !assessment.canExportDocument && !empty,
