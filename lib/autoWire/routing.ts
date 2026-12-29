@@ -727,25 +727,55 @@ export function healUserEdges(userEdges: CableEdge[], ctx: HealContext): CableEd
       // Issue 5b: Ladegeräte hängen nie direkt an der Batterie-Plus-Klemme.
       // Richtung normalisieren (charger -> Plus-Schiene); dedupliziert gegen
       // die Auto-Zuleitung, statt sie parallel zu verdoppeln.
-      if (targetNode && chargerTypeSet.has(targetNode.type || '')) {
+      // AC-Ladeeingänge (`acBatteryCharger`, `electroblock:ac_in`) gehören nicht
+      // in diese DC-Umkehrung — sie fallen unten unter `ELE-AC-DIRECT`.
+      if (
+        targetNode &&
+        chargerTypeSet.has(targetNode.type || '') &&
+        targetNode.type !== 'acBatteryCharger' &&
+        handleDomain(targetNode.type, edge.targetHandle, 'target') !== 'AC_230V'
+      ) {
         heal(
           'AUTO-RAIL-NORMALISE',
           'Ladequelle speist über die Plus-Schiene, nicht direkt auf die Batterieklemme.',
           'warning',
-          { source: edge.target, target: plusRailId }
+          { source: edge.target, target: plusRailId, sourceHandle: 'plus', targetHandle: 'plus' }
         );
         continue;
       }
       // Issue 5a: Eine 12-V-Batterie speist nie direkt eine 230-V-Seite.
-      // Existiert ein Wechselrichter, hängt die Kante an dessen AC-Ausgang;
-      // sonst entfällt sie — als Direktabgang war sie fachlich nie zulässig,
-      // und eine erhaltene Leiche würde die Validierung nur verwirren.
+      // Landstrom ist eine reine Quelle (kein Eingang) und darf weder von der
+      // Batterie noch von einem Wechselrichter gespeist werden.
+      if (targetNode?.type === 'shorePower') {
+        heal(
+          'ELE-AC-DIRECT',
+          'Landstromanschluss direkt an der 12-V-Batterie — Landstrom ist eine reine 230-V-Quelle und darf nicht gespeist werden.',
+          'critical',
+          'drop'
+        );
+        continue;
+      }
+      // 230-V-Ladeeingänge (`acBatteryCharger`, `electroblock:ac_in`) dürfen
+      // weder direkt von der Batterie noch über einen Wechselrichter gespeist
+      // werden (Rückkopplungskreis Batterie → Wechselrichter → Ladegerät).
       if (
-        targetNode?.type === 'consumer230v' ||
-        targetNode?.type === 'shorePower' ||
         targetNode?.type === 'acBatteryCharger' ||
-        targetNode?.type === 'transferSwitch'
+        (targetNode?.type === 'electroblock' &&
+          handleDomain(targetNode.type, edge.targetHandle, 'target') === 'AC_230V')
       ) {
+        heal(
+          'ELE-AC-DIRECT',
+          '230-V-Ladeeingang direkt an der 12-V-Batterie — ein Netz-Ladegerät darf weder von der Batterie noch vom Wechselrichter gespeist werden.',
+          'critical',
+          'drop'
+        );
+        continue;
+      }
+      // Existiert ein Wechselrichter (bzw. eine verriegelte ATS), hängt die
+      // Kante an dessen AC-Ausgang; sonst entfällt sie — als Direktabgang war
+      // sie fachlich nie zulässig, und eine erhaltene Leiche würde die
+      // Validierung nur verwirren.
+      if (targetNode?.type === 'consumer230v' || targetNode?.type === 'transferSwitch') {
         const transferSwitches = [...nodeMap.values()]
           .filter((nd) => nd.type === 'transferSwitch')
           .sort((left, right) => compareIds(left.id, right.id));
