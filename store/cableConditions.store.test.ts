@@ -2,6 +2,7 @@
 import { act } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Edge } from '@xyflow/react';
+import { sanitizeEdgeDataBySchema } from '../lib/edgeSchema';
 import { usePlannerStore } from './usePlannerStore';
 import type { CableEdgeData } from '../components/edges/CableEdge';
 
@@ -98,5 +99,99 @@ describe('handleChangeCableConditions', () => {
       });
     });
     expect(data().ambientC).toBeUndefined();
+  });
+});
+
+describe('edge store setters — EDGE_DATA_SCHEMA guards', () => {
+  const initialEdge: Edge<CableEdgeData> = {
+    id: 'e-schema',
+    source: 'n1',
+    target: 'n2',
+    data: {
+      length: 3,
+      crossSection: 10,
+      fuseSize: 40,
+      fuseOffset: 0.15,
+      i2A: 54,
+    },
+  };
+
+  beforeEach(() => {
+    usePlannerStore.setState({
+      edges: [{ ...initialEdge, data: { ...initialEdge.data } }],
+      waterEdges: [],
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+    });
+  });
+
+  it('lässt state.edges und historyPast unverändert bei Werten außerhalb von EDGE_DATA_SCHEMA', () => {
+    const beforeEdges = usePlannerStore.getState().edges;
+
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.handleChangeLength('e-schema', -1);
+      store.handleChangeLength('e-schema', 1_001);
+      store.handleChangeLength('e-schema', Number.NaN);
+      store.handleChangeCrossSection('e-schema', 0);
+      store.handleChangeCrossSection('e-schema', 501);
+      store.handleChangeFuseSize('e-schema', -5);
+      store.handleChangeFuseSize('e-schema', 10_001);
+      store.handleChangeFuseOffset('e-schema', -0.1);
+      store.handleChangeFuseOffset('e-schema', 101);
+      store.handleChangeFuseI2('e-schema', -10);
+      store.handleChangeFuseI2('e-schema', 100_001);
+      store.handleChangeFuseI2('e-schema', Number.NaN);
+      store.handleChangeCableConditions('e-schema', { ambientC: -41 });
+      store.handleChangeCableConditions('e-schema', { ambientC: 121 });
+      store.handleChangeCableConditions('e-schema', { bundledCircuits: 2.5 });
+      store.handleChangeCableConditions('e-schema', { manufacturerIzA: 0 });
+      store.handleChangeCableConditions('e-schema', { manufacturerIzA: 100_001 });
+    });
+
+    const state = usePlannerStore.getState();
+    expect(state.edges).toBe(beforeEdges);
+    expect(state.edges[0]!.data).toEqual(initialEdge.data);
+    expect(state.historyPast).toHaveLength(0);
+    expect(state.canUndo).toBe(false);
+  });
+
+  it('setzt i2A bei 0 auf undefined zurück und übernimmt gültige Grenzwerte persistenzsicher', () => {
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.handleChangeFuseI2('e-schema', 0);
+    });
+    expect(usePlannerStore.getState().edges[0]!.data!.i2A).toBeUndefined();
+    expect(usePlannerStore.getState().historyPast.length).toBeGreaterThan(0);
+
+    act(() => {
+      const store = usePlannerStore.getState();
+      store.handleChangeLength('e-schema', 1_000);
+      store.handleChangeCrossSection('e-schema', 500);
+      store.handleChangeFuseSize('e-schema', 10_000);
+      store.handleChangeFuseOffset('e-schema', 100);
+      store.handleChangeFuseI2('e-schema', 100_000);
+      store.handleChangeCableConditions('e-schema', {
+        installationCondition: 'datasheet',
+        ambientC: 120,
+        bundledCircuits: 9,
+        manufacturerIzA: 100_000,
+      });
+    });
+
+    const savedData = usePlannerStore.getState().edges[0]!.data!;
+    expect(savedData.length).toBe(1_000);
+    expect(savedData.crossSection).toBe(500);
+    expect(savedData.fuseSize).toBe(10_000);
+    expect(savedData.fuseOffset).toBe(100);
+    expect(savedData.i2A).toBe(100_000);
+    expect(savedData.ambientC).toBe(120);
+    expect(savedData.bundledCircuits).toBe(9);
+    expect(savedData.manufacturerIzA).toBe(100_000);
+
+    const sanitized = sanitizeEdgeDataBySchema(savedData as Record<string, unknown>);
+    expect(sanitized.removedFields).toEqual([]);
   });
 });

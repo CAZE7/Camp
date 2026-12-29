@@ -1,6 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { ValidatingInput, COMMON_RULES, INPUT_ERROR_MESSAGES, buildSchemaRules } from './ValidatingInput';
+import {
+  ValidatingInput,
+  COMMON_RULES,
+  INPUT_ERROR_MESSAGES,
+  buildEdgeSchemaRules,
+  buildSchemaRules,
+} from './ValidatingInput';
 
 describe('ValidatingInput', () => {
   it('allows valid input and calls onValidChange', () => {
@@ -311,6 +317,35 @@ describe('ValidatingInput', () => {
 
     expect(buildSchemaRules('unknownType', 'watts', 'W')).toEqual([]);
     expect(buildSchemaRules('battery', 'chemistry')).toEqual([]);
+  });
+
+  it('buildEdgeSchemaRules leitet Grenzen aus EDGE_DATA_SCHEMA ab inkl. allowZero-Override und ambientC', () => {
+    const lengthRules = buildEdgeSchemaRules('length', 'm', { strictlyPositive: true });
+    expect(lengthRules.some((r) => !r.validate(0))).toBe(true);
+    expect(lengthRules.every((r) => r.validate(1_000))).toBe(true);
+    expect(lengthRules.some((r) => !r.validate(1_001))).toBe(true);
+    expect(lengthRules.find((r) => !r.validate(1_001))?.message).toBe(
+      'Wert darf höchstens 1.000 m betragen.'
+    );
+
+    const i2Rules = buildEdgeSchemaRules('i2A', 'A', { allowZero: true });
+    expect(i2Rules.every((r) => r.validate(0))).toBe(true);
+    expect(i2Rules.every((r) => r.validate(100_000))).toBe(true);
+    expect(i2Rules.some((r) => !r.validate(-1))).toBe(true);
+    expect(i2Rules.some((r) => !r.validate(100_001))).toBe(true);
+    expect(i2Rules.find((r) => !r.validate(100_001))?.message).toBe(
+      'Wert muss zwischen 0 und 100.000 A liegen.'
+    );
+
+    const ambientRules = buildEdgeSchemaRules('ambientC', '°C');
+    expect(ambientRules.every((r) => r.validate(-40))).toBe(true);
+    expect(ambientRules.every((r) => r.validate(90))).toBe(true);
+    expect(ambientRules.every((r) => r.validate(120))).toBe(true);
+    expect(ambientRules.some((r) => !r.validate(-41))).toBe(true);
+    expect(ambientRules.some((r) => !r.validate(121))).toBe(true);
+
+    expect(buildEdgeSchemaRules('unknownField', 'A')).toEqual([]);
+    expect(buildEdgeSchemaRules('edgeDomain')).toEqual([]);
   });
 
   it('COMMON_RULES.maxPower erlaubt Leistungen zwischen 50.000 W und 100.000 W gemäß NODE_DATA_SCHEMA', () => {

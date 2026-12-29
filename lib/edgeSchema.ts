@@ -84,6 +84,29 @@ function fieldIsValid(value: unknown, spec: EdgeDataFieldSpec): boolean {
   }
 }
 
+export interface EdgeNumericFieldBounds {
+  readonly min: number | undefined;
+  readonly max: number | undefined;
+  readonly allowZero: boolean;
+}
+
+export function getEdgeNumericFieldBounds(field: string): EdgeNumericFieldBounds | null {
+  const fieldSpec = EDGE_DATA_SCHEMA[field];
+  if (!fieldSpec || fieldSpec.type !== 'number') return null;
+  return {
+    min: fieldSpec.min,
+    max: fieldSpec.max,
+    allowZero: fieldSpec.allowZero !== false,
+  };
+}
+
+export function isEdgeDataFieldValid(field: string, value: unknown): boolean {
+  if (value === undefined) return true;
+  const fieldSpec = EDGE_DATA_SCHEMA[field];
+  if (!fieldSpec) return true;
+  return fieldIsValid(value, fieldSpec);
+}
+
 /**
  * Prüft/entfernt bekannte Felder mit falschem Typ oder außerhalb `[min, max]` aus `edge.data`.
  * Rückgabe: bereinigte Datenkopie + Namen der entfernten Felder (für Logs/Tests).
