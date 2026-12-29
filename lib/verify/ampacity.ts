@@ -29,6 +29,7 @@
 import {
   DERATE_FACTOR,
   FUSE_MAX_UNPROTECTED_LENGTH_M,
+  STANDARD_FUSE_SIZES,
   VDE_GROUP_FACTORS_MAX_N,
   VDE_SIZES,
   evaluateCableProtection,
@@ -53,7 +54,13 @@ import {
   recommendConduitType,
 } from '../vde-standards';
 
-import { bundledCircuitsFor, cableConditionsFor, type PassContext } from './context';
+import {
+  bundledCircuitsFor,
+  cableConditionsFor,
+  explicitBundledCircuitsFor,
+  explicitCableConditionsFor,
+  type PassContext,
+} from './context';
 import {
   breakingCapacityOf,
   conventionalOperatingCurrentI2,
@@ -226,13 +233,28 @@ function remedyForAmpacity(
  * Betrieb eine auslösende Anlage. Eine Abhilfe, die den Befund gegen einen
  * anderen tauscht, ist keine.
  */
-function remedyForFuseLargerThanAmpacity(ibA: number, crossSectionMm2: number, izA: number): string {
+function remedyForFuseLargerThanAmpacity(
+  ibA: number,
+  crossSectionMm2: number,
+  izA: number,
+  izNextA: number | null = null
+): string {
   const maxFuse = maxFuseForDisplay(crossSectionMm2);
-  if (ibA <= maxFuse + EPSILON_A) {
+  const candidateFuse = STANDARD_FUSE_SIZES.find(
+    (size) => size + EPSILON_A >= ibA && size <= izA + EPSILON_A
+  );
+  if (candidateFuse !== undefined && candidateFuse <= maxFuse) {
     return (
-      `Sicherung auf ${selectFuseSize(ibA, crossSectionMm2)} A verringern — kleinste Normstufe, die ` +
+      `Sicherung auf ${candidateFuse} A verringern — kleinste Normstufe, die ` +
       `I_b = ${formatA(ibA)} A trägt und mit I_n ≤ I_z = ${formatA(izA)} A vereinbar ist ` +
-      `(zulässig bis ${maxFuse} A).`
+      `(zulässig bis ${Math.min(maxFuse, Math.floor(izA + EPSILON_A))} A).`
+    );
+  }
+  const needed = nextCrossSectionFor(crossSectionMm2);
+  if (needed !== null && izNextA !== null && izNextA + EPSILON_A >= ibA) {
+    return (
+      `Querschnitt ${crossSectionMm2} mm² → ${needed} mm² erhöhen (trägt dann I_z = ${formatA(izNextA)} A), ` +
+      `da zwischen Betriebsstrom I_b = ${formatA(ibA)} A und I_z = ${formatA(izA)} A keine Norm-Sicherungsstufe liegt.`
     );
   }
   return (
@@ -482,6 +504,7 @@ function ibInIzDetails(
 function ampacityOfNextCrossSection(context: PassContext, cable: CableModel): number | null {
   const next = cable.crossSectionMm2 === null ? null : nextCrossSectionFor(cable.crossSectionMm2);
   const own = cableConditionsFor(context, cable.edgeId);
+  if (own.kind === 'invalid') return null;
   if (own.kind === 'resolved' && next !== null) {
     return ampacityFromConditions(next, own.conditions)?.izA ?? null;
   }
@@ -522,6 +545,23 @@ export function checkIbInIz(context: PassContext): CheckResult {
         })
       );
       continue;
+    }
+
+    if (conditionResolution.kind === 'none') {
+      const effectiveBundled = bundledCircuitsFor(context, cable.edgeId);
+      if (!Number.isInteger(effectiveBundled) || effectiveBundled > VDE_GROUP_FACTORS_MAX_N) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Kabel ${label}: Häufung n = ${effectiveBundled} überschreitet das Tabellenmaximum (${VDE_GROUP_FACTORS_MAX_N} Stromkreise) — I_z ist ohne Herstellerangabe (manufacturerIzA) nicht bewertbar.`,
+            autoFixRemedy:
+              'Stromkreise auf mehrere Leerrohre aufteilen (höchstens 9 belastete Stromkreise je Rohr) oder Datenblatt-I_z im Kabel-Inspektor eintragen.',
+          })
+        );
+        continue;
+      }
     }
 
     if (cable.crossSectionMm2 === null) {
@@ -669,7 +709,12 @@ export function checkIbInIz(context: PassContext): CheckResult {
           equation: 'I_b ≤ I_n ≤ I_z (hier: I_n > I_z)',
           details: ibInIzDetails(context, cable, ampacity, device.ratedCurrentA),
           message: `Kabel ${label}: Nennstrom I_n = ${device.ratedCurrentA} A des Schutzorgans liegt über der Leitungsbelastbarkeit I_z = ${ampacity.izA.toFixed(1)} A.`,
-          autoFixRemedy: remedyForFuseLargerThanAmpacity(ib, cable.crossSectionMm2, ampacity.izA),
+          autoFixRemedy: remedyForFuseLargerThanAmpacity(
+            ib,
+            cable.crossSectionMm2,
+            ampacity.izA,
+            ampacityOfNextCrossSection(context, cable)
+          ),
         })
       );
     }
@@ -719,6 +764,23 @@ export function checkI2VsIz(context: PassContext): CheckResult {
         })
       );
       continue;
+    }
+
+    if (conditionResolution.kind === 'none') {
+      const effectiveBundled = bundledCircuitsFor(context, cable.edgeId);
+      if (!Number.isInteger(effectiveBundled) || effectiveBundled > VDE_GROUP_FACTORS_MAX_N) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `Kabel ${label}: Häufung n = ${effectiveBundled} überschreitet das Tabellenmaximum (${VDE_GROUP_FACTORS_MAX_N} Stromkreise) — I_z ist ohne Herstellerangabe (manufacturerIzA) nicht bewertbar.`,
+            autoFixRemedy:
+              'Stromkreise auf mehrere Leerrohre aufteilen (höchstens 9 belastete Stromkreise je Rohr) oder Datenblatt-I_z im Kabel-Inspektor eintragen.',
+          })
+        );
+        continue;
+      }
     }
 
     {
@@ -1446,14 +1508,14 @@ export function checkConduitFill(context: PassContext): CheckResult {
       const requiredBundledN = Math.min(circuitCount, VDE_GROUP_FACTORS_MAX_N);
       const underBundledEdgeIds: string[] = [];
       for (const edgeId of loadedEdgeIds) {
-        const resolved = cableConditionsFor(context, edgeId);
+        const resolved = explicitCableConditionsFor(context, edgeId);
         if (resolved.kind === 'invalid') continue;
         if (resolved.kind === 'resolved') {
           if (resolved.conditions.manufacturerIzA !== undefined) continue;
           if (resolved.conditions.bundledCircuits < requiredBundledN) {
             underBundledEdgeIds.push(edgeId);
           }
-        } else if (bundledCircuitsFor(context, edgeId) < requiredBundledN) {
+        } else if (explicitBundledCircuitsFor(context, edgeId) < requiredBundledN) {
           underBundledEdgeIds.push(edgeId);
         }
       }
