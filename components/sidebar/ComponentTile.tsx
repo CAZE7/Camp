@@ -85,7 +85,7 @@ export function ComponentTile({
               setDraftLabel(comp.label);
             }
           }}
-          className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+          className="h-8 min-w-0 flex-1 rounded border border-control-border bg-background px-2 text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
         />
         <button
           type="submit"

@@ -378,7 +378,7 @@ export function Sidebar({ mode = 'electric', onMobileAdd, onCloseMobile }: Sideb
                 data-testid="sidebar-brand-select"
                 value={effectiveBrand ?? ''}
                 onChange={(event) => handleBrandSelect(event.target.value || null)}
-                className="h-8 w-full min-w-0 appearance-none rounded border border-border bg-surface-raised py-1 pr-7 pl-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="h-8 w-full min-w-0 appearance-none rounded border border-control-border bg-surface-raised py-1 pr-7 pl-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <option value="">Alle Hersteller ({manufacturers.length})</option>
                 {manufacturers.map((brand) => (
