@@ -1474,3 +1474,70 @@ test.describe('Reflow bei 320x640 (WCAG 2.2 SC 1.4.10): CalculatorShell & Sizing
     });
   }
 });
+
+test.describe('Reflow bei 320x568 und 375x812 (WCAG 2.2 SC 1.4.10): Heizlast-Rechner InfoHint-Popovers', () => {
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 375, height: 812 },
+  ] as const) {
+    test(`alle sechs InfoHint-Popovers bleiben bei ${viewport.width}x${viewport.height} im Viewport ohne Überlauf`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'mobile-375',
+        'Mobile InfoHint-Reflow-Prüfung läuft einmalig im mobilen Projekt.'
+      );
+
+      await page.setViewportSize(viewport);
+      await page.goto('/tools/heizung/', { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+
+      const infoHints = page.locator('details:has(> summary[aria-label^="Erklärung zu "])');
+      await expect(infoHints).toHaveCount(6);
+
+      for (let i = 0; i < 6; i += 1) {
+        const hint = infoHints.nth(i);
+        const summary = hint.locator('> summary');
+        const panel = hint.locator('> div');
+        const label = (await summary.getAttribute('aria-label')) ?? `InfoHint #${i + 1}`;
+
+        await summary.scrollIntoViewIfNeeded();
+        await summary.click();
+        await expect(hint, `${label}: details sollte geöffnet sein`).toHaveAttribute('open', '');
+        await expect(panel, `${label}: Popover-Panel sollte sichtbar sein`).toBeVisible();
+
+        const metrics = await panel.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          const doc = document.documentElement;
+          return {
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            scrollWidth: doc.scrollWidth,
+            clientWidth: doc.clientWidth,
+          };
+        });
+
+        expect(metrics.left, `${label}: links abgeschnitten (${metrics.left}px)`).toBeGreaterThanOrEqual(0);
+        expect(
+          metrics.right,
+          `${label}: rechts abgeschnitten (${metrics.right}px > ${viewport.width}px)`
+        ).toBeLessThanOrEqual(viewport.width + 0.5);
+        expect(metrics.top, `${label}: oben abgeschnitten (${metrics.top}px)`).toBeGreaterThanOrEqual(0);
+        expect(
+          metrics.bottom,
+          `${label}: unten abgeschnitten (${metrics.bottom}px > ${viewport.height}px)`
+        ).toBeLessThanOrEqual(viewport.height + 0.5);
+        expect(
+          metrics.scrollWidth,
+          `${label}: horizontaler Dokumentüberlauf (${metrics.scrollWidth}px > ${metrics.clientWidth}px)`
+        ).toBeLessThanOrEqual(metrics.clientWidth);
+
+        await page.keyboard.press('Escape');
+        await expect(hint, `${label}: Escape sollte Popover schließen`).not.toHaveAttribute('open', '');
+        await expect(summary, `${label}: Fokus sollte nach Escape auf summary zurückkehren`).toBeFocused();
+      }
+    });
+  }
+});
