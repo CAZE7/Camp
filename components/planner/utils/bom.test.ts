@@ -1721,6 +1721,34 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     ]);
     expect(metrics4sAgm.systemVoltage).toBe(48);
     expect(metrics4sAgm.batteryCapacityAh).toBe(100);
+    expect(metrics4sAgm.batteryEnergyWh).toBe(4800);
+
+    // Undeklarierte Mehr-Batterie-Anlage → konservativ 100 Ah + hasAmbiguousTopology
+    const undeclaredNodes: Node[] = [mkBat('u1', { capacity: 100 }), mkBat('u2', { capacity: 100 })];
+    const metricsUndeclared = computeForumMetrics(undeclaredNodes);
+    expect(metricsUndeclared.batteryCapacityAh).toBe(100);
+    expect(metricsUndeclared.batteryEnergyWh).toBe(1280);
+    expect(metricsUndeclared.hasAmbiguousTopology).toBe(true);
+    expect(metricsUndeclared.hasMixedVoltages).toBeUndefined();
+    const bomUndeclared = buildBom(
+      { nodes: undeclaredNodes, edges: [], waterNodes: [], waterEdges: [] },
+      noRoute
+    );
+    const mdUndeclared = bomToForumMarkdown(bomUndeclared, { metrics: metricsUndeclared });
+    expect(mdUndeclared).toContain('Aufbaubatterie: **100 Ah** (Verschaltung offen, konservativ)');
+
+    // Gemischte Bankspannungen (12,8 V + 25,6 V je 100 Ah) → 3840 Wh, keine rohe 200-Ah-Angabe
+    const mixedNodes: Node[] = [
+      mkBat('m12', { bankId: 'bank-12v', bankTopology: 'single', nominalVoltage: 12.8 }),
+      mkBat('m24', { bankId: 'bank-24v', bankTopology: 'single', nominalVoltage: 25.6 }),
+    ];
+    const metricsMixed = computeForumMetrics(mixedNodes);
+    expect(metricsMixed.batteryEnergyWh).toBe(3840);
+    expect(metricsMixed.batteryCapacityAh).toBeUndefined();
+    expect(metricsMixed.hasMixedVoltages).toBe(true);
+    const bomMixed = buildBom({ nodes: mixedNodes, edges: [], waterNodes: [], waterEdges: [] }, noRoute);
+    const mdMixed = bomToForumMarkdown(bomMixed, { metrics: metricsMixed });
+    expect(mdMixed).toContain('Aufbaubatterie: **3840 Wh** (gemischte Spannungen)');
   });
 
   it('wählt bei 48-V-Plänen (> 32 V) spannungsfeste Standard-Sicherungen (mrbf / ul248-classT) statt 32-V-ato/midi', () => {

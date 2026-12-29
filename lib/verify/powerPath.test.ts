@@ -1087,6 +1087,93 @@ describe('lib/verify/powerPath — Datenlücken und Randfälle', () => {
       true
     );
   });
+
+  it('PWR-001: meldet UNVERIFIABLE und prüft konservativ gegen eine Einzelbatterie bei zwei undeklarierten Aufbaubatterien', () => {
+    // Zwei undeklarierte 100-Ah-12,8-V-Batterien → konservativ 100 Ah (~90 Ah ≈ 1152 Wh nutzbar).
+    // Tagesbedarf 1500 Wh würde bei naiver 200-Ah-Addition bestehen, muss aber konservativ FAIL + UNVERIFIABLE liefern.
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie 1',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bat2', 'battery', {
+          label: 'Aufbaubatterie 2',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 150, hours: 10 }), // 1500 Wh
+      ],
+      edges: [],
+    };
+    const check = checkEnergyBalance(contextOf(plan));
+    expect(check.status).toBe('FAIL');
+    expect(
+      check.events.some(
+        (e) => e.kind === 'UNVERIFIABLE' && e.message.includes('Verschaltung mehrerer Aufbaubatterien')
+      )
+    ).toBe(true);
+    expect(check.events.some((e) => e.kind === 'VIOLATION')).toBe(true);
+  });
+
+  it('PWR-001: meldet UNVERIFIABLE und prüft gegen das Wh-Budget bei gemischten Bankspannungen (12,8 V + 25,6 V)', () => {
+    // 12,8 V 100 Ah (1280 Wh) + 25,6 V 100 Ah (2560 Wh) = 3840 Wh nominal, ~3456 Wh nutzbar.
+    // 3000 Wh Tagesbedarf liegt unter 3456 Wh → kein VIOLATION, aber UNVERIFIABLE-Hinweis wegen gemischter Spannungen.
+    const withinBudget: FixturePlan = {
+      nodes: [
+        fixtureNode('bat12', 'battery', {
+          label: 'Bank 12V',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'bank-12v',
+          bankTopology: 'single',
+        }),
+        fixtureNode('bat24', 'battery', {
+          label: 'Bank 24V',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 25.6,
+          bankId: 'bank-24v',
+          bankTopology: 'single',
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Last', watts: 300, hours: 10 }), // 3000 Wh
+      ],
+      edges: [],
+    };
+    const okCheck = checkEnergyBalance(contextOf(withinBudget));
+    expect(okCheck.status).toBe('UNPROVABLE');
+    expect(
+      okCheck.events.some(
+        (e) => e.kind === 'UNVERIFIABLE' && e.message.includes('unterschiedliche Nennspannungen')
+      )
+    ).toBe(true);
+    expect(okCheck.events.some((e) => e.kind === 'VIOLATION')).toBe(false);
+
+    // 4000 Wh Tagesbedarf übersteigt 3456 Wh → FAIL mit Wh-Einheit + UNVERIFIABLE-Hinweis.
+    const overBudget: FixturePlan = {
+      nodes: [
+        ...withinBudget.nodes.slice(0, 2),
+        fixtureNode('load1', 'consumer', { label: 'Große Last', watts: 400, hours: 10 }), // 4000 Wh
+      ],
+      edges: [],
+    };
+    const failCheck = checkEnergyBalance(contextOf(overBudget));
+    expect(failCheck.status).toBe('FAIL');
+    expect(
+      failCheck.events.some(
+        (e) => e.kind === 'UNVERIFIABLE' && e.message.includes('unterschiedliche Nennspannungen')
+      )
+    ).toBe(true);
+    expect(failCheck.events.some((e) => e.kind === 'VIOLATION' && e.unit === 'Wh')).toBe(true);
+  });
 });
 
 describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {

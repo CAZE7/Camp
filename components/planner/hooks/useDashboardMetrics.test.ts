@@ -420,8 +420,18 @@ describe('Edge cases and error conditions', () => {
 
   it('should sum capacity of multiple battery nodes (parallel banks)', () => {
     const nodes: Node[] = [
-      { id: 'b1', type: 'battery', data: { capacity: 100, chemistry: 'LiFePO4' }, position: { x: 0, y: 0 } },
-      { id: 'b2', type: 'battery', data: { capacity: 200, chemistry: 'AGM' }, position: { x: 0, y: 0 } },
+      {
+        id: 'b1',
+        type: 'battery',
+        data: { capacity: 100, chemistry: 'LiFePO4', bankId: 'bank-lfp', bankTopology: 'single' },
+        position: { x: 0, y: 0 },
+      },
+      {
+        id: 'b2',
+        type: 'battery',
+        data: { capacity: 200, chemistry: 'AGM', bankId: 'bank-agm', bankTopology: 'single' },
+        position: { x: 0, y: 0 },
+      },
       { id: 'c1', type: 'consumer', data: { watts: 12, hours: 24 }, position: { x: 0, y: 0 } },
     ];
     const { result } = renderHook(() => useDashboardMetrics(nodes, [], 'summer', 0));
@@ -1440,6 +1450,66 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       ]);
       expect(dups[0]?.matchingElectricNodeIds).toEqual(['manual-pump']);
       expect(dups[2]?.matchingElectricNodeIds).toEqual(['manual-boiler']);
+    });
+
+    it('propagates hasAmbiguousTopology and hasMixedVoltages with conservative fallback and Wh normalization', () => {
+      const undeclaredNodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        {
+          id: 'b2',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { role: 'house', capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 12.8, hours: 24 } },
+      ];
+      const { result: ambiguousRes } = renderHook(() =>
+        useDashboardMetrics(undeclaredNodes, emptyEdges, 'summer', 0)
+      );
+      expect(ambiguousRes.current.hasAmbiguousTopology).toBe(true);
+      expect(ambiguousRes.current.hasMixedVoltages).toBe(false);
+      expect(ambiguousRes.current.energyBalance.nominalCapacityAh).toBe(100);
+      expect(ambiguousRes.current.energyBalance.hasAmbiguousTopology).toBe(true);
+
+      const mixedNodes: Node[] = [
+        {
+          id: 'b12',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'house',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            bankId: 'bank-12v',
+            bankTopology: 'single',
+          },
+        },
+        {
+          id: 'b24',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            role: 'house',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 25.6,
+            bankId: 'bank-24v',
+            bankTopology: 'single',
+          },
+        },
+        { id: 'c1', type: 'consumer', position: { x: 0, y: 0 }, data: { watts: 12.8, hours: 24 } },
+      ];
+      const { result: mixedRes } = renderHook(() => useDashboardMetrics(mixedNodes, emptyEdges, 'summer', 0));
+      expect(mixedRes.current.hasMixedVoltages).toBe(true);
+      expect(mixedRes.current.hasAmbiguousTopology).toBe(false);
+      expect(mixedRes.current.energyBalance.nominalEnergyWh).toBeCloseTo(3840, 4);
+      expect(mixedRes.current.energyBalance.hasMixedVoltages).toBe(true);
     });
   });
 });
