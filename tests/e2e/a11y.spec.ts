@@ -1804,3 +1804,79 @@ test.describe('WCAG 2.2 SC 1.4.11: Formular-Bedienkanten im Planer (≥ 3:1 Kont
     });
   }
 });
+
+test.describe('WCAG 2.2 SC 3.3.1 / 1.4.10: BoundedField-Fehlermeldungen auf /tools/heizung/ ohne Überlappung', () => {
+  const BOUNDED_FIELDS = [
+    { id: 'temp-inside', label: 'Innentemperatur', invalidValue: '999' },
+    { id: 'temp-outside', label: 'Außentemperatur', invalidValue: '999' },
+    { id: 'window-area', label: 'Fensterfläche', invalidValue: '99' },
+    { id: 'insulation-coverage', label: 'Abdeckungsgrad der Dämmung', invalidValue: '999' },
+  ] as const;
+
+  const VIEWPORTS = [
+    { name: 'Desktop 1280x800', width: 1280, height: 800, project: 'desktop-1440' },
+    { name: 'Mobile 375x812', width: 375, height: 812, project: 'mobile-375' },
+    { name: 'Reflow 320x568', width: 320, height: 568, project: 'mobile-375' },
+  ] as const;
+
+  for (const vp of VIEWPORTS) {
+    test(`alle vier BoundedField-Fehlermeldungen überlappen bei ${vp.name} keinen StepperSlider und erzeugen keinen Überlauf`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== vp.project,
+        `BoundedField-Überlappungsprüfung für ${vp.name} läuft gezielt im Projekt ${vp.project}.`
+      );
+
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/tools/heizung/', { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+
+      for (const field of BOUNDED_FIELDS) {
+        const input = page.locator(`#${field.id}`);
+        await input.scrollIntoViewIfNeeded();
+        await input.fill(field.invalidValue);
+
+        const alert = page.locator(`#${field.id}-fehler`);
+        await expect(alert, `#${field.id}-fehler sollte sichtbar sein`).toBeVisible();
+        await expect(alert).toHaveAttribute('role', 'alert');
+        await expect(input).toHaveAttribute('aria-describedby', `${field.id}-fehler`);
+        await expect(input).toHaveAttribute('aria-invalid', 'true');
+
+        const position = await alert.evaluate((el) => window.getComputedStyle(el).position);
+        expect(position, `#${field.id}-fehler darf nicht absolut positioniert sein`).not.toBe('absolute');
+
+        const sliderContainer = page.locator(`div:has(> button[aria-label="${field.label} verringern"])`);
+        await expect(sliderContainer).toBeVisible();
+
+        const alertBox = await alert.boundingBox();
+        const sliderBox = await sliderContainer.boundingBox();
+        expect(alertBox, `#${field.id}-fehler ohne BoundingBox`).not.toBeNull();
+        expect(sliderBox, `StepperSlider für ${field.label} ohne BoundingBox`).not.toBeNull();
+
+        const overlaps =
+          alertBox!.x < sliderBox!.x + sliderBox!.width &&
+          alertBox!.x + alertBox!.width > sliderBox!.x &&
+          alertBox!.y < sliderBox!.y + sliderBox!.height &&
+          alertBox!.y + alertBox!.height > sliderBox!.y;
+        expect(
+          overlaps,
+          `${vp.name}: #${field.id}-fehler (${JSON.stringify(alertBox)}) überlappt StepperSlider (${JSON.stringify(sliderBox)})`
+        ).toBe(false);
+        expect(
+          alertBox!.y + alertBox!.height,
+          `${vp.name}: #${field.id}-fehler sollte oberhalb des StepperSliders enden`
+        ).toBeLessThanOrEqual(sliderBox!.y + 0.5);
+
+        const overflow = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        }));
+        expect(
+          overflow.scrollWidth,
+          `${vp.name}: #${field.id}-fehler verursacht horizontalen Überlauf (${overflow.scrollWidth}px > ${overflow.clientWidth}px)`
+        ).toBeLessThanOrEqual(overflow.clientWidth);
+      }
+    });
+  }
+});

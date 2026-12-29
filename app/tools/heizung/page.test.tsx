@@ -282,6 +282,23 @@ describe('Heizlast — Eingabegrenzen sind geprüft, nicht beschriftet', () => {
       expect(Number(input?.getAttribute('max')), `#${id} max`).toBe(bounds.max);
     }
   });
+
+  it('rendert BoundedField-Fehlermeldungen im normalen Dokumentfluss statt absolut positioniert', () => {
+    render(<HeatingCalculatorPage />);
+
+    const tempInsideInput = screen.getByRole('textbox', { name: 'Innentemperatur' });
+    expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-einheit');
+    expect(tempInsideInput).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.change(tempInsideInput, { target: { value: '999' } });
+
+    const errorEl = document.getElementById('temp-inside-fehler');
+    expect(errorEl).not.toBeNull();
+    expect(errorEl).toHaveAttribute('role', 'alert');
+    expect(errorEl).not.toHaveClass('absolute');
+    expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-fehler');
+    expect(tempInsideInput).toHaveAttribute('aria-invalid', 'true');
+  });
 });
 
 describe('Heizlast — eindeutige Namen und programmatische Gruppen (WCAG 2.4.6 / 1.3.1)', () => {
