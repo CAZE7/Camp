@@ -26,7 +26,7 @@ import { NORM_CATALOG } from './normCatalog';
 import { RECHNER_LEISTE } from './rechnerLeiste';
 import { HOME_GUIDES, HOME_TOOLS, homeCollectionItems } from './staticContent/home';
 import { DEFAULT_ACTION_PLATFORMS } from './toolDeepLinks';
-import { topicOf } from './topics';
+import { TOPICS, topicOf } from './topics';
 
 describe('breadcrumbNode', () => {
   it('names the BreadcrumbList from the same visible trail without invalid inLanguage', () => {
@@ -360,19 +360,19 @@ describe('techArticleNode', () => {
       url: siteUrl('/camper-elektrik/lifepo4-umruesten/'),
       inDefinedTermSet: {
         '@type': 'DefinedTermSet',
-        '@id': siteNodeId('topic-lifepo4'),
+        '@id': siteNodeId('topic-set-lifepo4'),
         name: topicOf('lifepo4').label,
         description: topicOf('lifepo4').summary,
         url: siteUrl('/camper-elektrik/lifepo4/'),
         isPartOf: {
           '@type': 'DefinedTermSet',
-          '@id': siteNodeId('topic-batterie'),
+          '@id': siteNodeId('topic-set-batterie'),
           name: topicOf('batterie').label,
           description: topicOf('batterie').summary,
           url: siteUrl('/camper-elektrik/batterie/'),
           isPartOf: {
             '@type': 'DefinedTermSet',
-            '@id': siteNodeId('topic-camper-elektrik'),
+            '@id': siteNodeId('topic-set-camper-elektrik'),
             name: topicOf('camper-elektrik').label,
             description: topicOf('camper-elektrik').summary,
             url: siteUrl('/camper-elektrik/'),
@@ -390,6 +390,41 @@ describe('techArticleNode', () => {
     });
     expect('url' in topicWithoutPath).toBe(false);
     expect('inDefinedTermSet' in topicWithoutPath).toBe(false);
+  });
+
+  it('emits disjoint DefinedTerm (#topic-<id>) and DefinedTermSet (#topic-set-<id>) @id sets across all TOPICS', () => {
+    expect(TOPICS).toHaveLength(47);
+    const termIds = new Set<string>();
+    const termSetIds = new Set<string>();
+
+    const collectTermSets = (raw: unknown): void => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+      const record = raw as Record<string, unknown>;
+      expect(record['@type']).toBe('DefinedTermSet');
+      const id = record['@id'];
+      expect(typeof id).toBe('string');
+      expect(id).toContain('#topic-set-');
+      termSetIds.add(id as string);
+      if (record['isPartOf'] !== undefined) {
+        collectTermSets(record['isPartOf']);
+      }
+    };
+
+    for (const topic of TOPICS) {
+      const node = topicAboutNode(topic);
+      expect(node['@type']).toBe('DefinedTerm');
+      expect(node['@id']).toBe(siteNodeId(`topic-${topic.id}`));
+      termIds.add(node['@id'] as string);
+      if (node['inDefinedTermSet'] !== undefined) {
+        collectTermSets(node['inDefinedTermSet']);
+      }
+    }
+
+    expect(termIds.size).toBe(TOPICS.length);
+    expect(termSetIds.size).toBeGreaterThan(0);
+    for (const id of termSetIds) {
+      expect(termIds.has(id)).toBe(false);
+    }
   });
 });
 

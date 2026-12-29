@@ -639,6 +639,40 @@ export function checkPage(
   return findings;
 }
 
+function normalizeJsonLdId(rawId: string): string {
+  const trimmed = rawId.trim();
+  try {
+    return new URL(trimmed).href;
+  } catch {
+    return trimmed;
+  }
+}
+
+function normalizedJsonLdTypeSignature(record: Record<string, unknown>): string {
+  const raw = record['@type'];
+  const types = (Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [])
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  return [...new Set(types)].sort().join('|');
+}
+
+function isJsonLdReferenceStub(record: Record<string, unknown>): boolean {
+  const keys = Object.keys(record);
+  return keys.length === 1 && keys[0] === '@id';
+}
+
+function isInternalJsonLdId(rawId: string, origin: string): boolean {
+  const trimmed = rawId.trim();
+  if (trimmed.startsWith('#') || trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.origin === origin.replace(/\/+$/, '');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Prüft JSON-LD gegen das Inventar und die auf der Seite sichtbare Darstellung.
  * Gültiges JSON allein reicht nicht: H1, Beschreibung, Brotkrumen und Fragen
@@ -715,6 +749,86 @@ export function checkStructuredData(
   });
   const sharedSiteTypes = new Set(['WebSite', 'Organization', 'Person', 'DataCatalog']);
   const actualPageTypes = new Set(nodeTypes.flat().filter((type) => !sharedSiteTypes.has(type)));
+  const normalizedOrigin = options.origin.replace(/\/+$/, '');
+  const normalizedBase = options.basePath.replace(/\/+$/, '');
+  const sharedSiteNodeIds = new Set([
+    normalizeJsonLdId(`${normalizedOrigin}${normalizedBase}/#website`),
+    normalizeJsonLdId(`${normalizedOrigin}${normalizedBase}/#organization`),
+    normalizeJsonLdId(`${normalizedOrigin}${normalizedBase}/#author`),
+    normalizeJsonLdId(`${normalizedOrigin}${normalizedBase}/#datacatalog`),
+  ]);
+
+  // Prüft @id-Eindeutigkeit, Typkonsistenz und Auflösung interner Verweise im Seitengraphen.
+  const topLevelIds = new Set<string>();
+  const declaredNodeTypes = new Map<string, string>();
+  const internalReferences = new Set<string>();
+  const reportedTypeConflicts = new Set<string>();
+
+  for (const node of nodes) {
+    const rawId = node['@id'];
+    if (typeof rawId === 'string' && rawId.trim().length > 0 && !isJsonLdReferenceStub(node)) {
+      const normalizedId = normalizeJsonLdId(rawId);
+      if (topLevelIds.has(normalizedId)) {
+        add(
+          'fehler',
+          'json-ld-id-doppelt',
+          `Doppelter Top-Level-Knoten mit @id "${normalizedId}" auf derselben Seite.`
+        );
+      } else {
+        topLevelIds.add(normalizedId);
+      }
+    }
+  }
+
+  const walkGraphIds = (item: unknown): void => {
+    if (Array.isArray(item)) {
+      for (const entry of item) walkGraphIds(entry);
+      return;
+    }
+    if (!item || typeof item !== 'object') return;
+    const record = item as Record<string, unknown>;
+    const rawId = record['@id'];
+    if (typeof rawId === 'string' && rawId.trim().length > 0) {
+      const normalizedId = normalizeJsonLdId(rawId);
+      if (isJsonLdReferenceStub(record)) {
+        if (isInternalJsonLdId(rawId, options.origin)) {
+          internalReferences.add(normalizedId);
+        }
+        return;
+      }
+      const typeSignature = normalizedJsonLdTypeSignature(record);
+      const existingTypeSignature = declaredNodeTypes.get(normalizedId);
+      if (existingTypeSignature === undefined) {
+        declaredNodeTypes.set(normalizedId, typeSignature);
+      } else if (existingTypeSignature !== typeSignature) {
+        const conflictKey = `${normalizedId}\0${existingTypeSignature}\0${typeSignature}`;
+        if (!reportedTypeConflicts.has(conflictKey)) {
+          reportedTypeConflicts.add(conflictKey);
+          add(
+            'fehler',
+            'json-ld-id-typ-konflikt',
+            `@id "${normalizedId}" wird auf derselben Seite mit widersprüchlichen @type-Werten deklariert ("${existingTypeSignature || 'ohne @type'}" vs. "${typeSignature || 'ohne @type'}").`
+          );
+        }
+      }
+    }
+    for (const [key, value] of Object.entries(record)) {
+      if (key === '@id' || key === '@type') continue;
+      walkGraphIds(value);
+    }
+  };
+  for (const node of nodes) {
+    walkGraphIds(node);
+  }
+  for (const refId of internalReferences) {
+    if (!declaredNodeTypes.has(refId) && !sharedSiteNodeIds.has(refId)) {
+      add(
+        'fehler',
+        'json-ld-id-referenz',
+        `Interner @id-Verweis "${refId}" zeigt auf keinen deklarierten Knoten im Seitengraphen oder gemeinsamen Site-Knoten.`
+      );
+    }
+  }
   const citationAllowedOrigins = new Set([options.origin, ...NORM_PUBLISHER_ORIGINS]);
   const licenseAllowedOrigins = new Set([options.origin, ...LICENSE_ALLOWED_ORIGINS]);
   const nodeTypesOf = (record: Record<string, unknown>): string[] => {
@@ -1719,6 +1833,88 @@ export function checkStructuredData(
     dom.window.close();
   }
 
+  return findings;
+}
+
+/**
+ * Aggregiert alle deklarierten JSON-LD-`@id`-Knoten und ihre normierten
+ * `@type`-Mengen über alle exportierten HTML-Seiten und meldet Konflikte, sobald
+ * dieselbe `@id` seitenübergreifend mit unterschiedlichen `@type`-Mengen
+ * deklariert wird.
+ *
+ * Gemeinsame Site-Knoten (`WebSite`, `Organization`, `Person`, `DataCatalog`)
+ * mit identischem `@type` sowie reine Verweis-Objekte (`{ "@id": "..." }` ohne
+ * `@type`) bleiben dabei konfliktfrei.
+ */
+export function checkStructuredDataGraphConsistency(
+  pages: readonly { file: string; html: string }[]
+): Finding[] {
+  const declarationsById = new Map<string, Map<string, Set<string>>>();
+
+  const walk = (item: unknown, file: string): void => {
+    if (Array.isArray(item)) {
+      for (const entry of item) walk(entry, file);
+      return;
+    }
+    if (!item || typeof item !== 'object') return;
+    const record = item as Record<string, unknown>;
+    const rawId = record['@id'];
+    if (typeof rawId === 'string' && rawId.trim().length > 0 && !isJsonLdReferenceStub(record)) {
+      const normalizedId = normalizeJsonLdId(rawId);
+      const typeSignature = normalizedJsonLdTypeSignature(record);
+      let byType = declarationsById.get(normalizedId);
+      if (!byType) {
+        byType = new Map<string, Set<string>>();
+        declarationsById.set(normalizedId, byType);
+      }
+      let files = byType.get(typeSignature);
+      if (!files) {
+        files = new Set<string>();
+        byType.set(typeSignature, files);
+      }
+      files.add(file);
+    }
+    for (const [key, value] of Object.entries(record)) {
+      if (key === '@id' || key === '@type') continue;
+      walk(value, file);
+    }
+  };
+
+  for (const { file, html } of pages) {
+    const blocks = [
+      ...html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi),
+    ];
+    for (const block of blocks) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(block[1]!);
+      } catch {
+        continue;
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      const graph = (parsed as { '@graph'?: unknown })['@graph'];
+      if (!Array.isArray(graph)) continue;
+      for (const node of graph) {
+        walk(node, file);
+      }
+    }
+  }
+
+  const findings: Finding[] = [];
+  for (const [id, byType] of declarationsById.entries()) {
+    if (byType.size <= 1) continue;
+    const sortedEntries = [...byType.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const details = sortedEntries
+      .map(([typeSig, files]) => `"${typeSig || 'ohne @type'}" (${[...files].sort().join(', ')})`)
+      .join(' vs. ');
+    const firstFile = [...sortedEntries[0]![1]].sort()[0] ?? '';
+    findings.push({
+      severity: 'fehler',
+      file: firstFile,
+      rule: 'json-ld-id-typ-konflikt-global',
+      message: `@id "${id}" wird seitenübergreifend mit widersprüchlichen @type-Werten deklariert: ${details}.`,
+    });
+  }
   return findings;
 }
 

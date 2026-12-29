@@ -77,6 +77,7 @@ import {
   checkRssAlternateLink,
   checkSitemap,
   checkStructuredData,
+  checkStructuredDataGraphConsistency,
   checkUnexpandedTemplateTokens,
   checkUnlinkedSourceNorms,
   exportFileCandidates,
@@ -249,6 +250,7 @@ function main(): void {
 
   const titles = new Map<string, string>();
   const descriptions = new Map<string, string>();
+  const exportedHtmlPages: Array<{ file: string; html: string }> = [];
 
   const expectedLlmsHref = `${SITE_BASE_PATH}/llms.txt`;
   const expectedLlmsFullHref = `${SITE_BASE_PATH}/llms-full.txt`;
@@ -369,6 +371,7 @@ function main(): void {
         ...(entry && !isCanonical ? { forbidDateModified: true } : {}),
       })
     );
+    exportedHtmlPages.push({ file: page, html });
     if (isCanonical && entry.contentRevision) {
       findings.push(...checkContentRevisionTime(page, html, entry.contentRevision));
     }
@@ -463,6 +466,8 @@ function main(): void {
       });
     } else descriptions.set(description, path);
   }
+
+  findings.push(...checkStructuredDataGraphConsistency(exportedHtmlPages));
 
   const sitemapFile = join(OUT, 'sitemap.xml');
   const sitemapPaths: string[] = [];
