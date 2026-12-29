@@ -283,19 +283,22 @@ describe('Heizlast — Eingabegrenzen sind geprüft, nicht beschriftet', () => {
     }
   });
 
-  it('rendert BoundedField-Fehlermeldungen im normalen Dokumentfluss statt absolut positioniert', () => {
+  it('rendert BoundedField-Fehlermeldungen im normalen Dokumentfluss statt absolut positioniert (WCAG 3.3.1 / 1.4.10)', () => {
     render(<HeatingCalculatorPage />);
 
     const tempInsideInput = screen.getByRole('textbox', { name: 'Innentemperatur' });
     expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-einheit');
     expect(tempInsideInput).not.toHaveAttribute('aria-invalid');
+    expect(document.getElementById('temp-inside-fehler')).toBeNull();
 
     fireEvent.change(tempInsideInput, { target: { value: '999' } });
 
     const errorEl = document.getElementById('temp-inside-fehler');
     expect(errorEl).not.toBeNull();
     expect(errorEl).toHaveAttribute('role', 'alert');
+    expect(errorEl?.textContent).toMatch(/Wunsch-Temperatur liegt zwischen 5 und 30 °C/i);
     expect(errorEl).not.toHaveClass('absolute');
+    expect(errorEl).not.toHaveClass('top-full');
     expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-fehler');
     expect(tempInsideInput).toHaveAttribute('aria-invalid', 'true');
   });
