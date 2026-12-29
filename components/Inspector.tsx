@@ -244,7 +244,7 @@ function VehicleProfileCard({
             const nextValue = event.target.value;
             onChangeVehicleTemplateId?.(nextValue === '' ? null : nextValue);
           }}
-          className="min-h-9 w-full rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          className="min-h-9 w-full rounded border border-control-border bg-surface-raised px-2.5 py-1.5 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
         >
           <option value="">Kein Fahrzeug (Standardlängen)</option>
           {VEHICLE_BRANDS_FOR_INSPECTOR.map((brand) => (
@@ -870,7 +870,7 @@ const NodeInspector = ({
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
           }}
-          className="min-h-11 w-full rounded border border-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
+          className="min-h-11 w-full rounded border border-control-border px-3 text-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
           placeholder="Bezeichnung"
         />
         {!hasAnyPresets &&

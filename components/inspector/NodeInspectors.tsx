@@ -389,7 +389,7 @@ export function ComponentInfoInspector({
                   type="checkbox"
                   checked={busbar.data?.fused === true}
                   onChange={(e) => onUpdateNodeData?.(node.id, { fused: e.target.checked })}
-                  className="h-4 w-4 rounded border-border"
+                  className="h-4 w-4 rounded border-control-border"
                 />
               )}
             </InspectorField>
@@ -846,7 +846,7 @@ export function BatteryInspector({
                   type="checkbox"
                   checked={node.data?.smartAlternator === true}
                   onChange={(e) => onUpdateNodeData?.(node.id, { smartAlternator: e.target.checked })}
-                  className="h-4 w-4 rounded border-border"
+                  className="h-4 w-4 rounded border-control-border"
                 />
               )}
             </InspectorField>

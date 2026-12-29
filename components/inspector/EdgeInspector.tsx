@@ -604,7 +604,7 @@ export function EdgeInspector({
                       value={choice.value}
                       data-testid={`edge-intent-${choice.value}`}
                       title={choice.hint}
-                      className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded border border-border px-1 py-1 text-center text-xs leading-tight font-semibold break-words hyphens-auto text-muted-foreground hover:bg-accent aria-checked:border-accent aria-checked:bg-accent aria-checked:text-foreground"
+                      className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded border border-control-border px-1 py-1 text-center text-xs leading-tight font-semibold break-words hyphens-auto text-muted-foreground hover:bg-accent aria-checked:border-primary aria-checked:bg-accent aria-checked:text-foreground"
                     >
                       {choice.label}
                     </RadioCardOption>

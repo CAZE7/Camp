@@ -490,7 +490,7 @@ function CustomPresetManagerModalContent({
                 data-testid="custom-preset-search"
                 placeholder="Eigene Modelle suchen..."
                 aria-label="Eigene Modelle suchen"
-                className="h-9 w-full rounded border border-border bg-card pr-2.5 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                className="h-9 w-full rounded border border-control-border bg-card pr-2.5 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-ring focus:outline-none"
               />
             </div>
             <Button
@@ -580,7 +580,7 @@ function CustomPresetManagerModalContent({
                   data-testid="custom-preset-type"
                   value={form.type}
                   onChange={(e) => handleTypeChange(e.target.value as CustomPresetNodeType)}
-                  className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                  className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
                 >
                   {CUSTOM_PRESET_NODE_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -602,7 +602,7 @@ function CustomPresetManagerModalContent({
                   value={form.label}
                   onChange={(e) => setForm((prev) => ({ ...prev, label: e.target.value }))}
                   placeholder="z. B. Meine 280Ah LiFePO4"
-                  className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                  className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
                 />
               </div>
 
@@ -617,7 +617,7 @@ function CustomPresetManagerModalContent({
                   value={form.manufacturer}
                   onChange={(e) => setForm((prev) => ({ ...prev, manufacturer: e.target.value }))}
                   placeholder="z. B. Liontron, Votronic, Eigenbau"
-                  className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                  className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
                 />
               </div>
 
@@ -632,7 +632,7 @@ function CustomPresetManagerModalContent({
                   value={form.model}
                   onChange={(e) => setForm((prev) => ({ ...prev, model: e.target.value }))}
                   placeholder="z. B. EVE LF280K + JK BMS"
-                  className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                  className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
                 />
               </div>
             </div>
@@ -654,7 +654,7 @@ function CustomPresetManagerModalContent({
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleVoltage(v)}
-                          className="h-3.5 w-3.5 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                          className="h-3.5 w-3.5 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         />
                         <span>{v} V</span>
                       </label>
@@ -674,7 +674,7 @@ function CustomPresetManagerModalContent({
                 value={form.description}
                 onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
                 placeholder="Optionale Notiz zum Einsatzbereich"
-                className="h-10 rounded border border-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                className="h-10 rounded border border-control-border bg-card px-2.5 text-sm text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
               />
             </div>
 
@@ -700,7 +700,7 @@ function CustomPresetManagerModalContent({
                       id="cpm-chemistry"
                       value={strValue(form.data, 'chemistry') || 'LiFePO4'}
                       onChange={(e) => updateDataField('chemistry', e.target.value)}
-                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       {BATTERY_CHEMISTRIES.map((chem) => (
                         <option key={chem} value={chem}>
@@ -793,7 +793,7 @@ function CustomPresetManagerModalContent({
                       id="cpm-controlSignal"
                       value={strValue(form.data, 'controlSignal') || 'dplus'}
                       onChange={(e) => updateDataField('controlSignal', e.target.value)}
-                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       <option value="dplus">D+ Signal</option>
                       <option value="ign">Zündplus (IGN)</option>
@@ -925,7 +925,7 @@ function CustomPresetManagerModalContent({
                             value={slot.label}
                             onChange={(e) => updateDataField(`slot${slotNum}Label`, e.target.value)}
                             placeholder={`Abgang ${slotNum}`}
-                            className="h-8 w-full rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            className="h-8 w-full rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           />
                           <div className="grid grid-cols-2 gap-2">
                             <input
@@ -937,7 +937,7 @@ function CustomPresetManagerModalContent({
                               onChange={(e) =>
                                 updateDataField(`slot${slotNum}Rating`, parseOptionalNumber(e.target.value))
                               }
-                              className="h-8 w-full rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                              className="h-8 w-full rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             />
                             <select
                               aria-label={`Abgang F${slotNum} Sicherungsbauform`}
@@ -947,7 +947,7 @@ function CustomPresetManagerModalContent({
                                   updateDataField(`slot${slotNum}FuseType`, e.target.value);
                                 }
                               }}
-                              className="h-8 w-full rounded border border-border bg-card px-1.5 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                              className="h-8 w-full rounded border border-control-border bg-card px-1.5 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                               {FUSE_TYPES.map((ft) => (
                                 <option key={ft} value={ft}>
@@ -994,7 +994,7 @@ function CustomPresetManagerModalContent({
                           updateDataField('fuseType', e.target.value);
                         }
                       }}
-                      className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       {FUSE_TYPES.map((ft) => (
                         <option key={ft} value={ft}>
@@ -1019,7 +1019,7 @@ function CustomPresetManagerModalContent({
                       type="checkbox"
                       checked={form.data.interlocked !== false}
                       onChange={(e) => updateDataField('interlocked', e.target.checked)}
-                      className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     />
                     <span>Gegenseitig verriegelt</span>
                   </label>
@@ -1045,7 +1045,7 @@ function CustomPresetManagerModalContent({
                       type="checkbox"
                       checked={Boolean(form.data.hasInternalTrennrelais)}
                       onChange={(e) => updateDataField('hasInternalTrennrelais', e.target.checked)}
-                      className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     />
                     <span>Internes Trennrelais</span>
                   </label>
@@ -1054,7 +1054,7 @@ function CustomPresetManagerModalContent({
                       type="checkbox"
                       checked={Boolean(form.data.hasInternalShunt)}
                       onChange={(e) => updateDataField('hasInternalShunt', e.target.checked)}
-                      className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     />
                     <span>Interner Shunt</span>
                   </label>
@@ -1091,7 +1091,7 @@ function CustomPresetManagerModalContent({
                       type="checkbox"
                       checked={form.data.hasRcd !== false}
                       onChange={(e) => updateDataField('hasRcd', e.target.checked)}
-                      className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     />
                     <span>Mit FI/LS (RCD)</span>
                   </label>
@@ -1115,7 +1115,7 @@ function CustomPresetManagerModalContent({
                         id="cpm-ps-chemistry"
                         value={strValue(form.data, 'chemistry') || 'LiFePO4'}
                         onChange={(e) => updateDataField('chemistry', e.target.value)}
-                        className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                       >
                         {BATTERY_CHEMISTRIES.map((chem) => (
                           <option key={chem} value={chem}>
@@ -1194,7 +1194,7 @@ function CustomPresetManagerModalContent({
                             e.target.value === '' ? undefined : e.target.value
                           )
                         }
-                        className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                       >
                         <option value="">Unbekannt / nicht angegeben</option>
                         <option value="never">IT-Netz (isoliert)</option>
@@ -1233,7 +1233,7 @@ function CustomPresetManagerModalContent({
                         type="checkbox"
                         checked={Boolean(form.data.hasTransferSwitch)}
                         onChange={(e) => updateDataField('hasTransferSwitch', e.target.checked)}
-                        className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                       />
                       <span>Integrierter AC-Bypass / USV</span>
                     </label>
@@ -1242,7 +1242,7 @@ function CustomPresetManagerModalContent({
                         type="checkbox"
                         checked={Boolean(form.data.hasRcd)}
                         onChange={(e) => updateDataField('hasRcd', e.target.checked)}
-                        className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                       />
                       <span>Integrierter FI-Schutzschalter (RCD)</span>
                     </label>
@@ -1257,7 +1257,7 @@ function CustomPresetManagerModalContent({
                           id="cpm-ps-rcdType"
                           value={strValue(form.data, 'rcdType') || 'A'}
                           onChange={(e) => updateDataField('rcdType', e.target.value)}
-                          className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                          className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                           <option value="A">Typ A</option>
                           <option value="F">Typ F</option>
@@ -1270,7 +1270,7 @@ function CustomPresetManagerModalContent({
                           type="checkbox"
                           checked={Boolean(form.data.rcdProofNoSmoothDc)}
                           onChange={(e) => updateDataField('rcdProofNoSmoothDc', e.target.checked)}
-                          className="h-4 w-4 rounded border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                          className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         />
                         <span>Herstellernachweis: keine glatten Gleichfehlerströme</span>
                       </label>
@@ -1370,7 +1370,7 @@ function NumberField({
         step="any"
         value={value}
         onChange={(e) => onChange(parseOptionalNumber(e.target.value))}
-        className="h-9 rounded border border-border bg-card px-2 text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+        className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
       />
     </div>
   );

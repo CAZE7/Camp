@@ -316,7 +316,7 @@ export function SharePlanModal() {
                       readOnly
                       value={activeUrl}
                       onFocus={(e) => e.currentTarget.select()}
-                      className="min-h-10 flex-1 rounded-md border border-border bg-muted/30 px-3 font-mono text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+                      className="min-h-10 flex-1 rounded-md border border-control-border bg-muted/30 px-3 font-mono text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
                     />
                     <Button
                       type="button"
@@ -440,7 +440,7 @@ export function SharePlanModal() {
                       value={fallbackText}
                       rows={4}
                       onFocus={(e) => e.currentTarget.select()}
-                      className="mt-1 w-full rounded border border-border bg-card p-2 font-mono text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="mt-1 w-full rounded border border-control-border bg-card p-2 font-mono text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     />
                   </>
                 )}

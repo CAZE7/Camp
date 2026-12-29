@@ -344,7 +344,7 @@ export function ProjectLibraryModal() {
                               setEditingTitle(event.target.value);
                               if (renameError) setRenameError(null);
                             }}
-                            className="min-h-11 min-w-0 flex-1 rounded border border-border bg-background px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            className="min-h-11 min-w-0 flex-1 rounded border border-control-border bg-background px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           />
                           <button
                             type="submit"

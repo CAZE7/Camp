@@ -1607,3 +1607,200 @@ test.describe('Reflow bei 320x568 und 375x812 (WCAG 2.2 SC 1.4.10): Heizlast-Rec
     });
   }
 });
+
+test.describe('WCAG 2.2 SC 1.4.11: Formular-Bedienkanten im Planer (≥ 3:1 Kontrast)', () => {
+  async function measureBorderContrast(
+    page: Page,
+    selector: string
+  ): Promise<{
+    borderColor: string;
+    innerBg: string;
+    outerBg: string;
+    ratioVsInner: number;
+    ratioVsOuter: number;
+  }> {
+    return page.evaluate((sel) => {
+      const el = document.querySelector<HTMLElement>(sel);
+      if (!el) throw new Error(`Element nicht gefunden: ${sel}`);
+
+      type Rgba = { r: number; g: number; b: number; a: number };
+
+      const parseColor = (raw: string): Rgba => {
+        const match = raw.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+        if (!match) throw new Error(`Unbekanntes Farbformat: ${raw}`);
+        return {
+          r: Number(match[1]),
+          g: Number(match[2]),
+          b: Number(match[3]),
+          a: match[4] !== undefined ? Number(match[4]) : 1,
+        };
+      };
+
+      const blendOver = (fg: Rgba, bg: Rgba): Rgba => {
+        const a = fg.a + bg.a * (1 - fg.a);
+        if (a === 0) return { r: 255, g: 255, b: 255, a: 0 };
+        return {
+          r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+          g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+          b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+          a,
+        };
+      };
+
+      const effectiveBackground = (start: HTMLElement | null): Rgba => {
+        const layers: Rgba[] = [];
+        let cur: HTMLElement | null = start;
+        while (cur) {
+          const bg = parseColor(window.getComputedStyle(cur).backgroundColor);
+          if (bg.a > 0) {
+            layers.push(bg);
+            if (bg.a >= 0.999) break;
+          }
+          cur = cur.parentElement;
+        }
+        let acc: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+        for (let i = layers.length - 1; i >= 0; i -= 1) {
+          const layer = layers[i];
+          if (layer) acc = blendOver(layer, acc);
+        }
+        return acc;
+      };
+
+      const luminance = (c: Rgba): number => {
+        const channel = (v: number) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+      };
+
+      const contrast = (a: Rgba, b: Rgba): number => {
+        const la = luminance(a);
+        const lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+      };
+
+      const style = window.getComputedStyle(el);
+      const borderRaw = parseColor(style.borderTopColor);
+      const innerBg = effectiveBackground(el);
+      const outerBg = effectiveBackground(el.parentElement);
+      const borderOnInner = blendOver(borderRaw, innerBg);
+      const borderOnOuter = blendOver(borderRaw, outerBg);
+
+      return {
+        borderColor: style.borderTopColor,
+        innerBg: `rgb(${Math.round(innerBg.r)}, ${Math.round(innerBg.g)}, ${Math.round(innerBg.b)})`,
+        outerBg: `rgb(${Math.round(outerBg.r)}, ${Math.round(outerBg.g)}, ${Math.round(outerBg.b)})`,
+        ratioVsInner: contrast(borderOnInner, innerBg),
+        ratioVsOuter: contrast(borderOnOuter, outerBg),
+      };
+    }, selector);
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Formular-Rahmen auf /planer/?plan=default erreichen ≥ 3:1 Kontrast (${colorScheme})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'desktop-1440',
+        'Desktop-Inspektor und Sidebar werden im Desktop-Projekt bei 1280x800 geprüft.'
+      );
+
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/planer/?plan=default', { waitUntil: 'load' });
+      await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('planner-shell')).toHaveAttribute('data-plan-settled', 'true', {
+        timeout: 30_000,
+      });
+
+      // Onboarding-Dialog schließen, ohne den geladenen Standardplan zu leeren
+      const dialog = page.getByRole('dialog');
+      if ((await dialog.count()) > 0 && (await dialog.first().isVisible())) {
+        await dialog.first().getByRole('button', { name: 'Dialog schließen' }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+
+      // Falls der rechte Inspector eingeklappt ist, aufklappen
+      const vehicleSelect = page.getByTestId('inspector-vehicle-select');
+      if (!(await vehicleSelect.isVisible().catch(() => false))) {
+        const expandInspector = page.locator('button[aria-controls="inspector-panel"]');
+        if (await expandInspector.isVisible().catch(() => false)) {
+          await expandInspector.click();
+        }
+      }
+
+      // 1. Sidebar-Suchfeld, Hersteller-Filter und Fahrzeug-Auswahl im Idle-Inspektor
+      for (const control of [
+        { label: 'sidebar-search', selector: '[data-testid="sidebar-search"]' },
+        { label: 'sidebar-brand-select', selector: '[data-testid="sidebar-brand-select"]' },
+        { label: 'inspector-vehicle-select', selector: '[data-testid="inspector-vehicle-select"]' },
+      ]) {
+        await expect(page.locator(control.selector)).toBeVisible();
+        const m = await measureBorderContrast(page, control.selector);
+        expect(
+          m.ratioVsOuter,
+          `[${colorScheme}] ${control.label} Rahmen (${m.borderColor}) gegen Umfeld (${m.outerBg})`
+        ).toBeGreaterThanOrEqual(3);
+        expect(
+          m.ratioVsInner,
+          `[${colorScheme}] ${control.label} Rahmen (${m.borderColor}) gegen Fläche (${m.innerBg})`
+        ).toBeGreaterThanOrEqual(3);
+      }
+
+      // 2. Bauteil auswählen -> Bezeichnungsfeld im Inspector prüfen
+      const firstNode = page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').first();
+      await expect(firstNode).toBeVisible();
+      await firstNode.click({ force: true });
+
+      const labelInput = page.locator('[data-testid="inspector-panel"] input[placeholder="Bezeichnung"]');
+      await expect(labelInput).toBeVisible();
+      const labelMetrics = await measureBorderContrast(
+        page,
+        '[data-testid="inspector-panel"] input[placeholder="Bezeichnung"]'
+      );
+      expect(
+        labelMetrics.ratioVsOuter,
+        `[${colorScheme}] Node-Bezeichnung Rahmen (${labelMetrics.borderColor}) gegen Umfeld (${labelMetrics.outerBg})`
+      ).toBeGreaterThanOrEqual(3);
+
+      // 3. Leitung auswählen -> RadioCardOption (Verbindlichkeit: unselektiert + selektiert)
+      const firstEdge = page.locator('.react-flow__edge-interaction').first();
+      await expect(firstEdge).toBeAttached();
+      await firstEdge.click({ force: true });
+
+      const routingSectionToggle = page
+        .getByTestId('inspector-panel')
+        .getByText('Automatik & Routing')
+        .first();
+      await expect(routingSectionToggle).toBeVisible();
+      await routingSectionToggle.click();
+
+      const intentSelected = page.locator('[data-testid^="edge-intent-"][aria-checked="true"]').first();
+      const intentUnselected = page.locator('[data-testid^="edge-intent-"][aria-checked="false"]').first();
+      await expect(intentSelected).toBeVisible();
+      await expect(intentUnselected).toBeVisible();
+
+      for (const radio of [
+        {
+          label: 'edge-intent (selektiert)',
+          selector: '[data-testid^="edge-intent-"][aria-checked="true"]',
+        },
+        {
+          label: 'edge-intent (unselektiert)',
+          selector: '[data-testid^="edge-intent-"][aria-checked="false"]',
+        },
+      ]) {
+        const m = await measureBorderContrast(page, radio.selector);
+        expect(
+          m.ratioVsOuter,
+          `[${colorScheme}] ${radio.label} Rahmen (${m.borderColor}) gegen Umfeld (${m.outerBg})`
+        ).toBeGreaterThanOrEqual(3);
+        expect(
+          m.ratioVsInner,
+          `[${colorScheme}] ${radio.label} Rahmen (${m.borderColor}) gegen Fläche (${m.innerBg})`
+        ).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+});
