@@ -35,7 +35,7 @@ import {
   type VerificationOptions,
 } from './context';
 import { buildConductionGraph, type PlanEdge } from './graph';
-import { runPass1, runPass2 } from './topology';
+import { buildPortGraph, runPass1, runPass2 } from './topology';
 import { runPass3 } from './ampacity';
 import { runPass4 } from './powerPath';
 import { runPass5 } from './protection';
@@ -152,7 +152,7 @@ const PASS_DEFINITIONS: readonly PassDefinition[] = Object.freeze([
   {
     pass: 2 as PassNumber,
     name: 'Domäne, Polarität & Topologie',
-    run: (context: PassContext): CheckResult[] => runPass2(context.graph),
+    run: (context: PassContext): CheckResult[] => runPass2(context.graph, context.portGraph),
   },
   { pass: 3 as PassNumber, name: 'Ampazität & Schutz', run: runPass3 },
   { pass: 4 as PassNumber, name: 'Spannungsfall & Energiebilanz', run: runPass4 },
@@ -202,7 +202,11 @@ function coverageOf(checks: readonly CheckResult[], rulesApplied: number, rulesS
 export function verifyPlan(input: VerificationInput): VerificationReport {
   const options = verificationOptions(input.options ?? {});
   const graph = buildConductionGraph(input.nodes, input.edges, { context: options.context });
-  const context = createPassContext(input.nodes, input.edges, graph, options);
+  const context: PassContext = {
+    ...createPassContext(input.nodes, input.edges, graph, options),
+    portGraph: buildPortGraph(graph),
+    upstreamChainCache: new Map(),
+  };
   const { applied, skipped } = rulesForContext(options.profile, options.context);
   if (applied.length === 0) {
     // Kann nach der Validierung der Optionen nicht mehr eintreten; wenn doch,
