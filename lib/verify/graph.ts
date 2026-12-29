@@ -34,6 +34,7 @@ import {
   normalizeElectroblockTrennrelaisMode,
 } from '../domain/electroblock';
 import type { Edge, Node } from '../domain/graph';
+import { buildAcSystem } from '../electricalGraph/acSystem';
 import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
 import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
@@ -927,6 +928,8 @@ export function buildConductionGraph(
       };
     });
 
+  const ac = buildAcSystem(nodeList, edgeList);
+
   return {
     components,
     cables,
@@ -940,6 +943,7 @@ export function buildConductionGraph(
     electroblocks,
     batteryBanks,
     dcVoltageIslands,
+    ac,
     batteryNodes,
     systemVoltageV,
     context: options.context ?? 'VEHICLE',

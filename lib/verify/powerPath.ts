@@ -39,7 +39,11 @@ import {
 import { buildPortGraph, type PortGraph } from './topology';
 import { nominalVoltageOfCable } from './graph';
 import { sortedCables } from './pathSearch';
-import { resolveConsumer230vEfficiency } from '../domain/converterEfficiency';
+import {
+  createShoreOnlyAcContext,
+  isShoreOnlyConsumer230v,
+  resolveConsumer230vEfficiency,
+} from '../domain/converterEfficiency';
 import type { AuditEvent, CableModel, CheckResult, CircuitComponent, LoadClass, PortRef } from './types';
 
 /** Lastklasse des Verbrauchers am Ende einer Leitung (sonst 'standard'). */
@@ -642,10 +646,18 @@ export function checkEnergyBalance(context: PassContext): CheckResult {
     .filter((component) => component.behavior.kind === 'LOAD')
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
 
+  const shoreAcContext = createShoreOnlyAcContext(context.nodes, context.edges, context.graph.ac);
+
   let dailyWh = 0;
   let missing = 0;
   for (const load of loads) {
     const node = context.nodes.find((entry) => entry.id === load.nodeId);
+    if (
+      node?.type === 'consumer230v' &&
+      isShoreOnlyConsumer230v(node.id, context.nodes, context.edges, shoreAcContext)
+    ) {
+      continue;
+    }
     const data = node?.data as Record<string, unknown> | undefined;
     const watts = typeof data?.watts === 'number' && data.watts > 0 ? data.watts : null;
     const hours = typeof data?.hours === 'number' && data.hours >= 0 ? data.hours : null;

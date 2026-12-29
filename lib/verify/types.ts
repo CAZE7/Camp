@@ -27,6 +27,7 @@
 import type { ElectroblockShuntRouting, ElectroblockTrennrelaisMode } from '../domain/electroblock';
 import type { Node } from '../domain/graph';
 import type { HandleDomainValue } from '../domain/handleDomains';
+import type { AcSystemModel } from '../electricalGraph/acSystem';
 import type { BankRole, BatteryBankModel } from '../electricalGraph/batteryBank';
 import type { CableCurrentExplanation } from '../electricalGraph/currentFlow';
 import type { DcIslandReason, DcVoltageIslandModel } from '../electricalGraph/dcVoltageIslands';
@@ -551,6 +552,8 @@ export interface ConductionGraph {
   batteryBanks: BatteryBankModel;
   /** Aufgelöste DC-Spannungsinseln (eine Insel-Autorität für Pass 3 und Pass 4). */
   dcVoltageIslands?: DcVoltageIslandModel;
+  /** Aufgelöstes 230-V-AC-Quellen- und Stromkreismodell (für Pass 4 / PWR-001). */
+  ac?: AcSystemModel;
   /** Batterieknoten nach ID (für Serien-Verbindungsprüfung `canConnectBatteriesInSeries`). */
   batteryNodes: ReadonlyMap<string, Node>;
   /** Systemspannung der DC-Auslegung in V (aus `getSystemVoltage`). */

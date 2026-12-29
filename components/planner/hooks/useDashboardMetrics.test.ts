@@ -1442,4 +1442,120 @@ describe('Energiebilanz-Integration in useDashboardMetrics', () => {
       expect(dups[2]?.matchingElectricNodeIds).toEqual(['manual-boiler']);
     });
   });
+
+  describe('Landstrom-230-V-Verbraucher (shore-only filtering)', () => {
+    it('schließt rein landstromgespeiste 230-V-Lasten aus dailyConsumptionAh und autarkyStr aus', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        {
+          id: 'led1',
+          type: 'consumer',
+          position: { x: 100, y: 0 },
+          data: { label: 'LED', watts: 12.8, hours: 2 },
+        },
+        {
+          id: 'shore1',
+          type: 'shorePower',
+          position: { x: 0, y: 120 },
+          data: { label: 'Landstrom' },
+        },
+        {
+          id: 'heater230',
+          type: 'consumer230v',
+          position: { x: 100, y: 120 },
+          data: { label: 'Heizlüfter', watts: 2000, hours: 2 },
+        },
+      ];
+      const edges: Edge[] = [
+        {
+          id: 'e-shore-heater',
+          source: 'shore1',
+          target: 'heater230',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V' },
+        },
+      ];
+
+      const { result } = renderHook(() => useDashboardMetrics(nodes, edges, 'summer', 0));
+      expect(result.current.dailyConsumptionAh).toBeCloseTo(2.0, 4);
+      expect(result.current.autarkyStr).not.toBe('0 Tage / 0 Stunden');
+      expect(result.current.autarkyStr).toMatch(/\d+ Tage \/ \d+ Stunden/);
+      expect(result.current.energyBalance.consumption.acConsumersAh).toBe(0);
+      expect(result.current.energyBalance.consumption.shoreAcConsumersWh).toBe(4000);
+      expect(result.current.energyBalance.consumption.totalAh).toBeCloseTo(2.0, 4);
+    });
+
+    it('berechnet im Mischplan und bei verriegelter ATS nur WR-gestützte 230-V-Lasten gegen die Batterie', () => {
+      const nodes: Node[] = [
+        {
+          id: 'bat1',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+        },
+        { id: 'shore1', type: 'shorePower', position: { x: 0, y: 100 }, data: { label: 'Landstrom' } },
+        {
+          id: 'inv1',
+          type: 'inverter',
+          position: { x: 0, y: 200 },
+          data: { label: 'WR', continuousPower: 1500, efficiency: 90 },
+        },
+        {
+          id: 'ats1',
+          type: 'transferSwitch',
+          position: { x: 120, y: 150 },
+          data: { label: 'ATS', interlocked: true, transferSwitchAmps: 16 },
+        },
+        {
+          id: 'sock1',
+          type: 'consumer230v',
+          position: { x: 240, y: 150 },
+          data: { label: 'Steckdosen', watts: 900, hours: 1 },
+        },
+        {
+          id: 'heater-shore',
+          type: 'consumer230v',
+          position: { x: 240, y: 50 },
+          data: { label: 'Landstrom-Heizer', watts: 2000, hours: 2, acSourceId: 'shore1' },
+        },
+      ];
+
+      const edgesWithInv: Edge[] = [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V' },
+        },
+        {
+          id: 'e2',
+          source: 'inv1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_inv_in',
+          data: { edgeDomain: 'AC_230V' },
+        },
+        {
+          id: 'e3',
+          source: 'ats1',
+          target: 'sock1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V' },
+        },
+      ];
+
+      const { result: withInv } = renderHook(() => useDashboardMetrics(nodes, edgesWithInv, 'summer', 0));
+      expect(withInv.current.dailyConsumptionAh).toBeCloseTo(900 / 0.9 / 12.8, 4);
+      expect(withInv.current.energyBalance.consumption.shoreAcConsumersWh).toBe(4000);
+    });
+  });
 });

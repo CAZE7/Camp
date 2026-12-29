@@ -781,4 +781,197 @@ describe('lib/energyBalance — tägliche Netto-Energiebilanz', () => {
     expect(resWithoutShore.assumptions.hasShoreCharger).toBe(false);
     expect(resWithoutShore.recharge.shoreAcAh).toBe(0);
   });
+
+  it('schließt rein landstromgespeiste 230-V-Verbraucher vom DC-Batteriebedarf aus und erfasst sie separat', () => {
+    // Reproduktionsplan: 100 Ah 12,8 V LiFePO4, 12,8 W DC-LED (2 h = 2,0 Ah), 2000 W Landstrom-Heizer (2 h = 4000 Wh)
+    const nodes: Node[] = [
+      { id: 'bat1', type: 'battery', position: pos, data: { capacity: 100, chemistry: 'LiFePO4' } },
+      { id: 'led1', type: 'consumer', position: pos, data: { label: 'LED', watts: 12.8, hours: 2 } },
+      { id: 'shore1', type: 'shorePower', position: pos, data: { label: 'Landstrom' } },
+      {
+        id: 'heater230',
+        type: 'consumer230v',
+        position: pos,
+        data: { label: 'Heizlüfter', watts: 2000, hours: 2 },
+      },
+    ];
+    const edges: Edge[] = [
+      {
+        id: 'e-shore-heater',
+        source: 'shore1',
+        target: 'heater230',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    const result = calculateEnergyBalance({
+      nodes,
+      edges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    expect(result.consumption.acConsumersAh).toBe(0);
+    expect(result.consumption.acConsumersWh).toBe(0);
+    expect(result.consumption.shoreAcConsumersWh).toBe(4000);
+    expect(result.consumption.totalAh).toBeCloseTo(2.0, 6);
+    expect(result.netAutonomyDays).not.toBeNull();
+    expect(result.netAutonomyDays!).toBeGreaterThan(0);
+  });
+
+  it('trennt im Mischplan Landstrom- und WR-Kreise inkl. WR-Leerlaufstunden und berücksichtigt ATS-Eingänge', () => {
+    const baseNodes: Node[] = [
+      { id: 'bat1', type: 'battery', position: pos, data: { capacity: 200, chemistry: 'LiFePO4' } },
+      { id: 'shore1', type: 'shorePower', position: pos, data: { label: 'Landstrom' } },
+      {
+        id: 'inv1',
+        type: 'inverter',
+        position: pos,
+        data: { label: 'WR', continuousPower: 1500, efficiency: 90, idleWatts: 12.8 },
+      },
+      {
+        id: 'coffee',
+        type: 'consumer230v',
+        position: pos,
+        data: { label: 'Kaffeemaschine', watts: 900, hours: 1 },
+      },
+      {
+        id: 'boiler',
+        type: 'consumer230v',
+        position: pos,
+        data: { label: 'Boiler 230V', watts: 1500, hours: 4 },
+      },
+    ];
+    const mixedEdges: Edge[] = [
+      {
+        id: 'e-shore-boiler',
+        source: 'shore1',
+        target: 'boiler',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' },
+      },
+      {
+        id: 'e-inv-coffee',
+        source: 'inv1',
+        target: 'coffee',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'AC_230V' },
+      },
+    ];
+
+    const mixed = calculateEnergyBalance({
+      nodes: baseNodes,
+      edges: mixedEdges,
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+
+    // Nur Kaffeemaschine (900 W * 1 h / 0,9 / 12,8 V) geht auf DC; Boiler (6000 Wh) nur in shoreAcConsumersWh
+    expect(mixed.consumption.acConsumersAh).toBeCloseTo(900 / 0.9 / 12.8, 4);
+    expect(mixed.consumption.shoreAcConsumersWh).toBe(6000);
+    // WR-Leerlaufstunden richten sich nach maxAcHours der WR-Lasten (1 h), NICHT nach dem 4-h-Landstrom-Boiler
+    expect(mixed.consumption.inverterIdleAh).toBeCloseTo((12.8 * 1) / 12.8, 6);
+
+    // Explizite acSourceId auf shorePower ohne Kante
+    const explicitShore = calculateEnergyBalance({
+      nodes: [
+        baseNodes[0]!,
+        baseNodes[1]!,
+        baseNodes[2]!,
+        {
+          id: 'boiler-explicit',
+          type: 'consumer230v',
+          position: pos,
+          data: { label: 'Boiler', watts: 1500, hours: 2, acSourceId: 'shore1' },
+        },
+      ],
+      edges: [],
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+    expect(explicitShore.consumption.acConsumersAh).toBe(0);
+    expect(explicitShore.consumption.shoreAcConsumersWh).toBe(3000);
+
+    // Verriegelte ATS: mit WR-Eingang → im DC-Bedarf mit WR-Wirkungsgrad; nur Landstrom → 0 Ah DC
+    const atsNodes: Node[] = [
+      baseNodes[0]!,
+      baseNodes[1]!,
+      baseNodes[2]!,
+      {
+        id: 'ats1',
+        type: 'transferSwitch',
+        position: pos,
+        data: { interlocked: true, transferSwitchAmps: 16 },
+      },
+      {
+        id: 'sock1',
+        type: 'consumer230v',
+        position: pos,
+        data: { label: 'Steckdosen', watts: 900, hours: 1 },
+      },
+    ];
+    const atsWithInv = calculateEnergyBalance({
+      nodes: atsNodes,
+      edges: [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V' },
+        },
+        {
+          id: 'e2',
+          source: 'inv1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_inv_in',
+          data: { edgeDomain: 'AC_230V' },
+        },
+        {
+          id: 'e3',
+          source: 'ats1',
+          target: 'sock1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V' },
+        },
+      ],
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+    expect(atsWithInv.consumption.acConsumersAh).toBeCloseTo(900 / 0.9 / 12.8, 4);
+    expect(atsWithInv.consumption.shoreAcConsumersWh).toBe(0);
+
+    const atsShoreOnly = calculateEnergyBalance({
+      nodes: atsNodes,
+      edges: [
+        {
+          id: 'e1',
+          source: 'shore1',
+          target: 'ats1',
+          sourceHandle: 'plus',
+          targetHandle: 'ac_shore_in',
+          data: { edgeDomain: 'AC_230V' },
+        },
+        {
+          id: 'e3',
+          source: 'ats1',
+          target: 'sock1',
+          sourceHandle: 'ac_out',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'AC_230V' },
+        },
+      ],
+      systemVoltage: 12.8,
+      scenario: { solarPresetId: 'summer_central_eu' },
+    });
+    expect(atsShoreOnly.consumption.acConsumersAh).toBe(0);
+    expect(atsShoreOnly.consumption.shoreAcConsumersWh).toBe(900);
+  });
 });
