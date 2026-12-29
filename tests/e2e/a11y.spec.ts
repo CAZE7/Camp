@@ -1767,7 +1767,7 @@ test.describe('WCAG 2.2 SC 1.4.11: Formular-Bedienkanten im Planer (≥ 3:1 Kont
       // 3. Leitung auswählen -> RadioCardOption (Verbindlichkeit: unselektiert + selektiert)
       const firstEdge = page.locator('.react-flow__edge-interaction').first();
       await expect(firstEdge).toBeAttached();
-      await firstEdge.click({ force: true });
+      await firstEdge.dispatchEvent('click');
 
       const routingSectionToggle = page
         .getByTestId('inspector-panel')
