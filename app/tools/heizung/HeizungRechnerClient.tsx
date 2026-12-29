@@ -571,7 +571,7 @@ function InsulationInputs({
                 aria-pressed={active}
                 className={cn(
                   'flex h-14 flex-col items-center justify-center gap-0.5 border-rule',
-                  active && 'bg-ink text-paper hover:bg-soot'
+                  active && 'bg-ink text-paper hover:bg-ink/90'
                 )}
               >
                 <span className="text-lg leading-none font-semibold">{val}</span>

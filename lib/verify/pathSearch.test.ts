@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { checkSelectivity } from './ampacity';
 import { verificationOptions, type PassContext } from './context';
 import { buildConductionGraph, neighborsOf } from './graph';
 import type { ConductionGraph } from './types';
 import {
+  cachedUpstreamChain,
   effectiveOvercurrentDevice,
   isSourceNode,
+  portGraphFor,
   protectionsOnCable,
   sortedCables,
   sortedPorts,
@@ -251,5 +254,62 @@ describe('lib/verify/pathSearch — Aufwärtssuche auf dem Port-Graphen', () => 
     expect(chain.devices).toEqual([]);
     expect(effectiveOvercurrentDevice(cableOf(context.graph, 'e-bond'), chain)).toBeNull();
     expect(neighborsOf(context.graph, 'shunt1').sort()).toEqual(['bat1', 'load1']);
+  });
+
+  it('liefert in buildPortGraph bereits nach kind:to vorsortierte Adjazenzlisten', () => {
+    const plan = parallelFeedPlan();
+    const withSecondGround: FixturePlan = {
+      nodes: [...plan.nodes, fixtureNode('gnd2', 'ground', { label: 'Masse 2' })],
+      edges: [...plan.edges],
+    };
+    const graph = buildConductionGraph(withSecondGround.nodes, withSecondGround.edges);
+    const portGraph = buildPortGraph(graph);
+
+    expect(portGraph.adjacency.size).toBeGreaterThan(0);
+    for (const edges of portGraph.adjacency.values()) {
+      const keys = edges.map((edge) => `${edge.kind}:${edge.to}`);
+      const expected = [...keys].sort((a, b) => a.localeCompare(b));
+      expect(keys).toEqual(expected);
+    }
+  });
+
+  it('initialisiert portGraphFor und cachedUpstreamChain lazy und berechnet jede Leitung höchstens einmal pro PassContext', () => {
+    const context = contextOf(healthyDcPlan());
+    expect(context.portGraph).toBeUndefined();
+    expect(context.upstreamChainCache).toBeUndefined();
+
+    const firstPortGraph = portGraphFor(context);
+    const secondPortGraph = portGraphFor(context);
+    expect(secondPortGraph).toBe(firstPortGraph);
+    expect(context.portGraph).toBe(firstPortGraph);
+
+    const adjacencyGetSpy = vi.spyOn(firstPortGraph.adjacency, 'get');
+    const cable = cableOf(context.graph, 'e-fuse-load');
+
+    const firstChain = cachedUpstreamChain(context, cable);
+    const callsAfterFirst = adjacencyGetSpy.mock.calls.length;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+    expect(context.upstreamChainCache?.get(cable.edgeId)).toBe(firstChain);
+
+    const secondChain = cachedUpstreamChain(context, cable);
+    expect(secondChain).toBe(firstChain);
+    expect(adjacencyGetSpy.mock.calls.length).toBe(callsAfterFirst);
+
+    adjacencyGetSpy.mockRestore();
+  });
+
+  it('überspringt upstreamChain in checkSelectivity für Leitungen ohne eigenes Schutzorgan', () => {
+    const context = contextOf(healthyDcPlan());
+    context.upstreamChainCache = new Map();
+
+    const unprotectedCable = cableOf(context.graph, 'e-bond');
+    const protectedCable = cableOf(context.graph, 'e-fuse-load');
+    expect(unprotectedCable.protections).toHaveLength(0);
+    expect(protectedCable.protections.length).toBeGreaterThan(0);
+
+    checkSelectivity(context);
+
+    expect(context.upstreamChainCache.has(unprotectedCable.edgeId)).toBe(false);
+    expect(context.upstreamChainCache.has(protectedCable.edgeId)).toBe(true);
   });
 });

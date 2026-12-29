@@ -9,13 +9,18 @@ import {
   duplicateCustomPreset,
   exportCustomPresetsJson,
   extractUsedCustomPresets,
+  formatNumericBoundsError,
+  getDefaultCustomPresetData,
   importCustomPresetsJson,
+  isNumericValueWithinBounds,
   loadCustomPresets,
   mergeImportedCustomPresets,
+  normalizeCustomPresetFormData,
   renameCustomPreset,
   sanitizeCustomPresetList,
   saveCustomPresets,
   updateCustomPreset,
+  validateCustomPresetData,
 } from './customPresets';
 import { CUSTOM_PRESETS_STORAGE_KEY, type MinimalStorage } from '../storageKeys';
 
@@ -591,5 +596,132 @@ describe('lib/domain/customPresets', () => {
       },
     });
     expect(draft48?.supportedVoltages).toEqual([48]);
+  });
+
+  it('provides complete initial form defaults and normalizes loaded preset data without mutating builtins', () => {
+    expect(getDefaultCustomPresetData('dcdcCharger')).toMatchObject({
+      amps: 30,
+      controlSignal: 'dplus',
+    });
+    expect(getDefaultCustomPresetData('fuse')).toMatchObject({
+      rating: 100,
+      fuseType: 'midi',
+    });
+    expect(getDefaultCustomPresetData('shorePower')).toMatchObject({
+      hasRcd: false,
+      systemForm: 'TN-S',
+    });
+    expect(getDefaultCustomPresetData('busbar')).toMatchObject({
+      role: 'positive',
+      rating: 250,
+    });
+    expect(getDefaultCustomPresetData('pump')).toEqual({ watts: 90, kind: 'fresh' });
+
+    // Loaded legacy data missing dropdown values gets normalized
+    expect(normalizeCustomPresetFormData('dcdcCharger', { amps: 50 })).toEqual({
+      amps: 50,
+      controlSignal: 'dplus',
+    });
+    expect(normalizeCustomPresetFormData('fuse', { rating: 80 })).toEqual({
+      rating: 80,
+      fuseType: 'midi',
+    });
+    expect(normalizeCustomPresetFormData('shorePower', { rating: 16, hasRcd: true })).toEqual({
+      rating: 16,
+      hasRcd: true,
+      systemForm: 'TN-S',
+    });
+    expect(normalizeCustomPresetFormData('busbar', { rating: 300 })).toEqual({
+      rating: 300,
+      role: 'positive',
+    });
+    expect(
+      normalizeCustomPresetFormData('powerstation', {
+        capacityWh: 2048,
+        hasRcd: true,
+        ignoredObject: { nested: true },
+      })
+    ).toEqual({
+      capacityWh: 2048,
+      hasRcd: true,
+      chemistry: 'LiFePO4',
+      rcdType: 'A',
+    });
+    expect(
+      normalizeCustomPresetFormData('powerstation', {
+        capacityWh: 2048,
+        hasRcd: true,
+        rcdType: 'B',
+        chemistry: 'AGM',
+      })
+    ).toEqual({
+      capacityWh: 2048,
+      hasRcd: true,
+      rcdType: 'B',
+      chemistry: 'AGM',
+    });
+    expect(normalizeCustomPresetFormData('inverter', { continuousPower: 2000, systemVoltageV: 24 })).toEqual({
+      continuousPower: 2000,
+      systemVoltageV: 24,
+      nominalVoltage: 24,
+    });
+  });
+
+  it('validates custom preset data against NODE_DATA_SCHEMA and reports out-of-range fields in German', () => {
+    expect(
+      validateCustomPresetData('inverter', { continuousPower: 2000, efficiency: 92, nominalVoltage: 24 })
+    ).toEqual({
+      ok: true,
+      errors: [],
+    });
+
+    const singleErr = validateCustomPresetData('inverter', { continuousPower: 2000, efficiency: 120 });
+    expect(singleErr.ok).toBe(false);
+    if (!singleErr.ok) {
+      expect(singleErr.errors).toHaveLength(1);
+      expect(singleErr.errors[0]?.field).toBe('efficiency');
+      expect(singleErr.errors[0]?.label).toBe('Wirkungsgrad (%)');
+      expect(singleErr.errors[0]?.message).toContain('0 bis 100');
+      expect(singleErr.summary).toContain('Wirkungsgrad (%)');
+    }
+
+    const multiErr = validateCustomPresetData('battery', {
+      capacity: -10,
+      nominalVoltage: 2000,
+      chemistry: 'Unknown',
+    });
+    expect(multiErr.ok).toBe(false);
+    if (!multiErr.ok) {
+      expect(multiErr.errors.map((e) => e.field)).toEqual(['capacity', 'nominalVoltage', 'chemistry']);
+      expect(multiErr.summary).toContain('Kapazität (Ah)');
+      expect(multiErr.summary).toContain('Nennspannung (V)');
+      expect(multiErr.summary).toContain('Zellchemie');
+    }
+
+    // Strict-positive and edge bound formatting / checks
+    expect(isNumericValueWithinBounds(50, { min: 0, max: 100, allowZero: true })).toBe(true);
+    expect(isNumericValueWithinBounds(Number.NaN, { min: 0, max: 100, allowZero: true })).toBe(false);
+    expect(isNumericValueWithinBounds(0, { min: 0, max: 100, allowZero: false })).toBe(false);
+    expect(isNumericValueWithinBounds(-1, { min: 0, max: 100, allowZero: true })).toBe(false);
+    expect(isNumericValueWithinBounds(101, { min: 0, max: 100, allowZero: true })).toBe(false);
+
+    expect(formatNumericBoundsError({ min: 0, max: 1000, allowZero: false })).toBe(
+      'Muss größer als 0 und höchstens 1.000 sein.'
+    );
+    expect(formatNumericBoundsError({ min: 0, max: undefined, allowZero: false })).toBe(
+      'Muss größer als 0 sein.'
+    );
+    expect(formatNumericBoundsError({ min: -10, max: 10, allowZero: false })).toBe(
+      'Erlaubter Bereich: -10 bis 10. Wert darf nicht 0 sein.'
+    );
+    expect(formatNumericBoundsError({ min: 1, max: undefined, allowZero: true })).toBe(
+      'Muss mindestens 1 sein.'
+    );
+    expect(formatNumericBoundsError({ min: undefined, max: 50, allowZero: true })).toBe(
+      'Darf höchstens 50 sein.'
+    );
+    expect(formatNumericBoundsError({ min: undefined, max: undefined, allowZero: true })).toBe(
+      'Ungültiger Zahlenwert.'
+    );
   });
 });

@@ -278,7 +278,88 @@ describe('SharePlanModal', () => {
     });
 
     await screen.findByText(/Der Plan ist noch leer/);
+    expect(screen.queryByTestId('share-url-input')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('share-copy-markdown')).not.toBeInTheDocument();
     expect(screen.queryByTestId('share-export-pinterest')).not.toBeInTheDocument();
+  });
+
+  it('erzeugt Freigabe-Links in der Wasser-Ansicht, wenn nur Elektrik-Bauteile vorhanden sind, und zeigt deutsche Hinweise für Exporte der aktiven Ansicht', async () => {
+    usePlannerStore.setState({
+      viewMode: 'water',
+      waterNodes: [],
+      waterEdges: [],
+    });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const urlInput = (await screen.findByTestId('share-url-input')) as HTMLInputElement;
+    await waitFor(() => expect(urlInput.value).toContain('#plan='));
+    expect(urlInput.value).toContain('&view=ro');
+    expect(screen.queryByText(/Der Plan ist noch leer/)).not.toBeInTheDocument();
+
+    expect(screen.queryByTestId('share-markdown-preview')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('share-copy-markdown')).not.toBeInTheDocument();
+    expect(screen.getByTestId('share-markdown-empty-hint')).toHaveTextContent(
+      'Der aktive Wasserplan ist leer — wechsle in den Bereich „Elektrik“, um eine Forum-Zusammenfassung zu erzeugen.'
+    );
+
+    const pinterestBtn = screen.getByTestId('share-export-pinterest');
+    expect(pinterestBtn).toBeDisabled();
+    expect(pinterestBtn).toHaveAttribute(
+      'title',
+      'Der aktive Wasserplan ist leer — wechsle in den Bereich „Elektrik“, um einen Pinterest-Pin zu exportieren.'
+    );
+    expect(screen.getByTestId('share-pinterest-empty-hint')).toHaveTextContent(
+      'Der aktive Wasserplan ist leer — wechsle in den Bereich „Elektrik“, um einen Pinterest-Pin zu exportieren.'
+    );
+  });
+
+  it('erzeugt Freigabe-Links in der Elektrik-Ansicht, wenn nur Wasser-Bauteile vorhanden sind, und priorisiert den Leer-Hinweis auch in der Stromkreise-Ansicht', async () => {
+    usePlannerStore.setState({
+      viewMode: 'electric',
+      planView: 'circuits',
+      nodes: [],
+      edges: [],
+      waterNodes: [
+        {
+          id: 'tank-1',
+          type: 'freshWaterTank',
+          position: { x: 0, y: 0 },
+          data: { label: 'Frischwassertank', capacityLiters: 100 },
+        },
+      ],
+      waterEdges: [],
+    });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const urlInput = (await screen.findByTestId('share-url-input')) as HTMLInputElement;
+    await waitFor(() => expect(urlInput.value).toContain('#plan='));
+    expect(urlInput.value).toContain('&view=ro');
+    expect(screen.queryByText(/Der Plan ist noch leer/)).not.toBeInTheDocument();
+
+    expect(screen.queryByTestId('share-markdown-preview')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('share-copy-markdown')).not.toBeInTheDocument();
+    expect(screen.getByTestId('share-markdown-empty-hint')).toHaveTextContent(
+      'Der aktive Elektrikplan ist leer — wechsle in den Bereich „Wasser“, um eine Forum-Zusammenfassung zu erzeugen.'
+    );
+
+    const pinterestBtn = screen.getByTestId('share-export-pinterest');
+    expect(pinterestBtn).toBeDisabled();
+    expect(pinterestBtn).toHaveAttribute(
+      'title',
+      'Der aktive Elektrikplan ist leer — wechsle in den Bereich „Wasser“, um einen Pinterest-Pin zu exportieren.'
+    );
+    expect(screen.getByTestId('share-pinterest-empty-hint')).toHaveTextContent(
+      'Der aktive Elektrikplan ist leer — wechsle in den Bereich „Wasser“, um einen Pinterest-Pin zu exportieren.'
+    );
+    expect(screen.queryByTestId('share-pinterest-circuits-hint')).not.toBeInTheDocument();
   });
 
   it('macht die Markdown-Vorschau per Tastatur fokussierbar und benennt sie als Region', async () => {

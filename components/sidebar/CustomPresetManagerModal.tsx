@@ -7,11 +7,15 @@ import { cn } from '@/lib/utils';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 import { requestConfirm } from '../ui/ConfirmDialog';
 import { Button } from '../ui/button';
-import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
 import {
   CUSTOM_PRESET_NODE_TYPES,
   deriveSpecsSummary,
+  formatNumericBoundsError,
+  getDefaultCustomPresetData,
+  isNumericValueWithinBounds,
   modeForCustomPresetType,
+  normalizeCustomPresetFormData,
+  validateCustomPresetData,
   type CustomHardwarePreset,
   type CustomPresetDraft,
   type CustomPresetNodeType,
@@ -21,7 +25,7 @@ import {
   readFusedBusbarSlot,
   type FusedBusbarSlotNumber,
 } from '../../lib/domain/fusedBusbar';
-import { BATTERY_CHEMISTRIES, getNumericFieldBounds } from '../../lib/nodeSchema';
+import { BATTERY_CHEMISTRIES, getNumericFieldBounds, type NumericFieldBounds } from '../../lib/nodeSchema';
 import { FUSE_TYPE_LABELS, FUSE_TYPES, isFuseType } from '../../lib/shortCircuit';
 import type { NodeDataPatch } from '../nodes/types';
 import { useCustomPresets } from './useCustomPresets';
@@ -57,13 +61,6 @@ interface FormState {
   data: Record<string, unknown>;
 }
 
-function defaultDataForType(type: CustomPresetNodeType): Record<string, unknown> {
-  if (type === 'pump') return { watts: 90, kind: 'fresh' };
-  const defaults = (BUILTIN_COMPONENT_DEFAULTS as Readonly<Record<string, Record<string, unknown>>>)[type];
-  if (defaults) return { ...defaults };
-  return {};
-}
-
 function createEmptyForm(type: CustomPresetNodeType = 'battery'): FormState {
   return {
     type,
@@ -72,7 +69,7 @@ function createEmptyForm(type: CustomPresetNodeType = 'battery'): FormState {
     model: '',
     description: '',
     supportedVoltages: modeForCustomPresetType(type) === 'electric' ? [12] : [],
-    data: defaultDataForType(type),
+    data: getDefaultCustomPresetData(type),
   };
 }
 
@@ -84,7 +81,7 @@ function formFromRecord(record: CustomHardwarePreset): FormState {
     model: record.model,
     description: record.description,
     supportedVoltages: record.supportedVoltages ? [...record.supportedVoltages] : [12],
-    data: { ...record.data },
+    data: normalizeCustomPresetFormData(record.type, { ...record.data }),
   };
 }
 
@@ -127,6 +124,7 @@ function CustomPresetManagerModalContent({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusedPresetId, setFocusedPresetId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(() => createEmptyForm('battery'));
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
@@ -164,6 +162,7 @@ function CustomPresetManagerModalContent({
     setSelectedId(record.id);
     setFocusedPresetId(record.id);
     setForm(formFromRecord(record));
+    setFieldErrors({});
     setFeedback(null);
   };
 
@@ -194,17 +193,31 @@ function CustomPresetManagerModalContent({
     setSelectedId(null);
     setFocusedPresetId(null);
     setForm(createEmptyForm('battery'));
+    setFieldErrors({});
     setFeedback(null);
   };
 
-  const updateDataField = (key: string, value: unknown) => {
+  const updateDataFields = (patch: Record<string, unknown>) => {
     setForm((prev) => ({
       ...prev,
       data: {
         ...prev.data,
-        [key]: value,
+        ...patch,
       },
     }));
+    setFieldErrors((prev) => {
+      const patchKeys = Object.keys(patch);
+      if (!patchKeys.some((key) => key in prev)) return prev;
+      const next = { ...prev };
+      for (const key of patchKeys) {
+        delete next[key];
+      }
+      return next;
+    });
+  };
+
+  const updateDataField = (key: string, value: unknown) => {
+    updateDataFields({ [key]: value });
   };
 
   const handleTypeChange = (nextType: CustomPresetNodeType) => {
@@ -217,8 +230,10 @@ function CustomPresetManagerModalContent({
             ? prev.supportedVoltages
             : [12]
           : [],
-      data: defaultDataForType(nextType),
+      data: getDefaultCustomPresetData(nextType),
     }));
+    setFieldErrors({});
+    setFeedback(null);
   };
 
   const toggleVoltage = (voltage: 12 | 24 | 48) => {
@@ -247,6 +262,39 @@ function CustomPresetManagerModalContent({
     for (const [k, v] of Object.entries(form.data)) {
       if (v !== undefined && v !== '') {
         cleanData[k] = v;
+      }
+    }
+
+    if (form.type === 'inverter') {
+      delete cleanData.systemVoltageV;
+      if (cleanData.continuousPower !== undefined) {
+        delete cleanData.watts;
+      }
+    }
+
+    const validation = validateCustomPresetData(form.type, cleanData);
+    if (!validation.ok) {
+      const nextErrors: Record<string, string> = {};
+      for (const err of validation.errors) {
+        nextErrors[err.field] = err.message;
+      }
+      setFieldErrors(nextErrors);
+      setFeedback({ tone: 'error', text: validation.summary });
+      return;
+    }
+
+    setFieldErrors({});
+
+    if (form.type === 'inverter') {
+      if (typeof cleanData.continuousPower === 'number') {
+        cleanData.watts = cleanData.continuousPower;
+      }
+      if (
+        typeof cleanData.nominalVoltage === 'number' &&
+        Number.isFinite(cleanData.nominalVoltage) &&
+        cleanData.nominalVoltage > 0
+      ) {
+        cleanData.systemVoltageV = cleanData.nominalVoltage;
       }
     }
 
@@ -559,7 +607,7 @@ function CustomPresetManagerModalContent({
         </div>
 
         {/* Right Form */}
-        <form onSubmit={handleSave} className="flex min-h-0 flex-col">
+        <form onSubmit={handleSave} noValidate className="flex min-h-0 flex-col">
           <div className="flex-1 space-y-4 overflow-y-auto p-5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-foreground">
@@ -690,6 +738,8 @@ function CustomPresetManagerModalContent({
                     id="cpm-capacity"
                     label="Kapazität (Ah)"
                     value={numValue(form.data, 'capacity')}
+                    bounds={getNumericFieldBounds('battery', 'capacity')}
+                    error={fieldErrors.capacity}
                     onChange={(v) => updateDataField('capacity', v)}
                   />
                   <div className="flex flex-col">
@@ -713,24 +763,32 @@ function CustomPresetManagerModalContent({
                     id="cpm-nominalVoltage"
                     label="Nennspannung (V)"
                     value={numValue(form.data, 'nominalVoltage')}
+                    bounds={getNumericFieldBounds('battery', 'nominalVoltage')}
+                    error={fieldErrors.nominalVoltage}
                     onChange={(v) => updateDataField('nominalVoltage', v)}
                   />
                   <NumberField
                     id="cpm-bmsContDis"
                     label="BMS Dauerentladung (A)"
                     value={numValue(form.data, 'bmsContinuousDischarge')}
+                    bounds={getNumericFieldBounds('battery', 'bmsContinuousDischarge')}
+                    error={fieldErrors.bmsContinuousDischarge}
                     onChange={(v) => updateDataField('bmsContinuousDischarge', v)}
                   />
                   <NumberField
                     id="cpm-bmsPeakDis"
                     label="BMS Peak-Entladung (A)"
                     value={numValue(form.data, 'bmsPeakDischarge')}
+                    bounds={getNumericFieldBounds('battery', 'bmsPeakDischarge')}
+                    error={fieldErrors.bmsPeakDischarge}
                     onChange={(v) => updateDataField('bmsPeakDischarge', v)}
                   />
                   <NumberField
                     id="cpm-bmsContChg"
                     label="BMS Dauer-Ladestrom (A)"
                     value={numValue(form.data, 'bmsContinuousCharge')}
+                    bounds={getNumericFieldBounds('battery', 'bmsContinuousCharge')}
+                    error={fieldErrors.bmsContinuousCharge}
                     onChange={(v) => updateDataField('bmsContinuousCharge', v)}
                   />
                 </div>
@@ -742,30 +800,40 @@ function CustomPresetManagerModalContent({
                     id="cpm-amps"
                     label="Ladestrom (A)"
                     value={numValue(form.data, 'amps')}
+                    bounds={getNumericFieldBounds('mpptController', 'amps')}
+                    error={fieldErrors.amps}
                     onChange={(v) => updateDataField('amps', v)}
                   />
                   <NumberField
                     id="cpm-maxPvVoltage"
                     label="Max. PV-Spannung (V)"
                     value={numValue(form.data, 'maxPvVoltage')}
+                    bounds={getNumericFieldBounds('mpptController', 'maxPvVoltage')}
+                    error={fieldErrors.maxPvVoltage}
                     onChange={(v) => updateDataField('maxPvVoltage', v)}
                   />
                   <NumberField
                     id="cpm-maxPvIsc"
                     label="Max. PV-Isc (A)"
                     value={numValue(form.data, 'maxPvIsc')}
+                    bounds={getNumericFieldBounds('mpptController', 'maxPvIsc')}
+                    error={fieldErrors.maxPvIsc}
                     onChange={(v) => updateDataField('maxPvIsc', v)}
                   />
                   <NumberField
                     id="cpm-efficiency"
                     label="Wirkungsgrad (%)"
                     value={numValue(form.data, 'efficiency')}
+                    bounds={getNumericFieldBounds('mpptController', 'efficiency')}
+                    error={fieldErrors.efficiency}
                     onChange={(v) => updateDataField('efficiency', v)}
                   />
                   <NumberField
                     id="cpm-startupOffset"
                     label="Startspannungs-Offset (V)"
                     value={numValue(form.data, 'startupVoltageOffset')}
+                    bounds={getNumericFieldBounds('mpptController', 'startupVoltageOffset')}
+                    error={fieldErrors.startupVoltageOffset}
                     onChange={(v) => updateDataField('startupVoltageOffset', v)}
                   />
                 </div>
@@ -777,12 +845,16 @@ function CustomPresetManagerModalContent({
                     id="cpm-dcdc-amps"
                     label="Ladestrom (A)"
                     value={numValue(form.data, 'amps')}
+                    bounds={getNumericFieldBounds('dcdcCharger', 'amps')}
+                    error={fieldErrors.amps}
                     onChange={(v) => updateDataField('amps', v)}
                   />
                   <NumberField
                     id="cpm-dcdc-eff"
                     label="Wirkungsgrad (%)"
                     value={numValue(form.data, 'efficiency')}
+                    bounds={getNumericFieldBounds('dcdcCharger', 'efficiency')}
+                    error={fieldErrors.efficiency}
                     onChange={(v) => updateDataField('efficiency', v)}
                   />
                   <div className="flex flex-col">
@@ -810,12 +882,16 @@ function CustomPresetManagerModalContent({
                     id="cpm-acchg-amps"
                     label="Ladestrom (A)"
                     value={numValue(form.data, 'amps')}
+                    bounds={getNumericFieldBounds('acBatteryCharger', 'amps')}
+                    error={fieldErrors.amps}
                     onChange={(v) => updateDataField('amps', v)}
                   />
                   <NumberField
                     id="cpm-acchg-eff"
                     label="Wirkungsgrad (%)"
                     value={numValue(form.data, 'efficiency')}
+                    bounds={getNumericFieldBounds('acBatteryCharger', 'efficiency')}
+                    error={fieldErrors.efficiency}
                     onChange={(v) => updateDataField('efficiency', v)}
                   />
                 </div>
@@ -827,30 +903,40 @@ function CustomPresetManagerModalContent({
                     id="cpm-solar-watts"
                     label="Leistung (Wp)"
                     value={numValue(form.data, 'watts')}
+                    bounds={getNumericFieldBounds('solar', 'watts')}
+                    error={fieldErrors.watts}
                     onChange={(v) => updateDataField('watts', v)}
                   />
                   <NumberField
                     id="cpm-solar-vmp"
                     label="Vmp (V)"
                     value={numValue(form.data, 'vmp')}
+                    bounds={getNumericFieldBounds('solar', 'vmp')}
+                    error={fieldErrors.vmp}
                     onChange={(v) => updateDataField('vmp', v)}
                   />
                   <NumberField
                     id="cpm-solar-amps"
                     label="Imp (A)"
                     value={numValue(form.data, 'amps')}
+                    bounds={getNumericFieldBounds('solar', 'amps')}
+                    error={fieldErrors.amps}
                     onChange={(v) => updateDataField('amps', v)}
                   />
                   <NumberField
                     id="cpm-solar-voc"
                     label="Voc (V)"
                     value={numValue(form.data, 'voc')}
+                    bounds={getNumericFieldBounds('solar', 'voc')}
+                    error={fieldErrors.voc}
                     onChange={(v) => updateDataField('voc', v)}
                   />
                   <NumberField
                     id="cpm-solar-isc"
                     label="Isc (A)"
                     value={numValue(form.data, 'isc')}
+                    bounds={getNumericFieldBounds('solar', 'isc')}
+                    error={fieldErrors.isc}
                     onChange={(v) => updateDataField('isc', v)}
                   />
                 </div>
@@ -862,43 +948,62 @@ function CustomPresetManagerModalContent({
                     id="cpm-inv-cont"
                     label="Dauerleistung (W)"
                     value={numValue(form.data, 'continuousPower')}
-                    onChange={(v) => {
-                      updateDataField('continuousPower', v);
-                      updateDataField('watts', v);
-                    }}
+                    bounds={getNumericFieldBounds('inverter', 'continuousPower')}
+                    error={fieldErrors.continuousPower}
+                    onChange={(v) => updateDataField('continuousPower', v)}
+                  />
+                  <NumberField
+                    id="cpm-inv-nominalVoltage"
+                    label="Nennspannung (V)"
+                    value={numValue(form.data, 'nominalVoltage')}
+                    bounds={getNumericFieldBounds('inverter', 'nominalVoltage')}
+                    error={fieldErrors.nominalVoltage}
+                    onChange={(v) => updateDataField('nominalVoltage', v)}
                   />
                   <NumberField
                     id="cpm-inv-surge"
                     label="Spitzenleistung (W)"
                     value={numValue(form.data, 'surgePower')}
+                    bounds={getNumericFieldBounds('inverter', 'surgePower')}
+                    error={fieldErrors.surgePower}
                     onChange={(v) => updateDataField('surgePower', v)}
                   />
                   <NumberField
                     id="cpm-inv-idle"
                     label="Leerlaufverbrauch (W)"
                     value={numValue(form.data, 'idleWatts')}
+                    bounds={getNumericFieldBounds('inverter', 'idleWatts')}
+                    error={fieldErrors.idleWatts}
                     onChange={(v) => updateDataField('idleWatts', v)}
                   />
                   <NumberField
                     id="cpm-inv-eff"
                     label="Wirkungsgrad (%)"
                     value={numValue(form.data, 'efficiency')}
+                    bounds={getNumericFieldBounds('inverter', 'efficiency')}
+                    error={fieldErrors.efficiency}
                     onChange={(v) => updateDataField('efficiency', v)}
                   />
                   <NumberField
                     id="cpm-inv-chg"
                     label="Integrierter Lader (A)"
                     value={numValue(form.data, 'chargerAmps')}
+                    bounds={getNumericFieldBounds('inverter', 'chargerAmps')}
+                    error={fieldErrors.chargerAmps}
                     onChange={(v) => updateDataField('chargerAmps', v)}
                   />
                   <NumberField
                     id="cpm-inv-ats"
                     label="Transferschalter (A)"
                     value={numValue(form.data, 'transferSwitchAmps')}
-                    onChange={(v) => {
-                      updateDataField('transferSwitchAmps', v);
-                      updateDataField('hasTransferSwitch', v !== undefined && v > 0);
-                    }}
+                    bounds={getNumericFieldBounds('inverter', 'transferSwitchAmps')}
+                    error={fieldErrors.transferSwitchAmps}
+                    onChange={(v) =>
+                      updateDataFields({
+                        transferSwitchAmps: v,
+                        hasTransferSwitch: v !== undefined && v > 0,
+                      })
+                    }
                   />
                 </div>
               )}
@@ -909,11 +1014,24 @@ function CustomPresetManagerModalContent({
                     id="cpm-fb-rating"
                     label="Sammelschienen-Dauerstrom (A)"
                     value={numValue(form.data, 'rating')}
+                    bounds={getNumericFieldBounds('fusedBusbar', 'rating')}
+                    error={fieldErrors.rating}
                     onChange={(v) => updateDataField('rating', v)}
                   />
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {FUSED_BUSBAR_SLOTS.map((slotNum: FusedBusbarSlotNumber) => {
                       const slot = readFusedBusbarSlot(form.data, slotNum);
+                      const slotField = `slot${slotNum}Rating`;
+                      const slotBounds = getNumericFieldBounds('fusedBusbar', slotField);
+                      const rawSlotRating = form.data[slotField];
+                      const slotInlineError =
+                        slotBounds &&
+                        typeof rawSlotRating === 'number' &&
+                        !isNumericValueWithinBounds(rawSlotRating, slotBounds)
+                          ? formatNumericBoundsError(slotBounds)
+                          : undefined;
+                      const slotError = fieldErrors[slotField] ?? slotInlineError;
+                      const slotErrorId = `cpm-fb-slot-${slotNum}-error`;
                       return (
                         <div key={slotNum} className="space-y-2 rounded border border-border bg-card p-2.5">
                           <div className="font-mono text-xs font-semibold text-foreground">
@@ -931,13 +1049,20 @@ function CustomPresetManagerModalContent({
                             <input
                               type="number"
                               min="1"
-                              max={getNumericFieldBounds('fusedBusbar', `slot${slotNum}Rating`)?.max}
+                              max={slotBounds?.max}
                               aria-label={`Abgang F${slotNum} Strom in A`}
-                              value={slot.rating ?? ''}
+                              aria-invalid={slotError ? 'true' : undefined}
+                              aria-describedby={slotError ? slotErrorId : undefined}
+                              value={typeof rawSlotRating === 'number' ? rawSlotRating : (slot.rating ?? '')}
                               onChange={(e) =>
-                                updateDataField(`slot${slotNum}Rating`, parseOptionalNumber(e.target.value))
+                                updateDataField(slotField, parseOptionalNumber(e.target.value))
                               }
-                              className="h-8 w-full rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                              className={cn(
+                                'h-8 w-full rounded border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:outline-none',
+                                slotError
+                                  ? 'border-destructive focus-visible:ring-destructive'
+                                  : 'border-control-border focus-visible:ring-ring'
+                              )}
                             />
                             <select
                               aria-label={`Abgang F${slotNum} Sicherungsbauform`}
@@ -956,6 +1081,11 @@ function CustomPresetManagerModalContent({
                               ))}
                             </select>
                           </div>
+                          {slotError && (
+                            <p id={slotErrorId} className="text-[11px] font-medium text-destructive">
+                              {slotError}
+                            </p>
+                          )}
                         </div>
                       );
                     })}
@@ -963,12 +1093,42 @@ function CustomPresetManagerModalContent({
                 </div>
               )}
 
-              {(form.type === 'busbar' || form.type === 'shunt' || form.type === 'mainSwitch') && (
+              {form.type === 'busbar' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <NumberField
+                    id="cpm-busbar-rating"
+                    label="Maximaler Dauerstrom (A)"
+                    value={numValue(form.data, 'rating')}
+                    bounds={getNumericFieldBounds('busbar', 'rating')}
+                    error={fieldErrors.rating}
+                    onChange={(v) => updateDataField('rating', v)}
+                  />
+                  <div className="flex flex-col">
+                    <label htmlFor="cpm-busbar-role" className="mb-1 text-xs font-medium text-foreground">
+                      Polarität / Rolle
+                    </label>
+                    <select
+                      id="cpm-busbar-role"
+                      value={strValue(form.data, 'role') || 'positive'}
+                      onChange={(e) => updateDataField('role', e.target.value)}
+                      className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    >
+                      <option value="positive">Plus (+)</option>
+                      <option value="negative">Minus (−)</option>
+                      <option value="dual">Zweipolig (+/-)</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {(form.type === 'shunt' || form.type === 'mainSwitch') && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <NumberField
                     id="cpm-rating"
                     label="Maximaler Dauerstrom (A)"
                     value={numValue(form.data, 'rating')}
+                    bounds={getNumericFieldBounds(form.type, 'rating')}
+                    error={fieldErrors.rating}
                     onChange={(v) => updateDataField('rating', v)}
                   />
                 </div>
@@ -980,6 +1140,8 @@ function CustomPresetManagerModalContent({
                     id="cpm-fuse-rating"
                     label="Nennstrom (A)"
                     value={numValue(form.data, 'rating')}
+                    bounds={getNumericFieldBounds('fuse', 'rating')}
+                    error={fieldErrors.rating}
                     onChange={(v) => updateDataField('rating', v)}
                   />
                   <div className="flex flex-col">
@@ -1012,6 +1174,8 @@ function CustomPresetManagerModalContent({
                     id="cpm-ats-amps"
                     label="Nennstrom (A)"
                     value={numValue(form.data, 'transferSwitchAmps')}
+                    bounds={getNumericFieldBounds('transferSwitch', 'transferSwitchAmps')}
+                    error={fieldErrors.transferSwitchAmps}
                     onChange={(v) => updateDataField('transferSwitchAmps', v)}
                   />
                   <label className="mt-5 inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
@@ -1032,12 +1196,16 @@ function CustomPresetManagerModalContent({
                     id="cpm-ebl-amps"
                     label="Ladestrom (A)"
                     value={numValue(form.data, 'amps')}
+                    bounds={getNumericFieldBounds('electroblock', 'amps')}
+                    error={fieldErrors.amps}
                     onChange={(v) => updateDataField('amps', v)}
                   />
                   <NumberField
                     id="cpm-ebl-eff"
                     label="Wirkungsgrad (%)"
                     value={numValue(form.data, 'efficiency')}
+                    bounds={getNumericFieldBounds('electroblock', 'efficiency')}
+                    error={fieldErrors.efficiency}
                     onChange={(v) => updateDataField('efficiency', v)}
                   />
                   <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
@@ -1067,6 +1235,8 @@ function CustomPresetManagerModalContent({
                     id="cpm-shore-rating"
                     label="Nennstrom (A)"
                     value={numValue(form.data, 'rating')}
+                    bounds={getNumericFieldBounds('shorePower', 'rating')}
+                    error={fieldErrors.rating}
                     onChange={(v) => updateDataField('rating', v)}
                   />
                   <div className="flex flex-col">
@@ -1105,6 +1275,8 @@ function CustomPresetManagerModalContent({
                       id="cpm-ps-capacityWh"
                       label="Kapazität (Wh)"
                       value={numValue(form.data, 'capacityWh')}
+                      bounds={getNumericFieldBounds('powerstation', 'capacityWh')}
+                      error={fieldErrors.capacityWh}
                       onChange={(v) => updateDataField('capacityWh', v)}
                     />
                     <div className="flex flex-col">
@@ -1128,54 +1300,72 @@ function CustomPresetManagerModalContent({
                       id="cpm-ps-nominalVoltage"
                       label="Nennspannung (V)"
                       value={numValue(form.data, 'nominalVoltage')}
+                      bounds={getNumericFieldBounds('powerstation', 'nominalVoltage')}
+                      error={fieldErrors.nominalVoltage}
                       onChange={(v) => updateDataField('nominalVoltage', v)}
                     />
                     <NumberField
                       id="cpm-ps-continuousPower"
                       label="230-V-Dauerleistung (W)"
                       value={numValue(form.data, 'continuousPower')}
+                      bounds={getNumericFieldBounds('powerstation', 'continuousPower')}
+                      error={fieldErrors.continuousPower}
                       onChange={(v) => updateDataField('continuousPower', v)}
                     />
                     <NumberField
                       id="cpm-ps-surgePower"
                       label="Spitzenleistung (W)"
                       value={numValue(form.data, 'surgePower')}
+                      bounds={getNumericFieldBounds('powerstation', 'surgePower')}
+                      error={fieldErrors.surgePower}
                       onChange={(v) => updateDataField('surgePower', v)}
                     />
                     <NumberField
                       id="cpm-ps-idleWatts"
                       label="Eigenverbrauch AC (W)"
                       value={numValue(form.data, 'idleWatts')}
+                      bounds={getNumericFieldBounds('powerstation', 'idleWatts')}
+                      error={fieldErrors.idleWatts}
                       onChange={(v) => updateDataField('idleWatts', v)}
                     />
                     <NumberField
                       id="cpm-ps-efficiency"
                       label="WR-Wirkungsgrad (%)"
                       value={numValue(form.data, 'efficiency')}
+                      bounds={getNumericFieldBounds('powerstation', 'efficiency')}
+                      error={fieldErrors.efficiency}
                       onChange={(v) => updateDataField('efficiency', v)}
                     />
                     <NumberField
                       id="cpm-ps-maxPvVoltage"
                       label="Max. PV-Spannung (V)"
                       value={numValue(form.data, 'maxPvVoltage')}
+                      bounds={getNumericFieldBounds('powerstation', 'maxPvVoltage')}
+                      error={fieldErrors.maxPvVoltage}
                       onChange={(v) => updateDataField('maxPvVoltage', v)}
                     />
                     <NumberField
                       id="cpm-ps-maxPvIsc"
                       label="Max. PV-Isc (A)"
                       value={numValue(form.data, 'maxPvIsc')}
+                      bounds={getNumericFieldBounds('powerstation', 'maxPvIsc')}
+                      error={fieldErrors.maxPvIsc}
                       onChange={(v) => updateDataField('maxPvIsc', v)}
                     />
                     <NumberField
                       id="cpm-ps-maxDcInAmps"
                       label="Max. DC-Eingang (A)"
                       value={numValue(form.data, 'maxDcInAmps')}
+                      bounds={getNumericFieldBounds('powerstation', 'maxDcInAmps')}
+                      error={fieldErrors.maxDcInAmps}
                       onChange={(v) => updateDataField('maxDcInAmps', v)}
                     />
                     <NumberField
                       id="cpm-ps-maxDcOutAmps"
                       label="Max. DC-Ausgang (A)"
                       value={numValue(form.data, 'maxDcOutAmps')}
+                      bounds={getNumericFieldBounds('powerstation', 'maxDcOutAmps')}
+                      error={fieldErrors.maxDcOutAmps}
                       onChange={(v) => updateDataField('maxDcOutAmps', v)}
                     />
                     <div className="flex flex-col">
@@ -1206,24 +1396,32 @@ function CustomPresetManagerModalContent({
                       id="cpm-ps-transferSwitchAmps"
                       label="Transferschalter (A)"
                       value={numValue(form.data, 'transferSwitchAmps')}
+                      bounds={getNumericFieldBounds('powerstation', 'transferSwitchAmps')}
+                      error={fieldErrors.transferSwitchAmps}
                       onChange={(v) => updateDataField('transferSwitchAmps', v)}
                     />
                     <NumberField
                       id="cpm-ps-acInputLimitAmps"
                       label="AC-Eingangslimit (A)"
                       value={numValue(form.data, 'acInputLimitAmps')}
+                      bounds={getNumericFieldBounds('powerstation', 'acInputLimitAmps')}
+                      error={fieldErrors.acInputLimitAmps}
                       onChange={(v) => updateDataField('acInputLimitAmps', v)}
                     />
                     <NumberField
                       id="cpm-ps-chargerAmps"
                       label="Integrierter Ladestrom (A)"
                       value={numValue(form.data, 'chargerAmps')}
+                      bounds={getNumericFieldBounds('powerstation', 'chargerAmps')}
+                      error={fieldErrors.chargerAmps}
                       onChange={(v) => updateDataField('chargerAmps', v)}
                     />
                     <NumberField
                       id="cpm-ps-chargerEfficiency"
                       label="Lade-Wirkungsgrad (%)"
                       value={numValue(form.data, 'chargerEfficiency')}
+                      bounds={getNumericFieldBounds('powerstation', 'chargerEfficiency')}
+                      error={fieldErrors.chargerEfficiency}
                       onChange={(v) => updateDataField('chargerEfficiency', v)}
                     />
                   </div>
@@ -1241,7 +1439,13 @@ function CustomPresetManagerModalContent({
                       <input
                         type="checkbox"
                         checked={Boolean(form.data.hasRcd)}
-                        onChange={(e) => updateDataField('hasRcd', e.target.checked)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          updateDataFields({
+                            hasRcd: checked,
+                            rcdType: checked ? strValue(form.data, 'rcdType') || 'A' : undefined,
+                          });
+                        }}
                         className="h-4 w-4 rounded border-control-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                       />
                       <span>Integrierter FI-Schutzschalter (RCD)</span>
@@ -1285,6 +1489,8 @@ function CustomPresetManagerModalContent({
                     id="cpm-pump-watts"
                     label="Leistung (W)"
                     value={numValue(form.data, 'watts')}
+                    bounds={getNumericFieldBounds('pump', 'watts')}
+                    error={fieldErrors.watts}
                     onChange={(v) => updateDataField('watts', v)}
                   />
                 </div>
@@ -1352,13 +1558,25 @@ function NumberField({
   id,
   label,
   value,
+  bounds,
+  error,
   onChange,
 }: {
   id: string;
   label: string;
   value: string;
+  bounds?: NumericFieldBounds | null;
+  error?: string;
   onChange: (value: number | undefined) => void;
 }) {
+  const parsed = parseOptionalNumber(value);
+  const boundsError =
+    bounds && parsed !== undefined && !isNumericValueWithinBounds(parsed, bounds)
+      ? formatNumericBoundsError(bounds)
+      : undefined;
+  const activeError = error ?? boundsError;
+  const errorId = `${id}-error`;
+
   return (
     <div className="flex flex-col">
       <label htmlFor={id} className="mb-1 text-xs font-medium text-foreground">
@@ -1368,10 +1586,22 @@ function NumberField({
         id={id}
         type="number"
         step="any"
+        min={bounds?.min}
+        max={bounds?.max}
+        aria-invalid={activeError ? 'true' : undefined}
+        aria-describedby={activeError ? errorId : undefined}
         value={value}
         onChange={(e) => onChange(parseOptionalNumber(e.target.value))}
-        className="h-9 rounded border border-control-border bg-card px-2 text-xs text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+        className={cn(
+          'h-9 rounded border bg-card px-2 text-xs text-foreground focus:ring-2 focus:outline-none',
+          activeError ? 'border-destructive focus:ring-destructive' : 'border-control-border focus:ring-ring'
+        )}
       />
+      {activeError && (
+        <p id={errorId} className="mt-1 text-[11px] font-medium text-destructive">
+          {activeError}
+        </p>
+      )}
     </div>
   );
 }

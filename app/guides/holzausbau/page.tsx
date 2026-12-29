@@ -81,14 +81,14 @@ export default function HolzausbauGuide() {
             kein Gliederungspunkt — `aria-labelledby` darf auf beides zeigen. */}
         <section
           aria-labelledby="weiter-holz-titel"
-          className="grid gap-5 rounded border border-rule bg-soot p-5 text-paper md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8"
+          className="grid gap-5 rounded border border-rule bg-surface-inverted p-5 text-ink-on-inverted md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8"
         >
           <div>
-            <p className="panel-title text-paper/70">WEITER // IM THEMA</p>
-            <p id="weiter-holz-titel" className="h2 mt-2 text-paper">
+            <p className="panel-title text-ink-on-inverted-muted">WEITER // IM THEMA</p>
+            <p id="weiter-holz-titel" className="h2 mt-2 text-ink-on-inverted">
               Erst die Reihenfolge, dann der Schaltplan.
             </p>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-paper/80">
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-on-inverted-muted">
               Der Ausbau-Fahrplan ordnet die Gewerke; der Schaltplan rechnet die Elektrik daraus.
             </p>
           </div>

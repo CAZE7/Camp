@@ -22,6 +22,8 @@ describe('buildPlanExportSnapshot', () => {
 
     expect(snapshot.empty).toBe(true);
     expect(snapshot.componentCount).toBe(0);
+    expect(snapshot.projectEmpty).toBe(true);
+    expect(snapshot.projectComponentCount).toBe(0);
     expect(snapshot.summary).toBeNull();
     expect(snapshot.viewMode).toBe('electric');
     expect(snapshot.hasCriticalFindings).toBe(false);
@@ -199,7 +201,51 @@ describe('buildPlanExportSnapshot', () => {
 
     expect(snapshot.viewMode).toBe('electric');
     expect(snapshot.componentCount).toBe(1);
+    expect(snapshot.projectComponentCount).toBe(2);
+    expect(snapshot.projectEmpty).toBe(false);
     expect(snapshot.bom.counts).toEqual({ battery: 1 });
+  });
+
+  it('tracks projectComponentCount and projectEmpty independently when only the inactive domain is populated', () => {
+    const electricInWaterView = buildPlanExportSnapshot(
+      makeBaseState({
+        viewMode: 'water',
+        nodes: [
+          {
+            id: 'bat',
+            type: 'battery',
+            position: { x: 0, y: 0 },
+            data: { label: 'Batterie', capacity: 200 },
+          },
+        ],
+        waterNodes: [],
+      }),
+      null
+    );
+
+    expect(electricInWaterView.viewMode).toBe('water');
+    expect(electricInWaterView.componentCount).toBe(0);
+    expect(electricInWaterView.empty).toBe(true);
+    expect(electricInWaterView.projectComponentCount).toBe(1);
+    expect(electricInWaterView.projectEmpty).toBe(false);
+
+    const waterInElectricView = buildPlanExportSnapshot(
+      makeBaseState({
+        viewMode: 'electric',
+        nodes: [],
+        waterNodes: [
+          { id: 'tank-1', type: 'freshTank', position: { x: 0, y: 0 }, data: { label: 'Frischwassertank' } },
+          { id: 'pump-1', type: 'waterPump', position: { x: 160, y: 0 }, data: { label: 'Druckpumpe' } },
+        ],
+      }),
+      null
+    );
+
+    expect(waterInElectricView.viewMode).toBe('electric');
+    expect(waterInElectricView.componentCount).toBe(0);
+    expect(waterInElectricView.empty).toBe(true);
+    expect(waterInElectricView.projectComponentCount).toBe(2);
+    expect(waterInElectricView.projectEmpty).toBe(false);
   });
 
   it('evaluates forum metrics with active energyBalanceRegionId and energyBalanceMonth', () => {

@@ -24,10 +24,11 @@
  * statt mit 0 m eine »geschützte« Leitung zu behaupten).
  */
 
+import type { PassContext } from './context';
 import { isOvercurrentProtection, type OvercurrentProtectionDevice } from './deviceClasses';
 import { behaviorOf, labelOfNode } from './graph';
 import type { CableModel, ConductionGraph, PortKey, ProtectionPlacement } from './types';
-import type { PortGraph } from './topology';
+import { buildPortGraph, type PortGraph } from './topology';
 
 /**
  * Ein Schutzorgan MIT Einbauort, das wirklich gegen Überstrom schützt.
@@ -124,9 +125,7 @@ export function upstreamChain(
       });
     }
 
-    const outgoing = [...(portGraph.adjacency.get(state.key) ?? [])].sort((a, b) =>
-      `${a.kind}:${a.to}`.localeCompare(`${b.kind}:${b.to}`)
-    );
+    const outgoing = portGraph.adjacency.get(state.key) ?? [];
 
     for (const edge of outgoing) {
       if (port.role === 'source') {
@@ -175,6 +174,34 @@ export function upstreamChain(
     lengthUnknown,
     reachedPorts: [...reachedPorts].sort(),
   };
+}
+
+/**
+ * Liefert den gemeinsamen Port-Graphen des aktuellen `PassContext` und baut
+ * ihn bei Bedarf einmalig lazy auf.
+ */
+export function portGraphFor(context: PassContext): PortGraph {
+  if (!context.portGraph) {
+    context.portGraph = buildPortGraph(context.graph);
+  }
+  return context.portGraph;
+}
+
+/**
+ * Memoisierte `upstreamChain`-Suche pro `PassContext` und `cable.edgeId`.
+ * Der Cache lebt nur für einen unveränderlichen Lauf (`PassContext`).
+ */
+export function cachedUpstreamChain(context: PassContext, cable: CableModel): UpstreamChain {
+  let cache = context.upstreamChainCache;
+  if (!cache) {
+    cache = new Map<string, UpstreamChain>();
+    context.upstreamChainCache = cache;
+  }
+  const cached = cache.get(cable.edgeId);
+  if (cached !== undefined) return cached;
+  const chain = upstreamChain(context.graph, portGraphFor(context), cable);
+  cache.set(cable.edgeId, chain);
+  return chain;
 }
 
 /**
