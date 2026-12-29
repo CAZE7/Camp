@@ -480,4 +480,106 @@ describe('useDachNodes', () => {
 
     expect(result.current.nodes.find((n) => n.id === 'solar-1')?.position).toEqual({ x: 40, y: 100 });
   });
+
+  it('should reject negative, non-finite, or below-minimum watts, width, and height updates', () => {
+    const { result } = renderHook(() => useDachNodes(mockVehicle));
+
+    act(() => {
+      result.current.setNodes((nodes: Node<RoofNodeData>[]) =>
+        nodes.map((n) => (n.id === 'solar-1' ? { ...n, selected: true } : n))
+      );
+    });
+
+    act(() => {
+      result.current.updateSelectedNodeWatts(-50);
+      result.current.updateSelectedNodeWatts(Number.NaN);
+      result.current.updateSelectedNodeWatts(Number.POSITIVE_INFINITY);
+      result.current.updateSelectedNodeWidth(-10);
+      result.current.updateSelectedNodeWidth(0);
+      result.current.updateSelectedNodeWidth(9);
+      result.current.updateSelectedNodeWidth(Number.NaN);
+      result.current.updateSelectedNodeHeight(0);
+      result.current.updateSelectedNodeHeight(-10);
+      result.current.updateSelectedNodeHeight(9);
+      result.current.updateSelectedNodeHeight(Number.POSITIVE_INFINITY);
+    });
+
+    const node = result.current.nodes.find((n) => n.id === 'solar-1');
+    expect(node?.data.watts).toBe(200);
+    expect(node?.data.width).toBe(100);
+    expect(node?.width).toBe(200);
+    expect(node?.data.height).toBe(60);
+    expect(node?.height).toBe(120);
+    expect(result.current.totalRoofSolarWatts).toBe(200);
+
+    // 0 W and 10 cm boundary values are allowed
+    act(() => {
+      result.current.updateSelectedNodeWatts(0);
+      result.current.updateSelectedNodeWidth(10);
+      result.current.updateSelectedNodeHeight(10);
+    });
+
+    const updated = result.current.nodes.find((n) => n.id === 'solar-1');
+    expect(updated?.data.watts).toBe(0);
+    expect(updated?.data.width).toBe(10);
+    expect(updated?.data.height).toBe(10);
+  });
+
+  it('should deleteSelectedNode, revalidate remaining nodes, update watts, and persist to localStorage', () => {
+    const { result } = renderHook(() => useDachNodes(mockVehicle));
+
+    // Add a second overlapping solar panel and select it
+    act(() => {
+      result.current.setNodes((nds) =>
+        result.current.validateNodes([
+          ...nds,
+          {
+            id: 'solar-2',
+            type: 'roofSolar',
+            selected: true,
+            position: { x: 40, y: 100 },
+            width: 200,
+            height: 120,
+            style: { width: 200, height: 120 },
+            data: { watts: 150, width: 100, height: 60, onNodeResize: result.current.onNodeResize },
+          },
+        ])
+      );
+    });
+
+    expect(result.current.nodes.find((n) => n.id === 'solar-1')?.data.isOverlapping).toBe(true);
+    expect(result.current.totalRoofSolarWatts).toBe(350);
+
+    act(() => {
+      result.current.deleteSelectedNode();
+    });
+
+    expect(result.current.nodes.map((n) => n.id)).toEqual(['background', 'solar-1']);
+    expect(result.current.nodes.find((n) => n.id === 'solar-1')?.data.isOverlapping).toBe(false);
+    expect(result.current.selectedNode).toBeUndefined();
+    expect(result.current.totalRoofSolarWatts).toBe(200);
+
+    const saved = JSON.parse(
+      window.localStorage.getItem(DACH_PLANER_STORAGE_KEY) ?? '{}'
+    ) as PersistedDachState;
+    expect(saved.nodes.map((n) => n.id)).toEqual(['solar-1']);
+
+    // Deleting the last solar node clears placed nodes and sets totalRoofSolarWatts to 0
+    act(() => {
+      result.current.setNodes((nds) => nds.map((n) => (n.id === 'solar-1' ? { ...n, selected: true } : n)));
+    });
+
+    act(() => {
+      result.current.deleteSelectedNode();
+    });
+
+    expect(result.current.nodes.map((n) => n.id)).toEqual(['background']);
+    expect(result.current.totalRoofSolarWatts).toBe(0);
+    expect(mockSetCalculatedSolarWatts).toHaveBeenLastCalledWith(0);
+
+    const savedAfterAllDeleted = JSON.parse(
+      window.localStorage.getItem(DACH_PLANER_STORAGE_KEY) ?? '{}'
+    ) as PersistedDachState;
+    expect(savedAfterAllDeleted.nodes).toEqual([]);
+  });
 });

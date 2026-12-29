@@ -7,14 +7,27 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { DecimalInput } from '@/components/ui/DecimalInput';
+import { COMMON_RULES, ValidatingInput, type ValidationRule } from '@/components/ui/ValidatingInput';
 import { type RoofNodeData } from '@/components/nodes/types';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
 import { listQueuedNonSolarHandoffs, readPersistedSchematicSolarWatts } from '@/lib/sizingHandoff';
 import { track } from '@/components/analytics/Analytics';
-import { Sun, Home, Check, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
+import { MIN_ROOF_DIMENSION_CM } from '../hooks/useDachNodes';
+import { Sun, Home, Check, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
 
 const NUDGE_STEP_CM = 5;
+
+const VALIDATING_INPUT_BASE_CLASS =
+  'h-11 w-full min-w-0 rounded border border-control-border bg-surface-raised px-2.5 py-1 text-base text-ink transition-colors outline-none placeholder:text-ink-soft focus-visible:border-oxide focus-visible:ring-2 focus-visible:ring-oxide disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm';
+
+const WATTS_RULES: ValidationRule[] = [COMMON_RULES.positive];
+const MIN_DIMENSION_RULES: ValidationRule[] = [
+  {
+    validate: (v: number) => v >= MIN_ROOF_DIMENSION_CM,
+    message: `Wert muss mindestens ${MIN_ROOF_DIMENSION_CM} cm betragen.`,
+  },
+];
 
 function trackDachUsed(): void {
   if (typeof window === 'undefined') return;
@@ -28,6 +41,7 @@ export interface DachSelectedNodeEditorProps {
   updateSelectedNodeHeight: (heightCm: number) => void;
   updateSelectedNodePosition: (axis: 'x' | 'y', valueCm: number) => void;
   nudgeSelectedNode: (dxCm: number, dyCm: number) => void;
+  deleteSelectedNode?: () => void;
   className?: string;
 }
 
@@ -38,6 +52,7 @@ export function DachSelectedNodeEditor({
   updateSelectedNodeHeight,
   updateSelectedNodePosition,
   nudgeSelectedNode,
+  deleteSelectedNode,
   className,
 }: DachSelectedNodeEditorProps) {
   const isSolar = selectedNode.type === 'roofSolar';
@@ -68,22 +83,21 @@ export function DachSelectedNodeEditor({
               Leistung (Wp)
             </Label>
             <div className="relative">
-              <DecimalInput
+              <ValidatingInput
+                key={`${selectedNode.id}-watts`}
                 id="dach-watts-input"
                 value={selectedNode.data.watts ?? 0}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === '') return; // beim Editieren nicht auf 0 zwingen
-                  updateSelectedNodeWatts(Number(raw));
+                onValidChange={(val) => {
+                  updateSelectedNodeWatts(val);
                   trackDachUsed();
                 }}
-                className="h-11 pr-8"
-                min={0}
+                rules={WATTS_RULES}
+                className={cn(VALIDATING_INPUT_BASE_CLASS, 'pr-8')}
                 aria-describedby="watts-unit"
               />
               <span
                 id="watts-unit"
-                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-semibold text-ink-soft"
+                className="pointer-events-none absolute top-0 right-3 flex h-11 items-center text-xs font-semibold text-ink-soft"
               >
                 W
               </span>
@@ -97,22 +111,21 @@ export function DachSelectedNodeEditor({
               Breite (cm)
             </Label>
             <div className="relative">
-              <DecimalInput
+              <ValidatingInput
+                key={`${selectedNode.id}-width`}
                 id="dach-width-input"
                 value={Math.round(selectedNode.data.width || (isSolar ? 100 : 40))}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === '') return;
-                  updateSelectedNodeWidth(Number(raw));
+                onValidChange={(val) => {
+                  updateSelectedNodeWidth(val);
                   trackDachUsed();
                 }}
-                className="h-11 pr-9"
-                min={10}
+                rules={MIN_DIMENSION_RULES}
+                className={cn(VALIDATING_INPUT_BASE_CLASS, 'pr-9')}
                 aria-describedby="width-unit"
               />
               <span
                 id="width-unit"
-                className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
+                className="caption-xs pointer-events-none absolute top-0 right-2.5 flex h-11 items-center font-semibold text-ink-soft"
               >
                 cm
               </span>
@@ -124,22 +137,21 @@ export function DachSelectedNodeEditor({
               Länge (cm)
             </Label>
             <div className="relative">
-              <DecimalInput
+              <ValidatingInput
+                key={`${selectedNode.id}-height`}
                 id="dach-height-input"
                 value={Math.round(selectedNode.data.height || (isSolar ? 60 : 40))}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === '') return;
-                  updateSelectedNodeHeight(Number(raw));
+                onValidChange={(val) => {
+                  updateSelectedNodeHeight(val);
                   trackDachUsed();
                 }}
-                className="h-11 pr-9"
-                min={10}
+                rules={MIN_DIMENSION_RULES}
+                className={cn(VALIDATING_INPUT_BASE_CLASS, 'pr-9')}
                 aria-describedby="height-unit"
               />
               <span
                 id="height-unit"
-                className="caption-xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-semibold text-ink-soft"
+                className="caption-xs pointer-events-none absolute top-0 right-2.5 flex h-11 items-center font-semibold text-ink-soft"
               >
                 cm
               </span>
@@ -262,6 +274,20 @@ export function DachSelectedNodeEditor({
             </Button>
           </div>
         </div>
+
+        {deleteSelectedNode && (
+          <div className="border-t border-rule pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={deleteSelectedNode}
+              className="min-h-11 w-full gap-2 border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {isSolar ? 'Solarpanel entfernen' : 'Dachfenster entfernen'}
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -433,6 +459,7 @@ export function DachPanel({
   updateSelectedNodeHeight,
   updateSelectedNodePosition,
   nudgeSelectedNode,
+  deleteSelectedNode,
   totalRoofSolarWatts,
   solarPanelCount = 0,
   vehicleId,
@@ -443,6 +470,7 @@ export function DachPanel({
   updateSelectedNodeHeight: (heightCm: number) => void;
   updateSelectedNodePosition: (axis: 'x' | 'y', valueCm: number) => void;
   nudgeSelectedNode: (dxCm: number, dyCm: number) => void;
+  deleteSelectedNode?: () => void;
   totalRoofSolarWatts: number;
   solarPanelCount?: number;
   vehicleId?: string;
@@ -467,6 +495,7 @@ export function DachPanel({
           updateSelectedNodeHeight={updateSelectedNodeHeight}
           updateSelectedNodePosition={updateSelectedNodePosition}
           nudgeSelectedNode={nudgeSelectedNode}
+          deleteSelectedNode={deleteSelectedNode}
         />
       )}
 
