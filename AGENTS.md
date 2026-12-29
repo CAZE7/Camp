@@ -91,7 +91,7 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
 - `npm run dev` · `npm run build` · `npm test` · `npm run typecheck` ·
   `npm run typecheck:tests` · `npm run lint` · `npm run format:check`
 - Datenschutz-Gate (CI-Parität): `PRIVACY_NOTICE_GATE=block npm run ci:verify-privacy-notice`
-- LLMs-Sync-Gate (CI-Parität): `npm run seo:llms:check` (schreibfreier Abgleich aller 6 `public/llms*.txt`-Pakete: `llms.txt`, `llms-full.txt` und 4 Themenpakete; Teil von `npm run check` und `quality.yml`) · bei Drift neu erzeugen mit `npm run seo:llms`
+- LLMs-Sync-Gate (CI-Parität): `npm run seo:llms:check` (schreibfreier Abgleich aller 7 `public/llms*.txt`-Pakete: `llms.txt`, `llms-full.txt` und 5 Themenpakete; Teil von `npm run check` und `quality.yml`) · bei Drift neu erzeugen mit `npm run seo:llms`
 - Pin-Sync-Gate (CI-Parität): `npm run design:pins:check` (bei Drift: `npm run design:pins`); bei Änderungen an Pin-Pipeline oder Pin-Design zusätzlich `python3 -m unittest scripts/design/test_buildPinImages.py`
 - Workflow-/Shell-Lint (CI-Parität): `actionlint .github/workflows/*.yml` · `shellcheck scripts/git-hooks/pre-commit scripts/git-hooks/pre-push scripts/maintenance/cleanup-merged-branches.sh`
 - Workflow-/Merge-Queue- & Doku-Gate (CI-Parität): `npx vitest run scripts/ci/workflows.test.ts scripts/ci/docsIntegrity.test.ts scripts/maintenance/syncMainRuleset.test.ts`
@@ -105,7 +105,7 @@ Nichts davon → UI/Store/Tooling: nachfragen statt raten.
   - `pre-push`: erzwingt Node.js 22+ (Fail-Fast) und startet `npm run check`,
     `npm run routing:audit` sowie `npm run perf:edge-routing` (inkl.
     sub-quadratischem Skalierungs-Gate 3×/1× < 4,5).
-- **Pflicht-Checks vor jedem Commit/PR:** `npm run check` grün (`lint`, `format:check`, `npm run typecheck`, `npm run typecheck:tests`, Unit-Tests via `npm run test:coverage` bzw. `npm test`, `npm run seo:llms:check` für alle 6 `public/llms*.txt`-Pakete) sowie `npm run design:pins:check` (plus `python3 -m unittest scripts/design/test_buildPinImages.py` bei Änderungen an Pin-Pipeline oder Pin-Design). CI-Reihenfolge: [`docs/CI.md`](docs/CI.md).
+- **Pflicht-Checks vor jedem Commit/PR:** `npm run check` grün (`lint`, `format:check`, `npm run typecheck`, `npm run typecheck:tests`, Unit-Tests via `npm run test:coverage` bzw. `npm test`, `npm run seo:llms:check` für alle 7 `public/llms*.txt`-Pakete) sowie `npm run design:pins:check` (plus `python3 -m unittest scripts/design/test_buildPinImages.py` bei Änderungen an Pin-Pipeline oder Pin-Design). CI-Reihenfolge: [`docs/CI.md`](docs/CI.md).
 
 ## 8. Harte Regeln
 

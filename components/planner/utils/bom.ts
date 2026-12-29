@@ -1465,6 +1465,12 @@ export interface ForumMarkdownMetrics {
   /** Exakte Nennspannung (z. B. 12,8 / 25,6 / 51,2 V) für die Ah/Tag-Rechnung. */
   nominalVoltage?: number;
   batteryCapacityAh?: number;
+  /** Gesamte Nennenergie der Aufbaubatterien in Wh (auch bei gemischten Bankspannungen genau). */
+  batteryEnergyWh?: number;
+  /** `true`, wenn mehrere Aufbaubatterien ohne festgelegte Verschaltung vorliegen. */
+  hasAmbiguousTopology?: boolean;
+  /** `true`, wenn Aufbaubatterien unterschiedliche Nennspannungen haben. */
+  hasMixedVoltages?: boolean;
   solarWatts?: number;
   inverterWatts?: number;
   dailyConsumptionWh?: number;
@@ -1511,7 +1517,9 @@ export function computeForumMetrics(
 ): ForumMarkdownMetrics {
   const nominalVoltage = Number(getSystemVoltage(nodes as Node[]));
   const systemVoltage = normalizeDisplayVoltage(nominalVoltage);
-  const { nominalCapacityAh: batteryCapacityAh } = summarizeHouseBankCapacity(nodes);
+  const houseBank = summarizeHouseBankCapacity(nodes);
+  const batteryCapacityAh = houseBank.nominalCapacityAh;
+  const batteryEnergyWh = houseBank.nominalEnergyWh;
   const { totalWatts: solarWatts } = summarizeSolarNodes(nodes);
   let inverterWatts = 0;
 
@@ -1542,6 +1550,9 @@ export function computeForumMetrics(
     systemVoltage,
     nominalVoltage,
     batteryCapacityAh: batteryCapacityAh > 0 ? Math.round(batteryCapacityAh) : undefined,
+    batteryEnergyWh: batteryEnergyWh > 0 ? Math.round(batteryEnergyWh) : undefined,
+    ...(houseBank.hasAmbiguousTopology ? { hasAmbiguousTopology: true } : {}),
+    ...(houseBank.hasMixedVoltages ? { hasMixedVoltages: true } : {}),
     solarWatts: solarWatts > 0 ? Math.round(solarWatts) : undefined,
     inverterWatts: inverterWatts > 0 ? Math.round(inverterWatts) : undefined,
     dailyConsumptionWh: dailyConsumptionWh > 0 ? Math.round(dailyConsumptionWh) : undefined,
@@ -1584,7 +1595,12 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
   const metrics = isWater ? undefined : options.metrics;
   const metricParts: string[] = [];
   if (metrics?.systemVoltage) metricParts.push(`Systemspannung: **${metrics.systemVoltage} V DC**`);
-  if (metrics?.batteryCapacityAh) metricParts.push(`Aufbaubatterie: **${metrics.batteryCapacityAh} Ah**`);
+  if (metrics?.hasMixedVoltages && metrics.batteryEnergyWh) {
+    metricParts.push(`Aufbaubatterie: **${metrics.batteryEnergyWh} Wh** (gemischte Spannungen)`);
+  } else if (metrics?.batteryCapacityAh) {
+    const suffix = metrics.hasAmbiguousTopology ? ' (Verschaltung offen, konservativ)' : '';
+    metricParts.push(`Aufbaubatterie: **${metrics.batteryCapacityAh} Ah**${suffix}`);
+  }
   if (metrics?.solarWatts) metricParts.push(`Solar: **${metrics.solarWatts} Wp**`);
   if (metrics?.inverterWatts) metricParts.push(`Wechselrichter: **${metrics.inverterWatts} W**`);
   if (metrics?.dailyConsumptionWh) {

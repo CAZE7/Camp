@@ -69,6 +69,8 @@ export interface BaseDashboardMetricsResult {
   hasDirectBatteryToConsumer: boolean;
   solarNodesCount: number;
   systemVoltage: number;
+  hasAmbiguousTopology: boolean;
+  hasMixedVoltages: boolean;
 }
 
 export interface DashboardMetricsResult extends BaseDashboardMetricsResult {
@@ -152,6 +154,7 @@ function computeBaseDashboardMetrics(
 
   const houseBankSummary = summarizeHouseBankCapacity(nodes, {
     averageSystemCurrentA: dailyConsumptionAh > 0 ? dailyConsumptionAh / 24 : 0,
+    referenceVoltageV: sysVoltage,
   });
   const batteryStats = computeBatteryStats(nodes, dailyConsumptionAh, sysVoltage, houseBankSummary);
   const usableCapacityAh = batteryStats.usableCapacityAh;
@@ -190,6 +193,8 @@ function computeBaseDashboardMetrics(
       hasDirectBatteryToConsumer,
       solarNodesCount: categories.solarNodes.length,
       systemVoltage: sysVoltage,
+      hasAmbiguousTopology: batteryStats.hasAmbiguousTopology,
+      hasMixedVoltages: batteryStats.hasMixedVoltages,
     },
     precomputed: {
       isWinter,
@@ -197,8 +202,12 @@ function computeBaseDashboardMetrics(
       battery: {
         nominalCapacityAh: batteryStats.nominalCapacityAh,
         usableCapacityAh: batteryStats.usableCapacityAh,
+        nominalEnergyWh: batteryStats.nominalEnergyWh,
+        usableEnergyWh: batteryStats.usableEnergyWh,
         effectiveDod: batteryStats.effectiveDod,
         batterySummary: batteryStats.batterySummary,
+        hasAmbiguousTopology: batteryStats.hasAmbiguousTopology,
+        hasMixedVoltages: batteryStats.hasMixedVoltages,
       },
     },
   };
