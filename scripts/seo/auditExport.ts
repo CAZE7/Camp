@@ -255,6 +255,7 @@ function main(): void {
   const expectedRssHref = `${SITE_BASE_PATH}/rss.xml`;
   const expectedDataHref = `${SITE_BASE_PATH}/data/capabilities.json`;
   const expectedDatasetUrls = DATA_FILE_NAMES.map((fileName) => siteUrl(`/data/${fileName}`));
+  const dataCatalogRoutes = new Set(['/', '/ueber-12v-planer/']);
   const expectedSoftwareHelpUrls = [
     siteUrl('/ueber-12v-planer/#methodik'),
     siteUrl('/data/capabilities.json'),
@@ -344,11 +345,12 @@ function main(): void {
     const hasWebApplication = entry?.structuredData.includes('WebApplication') ?? false;
     const expectedItemListCount = expectedItemListCounts.get(path);
     const expectedPrimaryImageUrl = entry ? structuredDataImagesForPage(entry).primaryImageUrl : undefined;
+    const hasDataCatalog = dataCatalogRoutes.has(path);
     findings.push(
       ...checkStructuredData(page, html, {
         origin: SITE_ORIGIN,
         basePath: SITE_BASE_PATH,
-        expectedDatasetUrls,
+        ...(hasDataCatalog ? { expectedDatasetUrls } : { forbidDataCatalog: true }),
         ...(entry?.indexability === 'index'
           ? {
               expectedTypes: entry.structuredData,
