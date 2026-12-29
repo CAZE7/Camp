@@ -67,11 +67,15 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     },
   },
   camper: {
+    // Nach Korrektur der 25-A-Hauptsicherung in TEMPLATE_MINIMALIST auf explizite
+    // Datenblattwerte (statt unzulässiger 25-A-Class-T-Bauform) ist AMP-004 wieder
+    // erfüllt; ohne hinterlegtes I₂ bleibt AMP-002 ehrlich UNVERIFIABLE (INCOMPLETE).
     verdict: 'INCOMPLETE',
-    certificateHash: 'c91cb090dbb9d5bd',
-    decisionRatio: 0.9583333333333334,
-    coverage: { passed: 23, failed: 0, unprovable: 1, notApplicable: 16 },
+    certificateHash: '4e42403b81a9681e',
+    decisionRatio: 0.9166666666666666,
+    coverage: { passed: 22, failed: 0, unprovable: 2, notApplicable: 16 },
     eventCounts: {
+      'AMP-002-i2-vs-iz|UNVERIFIABLE': 1,
       'AMP-005-selectivity|UNVERIFIABLE': 1,
     },
   },
@@ -148,12 +152,16 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen;
     // GND-001 prüft 230-V-Fahrzeugpläne nun auch ohne platzierten Massepunkt
     // (verdict INCOMPLETE → NON_COMPLIANT, failed 0 → 1, notApplicable 10 → 9).
+    // AMP-004 prüft jetzt den Katalog-Nennstrombereich (`isFuseTypeRatedForCurrent`):
+    // Nach Korrektur von 60 A `classT` → `mrbf` verbleiben in den von AutoWire
+    // herunterskalierten Strängen 15 A `midi` und 25 A `mrbf` als 2 VIOLATION-Events (failed 1 → 2).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '034e130f2f7033be',
+    certificateHash: '5ae0aed43039c96d',
     decisionRatio: 0.9032258064516129,
-    coverage: { passed: 27, failed: 1, unprovable: 3, notApplicable: 9 },
+    coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 2,
+      'AMP-004-breaking-capacity|VIOLATION': 2,
       'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,

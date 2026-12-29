@@ -75,8 +75,8 @@ export const TEMPLATE_MINIMALIST = {
     },
   ] as Node[],
   edges: [
-    // Hauptsicherung sitzt direkt am Batteriepol (≤ 20 cm) als Class T (25 A)
-    // und ist selektiv zu den nachgelagerten 5-/10-A-ATO-Zweigsicherungen
+    // Hauptsicherung sitzt direkt am Batteriepol (≤ 20 cm) mit Datenblatt-AIC
+    // (25 A, 10 kA) und ist selektiv zu den nachgelagerten 5-/10-A-ATO-Zweigsicherungen
     // (25 : 10 = 2,5 ≥ 1,6). Masseanbindung 16 mm² erfüllt GND-001 (H6).
     {
       id: 'e-batt-fuse',
@@ -85,7 +85,13 @@ export const TEMPLATE_MINIMALIST = {
       target: 'fusebox-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 0.2, crossSection: 16, fuseSize: 25, fuseType: 'classT' },
+      data: {
+        length: 0.2,
+        crossSection: 16,
+        fuseSize: 25,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 32,
+      },
     },
     {
       id: 'e-batt-gnd',
@@ -267,7 +273,7 @@ export const TEMPLATE_ALLROUNDER = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 5, crossSection: 25, fuseSize: 40, fuseType: 'classT' },
+      data: { length: 5, crossSection: 25, fuseSize: 40, fuseType: 'mrbf', i2A: 54 },
     },
     {
       id: 'e-dcdc-busbar',
@@ -321,7 +327,7 @@ export const TEMPLATE_ALLROUNDER = {
       target: 'inverter-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'classT' },
+      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'mrbf', i2A: 81 },
     },
     {
       id: 'e-busbar-inv-minus',
@@ -513,7 +519,7 @@ export const TEMPLATE_AUTARK = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 5, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+      data: { length: 5, crossSection: 16, fuseSize: 40, fuseType: 'mrbf', i2A: 54 },
     },
     {
       id: 'e-dcdc-busbar',
@@ -567,7 +573,7 @@ export const TEMPLATE_AUTARK = {
       target: 'inverter-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 35, fuseSize: 60, fuseType: 'classT' },
+      data: { length: 1, crossSection: 35, fuseSize: 60, fuseType: 'mrbf', i2A: 81 },
     },
     {
       id: 'e-busbar-inv-minus',
@@ -650,13 +656,13 @@ const KASTENWAGEN_EDGE_DATA: Record<string, CableEdgeData> = {
   'e-batt-minus': { crossSection: 70 },
   'e-solar-charger': { fuseSize: 20, fuseType: 'ato' },
   'e-charger-busbar': { fuseSize: 30, fuseType: 'ato' },
-  'e-starter-dcdc': { fuseSize: 40, fuseType: 'classT' },
+  'e-starter-dcdc': { fuseSize: 40, fuseType: 'mrbf', i2A: 54 },
   'e-dcdc-busbar': { fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
-  'e-busbar-fuse': { fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+  'e-busbar-fuse': { fuseSize: 40, fuseType: 'ato' },
   'e-fuse-fridge': { fuseSize: 10, fuseType: 'ato' },
   'e-fuse-pump': { fuseSize: 10, fuseType: 'ato' },
   'e-fuse-light': { fuseSize: 5, fuseType: 'ato' },
-  'e-busbar-inv-plus': { fuseSize: 60, fuseType: 'classT' },
+  'e-busbar-inv-plus': { fuseSize: 60, fuseType: 'mrbf', i2A: 81 },
   'e-inv-230': {
     fuseSize: 10,
     acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, residualType: 'B' },
@@ -673,7 +679,7 @@ export const TEMPLATE_KASTENWAGEN = {
         };
       }
       if (node.id === 'fusebox-1') {
-        return { ...node, data: { ...node.data, rating: 40, fuseType: 'classT' } };
+        return { ...node, data: { ...node.data, rating: 40, fuseType: 'mrbf' } };
       }
       return node;
     }),
@@ -794,7 +800,7 @@ export const TEMPLATE_AUTARK_24V = {
       id: 'fusebox-1',
       type: 'fuse',
       position: { x: 680, y: 200 },
-      data: { label: 'Sicherungskasten', rating: 40, fuseType: 'classT' },
+      data: { label: 'Sicherungskasten', rating: 40, fuseType: 'mrbf' },
     },
     {
       id: 'inverter-1',
@@ -863,7 +869,14 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'charger-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 10, fuseSize: 25, fuseType: 'classT', edgeDomain: 'Solar' },
+      data: {
+        length: 4,
+        crossSection: 10,
+        fuseSize: 25,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+        edgeDomain: 'Solar',
+      },
     },
     {
       id: 'e-charger-busbar',
@@ -872,7 +885,13 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'busbar-plus',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 10, fuseSize: 30, fuseType: 'classT' },
+      data: {
+        length: 1,
+        crossSection: 10,
+        fuseSize: 30,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 32,
+      },
     },
     {
       id: 'e-starter-dcdc',
@@ -881,7 +900,7 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 35, fuseSize: 63, fuseType: 'classT' },
+      data: { length: 4, crossSection: 35, fuseSize: 63, fuseType: 'mrbf' },
     },
     {
       id: 'e-dcdc-busbar',
@@ -890,7 +909,13 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'busbar-plus',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 10, fuseSize: 25, fuseType: 'classT' },
+      data: {
+        length: 1,
+        crossSection: 10,
+        fuseSize: 25,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 32,
+      },
     },
     {
       id: 'e-busbar-fuse',
@@ -899,7 +924,13 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'fusebox-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+      data: {
+        length: 1,
+        crossSection: 16,
+        fuseSize: 40,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 32,
+      },
     },
     {
       id: 'e-fuse-fridge',
@@ -908,7 +939,13 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'cons-fridge',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+      data: {
+        length: 3,
+        crossSection: 2.5,
+        fuseSize: 10,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 32,
+      },
     },
     {
       id: 'e-fuse-heat',
@@ -917,7 +954,13 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'cons-heat',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+      data: {
+        length: 4,
+        crossSection: 2.5,
+        fuseSize: 10,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 32,
+      },
     },
     {
       id: 'e-fuse-fan',
@@ -926,7 +969,13 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'cons-fan',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+      data: {
+        length: 3,
+        crossSection: 2.5,
+        fuseSize: 10,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 32,
+      },
     },
     {
       id: 'e-busbar-inv-plus',
@@ -935,7 +984,7 @@ export const TEMPLATE_AUTARK_24V = {
       target: 'inverter-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'classT' },
+      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'mrbf' },
     },
     {
       id: 'e-busbar-inv-minus',
@@ -1075,7 +1124,12 @@ export const TEMPLATE_AUTARK_48V = {
       id: 'fusebox-1',
       type: 'fuse',
       position: { x: 680, y: 200 },
-      data: { label: 'Sicherungskasten', rating: 40, fuseType: 'classT' },
+      data: {
+        label: 'Sicherungskasten',
+        rating: 40,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+      },
     },
     {
       id: 'inverter-1',
@@ -1144,7 +1198,14 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'charger-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 25, fuseSize: 50, fuseType: 'classT', edgeDomain: 'Solar' },
+      data: {
+        length: 4,
+        crossSection: 25,
+        fuseSize: 50,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 160,
+        edgeDomain: 'Solar',
+      },
     },
     {
       id: 'e-charger-busbar',
@@ -1153,7 +1214,13 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'busbar-plus',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 10, fuseSize: 30, fuseType: 'classT' },
+      data: {
+        length: 1,
+        crossSection: 10,
+        fuseSize: 30,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+      },
     },
     {
       id: 'e-starter-dcdc',
@@ -1162,7 +1229,7 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 50, fuseSize: 80, fuseType: 'classT' },
+      data: { length: 4, crossSection: 50, fuseSize: 80, fuseType: 'mrbf' },
     },
     {
       id: 'e-dcdc-busbar',
@@ -1171,7 +1238,13 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'busbar-plus',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 6, fuseSize: 20, fuseType: 'classT' },
+      data: {
+        length: 1,
+        crossSection: 6,
+        fuseSize: 20,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+      },
     },
     {
       id: 'e-busbar-fuse',
@@ -1180,7 +1253,13 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'fusebox-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'classT' },
+      data: {
+        length: 1,
+        crossSection: 16,
+        fuseSize: 40,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+      },
     },
     {
       id: 'e-fuse-fridge',
@@ -1189,7 +1268,13 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'cons-fridge',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+      data: {
+        length: 3,
+        crossSection: 2.5,
+        fuseSize: 10,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+      },
     },
     {
       id: 'e-fuse-heat',
@@ -1198,7 +1283,13 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'cons-heat',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+      data: {
+        length: 4,
+        crossSection: 2.5,
+        fuseSize: 10,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+      },
     },
     {
       id: 'e-fuse-fan',
@@ -1207,7 +1298,13 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'cons-fan',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 3, crossSection: 2.5, fuseSize: 10, fuseType: 'classT' },
+      data: {
+        length: 3,
+        crossSection: 2.5,
+        fuseSize: 10,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+      },
     },
     {
       id: 'e-busbar-inv-plus',
@@ -1216,7 +1313,13 @@ export const TEMPLATE_AUTARK_48V = {
       target: 'inverter-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 25, fuseSize: 60, fuseType: 'classT' },
+      data: {
+        length: 1,
+        crossSection: 25,
+        fuseSize: 60,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 80,
+      },
     },
     {
       id: 'e-busbar-inv-minus',
@@ -1387,7 +1490,7 @@ export const TEMPLATE_NVS_230V = {
       target: 'inverter-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 35, fuseSize: 60, fuseType: 'classT' },
+      data: { length: 1, crossSection: 35, fuseSize: 60, fuseType: 'mrbf' },
     },
     {
       id: 'e-busbar-inv-minus',
@@ -1646,7 +1749,7 @@ export const TEMPLATE_EBL_RETROFIT = {
       target: 'charger-2',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 4, crossSection: 25, fuseSize: 50, fuseType: 'classT' },
+      data: { length: 4, crossSection: 25, fuseSize: 50, fuseType: 'mrbf', i2A: 67.5 },
     },
     {
       id: 'e-dcdc-busbar',
@@ -1688,7 +1791,14 @@ export const TEMPLATE_EBL_RETROFIT = {
       target: 'ebl-block',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 1, crossSection: 16, fuseSize: 40, fuseType: 'midi', i2A: MIDI_ISO_40A_I2 },
+      data: {
+        length: 1,
+        crossSection: 16,
+        fuseSize: 40,
+        fuseBreakingCapacity: 10_000,
+        fuseMaxVoltageV: 32,
+        i2A: MIDI_ISO_40A_I2,
+      },
     },
     {
       id: 'e-ebl-fridge',
@@ -1866,7 +1976,7 @@ export const TEMPLATE_POWERSTATION_HYBRID = {
       target: 'dcdc-1',
       targetHandle: 'plus',
       type: 'cableEdge',
-      data: { length: 3, crossSection: 35, fuseSize: 60, fuseType: 'classT' },
+      data: { length: 3, crossSection: 35, fuseSize: 60, fuseType: 'mrbf' },
     },
     {
       id: 'e-starter-dcdc-minus',

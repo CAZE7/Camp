@@ -720,7 +720,7 @@ describe('G4 — Neue Sicherheitsregeln (AMP-010, AMP-011, DC-Spannungsgrenzen, 
       fixtureEdge('e-p', 'bat1', 'plus', 'load1', 'plus', {
         crossSection: 16,
         length: 0.2,
-        fuseSize: 20,
+        fuseSize: 40,
         fuseType: 'anl',
       }),
       fixtureEdge('e-m', 'load1', 'minus', 'bat1', 'minus', { crossSection: 16, length: 0.2 }),
@@ -1715,6 +1715,83 @@ describe('G4 — Post-617710da Sicherheitsregeln (DC-Inseln, ATS, FusedBusbar, P
     expect(flow.byEdgeId.get('e-ebl-load-p')?.operatingCurrent).toBeCloseTo(5, 4);
     expect(flow.byEdgeId.get('e-bat-ebl-p')?.operatingCurrent).toBeGreaterThanOrEqual(5);
   });
+
+  /**
+   * AMP-004 & shortCircuitAtFuseA (lib/shortCircuit.ts, lib/verify/ampacity.ts):
+   * Mutant 1: stiller 16-mm²-Fallback in `shortCircuitAtFuseA` bei fehlendem Querschnitt
+   *           und positivem `fuseOffsetM` senkt I_k und lässt unterdimensionierte MEGA passieren.
+   * Mutant 2: `isFuseTypeRatedForCurrent` in `checkBreakingCapacity` entfernt → unmögliche
+   *           Katalogpaare (20 A Class T, 80 A ATO) bestehen stillschweigend.
+   */
+  it('AMP-004: fehlender Querschnitt bei positivem fuseOffset nutzt I_k(0m) und Katalog-Nennstromgrenzen greifen', () => {
+    const bank200: Node[] = [
+      fixtureNode('bat200', 'battery', {
+        label: '200Ah LiFePO4',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+    ];
+    expect(shortCircuitAtFuseA(bank200, 2.5, undefined, 12.8)).toBeCloseTo(8533.33, 2);
+    expect(shortCircuitAtFuseA(bank200, 2.5, undefined, 12.8)).toBe(bankShortCircuitCurrentA(bank200));
+
+    // 1) 200 A MEGA bei 2,5 m Offset ohne Querschnitt -> VIOLATION statt stillem PASS
+    const offsetNodes: Node[] = [
+      ...bank200,
+      fixtureNode('load1', 'consumer', { label: 'Last', watts: 1200, hours: 1 }),
+    ];
+    const offsetEdges: Edge[] = [
+      fixtureEdge('e-p', 'bat200', 'plus', 'load1', 'plus', {
+        crossSection: undefined,
+        length: 3,
+        fuseSize: 200,
+        fuseType: 'mega',
+        fuseOffset: 2.5,
+      }),
+      fixtureEdge('e-m', 'load1', 'minus', 'bat200', 'minus', { crossSection: 50, length: 3 }),
+    ];
+    const offsetCheck = checkBreakingCapacity(verifyContextOf(offsetNodes, offsetEdges));
+    expect(offsetCheck.status).toBe('FAIL');
+    expect(offsetCheck.events[0]?.ruleId).toBe('AMP-004-breaking-capacity');
+    expect(offsetCheck.events[0]?.kind).toBe('VIOLATION');
+
+    // 2) 20 A Class T und 80 A ATO bei niedrigem I_k (<= 1000 A) -> VIOLATION
+    const lowIkNodes: Node[] = [
+      fixtureNode('bat-low', 'battery', {
+        label: 'Bat',
+        role: 'house',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 18,
+      }),
+      fixtureNode('load1', 'consumer', { label: 'Last', watts: 120, hours: 1 }),
+    ];
+    const checkCatalog = (fuseType: 'classT' | 'ato', fuseSize: number) =>
+      checkBreakingCapacity(
+        verifyContextOf(lowIkNodes, [
+          fixtureEdge('e-p', 'bat-low', 'plus', 'load1', 'plus', {
+            crossSection: 16,
+            length: 1,
+            fuseSize,
+            fuseType,
+            fuseOffset: 0.1,
+          }),
+          fixtureEdge('e-m', 'load1', 'minus', 'bat-low', 'minus', { crossSection: 16, length: 1 }),
+        ])
+      );
+
+    const failClassT = checkCatalog('classT', 20);
+    expect(failClassT.status).toBe('FAIL');
+    expect(failClassT.events[0]?.kind).toBe('VIOLATION');
+    expect(failClassT.events[0]?.allowedLimit).toBe(100);
+
+    const failAto = checkCatalog('ato', 80);
+    expect(failAto.status).toBe('FAIL');
+    expect(failAto.events[0]?.kind).toBe('VIOLATION');
+    expect(failAto.events[0]?.allowedLimit).toBe(40);
+  });
 });
 
 describe('G4 — Bilanz des Gates', () => {
@@ -1754,8 +1831,9 @@ describe('G4 — Bilanz des Gates', () => {
       'regionale-12-monats-solarkurven',
       'autofix-kataloggrenzen-und-rueckleiter-sync',
       'ebl-dc-durchleitung-mit-landstrom',
+      'amp004-missing-cross-section-und-katalog-nennstrom',
     ];
-    expect(klassen).toHaveLength(32);
-    expect(new Set(klassen).size).toBe(32);
+    expect(klassen).toHaveLength(33);
+    expect(new Set(klassen).size).toBe(33);
   });
 });

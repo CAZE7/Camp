@@ -93,14 +93,18 @@ function buildCampModelDualVoltagePlan(options?: {
       crossSection: 6,
       length: 1.5,
       fuseSize: 20,
-      fuseType: houseFuseType,
+      ...(houseFuseType === 'midi'
+        ? { fuseType: 'midi' }
+        : { fuseBreakingCapacity: 20_000, fuseMaxVoltageV: 160 }),
       fuseOffset: 0.1,
     }),
     makeEdge('e-house-load', 'house', 'house-load', 'plus', 'plus', {
       crossSection: 4,
       length: 2,
       fuseSize: 15,
-      fuseType: houseFuseType,
+      ...(houseFuseType === 'midi'
+        ? { fuseType: 'midi' }
+        : { fuseBreakingCapacity: 20_000, fuseMaxVoltageV: 160 }),
       fuseOffset: 0.1,
     }),
   ];

@@ -36,7 +36,13 @@ import {
   maxFuseForDisplay,
   selectFuseSize,
 } from '../electrical';
-import { bankShortCircuitCurrentA, shortCircuitAtFuseA } from '../shortCircuit';
+import {
+  FUSE_SPECS,
+  bankShortCircuitCurrentA,
+  isFuseType,
+  isFuseTypeRatedForCurrent,
+  shortCircuitAtFuseA,
+} from '../shortCircuit';
 import {
   hasAcConverterTransferSwitchScope,
   hasExplicitAcConverterField,
@@ -1245,6 +1251,28 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             unit: 'V',
             message: `Kabel ${label}: ${describeDevice(device)} ist nur bis ${maxVoltageV} V DC zugelassen — bei ${cableVoltageV.toFixed(1)} V Systemspannung droht ein stehender Gleichstrom-Lichtbogen (Brandgefahr). Geeignete Alternativen: MRBF (bis 58 V / 2 kA) oder Class T (bis 160 V / 20 kA).`,
             autoFixRemedy: `Spannungsfeste Bauform wählen (MRBF bis 58 V / 2 kA oder Class T bis 160 V / 20 kA) oder für eine Spezial-Sicherung explizite Datenblattwerte (\`fuseMaxVoltageV\` ≥ ${cableVoltageV.toFixed(1)} V und \`fuseBreakingCapacity\`) eintragen.`,
+          })
+        );
+        continue;
+      }
+
+      if (
+        device.type === 'fuse' &&
+        isFuseType(device.variant) &&
+        !isFuseTypeRatedForCurrent(device.variant, device.ratedCurrentA)
+      ) {
+        const spec = FUSE_SPECS[device.variant];
+        const boundA = device.ratedCurrentA < spec.minCurrentA ? spec.minCurrentA : spec.maxCurrentA;
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'VIOLATION',
+            calculatedValue: device.ratedCurrentA,
+            allowedLimit: boundA,
+            unit: 'A',
+            message: `Kabel ${label}: ${describeDevice(device)} liegt mit ${device.ratedCurrentA} A außerhalb des Katalog-Nennstrombereichs der Bauform (${spec.minCurrentA}–${spec.maxCurrentA} A) — das Tabellen-Abschaltvermögen ist für diesen Nennstrom nicht belegt.`,
+            autoFixRemedy: `Passende Sicherungsbauform für ${device.ratedCurrentA} A wählen (Katalogbereich ${spec.minCurrentA}–${spec.maxCurrentA} A) oder „fuseType“ leeren und explizite Datenblattwerte (\`fuseBreakingCapacity\` und ggf. \`fuseMaxVoltageV\`) eintragen.`,
           })
         );
         continue;

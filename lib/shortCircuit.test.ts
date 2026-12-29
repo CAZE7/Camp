@@ -261,11 +261,21 @@ describe('DOM-002 — Kabeldämpfung bis zur Sicherung', () => {
     expect(ik).toBeLessThan(bankShortCircuitCurrentA(bank)!);
   });
 
-  it('fehlende Werte greifen auf die benannten Ersatzwerte zurück (0 m / 16 mm²)', () => {
-    const bank = [battery('b1', { capacity: 100, chemistry: 'LiFePO4' })];
-    expect(shortCircuitAtFuseA(bank, undefined, undefined, 12.8)).toBe(
-      shortCircuitAtFuseA(bank, 0, 16, 12.8)
-    );
+  it('fehlender oder ungültiger Querschnitt nutzt konservativ I_k(0 m) ohne 16-mm²-Fallback (Regel M)', () => {
+    const bank100 = [battery('b1', { capacity: 100, chemistry: 'LiFePO4' })];
+    const bank100TerminalIk = bankShortCircuitCurrentA(bank100)!;
+    expect(shortCircuitAtFuseA(bank100, undefined, undefined, 12.8)).toBe(bank100TerminalIk);
+    expect(shortCircuitAtFuseA(bank100, 0, undefined, 12.8)).toBe(bank100TerminalIk);
+    expect(shortCircuitAtFuseA(bank100, 2.5, undefined, 12.8)).toBe(bank100TerminalIk);
+    expect(shortCircuitAtFuseA(bank100, 2.5, 0, 12.8)).toBe(bank100TerminalIk);
+    expect(shortCircuitAtFuseA(bank100, 2.5, -6, 12.8)).toBe(bank100TerminalIk);
+    expect(shortCircuitAtFuseA(bank100, 2.5, Number.NaN, 12.8)).toBe(bank100TerminalIk);
+
+    // Reproduktionsfall: 200 Ah LiFePO4 bei 2,5 m ohne Querschnitt → 8533,33 A statt 1858,32 A (16 mm²)
+    const bank200 = [battery('b200', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 })];
+    const ikMissingCs = shortCircuitAtFuseA(bank200, 2.5, undefined, 12.8)!;
+    expect(ikMissingCs).toBeCloseTo(8533.33, 2);
+    expect(ikMissingCs).toBe(bankShortCircuitCurrentA(bank200));
   });
 });
 
