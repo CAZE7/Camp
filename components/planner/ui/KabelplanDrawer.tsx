@@ -8,6 +8,8 @@ import {
   ArrowUp,
   ArrowUpDown,
   Cable,
+  ChevronDown,
+  ChevronUp,
   GripHorizontal,
   Printer,
   X,
@@ -29,6 +31,7 @@ type SortDir = 'asc' | 'desc';
 const MIN_DRAWER_HEIGHT = 180;
 const MAX_DRAWER_HEIGHT = 560;
 const DEFAULT_DRAWER_HEIGHT = 280;
+const POINTER_RESIZE_STEP_PX = 48;
 const MIN_CANVAS_HEIGHT = 220;
 const FALLBACK_VIEWPORT_HEIGHT = 800;
 
@@ -240,6 +243,8 @@ export function KabelplanDrawer({
     )
   );
   const effectiveHeight = Math.min(maxDrawerHeight, Math.max(MIN_DRAWER_HEIGHT, drawerHeight));
+  const isAtMaxHeight = effectiveHeight >= maxDrawerHeight;
+  const isAtMinHeight = effectiveHeight <= MIN_DRAWER_HEIGHT;
   const [filter, setFilter] = useState<KabelplanFilter>('all');
   const [filterAnnouncementSeq, setFilterAnnouncementSeq] = useState(0);
   const [sortKey, setSortKey] = useState<SortKey>('wireId');
@@ -357,13 +362,20 @@ export function KabelplanDrawer({
     window.addEventListener('pointerup', onPointerUp);
   };
 
+  const adjustDrawerHeight = (deltaPx: number) => {
+    setDrawerHeight((prev) => {
+      const clampedCurrent = Math.min(maxDrawerHeight, Math.max(MIN_DRAWER_HEIGHT, prev));
+      return Math.min(maxDrawerHeight, Math.max(MIN_DRAWER_HEIGHT, clampedCurrent + deltaPx));
+    });
+  };
+
   const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setDrawerHeight(Math.min(maxDrawerHeight, effectiveHeight + 24));
+      adjustDrawerHeight(24);
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setDrawerHeight(Math.max(MIN_DRAWER_HEIGHT, effectiveHeight - 24));
+      adjustDrawerHeight(-24);
     }
   };
 
@@ -557,6 +569,36 @@ export function KabelplanDrawer({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <div role="group" aria-label="Höhe des Kabelplans" className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="kabelplan-height-increase"
+                aria-label="Kabelplan vergrößern"
+                title="Kabelplan vergrößern"
+                aria-disabled={isAtMaxHeight ? 'true' : undefined}
+                onClick={() => {
+                  if (isAtMaxHeight) return;
+                  adjustDrawerHeight(POINTER_RESIZE_STEP_PX);
+                }}
+                className="cad-btn cad-btn--line min-h-11 min-w-11 justify-center aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              >
+                <ChevronUp size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                data-testid="kabelplan-height-decrease"
+                aria-label="Kabelplan verkleinern"
+                title="Kabelplan verkleinern"
+                aria-disabled={isAtMinHeight ? 'true' : undefined}
+                onClick={() => {
+                  if (isAtMinHeight) return;
+                  adjustDrawerHeight(-POINTER_RESIZE_STEP_PX);
+                }}
+                className="cad-btn cad-btn--line min-h-11 min-w-11 justify-center aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              >
+                <ChevronDown size={16} aria-hidden="true" />
+              </button>
+            </div>
             <button
               type="button"
               data-testid="kabelplan-print-report"

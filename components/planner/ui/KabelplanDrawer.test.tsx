@@ -242,25 +242,123 @@ describe('KabelplanDrawer', () => {
     expect(usePlannerStore.getState().edges.find((e) => e.id === 'e-dc-fridge')?.data?.crossSection).toBe(6);
   });
 
-  it('unterstützt Tastatur-Resize, 44-px-Touch-Ziele und öffnet den Druckbericht über den BOM-Dialog', () => {
+  it('unterstützt Tastatur-Resize, Ein-Zeiger-Höhenschritte, 44-px-Touch-Ziele und öffnet den Druckbericht über den BOM-Dialog', () => {
     const bomListener = vi.fn();
     window.addEventListener('show-bom-modal', bomListener);
-    render(<KabelplanDrawer />);
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 1000 });
+    try {
+      render(<KabelplanDrawer />);
 
-    const handle = screen.getByTestId('kabelplan-resize-handle');
-    const initialVal = Number(handle.getAttribute('aria-valuenow'));
-    fireEvent.keyDown(handle, { key: 'ArrowUp' });
-    expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThan(initialVal);
+      const drawer = screen.getByTestId('kabelplan-drawer');
+      const handle = screen.getByTestId('kabelplan-resize-handle');
+      const initialVal = Number(handle.getAttribute('aria-valuenow'));
+      fireEvent.keyDown(handle, { key: 'ArrowUp' });
+      const afterArrowUp = Number(handle.getAttribute('aria-valuenow'));
+      expect(afterArrowUp).toBe(initialVal + 24);
 
-    const printBtn = screen.getByTestId('kabelplan-print-report');
-    expect(printBtn.className).toContain('min-h-11');
-    fireEvent.click(printBtn);
-    expect(bomListener).toHaveBeenCalledTimes(1);
+      const heightGroup = screen.getByRole('group', { name: 'Höhe des Kabelplans' });
+      const increaseBtn = within(heightGroup).getByTestId('kabelplan-height-increase');
+      const decreaseBtn = within(heightGroup).getByTestId('kabelplan-height-decrease');
+      expect(increaseBtn).toHaveAttribute('aria-label', 'Kabelplan vergrößern');
+      expect(decreaseBtn).toHaveAttribute('aria-label', 'Kabelplan verkleinern');
+      expect(increaseBtn.className).toContain('min-h-11');
+      expect(increaseBtn.className).toContain('min-w-11');
+      expect(decreaseBtn.className).toContain('min-h-11');
+      expect(decreaseBtn.className).toContain('min-w-11');
 
-    fireEvent.click(screen.getByTestId('kabelplan-close'));
-    expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
+      fireEvent.click(increaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(afterArrowUp + 48);
+      expect(drawer.style.height).toBe(`${afterArrowUp + 48}px`);
 
-    window.removeEventListener('show-bom-modal', bomListener);
+      fireEvent.click(decreaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(afterArrowUp);
+      expect(drawer.style.height).toBe(`${afterArrowUp}px`);
+
+      const printBtn = screen.getByTestId('kabelplan-print-report');
+      expect(printBtn.className).toContain('min-h-11');
+      fireEvent.click(printBtn);
+      expect(bomListener).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByTestId('kabelplan-close'));
+      expect(usePlannerStore.getState().isKabelplanOpen).toBe(false);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        writable: true,
+        value: originalInnerHeight,
+      });
+      window.removeEventListener('show-bom-modal', bomListener);
+    }
+  });
+
+  it('klemmt Ein-Zeiger-Höhenschritte an MIN/MAX, setzt aria-disabled ohne Fokusverlust und behandelt sehr niedrige Viewports', () => {
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 800 });
+    try {
+      const { unmount } = render(<KabelplanDrawer />);
+      const drawer = screen.getByTestId('kabelplan-drawer');
+      const handle = screen.getByTestId('kabelplan-resize-handle');
+      const increaseBtn = screen.getByTestId('kabelplan-height-increase');
+      const decreaseBtn = screen.getByTestId('kabelplan-height-decrease');
+
+      // Bei 800 px Viewport-Höhe: maxDrawerHeight = 320, Start = 280
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(280);
+      expect(increaseBtn).not.toHaveAttribute('aria-disabled');
+      expect(decreaseBtn).not.toHaveAttribute('aria-disabled');
+
+      // Bis zur Obergrenze (320 px) vergrößern und Fokus behalten
+      increaseBtn.focus();
+      fireEvent.click(increaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(320);
+      expect(drawer.style.height).toBe('320px');
+      expect(increaseBtn).toHaveAttribute('aria-disabled', 'true');
+      expect(increaseBtn).not.toBeDisabled();
+      expect(increaseBtn).toHaveFocus();
+
+      // Weiterer Klick an der Obergrenze ist ein No-op und behält den Fokus
+      fireEvent.click(increaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(320);
+      expect(increaseBtn).toHaveFocus();
+
+      // Bis zur Untergrenze (180 px) verkleinern und Fokus behalten
+      decreaseBtn.focus();
+      fireEvent.click(decreaseBtn); // 272
+      expect(increaseBtn).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(decreaseBtn); // 224
+      fireEvent.click(decreaseBtn); // 180 (geklemmt)
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(180);
+      expect(drawer.style.height).toBe('180px');
+      expect(decreaseBtn).toHaveAttribute('aria-disabled', 'true');
+      expect(decreaseBtn).not.toBeDisabled();
+      expect(decreaseBtn).toHaveFocus();
+
+      // Weiterer Klick an der Untergrenze ist ein No-op
+      fireEvent.click(decreaseBtn);
+      expect(Number(handle.getAttribute('aria-valuenow'))).toBe(180);
+      expect(decreaseBtn).toHaveFocus();
+
+      unmount();
+
+      // Sehr niedriger Viewport (400 px -> maxDrawerHeight === MIN_DRAWER_HEIGHT === 180): beide Buttons aria-disabled
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 400 });
+      render(<KabelplanDrawer />);
+      const shortHandle = screen.getByTestId('kabelplan-resize-handle');
+      const shortInc = screen.getByTestId('kabelplan-height-increase');
+      const shortDec = screen.getByTestId('kabelplan-height-decrease');
+      expect(Number(shortHandle.getAttribute('aria-valuenow'))).toBe(180);
+      expect(shortInc).toHaveAttribute('aria-disabled', 'true');
+      expect(shortDec).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(shortInc);
+      fireEvent.click(shortDec);
+      expect(Number(shortHandle.getAttribute('aria-valuenow'))).toBe(180);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        writable: true,
+        value: originalInnerHeight,
+      });
+    }
   });
 
   it('zeigt 24 V DC / 48 V DC im Filter, Betriebsmittelkennzeichen, Polarität und kumulierten Spannungsfall', () => {
@@ -405,6 +503,8 @@ describe('KabelplanDrawer', () => {
     const drawer = screen.getByTestId('kabelplan-drawer');
     expect(drawer).toHaveAttribute('data-phone-sheet', 'true');
     expect(screen.queryByTestId('kabelplan-resize-handle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-height-increase')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('kabelplan-height-decrease')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('kabelplan-row-e-dc-main'));
     expect(onSelectRowMobile).toHaveBeenCalledTimes(1);
