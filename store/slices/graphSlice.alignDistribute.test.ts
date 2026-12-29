@@ -65,6 +65,7 @@ describe('graphSlice alignSelectedNodes & distributeSelectedNodes', () => {
     const electric = makeElectricNodes();
     usePlannerStore.setState({
       viewMode: 'electric',
+      planView: 'detail',
       readOnlyShare: false,
       nodes: electric,
       edges: [],
@@ -195,5 +196,37 @@ describe('graphSlice alignSelectedNodes & distributeSelectedNodes', () => {
     // Calling align left again when already aligned creates no extra history step (Rule Q)
     usePlannerStore.getState().alignSelectedNodes('left');
     expect(usePlannerStore.getState().historyPast).toHaveLength(1);
+  });
+
+  it('is a no-op in electric circuits view for both align and distribute', () => {
+    usePlannerStore.setState({ viewMode: 'electric', planView: 'circuits' });
+    const beforePositions = usePlannerStore.getState().nodes.map((n) => ({ id: n.id, position: n.position }));
+
+    usePlannerStore.getState().alignSelectedNodes('top');
+    usePlannerStore.getState().distributeSelectedNodes('horizontal');
+
+    const after = usePlannerStore.getState();
+    expect(after.nodes.map((n) => ({ id: n.id, position: n.position }))).toEqual(beforePositions);
+    expect(after.historyPast).toHaveLength(0);
+    expect(after.canUndo).toBe(false);
+  });
+
+  it('keeps align and distribute active in water view even when planView is circuits', () => {
+    const waterNodes = usePlannerStore.getState().waterNodes;
+    usePlannerStore.setState({
+      viewMode: 'water',
+      planView: 'circuits',
+      selectedNodes: waterNodes,
+    });
+
+    usePlannerStore.getState().alignSelectedNodes('left');
+    let after = usePlannerStore.getState();
+    expect(after.waterNodes.map((n) => n.position.x)).toEqual([32, 32, 32]);
+    expect(after.historyPast).toHaveLength(1);
+
+    usePlannerStore.getState().distributeSelectedNodes('vertical');
+    after = usePlannerStore.getState();
+    expect(after.waterNodes.map((n) => n.position.y)).toEqual([16, 112, 192]);
+    expect(after.historyPast).toHaveLength(2);
   });
 });
