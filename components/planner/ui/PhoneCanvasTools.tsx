@@ -113,6 +113,9 @@ export function PhoneCanvasTools({
     readOnlyShare: capabilities.isReadOnly,
     viewMode,
     planView,
+    canUndo,
+    canRedo,
+    hasSelection: selectionCount > 0,
   });
   const showElectricDisplayControls = !isCircuitsView && domainCapabilities.hasElectricDisplayControls;
   const canOpenSheet = isLandscape ? showElectricDisplayControls : true;
@@ -260,6 +263,7 @@ export function PhoneCanvasTools({
       data-testid="phone-open-detail"
       onClick={onOpenDetail}
       disabled={selectionCount === 0}
+      title={selectionCount === 0 ? disabledReasons.inspectSelection : undefined}
       aria-label={
         selectionCount > 0
           ? `Details (${selectionCount}): Eigenschaften der Auswahl öffnen`
@@ -371,6 +375,7 @@ export function PhoneCanvasTools({
             data-testid="mobile-undo"
             onClick={undo}
             disabled={!capabilities.canMutatePlan || !canUndo}
+            title={disabledReasons.undo}
             aria-label="Rückgängig"
             className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
           >
@@ -381,6 +386,7 @@ export function PhoneCanvasTools({
             data-testid="mobile-redo"
             onClick={redo}
             disabled={!capabilities.canMutatePlan || !canRedo}
+            title={disabledReasons.redo}
             aria-label="Wiederholen"
             className="cad-btn cad-btn--line min-h-11 min-w-11 shrink-0 justify-center"
           >

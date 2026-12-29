@@ -1231,6 +1231,77 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     );
     for (const { testId } of exportRows) {
       expect(screen.getByTestId(testId)).toHaveTextContent(PLANNER_DISABLED_COPY.emptyPlanHint);
+      expect(screen.getByTestId(testId)).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyPlanHint);
     }
+  });
+
+  it('Mehr: zeigt zentrale Sperrbegründungen und title-Attribute für Kopieren, Einfügen, Duplizieren, Kabelplan und Einführung', () => {
+    // 1. Leere Auswahl und leere Zwischenablage im Detailplan
+    planState.viewMode = 'electric';
+    planState.planView = 'detail';
+    planState.readOnlyShare = false;
+    actionSpies.copyDisabled = true;
+    actionSpies.pasteDisabled = true;
+    actionSpies.duplicateDisabled = true;
+
+    const { rerender } = render(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+
+    const copyBtn = screen.getByTestId('action-copy');
+    const pasteBtn = screen.getByTestId('action-paste');
+    const duplicateBtn = screen.getByTestId('action-duplicate');
+    expect(copyBtn).toBeDisabled();
+    expect(copyBtn).toHaveTextContent(PLANNER_DISABLED_COPY.noNodeSelectionReason);
+    expect(copyBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.noNodeSelectionReason);
+    expect(pasteBtn).toBeDisabled();
+    expect(pasteBtn).toHaveTextContent(PLANNER_DISABLED_COPY.emptyClipboardReason);
+    expect(pasteBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.emptyClipboardReason);
+    expect(duplicateBtn).toBeDisabled();
+    expect(duplicateBtn).toHaveTextContent(PLANNER_DISABLED_COPY.noNodeSelectionReason);
+    expect(duplicateBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.noNodeSelectionReason);
+
+    // Aktive Zeilen tragen kein title-Attribut
+    const kabelplanActive = screen.getByTestId('action-kabelplan');
+    expect(kabelplanActive).not.toBeDisabled();
+    expect(kabelplanActive).not.toHaveAttribute('title');
+    const onboardingActive = screen.getByTestId('phone-onboarding');
+    expect(onboardingActive).not.toBeDisabled();
+    expect(onboardingActive).not.toHaveAttribute('title');
+
+    // 2. Einlinien-Ansicht → Detailplan-Grund hat Vorrang und setzt title
+    planState.planView = 'single-line';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    for (const testId of ['action-copy', 'action-paste', 'action-duplicate']) {
+      const btn = screen.getByTestId(testId);
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveTextContent(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+      expect(btn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+    }
+
+    // 3. Wasserplan → Kabelplan gesperrt mit zentralem Grund und title
+    planState.viewMode = 'water';
+    planState.planView = 'detail';
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    const kabelplanWater = screen.getByTestId('action-kabelplan');
+    expect(kabelplanWater).toBeDisabled();
+    expect(kabelplanWater).toHaveTextContent(PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+    expect(kabelplanWater).toHaveAttribute('title', PLANNER_DISABLED_COPY.waterElectricOnlyReason);
+
+    // 4. Schreibgeschützte Teilen-Ansicht → Einführung zeigt Schreibschutz-Grund und title
+    planState.viewMode = 'electric';
+    planState.readOnlyShare = true;
+    rerender(
+      <PlannerPhoneLayer view="mehr" onSelectView={vi.fn()} onOpenCatalog={vi.fn()} onOpenDetail={vi.fn()} />
+    );
+    const onboardingReadOnly = screen.getByTestId('phone-onboarding');
+    expect(onboardingReadOnly).toBeDisabled();
+    expect(onboardingReadOnly).toHaveTextContent(PLANNER_DISABLED_COPY.readOnlyReason);
+    expect(onboardingReadOnly).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+    planState.readOnlyShare = false;
   });
 });
