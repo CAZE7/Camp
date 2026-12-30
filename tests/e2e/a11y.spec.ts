@@ -2200,3 +2200,26 @@ test.describe('WCAG 2.2 SC 2.5.8: Kabelplan-Desktop-Tabelle hält 960 px Mindest
     }
   }
 });
+
+test.describe('WCAG 2.2 SC 2.5.3: Heizlast-Rechner Aufheizzuschlag-Schalter trägt volles Label im Accessible Name', () => {
+  test('role="switch" auf /tools/heizung/ nutzt aria-labelledby statt gekürztem aria-label', async ({
+    page,
+  }) => {
+    await page.goto('/tools/heizung/', { waitUntil: 'load' });
+    await expect(page.locator('body')).not.toBeEmpty();
+
+    const quickHeatSwitch = page.getByRole('switch', {
+      name: 'Aufheizzuschlag (schnelles Warmwerden)',
+      exact: true,
+    });
+    await expect(quickHeatSwitch).toBeVisible();
+    await expect(quickHeatSwitch).toHaveAttribute('aria-labelledby', 'quick-heat-label');
+    await expect(quickHeatSwitch).not.toHaveAttribute('aria-label');
+    await expect(quickHeatSwitch).toHaveAttribute('aria-checked', 'false');
+
+    const quickHeatLabel = page.locator('label#quick-heat-label');
+    await expect(quickHeatLabel).toHaveText('Aufheizzuschlag (schnelles Warmwerden)');
+    await quickHeatLabel.click();
+    await expect(quickHeatSwitch).toHaveAttribute('aria-checked', 'true');
+  });
+});
