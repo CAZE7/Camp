@@ -362,8 +362,10 @@ function DachPlanerCanvas() {
     }
   }, [desktopDeleteFocusSeq, isCompactViewport]);
 
+  const isMobileSheetOpen = isCompactViewport && activeMobileSheet !== null;
+
   usePhoneSheetFocus({
-    open: isCompactViewport && activeMobileSheet !== null,
+    open: isMobileSheetOpen,
     focusKey: activeMobileSheet,
     sheetRef: mobileSheetRef,
     onClose: closeMobileSheet,
@@ -611,6 +613,8 @@ function DachPlanerCanvas() {
           ref={reactFlowWrapper}
           onDrop={onDrop}
           onDragOver={onDragOver}
+          inert={isMobileSheetOpen ? true : undefined}
+          aria-hidden={isMobileSheetOpen ? true : undefined}
         >
           <ErrorBoundary
             fallback={(reset) => (
@@ -661,7 +665,7 @@ function DachPlanerCanvas() {
               maxZoom={2}
             >
               <Background />
-              <LocalizedFlowControls fitViewOptions={DACH_FIT_VIEW_OPTIONS} />
+              {!isMobileSheetOpen && <LocalizedFlowControls fitViewOptions={DACH_FIT_VIEW_OPTIONS} />}
               {!isCompactViewport && (
                 <DachPanel
                   selectedNode={selectedNode}

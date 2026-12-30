@@ -15,9 +15,9 @@ import {
 } from '@/components/rechner/CalculatorPrimitives';
 import {
   BATTERY_BOUNDS,
-  isWithinBounds,
+  calculatorFieldError,
   parseCalculatorInput,
-  rangeMessage,
+  summarizeFieldErrors,
 } from '@/components/rechner/inputBounds';
 import {
   parseBatterySizingQuery,
@@ -55,8 +55,6 @@ const CHEMISTRY_LABEL: Record<BatteryChemistry, string> = {
 
 type State =
   { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: BatterySizingResult };
-
-const ERROR_ID = 'batterie-fehler';
 
 const BATTERY_PRESETS: readonly {
   readonly id: string;
@@ -128,25 +126,26 @@ export function BatteriekapazitaetRechner() {
   const systemVoltageV = Number(voltage);
   const planningDropLimitV = allowedVoltageDropFor(systemVoltageV);
 
+  const isEmpty = energyRaw.trim() === '';
+  const energyError = isEmpty
+    ? undefined
+    : calculatorFieldError(energyRaw, 'Der Tagesbedarf', BATTERY_BOUNDS.energyWh, 'Wh');
+  const daysError = isEmpty
+    ? undefined
+    : calculatorFieldError(daysRaw, 'Die Zahl autarker Tage', BATTERY_BOUNDS.autonomyDays);
+  const reserveError =
+    isEmpty || reserveRaw.trim() === ''
+      ? undefined
+      : calculatorFieldError(reserveRaw, 'Der Reservezuschlag', BATTERY_BOUNDS.reservePercent, '%');
+  const errorSummary = summarizeFieldErrors([energyError, daysError, reserveError]);
+
   let state: State;
-  if (energyRaw.trim() === '') {
+  if (isEmpty) {
     state = { kind: 'empty' };
-  } else if (energy === null || days === null) {
-    state = { kind: 'invalid', message: 'Bitte für Tagesbedarf und Autarkietage Zahlen eingeben.' };
-  } else if (!isWithinBounds(energy, BATTERY_BOUNDS.energyWh)) {
+  } else if (errorSummary !== undefined || energy === null || days === null) {
     state = {
       kind: 'invalid',
-      message: rangeMessage('Der Tagesbedarf', BATTERY_BOUNDS.energyWh, 'Wh'),
-    };
-  } else if (!isWithinBounds(days, BATTERY_BOUNDS.autonomyDays)) {
-    state = {
-      kind: 'invalid',
-      message: rangeMessage('Die Zahl autarker Tage', BATTERY_BOUNDS.autonomyDays),
-    };
-  } else if (!isWithinBounds(reserve, BATTERY_BOUNDS.reservePercent)) {
-    state = {
-      kind: 'invalid',
-      message: rangeMessage('Der Reservezuschlag', BATTERY_BOUNDS.reservePercent, '%'),
+      message: errorSummary ?? 'Bitte für Tagesbedarf und Autarkietage Zahlen eingeben.',
     };
   } else {
     state = {
@@ -173,11 +172,6 @@ export function BatteriekapazitaetRechner() {
       : null;
 
   useSyncCalculatorQuery(shareQuery, hasUserEdited);
-
-  const isInvalid = state.kind === 'invalid';
-  const energyInvalid = isInvalid && (energy === null || !isWithinBounds(energy, BATTERY_BOUNDS.energyWh));
-  const daysInvalid = isInvalid && (days === null || !isWithinBounds(days, BATTERY_BOUNDS.autonomyDays));
-  const reserveInvalid = isInvalid && !isWithinBounds(reserve, BATTERY_BOUNDS.reservePercent);
 
   return (
     <CalculatorShell
@@ -211,9 +205,8 @@ export function BatteriekapazitaetRechner() {
             step="10"
             value={energyRaw}
             onChange={setEnergyRaw}
-            invalid={energyInvalid}
+            error={energyError}
             hint="Summe aus Leistung × Nutzungsdauer aller Verbraucher an einem Tag."
-            errorId={ERROR_ID}
             placeholder="z. B. 1000"
           />
 
@@ -225,9 +218,8 @@ export function BatteriekapazitaetRechner() {
             step="0.5"
             value={daysRaw}
             onChange={setDaysRaw}
-            invalid={daysInvalid}
+            error={daysError}
             hint="Wochenende etwa 1 Tag, Reisefahrzeug mit Solar 2 bis 3 Tage."
-            errorId={ERROR_ID}
             placeholder="z. B. 1"
           />
 
@@ -259,9 +251,8 @@ export function BatteriekapazitaetRechner() {
             step="5"
             value={reserveRaw}
             onChange={setReserveRaw}
-            invalid={reserveInvalid}
+            error={reserveError}
             hint="Standard 0: Das Modell kennt keine Alterung — die Reserve ist deine Entscheidung, nicht seine."
-            errorId={ERROR_ID}
           />
         </>
       }
@@ -269,7 +260,6 @@ export function BatteriekapazitaetRechner() {
         <CalculatorResultPanel
           state={state}
           emptyMessage="Tagesbedarf eintragen — der Rechner nennt die nötige Nennkapazität, die nutzbare Kapazität bei Nennlast und den Ladestrom für ein Ladefenster von 5 Stunden."
-          errorId={ERROR_ID}
         >
           {state.kind === 'result' && (
             <div className="space-y-4">
