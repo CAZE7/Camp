@@ -1,5 +1,13 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
+## LEDGER 2026-12-30 — Entfernung doppelter AMP-008- bis AMP-011-Fallback-Blöcke aus `useLiveValidation.ts`
+
+**Anlass:** `components/planner/hooks/useLiveValidation.ts` enthielt einen 459 Zeilen langen Fallback-Block für `AMP-008-transfer-switch-ampacity`, `AMP-009-ac-input-limit`, `AMP-010-busbar-ampacity` und `AMP-011-shunt-ampacity` hinter `hasRuleWarningForNode`-Guards. Da `lib/verify/ampacity.ts` alle vier Regeln bereits in `runPass3` ausführt und `useLiveValidation.ts` deren Befunde über `verificationWarnings(report)` einspeist, lief der Duplikat-Block bei bestandenen Knoten weiterhin mit und wich bei Schweregrad (`critical` statt `warning`), zweipoligen Sammelschienen (`role: 'dual'` — falsche Überlast durch Hin-/Rückleiter-Doppelzählung) sowie Shunt-Klemmenseiten ab (Verstoß gegen Regel M).
+
+**Verhalten:** Der doppelte `AMP-008`- bis `AMP-011`-Block inklusive seiner fünf lokalen Helfer (`nodeById`, `isAcEdge`, `isInverterAcInEdge`, `hasRuleWarningForNode`, `isDcOrSolarEdge`) und vier nur dort genutzten Importe wurde aus `useLiveValidation.ts` entfernt. Analog zu `AMP-012` konsumiert `useLiveValidation.ts` alle vier Regeln nun ausschließlich über `verificationWarnings(report ?? verificationReportFor(nodes, edges))`. `useLiveValidation.safety.test.ts` prüft diese Regeln gegen echte `useVerificationReport`-Ergebnisse statt `emptyReport()` und deckt bestandene zweipolige Sammelschienen (`role: 'dual'`) per Regressionstest ab.
+
+**Baseline-Diff:** Keine Änderungen an `lib/verify/`, `knownPlans/*`, `test/invariants/verdict-snapshot.test.ts`, AutoWire-Kanten oder Routing-Ergebnissen.
+
 ## LEDGER 2026-12-28 — Polarisierter Solar-Graph (`buildSolarGraph`) für Zweileiter-PV-Kreise
 
 **Anlass:** `buildSolarGraph` in `lib/electricalGraph/currentFlow.ts` legte `PV+`- und `PV-`-Leitungen in eine unpolarisierte Knoten-Adjazenzliste zusammen. Sobald ein Solarmodul sowohl über `PV+` als auch über `PV-` mit einem MPPT-Regler verbunden war, wertete `allPathsUseEdge` den gegenpoligen Rückleiter als Parallelpfad und lieferte `false` für beide Adern — `buildSolarCableCurrent` fiel anschließend auf `0 A` zurück und unterdrückte damit `AMP-001-ib-in-iz` sowie den BOM-Spannungsfall.

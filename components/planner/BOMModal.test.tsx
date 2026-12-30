@@ -643,6 +643,8 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     expect(await screen.findByText('Wasserplan')).toBeInTheDocument();
     const status = screen.getByTestId('bom-release-status');
     expect(status).toHaveAttribute('data-status', 'entwurf');
+    expect(status).toHaveTextContent('Live-Plausibilitätsprüfung aktiv');
+    expect(status).not.toHaveTextContent('nicht fachlich geprüft');
     expect(screen.queryByTestId('bom-blockers')).not.toBeInTheDocument();
     expect(screen.getByTestId('bom-print-report')).not.toBeDisabled();
 
@@ -658,12 +660,81 @@ describe('BOMModal — Dokumentstatus und CSV-Freigabe', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const md = String(writeText.mock.calls[0]?.[0]);
     expect(md).toContain('### Camper-Wasserplan');
+    expect(md).toContain('Live-Plausibilitätsprüfung aktiv');
+    expect(md).not.toContain('nicht fachlich geprüft');
     expect(md).not.toContain('### Camper-Elektrikplan');
     expect(md).not.toContain('Systemspannung:');
 
     act(() => {
       usePlannerStore.setState({ viewMode: 'electric', waterNodes: [], waterEdges: [] });
     });
+  });
+
+  it('zeigt kritische Wasser-Befunde im BOMModal und übergibt waterWarnings an buildPrintReportHtml', async () => {
+    const buildHtmlSpy = vi.spyOn(printReportModule, 'buildPrintReportHtml');
+    const openWindowSpy = vi.spyOn(printReportModule, 'openPrintReportWindow').mockReturnValue({
+      close: vi.fn(),
+    } as unknown as Window);
+    const openReportSpy = vi.spyOn(printReportModule, 'openPrintReport').mockReturnValue(true);
+
+    act(() => {
+      usePlannerStore.setState({
+        viewMode: 'water',
+        nodes: [],
+        edges: [],
+        waterNodes: [
+          {
+            id: 'pump-1',
+            type: 'pump',
+            position: { x: 0, y: 0 },
+            data: { label: 'Druckpumpe', cutoffPressureBar: 3.5 },
+          },
+          {
+            id: 'boiler-1',
+            type: 'boiler',
+            position: { x: 200, y: 0 },
+            data: { label: 'Boiler 10 L', maxPressureBar: 2.8 },
+          },
+        ],
+        waterEdges: [
+          {
+            id: 'we-1',
+            source: 'pump-1',
+            target: 'boiler-1',
+            data: { pipeType: 'fresh', innerDiameterMm: 12, length: 2 },
+          },
+        ],
+      });
+    });
+
+    try {
+      render(<BOMModal />);
+      openBom();
+
+      const status = await screen.findByTestId('bom-release-status');
+      expect(status).toHaveAttribute('data-status', 'entwurf');
+      expect(status).toHaveTextContent('1 kritischer Befund im Wasserplan');
+
+      const blockers = screen.getByTestId('bom-blockers');
+      expect(blockers).toHaveTextContent('Abschaltdruck');
+      expect(blockers).not.toHaveTextContent('WATER-BOILER-OVERPRESSURE');
+
+      const printBtn = screen.getByTestId('bom-print-report');
+      expect(printBtn).not.toBeDisabled();
+      fireEvent.click(printBtn);
+
+      await waitFor(() => expect(buildHtmlSpy).toHaveBeenCalledTimes(1));
+      const reportArg = buildHtmlSpy.mock.calls[0]?.[0];
+      expect(reportArg?.planViewMode).toBe('water');
+      expect(reportArg?.waterWarnings?.some((w) => w.severity === 'critical')).toBe(true);
+    } finally {
+      buildHtmlSpy.mockRestore();
+      openWindowSpy.mockRestore();
+      openReportSpy.mockRestore();
+      act(() => {
+        usePlannerStore.setState({ viewMode: 'electric', waterNodes: [], waterEdges: [] });
+      });
+    }
   });
 
   it('listet Leerrohre nur unter Leerrohre und nicht zusätzlich unter Bauteile', async () => {

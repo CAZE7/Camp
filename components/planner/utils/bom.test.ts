@@ -465,6 +465,49 @@ describe('bomToForumMarkdown', () => {
     expect(regionalMd).toContain('Szenario: **März · Südeuropa**');
   });
 
+  it('erzeugt im Wasserplan-Modus den einheitlichen Prüfumfang-Hinweis und markiert kritische Befunde als Entwurf', () => {
+    const waterBom = buildBom(
+      {
+        nodes: [],
+        edges: [],
+        waterNodes: [
+          {
+            id: 'tank-1',
+            type: 'freshWaterTank',
+            position: { x: 0, y: 0 },
+            data: { label: 'Frischwassertank', capacityLiters: 100 },
+          },
+        ],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    const cleanMd = bomToForumMarkdown(waterBom, {
+      viewMode: 'water',
+      warnings: [{ severity: 'warning', message: 'Frostschutzventil fehlt.' }],
+      hasCriticalFindings: false,
+    });
+    expect(cleanMd).toContain('### Camper-Wasserplan');
+    expect(cleanMd).not.toContain('### Camper-Wasserplan (Entwurf)');
+    expect(cleanMd).not.toContain('> **Entwurf:**');
+    expect(cleanMd).toContain('> **Hinweis:** Live-Plausibilitätsprüfung aktiv');
+    expect(cleanMd).not.toContain('nicht fachlich geprüft');
+    expect(cleanMd).toContain('[WARNUNG] Frostschutzventil fehlt.');
+
+    const criticalMd = bomToForumMarkdown(waterBom, {
+      viewMode: 'water',
+      warnings: [{ severity: 'critical', message: 'Abschaltdruck überschreitet Boiler-Maximaldruck.' }],
+      hasCriticalFindings: true,
+    });
+    expect(criticalMd).toContain('### Camper-Wasserplan (Entwurf)');
+    expect(criticalMd).toContain(
+      '> **Entwurf:** Der Wasserplan enthält noch offene kritische Befunde — bitte vor der Umsetzung prüfen.'
+    );
+    expect(criticalMd).toContain('> **Hinweis:** Live-Plausibilitätsprüfung aktiv');
+    expect(criticalMd).toContain('[KRITISCH] Abschaltdruck überschreitet Boiler-Maximaldruck.');
+  });
+
   it('markiert den Entwurfsstatus bei kritischen Befunden ausdrücklich', () => {
     const md = bomToForumMarkdown(
       { counts: { battery: 1 }, cableLengths: {}, pipeLengths: {}, lengthAssumptions: [] },

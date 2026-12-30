@@ -183,9 +183,86 @@ describe('buildPlanExportSnapshot', () => {
     expect(snapshot.assessment.status).toBe('entwurf');
     expect(snapshot.assessment.canExportDocument).toBe(true);
     expect(snapshot.assessment.blockers).toEqual([]);
+    expect(snapshot.assessment.explanation).toContain('Live-Plausibilitätsprüfung aktiv');
+    expect(snapshot.assessment.explanation).not.toContain('nicht fachlich geprüft');
     expect(snapshot.hasCriticalFindings).toBe(false);
     expect(snapshot.bom.counts).toEqual({ freshTank: 1 });
     expect(snapshot.bom.cableLengths).toEqual({});
+  });
+
+  it('propagates critical Water findings (boiler overpressure and hot-water separation) while keeping export advisory', () => {
+    const overpressureSnapshot = buildPlanExportSnapshot(
+      makeBaseState({
+        viewMode: 'water',
+        waterNodes: [
+          {
+            id: 'pump-1',
+            type: 'pump',
+            position: { x: 0, y: 0 },
+            data: { label: 'Druckpumpe', cutoffPressureBar: 3.4 },
+          },
+          {
+            id: 'boiler-1',
+            type: 'boiler',
+            position: { x: 200, y: 0 },
+            data: { label: 'Boiler 10 L', maxPressureBar: 2.8 },
+          },
+        ],
+        waterEdges: [
+          {
+            id: 'we-1',
+            source: 'pump-1',
+            target: 'boiler-1',
+            data: { pipeType: 'fresh', innerDiameterMm: 12, length: 2 },
+          },
+        ],
+      }),
+      null
+    );
+
+    expect(overpressureSnapshot.hasCriticalFindings).toBe(true);
+    expect(overpressureSnapshot.assessment.status).toBe('entwurf');
+    expect(overpressureSnapshot.assessment.canExportDocument).toBe(true);
+    expect(overpressureSnapshot.assessment.counts.critical).toBe(1);
+    expect(overpressureSnapshot.assessment.blockers).toHaveLength(1);
+    expect(overpressureSnapshot.assessment.blockers[0]).toContain('Abschaltdruck');
+    expect(overpressureSnapshot.assessment.explanation).toContain('1 kritischer Befund im Wasserplan');
+    expect(overpressureSnapshot.assessment.explanation).toContain('Live-Plausibilitätsprüfung aktiv');
+
+    const hotSeparationSnapshot = buildPlanExportSnapshot(
+      makeBaseState({
+        viewMode: 'water',
+        waterNodes: [
+          {
+            id: 'boiler-1',
+            type: 'boiler',
+            position: { x: 0, y: 0 },
+            data: { label: 'Boiler 10 L', maxPressureBar: 2.8 },
+          },
+          {
+            id: 'tank-1',
+            type: 'freshWaterTank',
+            position: { x: 200, y: 0 },
+            data: { label: 'Frischwassertank', capacityLiters: 100 },
+          },
+        ],
+        waterEdges: [
+          {
+            id: 'we-hot',
+            source: 'boiler-1',
+            target: 'tank-1',
+            data: { pipeType: 'hot', innerDiameterMm: 12, length: 2 },
+          },
+        ],
+      }),
+      null
+    );
+
+    expect(hotSeparationSnapshot.hasCriticalFindings).toBe(true);
+    expect(hotSeparationSnapshot.assessment.canExportDocument).toBe(true);
+    expect(hotSeparationSnapshot.assessment.counts.critical).toBe(1);
+    expect(hotSeparationSnapshot.assessment.blockers).toHaveLength(1);
+    expect(hotSeparationSnapshot.assessment.explanation).toContain('1 kritischer Befund im Wasserplan');
   });
 
   it('scopes electric mode strictly to electrical nodes/edges and omits water nodes', () => {

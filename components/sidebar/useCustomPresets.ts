@@ -8,6 +8,7 @@ import {
   exportCustomPresetsJson,
   importCustomPresetsJson,
   loadCustomPresets,
+  mergeCustomPresetLists,
   renameCustomPreset,
   saveCustomPresets,
   updateCustomPreset,
@@ -95,6 +96,19 @@ export function addCustomPresetToLibrary(draft: CustomPresetDraft): CustomHardwa
   const { list, created } = createCustomPreset(current, draft);
   commitPresets(list);
   return created;
+}
+
+export function mergeCustomPresetsIntoLibrary(
+  incoming: readonly CustomHardwarePreset[]
+): readonly CustomHardwarePreset[] {
+  const current = getSnapshot();
+  if (incoming.length === 0) return current;
+  const { presets, addedCount } = mergeCustomPresetLists(current, incoming);
+  if (addedCount > 0) {
+    commitPresets(presets);
+    return presets;
+  }
+  return current;
 }
 
 export function useCustomPresets() {

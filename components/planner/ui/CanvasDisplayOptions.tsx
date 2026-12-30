@@ -134,7 +134,7 @@ function DisplayToggles({
 }: CanvasDisplayOptionsProps & { compact?: boolean }) {
   const layoutClass = compact ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-1.5';
   const backboneTitle = backboneGroupingDisabled
-    ? (backboneGroupingDisabledReason ?? 'Nur im Detailplan verfügbar')
+    ? (backboneGroupingDisabledReason ?? 'Derzeit nicht verfügbar')
     : 'Rahmen und Label für den Hauptstromkreis ein- oder ausblenden';
 
   // Im Popover trägt bereits das Panel (id="canvas-display-options-panel")

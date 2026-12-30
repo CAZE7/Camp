@@ -17,12 +17,13 @@ import {
   type VoltageConflictPolicy,
 } from '@/lib/sizingHandoff';
 import { MAX_STANDARD_CROSS_SECTION_MM2 } from '@/lib/cableSizing';
+import { formatGermanList } from '@/lib/domain/hardwarePresetMetadata';
 import {
   batteryHandoffCapacityWh,
+  collectSizingHandoffDatasheetResets,
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
-  resolveSolarHandoffTarget,
 } from '@/lib/sizingHandoffPlanner';
 import { cn } from '@/lib/utils';
 import { getSystemVoltage } from '@/lib/vde-standards';
@@ -72,11 +73,6 @@ export function SizingHandoffBar({
     [handoff, calculatedSolarWatts]
   );
 
-  const solarHandoffTarget = useMemo(
-    () => (solarTarget ? resolveSolarHandoffTarget(nodes, solarTarget.watts) : null),
-    [nodes, solarTarget]
-  );
-
   const schematicVoltageV = useMemo(
     () => (nodes.length > 0 ? Number(getSystemVoltage(nodes as PlannerFlowNode[])) : null),
     [nodes]
@@ -85,6 +81,18 @@ export function SizingHandoffBar({
   const resolvedHandoff = useMemo(
     () => resolveSizingHandoffForSchematic(handoff, schematicVoltageV, voltagePolicy),
     [handoff, schematicVoltageV, voltagePolicy]
+  );
+
+  const datasheetResetTargets = useMemo(
+    () =>
+      collectSizingHandoffDatasheetResets({
+        nodes,
+        handoff,
+        resolvedHandoff,
+        solarTargetWatts: solarTarget ? solarTarget.watts : null,
+        powerstationTarget,
+      }),
+    [handoff, nodes, powerstationTarget, resolvedHandoff, solarTarget]
   );
 
   const voltageCompatibility = resolvedHandoff.voltageCompatibility;
@@ -570,10 +578,10 @@ export function SizingHandoffBar({
           </p>
         )}
 
-      {/* Solar Datasheet Reset Notice */}
-      {solarHandoffTarget?.willClearDatasheetFields && (
+      {/* Preset Datasheet Reset Notice */}
+      {datasheetResetTargets.length > 0 && (
         <p
-          data-testid="sizing-handoff-solar-datasheet-reset"
+          data-testid="sizing-handoff-datasheet-reset"
           className={
             isDockedDesktop
               ? 'mt-1.5 flex items-start gap-1.5 text-ink-soft'
@@ -583,8 +591,9 @@ export function SizingHandoffBar({
         >
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
           <span>
-            Beim Übernehmen der neuen Solarleistung werden die hinterlegten Modul-Datenblattwerte
-            zurückgesetzt und konservativ neu berechnet.
+            Beim Übernehmen werden hinterlegte Modell-Datenblattwerte für{' '}
+            {formatGermanList(datasheetResetTargets.map((item) => item.displayLabel))} zurückgesetzt und auf
+            konservative Standardwerte umgestellt.
           </span>
         </p>
       )}

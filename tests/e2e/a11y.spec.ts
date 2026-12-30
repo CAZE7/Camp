@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-import { addComponent, autoWire, dismissOnboarding, openMenubar } from './helpers';
+import { addComponent, autoWire, dismissOnboarding, openMenubar, openPlanner } from './helpers';
 
 async function expandLadeboosterSources(page: Page): Promise<void> {
   const sources = page.locator('details#vergleich-quellen');
@@ -1023,6 +1023,109 @@ test.describe('Tastaturfokus: SiteHeader scroll-padding-top & Disclosure (WCAG 2
     });
   }
 
+  const HEIZUNG_BOTTOM_BAR_VIEWPORTS = [
+    { name: 'Reflow 320x568', width: 320, height: 568, project: 'mobile-375' },
+    { name: 'Mobile 375x812', width: 375, height: 812, project: 'mobile-375' },
+    { name: 'Tablet 768x1024', width: 768, height: 1024, project: 'tablet-768' },
+    { name: 'Tablet 1020x700', width: 1020, height: 700, project: 'tablet-768' },
+  ] as const;
+
+  for (const vp of HEIZUNG_BOTTOM_BAR_VIEWPORTS) {
+    test(`Tab-Navigation auf /tools/heizung/ wird bei ${vp.name} nicht von heizung-mobile-summary-bar verdeckt`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== vp.project,
+        `Heizungs-Summary-Bar-Prüfung für ${vp.name} läuft gezielt im Projekt ${vp.project}.`
+      );
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/tools/heizung/', { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+      await expect(page.getByTestId('heizung-mobile-summary-bar')).toBeVisible();
+
+      const firstMainFocusable = page
+        .locator('#main')
+        .locator(
+          'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex]:not([tabindex="-1"])'
+        )
+        .first();
+      await firstMainFocusable.focus();
+
+      const obscured: Array<{ label: string; bottom: number; barTop: number }> = [];
+      let checked = 0;
+
+      for (let step = 0; step < 120; step += 1) {
+        const info = await page.evaluate(() => {
+          const active = document.activeElement;
+          const bar = document.querySelector('[data-testid="heizung-mobile-summary-bar"]');
+          const nav = document.querySelector('nav[data-mobile-bottom-nav]');
+          if (!active || active === document.body || active === document.documentElement) {
+            return { done: true, skip: false, bottom: 0, barTop: 0, label: '' };
+          }
+          if (!bar) {
+            return { done: true, skip: false, bottom: 0, barTop: 0, label: '' };
+          }
+          if (bar.contains(active) || nav?.contains(active)) {
+            return { done: false, skip: true, bottom: 0, barTop: 0, label: '' };
+          }
+          const barRect = bar.getBoundingClientRect();
+          if (barRect.width === 0 || barRect.height === 0) {
+            return { done: true, skip: false, bottom: 0, barTop: 0, label: '' };
+          }
+          const rect = active.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) {
+            return { done: false, skip: true, bottom: 0, barTop: 0, label: '' };
+          }
+          const label =
+            active.getAttribute('aria-label') || active.textContent?.trim().slice(0, 60) || active.tagName;
+          return {
+            done: false,
+            skip: false,
+            bottom: rect.bottom,
+            barTop: barRect.top,
+            label,
+          };
+        });
+
+        if (info.done) break;
+        if (!info.skip) {
+          checked += 1;
+          if (info.bottom > info.barTop + 0.5) {
+            obscured.push({ label: info.label, bottom: info.bottom, barTop: info.barTop });
+          }
+        }
+        await page.keyboard.press('Tab');
+      }
+
+      expect(checked).toBeGreaterThan(0);
+      expect(
+        obscured,
+        obscured
+          .map((o) => `${o.label}: bottom=${o.bottom.toFixed(1)} > barTop=${o.barTop.toFixed(1)}`)
+          .join('\n')
+      ).toEqual([]);
+    });
+  }
+
+  test('setzt auf /tools/heizung/ am Desktop (1280x800) kein scrollPaddingBottom', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-1440',
+      'Desktop-Prüfung für scrollPaddingBottom läuft gezielt im Projekt desktop-1440.'
+    );
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/tools/heizung/', { waitUntil: 'load' });
+    await expect(page.getByRole('heading', { level: 1, name: 'Heizlast-Rechner' })).toBeVisible();
+    const scrollPaddingBottom = await page.evaluate(
+      () => window.getComputedStyle(document.documentElement).scrollPaddingBottom
+    );
+    expect(scrollPaddingBottom).toBe('auto');
+  });
+
   test('Mobilnavigation schließt mit Escape und gibt Fokus an den Menü-Toggle zurück', async ({ page }) => {
     const width = page.viewportSize()?.width ?? 0;
     test.skip(width >= 768, 'Mobilnavigation ist nur unter 768 px (md) aktiv.');
@@ -1877,6 +1980,51 @@ test.describe('WCAG 2.2 SC 3.3.1 / 1.4.10: BoundedField-Fehlermeldungen auf /too
           `${vp.name}: #${field.id}-fehler verursacht horizontalen Überlauf (${overflow.scrollWidth}px > ${overflow.clientWidth}px)`
         ).toBeLessThanOrEqual(overflow.clientWidth);
       }
+    });
+  }
+});
+
+test.describe('WCAG 2.2 SC 2.5.3: Label in Name für kompakte Werkzeugleiste (1024x768)', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`action-autowire erfüllt label-content-name-mismatch bei 1024x768 (${colorScheme})`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'desktop-1440',
+        'Kompakt-Desktop-Prüfung (1024x768) läuft einmal im Desktop-Projekt.'
+      );
+
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await openPlanner(page);
+
+      const autowire = page.getByTestId('action-autowire');
+      await expect(autowire).toBeVisible();
+      await expect(autowire.locator('.tb-label--kurz')).toBeVisible();
+      await expect(autowire.locator('.tb-label--kurz')).toHaveText('Verbinden');
+      await expect(autowire.locator('.tb-label--mittel')).toBeHidden();
+
+      const enabledResults = await new AxeBuilder({ page })
+        .include('[data-testid="action-autowire"]')
+        .withRules(['label-content-name-mismatch'])
+        .analyze();
+      expect(
+        enabledResults.violations,
+        `[${colorScheme}] Aktiv: ${enabledResults.violations.map((v) => `${v.id}: ${v.help}`).join('\n')}`
+      ).toEqual([]);
+
+      await page.getByTestId('viewmode-water').click();
+      await expect(autowire).toBeDisabled();
+      await expect(autowire.locator('.tb-label--kurz')).toBeVisible();
+
+      const disabledResults = await new AxeBuilder({ page })
+        .include('[data-testid="action-autowire"]')
+        .withRules(['label-content-name-mismatch'])
+        .analyze();
+      expect(
+        disabledResults.violations,
+        `[${colorScheme}] Gesperrt (Wasser): ${disabledResults.violations.map((v) => `${v.id}: ${v.help}`).join('\n')}`
+      ).toEqual([]);
     });
   }
 });
