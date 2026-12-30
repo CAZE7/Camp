@@ -38,7 +38,7 @@ import {
   NODE_TOUCH_MARGIN,
 } from './constants';
 import { usePlannerStore } from '../../store/usePlannerStore';
-import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
+import { resolvePlannerDisabledReasons, selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { handleDomain, type HandleType } from '../../lib/domain/handleDomains';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
 import { SelectionArrangeBar } from './ui/SelectionArrangeBar';
@@ -1150,6 +1150,11 @@ export function FlowCanvas() {
 
   const isSingleLineView = viewMode === 'electric' && planView === 'single-line';
   const isCircuitsView = viewMode === 'electric' && planView === 'circuits';
+  const disabledReasons = resolvePlannerDisabledReasons({
+    readOnlyShare,
+    viewMode,
+    planView,
+  });
   const [searchSession] = useState(createCanvasSearchSession);
 
   useEffect(() => {
@@ -2118,9 +2123,7 @@ export function FlowCanvas() {
                             setBackboneGrouping(!backboneGrouping);
                           }}
                           backboneGroupingDisabled={!capabilities.canToggleBackboneGrouping}
-                          backboneGroupingDisabledReason={
-                            isSingleLineView ? 'Nur im Detailplan verfügbar' : undefined
-                          }
+                          backboneGroupingDisabledReason={disabledReasons.backboneGrouping}
                           detailLevel={detailLevel}
                           onSelectDetailLevel={setDetailLevel}
                         />

@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FlowCanvas } from './FlowCanvas';
 import { PANE_WAIT_FRAMES } from './constants';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { PLANNER_DISABLED_COPY } from '../../store/plannerCapabilities';
 import { useAppStore, type AppState } from '../../lib/store';
 import { useDashboardMetrics } from './hooks/useDashboardMetrics';
 import { withSelector } from '../../test-helpers/reactflowMocks';
@@ -1906,6 +1907,64 @@ describe('FlowCanvas — Schreibgeschützte Ansicht (readOnlyShare)', () => {
       }
     }
   });
+
+  it('zeigt am Desktop in Detailplan und Einlinien-Ansicht den Schreibschutz-Hinweis für Hauptstromkreis', () => {
+    const mockStore = vi.mocked(usePlannerStore);
+    const origGetState = usePlannerStore.getState;
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 2047.98px)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          onchange: null,
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    try {
+      for (const planView of ['detail', 'single-line'] as const) {
+        const mockSetBackboneGrouping = vi.fn();
+        const readOnlyState = {
+          ...defaultPlannerStoreState,
+          readOnlyShare: true,
+          viewMode: 'electric',
+          planView,
+          backboneGrouping: true,
+          setBackboneGrouping: mockSetBackboneGrouping,
+        } as unknown as PlannerState;
+
+        mockStore.mockImplementation((selector) => selector(readOnlyState));
+        usePlannerStore.getState = () => readOnlyState;
+
+        const { unmount } = render(<FlowCanvas />);
+
+        fireEvent.click(screen.getByTestId('canvas-display-options'));
+
+        const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+        expect(backboneBtn).toBeDisabled();
+        expect(backboneBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.readOnlyReason);
+        expect(backboneBtn).toHaveAttribute(
+          'aria-label',
+          `Hauptstromkreis — ${PLANNER_DISABLED_COPY.readOnlyReason}`
+        );
+
+        const disabledNote = screen.getByTestId('backbone-grouping-disabled-note');
+        expect(disabledNote).toHaveTextContent(PLANNER_DISABLED_COPY.readOnlyReason);
+        expect(disabledNote).not.toHaveTextContent(PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+
+        fireEvent.click(backboneBtn);
+        expect(mockSetBackboneGrouping).not.toHaveBeenCalled();
+
+        unmount();
+      }
+    } finally {
+      matchMediaSpy.mockRestore();
+      usePlannerStore.getState = origGetState;
+      mockStore.mockImplementation((selector) => selector(defaultPlannerStoreState));
+    }
+  });
 });
 
 describe('FlowCanvas — Kontextmenü', () => {
@@ -2176,6 +2235,54 @@ describe('FlowCanvas — Kontextmenü', () => {
     expect(backboneBtn).toHaveAttribute('title', 'Nur im Detailplan verfügbar');
     fireEvent.click(backboneBtn);
     expect(mockSetBackboneGrouping).not.toHaveBeenCalled();
+  });
+
+  it('zeigt im kompakten Desktop-Darstellungs-Popover der bearbeitbaren Einlinien-Ansicht den Detailplan-Hinweis für Hauptstromkreis', () => {
+    const baseState = (usePlannerStore as unknown as { getState: () => PlannerState }).getState();
+    const mockSetBackboneGrouping = vi.fn();
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(max-width: 2047.98px)',
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          onchange: null,
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+
+    vi.mocked(usePlannerStore).mockImplementation(
+      withSelector({
+        ...baseState,
+        viewMode: 'electric',
+        planView: 'single-line',
+        readOnlyShare: false,
+        setBackboneGrouping: mockSetBackboneGrouping,
+      }) as unknown as typeof usePlannerStore
+    );
+
+    try {
+      render(<FlowCanvas />);
+
+      fireEvent.click(screen.getByTestId('canvas-display-options'));
+
+      const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+      expect(backboneBtn).toBeDisabled();
+      expect(backboneBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+      expect(backboneBtn).toHaveAttribute(
+        'aria-label',
+        `Hauptstromkreis — ${PLANNER_DISABLED_COPY.detailPlanOnlyReason}`
+      );
+      expect(screen.getByTestId('backbone-grouping-disabled-note')).toHaveTextContent(
+        PLANNER_DISABLED_COPY.detailPlanOnlyReason
+      );
+
+      fireEvent.click(backboneBtn);
+      expect(mockSetBackboneGrouping).not.toHaveBeenCalled();
+    } finally {
+      matchMediaSpy.mockRestore();
+    }
   });
 
   it('zeigt die schwebende Anordnungsleiste am Desktop ab 2 ausgewählten Bauteilen und führt Aktionen aus', () => {
