@@ -290,7 +290,7 @@ export function WechselrichterRechner() {
                   key={preset.name}
                   type="button"
                   onClick={() => addAppliance(preset)}
-                  className="border border-rule bg-surface-raised px-2.5 py-1 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                  className="border border-control-border bg-surface-raised px-2.5 py-1 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                 >
                   {preset.label}
                 </button>
