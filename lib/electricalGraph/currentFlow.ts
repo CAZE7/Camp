@@ -2123,9 +2123,6 @@ function runNetFlows(
   //   erreichbaren Lasten Pro-Rata ihrer Versorgungsfähigkeit, gedeckelt auf
   //   ihre eigene Versorgungsfähigkeit (Regel A3).
   if (fixedSources.length > 0) {
-    const totalSupply = fixedSources.reduce((sum, id) => sum + (net.members.get(id)?.supply ?? 0), 0);
-    const totalDemand = sinks.reduce((sum, id) => sum + (net.members.get(id)?.loadDemand ?? 0), 0);
-
     /** Erreicht eine flexible Quelle die Last `sinkId` OHNE Knoten `avoidId`? */
     const hasBypassCache = new Map<string, boolean>();
     const hasBypass = (sinkId: string, avoidId: string): boolean => {
@@ -2158,6 +2155,14 @@ function runNetFlows(
       mandatorySumCache.set(sinkId, total);
       return total;
     };
+
+    const unhandledFixedSources: Array<{
+      sourceId: string;
+      member: NetMember;
+      supply: number;
+      reachable: Array<{ sinkId: string; demand: number; paths: PathResult[] }>;
+    }> = [];
+    const competingSupplyBySink = new Map<string, number>();
 
     for (const sourceId of fixedSources) {
       const member = net.members.get(sourceId);
@@ -2228,10 +2233,7 @@ function runNetFlows(
         }
       }
       if (!handled) {
-        // (a2): eigener Output = min(eigene Versorgung, Pro-Rata-Anteil an der
-        // erreichbaren Netznachfrage); auf die erreichbaren Lasten anteilig nach Nachfrage.
-        const weight = totalSupply > 0 ? supply / totalSupply : 1;
-        let reachableDemand = 0;
+        // (a2): erreichbare Lasten und je Last konkurrierende (a2)-Versorgung sammeln.
         const reachable: Array<{ sinkId: string; demand: number; paths: PathResult[] }> = [];
         for (const sinkId of sinks) {
           if (sinkId === sourceId) continue;
@@ -2245,33 +2247,48 @@ function runNetFlows(
               : { paths: rawPaths, note: null };
           if (restricted.paths.length === 0) continue;
           reachable.push({ sinkId, demand, paths: restricted.paths });
-          reachableDemand += demand;
+          competingSupplyBySink.set(sinkId, (competingSupplyBySink.get(sinkId) ?? 0) + supply);
         }
-        const output = Math.min(supply, weight * Math.min(totalDemand, reachableDemand));
-        if (output <= 1e-9) continue;
         if (reachable.length === 0) {
           notes.push(
             `Quelle „${member.label}“ (${sourceId}) speist weder Batterie noch Last (kein Pfad) — ihr Strom wird nicht eingeordnet.`
           );
           continue;
         }
-        for (const { sinkId, demand, paths } of reachable) {
-          const amount = output * (reachableDemand > 0 ? demand / reachableDemand : 1);
-          if (!(amount > 1e-9)) continue;
-          const isAltAcMode = net.kind === 'ac' && flexibleSources.length > 0 && hasBypass(sinkId, sourceId);
-          applyFlow(
-            net,
-            flows,
-            paths,
-            amount,
-            sourceId,
-            member.label,
-            'source',
-            isAltAcMode ? 'alt-load' : 'load',
-            splitInfo,
-            dataFor
-          );
-        }
+        unhandledFixedSources.push({ sourceId, member, supply, reachable });
+      }
+    }
+
+    for (const { sourceId, member, supply, reachable } of unhandledFixedSources) {
+      // (a2): Pro-Rata je Last nur über die (a2)-Quellen, die diese Last erreichen,
+      // gedeckelt auf die eigene Versorgungsfähigkeit (Regel A3).
+      let totalShare = 0;
+      const shares: Array<{ sinkId: string; share: number; paths: PathResult[] }> = [];
+      for (const { sinkId, demand, paths } of reachable) {
+        const sinkSupply = competingSupplyBySink.get(sinkId) ?? 0;
+        const sinkShare = demand * (sinkSupply > 0 ? supply / sinkSupply : 1);
+        shares.push({ sinkId, share: sinkShare, paths });
+        totalShare += sinkShare;
+      }
+      const output = Math.min(supply, totalShare);
+      if (output <= 1e-9 || totalShare <= 1e-9) continue;
+      const scale = output / totalShare;
+      for (const { sinkId, share, paths } of shares) {
+        const amount = share * scale;
+        if (!(amount > 1e-9)) continue;
+        const isAltAcMode = net.kind === 'ac' && flexibleSources.length > 0 && hasBypass(sinkId, sourceId);
+        applyFlow(
+          net,
+          flows,
+          paths,
+          amount,
+          sourceId,
+          member.label,
+          'source',
+          isAltAcMode ? 'alt-load' : 'load',
+          splitInfo,
+          dataFor
+        );
       }
     }
   }
