@@ -47,7 +47,7 @@ describe('lib/seo/previewImages', () => {
       height: 630,
       alt: '12V-Planer — Schaltplan im Vollbild mit Bauteilkatalog und Zeichenfläche',
     };
-    const page = { path: '/planer/', ogImage };
+    const page = { path: '/pruefseite-ohne-pin/', ogImage };
     expect(pinCardsForPath(page.path)).toEqual([]);
 
     const preview = previewImagesForPage(page);
