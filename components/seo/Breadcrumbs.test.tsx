@@ -64,4 +64,24 @@ describe('Breadcrumbs', () => {
     expect(nav.querySelector('a.sm\\:hidden')).toBeNull();
     expect(within(nav).getByText('Startseite')).toHaveAttribute('aria-current', 'page');
   });
+
+  it('applies WCAG 2.2 SC 2.5.8 minimum target-size classes to mobile and desktop links', () => {
+    render(<Breadcrumbs items={TRAIL} />);
+
+    const nav = screen.getByRole('navigation', { name: 'Pfad' });
+    const mobileBackLink = Array.from(nav.querySelectorAll('a')).find((link) =>
+      link.className.includes('sm:hidden')
+    );
+    expect(mobileBackLink).toHaveClass('inline-flex', 'min-h-11', 'min-w-6', 'items-center');
+
+    const list = within(nav).getByRole('list');
+    const desktopLinks = within(list).getAllByRole('link');
+    expect(desktopLinks).toHaveLength(2);
+    for (const link of desktopLinks) {
+      expect(link).toHaveClass('inline-flex', 'min-h-9', 'min-w-6', 'items-center');
+    }
+
+    const current = within(list).getByText('Wechselrichter-Größe berechnen');
+    expect(current).toHaveClass('inline-flex', 'min-h-9', 'items-center');
+  });
 });

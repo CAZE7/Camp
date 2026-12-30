@@ -1880,3 +1880,74 @@ test.describe('WCAG 2.2 SC 3.3.1 / 1.4.10: BoundedField-Fehlermeldungen auf /too
     });
   }
 });
+
+test.describe('WCAG 2.2 SC 2.5.8: Breadcrumbs Target Size im gescrollten Zustand', () => {
+  const BREADCRUMB_ROUTES = [
+    '/rechner/ladebooster/',
+    '/rechner/batteriekapazitaet/',
+    '/beispiele/wochenend-camper/',
+  ] as const;
+
+  const VIEWPORTS = [
+    { name: 'Desktop 1280x800', width: 1280, height: 800, project: 'desktop-1440', minHeight: 24 },
+    { name: 'Mobile 375x812', width: 375, height: 812, project: 'mobile-375', minHeight: 44 },
+  ] as const;
+
+  for (const vp of VIEWPORTS) {
+    for (const route of BREADCRUMB_ROUTES) {
+      test(`${route} erfüllt wcag22aa target-size bei ${vp.name} (scrollY = 10)`, async ({
+        page,
+      }, testInfo) => {
+        test.skip(
+          testInfo.project.name !== vp.project,
+          `Breadcrumbs target-size für ${vp.name} läuft gezielt im Projekt ${vp.project}.`
+        );
+
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto(route, { waitUntil: 'load' });
+        await expect(page.locator('body')).not.toBeEmpty();
+
+        const breadcrumbNav = page.getByRole('navigation', { name: 'Pfad' });
+        await expect(breadcrumbNav).toBeVisible();
+
+        const visibleLinks = breadcrumbNav.locator('a:visible');
+        const linkCount = await visibleLinks.count();
+        expect(linkCount, `${route} (${vp.name}): sichtbare Breadcrumb-Links erwartet`).toBeGreaterThan(0);
+
+        for (let i = 0; i < linkCount; i += 1) {
+          const box = await visibleLinks.nth(i).boundingBox();
+          expect(box, `${route} (${vp.name}): Link #${i} ohne BoundingBox`).not.toBeNull();
+          expect(
+            box!.width,
+            `${route} (${vp.name}): Breadcrumb-Link #${i} schmaler als 24px (${box!.width}px)`
+          ).toBeGreaterThanOrEqual(24);
+          expect(
+            box!.height,
+            `${route} (${vp.name}): Breadcrumb-Link #${i} niedriger als ${vp.minHeight}px (${box!.height}px)`
+          ).toBeGreaterThanOrEqual(vp.minHeight);
+        }
+
+        await page.evaluate(() => window.scrollTo(0, 10));
+        await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThanOrEqual(10);
+
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag22aa'])
+          .withRules(['target-size'])
+          .analyze();
+        const targetSizeViolations = results.violations.filter((v) => v.id === 'target-size');
+
+        expect(
+          targetSizeViolations,
+          targetSizeViolations
+            .map(
+              (v) =>
+                `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                  .map((n) => `${String(n.target).slice(0, 120)}: ${n.failureSummary ?? ''}`)
+                  .join('\n  → ')}`
+            )
+            .join('\n')
+        ).toEqual([]);
+      });
+    }
+  }
+});

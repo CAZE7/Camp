@@ -23,24 +23,27 @@ export function Breadcrumbs({ items }: { items: readonly Crumb[] }) {
       {parent && (
         <Link
           href={parent.path}
-          className="inline-flex items-center gap-2 text-sm text-ink-soft transition-colors hover:text-ink sm:hidden"
+          className="inline-flex min-h-11 min-w-6 items-center gap-2 text-sm text-ink-soft transition-colors hover:text-ink sm:hidden"
         >
           <span aria-hidden="true">←</span>
           <span>{parent.name}</span>
         </Link>
       )}
-      <ol className="hidden flex-wrap items-center gap-2 text-sm text-ink-soft sm:flex">
+      <ol className="hidden flex-wrap items-center gap-x-2 gap-y-0 text-sm text-ink-soft sm:flex">
         {items.map((item, index) => {
           const isCurrent = index === items.length - 1;
           return (
             <li key={item.path} className="flex items-center gap-2">
               {index > 0 && <span aria-hidden="true">/</span>}
               {isCurrent ? (
-                <span aria-current="page" className="text-ink">
+                <span aria-current="page" className="inline-flex min-h-9 items-center text-ink">
                   {item.name}
                 </span>
               ) : (
-                <Link href={item.path} className="underline-offset-2 hover:text-ink hover:underline">
+                <Link
+                  href={item.path}
+                  className="inline-flex min-h-9 min-w-6 items-center underline-offset-2 hover:text-ink hover:underline"
+                >
                   {item.name}
                 </Link>
               )}

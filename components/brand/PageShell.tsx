@@ -69,7 +69,7 @@ export function PageShell({
       <SiteHeader />
       {breadcrumbs && breadcrumbs.length > 0 && (
         <div className="border-b border-rule bg-surface-panel">
-          <div className="mx-auto w-full max-w-5xl px-5 py-2">
+          <div className="mx-auto w-full max-w-5xl px-5">
             <Breadcrumbs items={breadcrumbs} />
           </div>
         </div>
