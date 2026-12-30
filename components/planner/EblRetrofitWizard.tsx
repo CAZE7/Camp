@@ -45,13 +45,6 @@ import {
   type EblTrennrelaisMode,
 } from './onboardingPlanBuilder';
 
-export const OPEN_EBL_WIZARD_EVENT = 'open-ebl-wizard';
-
-export function openEblRetrofitWizard(): void {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(OPEN_EBL_WIZARD_EVENT));
-}
-
 export type EblWizardStep = 1 | 2 | 3 | 4;
 
 const EBL_WIZARD_STEPS: readonly { step: EblWizardStep; title: string; mobileLabel: string }[] = [

@@ -57,7 +57,7 @@ import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { confirmDeleteSelection, executePlannerEditCommand } from '../utils/editCommands';
-import { requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
+import { openEblRetrofitWizard, requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import { requestProjectImportChoice } from '../../ui/projectImportEvents';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
@@ -68,7 +68,6 @@ import { parsePlannerProject, projectFileName, serializePlannerProject } from '.
 import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { isStarterPlan, PLANNER_TEMPLATES } from '../templates';
-import { openEblRetrofitWizard } from '../EblRetrofitWizard';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import { ALIGN_ACTIONS, DISTRIBUTE_ACTIONS } from '../ui/SelectionArrangeBar';
 import type { ValidationWarning } from './useLiveValidation';
