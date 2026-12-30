@@ -889,4 +889,23 @@ describe('KabelplanDrawer', () => {
     const descRows = screen.getAllByTestId(/^kabelplan-row-/);
     expect(descRows[0]).toHaveAttribute('data-testid', 'kabelplan-row-e-ac-ok');
   });
+
+  it('reserviert mindestens 960 px Tabellenbreite und 172 px für die Verbindung-Spalte auf Desktop und lässt die Tabelle im phoneSheet-Modus weg', () => {
+    const { unmount } = render(<KabelplanDrawer />);
+
+    const scrollContainer = screen.getByTestId('kabelplan-scroll-container');
+    expect(scrollContainer).toHaveClass('overflow-auto');
+
+    const table = screen.getByRole('table', { name: 'Kabelplan' });
+    expect(table).toHaveClass('w-full', 'min-w-[960px]', 'table-fixed');
+
+    const connectionHeader = screen.getByRole('columnheader', { name: /Verbindung/ });
+    expect(connectionHeader).toHaveClass('min-w-[172px]');
+
+    unmount();
+
+    render(<KabelplanDrawer phoneSheet />);
+    expect(screen.queryByRole('table', { name: 'Kabelplan' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('kabelplan-card-list')).toBeInTheDocument();
+  });
 });

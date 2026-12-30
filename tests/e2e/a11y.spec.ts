@@ -2028,3 +2028,104 @@ test.describe('WCAG 2.2 SC 2.5.3: Label in Name für kompakte Werkzeugleiste (10
     });
   }
 });
+
+test.describe('WCAG 2.2 SC 2.5.8: Kabelplan-Desktop-Tabelle hält 960 px Mindestbreite und 172 px für Verbindung', () => {
+  const VIEWPORTS = [
+    { name: '1280x800', width: 1280, height: 800 },
+    { name: '1024x768', width: 1024, height: 768 },
+  ] as const;
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const vp of VIEWPORTS) {
+      test(`Kabelplan erfüllt target-size und Verbindung >= 172 px bei ${vp.name} (${colorScheme})`, async ({
+        page,
+      }, testInfo) => {
+        test.skip(
+          testInfo.project.name !== 'desktop-1440',
+          'Kabelplan-Desktop-Tabellenprüfung läuft gezielt im Projekt desktop-1440.'
+        );
+
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto('/planer/', { waitUntil: 'load' });
+        await expect(page.getByTestId('planner-shell')).toBeVisible({ timeout: 30_000 });
+        const dialog = page.getByRole('dialog');
+        await dialog
+          .first()
+          .waitFor({ state: 'visible', timeout: 8_000 })
+          .catch(() => undefined);
+        if ((await dialog.count()) > 0) {
+          await dialog.getByRole('button', { name: 'Dialog schließen' }).click();
+        }
+        await expect(
+          page.locator('.react-flow__node:not(.react-flow__node-backboneGroup)').first()
+        ).toBeVisible({ timeout: 15_000 });
+
+        await page.getByTestId('action-kabelplan').click();
+        const drawer = page.getByTestId('kabelplan-drawer');
+        await expect(drawer).toBeVisible();
+
+        const table = drawer.getByRole('table', { name: 'Kabelplan' });
+        await expect(table).toBeVisible();
+
+        const scrollContainer = drawer.getByTestId('kabelplan-scroll-container');
+        const scrollMetrics = await scrollContainer.evaluate((el) => ({
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        }));
+        expect(scrollMetrics.scrollWidth).toBeGreaterThanOrEqual(960);
+
+        const tableBox = await table.boundingBox();
+        expect(tableBox, 'Kabelplan-Tabelle ohne BoundingBox').not.toBeNull();
+        expect(tableBox!.width).toBeGreaterThanOrEqual(960);
+
+        const connectionHeader = table.getByRole('columnheader', { name: /Verbindung/ });
+        const connectionBox = await connectionHeader.boundingBox();
+        expect(connectionBox, 'Verbindung-Spaltenkopf ohne BoundingBox').not.toBeNull();
+        expect(connectionBox!.width).toBeGreaterThanOrEqual(172);
+
+        const pageOverflow = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        }));
+        expect(
+          pageOverflow.scrollWidth,
+          `Seitenüberlauf bei ${vp.name} (${colorScheme}): ${pageOverflow.scrollWidth}px > ${pageOverflow.clientWidth}px`
+        ).toBeLessThanOrEqual(pageOverflow.clientWidth);
+
+        const pageWcag22Results = await new AxeBuilder({ page })
+          .withTags(['wcag22aa'])
+          .exclude('.react-flow')
+          .analyze();
+
+        const targetSizeViolations = pageWcag22Results.violations.filter((v) => v.id === 'target-size');
+        expect(
+          targetSizeViolations,
+          targetSizeViolations
+            .map((v) => `${v.id}: ${v.nodes.map((n) => n.failureSummary ?? String(n.target)).join(' | ')}`)
+            .join('\n')
+        ).toEqual([]);
+
+        const drawerResults = await new AxeBuilder({ page })
+          .include('[data-testid="kabelplan-drawer"]')
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+
+        const blocking = drawerResults.violations.filter(
+          (v) => v.impact === 'critical' || v.impact === 'serious'
+        );
+        expect(
+          blocking,
+          blocking
+            .map(
+              (v) =>
+                `${v.id} (${v.impact}): ${v.help}\n  → ${v.nodes
+                  .map((n) => String(n.target).slice(0, 120))
+                  .join('\n  → ')}`
+            )
+            .join('\n')
+        ).toEqual([]);
+      });
+    }
+  }
+});
