@@ -1146,3 +1146,97 @@ describe('Polarisierter Solar-Graph — Zweileiter-PV-Kreise (PV+ und PV-)', () 
     expect(unassignedModel.byEdgeId.get('e-in-p')?.operatingCurrent).toBeNull();
   });
 });
+
+describe('DC-DC-Wandler — Handle-vor-Richtung für Seitenklassifikation und AMP-001', () => {
+  it.each(['forward', 'reversed', 'mixed'] as const)(
+    'DC-DC 12 V → 25,6 V (30 A, 90 %): Orientierung "%s" hält 71,11 A Starterstrom, 30,00 A Hausstrom und AMP-001-Verstöße invariant',
+    (orientation) => {
+      const nodes: PlanNode[] = [
+        node('starter', 'battery', {
+          label: 'Starter 12V',
+          role: 'starter',
+          nominalVoltage: 12,
+          capacity: 80,
+          chemistry: 'AGM',
+        }),
+        node('dcdc', 'dcdcCharger', {
+          label: 'Booster 12/24',
+          amps: 30,
+          efficiency: 90,
+        }),
+        node('house', 'battery', {
+          label: 'Aufbau 24V',
+          role: 'house',
+          nominalVoltage: 25.6,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+        }),
+      ];
+
+      const inRev = orientation === 'reversed' || orientation === 'mixed';
+      const outRev = orientation === 'reversed';
+
+      const starterCableData = {
+        edgeDomain: 'DC_12V',
+        length: 2,
+        crossSection: 10,
+        fuseSize: 35,
+        fuseType: 'midi',
+        fuseOffset: 0.15,
+      };
+      const houseCableData = {
+        edgeDomain: 'DC_12V',
+        length: 2,
+        crossSection: 10,
+        fuseSize: 40,
+        fuseType: 'midi',
+        fuseOffset: 0.15,
+      };
+      const negCableData = {
+        edgeDomain: 'DC_12V',
+        length: 2,
+        crossSection: 10,
+      };
+
+      const edges: PlanEdge[] = [
+        inRev
+          ? edge('e-in-p', 'dcdc', 'starter', 'dc_in_plus', 'plus', starterCableData)
+          : edge('e-in-p', 'starter', 'dcdc', 'plus', 'dc_in_plus', starterCableData),
+        inRev
+          ? edge('e-in-m', 'dcdc', 'starter', 'dc_in_minus', 'minus', negCableData)
+          : edge('e-in-m', 'starter', 'dcdc', 'minus', 'dc_in_minus', negCableData),
+        outRev
+          ? edge('e-out-p', 'house', 'dcdc', 'plus', 'dc_out_plus', houseCableData)
+          : edge('e-out-p', 'dcdc', 'house', 'dc_out_plus', 'plus', houseCableData),
+        outRev
+          ? edge('e-out-m', 'house', 'dcdc', 'minus', 'dc_out_minus', negCableData)
+          : edge('e-out-m', 'dcdc', 'house', 'dc_out_minus', 'minus', negCableData),
+      ];
+
+      const currents = getCableCurrents(nodes, edges);
+      expect(currents.byEdgeId.get('e-in-p')?.operatingCurrent).toBeCloseTo(71.11, 2);
+      expect(currents.byEdgeId.get('e-in-m')?.operatingCurrent).toBeCloseTo(71.11, 2);
+      expect(currents.byEdgeId.get('e-out-p')?.operatingCurrent).toBeCloseTo(30.0, 2);
+      expect(currents.byEdgeId.get('e-out-m')?.operatingCurrent).toBeCloseTo(30.0, 2);
+
+      const report = verifyPlan({ nodes, edges });
+      const starterPlusAmp001 = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-001-ib-in-iz' &&
+          ev.severity === 'CRITICAL_SAFETY' &&
+          ev.kind === 'VIOLATION' &&
+          ev.entity.id === 'e-in-p'
+      );
+      expect(starterPlusAmp001).toHaveLength(2);
+
+      const starterMinusAmp001 = report.events.filter(
+        (ev) =>
+          ev.ruleId === 'AMP-001-ib-in-iz' &&
+          ev.severity === 'CRITICAL_SAFETY' &&
+          ev.kind === 'VIOLATION' &&
+          ev.entity.id === 'e-in-m'
+      );
+      expect(starterMinusAmp001).toHaveLength(1);
+    }
+  );
+});

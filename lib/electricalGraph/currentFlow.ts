@@ -76,8 +76,10 @@ import { compareIds } from '../sortOrder';
 import { isInterlockedTransferSwitch } from './acSystem';
 import { deriveBatteryBanks, type BatteryBankModel } from './batteryBank';
 import {
+  classifyConverterHandleSide,
   resolveDcdcSideVoltages,
   resolveDcVoltageIslands,
+  type ConverterSide,
   type DcVoltageIslandModel,
 } from './dcVoltageIslands';
 
@@ -362,12 +364,15 @@ interface FlowNet {
   /** Kanten-ID → Endpunkte (Netzknoten). */
   endpoints: Map<string, { from: string; to: string }>;
   /**
-   * Kanten-ID → Plan-Knoten der beiden Enden. Damit ist entscheidbar, ob ein
-   * Kabel an der EIN- oder AUSGANGSSEITE eines Wandlers hängt (Auftrag
-   * Phase 3) — der Plan zeichnet Leitungen immer von der Quell- zur
-   * Zielseite (`source`/`target` der Kante).
+   * Kanten-ID → Plan-Knoten und Handle-IDs der beiden Enden. Damit ist
+   * entscheidbar, ob ein Kabel an der EIN- oder AUSGANGSSEITE eines Wandlers
+   * hängt (Auftrag Phase 3) — explizite Handle-IDs (`dc_in_*`, `dc_out_*`,
+   * `ac_in`, `ac_out`) haben Vorrang vor der Kantenrichtung (`source`/`target`).
    */
-  planEnds: Map<string, { source: string; target: string }>;
+  planEnds: Map<
+    string,
+    { source: string; target: string; sourceHandle: string | null; targetHandle: string | null }
+  >;
 }
 
 interface BatteryString {
@@ -1138,7 +1143,10 @@ function buildFlowNet(
     Array<{ edgeId: string; other: string; fromHandle: string | null; toHandle: string | null }>
   >();
   const endpoints = new Map<string, { from: string; to: string }>();
-  const planEnds = new Map<string, { source: string; target: string }>();
+  const planEnds = new Map<
+    string,
+    { source: string; target: string; sourceHandle: string | null; targetHandle: string | null }
+  >();
 
   const memberFor = (node: Node, kind: NetKind): NetMember => {
     const type = node.type ?? '';
@@ -1463,7 +1471,12 @@ function buildFlowNet(
 
     cables.push({ edgeId: edge.id, from: sourceMember.nodeId, to: targetMember.nodeId });
     endpoints.set(edge.id, { from: sourceMember.nodeId, to: targetMember.nodeId });
-    planEnds.set(edge.id, { source: sourceNode.id, target: targetNode.id });
+    planEnds.set(edge.id, {
+      source: sourceNode.id,
+      target: targetNode.id,
+      sourceHandle: edge.sourceHandle ?? null,
+      targetHandle: edge.targetHandle ?? null,
+    });
     const adjA = adjacency.get(sourceMember.nodeId) ?? [];
     adjA.push({
       edgeId: edge.id,
@@ -1970,16 +1983,33 @@ const DIRECTED_CONVERTER_TYPES = new Set([
   'dcdcCharger',
 ]);
 
+function edgeMatchesConverterSide(
+  ends: {
+    source: string;
+    target: string;
+    sourceHandle: string | null;
+    targetHandle: string | null;
+  },
+  nodeId: string,
+  expectedSide: ConverterSide
+): boolean {
+  if (ends.target === nodeId && classifyConverterHandleSide(ends.targetHandle, 'target') === expectedSide) {
+    return true;
+  }
+  if (ends.source === nodeId && classifyConverterHandleSide(ends.sourceHandle, 'source') === expectedSide) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Beschränkt die Pfade eines Wandler-Bauteils auf seine EIN- bzw.
  * AUSGANGSSEITE (Auftrag Phase 3).
  *
- * Der Plan zeichnet jede Leitung von einem Quell- zu einem Zielhandle. Für
- * einen Wandler gilt damit:
- *   - Der Lastbezug (Eingang) läuft über Kabel, an deren ZIEL der Wandler
- *     hängt (`planEnds.target === node`).
- *   - Die Speisung (Ausgang) läuft über Kabel, an deren QUELLE der Wandler
- *     hängt (`planEnds.source === node`).
+ * Explizite Wandler-Handles (`dc_in_*`, `ac_in` → Eingang; `dc_out_*`,
+ * `ac_out` → Ausgang) haben Vorrang vor der Kantenrichtung. Für generische
+ * Handles (`plus`, `minus`, `null`) fällt die Zuordnung auf `planEnds.target`
+ * (Eingang) bzw. `planEnds.source` (Ausgang) zurück.
  *
  * Ohne diese Trennung wäre „Wandler“ nur ein Knoten im Netz, und ein
  * Leistungsfluss könnte über die falsche Seite geführt werden — genau der
@@ -2003,12 +2033,13 @@ function restrictToConverterSide(
     return { paths: [...paths], note: null };
   }
   const nodeId = member.node;
+  const expectedSide: ConverterSide = role === 'sink' ? 'input' : 'output';
   const matchesSide = (path: PathResult): boolean => {
     const first = path.edges[0];
     if (first === undefined) return false;
     const ends = net.planEnds.get(first);
     if (!ends) return false;
-    return role === 'sink' ? ends.target === nodeId : ends.source === nodeId;
+    return edgeMatchesConverterSide(ends, nodeId, expectedSide);
   };
   const preferred = paths.filter(matchesSide);
   if (preferred.length === 0) {
@@ -2316,9 +2347,13 @@ function undeterminedEdge(net: FlowNet, edgeId: string): boolean {
       !((sinkMember.nodeType === 'inverter' || sinkMember.nodeType === 'powerstation') && net.kind !== 'ac')
     ) {
       const incidentEdges = net.adjacency.get(sinkId) ?? [];
-      const hasInputEdge = incidentEdges.some((e) => net.planEnds.get(e.edgeId)?.target === sinkMember.node);
+      const isInputEdge = (eid: string): boolean => {
+        const ends = net.planEnds.get(eid);
+        return ends !== undefined && edgeMatchesConverterSide(ends, sinkMember.node, 'input');
+      };
+      const hasInputEdge = incidentEdges.some((e) => isInputEdge(e.edgeId));
       if (hasInputEdge || (sinkMember.nodeType === 'powerstation' && net.kind === 'ac')) {
-        allowFirstEdge = (eid: string) => net.planEnds.get(eid)?.target === sinkMember.node;
+        allowFirstEdge = isInputEdge;
       }
     }
     const isTarget = (nodeId: string): boolean => nodeId !== sinkId && isSource(nodeId);
