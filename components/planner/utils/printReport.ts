@@ -14,7 +14,8 @@
  *    Modellgrenzen und den Hinweis, dass dies keine normative Abnahme ist.
  */
 import { formatFixedComma } from '../../nodes/formatNumber';
-import type { BomData } from './bom';
+import { WATER_PRINT_DISCLAIMER, WATER_PRINT_PLAN_SCOPE_NOTE } from '../../../lib/water/verificationScope';
+import type { BomData, ForumMarkdownWarning } from './bom';
 import {
   componentTypeInfo,
   formatCrossSectionDe,
@@ -65,6 +66,8 @@ export interface PrintReportInput {
    * neben einen Elektrik-Prüfbericht stellt und beide für geprüft hält.
    */
   planViewMode?: 'electric' | 'water';
+  /** Offene Hydraulik- und Frostschutzbefunde im Wassermodus (aus demselben Snapshot). */
+  waterWarnings?: readonly ForumMarkdownWarning[];
 }
 
 export interface PlanImageInput {
@@ -87,8 +90,7 @@ export function escapeHtml(value: string): string {
 const DISCLAIMER =
   'Dieser Bericht ist eine Software-Auswertung des Planungsstands. Er ersetzt keine Prüfung durch eine qualifizierte Elektrofachkraft, keine normative Abnahme und keine Herstellerfreigabe. Offene Angaben und Modellgrenzen sind unten ausgewiesen.';
 
-const WATER_DISCLAIMER =
-  'Dieser Bericht ist eine Planungsübersicht für das Wasser-Gewerk. Er enthält keine fachliche Hydraulik- oder Trinkwasserprüfung — Druck, Durchfluss, Leitungsquerschnitte und Trinkwasserhygiene sind nach Herstellerangaben selbst auszulegen und zu prüfen.';
+const WATER_DISCLAIMER = WATER_PRINT_DISCLAIMER;
 
 function statusBlock(assessment: ReleaseAssessment): string {
   const cls = assessment.status === 'gesperrt' ? 'status status-blocked' : 'status';
@@ -103,6 +105,36 @@ function blockersBlock(assessment: ReleaseAssessment): string {
   return `<section>
     <h2>Kritische Befunde (sperren das Dokument)</h2>
     <ul>${assessment.blockers.map((message) => `<li>${escapeHtml(message)}</li>`).join('')}</ul>
+  </section>`;
+}
+
+function waterFindingsBlock(warnings: readonly ForumMarkdownWarning[] | undefined): string {
+  if (!warnings || warnings.length === 0) return '';
+  const critical = warnings.filter((w) => w.severity === 'critical' || w.severity === 'error');
+  const warning = warnings.filter((w) => w.severity === 'warning');
+  const info = warnings.filter(
+    (w) => w.severity !== 'critical' && w.severity !== 'error' && w.severity !== 'warning'
+  );
+  const renderGroup = (heading: string, badge: string, items: readonly ForumMarkdownWarning[]): string => {
+    if (items.length === 0) return '';
+    const rows = items
+      .map(
+        (item) =>
+          `<li><strong>[${escapeHtml(badge)}]</strong> ${escapeHtml(toPlainGerman(item.message))}</li>`
+      )
+      .join('');
+    return `<h3>${escapeHtml(heading)}</h3><ul>${rows}</ul>`;
+  };
+  const groups = [
+    renderGroup('Kritische Befunde', 'KRITISCH', critical),
+    renderGroup('Warnungen', 'WARNUNG', warning),
+    renderGroup('Hinweise', 'HINWEIS', info),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return `<section>
+    <h2>Prüfhinweise (Wasserplan)</h2>
+    ${groups}
   </section>`;
 }
 
@@ -347,7 +379,7 @@ function planImageBlock(
       ? 'Übersicht der geplanten Wasserinstallation'
       : 'Schaltplan der geplanten Elektroinstallation';
     const scopeNote = isWater
-      ? '<p class="meta">Übersicht der geplanten Wasserinstallation (ohne fachliche Hydraulikprüfung).</p>'
+      ? `<p class="meta">${escapeHtml(WATER_PRINT_PLAN_SCOPE_NOTE)}</p>`
       : '<p class="meta">Aufnahme desselben Planstands wie Stückliste und Prüfbericht.</p>';
     return `<section class="plan-sheet">
     <h2>${escapeHtml(heading)}</h2>
@@ -380,9 +412,12 @@ export function buildPrintReportHtml(input: PrintReportInput): string {
   const body = isWater
     ? [
         statusBlock(assessment),
+        waterFindingsBlock(input.waterWarnings),
         planImageBlock(input.planImage, input.planImageError, 'water'),
         bomBlock(bom),
-      ].join('\n')
+      ]
+        .filter(Boolean)
+        .join('\n')
     : [
         statusBlock(assessment),
         blockersBlock(assessment),

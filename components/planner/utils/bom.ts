@@ -42,7 +42,12 @@ import {
 import type { PlannerError } from '../../../lib/planner/plannerError';
 import { PX_PER_METER, volts } from '../../../lib/units';
 import { getSystemVoltage, isStarterBatteryNode } from '../../../lib/vde-standards';
-import { resolveWaterPipeType, WATER_PIPE_TYPE_LABELS, type WaterPipeType } from '../../../lib/water';
+import {
+  resolveWaterPipeType,
+  WATER_PIPE_TYPE_LABELS,
+  WATER_VERIFICATION_SCOPE_SHORT,
+  type WaterPipeType,
+} from '../../../lib/water';
 import type { CableEdgeData } from '../../edges/CableEdge';
 import { getCableRoute } from '../../edges/utils/cableRouteStore';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
@@ -1653,14 +1658,17 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
   const isWater = options.viewMode === 'water';
   const warnings = options.warnings ?? [];
   const criticalCount = warnings.filter((w) => w.severity === 'critical' || w.severity === 'error').length;
-  const isDraft = !isWater && (options.hasCriticalFindings === true || criticalCount > 0);
+  const isDraft = options.hasCriticalFindings === true || criticalCount > 0;
   const lines: string[] = [];
 
   if (isWater) {
-    lines.push('### Camper-Wasserplan');
-    lines.push(
-      '> **Hinweis:** Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach Herstellerangaben selbst auslegen.'
-    );
+    lines.push(isDraft ? '### Camper-Wasserplan (Entwurf)' : '### Camper-Wasserplan');
+    if (isDraft) {
+      lines.push(
+        '> **Entwurf:** Der Wasserplan enthält noch offene kritische Befunde — bitte vor der Umsetzung prüfen.'
+      );
+    }
+    lines.push(`> **Hinweis:** ${WATER_VERIFICATION_SCOPE_SHORT}`);
   } else {
     lines.push(isDraft ? '### Camper-Elektrikplan (Entwurf)' : '### Camper-Elektrikplan');
     if (isDraft) {

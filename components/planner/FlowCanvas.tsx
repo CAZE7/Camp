@@ -40,6 +40,7 @@ import {
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { resolvePlannerDisabledReasons, selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { handleDomain, type HandleType } from '../../lib/domain/handleDomains';
+import { WATER_VERIFICATION_SCOPE_LONG } from '../../lib/water/verificationScope';
 import { FloatingMetricsCard } from './ui/FloatingMetricsCard';
 import { SelectionArrangeBar } from './ui/SelectionArrangeBar';
 import { useSequentialTapConnect } from './hooks/useSequentialTapConnect';
@@ -1842,12 +1843,11 @@ export function FlowCanvas() {
               ? 'Starte mit dem Frischwassertank'
               : 'Keine Bauteile im geteilten Wasserplan'
           }
-          // AUD-019: Der Wassermodus ist eine Zeichenfläche ohne Fachprüfung.
-          // Das muss hier stehen, nicht nur im Prüfbericht — sonst wirkt er
-          // wie der geprüfte Elektrik-Teil.
+          // Prüfumfang des Wassermodus aus zentraler Quelle, konsistent zu
+          // Hilfe-Drawer, Stückliste, Forum-Export und Druckbericht.
           description={
             capabilities.canMutatePlan
-              ? 'Dein Wassersystem beginnt beim Frischwassertank. Danach folgen Pumpe, Filter und Entnahmestellen. Der Wasserplan wird nicht fachlich geprüft: Druck, Durchfluss und Schlauchquerschnitte legst du selbst aus. Die Prüfregeln des Planers gelten für die Elektrik.'
+              ? `Dein Wassersystem beginnt beim Frischwassertank. Danach folgen Pumpe, Filter und Entnahmestellen. ${WATER_VERIFICATION_SCOPE_LONG}`
               : 'Dieser schreibgeschützte Plan enthält aktuell keine Bauteile im Wasserplan.'
           }
           actionLabel={capabilities.canMutatePlan ? 'Frischwassertank hinzufügen' : undefined}

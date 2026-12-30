@@ -4,6 +4,7 @@ import { formatFixedComma } from '@/components/nodes/formatNumber';
 import { Button } from '@/components/ui/button';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
 import { usePlannerStore } from '../../store/usePlannerStore';
+import { WATER_VERIFICATION_SCOPE_SHORT } from '../../lib/water/verificationScope';
 import type { PlanView } from '../../store/slices/types';
 import { ChevronDown, ClipboardCopy, FileCode2, FileSpreadsheet, Printer } from 'lucide-react';
 import { verificationReportFor } from './utils/verificationWarnings';
@@ -362,6 +363,7 @@ export function BOMModal() {
       planImage,
       planImageError,
       planViewMode: capturedViewMode,
+      waterWarnings: capturedViewMode === 'water' ? snapshot.warnings : undefined,
     });
     setReportBusy(false);
     if (!openPrintReport(html, printWindow)) {
@@ -838,7 +840,7 @@ export function BOMModal() {
         <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
           {generatedTimestamp ? `Stand: ${generatedTimestamp} · ` : ''}
           {isWater
-            ? 'Planungshilfe ohne fachliche Hydraulikprüfung — Druck, Durchfluss, Leitungsquerschnitte und Trinkwasserhygiene bitte nach Herstellerangaben selbst auslegen und prüfen.'
+            ? WATER_VERIFICATION_SCOPE_SHORT
             : 'Planungshilfe nach technischen Richtwerten — ersetzt vor Inbetriebnahme (insbesondere bei 230 V nach DIN VDE 0100-721 und Lithium-Hochstromkreisen) keine Prüfung durch eine Elektrofachkraft.'}
         </p>
       </div>
