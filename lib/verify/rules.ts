@@ -27,6 +27,8 @@
  * die Einschränkung in `limitation`.
  */
 
+import { EBL_TRENNRELAIS_MODES } from '../domain/electroblock';
+import { RCD_SELECTIVITY_RATIO_HEURISTIC } from './physics';
 import {
   VERIFICATION_PROFILES,
   type InstallationContext,
@@ -68,6 +70,9 @@ export interface RuleSpec {
 
 const ALL_CONTEXTS: readonly InstallationContext[] = ['VEHICLE', 'MARINE', 'STATIONARY'];
 const CRAFT_CONTEXTS: readonly InstallationContext[] = ['VEHICLE', 'MARINE'];
+const PASSING_EBL_TRENNRELAIS_MODES = EBL_TRENNRELAIS_MODES.filter((mode) => mode !== 'active')
+  .map((mode) => `'${mode}'`)
+  .join(', ');
 
 /**
  * Die vollständige Regelmatrix. Reihenfolge = Pass-Reihenfolge; innerhalb
@@ -314,9 +319,9 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'DERIVED',
-    formalTest: '∀ ebl ∈ EBL: (hasInternalTrennrelais(ebl) ∧ ¬trennrelaisDisabled(ebl)) ⇒ ¬∃ booster ∈ DC_DC',
+    formalTest: `∀ ebl ∈ EBL: (hasInternalTrennrelais(ebl) ∧ ¬trennrelaisDisabled(ebl) ∧ trennrelaisMode = 'active') ⇒ ¬∃ booster ∈ DC_DC (trennrelaisMode ∈ {${PASSING_EBL_TRENNRELAIS_MODES}} bestehen)`,
     abortCriterion:
-      'Aktives internes EBL-Trennrelais bei vorhandenem DC-DC-Ladebooster → FAIL (CRITICAL_SAFETY: Rückstrom-/Parallelschleife)',
+      "Aktives internes EBL-Trennrelais (trennrelaisMode = 'active', nicht stillgelegt/eingeschleift) bei vorhandenem DC-DC-Ladebooster → FAIL (CRITICAL_SAFETY: Rückstrom-/Parallelschleife)",
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
@@ -414,14 +419,16 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     clause: null,
     provenance: 'VERIFIED_DATASHEET',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: '∀ Schutzorgan: U_max,DC ≥ U_sys ∧ I_cn(U_sys) ≥ I_k(fuseOffset)',
-    abortCriterion: '∃ Schutzorgan mit U_max,DC < U_sys ∨ I_cn < I_k → FAIL (CRITICAL_SAFETY)',
+    formalTest:
+      '∀ Schutzorgan: U_max,DC ≥ U_sys ∧ (fuseType gesetzt ⇒ isFuseTypeRatedForCurrent(fuseType, I_n)) ∧ I_cn(U_sys) ≥ I_k(fuseOffset)',
+    abortCriterion:
+      '∃ Schutzorgan mit U_max,DC < U_sys ∨ (fuseType gesetzt ∧ ¬isFuseTypeRatedForCurrent(fuseType, I_n)) ∨ I_cn < I_k → FAIL (CRITICAL_SAFETY)',
     severity: 'CRITICAL_SAFETY',
     defaultKind: 'VIOLATION',
     profile: 'NORM_CORE',
     contexts: ALL_CONTEXTS,
     limitation:
-      'I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Datenblattwerte des konkreten Produkts (`fuseBreakingCapacity`, `fuseMaxVoltageV`) schlagen die Tabelle.',
+      'I_k ist eine Schätzung (Bank-Innenwiderstand nach Topologie, 20 °C); Standard-Kfz-Bauformen (ATO/MIDI/MEGA/ANL) gelten konservativ bis 32 V DC. Explizite Datenblattwerte (`fuseBreakingCapacity`, `fuseMaxVoltageV`) umgehen die Katalog-Nennstromprüfung nur, wenn `fuseType` zuvor geleert wurde.',
   },
   {
     id: 'AMP-005-selectivity',
@@ -774,19 +781,17 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     title: 'Selektivität der RCD-Kaskade',
     requirement:
       'Bei zwei RCDs in Reihe soll der vorgelagerte selektiv (zeitverzögert) und mindestens dreimal so unempfindlich sein.',
-    standard: 'Fachpraxis RCD-Selektivität (Verhältnis 3:1)',
+    standard: `Fachpraxis RCD-Selektivität (Verhältnis ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1)`,
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
     testProvenance: 'MODEL_ASSUMPTION',
-    formalTest: 'upstream.selective = true ∨ IΔn,upstream ≥ 3 · IΔn,downstream',
-    abortCriterion:
-      '∃ RCD-Paar ohne Selektivität (nicht selektiv und Verhältnis < 3) → FAIL (CODE_VIOLATION)',
+    formalTest: `upstream.selective = true ∧ IΔn,upstream ≥ ${RCD_SELECTIVITY_RATIO_HEURISTIC} · IΔn,downstream`,
+    abortCriterion: `∃ RCD-Paar ohne Selektivität (nicht selektiv oder Verhältnis < ${RCD_SELECTIVITY_RATIO_HEURISTIC}) → FAIL (CODE_VIOLATION)`,
     severity: 'CODE_VIOLATION',
     defaultKind: 'VIOLATION',
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
-    limitation:
-      'Das 3:1-Verhältnis ist Fachpraxis (nicht normbelegt); die Norm fordert die Herstellerprüfung.',
+    limitation: `Das ${RCD_SELECTIVITY_RATIO_HEURISTIC}:1-Verhältnis ist Fachpraxis (nicht normbelegt); die Norm fordert die Herstellerprüfung.`,
   },
   {
     id: 'NET-001-pen-forbidden',
