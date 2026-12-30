@@ -1322,14 +1322,15 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   white-space: nowrap;
   cursor: pointer;
 }
-.cad-btn:hover:not(:disabled) {
+.cad-btn:hover:not(:disabled):not([aria-disabled='true']) {
   background: var(--surface-hover);
   color: var(--text-high);
 }
-.cad-btn:active:not(:disabled) {
+.cad-btn:active:not(:disabled):not([aria-disabled='true']) {
   transform: translateY(1px);
 }
-.cad-btn:disabled {
+.cad-btn:disabled,
+.cad-btn[aria-disabled='true'] {
   opacity: 0.4;
 }
 .cad-btn:focus-visible {
@@ -1347,8 +1348,8 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
 .planner-shell .cad-toolbar .cad-btn {
   color: var(--chrome-text-med);
 }
-.planner-shell .cad-menubar .cad-btn:hover:not(:disabled),
-.planner-shell .cad-toolbar .cad-btn:hover:not(:disabled) {
+.planner-shell .cad-menubar .cad-btn:hover:not(:disabled):not([aria-disabled='true']),
+.planner-shell .cad-toolbar .cad-btn:hover:not(:disabled):not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
   color: var(--chrome-text-high);
 }
@@ -1358,8 +1359,8 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   background: transparent;
   color: var(--chrome-text-high);
 }
-.planner-shell .cad-toolbar .cad-btn--line:hover:not(:disabled),
-.planner-shell .cad-menubar .cad-btn--line:hover:not(:disabled) {
+.planner-shell .cad-toolbar .cad-btn--line:hover:not(:disabled):not([aria-disabled='true']),
+.planner-shell .cad-menubar .cad-btn--line:hover:not(:disabled):not([aria-disabled='true']) {
   border-color: var(--chrome-text-low);
   background: color-mix(in srgb, var(--chrome-text-high) 10%, transparent);
 }
@@ -1376,8 +1377,8 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   color: var(--chrome-surface-deep);
   font-weight: 600;
 }
-.planner-shell .cad-toolbar .cad-btn--primary:hover:not(:disabled),
-.planner-shell .cad-menubar .cad-btn--primary:hover:not(:disabled) {
+.planner-shell .cad-toolbar .cad-btn--primary:hover:not(:disabled):not([aria-disabled='true']),
+.planner-shell .cad-menubar .cad-btn--primary:hover:not(:disabled):not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--chrome-accent) 88%, var(--chrome-text-high));
   border-color: color-mix(in srgb, var(--chrome-accent) 88%, var(--chrome-text-high));
   color: var(--chrome-surface-deep);
@@ -1426,7 +1427,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   color: var(--on-signal);
   font-weight: 600;
 }
-.cad-btn--primary:hover:not(:disabled) {
+.cad-btn--primary:hover:not(:disabled):not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--oxide) 86%, var(--text-high));
   border-color: color-mix(in srgb, var(--oxide) 86%, var(--text-high));
   color: var(--on-signal);
@@ -1441,7 +1442,7 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   background: transparent;
   color: var(--text-med);
 }
-.cad-btn--ghost:hover:not(:disabled) {
+.cad-btn--ghost:hover:not(:disabled):not([aria-disabled='true']) {
   background: var(--surface-hover);
   color: var(--text-high);
 }

@@ -382,13 +382,47 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
     expect(onAutoWire).not.toHaveBeenCalled();
   });
 
-  it('sperrt den Export-Knopf während eines laufenden Exports und animiert das Lade-Symbol', () => {
+  it('hält den Export-Knopf während eines laufenden Exports fokussierbar mit aria-disabled/aria-busy und blockiert Klicks', () => {
     const onExport = vi.fn();
-    renderToolbar({ busy: 'export', onExport });
+    const { rerender } = render(<PlannerToolbar {...baseProps} busy={null} onExport={onExport} />);
 
     const exportBtn = screen.getByTestId('action-export');
-    expect(exportBtn).toBeDisabled();
+    exportBtn.focus();
+    expect(exportBtn).toHaveFocus();
+
+    rerender(<PlannerToolbar {...baseProps} busy="export" onExport={onExport} />);
+
+    expect(exportBtn).not.toBeDisabled();
+    expect(exportBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(exportBtn).toHaveAttribute('aria-busy', 'true');
+    expect(exportBtn).toHaveFocus();
+    fireEvent.click(exportBtn);
+    expect(onExport).not.toHaveBeenCalled();
+
     const icon = exportBtn.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('class')).toContain('animate-spin');
+    expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
+  });
+
+  it('hält Automatisch verbinden während busy fokussierbar mit aria-disabled/aria-busy und blockiert Klicks', () => {
+    const onAutoWire = vi.fn();
+    const { rerender } = render(<PlannerToolbar {...baseProps} busy={null} onAutoWire={onAutoWire} />);
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    autoWireBtn.focus();
+    expect(autoWireBtn).toHaveFocus();
+
+    rerender(<PlannerToolbar {...baseProps} busy="wire" onAutoWire={onAutoWire} />);
+
+    expect(autoWireBtn).not.toBeDisabled();
+    expect(autoWireBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(autoWireBtn).toHaveAttribute('aria-busy', 'true');
+    expect(autoWireBtn).toHaveFocus();
+    fireEvent.click(autoWireBtn);
+    expect(onAutoWire).not.toHaveBeenCalled();
+
+    const icon = autoWireBtn.querySelector('svg');
     expect(icon).not.toBeNull();
     expect(icon?.getAttribute('class')).toContain('animate-spin');
     expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
