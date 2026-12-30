@@ -51,6 +51,7 @@ import {
 } from '../domain/acConverter';
 import { busbarRoleOf } from '../domain/connectionPolicy';
 import type { Node } from '../domain/graph';
+import { summarizeNodeThroughCurrent, type NodeThroughCurrentCable } from '../electricalGraph/currentFlow';
 import { mm2 } from '../units';
 import {
   VDE_CABLE_OUTER_DIAMETERS,
@@ -2102,23 +2103,24 @@ export function checkAcInputLimitAmpacity(context: PassContext): CheckResult {
 // AMP-010 — Strombelastbarkeit DC-Sammelschiene & Sicherungsverteiler (ein- & zweipolig, inkl. Sicherungsplätze)
 // ============================================================================
 
+function cableToThroughCurrentInput(cable: CableModel): NodeThroughCurrentCable {
+  return {
+    fromNodeId: cable.from.nodeId,
+    toNodeId: cable.to.nodeId,
+    operatingCurrent: cable.currentA,
+    flowDirection: cable.currentExplanation?.flowDirection ?? 'unknown',
+    path: cable.currentExplanation?.path,
+  };
+}
+
 function poleCurrentSummary(
   cables: readonly CableModel[],
   nodeId: string
 ): { currentA: number; hasUnknown: boolean } {
-  if (cables.length === 0) return { currentA: 0, hasUnknown: false };
-  if (cables.some((cable) => cable.currentA === null)) {
-    return { currentA: 0, hasUnknown: true };
-  }
-  const incomingSum = cables
-    .filter((cable) => cable.to.nodeId === nodeId)
-    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
-  const outgoingSum = cables
-    .filter((cable) => cable.from.nodeId === nodeId)
-    .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0);
+  const summary = summarizeNodeThroughCurrent(cables.map(cableToThroughCurrentInput), nodeId);
   return {
-    currentA: Math.max(incomingSum, outgoingSum),
-    hasUnknown: false,
+    currentA: summary.currentA,
+    hasUnknown: summary.hasUnknown,
   };
 }
 
@@ -2270,7 +2272,6 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
   const shunts = context.nodes
     .filter((node) => node.type === 'shunt')
     .sort((a, b) => a.id.localeCompare(b.id));
-  const shuntModelById = new Map(context.graph.shunts.map((shunt) => [shunt.nodeId, shunt]));
 
   for (const shunt of shunts) {
     evaluated += 1;
@@ -2295,19 +2296,8 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
     const connected = cablesAt(context.graph, shunt.id).filter(isDcLike);
     if (connected.length === 0) continue;
 
-    const shuntModel = shuntModelById.get(shunt.id);
-    const batterySideKey = shuntModel?.batterySide?.key ?? null;
-    const loadSideKey = shuntModel?.loadSide?.key ?? null;
-    const batterySideCables = batterySideKey
-      ? connected.filter((cable) => cable.from.key === batterySideKey || cable.to.key === batterySideKey)
-      : [];
-    const loadSideCables = loadSideKey
-      ? connected.filter((cable) => cable.from.key === loadSideKey || cable.to.key === loadSideKey)
-      : [];
-    const sideCables = [...new Set([...batterySideCables, ...loadSideCables])];
-    const relevant = sideCables.length > 0 ? sideCables : connected;
-
-    if (relevant.some((cable) => cable.currentA === null)) {
+    const summary = poleCurrentSummary(connected, shunt.id);
+    if (summary.hasUnknown) {
       events.push(
         auditEvent({
           ruleId,
@@ -2321,20 +2311,7 @@ export function checkShuntAmpacity(context: PassContext): CheckResult {
       continue;
     }
 
-    const shuntCurrentA =
-      batterySideCables.length > 0 || loadSideCables.length > 0
-        ? Math.max(
-            batterySideCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0),
-            loadSideCables.reduce((sum, cable) => sum + (cable.currentA ?? 0), 0)
-          )
-        : Math.max(
-            connected
-              .filter((cable) => cable.to.nodeId === shunt.id)
-              .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0),
-            connected
-              .filter((cable) => cable.from.nodeId === shunt.id)
-              .reduce((sum, cable) => sum + (cable.currentA ?? 0), 0)
-          );
+    const shuntCurrentA = summary.currentA;
 
     if (shuntCurrentA > ratingA + EPSILON_A) {
       events.push(
