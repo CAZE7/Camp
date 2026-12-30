@@ -94,28 +94,37 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
     let effectivePatch: Record<string, unknown> = data as Record<string, unknown>;
     const targetElectricNode = current.nodes.find((n) => n.id === id);
     if (targetElectricNode?.type === 'busbar') {
+      const currentData = targetElectricNode.data as Record<string, unknown>;
       const validPatch = filterValidPatch(targetElectricNode.type, effectivePatch);
-      const { nextData, changedKeys } = applyNodeDataPatch(
-        targetElectricNode.data as Record<string, unknown>,
-        validPatch
-      );
-      if (changedKeys.includes('role')) {
-        const allowedPole = allowedPoleForNode(targetElectricNode.type, nextData);
-        if (allowedPole !== null) {
-          const conflictingLockedEdges = current.edges.filter(
-            (edge) => isIncompatibleBusbarEdge(edge, id, allowedPole) && isRouteLocked(edge)
-          );
-          if (conflictingLockedEdges.length > 0) {
-            for (const edge of conflictingLockedEdges) {
-              reportLockedMutation(current, edge, 'delete', id);
-            }
-            const restPatch: Record<string, unknown> = {};
-            for (const [key, value] of Object.entries(effectivePatch)) {
-              if (key !== 'role') restPatch[key] = value;
-            }
-            if (Object.keys(restPatch).length === 0) return;
-            effectivePatch = restPatch;
+      const { nextData, changedKeys } = applyNodeDataPatch(currentData, validPatch);
+      const prevAllowedPole = allowedPoleForNode(targetElectricNode.type, currentData);
+      const nextAllowedPole = allowedPoleForNode(targetElectricNode.type, nextData);
+      if (nextAllowedPole !== null && nextAllowedPole !== prevAllowedPole) {
+        const conflictingLockedEdges = current.edges.filter(
+          (edge) => isIncompatibleBusbarEdge(edge, id, nextAllowedPole) && isRouteLocked(edge)
+        );
+        if (conflictingLockedEdges.length > 0) {
+          for (const edge of conflictingLockedEdges) {
+            reportLockedMutation(current, edge, 'delete', id);
           }
+          const restPatch: Record<string, unknown> = { ...effectivePatch };
+          if (changedKeys.includes('role')) {
+            delete restPatch.role;
+          }
+          const remainingValidPatch = filterValidPatch(targetElectricNode.type, restPatch);
+          const { nextData: remainingData } = applyNodeDataPatch(currentData, remainingValidPatch);
+          const remainingAllowedPole = allowedPoleForNode(targetElectricNode.type, remainingData);
+          if (
+            remainingAllowedPole !== null &&
+            remainingAllowedPole !== prevAllowedPole &&
+            current.edges.some(
+              (edge) => isIncompatibleBusbarEdge(edge, id, remainingAllowedPole) && isRouteLocked(edge)
+            )
+          ) {
+            delete restPatch.label;
+          }
+          if (Object.keys(restPatch).length === 0) return;
+          effectivePatch = restPatch;
         }
       }
     }
@@ -129,13 +138,18 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
 
       const nextNodes = state.nodes.map((n) => {
         if (n.id !== id) return n;
+        const currentData = n.data as Record<string, unknown>;
         const validPatch = filterValidPatch(n.type, effectivePatch);
-        const { nextData, changedKeys } = applyNodeDataPatch(n.data as Record<string, unknown>, validPatch);
+        const { nextData, changedKeys } = applyNodeDataPatch(currentData, validPatch);
         if (changedKeys.length === 0) return n;
         electricChanged = true;
         for (const key of changedKeys) appliedKeys.add(key);
-        if (n.type === 'busbar' && changedKeys.includes('role')) {
-          appliedBusbarRole = true;
+        if (n.type === 'busbar') {
+          const prevAllowedPole = allowedPoleForNode(n.type, currentData);
+          const nextAllowedPole = allowedPoleForNode(n.type, nextData);
+          if (nextAllowedPole !== null && nextAllowedPole !== prevAllowedPole) {
+            appliedBusbarRole = true;
+          }
         }
         return { ...n, data: nextData };
       });

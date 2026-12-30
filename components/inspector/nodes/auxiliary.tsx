@@ -133,9 +133,12 @@ export function ComponentInfoInspector({
                   onChange={(event) => {
                     const value = event.target.value;
                     const nextRole = value === '' ? undefined : (value as 'positive' | 'negative' | 'dual');
-                    const nextPole =
-                      nextRole === 'positive' ? 'plus' : nextRole === 'negative' ? 'minus' : null;
-                    const willDetach = incompatibleCountForPole(nextPole);
+                    const nextPole = allowedPoleForNode('busbar', {
+                      ...(busbar.data as Record<string, unknown> | undefined),
+                      role: nextRole,
+                    });
+                    const willDetach =
+                      nextPole !== currentAllowedPole ? incompatibleCountForPole(nextPole) : 0;
                     if (willDetach > 0) {
                       setDetachedNotice({
                         nodeId: node.id,

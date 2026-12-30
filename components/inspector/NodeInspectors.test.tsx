@@ -1063,6 +1063,31 @@ describe('ConsumerInspector, Consumer230VInspector, Busbar, ShorePower & RoofSol
     );
   });
 
+  it('meldet getrennte Gegenpol-Leitungen beim Zurücksetzen der Rolle auf einer Plus-benannten Sammelschiene', () => {
+    const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
+    const busbarNode = {
+      id: 'bus-dual',
+      type: 'busbar',
+      position: { x: 0, y: 0 },
+      data: { label: 'Plus-Verteiler', rating: 250, role: 'dual' as const },
+    };
+    const attachedEdges = [
+      { id: 'e-plus', source: 'bat-1', target: 'bus-dual', sourceHandle: 'plus', targetHandle: 'plus' },
+      { id: 'e-minus', source: 'bus-dual', target: 'con-1', sourceHandle: 'minus', targetHandle: 'minus' },
+    ];
+    render(
+      <ComponentInfoInspector node={busbarNode} onUpdateNodeData={onUpdateNodeData} edges={attachedEdges} />
+    );
+
+    const select = screen.getByLabelText(/Polarität \/ Rolle/i) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: '' } });
+
+    expect(onUpdateNodeData).toHaveBeenCalledWith('bus-dual', { role: undefined });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /1 nicht passende Leitung wurde beim Polaritätswechsel getrennt/i
+    );
+  });
+
   it('zeigt fehlenden busbar.rating im ComponentInfoInspector leer statt stillem 250-A-Fallback', () => {
     const onUpdateNodeData = vi.fn<(id: string, patch: NodeDataPatch) => void>();
     const busbarNode = {
