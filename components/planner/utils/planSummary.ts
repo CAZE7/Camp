@@ -304,7 +304,12 @@ export function collectProtectionSummary(
     }
 
     const edgeFuseA = positiveNumberField(edgeData, 'fuseSize');
-    if (edgeFuseA > 0 && !inlineFuseNodeIds.has(edge.source) && !wiredFusedBusbarSlotEdgeIds.has(edge.id)) {
+    if (
+      edgeFuseA > 0 &&
+      !inlineFuseNodeIds.has(edge.source) &&
+      !inlineFuseNodeIds.has(edge.target) &&
+      !wiredFusedBusbarSlotEdgeIds.has(edge.id)
+    ) {
       fusedDcEdges.push({
         edgeId: edge.id,
         source: edge.source,

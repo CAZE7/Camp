@@ -2363,6 +2363,24 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     expect(bom.cableLugs?.some((lug) => lug.kind === 'unknown')).toBe(false);
   });
 
+  it('zählt die 200-A-Class-T-Hauptsicherung in buildEblRetrofitPlan trotz eingehender Zuleitung mit fuseSize exakt einmal (Regression)', () => {
+    const plan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      lifepo4CapacityAh: 300,
+      inverterWatts: 2000,
+    });
+    const nodes = plan.nodes as Node[];
+    const edges = plan.edges as Edge<CableEdgeData>[];
+
+    expect(plan.summary.mainFuseAmps).toBe(200);
+    const bom = buildBom({ nodes, edges, waterNodes: [], waterEdges: [] }, noRoute);
+    const mainFuseEntry = bom.fuses?.find((fuse) => fuse.fuseType === 'classT' && fuse.ratingA === 200);
+    expect(mainFuseEntry).toMatchObject({
+      label: 'Class-T-Sicherung 200 A',
+      count: 1,
+    });
+  });
+
   it('outputs fusedBusbar slot fuse labels and F1+ through F4- terminal labels in buildCableSchedule', () => {
     const nodes: Node[] = [
       {

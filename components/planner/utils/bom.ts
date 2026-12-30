@@ -987,9 +987,9 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     } else {
       cableLengths[crossSection] = (cableLengths[crossSection] || 0) + length.meters;
 
-      // Zweig-Sicherungen auf Kanten (nicht doppelt zählen, wenn Quelle bereits
-      // eine Einzelsicherung `inlineFuseNodeIds` ist oder die Sicherung aus einem
-      // verdrahteten `fusedBusbar`-Slot stammt).
+      // Zweig-Sicherungen auf Kanten (nicht doppelt zählen, wenn Quelle oder
+      // Ziel bereits eine Einzelsicherung `inlineFuseNodeIds` ist oder die
+      // Sicherung aus einem verdrahteten `fusedBusbar`-Slot stammt).
       const sourceNode = nodesMap.get(edge.source);
       const targetNode = nodesMap.get(edge.target);
       const fusedDcEdge = fusedDcEdgeById.get(edge.id);

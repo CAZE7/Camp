@@ -326,7 +326,7 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
       { label: 'Batterie', value: '200 Ah LiFePO4' },
       { label: 'Solar', value: '400 Wp' },
       { label: 'Wechselrichter', value: '1200 W' },
-      { label: 'Sicherungen', value: '2 Stück' },
+      { label: 'Sicherungen', value: '1 Stück' },
     ]);
 
     const waterSummary = buildPinterestSummaryItems(
@@ -483,7 +483,7 @@ describe('exportPlanImage — Pinterest-Pin (1000 × 1500, 2:3)', () => {
     expect(capturedSummary).toContain('200 Ah LiFePO4');
     expect(capturedSummary).toContain('400 Wp');
     expect(capturedSummary).toContain('1200 W');
-    expect(capturedSummary).toContain('2 Stück');
+    expect(capturedSummary).toContain('1 Stück');
     expect(capturedFooter).toContain('12v-planer.de');
     expect(capturedFooter).toContain(PLAN_WATERMARK_SUBTEXT);
     expect(capturedImgSrc).toBe('data:image/png;base64,SCHEMATIC_MOCK');

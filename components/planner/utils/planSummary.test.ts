@@ -135,13 +135,16 @@ describe('planSummary — Schutzorgane ohne Doppelzählung', () => {
       { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 200 } },
       { id: 'fuse-1', type: 'fuse', position: { x: 150, y: 0 }, data: { rating: 60 } },
       { id: 'inv', type: 'inverter', position: { x: 300, y: 0 }, data: { continuousPower: 1200 } },
+      { id: 'c1', type: 'consumer', position: { x: 300, y: 120 }, data: { watts: 120 } },
       { id: 'c230', type: 'consumer230v', position: { x: 450, y: 0 }, data: { watts: 500 } },
     ];
     const edges: Edge[] = [
+      // Eingehende Kante auf Inline-Sicherung darf nicht doppelt gezählt werden
+      { id: 'e-inline-in', source: 'bat', target: 'fuse-1', data: { fuseSize: 60 } },
       // Kante von Inline-Sicherung weg darf nicht doppelt gezählt werden
       { id: 'e-inline-out', source: 'fuse-1', target: 'inv', data: { fuseSize: 60 } },
-      // Separate DC-Kante mit Sicherung zählt 1×
-      { id: 'e-dc-branch', source: 'bat', target: 'fuse-1', data: { fuseSize: 100 } },
+      // Separate DC-Kante mit Sicherung auf Nicht-Sicherungs-Knoten zählt 1×
+      { id: 'e-dc-branch', source: 'bat', target: 'c1', data: { fuseSize: 100 } },
       // AC-Kante mit acProtection + fuseSize zählt genau 1× als AC-Schutzorgan
       {
         id: 'e-ac',
@@ -157,8 +160,35 @@ describe('planSummary — Schutzorgane ohne Doppelzählung', () => {
 
     const summary = collectProtectionSummary(nodes, edges);
     expect(summary.inlineFuses).toHaveLength(1);
-    expect(summary.fusedDcEdges).toHaveLength(1);
+    expect(summary.fusedDcEdges).toEqual([
+      { edgeId: 'e-dc-branch', source: 'bat', target: 'c1', ratingA: 100, fuseType: undefined },
+    ]);
     expect(summary.acProtectionEdges).toEqual([{ edgeId: 'e-ac', kind: 'rcbo', ratingA: 16 }]);
+    expect(summary.totalCount).toBe(3);
+  });
+
+  it('zählt eingehende Zuleitungssicherung zu einem Sicherungsverteiler weiterhin mit', () => {
+    const nodes: Node[] = [
+      { id: 'bat', type: 'battery', position: { x: 0, y: 0 }, data: { capacity: 200 } },
+      {
+        id: 'dist-1',
+        type: 'fuse',
+        position: { x: 200, y: 0 },
+        data: { label: 'Sicherungskasten', rating: 60 },
+      },
+      { id: 'c1', type: 'consumer', position: { x: 400, y: 0 }, data: { watts: 60 } },
+      { id: 'c2', type: 'consumer', position: { x: 400, y: 120 }, data: { watts: 60 } },
+    ];
+    const edges: Edge[] = [
+      { id: 'e-feeder', source: 'bat', target: 'dist-1', data: { fuseSize: 60 } },
+      { id: 'e-branch-1', source: 'dist-1', target: 'c1', data: { fuseSize: 10 } },
+      { id: 'e-branch-2', source: 'dist-1', target: 'c2', data: { fuseSize: 15 } },
+    ];
+
+    const summary = collectProtectionSummary(nodes, edges);
+    expect(summary.inlineFuseNodeIds.has('dist-1')).toBe(false);
+    expect(summary.inlineFuses).toHaveLength(0);
+    expect(summary.fusedDcEdges.map((edge) => edge.edgeId)).toEqual(['e-feeder', 'e-branch-1', 'e-branch-2']);
     expect(summary.totalCount).toBe(3);
   });
 
