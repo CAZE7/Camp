@@ -1,4 +1,6 @@
 import React from 'react';
+import type { Edge } from '@xyflow/react';
+import type { DcVoltageIslandModel } from '../../../lib/electricalGraph/dcVoltageIslands';
 import { getSingleConductorModelLimit } from '../../../lib/electrical';
 import { formatFixedComma } from '../../nodes/formatNumber';
 import { buildSchemaRules, COMMON_RULES } from '../../ui/ValidatingInput';
@@ -6,6 +8,7 @@ import { InspectorField, InspectorNumberField } from '../InspectorField';
 import { InspectorSection } from '../InspectorSection';
 import { RcdTypeSelectField } from '../ProtectionControls';
 import { BatteryBankSection } from '../BatteryBankSection';
+import { resolveInspectorNodeDcVoltage, useDcIslandVoltage } from '../useDcIslandVoltage';
 import { DEFAULT_VEHICLE_BASE_LOAD_AMPS } from '../../../lib/alternator';
 import { BATTERY_CHEMISTRIES } from '../../../lib/nodeSchema';
 import { normalizeBatteryChemistry, PEUKERT_EXPONENT } from '../../../lib/peukert';
@@ -300,16 +303,28 @@ export function InverterInspector({
   node,
   onUpdateNodeData,
   nodes,
+  edges,
+  dcIslandModel,
 }: {
   node: InspectorNode<'inverter'>;
   onUpdateNodeData?: InspectorUpdate;
   nodes?: PlannerFlowNode[];
+  edges?: Edge[];
+  dcIslandModel?: DcVoltageIslandModel;
 }) {
   const consumerNodes = React.useMemo(() => {
     return nodes?.filter((n) => n.type === 'consumer230v') || [];
   }, [nodes]);
 
-  const sysVoltage = React.useMemo(() => getSystemVoltage(nodes ?? []), [nodes]);
+  const effectiveIslandModel = useDcIslandVoltage(nodes, edges, dcIslandModel);
+  const sysVoltage = React.useMemo(() => {
+    const resolved = resolveInspectorNodeDcVoltage(node.id, effectiveIslandModel, nodes);
+    if (resolved !== undefined) return resolved;
+    const hasAssignedIsland =
+      effectiveIslandModel.islandIdByNodeId.has(node.id) ||
+      effectiveIslandModel.converterOutputIslandId.has(node.id);
+    return hasAssignedIsland ? undefined : getSystemVoltage([]);
+  }, [node.id, effectiveIslandModel, nodes]);
   const resolvedEfficiency = resolveConverterEfficiency('inverter', node.data?.efficiency);
   const resolvedChargerEfficiency = resolveConverterEfficiency(
     'inverterCharger',
@@ -319,6 +334,7 @@ export function InverterInspector({
   // AUD-005: dieselbe Auswahl, die Karten-Badge und Dashboard-Überlastwarnung
   // auswerten — hier nur angezeigt, nicht in die Kabelauslegung gerechnet.
   const concurrentSizing = React.useMemo(() => {
+    if (sysVoltage === undefined || sysVoltage <= 0) return null;
     const selected = new Set(node.data?.concurrentDevices ?? []);
     const selectedLoads = consumerNodes
       .filter((consumer) => selected.has(consumer.id))
@@ -332,13 +348,13 @@ export function InverterInspector({
       }));
     return sizeInverter({
       loads: selectedLoads,
-      systemVoltageV: sysVoltage > 0 ? sysVoltage : 12,
+      systemVoltageV: sysVoltage,
       efficiency: resolvedEfficiency.fraction,
     });
   }, [consumerNodes, node.data?.concurrentDevices, sysVoltage, resolvedEfficiency.fraction]);
 
-  const selectedWatts = concurrentSizing.continuousWatts;
-  const peakSurgeWatts = concurrentSizing.peakSurgeWatts;
+  const selectedWatts = concurrentSizing?.continuousWatts ?? 0;
+  const peakSurgeWatts = concurrentSizing?.peakSurgeWatts ?? 0;
   const continuousPower = Number(node.data?.continuousPower ?? 0) || 0;
   const surgePower =
     typeof node.data?.surgePower === 'number' &&
@@ -349,8 +365,14 @@ export function InverterInspector({
   const surgeExceeded = surgePower !== undefined && peakSurgeWatts > surgePower + 1e-9;
 
   const currentPowerW = Number(node.data?.continuousPower ?? node.data?.watts ?? 0) || 0;
-  const floorVoltage = Math.max(1, sysVoltage * VDE_DISCHARGE_VOLTAGE_FACTOR);
-  const dcInputAmps = calculateInverterDcInputCurrent(currentPowerW, floorVoltage, node.data?.efficiency);
+  const floorVoltage =
+    sysVoltage !== undefined && sysVoltage > 0
+      ? Math.max(1, sysVoltage * VDE_DISCHARGE_VOLTAGE_FACTOR)
+      : undefined;
+  const dcInputAmps =
+    floorVoltage !== undefined
+      ? calculateInverterDcInputCurrent(currentPowerW, floorVoltage, node.data?.efficiency)
+      : undefined;
 
   // M7: Automatische Leistungsbezeichnung („500W Inverter“ → „2000W Inverter“)
   // mitschreiben, ohne individuelle Nutzernamen („MultiPlus Sitzbank“) zu überschreiben.
@@ -394,7 +416,7 @@ export function InverterInspector({
             onValidChange={handlePowerChange}
             footer={
               <>
-                {dcInputAmps > 0 && (
+                {dcInputAmps !== undefined && dcInputAmps > 0 && sysVoltage !== undefined && (
                   <span className="insp-field__mono">
                     DC-Eingangsstrom ≈ {dcInputAmps.toFixed(1).replace('.', ',')} A (bei{' '}
                     {sysVoltage.toFixed(1).replace(/\.0$/, '').replace('.', ',')} V Systemspannung)
@@ -404,7 +426,7 @@ export function InverterInspector({
                     — jeder direkte Textknoten wird darin zum eigenen Flex-Item,
                     und der Hinweis zerfiel in zwei Spalten. Ein einziges `p` hält
                     den Absatz zusammen. */}
-                {dcInputAmps > singleConductorLimit.deratedAmpacityA && (
+                {dcInputAmps !== undefined && dcInputAmps > singleConductorLimit.deratedAmpacityA && (
                   <div className="warn-card warn-card-warning mt-2 p-2 text-xs leading-relaxed">
                     <p>
                       <strong>
