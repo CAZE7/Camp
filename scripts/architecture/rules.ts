@@ -243,3 +243,92 @@ export function findForbiddenLayerImports(
   }
   return hits;
 }
+
+// ── Regel Lazy-Dialoge: dynamisch geladene Planer-Dialoge nie statisch ziehen ─
+
+/**
+ * Planer-Dialoge und sekundäre Overlays, die per `next/dynamic` erst bei
+ * Bedarf geladen werden. Ein statischer Laufzeit-Import aus einer eagerly
+ * geladenen Produktionsdatei hebelt den Chunk-Split aus und lädt den Dialog
+ * beim Start von `/planer/` mit.
+ */
+export const LAZY_PLANNER_DIALOG_MODULES = [
+  'AutoWireReviewModal',
+  'BOMModal',
+  'CustomPresetManagerModal',
+  'EblRetrofitWizard',
+  'KabelplanDrawer',
+  'OnboardingWizard',
+  'ProjectImportDialog',
+  'ProjectLibraryModal',
+  'SharePlanModal',
+  'ShortcutOverlay',
+] as const;
+
+function isTypeOnlyImportClause(clause: string): boolean {
+  const trimmed = clause.trim();
+  if (/^type\b/.test(trimmed)) return true;
+  if (!/^\{[\s\S]*\}$/.test(trimmed)) return false;
+  const specifiers = trimmed
+    .slice(1, -1)
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  return specifiers.length > 0 && specifiers.every((specifier) => /^type\b/.test(specifier));
+}
+
+function staticValueImportTargetsOf(source: string): string[] {
+  const targets: string[] = [];
+  const clausePatterns = [
+    /\bimport\s+([^;'"]+?)\s+from\s+['"]([^'"]+)['"]/g,
+    /\bexport\s+([^;'"]+?)\s+from\s+['"]([^'"]+)['"]/g,
+  ];
+  for (const re of clausePatterns) {
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(source)) !== null) {
+      const clause = match[1] ?? '';
+      const target = match[2] ?? '';
+      if (!isTypeOnlyImportClause(clause)) targets.push(target);
+    }
+  }
+  const directPatterns = [
+    /\bimport\s+['"]([^'"]+)['"]/g, // Side-Effect-Import
+    /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  ];
+  for (const re of directPatterns) {
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(source)) !== null) {
+      if (match[1]) targets.push(match[1]);
+    }
+  }
+  return targets;
+}
+
+function moduleBaseNameOf(target: string): string {
+  const segments = target.replaceAll('\\', '/').split('/');
+  const last = segments[segments.length - 1] ?? '';
+  return last.replace(/\.(?:tsx?|jsx?|mjs|cjs)$/, '');
+}
+
+/**
+ * Findet statische Laufzeit-Importe auf dynamisch geladene Planer-Dialoge
+ * (`import ... from`, Side-Effect-`import`, `require`, `export ... from`).
+ * Erlaubt sind dynamische `import('...')`, reine Typ-Importe (`import type`,
+ * `import { type X }`), Kommentare und Testdateien.
+ */
+export function findStaticLazyDialogImports(
+  files: SourceFile[],
+  lazyDialogModules: readonly string[] = LAZY_PLANNER_DIALOG_MODULES
+): string[] {
+  const forbidden = new Set(lazyDialogModules);
+  const hits: string[] = [];
+  for (const file of productionOnly(files)) {
+    const text = stripComments(file.text);
+    for (const target of staticValueImportTargetsOf(text)) {
+      if (forbidden.has(moduleBaseNameOf(target))) {
+        hits.push(`${file.file} → ${target}`);
+      }
+    }
+  }
+  return hits;
+}

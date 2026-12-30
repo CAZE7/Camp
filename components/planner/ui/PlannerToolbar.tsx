@@ -36,7 +36,7 @@ import { PlannerMenuGroupList } from './PlannerMenuGroupList';
 import { computeTriggerAnchoredPosition, useClampedPopoverPosition } from './useClampedPopoverPosition';
 import { useDismissableLayer } from './useDismissableLayer';
 import { PLANNER_TEMPLATES } from '../templates';
-import { openEblRetrofitWizard } from '../EblRetrofitWizard';
+import { openEblRetrofitWizard } from '../utils/modalEvents';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 
 /**
