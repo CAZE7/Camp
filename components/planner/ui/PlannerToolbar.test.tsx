@@ -218,10 +218,21 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
    * Im jsdom ist keine Medienabfrage aktiv, also stehen alle Beschriftungs-
    * Stufen im DOM — geprüft wird jede einzelne gegen den Namen.
    */
-  it('hält jede sichtbare Beschriftung im zugänglichen Namen (WCAG 2.5.3)', () => {
+  it('hält jede sichtbare Beschriftung als ganzes Wort im zugänglichen Namen (WCAG 2.5.3)', () => {
     renderToolbar();
 
-    for (const testId of ['action-autowire', 'action-share'] as const) {
+    const expectWholeWordInName = (name: string, label: string) => {
+      const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(name).toMatch(new RegExp(`(^|[\\s:–—-])${escaped}($|[\\s:–—-])`, 'i'));
+    };
+
+    for (const testId of [
+      'action-autowire',
+      'action-templates',
+      'action-share',
+      'viewmode-electric',
+      'viewmode-water',
+    ] as const) {
       const button = screen.getByTestId(testId);
       const name = button.getAttribute('aria-label') ?? '';
       const labels = Array.from(button.querySelectorAll('span')).map((span) => span.textContent ?? '');
@@ -230,27 +241,46 @@ describe('Werkzeugleiste — genau eine Automatikaktion', () => {
       expect(labels.length).toBeGreaterThan(0);
       for (const label of labels) {
         expect(label).not.toBe('');
-        expect(name).toContain(label);
-      }
-    }
-
-    for (const testId of ['viewmode-electric', 'viewmode-water'] as const) {
-      const button = screen.getByTestId(testId);
-      const name = button.getAttribute('aria-label') ?? '';
-      const labels = Array.from(button.querySelectorAll('span')).map((span) => span.textContent ?? '');
-
-      expect(name).not.toBe('');
-      expect(labels.length).toBeGreaterThan(0);
-      for (const label of labels) {
-        expect(label).not.toBe('');
-        const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        expect(name).toMatch(new RegExp(`(^|[\\s:–-])${escaped}($|[\\s:–-])`));
+        expectWholeWordInName(name, label);
       }
     }
 
     expect(screen.getByTestId('action-share')).toHaveAttribute(
       'aria-label',
       'Teilen: Link zum Plan kopieren'
+    );
+  });
+
+  it.each([
+    { label: 'Wasserplan', props: { viewMode: 'water' as const } },
+    {
+      label: 'Einlinien-Ansicht',
+      props: { viewMode: 'electric' as const, planView: 'single-line' as const },
+    },
+    { label: 'Nur-Lese-Modus', props: { readOnly: true } },
+  ])('erfüllt WCAG 2.5.3 für jede .tb-label-Stufe auch im gesperrten Zustand ($label)', ({ props }) => {
+    renderToolbar(props);
+
+    const expectWholeWordInName = (name: string, text: string) => {
+      const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(name).toMatch(new RegExp(`(^|[\\s:–—-])${escaped}($|[\\s:–—-])`, 'i'));
+    };
+
+    for (const testId of ['action-autowire', 'action-templates'] as const) {
+      const button = screen.getByTestId(testId);
+      const name = button.getAttribute('aria-label') ?? '';
+      const labels = Array.from(button.querySelectorAll('.tb-label')).map((span) => span.textContent ?? '');
+
+      expect(name).not.toBe('');
+      expect(labels.length).toBeGreaterThan(0);
+      for (const text of labels) {
+        expect(text).not.toBe('');
+        expectWholeWordInName(name, text);
+      }
+    }
+
+    expect(screen.getByTestId('action-autowire').getAttribute('aria-label')).toContain(
+      'Automatisch verbinden'
     );
   });
 

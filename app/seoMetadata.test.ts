@@ -102,8 +102,9 @@ describe('SEO-Metadaten und Inventar', () => {
     expect(articleCount).toBe(50);
   });
 
-  it('leitet primäre 1000×1500-Pin-OG-Bilder mit horizontalem Fallback ab und behält explizite ogImage-Routen bei', () => {
-    let explicitOgCount = 0;
+  it('leitet primäre 1000×1500-Pin-OG-Bilder ab und hängt Pins auch an explizite ogImage-Routen an', () => {
+    let explicitOgWithPinCount = 0;
+    let explicitOgWithoutPinCount = 0;
     let derivedPinOgCount = 0;
     let defaultOnlyCount = 0;
 
@@ -114,15 +115,27 @@ describe('SEO-Metadaten und Inventar', () => {
       const pins = pinCardsForPath(page.path);
 
       if (page.ogImage) {
-        explicitOgCount += 1;
-        expect(ogImages, page.path).toEqual([
+        const primaryPin = pins[0];
+        const expectedOgImages = [
           {
             url: siteUrl(page.ogImage.path),
             width: page.ogImage.width,
             height: page.ogImage.height,
             alt: page.ogImage.alt,
           },
-        ]);
+        ];
+        if (primaryPin && `/pins/${primaryPin.filename}` !== page.ogImage.path) {
+          explicitOgWithPinCount += 1;
+          expectedOgImages.push({
+            url: siteUrl(`/pins/${primaryPin.filename}`),
+            width: PIN_WIDTH,
+            height: PIN_HEIGHT,
+            alt: primaryPin.alt,
+          });
+        } else {
+          explicitOgWithoutPinCount += 1;
+        }
+        expect(ogImages, page.path).toEqual(expectedOgImages);
         expect(twitterImages, page.path).toEqual([
           {
             url: siteUrl(page.ogImage.path),
@@ -171,7 +184,9 @@ describe('SEO-Metadaten und Inventar', () => {
       }
     }
 
-    expect(explicitOgCount).toBe(7);
+    expect(explicitOgWithPinCount).toBe(6);
+    expect(explicitOgWithoutPinCount).toBe(1);
+    expect(explicitOgWithPinCount + explicitOgWithoutPinCount).toBe(7);
     expect(derivedPinOgCount).toBeGreaterThanOrEqual(14);
     expect(defaultOnlyCount).toBeGreaterThan(0);
   });

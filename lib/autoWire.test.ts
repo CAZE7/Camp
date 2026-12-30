@@ -23,6 +23,8 @@ import { safeText } from './safeText'; // AUDIT T1
 import { getSystemVoltage } from './vde-standards';
 import { compareIds } from './sortOrder';
 import { verifyPlan } from './verify';
+import { findAcBackfeedFindings } from './electricalGraph/acSystem';
+import { getCableCurrents } from './electricalGraph/currentFlow';
 import { isFuseTypeRatedForCurrent, isFuseTypeRatedForVoltage } from './shortCircuit';
 import { evaluateConnection } from './connectionRules';
 import { buildBom } from '../components/planner/utils/bom';
@@ -3856,5 +3858,208 @@ describe('autoWire — Hybrid-Pläne (Aufbaubatterie + Powerstation + Solar-PV)'
     expect(out.edges.some((ed) => ed.id === 'u-ps-pv-plus')).toBe(true);
     expect(out.edges.some((ed) => ed.id === 'u-ps-pv-minus')).toBe(true);
     expect(out.report.conflicts.filter((c) => c.ruleId === 'ELE-002')).toEqual([]);
+  });
+});
+
+describe('autoWire — Powerstation mit Netzvorrangschaltung (ATS)', () => {
+  it('verdrahtet Landstrom + Powerstation über eine verriegelte ATS ohne SYN-003, ohne Backfeed, mit AC-Strom und idempotent', () => {
+    const input = [
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('ats1', 'transferSwitch', {
+        label: 'Netzvorrangschaltung',
+        transferSwitchAmps: 16,
+        interlocked: true,
+      }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 920 }),
+    ];
+
+    const out = performAutoWiring(input)!;
+
+    const shoreToAts = out.edges.find(
+      (ed) =>
+        ed.source === 'sp1' &&
+        ed.target === 'ats1' &&
+        ed.sourceHandle === 'plus' &&
+        ed.targetHandle === 'ac_shore_in'
+    );
+    const psToAts = out.edges.find(
+      (ed) =>
+        ed.source === 'ps1' &&
+        ed.target === 'ats1' &&
+        ed.sourceHandle === 'ac_out' &&
+        ed.targetHandle === 'ac_inv_in'
+    );
+    const shoreToPs = out.edges.find(
+      (ed) =>
+        ed.source === 'sp1' &&
+        ed.target === 'ps1' &&
+        ed.sourceHandle === 'plus' &&
+        ed.targetHandle === 'ac_in'
+    );
+    const atsToLoad = out.edges.find(
+      (ed) =>
+        ed.source === 'ats1' &&
+        ed.target === 'c230' &&
+        ed.sourceHandle === 'ac_out' &&
+        ed.targetHandle === 'plus'
+    );
+
+    expect(shoreToAts).toBeDefined();
+    expect(shoreToAts?.data?.edgeDomain).toBe('AC_230V');
+    expect(psToAts).toBeDefined();
+    expect(psToAts?.data?.edgeDomain).toBe('AC_230V');
+    expect(shoreToPs).toBeDefined();
+    expect(shoreToPs?.data?.edgeDomain).toBe('AC_230V');
+    expect(atsToLoad).toBeDefined();
+    expect(atsToLoad?.data?.edgeDomain).toBe('AC_230V');
+
+    // `hasRcd` darf niemals stillschweigend gesetzt werden.
+    expect(out.nodes.find((nd) => nd.id === 'sp1')?.data?.hasRcd).toBeUndefined();
+    expect(out.nodes.find((nd) => nd.id === 'ps1')?.data?.hasRcd).toBeUndefined();
+
+    // Verifikation: keine unbekannten Ports und kein AC-Backfeed.
+    const verification = verifyPlan({ nodes: out.nodes, edges: out.edges });
+    expect(verification.events.filter((ev) => ev.ruleId === 'SYN-003-unknown-port')).toEqual([]);
+    expect(findAcBackfeedFindings(out.nodes, out.edges)).toEqual([]);
+
+    // AC-Stromfluss auf den ATS-Zuleitungen ist > 0 A.
+    const currents = getCableCurrents(out.nodes, out.edges);
+    expect(currents.byEdgeId.get(shoreToAts!.id)?.operatingCurrent ?? 0).toBeGreaterThan(0);
+    expect(currents.byEdgeId.get(psToAts!.id)?.operatingCurrent ?? 0).toBeGreaterThan(0);
+    expect(currents.byEdgeId.get(atsToLoad!.id)?.operatingCurrent ?? 0).toBeGreaterThan(0);
+
+    // Idempotenz (G5): erneutes Auto-Wire erzeugt identische Kanten und IDs.
+    const rerun = performAutoWiring(out.nodes, out.edges)!;
+    expect(autoEdgeIdMapping(rerun.edges)).toEqual(autoEdgeIdMapping(out.edges));
+  });
+
+  it('verdrahtet Powerstation + verriegelte ATS ohne Landstrom über powerstation:ac_out → transferSwitch:ac_inv_in', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('ats1', 'transferSwitch', {
+        label: 'Netzvorrangschaltung',
+        transferSwitchAmps: 16,
+        interlocked: true,
+      }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 690 }),
+    ])!;
+
+    const psToAts = out.edges.find(
+      (ed) =>
+        ed.source === 'ps1' &&
+        ed.target === 'ats1' &&
+        ed.sourceHandle === 'ac_out' &&
+        ed.targetHandle === 'ac_inv_in'
+    );
+    const atsToLoad = out.edges.find(
+      (ed) =>
+        ed.source === 'ats1' &&
+        ed.target === 'c230' &&
+        ed.sourceHandle === 'ac_out' &&
+        ed.targetHandle === 'plus'
+    );
+
+    expect(psToAts).toBeDefined();
+    expect(atsToLoad).toBeDefined();
+    expect(out.edges.some((ed) => ed.target === 'ats1' && ed.targetHandle === 'ac_shore_in')).toBe(false);
+    expect(out.report.conflicts.filter((c) => c.ruleId === 'AUTO-AC-001')).toEqual([]);
+
+    const verification = verifyPlan({ nodes: out.nodes, edges: out.edges });
+    expect(verification.events.filter((ev) => ev.ruleId === 'SYN-003-unknown-port')).toEqual([]);
+    expect(findAcBackfeedFindings(out.nodes, out.edges)).toEqual([]);
+
+    const currents = getCableCurrents(out.nodes, out.edges);
+    expect(currents.byEdgeId.get(psToAts!.id)?.operatingCurrent ?? 0).toBeGreaterThan(0);
+  });
+
+  it('meldet AUTO-AC-001 ohne geratene ATS-Eingänge bei mehreren transferSwitch-Knoten im Powerstation-Plan', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('ats1', 'transferSwitch', { label: 'ATS 1', transferSwitchAmps: 16, interlocked: true }),
+      n('ats2', 'transferSwitch', { label: 'ATS 2', transferSwitchAmps: 16, interlocked: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ])!;
+
+    expect(out.edges.some((ed) => ed.target === 'ats1' || ed.target === 'ats2')).toBe(false);
+    expect(out.edges.some((ed) => ed.target === 'c230')).toBe(false);
+    expect(out.report.conflicts.some((c) => c.ruleId === 'AUTO-AC-001')).toBe(true);
+    expect(out.report.questions.length).toBeGreaterThan(0);
+  });
+
+  it('meldet AUTO-AC-001 und lässt ac_shore_in unverdrahtet bei mehreren shorePower-Knoten im Powerstation-Plan', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('sp1', 'shorePower', { label: 'Landstrom 1', rating: 16 }),
+      n('sp2', 'shorePower', { label: 'Landstrom 2', rating: 16 }),
+      n('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ])!;
+
+    expect(out.edges.some((ed) => ed.target === 'ats1' && ed.targetHandle === 'ac_shore_in')).toBe(false);
+    expect(out.edges.some((ed) => ed.target === 'ps1' && ed.targetHandle === 'ac_in')).toBe(false);
+    // Eindeutige Wechselrichter-Seite (Powerstation) wird weiterhin sauber an `ac_inv_in` angeschlossen.
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'ps1' &&
+          ed.target === 'ats1' &&
+          ed.sourceHandle === 'ac_out' &&
+          ed.targetHandle === 'ac_inv_in'
+      )
+    ).toBe(true);
+    expect(out.report.conflicts.some((c) => c.ruleId === 'AUTO-AC-001' && c.nodeIds.includes('ats1'))).toBe(
+      true
+    );
+    expect(out.report.questions.length).toBeGreaterThan(0);
+  });
+
+  it('meldet AUTO-AC-001 und lässt ac_inv_in unverdrahtet bei Powerstation + zusätzlichem reinem Wechselrichter', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('inv1', 'inverter', { label: 'Zusatz-WR', watts: 1500, hasTransferSwitch: false }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('ats1', 'transferSwitch', { label: 'ATS', transferSwitchAmps: 16, interlocked: true }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ])!;
+
+    expect(out.edges.some((ed) => ed.target === 'ats1' && ed.targetHandle === 'ac_inv_in')).toBe(false);
+    expect(
+      out.edges.some(
+        (ed) =>
+          ed.source === 'sp1' &&
+          ed.target === 'ats1' &&
+          ed.sourceHandle === 'plus' &&
+          ed.targetHandle === 'ac_shore_in'
+      )
+    ).toBe(true);
+    expect(
+      out.report.conflicts.some(
+        (c) =>
+          c.ruleId === 'AUTO-AC-001' &&
+          c.nodeIds.includes('ats1') &&
+          c.nodeIds.includes('ps1') &&
+          c.nodeIds.includes('inv1')
+      )
+    ).toBe(true);
+    expect(out.report.questions.length).toBeGreaterThan(0);
+  });
+
+  it('verdrahtet keine Eingänge an einer nicht verriegelten transferSwitch im Powerstation-Plan (fail-closed)', () => {
+    const out = performAutoWiring([
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000 }),
+      n('sp1', 'shorePower', { label: 'Landstrom', rating: 16 }),
+      n('ats1', 'transferSwitch', {
+        label: 'Offener Umschalter',
+        transferSwitchAmps: 16,
+        interlocked: false,
+      }),
+      n('c230', 'consumer230v', { label: 'Steckdose', watts: 600 }),
+    ])!;
+
+    expect(out.edges.some((ed) => ed.target === 'ats1')).toBe(false);
+    expect(out.edges.some((ed) => ed.target === 'c230')).toBe(false);
+    expect(out.report.conflicts.some((c) => c.ruleId === 'AUTO-AC-001')).toBe(true);
   });
 });

@@ -940,6 +940,29 @@ export function extractUsedCustomPresets(
 }
 
 /**
+ * Führt zwei Custom-Preset-Listen rein funktional zusammen, ohne Speicherzugriffe.
+ * Bestehende lokale Modelle mit gleicher ID bleiben unverändert erhalten.
+ */
+export function mergeCustomPresetLists(
+  existing: readonly CustomHardwarePreset[],
+  incoming: readonly CustomHardwarePreset[]
+): { presets: CustomHardwarePreset[]; addedCount: number } {
+  if (incoming.length === 0) {
+    return { presets: [...existing], addedCount: 0 };
+  }
+  const byId = new Set(existing.map((preset) => preset.id));
+  const merged = [...existing];
+  let addedCount = 0;
+  for (const preset of incoming) {
+    if (byId.has(preset.id)) continue;
+    byId.add(preset.id);
+    merged.push(preset);
+    addedCount += 1;
+  }
+  return { presets: merged, addedCount };
+}
+
+/**
  * Führt importierte Custom-Presets (z. B. aus einer Projektdatei) in den lokalen
  * Speicher ein, ohne bestehende lokale Modelle zu überschreiben.
  */
@@ -948,17 +971,8 @@ export function mergeImportedCustomPresets(
   storage?: MinimalStorage | null
 ): CustomHardwarePreset[] {
   const existing = loadCustomPresets(storage);
-  if (incoming.length === 0) return existing;
-  const byId = new Set(existing.map((preset) => preset.id));
-  const merged = [...existing];
-  let changed = false;
-  for (const preset of incoming) {
-    if (byId.has(preset.id)) continue;
-    byId.add(preset.id);
-    merged.push(preset);
-    changed = true;
-  }
-  if (changed) {
+  const { presets: merged, addedCount } = mergeCustomPresetLists(existing, incoming);
+  if (addedCount > 0) {
     saveCustomPresets(merged, storage);
   }
   return merged;

@@ -73,7 +73,7 @@ const isMpptOrChargerType = (type: string | undefined): boolean =>
 
 const isBusbarType = (type: string | undefined): boolean => type === 'busbar' || type === 'fusedBusbar';
 
-const isPvPassthroughType = (type: string | undefined): boolean =>
+export const isPvPassthroughType = (type: string | undefined): boolean =>
   isSolarType(type) || type === 'fuse' || type === 'conduit' || isBusbarType(type);
 
 const dataOf = (node: Node | undefined): Record<string, unknown> | undefined => node?.data;

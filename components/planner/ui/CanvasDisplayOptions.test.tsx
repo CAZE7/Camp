@@ -115,6 +115,20 @@ describe('CanvasDisplayOptions', () => {
     fireEvent.click(screen.getByTestId('detail-level-overview'));
     expect(handlers.onSelectDetailLevel).toHaveBeenCalledWith('overview');
   });
+
+  it('nutzt einen neutralen Hinweis, wenn Hauptstromkreis ohne expliziten Grund gesperrt ist', () => {
+    const handlers = props();
+    render(<CanvasDisplayOptions {...handlers} variant="flow" backboneGroupingDisabled />);
+
+    const backboneBtn = screen.getByRole('button', { name: /Hauptstromkreis/ });
+    expect(backboneBtn).toBeDisabled();
+    expect(backboneBtn).toHaveAttribute('title', 'Derzeit nicht verfügbar');
+    expect(backboneBtn).toHaveAttribute('aria-label', 'Hauptstromkreis — Derzeit nicht verfügbar');
+
+    const note = screen.getByTestId('backbone-grouping-disabled-note');
+    expect(note).toHaveTextContent('Hauptstromkreis: Derzeit nicht verfügbar');
+    expect(note).not.toHaveTextContent('Nur im Detailplan verfügbar');
+  });
 });
 
 describe('CanvasDisplayOptions · Mehrfach-Umschalter und Schließen', () => {
