@@ -697,4 +697,189 @@ describe('G6 — kein stilles UNVERIFIABLE → PASS', () => {
       }
     }
   });
+
+  it('PR #1088 (GND-001): 230-V-AC-Plan ohne Masseknoten fällt niemals still auf COMPLIANT zurück', () => {
+    const nodes = [
+      {
+        id: 'shore',
+        type: 'shorePower',
+        position: { x: 0, y: 0 },
+        data: { label: 'Landstrom', hasRcd: true, rcdType: 'A' },
+      },
+      {
+        id: 'load230',
+        type: 'consumer230v',
+        position: { x: 300, y: 0 },
+        data: { label: 'Steckdose', watts: 1000 },
+      },
+    ];
+    const edges = [
+      {
+        id: 'e-ac',
+        source: 'shore',
+        target: 'load230',
+        sourceHandle: 'ac_out',
+        targetHandle: 'ac_in',
+        data: { edgeDomain: 'AC_230V', length: 2, crossSection: 2.5, fuseSize: 16 },
+      },
+    ];
+    for (const profile of PROFILES) {
+      const report = verifyPlan({
+        nodes: nodes as never,
+        edges: edges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      if (profile !== 'NORM_CORE') {
+        expect(
+          report.events.some(
+            (e) => e.ruleId === 'GND-001-chassis-bond-cross-section' && e.kind === 'VIOLATION'
+          ),
+          `${profile}: fehlender Masseknoten bei 230 V AC muss GND-001 VIOLATION auslösen`
+        ).toBe(true);
+        expect(report.verdict).toBe('NON_COMPLIANT');
+      } else {
+        expect(report.verdict).not.toBe('COMPLIANT');
+      }
+    }
+  });
+
+  it('PR #1104 & #1106: Leerrohr-Derating und umgekehrte ungesicherte Batterieleitung fallen niemals still auf COMPLIANT zurück', () => {
+    const nodes = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Bat', role: 'house', capacity: 100, nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Bus', role: 'positive', rating: 200 },
+      },
+      {
+        id: 'l1',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        data: { label: 'L1', watts: 192, hours: 1 },
+      },
+      {
+        id: 'l2',
+        type: 'consumer',
+        position: { x: 400, y: 120 },
+        data: { label: 'L2', watts: 60, hours: 1 },
+      },
+      {
+        id: 'l3',
+        type: 'consumer',
+        position: { x: 400, y: 240 },
+        data: { label: 'L3', watts: 60, hours: 1 },
+      },
+      {
+        id: 'l4',
+        type: 'consumer',
+        position: { x: 400, y: 360 },
+        data: { label: 'L4', watts: 60, hours: 1 },
+      },
+      {
+        id: 'conduit-1',
+        type: 'conduit',
+        position: { x: 300, y: 120 },
+        data: { label: 'Leerrohr', assignedEdges: ['e1p', 'e2p', 'e3p', 'e4p'] },
+      },
+    ];
+    const edges = [
+      // Umgekehrte Kantenrichtung (bus -> bat), 0.6 m ohne Sicherung -> AMP-003 VIOLATION
+      {
+        id: 'e-rev',
+        source: 'bus',
+        target: 'bat',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 0.6, crossSection: 16 },
+      },
+      {
+        id: 'e1p',
+        source: 'bus',
+        target: 'l1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5, fuseSize: 16, fuseType: 'ato' },
+      },
+      {
+        id: 'e1m',
+        source: 'l1',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5 },
+      },
+      {
+        id: 'e2p',
+        source: 'bus',
+        target: 'l2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5, fuseSize: 10, fuseType: 'ato' },
+      },
+      {
+        id: 'e2m',
+        source: 'l2',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5 },
+      },
+      {
+        id: 'e3p',
+        source: 'bus',
+        target: 'l3',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5, fuseSize: 10, fuseType: 'ato' },
+      },
+      {
+        id: 'e3m',
+        source: 'l3',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5 },
+      },
+      {
+        id: 'e4p',
+        source: 'bus',
+        target: 'l4',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5, fuseSize: 10, fuseType: 'ato' },
+      },
+      {
+        id: 'e4m',
+        source: 'l4',
+        target: 'bat',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', length: 1, crossSection: 2.5 },
+      },
+    ];
+    for (const profile of PROFILES) {
+      const report = verifyPlan({
+        nodes: nodes as never,
+        edges: edges as never,
+        options: { profile, context: 'VEHICLE' },
+      });
+      expect(
+        report.events.some((e) => e.ruleId === 'AMP-001-ib-in-iz' && e.kind === 'VIOLATION'),
+        `${profile}: Leerrohr-Derating muss AMP-001 VIOLATION auslösen`
+      ).toBe(true);
+      expect(
+        report.events.some(
+          (e) => e.ruleId === 'AMP-003-source-protection-position' && e.kind === 'VIOLATION'
+        ),
+        `${profile}: umgekehrte ungesicherte Batterieleitung muss AMP-003 VIOLATION auslösen`
+      ).toBe(true);
+      expect(report.verdict).toBe('NON_COMPLIANT');
+    }
+  });
 });

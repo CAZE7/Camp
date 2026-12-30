@@ -17,6 +17,8 @@ import {
   voltageFromPower,
   voltageFromResistance,
   conductorResistance,
+  voltageDrop,
+  crossSectionForVoltageDrop,
   voltsToMillivolts,
   millivoltsToVolts,
   dropFraction,
@@ -360,5 +362,23 @@ describe('lib/units — parseDecimalString Ablehnung fehlerhafter Schreibweisen'
     // Ohne Trenner
     expect(parseDecimalString('42')).toBe(42);
     expect(parseDecimalString('42x')).toBeNull();
+    // Überlauf -> Infinity -> null, sowie leere Nachkommastellen nach gemischtem Trenner
+    expect(parseDecimalString(`1${'0'.repeat(400)}`)).toBeNull();
+    expect(parseDecimalString('1.234,')).toBeNull();
+  });
+
+  it('deckt Guards in voltageDrop, crossSectionForVoltageDrop sowie maxMm2/maxWatts/minMm2 ab', () => {
+    expect(() => voltageDrop(amps(10), meters(2), mm2(2.5), 0 as never)).toThrow(RangeError);
+    expect(() => crossSectionForVoltageDrop(amps(10), meters(2), volts(0.36), 0 as never)).toThrow(
+      RangeError
+    );
+    expect(() => crossSectionForVoltageDrop(amps(10), meters(2), volts(0), 58 as never)).toThrow(RangeError);
+
+    expect(maxMm2(mm2(4), mm2(2.5))).toBe(4);
+    expect(maxMm2(mm2(2.5), mm2(4))).toBe(4);
+    expect(maxWatts(watts(100), watts(50))).toBe(100);
+    expect(maxWatts(watts(50), watts(100))).toBe(100);
+    expect(minMm2(mm2(4), mm2(2.5))).toBe(2.5);
+    expect(minMm2(mm2(2.5), mm2(4))).toBe(2.5);
   });
 });

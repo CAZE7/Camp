@@ -10,7 +10,14 @@ import {
   withEdge,
   type FixturePlan,
 } from './planFixtures';
-import { buildPortGraph, runPass1, runPass2, sortedCablesAt } from './topology';
+import {
+  buildPortGraph,
+  describePath,
+  findReferenceLoop,
+  runPass1,
+  runPass2,
+  sortedCablesAt,
+} from './topology';
 import type { CheckResult, RuleId } from './types';
 
 function runPlan(plan: FixturePlan): { pass1: CheckResult[]; pass2: CheckResult[]; all: CheckResult[] } {
@@ -1479,5 +1486,316 @@ describe('lib/verify/topology — 24V/48V-Reihenbänke, Dual-Ground-Shunt-Bypass
     const shuntConflict = checkFor(pass2Shunt, 'TOPO-008-ebl-internal-shunt-conflict');
     expect(shuntConflict.status).toBe('FAIL');
     expect(shuntConflict.events[0]?.message).toContain('externer Batteriemonitor');
+  });
+
+  it('deckt describePath ohne PortGraph und TOPO-006 mit deklarierter Parallel-Bank ab', () => {
+    const plan = healthyDcPlan();
+    const graph = buildConductionGraph(plan.nodes, plan.edges);
+    const portGraph = buildPortGraph(graph);
+    const firstPort = [...portGraph.ports.values()][0]!;
+
+    // describePath ohne PortGraph nutzt Fallback-Parsing aus dem PortKey
+    const described = describePath(graph, [`${firstPort.nodeId}::plus`, 'unknown-node']);
+    expect(described.length).toBeGreaterThan(0);
+    expect(described[0]).toContain('[?]');
+
+    // Deklarierte Parallel-Bank mit 2 Batterien: Verbraucher ohne geschlossenen Rückpfad
+    // triggert describeSupplyingSources-Bank-Zweig und allowedReturnSourcesFor
+    const bankNodes = [
+      fixtureNode('b1', 'battery', {
+        label: 'Aufbau 1',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        bankId: 'bank-p',
+        bankTopology: 'parallel',
+      }),
+      fixtureNode('b2', 'battery', {
+        label: 'Aufbau 2',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        bankId: 'bank-p',
+        bankTopology: 'parallel',
+      }),
+      fixtureNode('busP', 'busbar', { label: 'Plus-Bus', role: 'positive', rating: 200 }),
+      fixtureNode('busM', 'busbar', { label: 'Isolierter Minus-Bus', role: 'negative', rating: 200 }),
+      fixtureNode('load1', 'consumer', { label: 'Verbraucher', watts: 60, hours: 1 }),
+    ];
+    const bankEdges = [
+      fixtureEdge('e-b1p', 'b1', 'plus', 'busP', 'plus', { crossSection: 16, length: 0.5, fuseSize: 50 }),
+      fixtureEdge('e-b2p', 'b2', 'plus', 'busP', 'plus', { crossSection: 16, length: 0.5, fuseSize: 50 }),
+      fixtureEdge('e-lp', 'busP', 'plus', 'load1', 'plus', { crossSection: 4, length: 1, fuseSize: 15 }),
+      // Minusleitung endet an isoliertem Busbar -> TOPO-006 FAIL mit Bankbeschreibung
+      fixtureEdge('e-lm', 'load1', 'minus', 'busM', 'minus', { crossSection: 4, length: 1 }),
+    ];
+    const { pass2 } = runPlan({ nodes: bankNodes, edges: bankEdges });
+    const topo6 = checkFor(pass2, 'TOPO-006-dc-return-path');
+    expect(topo6.status).toBe('FAIL');
+    expect(topo6.events[0]?.message).toContain('Bank');
+  });
+
+  it('erkennt geschlossene Reihen-Batterieschleife (Kurzschluss) und Electroblock dcPassThrough in TOPO-006', () => {
+    // 1) Geschlossene Reihenschleife B1+ -> B2- und B2+ -> B1- in einer deklarierten Serien-Bank
+    const seriesLoopPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', {
+          label: 'Serie 1',
+          role: 'house',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: 'bank-s',
+          bankTopology: 'series',
+        }),
+        fixtureNode('b2', 'battery', {
+          label: 'Serie 2',
+          role: 'house',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          bankId: 'bank-s',
+          bankTopology: 'series',
+        }),
+        fixtureNode('busS', 'busbar', { label: 'Brücke', role: 'positive', rating: 200 }),
+        fixtureNode('ac1', 'consumer230v', { label: 'AC', watts: 200 }),
+      ],
+      edges: [
+        fixtureEdge('e-s1', 'b1', 'plus', 'busS', 'plus', { crossSection: 25, length: 0.3 }),
+        fixtureEdge('e-s2', 'busS', 'plus', 'b2', 'minus', { crossSection: 25, length: 0.3 }),
+        fixtureEdge('e-s3', 'b2', 'plus', 'b1', 'minus', { crossSection: 25, length: 0.3 }),
+        // AC-Kante an derselben Schiene wird in findSeriesBatteryTargets übersprungen
+        fixtureEdge('e-ac-skip', 'busS', 'ac_out', 'ac1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+        }),
+      ],
+    };
+    const { pass2: pass2Loop } = runPlan(seriesLoopPlan);
+    expect(checkFor(pass2Loop, 'TOPO-001-short-path').status).toBe('FAIL');
+
+    // 2) Electroblock (dcPassThrough: true) zwischen Batterie und Verbraucher in TOPO-006
+    const eblPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbau',
+          role: 'house',
+          capacity: 100,
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('ebl', 'electroblock', { label: 'EBL 119', acChargerAmps: 18 }),
+        fixtureNode('load', 'consumer', { label: 'Licht', watts: 24, hours: 1 }),
+        fixtureNode('ac', 'consumer230v', { label: 'Steckdose', watts: 300 }),
+      ],
+      edges: [
+        fixtureEdge('e-bp', 'bat', 'plus', 'ebl', 'house_plus', {
+          crossSection: 10,
+          length: 1,
+          fuseSize: 50,
+        }),
+        fixtureEdge('e-bm', 'bat', 'minus', 'ebl', 'house_minus', { crossSection: 10, length: 1 }),
+        fixtureEdge('e-lp', 'ebl', 'dc_out_plus', 'load', 'plus', {
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 15,
+        }),
+        fixtureEdge('e-lm', 'load', 'minus', 'ebl', 'dc_out_minus', { crossSection: 2.5, length: 2 }),
+        fixtureEdge('e-ac', 'ebl', 'ac_in', 'ac', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+        }),
+      ],
+    };
+    const { pass2: pass2Ebl } = runPlan(eblPlan);
+    expect(checkFor(pass2Ebl, 'TOPO-006-dc-return-path').status).toBe('PASS');
+  });
+
+  it('deckt verriegelte NVS im PortGraph, 3er-Reihen-Schleife mit Sehne, EBL-Kurzschluss und findReferenceLoop-Grenzfälle ab', () => {
+    // 1) Verriegelte NVS (ac_shore_in, ac_inv_in, ac_out) + PE-Klemme im PortGraph
+    const atsGraph = buildConductionGraph(
+      [
+        fixtureNode('shore', 'shorePower', { label: 'Landstrom', rating: 16 }),
+        fixtureNode('inv', 'inverter', { label: 'WR', continuousPower: 1200 }),
+        fixtureNode('ats', 'transferSwitch', { label: 'NVS', rating: 16, interlocked: true }),
+        fixtureNode('ac1', 'consumer230v', { label: 'Steckdose', watts: 300 }),
+      ],
+      [
+        fixtureEdge('e1', 'shore', 'ac_out', 'ats', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+        }),
+        fixtureEdge('e2', 'inv', 'ac_out', 'ats', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+        }),
+        fixtureEdge('e3', 'ats', 'ac_out', 'ac1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+        }),
+      ]
+    );
+    const atsPortGraph = buildPortGraph(atsGraph);
+    expect(atsPortGraph.ports.size).toBeGreaterThan(0);
+
+    // 2) 3er-Reihen-Batterieschleife mit Sehne + paralleler Brücke -> deckt seen.has(nextId) und !targets.has(...) ab
+    const triLoop: FixturePlan = {
+      nodes: [
+        fixtureNode('b1', 'battery', {
+          label: 'B1',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bk3',
+          bankTopology: 'series',
+        }),
+        fixtureNode('b2', 'battery', {
+          label: 'B2',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bk3',
+          bankTopology: 'series',
+        }),
+        fixtureNode('b3', 'battery', {
+          label: 'B3',
+          role: 'house',
+          capacity: 100,
+          bankId: 'bk3',
+          bankTopology: 'series',
+        }),
+        fixtureNode('bus', 'busbar', { label: 'Bus', role: 'positive', rating: 200 }),
+      ],
+      edges: [
+        fixtureEdge('e12a', 'b1', 'plus', 'b2', 'minus', { crossSection: 25, length: 0.3 }),
+        fixtureEdge('e12b', 'b1', 'plus', 'bus', 'plus', { crossSection: 25, length: 0.3 }),
+        fixtureEdge('e12c', 'bus', 'plus', 'b2', 'minus', { crossSection: 25, length: 0.3 }),
+        fixtureEdge('e13', 'b1', 'plus', 'b3', 'minus', { crossSection: 25, length: 0.3 }),
+        fixtureEdge('e23', 'b2', 'plus', 'b3', 'minus', { crossSection: 25, length: 0.3 }),
+        fixtureEdge('e31', 'b3', 'plus', 'b1', 'minus', { crossSection: 25, length: 0.3 }),
+      ],
+    };
+    expect(checkFor(runPlan(triLoop).pass2, 'TOPO-001-short-path').status).toBe('FAIL');
+
+    // 3) Ungesicherter Kurzschluss durch Electroblock (dcPassThrough) + findReferenceLoop mit Selbst-/Parallelkante
+    const refPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat', 'battery', { label: 'Bat', role: 'house', capacity: 100 }),
+        fixtureNode('ebl', 'electroblock', { label: 'EBL', acChargerAmps: 18 }),
+        fixtureNode('gnd1', 'ground', { label: 'Masse 1' }),
+        fixtureNode('busM', 'busbar', { label: 'Minus-Bus', role: 'negative', rating: 200 }),
+      ],
+      edges: [
+        fixtureEdge('e-short1', 'bat', 'plus', 'ebl', 'house_plus', { crossSection: 10, length: 1 }),
+        fixtureEdge('e-short2', 'ebl', 'dc_out_plus', 'bat', 'minus', { crossSection: 10, length: 1 }),
+        // Selbstkante + parallele Referenzkanten für findReferenceLoop
+        fixtureEdge('e-self', 'gnd1', 'minus', 'gnd1', 'minus', { crossSection: 10, length: 0.2 }),
+        fixtureEdge('e-par1', 'gnd1', 'minus', 'busM', 'minus', { crossSection: 10, length: 0.5 }),
+        fixtureEdge('e-par2', 'gnd1', 'minus', 'busM', 'minus', { crossSection: 10, length: 0.5 }),
+        fixtureEdge('e-bself', 'busM', 'minus', 'busM', 'minus', { crossSection: 10, length: 0.2 }),
+        fixtureEdge('e-batm', 'busM', 'minus', 'bat', 'minus', { crossSection: 10, length: 0.5 }),
+      ],
+    };
+    const refGraph = buildConductionGraph(refPlan.nodes, refPlan.edges);
+    expect(findReferenceLoop(refGraph, 'gnd1')).toBeNull();
+    expect(checkFor(runPlan(refPlan).pass2, 'TOPO-001-short-path').evaluatedEntities).toBeGreaterThanOrEqual(
+      1
+    );
+
+    // 4) EBL mit aktivem internen Shunt ohne externen Shunt und ohne Wechselrichter (TOPO-008 PASS)
+    const eblCleanPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat', 'battery', { label: 'Bat', role: 'house', capacity: 100 }),
+        fixtureNode('ebl', 'electroblock', { label: 'EBL', internalShunt: true }),
+      ],
+      edges: [],
+    };
+    expect(checkFor(runPlan(eblCleanPlan).pass2, 'TOPO-008-ebl-internal-shunt-conflict').status).toBe('PASS');
+
+    // 5) TOPO-002 mit Plus-Port am Verbraucher (other.polarity !== 'negative') + einzelne Batterie ohne Bank in TOPO-006
+    const shuntAndSingleBatPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat', 'battery', { label: 'Einzelbat', role: 'house', capacity: 100 }),
+        fixtureNode('sh1', 'shunt', { label: 'Shunt', rating: 500 }),
+        fixtureNode('bus', 'busbar', { label: 'Bus', role: 'positive', rating: 200 }),
+        fixtureNode('busM', 'busbar', { label: 'Isolierter Minus-Bus', role: 'negative', rating: 200 }),
+        fixtureNode('load', 'consumer', { label: 'Last', watts: 60, hours: 1 }),
+        fixtureNode('ac', 'consumer230v', { label: 'AC', watts: 200 }),
+      ],
+      edges: [
+        fixtureEdge('e-sh-in', 'bat', 'minus', 'sh1', 'bat_minus', { crossSection: 16, length: 0.3 }),
+        // Batterie-Minus fälschlich an Verbraucher-Plus -> deckt other.polarity !== 'negative' in TOPO-002 ab
+        fixtureEdge('e-weird', 'bat', 'minus', 'load', 'plus', { crossSection: 4, length: 1 }),
+        fixtureEdge('e-bp', 'bat', 'plus', 'bus', 'plus', { crossSection: 16, length: 0.5, fuseSize: 50 }),
+        fixtureEdge('e-bl', 'bus', 'plus', 'load', 'plus', { crossSection: 4, length: 1, fuseSize: 15 }),
+        fixtureEdge('e-ac-bus', 'bus', 'neutral', 'ac', 'pe', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+        }),
+        fixtureEdge('e-ac-bus-l', 'bus', 'ac_out', 'ac', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1,
+        }),
+        fixtureEdge('e-lm', 'load', 'minus', 'busM', 'minus', { crossSection: 4, length: 1 }),
+      ],
+    };
+    const { pass2: pass2Mixed } = runPlan(shuntAndSingleBatPlan);
+    expect(checkFor(pass2Mixed, 'TOPO-006-dc-return-path').status).toBe('FAIL');
+
+    // 6) DOM-001 mit zwei Batterien aus unterschiedlichen Bänken (L407) und ohne deklarierte Bank (L410)
+    const crossBankPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('ba', 'battery', {
+          label: 'A',
+          role: 'house',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+          bankId: 'bank-a',
+          bankTopology: 'series',
+        }),
+        fixtureNode('bb', 'battery', {
+          label: 'B',
+          role: 'house',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+          bankId: 'bank-b',
+          bankTopology: 'series',
+        }),
+        fixtureNode('bc', 'battery', {
+          label: 'C',
+          role: 'house',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+          bankId: 'bank-u',
+        }),
+        fixtureNode('bd', 'battery', {
+          label: 'D',
+          role: 'house',
+          capacity: 100,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+          bankId: 'bank-u',
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-ab', 'ba', 'plus', 'bb', 'minus', { crossSection: 16, length: 0.3 }),
+        fixtureEdge('e-cd', 'bc', 'plus', 'bd', 'minus', { crossSection: 16, length: 0.3 }),
+      ],
+    };
+    expect(checkFor(runPlan(crossBankPlan).pass2, 'DOM-001-polarity-cross').status).toBe('FAIL');
+
+    // 7) buildPortGraph & findReferenceLoop mit graph.context === undefined (Default VEHICLE)
+    const gNoCtx = buildConductionGraph(
+      [fixtureNode('g1', 'ground', { label: 'M1' }), fixtureNode('g2', 'ground', { label: 'M2' })],
+      [fixtureEdge('e-gg', 'g1', 'minus', 'g2', 'minus', { crossSection: 10, length: 0.5 })]
+    );
+    const strippedGraph = { ...gNoCtx, context: undefined };
+    expect(buildPortGraph(strippedGraph).ports.size).toBeGreaterThan(0);
+    expect(findReferenceLoop(strippedGraph, 'g1')).toContain('__virtual_vehicle_chassis__');
   });
 });

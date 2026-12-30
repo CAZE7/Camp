@@ -11,6 +11,7 @@ import {
   passedCheck,
   sortEvents,
   statusOfEvents,
+  validationStatusOf,
 } from './events';
 import type { AuditEvent } from './types';
 
@@ -98,5 +99,20 @@ describe('lib/verify/events — Statusableitung (kein stiller Pass)', () => {
     expect(text).toContain('(VERIFIED_NORM)');
     expect(formatNumber(1.005, 2)).toBe('1.00');
     expect(formatNumber(Number.NaN)).toBe('NaN');
+
+    const withoutValues = formatEvent({
+      ...event({ calculatedValue: null, allowedLimit: null, unit: undefined }),
+      clause: null,
+    });
+    expect(withoutValues).not.toContain('[');
+
+    const partialValues = formatEvent(event({ calculatedValue: null, allowedLimit: 10, unit: undefined }));
+    expect(partialValues).toContain('[— / zulässig 10.00]');
+
+    const partialLimitNull = formatEvent(event({ calculatedValue: 5, allowedLimit: null, unit: 'A' }));
+    expect(partialLimitNull).toContain('[5.00 A / zulässig — A]');
+
+    const covEvent = checkFromEvents('AMP-001-ib-in-iz', [], 0).events[0]!;
+    expect(validationStatusOf(covEvent)).toBe('not_applicable');
   });
 });

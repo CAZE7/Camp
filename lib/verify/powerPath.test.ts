@@ -1340,4 +1340,113 @@ describe('lib/verify/powerPath — exportierte Pfad-Helfer', () => {
     expect(path?.steps.map((step) => step.cable.edgeId)).toEqual(['e-in']);
     expect(findLowestDropPathToComponent(ctx, portGraph, 'unknown-node')).toBeNull();
   });
+
+  it('findLowestDropPathToComponent ignoriert AC-/Minus-Kanten und nutzt kürzeren Parallelpfad (Diamond)', () => {
+    const nodes = [
+      fixtureNode('bat', 'battery', { label: 'Bat', role: 'house', capacity: 100, nominalVoltage: 12.8 }),
+      fixtureNode('busA', 'busbar', { label: 'Bus A', role: 'positive', rating: 200 }),
+      fixtureNode('busB', 'busbar', { label: 'Bus B', role: 'positive', rating: 200 }),
+      fixtureNode('inv', 'inverter', { label: 'WR', watts: 600, efficiency: 90 }),
+      fixtureNode('ac1', 'consumer230v', { label: 'AC Last', watts: 300 }),
+      fixtureNode('load', 'consumer', { label: 'DC Last', watts: 120, hours: 1 }),
+    ];
+    const edges = [
+      // Zwei parallele Pfade von bat zu busB (einer kurz/dick, einer lang/dünn -> triggert done.has(current.key))
+      fixtureEdge('e-fast', 'bat', 'plus', 'busB', 'plus', { crossSection: 35, length: 0.5, fuseSize: 80 }),
+      fixtureEdge('e-slow1', 'bat', 'plus', 'busA', 'plus', { crossSection: 6, length: 3, fuseSize: 30 }),
+      fixtureEdge('e-slow2', 'busA', 'plus', 'busB', 'plus', { crossSection: 6, length: 3, fuseSize: 30 }),
+      fixtureEdge('e-load-p', 'busB', 'plus', 'load', 'plus', { crossSection: 4, length: 1, fuseSize: 15 }),
+      fixtureEdge('e-load-m', 'load', 'minus', 'bat', 'minus', { crossSection: 4, length: 1 }),
+      fixtureEdge('e-inv-p', 'busB', 'plus', 'inv', 'plus', { crossSection: 25, length: 1, fuseSize: 80 }),
+      fixtureEdge('e-inv-m', 'inv', 'minus', 'bat', 'minus', { crossSection: 25, length: 1 }),
+      fixtureEdge('e-ac', 'inv', 'ac_out', 'ac1', 'ac_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 16,
+      }),
+    ];
+    const ctx = contextOf({ nodes, edges });
+    const portGraph = buildPortGraph(ctx.graph);
+    const path = findLowestDropPathToComponent(ctx, portGraph, 'load');
+    expect(path).not.toBeNull();
+    expect(path?.steps.at(-1)?.cable.edgeId).toBe('e-load-p');
+    // Inverter als DC-Ziel hat AC-Ausgangskante -> carrier !== dc/solar wird übersprungen
+    const invPath = findLowestDropPathToComponent(ctx, portGraph, 'inv');
+    expect(invPath).not.toBeNull();
+  });
+
+  it('findLowestDropPathToComponent erkennt Powerstation-DC-Ausgang (dc_out_plus) als Konverter-Quelle', () => {
+    const nodes = [
+      fixtureNode('ps1', 'powerstation', { label: 'Powerstation', capacity: 1024, continuousPower: 1200 }),
+      fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 1 }),
+    ];
+    const edges = [
+      fixtureEdge('e-ps-dc', 'ps1', 'dc_out_plus', 'load1', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 4,
+        length: 1.5,
+        fuseSize: 15,
+      }),
+      fixtureEdge('e-ps-dcm', 'load1', 'minus', 'ps1', 'dc_out_minus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 4,
+        length: 1.5,
+      }),
+    ];
+    const ctx = contextOf({ nodes, edges });
+    const portGraph = buildPortGraph(ctx.graph);
+    const path = findLowestDropPathToComponent(ctx, portGraph, 'load1');
+    expect(path?.steps.map((s) => s.cable.edgeId)).toEqual(['e-ps-dc']);
+  });
+
+  it('checkEnergyBalance ergänzt Hinweis auf unvollständige Verbraucher bei Überschreitung (Einzel- und Mischspannung)', () => {
+    const singlePlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: '100Ah LiFePO4',
+          role: 'house',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('big', 'consumer', { label: 'Heizung', watts: 1500, hours: 10 }),
+        fixtureNode('unk', 'consumer', { label: 'Unbekannt' }),
+      ],
+      edges: [
+        fixtureEdge('e1', 'bat1', 'plus', 'big', 'plus', { crossSection: 16, length: 1, fuseSize: 150 }),
+        fixtureEdge('e2', 'bat1', 'plus', 'unk', 'plus', { crossSection: 4, length: 1, fuseSize: 15 }),
+      ],
+    };
+    const singleCheck = checkEnergyBalance(contextOf(singlePlan));
+    expect(singleCheck.events.some((e) => e.message.includes('Verbraucher ohne vollständige Angaben'))).toBe(
+      true
+    );
+
+    const mixedPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat12', 'battery', {
+          label: '12V',
+          role: 'house',
+          capacity: 50,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('bat24', 'battery', {
+          label: '24V',
+          role: 'house',
+          capacity: 50,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 25.6,
+        }),
+        fixtureNode('big', 'consumer', { label: 'Heizung', watts: 2000, hours: 10 }),
+        fixtureNode('unk', 'consumer', { label: 'Unbekannt' }),
+      ],
+      edges: [],
+    };
+    const mixedCheck = checkEnergyBalance(contextOf(mixedPlan));
+    expect(mixedCheck.events.some((e) => e.message.includes('Verbraucher ohne vollständige Angaben'))).toBe(
+      true
+    );
+  });
 });
