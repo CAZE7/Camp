@@ -453,7 +453,7 @@ export function WechselrichterRechner() {
       result={
         <CalculatorResultPanel
           state={state}
-          emptyMessage="Mindestens einen 230-V-Verbraucher mit Leistung in Watt eintragen — der Rechner nennt die nötige Dauerleistung, die Anlaufspitze (Peak Surge) und den geschätzten DC-Eingangsstrom."
+          emptyMessage="Mindestens einen 230-V-Verbraucher mit Leistung in Watt eintragen — der Rechner nennt die nötige Dauerleistung, die Anlaufspitze und den geschätzten DC-Eingangsstrom."
           errorId={ERROR_ID}
           sticky
         >
@@ -479,7 +479,7 @@ export function WechselrichterRechner() {
                   ['Geschätzter DC-Dauerstrom', `${formatFixedDe(state.result.dcInputAmps, 1)} A`],
                   ['DC-Spitzenstrom beim Anlauf', `${formatFixedDe(state.result.peakDcInputAmps, 1)} A`],
                   [
-                    'Systemspannung · U_min',
+                    'Systemspannung · Mindestspannung',
                     `${formatFixedDe(systemVoltageV, 0)} V · ${formatFixedDe(state.result.floorVoltageV, 2)} V`,
                   ],
                   ['Wirkungsgrad (Modellwert)', `${formatFixedDe(state.result.efficiency * 100, 0)} %`],

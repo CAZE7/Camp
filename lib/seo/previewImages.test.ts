@@ -45,9 +45,9 @@ describe('lib/seo/previewImages', () => {
       path: '/og/elektrik-planung.png',
       width: 1200,
       height: 630,
-      alt: '12V-Planer — Schaltplan im Vollbild mit Bauteilkatalog und Zeichenfläche',
+      alt: 'Vorschaubild Prüfseite ohne Pin',
     };
-    const page = { path: '/planer/', ogImage };
+    const page = { path: '/pruefseite-ohne-pin/', ogImage };
     expect(pinCardsForPath(page.path)).toEqual([]);
 
     const preview = previewImagesForPage(page);

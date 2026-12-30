@@ -166,7 +166,7 @@ describe('AutoWireReviewModal — Verlegebedingungen', () => {
     });
     render(<AutoWireReviewModal />);
     expect(screen.getByTestId('autowire-condition-note')).toHaveTextContent(
-      /eigene I_z aus Temperatur, Bündelung oder Datenblatt/i
+      /eigene zulässige Strombelastbarkeit aus Temperatur, Bündelung oder Datenblatt/i
     );
     expect(screen.getByTestId('autowire-condition-note')).toHaveTextContent(/keine normgeprüfte Auslegung/i);
     expect(document.body.textContent).not.toContain('docs/KABEL-VERLEGEBEDINGUNGEN.md');
