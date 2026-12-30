@@ -586,7 +586,7 @@ describe('DachPlanerPage', () => {
       expect(document.activeElement).toBe(sheet);
 
       // Escape dismisses the sheet and restores focus to the last-opened tab button
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
       expect(document.activeElement).toBe(editorBtn);
       expect(editorBtn).not.toHaveAttribute('aria-controls');

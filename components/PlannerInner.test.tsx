@@ -117,10 +117,21 @@ vi.mock('./planner/ui/PlannerPhoneShell', () => ({
   // keine Ansicht. Der Stub hält denselben Vertrag.
   // Die echte Ebene rendert NUR die Ansicht — den Meldungsplatz nicht mehr
   // (er liegt einmal in der Hülle). Der Stub hält denselben Vertrag.
-  PlannerPhoneLayer: ({ view, onOpenCatalog }: { view: string; onOpenCatalog?: () => void }) => (
+  PlannerPhoneLayer: ({
+    view,
+    onOpenCatalog,
+    onOpenDetail,
+  }: {
+    view: string;
+    onOpenCatalog?: () => void;
+    onOpenDetail?: () => void;
+  }) => (
     <div data-testid="planner-phone-view" data-phone-view={view}>
       <button type="button" data-testid="mock-phone-open-catalog" onClick={() => onOpenCatalog?.()}>
         Katalog öffnen
+      </button>
+      <button type="button" data-testid="mock-phone-open-detail" onClick={() => onOpenDetail?.()}>
+        Eigenschaften öffnen
       </button>
     </div>
   ),
@@ -1769,5 +1780,104 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
       canvasTarget.remove();
       dialog.remove();
     }
+  });
+});
+
+describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewportMock.phone = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 0;
+    onboardingMock.sizingHandoff = {};
+    plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.readOnlyShare = false;
+    plannerState.isInspectorOpen = false;
+    plannerState.isSidebarOpen = false;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.selectedEdges = [];
+    plannerState.nodes = [{ id: 'bat-1' }];
+    plannerState.edges = [];
+  });
+
+  afterEach(() => {
+    viewportMock.phone = false;
+  });
+
+  it('schließt das Handy-Eigenschaften-Blatt per Escape ohne Auswahlverlust und weicht offenen Modalen aus', () => {
+    render(<PlannerInner />);
+
+    fireEvent.click(screen.getByTestId('mock-phone-open-detail'));
+    const inspector = screen.getByTestId('inspector-panel');
+    expect(inspector.className).toContain('max-md:flex');
+
+    setInspectorOpen.mockClear();
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+
+    // Ein offener Modaldialog über dem Blatt hat Vorrang.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      const modalEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      act(() => {
+        modal.dispatchEvent(modalEsc);
+      });
+      expect(inspector.className).toContain('max-md:flex');
+      expect(modalEsc.defaultPrevented).toBe(false);
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+    } finally {
+      modal.remove();
+    }
+
+    // Erstes Escape schließt nur das Eigenschaften-Blatt und behält die Auswahl.
+    const sheetEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      inspector.dispatchEvent(sheetEsc);
+    });
+    expect(sheetEsc.defaultPrevented).toBe(true);
+    expect(inspector.className).toContain('max-md:hidden');
+    expect(setInspectorOpen).toHaveBeenCalledWith(false);
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
+
+    // Zweites Escape auf der Zeichenfläche hebt die Auswahl auf.
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    expect(setSelectedNodes).toHaveBeenCalledWith([]);
+    expect(setSelectedEdges).toHaveBeenCalledWith([]);
+  });
+
+  it('schließt das Handy-Bauteile-Blatt per Escape ohne Auswahlverlust und ignoriert Außenklicks', () => {
+    render(<PlannerInner />);
+
+    fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+    const sidebarSlot = screen.getByTestId('planner-sidebar-slot');
+    expect(sidebarSlot.className).toContain('max-md:flex');
+
+    setInspectorOpen.mockClear();
+    setSelectedNodes.mockClear();
+    setSelectedEdges.mockClear();
+
+    // Außenklicks dürfen in-flow Handy-Blätter nicht schließen.
+    fireEvent.pointerDown(document.body);
+    expect(sidebarSlot.className).toContain('max-md:flex');
+
+    // Escape schließt nur das Katalog-Blatt und lässt die Auswahl unverändert.
+    const sheetEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => {
+      sidebarSlot.dispatchEvent(sheetEsc);
+    });
+    expect(sheetEsc.defaultPrevented).toBe(true);
+    expect(sidebarSlot.className).toContain('hidden md:flex');
+    expect(setInspectorOpen).not.toHaveBeenCalled();
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
   });
 });
