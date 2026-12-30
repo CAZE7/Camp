@@ -10,12 +10,16 @@ import {
   findUndersizedMpptControllers,
   isHeaterConsumerNode,
 } from '../../../lib/sizingHandoff';
+import { resolveHardwarePreset } from '../../../components/registry/hardwarePresets';
 import {
   batteryHandoffCapacityWh,
+  buildSizingHandoffPresetResetPatch,
+  hasPrimarySizingChanged,
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
   resolveSolarHandoffTarget,
+  type PrimarySizingValues,
 } from '../../../lib/sizingHandoffPlanner';
 import { isSolarMonth, isSolarRegionId } from '../../../lib/solarIrradiance';
 import { getSystemVoltage } from '../../../lib/vde-standards';
@@ -89,47 +93,97 @@ export const createSizingHandoffSlice: PlannerSlice<SizingHandoffSlice> = (set, 
 
     const preferPowerstationTarget = options?.powerstationTarget !== 'discrete';
     const existingPowerstation = nextNodes.find((n) => n.type === 'powerstation');
+    const existingHouseBatteryBefore = nextNodes.find(
+      (n) => n.type === 'battery' && n.data?.role !== 'starter'
+    );
+    const existingInverterBefore = nextNodes.find((n) => n.type === 'inverter');
+    const targetPowerstationForBattery = Boolean(
+      resolved.battery && !existingHouseBatteryBefore && preferPowerstationTarget && existingPowerstation
+    );
+    const targetPowerstationForInverter = Boolean(
+      handoff.inverter && !existingInverterBefore && preferPowerstationTarget && existingPowerstation
+    );
+    let powerstationUpdated = false;
     const recordUpdatedNode = (nodeId: string) => {
       if (!updatedNodeIds.includes(nodeId)) {
         updatedNodeIds.push(nodeId);
       }
+    };
+    const presetLabelFor = (data: Record<string, unknown> | undefined): string | undefined => {
+      const presetId = typeof data?.presetId === 'string' ? data.presetId.trim() : '';
+      if (!presetId) return undefined;
+      return resolveHardwarePreset(presetId)?.label;
+    };
+    const patchNodeData = (nodeId: string, patch: object) => {
+      nextNodes = nextNodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...patch } } : n));
     };
 
     if (resolved.battery) {
       const { effectiveNominalAh, chemistry, nextNodeVoltageV, newNodeVoltageV } = resolved.battery;
       const existingBattery = nextNodes.find((n) => n.type === 'battery' && n.data?.role !== 'starter');
       if (existingBattery) {
-        nextNodes = nextNodes.map((n) =>
-          n.id === existingBattery.id
-            ? {
-                ...n,
-                data: {
-                  ...n.data,
-                  capacity: effectiveNominalAh,
-                  chemistry,
-                  ...(nextNodeVoltageV !== undefined ? { nominalVoltage: nextNodeVoltageV } : {}),
-                },
-              }
-            : n
-        );
+        const currentData = existingBattery.data as Record<string, unknown> | undefined;
+        const primaryChanged = hasPrimarySizingChanged('battery', currentData, {
+          capacity: effectiveNominalAh,
+          chemistry,
+          ...(nextNodeVoltageV !== undefined ? { nominalVoltage: nextNodeVoltageV } : {}),
+        });
+        const shouldWriteVoltage =
+          nextNodeVoltageV !== undefined && (primaryChanged || currentData?.nominalVoltage === undefined);
+        const { patch } = buildSizingHandoffPresetResetPatch({
+          nodeType: 'battery',
+          currentData,
+          handoffPatch: {
+            capacity: effectiveNominalAh,
+            chemistry,
+            ...(shouldWriteVoltage ? { nominalVoltage: nextNodeVoltageV } : {}),
+          },
+          primarySizingChanged: primaryChanged,
+          preservedKeys: nextNodeVoltageV === undefined ? ['nominalVoltage'] : undefined,
+          previousPresetLabel: presetLabelFor(currentData),
+          fallbackLabel: 'Aufbaubatterie',
+        });
+        patchNodeData(existingBattery.id, patch);
         recordUpdatedNode(existingBattery.id);
-      } else if (preferPowerstationTarget && existingPowerstation) {
+      } else if (targetPowerstationForBattery && existingPowerstation) {
+        const currentData = existingPowerstation.data as Record<string, unknown> | undefined;
         const nextCapacityWh = batteryHandoffCapacityWh(resolved.battery);
-        nextNodes = nextNodes.map((n) =>
-          n.id === existingPowerstation.id
-            ? {
-                ...n,
-                data: {
-                  ...n.data,
-                  capacityWh: nextCapacityWh,
-                  chemistry,
-                  ...(shouldConvertVoltage && nextNodeVoltageV !== undefined
-                    ? { nominalVoltage: nextNodeVoltageV }
-                    : {}),
-                },
-              }
-            : n
-        );
+        const primaryValues: PrimarySizingValues = {
+          capacityWh: nextCapacityWh,
+          chemistry,
+          ...(shouldConvertVoltage && nextNodeVoltageV !== undefined
+            ? { nominalVoltage: nextNodeVoltageV }
+            : {}),
+        };
+        const handoffPatch: Record<string, unknown> = {
+          capacityWh: nextCapacityWh,
+          chemistry,
+          ...(shouldConvertVoltage && nextNodeVoltageV !== undefined
+            ? { nominalVoltage: nextNodeVoltageV }
+            : {}),
+        };
+        if (targetPowerstationForInverter && handoff.inverter) {
+          primaryValues.continuousPower = handoff.inverter.continuousWatts;
+          primaryValues.surgePower = handoff.inverter.peakSurgeWatts;
+          handoffPatch.continuousPower = handoff.inverter.continuousWatts;
+          handoffPatch.watts = handoff.inverter.continuousWatts;
+          handoffPatch.surgePower = handoff.inverter.peakSurgeWatts;
+          if (shouldConvertVoltage) {
+            primaryValues.nominalVoltage = handoff.inverter.systemVoltageV;
+            handoffPatch.nominalVoltage = handoff.inverter.systemVoltageV;
+          }
+        }
+        const primaryChanged = hasPrimarySizingChanged('powerstation', currentData, primaryValues);
+        const { patch } = buildSizingHandoffPresetResetPatch({
+          nodeType: 'powerstation',
+          currentData,
+          handoffPatch,
+          primarySizingChanged: primaryChanged,
+          previousPresetLabel: presetLabelFor(currentData),
+          fallbackLabel: 'Powerstation',
+        });
+        patchNodeData(existingPowerstation.id, patch);
+        powerstationUpdated = true;
         recordUpdatedNode(existingPowerstation.id);
       } else {
         const created = buildElectricNode(
@@ -154,20 +208,16 @@ export const createSizingHandoffSlice: PlannerSlice<SizingHandoffSlice> = (set, 
         ? solarTarget.vehicleId
         : null;
     if (solarTarget) {
-      const solarResolution = resolveSolarHandoffTarget(nextNodes, solarTarget.watts);
+      const existingSolarNode =
+        nextNodes.find((n) => n.type === 'solar') ?? nextNodes.find((n) => n.type === 'roofSolar');
+      const solarResolution = resolveSolarHandoffTarget(
+        nextNodes,
+        solarTarget.watts,
+        presetLabelFor(existingSolarNode?.data as Record<string, unknown> | undefined)
+      );
       if (solarResolution.targetNode) {
         const targetId = solarResolution.targetNode.id;
-        nextNodes = nextNodes.map((n) =>
-          n.id === targetId
-            ? {
-                ...n,
-                data: {
-                  ...n.data,
-                  ...solarResolution.dataPatch,
-                },
-              }
-            : n
-        );
+        patchNodeData(targetId, solarResolution.dataPatch);
         updatedNodeIds.push(targetId);
       } else {
         const created = buildElectricNode(
@@ -235,45 +285,56 @@ export const createSizingHandoffSlice: PlannerSlice<SizingHandoffSlice> = (set, 
           ? systemVoltageV
           : (existingInverterVoltage ?? keptSchematicVoltage);
       if (existingInverter) {
+        const currentData = existingInverter.data as Record<string, unknown> | undefined;
         const currentLabel =
           typeof existingInverter.data?.label === 'string' ? existingInverter.data.label.trim() : '';
         const autoLabelMatch = currentLabel.match(/^(\d+(?:[.,]\d+)?)\s*W\s+(Inverter|Wechselrichter)$/i);
-        const nextLabel = autoLabelMatch?.[2]
-          ? `${Math.round(continuousWatts)}W ${autoLabelMatch[2]}`
-          : existingInverter.data?.label;
-        nextNodes = nextNodes.map((n) =>
-          n.id === existingInverter.id
-            ? {
-                ...n,
-                data: {
-                  ...n.data,
-                  ...(nextLabel !== undefined ? { label: nextLabel } : {}),
-                  continuousPower: continuousWatts,
-                  watts: continuousWatts,
-                  surgePower: peakSurgeWatts,
-                  systemVoltageV: nextInverterVoltage,
-                  nominalVoltage: nextInverterVoltage,
-                },
-              }
-            : n
-        );
+        const primaryChanged = hasPrimarySizingChanged('inverter', currentData, {
+          continuousPower: continuousWatts,
+          surgePower: peakSurgeWatts,
+          nominalVoltage: nextInverterVoltage,
+        });
+        const { patch } = buildSizingHandoffPresetResetPatch({
+          nodeType: 'inverter',
+          currentData,
+          handoffPatch: {
+            ...(autoLabelMatch?.[2] ? { label: `${Math.round(continuousWatts)}W ${autoLabelMatch[2]}` } : {}),
+            continuousPower: continuousWatts,
+            watts: continuousWatts,
+            surgePower: peakSurgeWatts,
+            systemVoltageV: nextInverterVoltage,
+            nominalVoltage: nextInverterVoltage,
+          },
+          primarySizingChanged: primaryChanged,
+          previousPresetLabel: presetLabelFor(currentData),
+          fallbackLabel: `${Math.round(continuousWatts)}W Wechselrichter`,
+        });
+        patchNodeData(existingInverter.id, patch);
         recordUpdatedNode(existingInverter.id);
-      } else if (preferPowerstationTarget && existingPowerstation) {
-        nextNodes = nextNodes.map((n) =>
-          n.id === existingPowerstation.id
-            ? {
-                ...n,
-                data: {
-                  ...n.data,
-                  continuousPower: continuousWatts,
-                  watts: continuousWatts,
-                  surgePower: peakSurgeWatts,
-                  ...(shouldConvertVoltage ? { nominalVoltage: nextInverterVoltage } : {}),
-                },
-              }
-            : n
-        );
-        recordUpdatedNode(existingPowerstation.id);
+      } else if (targetPowerstationForInverter && existingPowerstation) {
+        if (!powerstationUpdated) {
+          const currentData = existingPowerstation.data as Record<string, unknown> | undefined;
+          const primaryChanged = hasPrimarySizingChanged('powerstation', currentData, {
+            continuousPower: continuousWatts,
+            surgePower: peakSurgeWatts,
+            ...(shouldConvertVoltage ? { nominalVoltage: nextInverterVoltage } : {}),
+          });
+          const { patch } = buildSizingHandoffPresetResetPatch({
+            nodeType: 'powerstation',
+            currentData,
+            handoffPatch: {
+              continuousPower: continuousWatts,
+              watts: continuousWatts,
+              surgePower: peakSurgeWatts,
+              ...(shouldConvertVoltage ? { nominalVoltage: nextInverterVoltage } : {}),
+            },
+            primarySizingChanged: primaryChanged,
+            previousPresetLabel: presetLabelFor(currentData),
+            fallbackLabel: 'Powerstation',
+          });
+          patchNodeData(existingPowerstation.id, patch);
+          recordUpdatedNode(existingPowerstation.id);
+        }
       } else {
         const created = buildElectricNode(
           'inverter',
@@ -304,23 +365,24 @@ export const createSizingHandoffSlice: PlannerSlice<SizingHandoffSlice> = (set, 
           : undefined;
       const existingBooster = nextNodes.find((n) => n.type === 'dcdcCharger');
       if (existingBooster) {
+        const currentData = existingBooster.data as Record<string, unknown> | undefined;
         const currentLabel =
           typeof existingBooster.data?.label === 'string' ? existingBooster.data.label.trim() : '';
         const isAutoBoosterLabel = /^Ladebooster\s+\d+(?:[.,]\d+)?\s*A$/i.test(currentLabel);
-        const nextLabel = isAutoBoosterLabel ? `Ladebooster ${sizedAmps} A` : existingBooster.data?.label;
-        nextNodes = nextNodes.map((n) =>
-          n.id === existingBooster.id
-            ? {
-                ...n,
-                data: {
-                  ...n.data,
-                  ...(nextLabel !== undefined ? { label: nextLabel } : {}),
-                  amps: sizedAmps,
-                  ...(validDriveHours !== undefined ? { hours: validDriveHours } : {}),
-                },
-              }
-            : n
-        );
+        const primaryChanged = hasPrimarySizingChanged('dcdcCharger', currentData, { amps: sizedAmps });
+        const { patch } = buildSizingHandoffPresetResetPatch({
+          nodeType: 'dcdcCharger',
+          currentData,
+          handoffPatch: {
+            ...(isAutoBoosterLabel ? { label: `Ladebooster ${sizedAmps} A` } : {}),
+            amps: sizedAmps,
+            ...(validDriveHours !== undefined ? { hours: validDriveHours } : {}),
+          },
+          primarySizingChanged: primaryChanged,
+          previousPresetLabel: presetLabelFor(currentData),
+          fallbackLabel: `Ladebooster ${sizedAmps} A`,
+        });
+        patchNodeData(existingBooster.id, patch);
         updatedNodeIds.push(existingBooster.id);
       } else {
         const created = buildElectricNode(
@@ -349,27 +411,43 @@ export const createSizingHandoffSlice: PlannerSlice<SizingHandoffSlice> = (set, 
           if (!updatedNodeIds.includes(n.id) && !createdNodeIds.includes(n.id)) {
             updatedNodeIds.push(n.id);
           }
-          return {
-            ...n,
-            data: {
-              ...n.data,
-              nominalVoltage: targetV,
-            },
-          };
+          const currentData = n.data as Record<string, unknown> | undefined;
+          const primaryChanged = hasPrimarySizingChanged('battery', currentData, {
+            nominalVoltage: targetV,
+          });
+          const { patch } = buildSizingHandoffPresetResetPatch({
+            nodeType: 'battery',
+            currentData,
+            handoffPatch: { nominalVoltage: targetV },
+            primarySizingChanged: primaryChanged,
+            preservedKeys: ['capacity', 'chemistry'],
+            previousPresetLabel: presetLabelFor(currentData),
+            fallbackLabel: 'Aufbaubatterie',
+          });
+          return { ...n, data: { ...n.data, ...patch } };
         }
         if (n.type === 'inverter') {
           if (n.data?.systemVoltageV === targetV && n.data?.nominalVoltage === targetV) return n;
           if (!updatedNodeIds.includes(n.id) && !createdNodeIds.includes(n.id)) {
             updatedNodeIds.push(n.id);
           }
-          return {
-            ...n,
-            data: {
-              ...n.data,
+          const currentData = n.data as Record<string, unknown> | undefined;
+          const primaryChanged = hasPrimarySizingChanged('inverter', currentData, {
+            nominalVoltage: targetV,
+          });
+          const { patch } = buildSizingHandoffPresetResetPatch({
+            nodeType: 'inverter',
+            currentData,
+            handoffPatch: {
               systemVoltageV: targetV,
               nominalVoltage: targetV,
             },
-          };
+            primarySizingChanged: primaryChanged,
+            preservedKeys: ['continuousPower', 'watts', 'surgePower'],
+            previousPresetLabel: presetLabelFor(currentData),
+            fallbackLabel: 'Wechselrichter',
+          });
+          return { ...n, data: { ...n.data, ...patch } };
         }
         return n;
       });

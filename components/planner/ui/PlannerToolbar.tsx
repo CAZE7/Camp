@@ -379,10 +379,11 @@ function AutoWireButton({
       onClick={onAutoWire}
       disabled={isDisabled}
       // WCAG 2.5.3 („Label in Name"): Der zugängliche Name enthält die
-      // sichtbare Beschriftung. Kanonischer Name ist „Automatisch verbinden"
-      // (Spezifikation §16.2) — „Auto“, „Auto-verbinden“ und „Vorschlag
-      // prüfen“ sind als sichtbare Namen verworfen. Der Review-Dialog erklärt
-      // den Vorschlag selbst, der Knopf muss ihn nicht vorwegnehmen.
+      // sichtbare Beschriftung als ganzes Wort (Technik G208). Kanonischer
+      // Name ist „Automatisch verbinden" (Spezifikation §16.2); die kompakte
+      // Kurzstufe nutzt „Verbinden" statt „Auto", weil ein bloßes Wortpräfix
+      // gegen WCAG 2.5.3 (F96) verstößt. Der Review-Dialog erklärt den
+      // Vorschlag selbst, der Knopf muss ihn nicht vorwegnehmen.
       aria-label={ariaLabel}
       className={`cad-btn cad-btn--primary min-h-11 shrink-0 whitespace-nowrap ${className}`}
       data-tooltip={tooltip}
@@ -393,7 +394,7 @@ function AutoWireButton({
       ) : (
         <Wand2 className="h-4 w-4" aria-hidden="true" />
       )}
-      <span className="tb-label tb-label--kurz">Auto</span>
+      <span className="tb-label tb-label--kurz">Verbinden</span>
       <span className="tb-label tb-label--mittel">Automatisch verbinden</span>
       <span className="tb-label tb-label--lang">Automatisch verbinden</span>
     </button>

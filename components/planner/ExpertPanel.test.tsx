@@ -320,7 +320,9 @@ describe('ExpertPanel', () => {
 
     expect(screen.getByTestId('expert-panel-open')).toBeInTheDocument();
     expect(screen.getByText('Wassersystem — Hilfe')).toBeInTheDocument();
-    expect(screen.getByTestId('expert-water-no-check')).toHaveTextContent(
+    expect(screen.getByTestId('expert-water-no-check')).toHaveTextContent('Live-Plausibilitätsprüfung aktiv');
+    expect(screen.getByTestId('expert-water-no-check')).toHaveTextContent('Trinkwasserhygiene');
+    expect(screen.getByTestId('expert-water-no-check')).not.toHaveTextContent(
       'Der Wasserplan wird nicht fachlich geprüft'
     );
     expect(screen.queryByTestId('autowire-summary-banner')).not.toBeInTheDocument();

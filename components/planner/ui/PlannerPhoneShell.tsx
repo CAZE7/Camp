@@ -434,11 +434,19 @@ function PhonePartsList({
   const edges = usePlannerStore((state) => state.edges);
   const waterEdges = usePlannerStore((state) => state.waterEdges);
   const viewMode = usePlannerStore((state) => state.viewMode);
+  const planView = usePlannerStore((state) => state.planView ?? 'detail');
   const setViewMode = usePlannerStore((state) => state.setViewMode);
   const selectedNodes = usePlannerStore((state) => state.selectedNodes);
   const setSelectedNodes = usePlannerStore((state) => state.setSelectedNodes);
   const setSelectedEdges = usePlannerStore((state) => state.setSelectedEdges);
   const capabilities = usePlannerStore(selectPlannerCapabilities);
+  const disabledReasons = resolvePlannerDisabledReasons({
+    readOnlyShare: capabilities.isReadOnly,
+    viewMode,
+    planView,
+  });
+  const paletteDisabled = !capabilities.canUseComponentPalette;
+  const paletteDisabledReason = paletteDisabled ? disabledReasons.componentPalette : undefined;
 
   const list = viewMode === 'water' ? waterNodes : nodes;
   const wires = viewMode === 'water' ? waterEdges : edges;
@@ -447,6 +455,7 @@ function PhonePartsList({
   const partsPanelId = `${partsBaseId}-panel`;
   const partsTabPrefix = `${partsBaseId}-tab`;
   const activePartsTabId = `${partsTabPrefix}-${viewMode}`;
+  const addDisabledReasonId = `${partsBaseId}-add-disabled-reason`;
 
   const domainSwitcher = (
     <PlannerDomainTablist
@@ -483,14 +492,24 @@ function PhonePartsList({
                 : 'Ein Plan entsteht von der Quelle zu den Verbrauchern. Setze zuerst eine Batterie — alles Weitere baut darauf auf.'}
           </p>
           {capabilities.canMutatePlan && (
-            <button
-              type="button"
-              data-testid="phone-add-battery"
-              onClick={onOpenCatalog}
-              className="cad-btn cad-btn--primary min-h-11"
-            >
-              {isWater ? 'Wasserquelle hinzufügen' : 'Batterie hinzufügen'}
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid="phone-add-battery"
+                onClick={onOpenCatalog}
+                disabled={paletteDisabled}
+                title={paletteDisabledReason}
+                aria-describedby={paletteDisabledReason ? addDisabledReasonId : undefined}
+                className="cad-btn cad-btn--primary min-h-11"
+              >
+                {isWater ? 'Wasserquelle hinzufügen' : 'Batterie hinzufügen'}
+              </button>
+              {paletteDisabledReason && (
+                <p id={addDisabledReasonId} className="max-w-xs text-xs text-ink-soft">
+                  {paletteDisabledReason}
+                </p>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -516,6 +535,9 @@ function PhonePartsList({
             <button
               type="button"
               onClick={onOpenCatalog}
+              disabled={paletteDisabled}
+              title={paletteDisabledReason}
+              aria-describedby={paletteDisabledReason ? addDisabledReasonId : undefined}
               className="cad-btn cad-btn--line min-h-11"
               data-testid="phone-add"
             >
@@ -523,6 +545,14 @@ function PhonePartsList({
             </button>
           )}
         </div>
+        {capabilities.canMutatePlan && paletteDisabledReason && (
+          <p
+            id={addDisabledReasonId}
+            className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-ink-soft"
+          >
+            {paletteDisabledReason}
+          </p>
+        )}
         <div className="relative flex min-h-0 flex-1 flex-col">
           <ul
             data-testid="phone-parts-list"

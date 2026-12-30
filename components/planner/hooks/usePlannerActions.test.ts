@@ -14,7 +14,13 @@ import {
   type PlannerProjectContent,
 } from '../../../store/projectFile';
 import type { ProjectSnapshotStore } from '../../../store/projectLibraryDb';
-import type { MinimalStorage } from '../../../lib/storageKeys';
+import { CUSTOM_PRESETS_STORAGE_KEY, type MinimalStorage } from '../../../lib/storageKeys';
+import { sanitizeCustomPresetList, type CustomHardwarePreset } from '../../../lib/domain/customPresets';
+import {
+  addCustomPresetToLibrary,
+  resetCustomPresetsCacheForTests,
+  useCustomPresets,
+} from '../../sidebar/useCustomPresets';
 import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
 import { validateFinalRouting } from '../../../lib/routing/finalValidation';
 
@@ -340,6 +346,298 @@ describe('usePlannerActions — Projekt öffnen (.json) mit Projektbibliothek', 
     const feedback = onFeedback.mock.calls[0]?.[0] as { type: string; message: string } | undefined;
     expect(feedback?.type).toBe('success');
     expect(feedback?.message).toContain('Projekt „plan.json“ geöffnet');
+  });
+});
+
+describe('usePlannerActions — Projekt öffnen mit Custom-Presets (Commit & Store-Sync)', () => {
+  function setupLibrary(options?: { indexedDbAvailable?: boolean }) {
+    const indexedDbAvailable = options?.indexedDbAvailable ?? true;
+    const manifestMap = new Map<string, string>();
+    const manifestStorage: MinimalStorage = {
+      getItem: (k) => manifestMap.get(k) ?? null,
+      setItem: (k, v) => {
+        manifestMap.set(k, v);
+      },
+      removeItem: (k) => {
+        manifestMap.delete(k);
+      },
+    };
+    const records = new Map<string, PlannerProjectContent>();
+    const snapshotStore: ProjectSnapshotStore = {
+      isAvailable: () => indexedDbAvailable,
+      openCheck: () =>
+        indexedDbAvailable ? Promise.resolve() : Promise.reject(new Error('IndexedDB unavailable')),
+      get: (id) => {
+        const found = records.get(id);
+        return Promise.resolve(found ? sanitizePlannerProjectContent(found) : null);
+      },
+      put: (id, content) => {
+        records.set(id, sanitizePlannerProjectContent(content));
+        return Promise.resolve();
+      },
+      delete: (id) => {
+        records.delete(id);
+        return Promise.resolve();
+      },
+    };
+    configureProjectLibraryForTests({ snapshotStore, manifestStorage });
+  }
+
+  function makeCustomPreset(id: string, label: string, model = 'LF280K'): CustomHardwarePreset {
+    const { presets } = sanitizeCustomPresetList([
+      {
+        id,
+        type: 'battery',
+        label,
+        manufacturer: 'EVE',
+        model,
+        data: { capacity: 280, nominalVoltage: 12.8 },
+      },
+    ]);
+    const preset = presets[0];
+    if (!preset) {
+      throw new Error('Test custom preset fixture failed validation');
+    }
+    return preset;
+  }
+
+  function projectJsonWithCustomPresets(customPresets: CustomHardwarePreset[]): string {
+    return serializePlannerProject({
+      viewMode: 'electric',
+      season: 'winter',
+      nodes: [
+        {
+          id: 'imported-bat',
+          type: 'battery',
+          position: { x: 80, y: 80 },
+          data: {
+            label: 'Forum-Batterie',
+            capacity: 280,
+            voltage: 12,
+            presetId: customPresets[0]?.id,
+          },
+        },
+      ],
+      edges: [],
+      waterNodes: [],
+      waterEdges: [],
+      customPresets,
+    });
+  }
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+    resetCustomPresetsCacheForTests();
+    usePlannerStore.getState().exitReadOnlyShare();
+    usePlannerStore.getState().clearPlan();
+    setupLibrary({ indexedDbAvailable: true });
+    await useProjectLibraryStore.getState().initialize();
+  });
+
+  it('aktualisiert aktive useCustomPresets-Subscriber nach bestätigtem Import als neues Projekt', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('shared-bat-new', 'Geteilte 280Ah Batterie');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'shared-new.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('new');
+
+    const { result: presetsHook } = renderHook(() => useCustomPresets());
+    expect(presetsHook.current.presets).toEqual([]);
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    expect(presetsHook.current.presets.map((p) => p.id)).toEqual(['shared-bat-new']);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toContain('shared-bat-new');
+  });
+
+  it('aktualisiert aktive Subscriber bei „replace“ und behält lokale Presets mit gleicher ID unverändert', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const localPreset = addCustomPresetToLibrary({
+      type: 'battery',
+      label: 'Meine bearbeitete Batterie',
+      manufacturer: 'Eigenbau',
+      model: 'Local-Edit',
+      data: { capacity: 310, nominalVoltage: 12.8 },
+    });
+    const conflictingPreset = makeCustomPreset(localPreset.id, 'Fremde Batterie', 'Remote-Overwrite');
+    const newPreset = makeCustomPreset('shared-bat-replace', 'Neue Replace-Batterie');
+
+    pickTextFile.mockResolvedValueOnce({
+      name: 'shared-replace.json',
+      text: projectJsonWithCustomPresets([conflictingPreset, newPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('replace');
+
+    const { result: presetsHook } = renderHook(() => useCustomPresets());
+    expect(presetsHook.current.presets).toHaveLength(1);
+
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    expect(presetsHook.current.presets).toHaveLength(2);
+    expect(presetsHook.current.presets.find((p) => p.id === localPreset.id)?.label).toBe(
+      'Meine bearbeitete Batterie'
+    );
+    expect(presetsHook.current.presets.find((p) => p.id === localPreset.id)?.model).toBe('Local-Edit');
+    expect(presetsHook.current.presets.find((p) => p.id === 'shared-bat-replace')?.label).toBe(
+      'Neue Replace-Batterie'
+    );
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn der Importdialog abgebrochen wird', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('cancelled-preset', 'Abgebrochenes Modell');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'cancelled.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('cancel');
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const { result: presetsHook } = renderHook(() => useCustomPresets());
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+    expect(presetsHook.current.presets).toEqual([]);
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn requestConfirm abgelehnt wird', async () => {
+    setupLibrary({ indexedDbAvailable: false });
+    await useProjectLibraryStore.getState().initialize();
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+
+    const importedPreset = makeCustomPreset('declined-confirm-preset', 'Abgelehntes Modell');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'declined.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestConfirm.mockResolvedValueOnce(false);
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn importProjectAsNew fehlschlägt', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('failed-library-preset', 'Fehlgeschlagenes Modell');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'failed-lib.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('new');
+    vi.spyOn(useProjectLibraryStore.getState(), 'importProjectAsNew').mockResolvedValueOnce(null);
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+    expect(onFeedback).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn canMutatePlan vor dem Commit entfällt', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('readonly-race-preset', 'ReadOnly-Race-Modell');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'readonly-race.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockImplementationOnce(() => {
+      usePlannerStore.getState().enterReadOnlyShare({
+        viewMode: 'electric',
+        season: 'summer',
+        nodes: [],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      });
+      return Promise.resolve('replace');
+    });
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback: vi.fn(), onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+    act(() => {
+      usePlannerStore.getState().exitReadOnlyShare();
+    });
+  });
+
+  it('schreibt nichts in CUSTOM_PRESETS_STORAGE_KEY, wenn importProject false zurückgibt', async () => {
+    usePlannerStore.getState().applyTemplate('kastenwagen');
+    const importedPreset = makeCustomPreset('rejected-import-preset', 'Abgelehnter Plan');
+    pickTextFile.mockResolvedValueOnce({
+      name: 'rejected-import.json',
+      text: projectJsonWithCustomPresets([importedPreset]),
+    });
+    requestProjectImportChoice.mockResolvedValueOnce('replace');
+    vi.spyOn(usePlannerStore.getState(), 'importProject').mockReturnValueOnce(false);
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const onFeedback = vi.fn();
+    const { result } = renderHook(() =>
+      usePlannerActions({ warnings: [], onFeedback, onRequestReset: () => {} })
+    );
+
+    await act(async () => {
+      await result.current.openProject();
+    });
+
+    const presetWrites = setItemSpy.mock.calls.filter(([key]) => key === CUSTOM_PRESETS_STORAGE_KEY);
+    expect(presetWrites).toHaveLength(0);
+    expect(window.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY)).toBeNull();
+    expect(onFeedback).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 });
 

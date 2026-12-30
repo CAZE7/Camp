@@ -636,8 +636,9 @@ describe('SizingHandoffBar (inverter handoff)', () => {
       />
     );
 
-    const notice = screen.getByTestId('sizing-handoff-solar-datasheet-reset');
-    expect(notice).toHaveTextContent('Modul-Datenblattwerte');
+    const notice = screen.getByTestId('sizing-handoff-datasheet-reset');
+    expect(notice).toHaveTextContent('Modell-Datenblattwerte');
+    expect(notice).toHaveTextContent('Solarmodul (Victron BlueSolar 115W Mono)');
 
     // Same wattage re-apply keeps datasheet values -> no reset notice
     rerender(
@@ -659,6 +660,72 @@ describe('SizingHandoffBar (inverter handoff)', () => {
       />
     );
 
-    expect(screen.queryByTestId('sizing-handoff-solar-datasheet-reset')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sizing-handoff-datasheet-reset')).not.toBeInTheDocument();
+  });
+
+  it('lists affected preset battery, inverter, and voltage-converted components in the datasheet reset notice', () => {
+    const presetNodes: PlannerFlowNode[] = [
+      {
+        id: 'bat-1',
+        type: 'battery' as const,
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Liontron LX Smart BMS 12,8V 100Ah',
+          presetId: 'liontron-lx-smart-12-100',
+          manufacturer: 'Liontron',
+          model: 'LX Smart BMS 12,8V 100Ah LiFePO4',
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          role: 'house',
+        },
+      },
+      {
+        id: 'inv-1',
+        type: 'inverter' as const,
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'Victron MultiPlus 12/1600/70',
+          presetId: 'victron-multiplus-12-1600-70',
+          manufacturer: 'Victron Energy',
+          model: 'MultiPlus 12/1600/70-16',
+          continuousPower: 1300,
+          surgePower: 2800,
+          nominalVoltage: 12,
+        },
+      },
+    ];
+
+    render(
+      <SizingHandoffBar
+        handoff={{
+          battery: {
+            recommendedNominalAh: 100,
+            chemistry: 'LiFePO4',
+            systemVoltageV: 24,
+            chargeCurrentA: 40,
+            dailyEnergyWh: 2400,
+            autonomyDays: 2,
+            updatedAt: 1000,
+          },
+        }}
+        calculatedSolarWatts={0}
+        nodes={presetNodes}
+        onApply={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    );
+
+    // Under keep-schematic (12.8 V), 100 Ah @ 24 V scales to 190 Ah -> battery changes, inverter untouched
+    const noticeKeep = screen.getByTestId('sizing-handoff-datasheet-reset');
+    expect(noticeKeep).toHaveTextContent('Aufbaubatterie (Liontron LX Smart BMS 12,8V 100Ah)');
+    expect(noticeKeep).not.toHaveTextContent('Wechselrichter');
+
+    // Switching to apply-handoff (24 V conversion) also flags the preset 12 V inverter
+    fireEvent.click(screen.getByTestId('voltage-policy-apply'));
+    const noticeConvert = screen.getByTestId('sizing-handoff-datasheet-reset');
+    expect(noticeConvert).toHaveTextContent(
+      'Aufbaubatterie (Liontron LX Smart BMS 12,8V 100Ah) und Wechselrichter (Victron MultiPlus 12/1600/70)'
+    );
   });
 });

@@ -1382,6 +1382,115 @@
       "alt": "Funktionsvergleich kostenloser Camper-Schaltplan-Programme: 12V-Planer (Browser, VDE-Rechnung), VoltPlan (Herstellerkatalog), OCIP (DC-Check), draw.io (Diagramme) und KiCad (Elektronik)",
       "caption": "Kostenlose Schaltplan-Programme für den Camper im sachlichen Vergleich.",
       "pinDescription": "Kostenlose Camper-Schaltplan-Programme im Vergleich: 12V-Planer, VoltPlan, OCIP Stromlaufplaner, draw.io und KiCad nach Plattform, automatischer Kabelberechnung und Einsatzbereich — 12v-planer.de."
+    },
+    {
+      "id": "guide-netzvorrangschaltung-230v",
+      "filename": "guide-netzvorrangschaltung-230v.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/netzvorrangschaltung/",
+      "eyebrow": "12V-PLANER · 230 V NVS",
+      "title": "Netzvorrangschaltung (NVS) im Camper",
+      "subtitle": "230-V-Schutzwerte (0,8 Ohm Vorimpedanz) und 12-V-Wechselrichter-Zuleitung (1,5 m, 0,85, 12,0 V).",
+      "badge": "230 V AC + 12 V DC · VDE",
+      "table": {
+        "headers": ["Bereich / Stufe", "Kabel, Auslösestrom & Sicherung"],
+        "rows": [
+          ["230 V · LS B10", "3G1,5 · PE 1,5 mm² · Ia 50 A · Zs 3,07 Ohm"],
+          ["230 V · LS B16", "3G2,5 · PE 2,5 mm² · Ia 80 A · Zs 1,92 Ohm"],
+          ["230 V · LS C16", "3G2,5 · PE 2,5 mm² · Ia 160 A · Zs 0,96 Ohm"],
+          ["WR 600 W (1,5 m)", "59 A DC · 25 mm² · 60 A Sicherung"],
+          ["WR 1000 W (1,5 m)", "98 A DC · 70 mm² · 100 A Sicherung"],
+          ["WR 2000 W (1,5 m)", "196 A DC · 185 mm² · 200 A Sicherung"]
+        ]
+      },
+      "noteTitle": "TOPOLOGIE & VDE-GRENZE",
+      "note": "Ladegerät / EBL immer vor der NVS abzweigen (keine Selbstladung). 230-V-Errichtung und Prüfung nach DIN VDE 0100-721 und 0100-600 durch Elektrofachkraft.",
+      "ctaLabel": "NVS-Ratgeber & Vorlage: 12v-planer.de",
+      "alt": "Spickzettel Netzvorrangschaltung (NVS) im Camper: 230-V-Schutzwerte für B10 (3G1,5, Ia 50 A, Zs 3,07 Ohm), B16 (3G2,5, Ia 80 A, Zs 1,92 Ohm), C16 (3G2,5, Ia 160 A, Zs 0,96 Ohm) sowie 12-V-Wechselrichter-Zuleitung über 1,5 m für 600 W, 1000 W und 2000 W",
+      "caption": "230-V-Schutzwerte, 12-V-Wechselrichter-Kabel (1,5 m) und Ladegerät-vor-NVS-Regel auf einen Blick.",
+      "pinDescription": "Netzvorrangschaltung (NVS) im Camper sicher planen: 230-V-Schutzwerte (B10 3G1,5, B16/C16 3G2,5, Ia und max. Zs bei 0,8 Ohm), 12-V-Wechselrichter-Kabel (600–2000 W über 1,5 m), Ladegerät vor NVS und DIN VDE 0100-721/-600 — 12v-planer.de."
+    },
+    {
+      "id": "guide-ebl-integration-lifepo4",
+      "filename": "guide-ebl-integration-lifepo4.png",
+      "layout": "cheatsheet",
+      "route": "/camper-elektrik/ebl-integration/",
+      "eyebrow": "12V-PLANER · EBL-UMBAU",
+      "title": "EBL im Wohnmobil: LiFePO4 & Kabel",
+      "subtitle": "12-V-Nachrüstkabel (Derating 0,7, max. 3 % Spannungsfall) für Booster, MPPT und EBL-Verteilung.",
+      "badge": "12 V DC · DERATING 0,7",
+      "table": {
+        "headers": ["Pfad (12 V)", "Querschnitt", "Fall (%)", "Sicherung"],
+        "rows": [
+          ["Booster 30 A (4 m)", "16 mm²", "2,16 %", "30 A"],
+          ["Booster 45 A (4 m)", "25 mm²", "2,07 %", "50 A"],
+          ["Booster 50 A (6 m)", "35 mm²", "2,46 %", "50 A"],
+          ["MPPT 20 A (1,5 m)", "4 mm²", "2,16 %", "20 A"],
+          ["MPPT 30 A (2 m)", "10 mm²", "1,72 %", "30 A"],
+          ["Busbar/EBL 40 A (1 m)", "16 mm²", "0,72 %", "40 A"]
+        ]
+      },
+      "noteTitle": "POLSICHERUNG, SHUNT & 230 V",
+      "note": "Hauptsicherung max. 20 cm ab Batteriepol setzen, alle Lasten und Ladewege über einen zentralen Smart Shunt führen. 230-V-Arbeiten nur durch Elektrofachkraft.",
+      "ctaLabel": "EBL-Leitfaden & Vorlage: 12v-planer.de",
+      "alt": "Spickzettel EBL im Wohnmobil auf LiFePO4 umrüsten: 12-V-Kabelquerschnitte mit Derating 0,7 für Booster 30 A (4 m, 16 mm², 2,16 %, 30 A), 45 A (4 m, 25 mm², 2,07 %, 50 A), 50 A (6 m, 35 mm², 2,46 %, 50 A), MPPT 20 A (1,5 m, 4 mm²), MPPT 30 A (2 m, 10 mm²) und Busbar zu EBL 40 A (1 m, 16 mm²)",
+      "caption": "12-V-Kabelquerschnitte, 20-cm-Polsicherung und zentraler Smart Shunt für den EBL-Umbau.",
+      "pinDescription": "Elektroblock (Schaudt EBL, CBE DS300) auf LiFePO4, Ladebooster und Solar umrüsten: 12-V-Kabeltabelle (Derating 0,7, max. 3 % Spannungsfall), 20-cm-Polsicherung, zentraler Smart Shunt und 230-V-Fachkraftgrenze — 12v-planer.de."
+    },
+    {
+      "id": "tool-camper-schaltplan-planer",
+      "filename": "tool-camper-schaltplan-planer.png",
+      "layout": "cheatsheet",
+      "route": "/planer/",
+      "eyebrow": "12V-PLANER · INTERAKTIVES TOOL",
+      "title": "Camper-Schaltplan kostenlos zeichnen",
+      "subtitle": "12 V, 24 V und 48 V direkt im Browser planen — ohne Anmeldung, lokal gespeichert und VDE-geprüft.",
+      "badge": "12 V / 24 V / 48 V · BROWSER",
+      "table": {
+        "headers": ["Schritt", "Funktion im 12V-Planer"],
+        "rows": [
+          ["01 · Start", "Frei starten oder eine von 8 fertigen Vorlagen laden"],
+          ["02 · Bauteile", "Batterie, Solar-MPPT, Booster, WR, EBL & Verbraucher setzen"],
+          ["03 · Auto-Wire", "Leitungen automatisch verdrahten lassen (DC & 230 V AC)"],
+          ["04 · Rechnung", "Querschnitt, Spannungsfall <= 3 % und Sicherung live prüfen"],
+          ["05 · Export", "Stückliste (BOM), Kabelplan, PNG/SVG-Export & Projektdatei"]
+        ]
+      },
+      "noteTitle": "OHNE KONTO & LOKAL IM BROWSER",
+      "note": "Alle Pläne bleiben lokal in deinem Browser. Planungshilfe nach technischen Richtwerten — 230-V-Abnahme bleibt Sache der Elektrofachkraft.",
+      "ctaLabel": "Direkt im Browser starten: 12v-planer.de/planer/",
+      "alt": "Übersicht 12V-Planer Schaltplan-Tool im Browser für 12 V, 24 V und 48 V: 8 Vorlagen, Bauteile, automatische Verdrahtung, Live-Prüfung von Kabelquerschnitt und Sicherung sowie Stücklisten-Export ohne Anmeldung",
+      "caption": "Der kostenlose 12V-, 24V- und 48V-Schaltplan-Planer im Browser auf einen Blick.",
+      "pinDescription": "Camper-Schaltplan kostenlos im Browser zeichnen (12 V, 24 V und 48 V): 8 fertige Vorlagen, automatische Verdrahtung, Live-Berechnung von Kabelquerschnitt, Spannungsfall und Sicherungen sowie Stückliste ohne Konto — 12v-planer.de."
+    },
+    {
+      "id": "hub-beispiel-schaltplaene",
+      "filename": "hub-beispiel-schaltplaene.png",
+      "layout": "cheatsheet",
+      "route": "/beispiele/",
+      "eyebrow": "12V-PLANER · 8 VORLAGEN",
+      "title": "8 fertige Camper-Schaltpläne",
+      "subtitle": "Praxisnahe Vorlagen von 12 V bis 48 V — direkt im Browser öffnen, anpassen und nachrechnen.",
+      "badge": "8 INTERAKTIVE BEISPIEL-SETUPS",
+      "table": {
+        "headers": ["Vorlage", "Spannung & typischer Aufbau"],
+        "rows": [
+          ["Wochenend-Camper", "12 V · 100 Ah AGM, Verteiler, ohne 230-V-Netz"],
+          ["Autarker Kastenwagen", "12 V · 100 Ah LiFePO4, 200 W Solar, 30 A Booster, 500 W WR"],
+          ["Großes Autark-Setup", "12 V · 200 Ah LiFePO4, 400 W Solar, Landstrom, Heizung"],
+          ["Autark 24 V", "24 V · 200 Ah (25,6 V), 400 W Solar, 1200-W-WR"],
+          ["Expedition 48 V", "48 V · 100 Ah (51,2 V), 800 W Solar, 2000-W-WR"],
+          ["230 V mit NVS", "12 V + 230 V · Landstrom, Ladegerät vor NVS, 600 W WR"],
+          ["EBL-Nachrüstung", "12 V · Schaudt/CBE EBL, 200 Ah LiFePO4, Smart Shunt"],
+          ["Powerstation Hybrid", "12 V · 2048 Wh Powerstation, 200 W Solar, 800 W Charger"]
+        ]
+      },
+      "noteTitle": "EIN KLICK IN DEN PLANER",
+      "note": "Jede Vorlage enthält geprüfte Querschnitte, Sicherungen und Stückliste — lässt sich direkt auf dein Fahrzeug anpassen.",
+      "ctaLabel": "Alle 8 Vorlagen ansehen: 12v-planer.de/beispiele/",
+      "alt": "Übersicht aller 8 interaktiven Camper-Schaltplan-Vorlagen auf 12v-planer.de: Wochenend-Camper, Autarker Kastenwagen, Großes Autark-Setup, Autark 24 V, Expedition 48 V, 230 V mit NVS, EBL-Nachrüstung und Powerstation Hybrid",
+      "caption": "Alle 8 interaktiven Camper-Schaltplan-Vorlagen von 12 V bis 48 V im Überblick.",
+      "pinDescription": "8 fertige Camper-Schaltplan-Vorlagen zum Öffnen und Anpassen: Wochenend-Camper, Autarker Kastenwagen, Großes Autark-Setup, Autark 24 V, Expedition 48 V, 230 V mit NVS, EBL-Nachrüstung und Powerstation Hybrid — 12v-planer.de."
     }
   ]
 }
