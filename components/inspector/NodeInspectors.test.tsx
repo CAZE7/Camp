@@ -445,6 +445,228 @@ describe('InverterInspector — Leistungs-Label & abgeleitete 185-mm²-Modellgre
     );
     expect((screen.getByLabelText(/Nennspannung \(V\)/i) as HTMLInputElement).value).toBe('');
   });
+
+  it('nutzt im Multi-Insel-Plan (12 V primär + 24 V / 48 V sekundär) die Inselspannung für sizeInverter, DC-Strom und Modellgrenze', () => {
+    const spy = vi.spyOn(inverterSizing, 'sizeInverter');
+    try {
+      const bat12: InspectorNode<'battery'> = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '12V Hauptbank',
+          nominalVoltage: 12.8,
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          bankId: 'bank-12',
+          bankTopology: 'single',
+        },
+      };
+      const bat24: InspectorNode<'battery'> = {
+        id: 'bat-24',
+        type: 'battery',
+        position: { x: 0, y: 160 },
+        data: {
+          label: '24V Sekundärbank',
+          nominalVoltage: 25.6,
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          bankId: 'bank-24',
+          bankTopology: 'single',
+        },
+      };
+      const bat48: InspectorNode<'battery'> = {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 320 },
+        data: {
+          label: '48V Sekundärbank',
+          nominalVoltage: 51.2,
+          capacity: 100,
+          chemistry: 'LiFePO4',
+          bankId: 'bank-48',
+          bankTopology: 'single',
+        },
+      };
+      const inv2400: InspectorNode<'inverter'> = {
+        id: 'inv-multi',
+        type: 'inverter',
+        position: { x: 260, y: 160 },
+        data: { label: 'Wechselrichter 2400W', continuousPower: 2400, watts: 2400 },
+      };
+
+      // 24-V-Sekundärinsel: 2400 W / (25,6 V * 0,9375 * 0,85) ≈ 117,6 A → keine Einzelader-Warnung
+      const { rerender } = render(
+        <InverterInspector
+          node={inv2400}
+          nodes={[bat12, bat24, inv2400]}
+          edges={[
+            {
+              id: 'e-bat24-inv',
+              source: 'bat-24',
+              sourceHandle: 'plus',
+              target: 'inv-multi',
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V' },
+            },
+          ]}
+        />
+      );
+      expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ systemVoltageV: 25.6 }));
+      expect(
+        screen.getByText(/DC-Eingangsstrom ≈ 117,6 A \(bei 25,6 V Systemspannung\)/)
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
+
+      // 48-V-Sekundärinsel: 2400 W / (51,2 V * 0,9375 * 0,85) ≈ 58,8 A → keine Einzelader-Warnung
+      rerender(
+        <InverterInspector
+          node={inv2400}
+          nodes={[bat12, bat48, inv2400]}
+          edges={[
+            {
+              id: 'e-bat48-inv',
+              source: 'bat-48',
+              sourceHandle: 'plus',
+              target: 'inv-multi',
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V' },
+            },
+          ]}
+        />
+      );
+      expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ systemVoltageV: 51.2 }));
+      expect(screen.getByText(/DC-Eingangsstrom ≈ 58,8 A \(bei 51,2 V Systemspannung\)/)).toBeInTheDocument();
+      expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
+
+      // Unverbundener Wechselrichter fällt auf die globale Systemspannung (12,8 V) zurück → 235,3 A & Warnung
+      rerender(<InverterInspector node={inv2400} nodes={[bat12, bat24, inv2400]} edges={[]} />);
+      expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ systemVoltageV: 12.8 }));
+      expect(
+        screen.getByText(/DC-Eingangsstrom ≈ 235,3 A \(bei 12,8 V Systemspannung\)/)
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Modellgrenze Einzelader/)).toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('unterdrückt auf konflikthaften oder ungeklärten DC-Inseln DC-Strom, Einzelader-Warnung und 12-V-Fallback (Regel M)', () => {
+    const spy = vi.spyOn(inverterSizing, 'sizeInverter');
+    try {
+      const bat12: InspectorNode<'battery'> = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: '12V', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      const bat48: InspectorNode<'battery'> = {
+        id: 'bat-48',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: '48V', nominalVoltage: 51.2, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      const busbar: InspectorNode<'busbar'> = {
+        id: 'bus-conflict',
+        type: 'busbar',
+        position: { x: 140, y: 60 },
+        data: { label: 'Plus-Schiene', polarity: 'plus' },
+      };
+      const invConflict: InspectorNode<'inverter'> = {
+        id: 'inv-conflict',
+        type: 'inverter',
+        position: { x: 260, y: 60 },
+        data: { label: 'Konflikt-WR', continuousPower: 3000, watts: 3000 },
+      };
+
+      const { rerender } = render(
+        <InverterInspector
+          node={invConflict}
+          nodes={[bat12, bat48, busbar, invConflict]}
+          edges={[
+            {
+              id: 'e-12-bus',
+              source: 'bat-12',
+              sourceHandle: 'plus',
+              target: 'bus-conflict',
+              targetHandle: 'in',
+              data: { edgeDomain: 'DC_12V' },
+            },
+            {
+              id: 'e-48-bus',
+              source: 'bat-48',
+              sourceHandle: 'plus',
+              target: 'bus-conflict',
+              targetHandle: 'in',
+              data: { edgeDomain: 'DC_12V' },
+            },
+            {
+              id: 'e-bus-inv',
+              source: 'bus-conflict',
+              sourceHandle: 'out',
+              target: 'inv-conflict',
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V' },
+            },
+          ]}
+        />
+      );
+      expect(spy).not.toHaveBeenCalled();
+      expect(screen.queryByText(/DC-Eingangsstrom/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
+
+      // Ungeklärte Banktopologie (zwei Batterien ohne deklarierte Verschaltung)
+      const batA: InspectorNode<'battery'> = {
+        id: 'bat-a',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Bat A', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      const batB: InspectorNode<'battery'> = {
+        id: 'bat-b',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: 'Bat B', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+      };
+      rerender(
+        <InverterInspector
+          node={invConflict}
+          nodes={[batA, batB, busbar, invConflict]}
+          edges={[
+            {
+              id: 'e-a-bus',
+              source: 'bat-a',
+              sourceHandle: 'plus',
+              target: 'bus-conflict',
+              targetHandle: 'in',
+              data: { edgeDomain: 'DC_12V' },
+            },
+            {
+              id: 'e-b-bus',
+              source: 'bat-b',
+              sourceHandle: 'plus',
+              target: 'bus-conflict',
+              targetHandle: 'in',
+              data: { edgeDomain: 'DC_12V' },
+            },
+            {
+              id: 'e-bus-inv-unassigned',
+              source: 'bus-conflict',
+              sourceHandle: 'out',
+              target: 'inv-conflict',
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V' },
+            },
+          ]}
+        />
+      );
+      expect(spy).not.toHaveBeenCalled();
+      expect(screen.queryByText(/DC-Eingangsstrom/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('InverterInspector — FI-Typ und Herstellernachweis', () => {
