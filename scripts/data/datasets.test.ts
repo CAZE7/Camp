@@ -129,7 +129,13 @@ import {
   TEMPLATE_POWERSTATION_HYBRID,
   TEMPLATES_DICT,
 } from '../../components/planner/templates';
+import { AutoFixReviewDialog } from '../../components/planner/ui/AutoFixReviewDialog';
+import { CircuitTableView } from '../../components/planner/ui/CircuitTableView';
 import { KabelplanDrawer } from '../../components/planner/ui/KabelplanDrawer';
+import { ProjectLibraryModal } from '../../components/planner/ui/ProjectLibraryModal';
+import { ReadOnlyShareBanner } from '../../components/planner/ui/ReadOnlyShareBanner';
+import { RecoverySnapshotsPanel } from '../../components/planner/ui/RecoverySnapshotsPanel';
+import { SharePlanModal } from '../../components/planner/ui/SharePlanModal';
 import {
   type BomCableLugEntry,
   bomToCsv,
@@ -396,7 +402,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
     expect(plannerTool).toBeDefined();
     expect(plannerPage?.webApplication).toBeDefined();
-    expect(PLANNER_CAPABILITIES).toHaveLength(24);
+    expect(PLANNER_CAPABILITIES).toHaveLength(28);
     expect(new Set(PLANNER_CAPABILITIES.map((entry) => entry.id)).size).toBe(PLANNER_CAPABILITIES.length);
 
     expect(plannerTool!.features).toHaveLength(PLANNER_CAPABILITY_MANIFEST_FEATURES.length);
@@ -475,6 +481,10 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
       ],
       'dc-voltage-islands': [DC_ISOLATING_CONVERTER_TYPES, resolveDcVoltageIslands],
       'regional-solar-energy-balance': [SOLAR_REGIONS, SOLAR_REGION_IDS],
+      'readonly-forum-sharing': [SharePlanModal, ReadOnlyShareBanner],
+      'project-library-recovery': [ProjectLibraryModal, RecoverySnapshotsPanel],
+      'circuit-table-view': [CircuitTableView],
+      'guided-autofix-review': [AutoFixReviewDialog],
     };
 
     for (const capability of PLANNER_CAPABILITIES) {
@@ -897,7 +907,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(dataset.plannerTemplateId).toBe('ebl-retrofit');
   });
 
-  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 24 PLANNER_CAPABILITIES', () => {
+  it('public/llms.txt, public/llms-full.txt und /planer.md verlinken alle zehn JSON-Datensätze und spiegeln alle 14 Hersteller, 15 Kategorien und 28 PLANNER_CAPABILITIES', () => {
     const llms = readFileSync(join(process.cwd(), 'public', 'llms.txt'), 'utf8');
     const llmsFull = readFileSync(join(process.cwd(), 'public', 'llms-full.txt'), 'utf8');
     const planerMdFile = generatePageMarkdownFiles().find((entry) => entry.markdownPath === '/planer.md');
