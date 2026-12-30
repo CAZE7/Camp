@@ -2,9 +2,7 @@ import type { RouteContractViolation } from './routeContract';
 import { isOrthogonalPath } from './geometry';
 import { ROUTING_TOKENS, type RoutingTokens } from './tokens';
 import {
-  checkClearance,
-  checkEdgeEdgeOverlaps,
-  checkEdgeNodeCollisions,
+  checkCoreInvariants,
   createValidationContext,
   type InvariantViolation,
   type NodeRect,
@@ -143,9 +141,7 @@ export function validateFinalRouting(
   tokens: RoutingTokens = ROUTING_TOKENS
 ): FinalValidationReport {
   const context = createValidationContext(edges, nodes);
-  const i1 = checkEdgeNodeCollisions(edges, nodes, context);
-  const i2 = checkEdgeEdgeOverlaps(edges, context);
-  const i3 = checkClearance(edges, nodes, tokens, context);
+  const { i1, i2, i3 } = checkCoreInvariants(edges, nodes, tokens, context);
 
   // AUDIT ROUTE-013: Sanity-Check der Wegpunkte — NaN, ±Infinity oder
   // Koordinaten weit außerhalb des Plans bedeuten, dass der Router
