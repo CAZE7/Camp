@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useRef, useState } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessibleDialog, getDialogOpenSnapshot, subscribeDialogOpen } from './AccessibleDialog';
 
@@ -440,5 +440,243 @@ describe('AccessibleDialog', () => {
     await waitFor(() => {
       expect(document.querySelector('main#main')).toHaveFocus();
     });
+  });
+
+  it('restores focus to a remounting returnFocusRef trigger on the next animation frame even when main#main is present', () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      rafCallbacks.push(callback);
+      return rafCallbacks.length;
+    });
+
+    function RemountingUnmountedDialogHarness() {
+      const [open, setOpen] = useState(false);
+      const [showTrigger, setShowTrigger] = useState(true);
+      const triggerRef = useRef<HTMLButtonElement>(null);
+
+      useEffect(() => {
+        if (!open) {
+          setShowTrigger(true);
+        }
+      }, [open]);
+
+      return (
+        <main id="main" tabIndex={-1}>
+          {showTrigger && (
+            <button
+              ref={triggerRef}
+              type="button"
+              onClick={() => {
+                setShowTrigger(false);
+                setOpen(true);
+              }}
+            >
+              Hilfe &amp; Fachwissen
+            </button>
+          )}
+          {open && (
+            <AccessibleDialog
+              open
+              onClose={() => setOpen(false)}
+              title="Fachwissen"
+              returnFocusRef={triggerRef}
+            >
+              <button type="button">Inhalt</button>
+            </AccessibleDialog>
+          )}
+        </main>
+      );
+    }
+
+    try {
+      render(<RemountingUnmountedDialogHarness />);
+      const trigger = screen.getByRole('button', { name: 'Hilfe & Fachwissen' });
+      trigger.focus();
+      fireEvent.click(trigger);
+
+      expect(screen.getByRole('dialog', { name: 'Fachwissen' })).toBeInTheDocument();
+      // Flush the dialog-open initial focus rAF.
+      act(() => {
+        rafCallbacks.splice(0).forEach((callback) => callback(0));
+      });
+      expect(screen.getByRole('button', { name: 'Dialog schließen' })).toHaveFocus();
+
+      // Close via Escape: dialog unmounts while triggerRef.current is still null during cleanup,
+      // then the trigger remounts before the next animation frame.
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Fachwissen' })).not.toBeInTheDocument();
+      expect(document.querySelector('main#main')).not.toHaveFocus();
+      expect(rafCallbacks.length).toBeGreaterThan(0);
+
+      act(() => {
+        rafCallbacks.splice(0).forEach((callback) => callback(16));
+      });
+
+      expect(screen.getByRole('button', { name: 'Hilfe & Fachwissen' })).toHaveFocus();
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
+
+  it('does not snap focus back to the old trigger or main#main if another focusable button is focused before the next animation frame', () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      rafCallbacks.push(callback);
+      return rafCallbacks.length;
+    });
+
+    function ImmediateOtherFocusHarness() {
+      const [open, setOpen] = useState(false);
+      const [showTrigger, setShowTrigger] = useState(true);
+      const triggerRef = useRef<HTMLButtonElement>(null);
+
+      useEffect(() => {
+        if (!open) {
+          setShowTrigger(true);
+        }
+      }, [open]);
+
+      return (
+        <main id="main" tabIndex={-1}>
+          {showTrigger && (
+            <button
+              ref={triggerRef}
+              type="button"
+              onClick={() => {
+                setShowTrigger(false);
+                setOpen(true);
+              }}
+            >
+              Alter Auslöser
+            </button>
+          )}
+          <button type="button">Andere Aktion</button>
+          {open && (
+            <AccessibleDialog
+              open
+              onClose={() => setOpen(false)}
+              title="Schließender Dialog"
+              returnFocusRef={triggerRef}
+            >
+              <button type="button">Inhalt</button>
+            </AccessibleDialog>
+          )}
+        </main>
+      );
+    }
+
+    try {
+      render(<ImmediateOtherFocusHarness />);
+      const trigger = screen.getByRole('button', { name: 'Alter Auslöser' });
+      const otherButton = screen.getByRole('button', { name: 'Andere Aktion' });
+      trigger.focus();
+      fireEvent.click(trigger);
+
+      act(() => {
+        rafCallbacks.splice(0).forEach((callback) => callback(0));
+      });
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(rafCallbacks.length).toBeGreaterThan(0);
+
+      // User immediately clicks/focuses another interactive control before the next frame.
+      otherButton.focus();
+      expect(otherButton).toHaveFocus();
+
+      act(() => {
+        rafCallbacks.splice(0).forEach((callback) => callback(16));
+      });
+
+      expect(otherButton).toHaveFocus();
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
+
+  it('aborts pending next-frame focus restoration when another dialog opens before the frame runs', () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      rafCallbacks.push(callback);
+      return rafCallbacks.length;
+    });
+
+    function SequentialDialogsHarness() {
+      const [firstOpen, setFirstOpen] = useState(false);
+      const [secondOpen, setSecondOpen] = useState(false);
+      const [showFirstTrigger, setShowFirstTrigger] = useState(true);
+      const firstTriggerRef = useRef<HTMLButtonElement>(null);
+
+      useEffect(() => {
+        if (!firstOpen) {
+          setShowFirstTrigger(true);
+        }
+      }, [firstOpen]);
+
+      return (
+        <main id="main" tabIndex={-1}>
+          {showFirstTrigger && (
+            <button
+              ref={firstTriggerRef}
+              type="button"
+              onClick={() => {
+                setShowFirstTrigger(false);
+                setFirstOpen(true);
+              }}
+            >
+              Erster Auslöser
+            </button>
+          )}
+          <button type="button" onClick={() => setSecondOpen(true)}>
+            Zweiten Dialog öffnen
+          </button>
+          {firstOpen && (
+            <AccessibleDialog
+              open
+              onClose={() => setFirstOpen(false)}
+              title="Erster Dialog"
+              returnFocusRef={firstTriggerRef}
+            >
+              <button type="button">Erster Inhalt</button>
+            </AccessibleDialog>
+          )}
+          {secondOpen && (
+            <AccessibleDialog open onClose={() => setSecondOpen(false)} title="Zweiter Dialog">
+              <button type="button">Zweiter Inhalt</button>
+            </AccessibleDialog>
+          )}
+        </main>
+      );
+    }
+
+    try {
+      render(<SequentialDialogsHarness />);
+      const firstTrigger = screen.getByRole('button', { name: 'Erster Auslöser' });
+      firstTrigger.focus();
+      fireEvent.click(firstTrigger);
+
+      act(() => {
+        rafCallbacks.splice(0).forEach((callback) => callback(0));
+      });
+
+      // Close first dialog -> queues rAF focus restore.
+      fireEvent.keyDown(document, { key: 'Escape' });
+      const pendingRestoreCallbacks = rafCallbacks.splice(0);
+      expect(pendingRestoreCallbacks.length).toBeGreaterThan(0);
+
+      // Immediately open second dialog before the pending restore frame runs.
+      fireEvent.click(screen.getByRole('button', { name: 'Zweiten Dialog öffnen' }));
+      const secondDialog = screen.getByRole('dialog', { name: 'Zweiter Dialog' });
+
+      // Flush second dialog's initial focus rAF, then run the stale restore callback from the first dialog.
+      act(() => {
+        rafCallbacks.splice(0).forEach((callback) => callback(8));
+        pendingRestoreCallbacks.forEach((callback) => callback(16));
+      });
+
+      expect(secondDialog.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(document.querySelector('main#main'));
+    } finally {
+      rafSpy.mockRestore();
+    }
   });
 });

@@ -1262,6 +1262,176 @@ describe('EdgeInspector — WCAG 2.5.7 Einzelzeiger-Verschiebung für Kabelsegme
     );
     expect(screen.queryByTestId('edge-segment-nudge-section')).toBeNull();
   });
+
+  const publishWaypoints = (edgeId: string, waypoints: readonly { x: number; y: number }[]) => {
+    act(() => {
+      publishCableRoutes(
+        new Map([
+          [
+            edgeId,
+            {
+              path: waypoints
+                .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
+                .join(' '),
+              waypoints: waypoints.map((point) => ({ ...point })),
+              labelX: 336,
+              labelY: 368,
+              offsetX: 0,
+              offsetY: 0,
+              length: 416,
+              bends: Math.max(0, waypoints.length - 2),
+              crossings: 0,
+              usedSearch: 'astar',
+            },
+          ],
+        ])
+      );
+    });
+  };
+
+  it('erhält den Tastaturfokus beim Einfügen und Zusammenklappen eines Doglegs (vertikales Segment)', () => {
+    publishURoute();
+    const onChangeLockedWaypoints = vi.fn(
+      (id: string, nextWaypoints: readonly { x: number; y: number }[]) => {
+        publishWaypoints(id, nextWaypoints);
+      }
+    );
+
+    render(
+      <EdgeInspector
+        edge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    const seg0Left = screen.getByTestId('edge-segment-nudge-0-left');
+    seg0Left.focus();
+    expect(document.activeElement).toBe(seg0Left);
+
+    // Verschieben des ersten vertikalen Segments fügt einen Stub am Index 0 ein;
+    // das Segment wandert von Index 0 auf Index 1.
+    fireEvent.click(seg0Left);
+    const seg1Left = screen.getByTestId('edge-segment-nudge-1-left');
+    expect(document.activeElement).toBe(seg1Left);
+
+    // Zurückschieben klappt den Stub wieder zusammen; das Segment wandert
+    // von Index 1 zurück auf Index 0.
+    const seg1Right = screen.getByTestId('edge-segment-nudge-1-right');
+    seg1Right.focus();
+    expect(document.activeElement).toBe(seg1Right);
+
+    fireEvent.click(seg1Right);
+    const seg0Right = screen.getByTestId('edge-segment-nudge-0-right');
+    expect(document.activeElement).toBe(seg0Right);
+  });
+
+  it('erhält den Tastaturfokus beim Einfügen eines Doglegs an einem horizontalen Startsegment', () => {
+    const horizontalFirstWaypoints = [
+      { x: 160, y: 320 },
+      { x: 320, y: 320 },
+      { x: 320, y: 400 },
+    ];
+    publishWaypoints('edge-nudge', horizontalFirstWaypoints);
+    const onChangeLockedWaypoints = vi.fn(
+      (id: string, nextWaypoints: readonly { x: number; y: number }[]) => {
+        publishWaypoints(id, nextWaypoints);
+      }
+    );
+
+    render(
+      <EdgeInspector
+        edge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    const seg0Up = screen.getByTestId('edge-segment-nudge-0-up');
+    seg0Up.focus();
+    expect(document.activeElement).toBe(seg0Up);
+
+    fireEvent.click(seg0Up);
+    const seg1Up = screen.getByTestId('edge-segment-nudge-1-up');
+    expect(document.activeElement).toBe(seg1Up);
+  });
+
+  it('stellt den Fokus auch nach einem Zwischen-Render vor verzögerter Routen-Publikation wieder her', () => {
+    publishURoute();
+    let pendingNext: readonly { x: number; y: number }[] | null = null;
+    const onChangeLockedWaypoints = vi.fn(
+      (_id: string, nextWaypoints: readonly { x: number; y: number }[]) => {
+        pendingNext = nextWaypoints;
+      }
+    );
+
+    const { rerender } = render(
+      <EdgeInspector
+        edge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    const seg0Left = screen.getByTestId('edge-segment-nudge-0-left');
+    seg0Left.focus();
+    fireEvent.click(seg0Left);
+    expect(pendingNext).not.toBeNull();
+
+    // Zwischen-Render mit geänderter Prop-Referenz, bevor die neue Route ankommt
+    rerender(
+      <EdgeInspector
+        edge={{ ...baseEdge, data: { ...baseEdge.data, length: 2.5 } }}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    // Jetzt veröffentlicht der Router die verschobenen Wegpunkte
+    publishWaypoints('edge-nudge', pendingNext!);
+    expect(document.activeElement).toBe(screen.getByTestId('edge-segment-nudge-1-left'));
+  });
+
+  it('verwirft ausstehende Fokus-Keys beim Wechsel auf eine andere Leitung', () => {
+    publishURoute();
+    const otherEdge: Edge<CableEdgeData> = {
+      id: 'edge-other',
+      source: 'node-3',
+      target: 'node-4',
+      data: { length: 1.5, crossSection: 4, edgeDomain: 'DC_12V' },
+    };
+    const onChangeLockedWaypoints = vi.fn();
+
+    const { rerender } = render(
+      <EdgeInspector
+        edge={baseEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    const seg0Left = screen.getByTestId('edge-segment-nudge-0-left');
+    seg0Left.focus();
+    fireEvent.click(seg0Left);
+
+    // Nutzer wechselt auf eine andere Leitung, bevor die Route veröffentlicht wird
+    publishWaypoints('edge-other', [
+      { x: 176, y: 320 },
+      { x: 160, y: 320 },
+      { x: 160, y: 368 },
+      { x: 496, y: 368 },
+      { x: 496, y: 320 },
+    ]);
+    rerender(
+      <EdgeInspector
+        edge={otherEdge}
+        onChangeLength={vi.fn()}
+        onChangeLockedWaypoints={onChangeLockedWaypoints}
+      />
+    );
+
+    expect(document.activeElement).not.toBe(screen.getByTestId('edge-segment-nudge-1-left'));
+  });
 });
 
 describe('EdgeInspector — Schema-Grenzen (EDGE_DATA_SCHEMA)', () => {

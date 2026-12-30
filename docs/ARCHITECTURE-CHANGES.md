@@ -1,12 +1,12 @@
 # ARCHITECTURE-CHANGES (Routing V2)
 
-## LEDGER 2026-12-30 — Entfernung doppelter AMP-008 bis AMP-011 Fallback-Blöcke aus `useLiveValidation.ts`
+## LEDGER 2026-12-30 — Entfernung doppelter AMP-008- bis AMP-011-Fallback-Blöcke aus `useLiveValidation.ts`
 
-**Anlass:** `components/planner/hooks/useLiveValidation.ts` enthielt noch 459 Zeilen doppelte Prüflogik für `AMP-008-transfer-switch-ampacity`, `AMP-009-ac-input-limit`, `AMP-010-busbar-ampacity` und `AMP-011-shunt-ampacity` hinter `hasRuleWarningForNode`-Guards. Da `lib/verify/ampacity.ts` alle vier Regeln bereits zentral in `runPass3` ausführt und `useLiveValidation.ts` ihre Befunde über `verificationWarnings(report)` einspeist, lief der Fallback-Block auf bestandenen Knoten dennoch weiter und driftete bei Warnstufe (`critical` statt `warning`), zweipoliger Sammelschienen-Poltrennung (`role: 'dual'`) sowie Shunt-Klemmenzuordnung (`batterySide`/`loadSide`).
+**Anlass:** `components/planner/hooks/useLiveValidation.ts` enthielt einen 459 Zeilen langen Fallback-Block für `AMP-008-transfer-switch-ampacity`, `AMP-009-ac-input-limit`, `AMP-010-busbar-ampacity` und `AMP-011-shunt-ampacity` hinter `hasRuleWarningForNode`-Guards. Da `lib/verify/ampacity.ts` alle vier Regeln bereits in `runPass3` ausführt und `useLiveValidation.ts` deren Befunde über `verificationWarnings(report)` einspeist, lief der Duplikat-Block bei bestandenen Knoten weiterhin mit und wich bei Schweregrad (`critical` statt `warning`), zweipoligen Sammelschienen (`role: 'dual'` — falsche Überlast durch Hin-/Rückleiter-Doppelzählung) sowie Shunt-Klemmenseiten ab (Verstoß gegen Regel M).
 
-**Verhalten:** Der doppelte `AMP-008`–`AMP-011`-Block samt seiner fünf ausschließlich lokal genutzten Hilfsfunktionen (`nodeById`, `isAcEdge`, `isInverterAcInEdge`, `hasRuleWarningForNode`, `isDcOrSolarEdge`) und vier nicht mehr benötigten Imports wurde aus `useLiveValidation.ts` entfernt und durch einen `Regel M`-Verweis auf `lib/verify/ampacity.ts` analog zu `AMP-012` ersetzt. `useLiveValidation.safety.test.ts` prüft die vier Regeln nun gegen den echten Bericht aus `useVerificationReport(nodes, edges)` statt gegen ein synthetisches `emptyReport()` und deckt bestandene zweipolige Sammelschienen (`role: 'dual'`) per Regressionstest ab.
+**Verhalten:** Der doppelte `AMP-008`- bis `AMP-011`-Block inklusive seiner fünf lokalen Helfer (`nodeById`, `isAcEdge`, `isInverterAcInEdge`, `hasRuleWarningForNode`, `isDcOrSolarEdge`) und vier nur dort genutzten Importe wurde aus `useLiveValidation.ts` entfernt. Analog zu `AMP-012` konsumiert `useLiveValidation.ts` alle vier Regeln nun ausschließlich über `verificationWarnings(report ?? verificationReportFor(nodes, edges))`. `useLiveValidation.safety.test.ts` prüft diese Regeln gegen echte `useVerificationReport`-Ergebnisse statt `emptyReport()` und deckt bestandene zweipolige Sammelschienen (`role: 'dual'`) per Regressionstest ab.
 
-**Baseline-Diff:** Keiner — `lib/verify/`, `knownPlans/*`, `test/invariants/verdict-snapshot.test.ts`, AutoWire-Kanten und Routing-Ergebnisse bleiben unverändert.
+**Baseline-Diff:** Keine Änderungen an `lib/verify/`, `knownPlans/*`, `test/invariants/verdict-snapshot.test.ts`, AutoWire-Kanten oder Routing-Ergebnissen.
 
 ## LEDGER 2026-12-28 — Polarisierter Solar-Graph (`buildSolarGraph`) für Zweileiter-PV-Kreise
 

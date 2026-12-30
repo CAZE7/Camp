@@ -7,14 +7,12 @@ import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/
 import { useLiveValidation, useVerificationReport } from './useLiveValidation';
 
 function validateWithRealReport(nodes: Node[], edges: Edge<CableEdgeData>[]) {
-  return renderHook(() => {
-    const report = useVerificationReport(nodes, edges);
-    return useLiveValidation(nodes, edges, report);
-  }).result.current;
+  return renderHook(() => useLiveValidation(nodes, edges, useVerificationReport(nodes, edges))).result
+    .current;
 }
 
 describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank, Euro-6 BFS, Lock-Routen)', () => {
-  describe('Transfer Switch (AMP-008) & Kombi-Wechselrichter (AMP-008 / AMP-009) über Verifikations-Engine', () => {
+  describe('Transfer Switch (AMP-008) & Kombi-Wechselrichter (AMP-008 / AMP-009) via Verifikations-Engine', () => {
     it('meldet fehlenden und ungültigen transferSwitchAmps am separaten Transferschalter', () => {
       const missingNode: Node[] = [
         {
@@ -161,7 +159,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
         })
       );
 
-      // 4. Nur eingehende AC-Kante (outgoing.length === 0) mit zulässigem Strom -> kein AMP-008-Befund
+      // 4. Nur eingehende AC-Kante (outgoing.length === 0) mit zulässigem Strom -> kein AMP-008-Overload
       const incomingOnlyNodes: Node[] = [
         { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
         {
@@ -1065,55 +1063,62 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
     });
 
     it('erzeugt keine falsche AMP-010-Überlastwarnung an einer bestandenen zweipoligen Sammelschiene (role: dual)', () => {
-      // 960 W @ 12 V = 80 A je Pol (Plus und Minus jeweils <= 100 A Nennstrom).
-      // Ohne Poltrennung würden Hin- und Rückleiter fälschlich zu 160 A > 100 A summiert.
+      // 960 W @ 12 V = 80 A auf Plus- UND Minus-Schiene gleichzeitig.
+      // Nennstrom pro Schiene: 100 A -> 80 A <= 100 A (bestanden).
+      // Der frühere Duplikat-Block summierte Plus + Minus (160 A > 100 A) fälschlich zu einer Überlast.
       const nodes: Node[] = [
         {
           id: 'bat',
           type: 'battery',
           position: { x: 0, y: 0 },
-          data: { label: 'Aufbaubatterie', capacity: 200, nominalVoltage: 12, role: 'house' },
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12,
+            role: 'house',
+          },
         },
         {
           id: 'bus-dual',
           type: 'busbar',
-          position: { x: 180, y: 0 },
-          data: { label: 'Zweipolige Sammelschiene', role: 'dual', rating: 100 },
+          position: { x: 200, y: 0 },
+          data: { label: 'Doppel-Sammelschiene 100 A', role: 'dual', rating: 100 },
         },
         {
-          id: 'load',
+          id: 'load-80a',
           type: 'consumer',
-          position: { x: 360, y: 0 },
-          data: { label: 'DC-Verbraucher', watts: 960 },
+          position: { x: 400, y: 0 },
+          data: { label: 'Großverbraucher 80 A', watts: 960 },
         },
       ];
       const edges: Edge<CableEdgeData>[] = [
         {
-          id: 'e-plus-in',
+          id: 'e-bat-plus',
           source: 'bat',
           target: 'bus-dual',
           sourceHandle: 'plus',
           targetHandle: 'plus',
-          data: { length: 1, crossSection: 35 },
+          data: { length: 1, crossSection: 35, fuseSize: 100 },
         },
         {
-          id: 'e-plus-out',
+          id: 'e-load-plus',
           source: 'bus-dual',
-          target: 'load',
+          target: 'load-80a',
           sourceHandle: 'plus',
           targetHandle: 'plus',
-          data: { length: 1, crossSection: 35 },
+          data: { length: 1, crossSection: 35, fuseSize: 100 },
         },
         {
-          id: 'e-minus-in',
-          source: 'load',
+          id: 'e-load-minus',
+          source: 'load-80a',
           target: 'bus-dual',
           sourceHandle: 'minus',
           targetHandle: 'minus',
           data: { length: 1, crossSection: 35 },
         },
         {
-          id: 'e-minus-out',
+          id: 'e-bat-minus',
           source: 'bus-dual',
           target: 'bat',
           sourceHandle: 'minus',

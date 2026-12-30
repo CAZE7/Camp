@@ -1146,3 +1146,272 @@ describe('Polarisierter Solar-Graph — Zweileiter-PV-Kreise (PV+ und PV-)', () 
     expect(unassignedModel.byEdgeId.get('e-in-p')?.operatingCurrent).toBeNull();
   });
 });
+
+describe('PV-Passthrough-Knoten im Solar-Stromfluss (busbar, fusedBusbar, fuse, conduit)', () => {
+  it('zwei parallele 400-W-Panels über PV-Combiner-Busbar: 25 A auf PV-Trunk, 50 A am MPPT-Ausgang und AMP-001 auf 4 mm²', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT 50A', amps: 50, maxPvVoltage: 100 }),
+      node('pv-bus', 'busbar', { label: 'PV-Combiner' }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 400, vmp: 32, voc: 38, isc: 13.5 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 400, vmp: 32, voc: 38, isc: 13.5 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-p1-bus-p', 'pv-1', 'pv-bus', 'plus', 'plus', { length: 3, crossSection: 6 }),
+      edge('e-p1-bus-m', 'pv-1', 'pv-bus', 'minus', 'minus', { length: 3, crossSection: 6 }),
+      edge('e-p2-bus-p', 'pv-2', 'pv-bus', 'plus', 'plus', { length: 3, crossSection: 6 }),
+      edge('e-p2-bus-m', 'pv-2', 'pv-bus', 'minus', 'minus', { length: 3, crossSection: 6 }),
+      edge('e-bus-mppt-p', 'pv-bus', 'mppt-1', 'plus', 'plus', { length: 2, crossSection: 10 }),
+      edge('e-bus-mppt-m', 'pv-bus', 'mppt-1', 'minus', 'minus', { length: 2, crossSection: 10 }),
+      edge('e-mppt-bat-p', 'mppt-1', 'bat-1', 'plus', 'plus', {
+        length: 2,
+        crossSection: 4,
+        fuseSize: 60,
+      }),
+      edge('e-mppt-bat-m', 'mppt-1', 'bat-1', 'minus', 'minus', {
+        length: 2,
+        crossSection: 4,
+      }),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-p1-bus-p')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-p2-bus-p')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-bus-mppt-p')?.operatingCurrent).toBe(25);
+    expect(model.byEdgeId.get('e-bus-mppt-m')?.operatingCurrent).toBe(25);
+    expect(model.byEdgeId.get('e-mppt-bat-p')?.operatingCurrent).toBe(50);
+    expect(model.byEdgeId.get('e-mppt-bat-m')?.operatingCurrent).toBe(50);
+
+    const report = verifyPlan({ nodes, edges });
+    const ampCheck = report.passes
+      .flatMap((pass) => pass.checks)
+      .find((c) => c.ruleId === 'AMP-001-ib-in-iz');
+    const mpptOutputViolations = (ampCheck?.events ?? []).filter(
+      (event) =>
+        event.kind === 'VIOLATION' &&
+        event.severity === 'CRITICAL_SAFETY' &&
+        (event.entity.id === 'e-mppt-bat-p' || event.entity.id === 'e-mppt-bat-m')
+    );
+    expect(mpptOutputViolations.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('zwei parallele 400-W-Panels über fusedBusbar wahren Polaritätsisolation und summieren 25 A / 50 A', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT 50A', amps: 50, maxPvVoltage: 100 }),
+      node('pv-fbus', 'fusedBusbar', { label: 'PV-Verteiler' }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 400, vmp: 32 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 400, vmp: 32 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-p1-p', 'pv-1', 'pv-fbus', 'plus', 'slot-1-plus'),
+      edge('e-p1-m', 'pv-1', 'pv-fbus', 'minus', 'slot-1-minus'),
+      edge('e-p2-p', 'pv-2', 'pv-fbus', 'plus', 'slot-2-plus'),
+      edge('e-p2-m', 'pv-2', 'pv-fbus', 'minus', 'slot-2-minus'),
+      edge('e-trunk-p', 'pv-fbus', 'mppt-1', 'plus', 'plus'),
+      edge('e-trunk-m', 'pv-fbus', 'mppt-1', 'minus', 'minus'),
+      edge('e-mppt-bat-p', 'mppt-1', 'bat-1', 'plus', 'plus'),
+      edge('e-mppt-bat-m', 'mppt-1', 'bat-1', 'minus', 'minus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-p1-p')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-p2-p')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-trunk-p')?.operatingCurrent).toBe(25);
+    expect(model.byEdgeId.get('e-trunk-m')?.operatingCurrent).toBe(25);
+    expect(model.byEdgeId.get('e-mppt-bat-p')?.operatingCurrent).toBe(50);
+  });
+
+  it('Inline-Sicherung (fuse mit in/out) und Leerrohr (conduit) leiten PV-Strom und MPPT-Ladestrom durch', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT 50A', amps: 50, maxPvVoltage: 100 }),
+      node('pv-fuse', 'fuse', { label: 'PV-Sicherung' }),
+      node('pv-cond', 'conduit', { label: 'Dachdurchführung' }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 400, vmp: 32 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-p1-fuse', 'pv-1', 'pv-fuse', 'plus', 'in'),
+      edge('e-fuse-mppt', 'pv-fuse', 'mppt-1', 'out', 'plus'),
+      edge('e-p1-cond', 'pv-1', 'pv-cond', 'minus', 'in'),
+      edge('e-cond-mppt', 'pv-cond', 'mppt-1', 'out', 'minus'),
+      edge('e-mppt-bat-p', 'mppt-1', 'bat-1', 'plus', 'plus'),
+      edge('e-mppt-bat-m', 'mppt-1', 'bat-1', 'minus', 'minus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-p1-fuse')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-fuse-mppt')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-p1-cond')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-cond-mppt')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-mppt-bat-p')?.operatingCurrent).toBeCloseTo((400 * 0.95) / 12.8, 2);
+  });
+
+  it('Multi-Hop-Kette (fuse → busbar → MPPT) berechnet Zwischen-, Trunk- und MPPT-Ausgangsstrom', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT 50A', amps: 50, maxPvVoltage: 100 }),
+      node('f1', 'fuse', { label: 'String-Sicherung 1' }),
+      node('f2', 'fuse', { label: 'String-Sicherung 2' }),
+      node('pv-bus', 'busbar', { label: 'PV-Combiner' }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 400, vmp: 32 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 400, vmp: 32 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-p1-f1', 'pv-1', 'f1', 'plus', 'in'),
+      edge('e-f1-bus', 'f1', 'pv-bus', 'out', 'plus'),
+      edge('e-p2-f2', 'pv-2', 'f2', 'plus', 'in'),
+      edge('e-f2-bus', 'f2', 'pv-bus', 'out', 'plus'),
+      edge('e-p1-bus-m', 'pv-1', 'pv-bus', 'minus', 'minus'),
+      edge('e-p2-bus-m', 'pv-2', 'pv-bus', 'minus', 'minus'),
+      edge('e-bus-mppt-p', 'pv-bus', 'mppt-1', 'plus', 'plus'),
+      edge('e-bus-mppt-m', 'pv-bus', 'mppt-1', 'minus', 'minus'),
+      edge('e-mppt-bat-p', 'mppt-1', 'bat-1', 'plus', 'plus'),
+      edge('e-mppt-bat-m', 'mppt-1', 'bat-1', 'minus', 'minus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-p1-f1')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-f1-bus')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-p2-f2')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-f2-bus')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-bus-mppt-p')?.operatingCurrent).toBe(25);
+    expect(model.byEdgeId.get('e-bus-mppt-m')?.operatingCurrent).toBe(25);
+    expect(model.byEdgeId.get('e-mppt-bat-p')?.operatingCurrent).toBe(50);
+  });
+
+  it('2s1p-Serienstrang über PV-Combiner-Busbar zählt String-Imp nicht doppelt', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('mppt-1', 'mpptController', { label: 'MPPT 50A', amps: 50, maxPvVoltage: 150 }),
+      node('pv-bus', 'busbar', { label: 'PV-Combiner' }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 400, vmp: 32 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 400, vmp: 32 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-series', 'pv-1', 'pv-2', 'plus', 'minus'),
+      edge('e-p2-bus-p', 'pv-2', 'pv-bus', 'plus', 'plus'),
+      edge('e-p1-bus-m', 'pv-1', 'pv-bus', 'minus', 'minus'),
+      edge('e-bus-mppt-p', 'pv-bus', 'mppt-1', 'plus', 'plus'),
+      edge('e-bus-mppt-m', 'pv-bus', 'mppt-1', 'minus', 'minus'),
+      edge('e-mppt-bat-p', 'mppt-1', 'bat-1', 'plus', 'plus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-series')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-bus-mppt-p')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-bus-mppt-m')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-bus-mppt-p')?.voltage).toBe(64);
+    expect(model.byEdgeId.get('e-mppt-bat-p')?.operatingCurrent).toBe(50);
+  });
+
+  it('isolierter PV-Combiner ohne Regler liefert 0 A (offener Kreis) und behandelt Busbar nicht als Sink', () => {
+    const nodes: PlanNode[] = [
+      node('pv-bus', 'busbar', { label: 'PV-Combiner' }),
+      node('f1', 'fuse', { label: 'Sicherung' }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 400, vmp: 32 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 400, vmp: 32 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-p1-f1', 'pv-1', 'f1', 'plus', 'in'),
+      edge('e-f1-bus', 'f1', 'pv-bus', 'out', 'plus'),
+      edge('e-p2-bus', 'pv-2', 'pv-bus', 'plus', 'plus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-p1-f1')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-f1-bus')?.operatingCurrent).toBe(0);
+    expect(model.byEdgeId.get('e-p2-bus')?.operatingCurrent).toBe(0);
+  });
+
+  it('mehrdeutiger PV-Combiner auf zwei MPPTs markiert betroffene Solar-Kabel als null (Regel M)', () => {
+    const nodes: PlanNode[] = [
+      node('mppt-1', 'mpptController', { label: 'MPPT 1', amps: 50 }),
+      node('mppt-2', 'mpptController', { label: 'MPPT 2', amps: 50 }),
+      node('pv-bus', 'busbar', { label: 'PV-Combiner' }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 400, vmp: 32 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-p1-bus', 'pv-1', 'pv-bus', 'plus', 'plus'),
+      edge('e-bus-m1', 'pv-bus', 'mppt-1', 'plus', 'plus'),
+      edge('e-bus-m2', 'pv-bus', 'mppt-2', 'plus', 'plus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    expect(model.byEdgeId.get('e-p1-bus')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-bus-m1')?.operatingCurrent).toBeNull();
+    expect(model.byEdgeId.get('e-bus-m2')?.operatingCurrent).toBeNull();
+    expect(model.notes.some((n) => n.includes('Solar-Speisung mehrdeutig'))).toBe(true);
+  });
+
+  it('DC-seitige Sammelschienen leaken niemals Solar-Speisung zwischen MPPT-Reglern oder Powerstation-DC-Ports', () => {
+    const nodes: PlanNode[] = [
+      node('bat-1', 'battery', {
+        label: 'Batterie',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      node('dc-pos', 'busbar', { label: 'DC Plus' }),
+      node('dc-neg', 'busbar', { label: 'DC Minus' }),
+      node('mppt-1', 'mpptController', { label: 'MPPT 1', amps: 50 }),
+      node('mppt-2', 'mpptController', { label: 'MPPT 2', amps: 50 }),
+      node('pv-1', 'solar', { label: 'Panel 1', watts: 400, vmp: 32 }),
+      node('pv-2', 'solar', { label: 'Panel 2', watts: 200, vmp: 32 }),
+      node('ps-1', 'powerstation', { label: 'Powerstation' }),
+      node('pv-3', 'solar', { label: 'Panel 3', watts: 200, vmp: 32 }),
+    ];
+    const edges: PlanEdge[] = [
+      // MPPT 1 mit Panel 1 (400 W); Minus versehentlich an gemeinsamer DC-Minus-Schiene
+      edge('e-pv1-m1-p', 'pv-1', 'mppt-1', 'plus', 'plus'),
+      edge('e-pv1-dc-m', 'pv-1', 'dc-neg', 'minus', 'minus'),
+      // MPPT 2 mit eigenem Panel 2 (200 W)
+      edge('e-pv2-m2-p', 'pv-2', 'mppt-2', 'plus', 'plus'),
+      edge('e-pv2-m2-m', 'pv-2', 'mppt-2', 'minus', 'minus'),
+      // Gemeinsame DC-Ausgangsschienen beider MPPTs zur Batterie
+      edge('e-m1-dc-p', 'mppt-1', 'dc-pos', 'plus', 'plus'),
+      edge('e-m1-dc-m', 'mppt-1', 'dc-neg', 'minus', 'minus'),
+      edge('e-m2-dc-p', 'mppt-2', 'dc-pos', 'plus', 'plus'),
+      edge('e-m2-dc-m', 'mppt-2', 'dc-neg', 'minus', 'minus'),
+      edge('e-dc-bat-p', 'dc-pos', 'bat-1', 'plus', 'plus'),
+      edge('e-dc-bat-m', 'dc-neg', 'bat-1', 'minus', 'minus'),
+      // Powerstation: DC-Ports an DC-Schiene, PV-Port an Panel 3
+      edge('e-ps-dc-in', 'dc-pos', 'ps-1', 'plus', 'dc_in_plus'),
+      edge('e-ps-dc-out', 'ps-1', 'dc-pos', 'dc_out_plus', 'plus'),
+      edge('e-pv3-ps', 'pv-3', 'ps-1', 'plus', 'pv_plus'),
+    ];
+
+    const model = getCableCurrents(nodes, edges);
+    // Panel 1 darf über dc-neg weder MPPT 2 noch Powerstation erreichen
+    expect(model.byEdgeId.get('e-pv1-m1-p')?.operatingCurrent).toBe(12.5);
+    expect(model.byEdgeId.get('e-pv2-m2-p')?.operatingCurrent).toBe(6.25);
+    expect(model.byEdgeId.get('e-pv3-ps')?.operatingCurrent).toBe(6.25);
+    expect(model.byEdgeId.get('e-m1-dc-p')?.operatingCurrent).toBeCloseTo((400 * 0.95) / 12.8, 2);
+    expect(model.byEdgeId.get('e-m2-dc-p')?.operatingCurrent).toBeCloseTo((200 * 0.95) / 12.8, 2);
+  });
+});

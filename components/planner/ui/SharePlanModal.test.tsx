@@ -160,10 +160,59 @@ describe('SharePlanModal', () => {
 
     const preview = await screen.findByTestId('share-markdown-preview');
     expect(preview.textContent).toContain('### Camper-Wasserplan');
-    expect(preview.textContent).toContain('Der Wasserplan wird nicht fachlich geprüft');
+    expect(preview.textContent).not.toContain('### Camper-Wasserplan (Entwurf)');
+    expect(preview.textContent).toContain('Live-Plausibilitätsprüfung aktiv');
+    expect(preview.textContent).not.toContain('Der Wasserplan wird nicht fachlich geprüft');
     expect(preview.textContent).not.toContain('### Camper-Elektrikplan');
     expect(preview.textContent).not.toContain('Systemspannung:');
     expect(screen.queryByTestId('share-warnings-badge')).not.toBeInTheDocument();
+  });
+
+  it('markiert im Wasserplan-Modus kritische Hydraulikbefunde im Share-Badge und Forum-Markdown als Entwurf', async () => {
+    usePlannerStore.setState({
+      viewMode: 'water',
+      nodes: [],
+      edges: [],
+      waterNodes: [
+        {
+          id: 'pump-1',
+          type: 'pump',
+          position: { x: 0, y: 0 },
+          data: { label: 'Druckpumpe', cutoffPressureBar: 3.5 },
+        },
+        {
+          id: 'boiler-1',
+          type: 'boiler',
+          position: { x: 240, y: 0 },
+          data: { label: 'Boiler 10 L', maxPressureBar: 2.8 },
+        },
+      ],
+      waterEdges: [
+        {
+          id: 'we-1',
+          source: 'pump-1',
+          target: 'boiler-1',
+          data: { pipeType: 'fresh', innerDiameterMm: 12, length: 2 },
+        },
+      ],
+    });
+
+    render(<SharePlanModal />);
+    act(() => {
+      requestShareModalOpen();
+    });
+
+    const badge = await screen.findByTestId('share-warnings-badge');
+    expect(badge.textContent).toMatch(/^Entwurf · \d+ Befund\(e\)$/);
+
+    const preview = screen.getByTestId('share-markdown-preview');
+    expect(preview.textContent).toContain('### Camper-Wasserplan (Entwurf)');
+    expect(preview.textContent).toContain(
+      '> **Entwurf:** Der Wasserplan enthält noch offene kritische Befunde'
+    );
+    expect(preview.textContent).toContain('Live-Plausibilitätsprüfung aktiv');
+    expect(preview.textContent).toContain('[KRITISCH]');
+    expect(preview.textContent).not.toContain('WATER-BOILER-OVERPRESSURE');
   });
 
   it('unterstützt Roving-tabIndex und Pfeil-/Home-/End-Tasten beim Freigabe-Modus', async () => {

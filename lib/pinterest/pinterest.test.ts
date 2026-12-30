@@ -359,7 +359,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(serializePublishBatch(batchA)).toBe(serializePublishBatch(batchB));
     expect(batchA.boards).toHaveLength(6);
     expect(batchA.pins).toHaveLength(PIN_CARDS.length);
-    expect(batchA.pins).toHaveLength(51);
+    expect(batchA.pins).toHaveLength(55);
 
     for (const board of DACH_BOARDS) {
       const boardPins = batchA.pins.filter((pin) => pin.boardName === board.name);
@@ -426,7 +426,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(escapeCsvField('Zeile 1\r\nZeile 2')).toBe('"Zeile 1\r\nZeile 2"');
   });
 
-  it('serializes buildDachPublishBatch into deterministic Pinterest Bulk Create CSV with 51 valid rows across 6 boards', () => {
+  it('serializes buildDachPublishBatch into deterministic Pinterest Bulk Create CSV with 55 valid rows across 6 boards', () => {
     expect(DEFAULT_DACH_CSV_PATH).toBe('docs/marketing/pinterest-dach-launch-batch.csv');
     const batch = buildDachPublishBatch();
     const csvA = serializePublishBatchCsv(batch);
@@ -438,7 +438,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
     const lines = csvA.trimEnd().split('\n');
     expect(lines[0]).toBe('Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords');
     expect(PINTEREST_BULK_CSV_HEADERS).toHaveLength(8);
-    expect(lines).toHaveLength(52);
+    expect(lines).toHaveLength(56);
 
     // Every DACH board appears in the CSV rows and every row has UTM-tagged 12v-planer.de link & /pins/*.png media
     for (const board of DACH_BOARDS) {
@@ -539,7 +539,7 @@ describe('DACH board catalog and deterministic batch generator', () => {
       cadence: 'playbook',
     });
     const rows = scheduledCsv.trimEnd().split('\n').slice(1);
-    expect(rows).toHaveLength(51);
+    expect(rows).toHaveLength(55);
 
     // First 6 scheduled rows rotate across all 6 distinct DACH boards (round-robin)
     const firstSixBoards = rows.slice(0, 6).map((row) => {
