@@ -45,4 +45,9 @@
     left: auto;
     height: fit-content;
   }
+  .react-flow-wrapper .react-flow__panel.react-flow__controls.bottom.left {
+    top: 0;
+    left: 0;
+    bottom: auto;
+  }
 }
