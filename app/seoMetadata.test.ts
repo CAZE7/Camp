@@ -184,8 +184,8 @@ describe('SEO-Metadaten und Inventar', () => {
       }
     }
 
-    expect(explicitOgWithPinCount).toBe(6);
-    expect(explicitOgWithoutPinCount).toBe(1);
+    expect(explicitOgWithPinCount).toBe(7);
+    expect(explicitOgWithoutPinCount).toBe(0);
     expect(explicitOgWithPinCount + explicitOgWithoutPinCount).toBe(7);
     expect(derivedPinOgCount).toBeGreaterThanOrEqual(14);
     expect(defaultOnlyCount).toBeGreaterThan(0);
