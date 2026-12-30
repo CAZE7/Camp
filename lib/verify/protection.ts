@@ -848,7 +848,8 @@ export function checkTwoPoleSwitching(context: PassContext): CheckResult {
 
   for (const entry of shoreEntries.sort((a, b) => a.nodeId.localeCompare(b.nodeId))) {
     const cables = sortedCables(context.graph).filter(
-      (cable) => cable.domain === 'AC_LV' && cable.from.nodeId === entry.nodeId
+      (cable) =>
+        cable.domain === 'AC_LV' && (cable.from.nodeId === entry.nodeId || cable.to.nodeId === entry.nodeId)
     );
     const devices = cables.flatMap((cable) => cable.protections.map((placement) => placement.device));
     if (devices.length === 0) {

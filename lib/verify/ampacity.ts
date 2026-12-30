@@ -1888,7 +1888,10 @@ function isAcInCable(
   },
   nodeId: string
 ): boolean {
-  return cable.to.nodeId === nodeId && cable.to.handleId === 'ac_in';
+  return (
+    (cable.to.nodeId === nodeId && cable.to.handleId === 'ac_in') ||
+    (cable.from.nodeId === nodeId && cable.from.handleId === 'ac_in')
+  );
 }
 
 export function checkTransferSwitchAmpacity(context: PassContext): CheckResult {

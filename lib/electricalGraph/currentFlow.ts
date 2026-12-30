@@ -1210,7 +1210,9 @@ function buildFlowNet(
   const hasAcInConnection = (nodeId: string): boolean =>
     index.validEdges.some(
       (edge) =>
-        index.edgeDomain.get(edge.id) === 'AC_230V' && edge.target === nodeId && edge.targetHandle === 'ac_in'
+        index.edgeDomain.get(edge.id) === 'AC_230V' &&
+        ((edge.target === nodeId && edge.targetHandle === 'ac_in') ||
+          (edge.source === nodeId && edge.sourceHandle === 'ac_in'))
     );
   const inverterAcInputDemandOf = (node: Node): number | null => {
     const data = node.data as Record<string, unknown>;

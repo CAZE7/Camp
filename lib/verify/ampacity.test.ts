@@ -2022,6 +2022,76 @@ describe('lib/verify/ampacity — AMP-008 & AMP-009 (Netzvorrangschaltung & Komb
     expect(checkAcInputLimitAmpacity(missingCtx).status).toBe('UNPROVABLE');
   });
 
+  it('AMP-008 & AMP-009: bewerten umgekehrt gezeichnete ac_in-Kanten identisch zur Vorwärtsrichtung ohne Doppelzählung', () => {
+    const reverseAcIn = (plan: FixturePlan): FixturePlan => ({
+      ...plan,
+      edges: plan.edges.map((edge) =>
+        edge.id === 'e-ac-in'
+          ? {
+              ...edge,
+              source: edge.target,
+              sourceHandle: edge.targetHandle,
+              target: edge.source,
+              targetHandle: edge.sourceHandle,
+            }
+          : edge
+      ),
+    });
+
+    // 2000 W / 230 V (8,70 A) + 4,33 A Lader = 13,03 A:
+    // - AMP-009 mit Limit 10 A -> FAIL (identisch zu vorwärts)
+    // - AMP-008 mit ATS 16 A -> PASS (keine Doppelzählung von ac_in + ac_out = 21,73 A)
+    const splitForward = contextOf(combiPlan({ transferSwitchAmps: 16, acInputLimitAmps: 10 }, 2000));
+    const splitReversed = contextOf(
+      reverseAcIn(combiPlan({ transferSwitchAmps: 16, acInputLimitAmps: 10 }, 2000))
+    );
+    const atsForward = checkTransferSwitchAmpacity(splitForward);
+    const atsReversed = checkTransferSwitchAmpacity(splitReversed);
+    expect(atsForward.status).toBe('PASS');
+    expect(atsReversed.status).toBe('PASS');
+    expect(atsReversed.evaluatedEntities).toBe(atsForward.evaluatedEntities);
+
+    const inputFailForward = checkAcInputLimitAmpacity(splitForward);
+    const inputFailReversed = checkAcInputLimitAmpacity(splitReversed);
+    expect(inputFailForward.status).toBe('FAIL');
+    expect(inputFailReversed.status).toBe('FAIL');
+    expect(inputFailReversed.evaluatedEntities).toBe(inputFailForward.evaluatedEntities);
+    expect(inputFailReversed.events[0]!.calculatedValue).toBeCloseTo(
+      inputFailForward.events[0]!.calculatedValue!,
+      6
+    );
+    expect(inputFailReversed.events[0]!.allowedLimit).toBe(10);
+
+    // Überlast auf beiden Regeln -> identische Messwerte
+    const overloadForward = contextOf(combiPlan({}, 3000));
+    const overloadReversed = contextOf(reverseAcIn(combiPlan({}, 3000)));
+    expect(checkTransferSwitchAmpacity(overloadReversed).events[0]!.calculatedValue).toBeCloseTo(
+      checkTransferSwitchAmpacity(overloadForward).events[0]!.calculatedValue!,
+      6
+    );
+    expect(checkAcInputLimitAmpacity(overloadReversed).events[0]!.calculatedValue).toBeCloseTo(
+      checkAcInputLimitAmpacity(overloadForward).events[0]!.calculatedValue!,
+      6
+    );
+
+    // Innerhalb Limit -> PASS
+    const passReversed = contextOf(reverseAcIn(combiPlan({}, 2000)));
+    expect(checkTransferSwitchAmpacity(passReversed).status).toBe('PASS');
+    expect(checkAcInputLimitAmpacity(passReversed).status).toBe('PASS');
+
+    // Fehlendes Limit -> UNPROVABLE (Kandidatenerkennung über isAcInCable)
+    const missingLimitReversed = contextOf(
+      reverseAcIn(combiPlan({ transferSwitchAmps: undefined, acInputLimitAmps: undefined }, 2000))
+    );
+    expect(checkTransferSwitchAmpacity(missingLimitReversed).status).toBe('UNPROVABLE');
+    expect(checkAcInputLimitAmpacity(missingLimitReversed).status).toBe('UNPROVABLE');
+
+    // Fehlende Verbraucherleistung -> UNPROVABLE
+    const missingLoadReversed = contextOf(reverseAcIn(combiPlan({}, undefined)));
+    expect(checkTransferSwitchAmpacity(missingLoadReversed).status).toBe('UNPROVABLE');
+    expect(checkAcInputLimitAmpacity(missingLoadReversed).status).toBe('UNPROVABLE');
+  });
+
   it('AMP-008 & AMP-009: prüfen Powerstation-Knoten (VIOLATION, PASS, UNVERIFIABLE & Powerstation-Label)', () => {
     const powerstationPlan = (
       overrides: Record<string, unknown>,
