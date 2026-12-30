@@ -43,7 +43,7 @@ export function CalculatorResultPanel({
 }: {
   state: CalculatorPanelState;
   emptyMessage: string;
-  errorId: string;
+  errorId?: string;
   sticky?: boolean;
   children?: ReactNode;
 }) {
@@ -115,7 +115,6 @@ export function CalculatorField({
   hint,
   hintId,
   errorId,
-  describeError,
   spacing = 'default',
 }: {
   id: string;
@@ -132,21 +131,18 @@ export function CalculatorField({
   hint?: ReactNode;
   hintId?: string;
   errorId?: string;
-  describeError?: boolean;
   spacing?: 'default' | 'compact';
 }) {
   const isInvalid = invalid || !!error;
   const resolvedHintId = hint ? (hintId ?? `${id}-hinweis`) : undefined;
-  const resolvedErrorId = error ? (errorId ?? `${id}-fehler`) : errorId;
-  const activeErrorId =
-    (error || (describeError ?? isInvalid)) && resolvedErrorId ? resolvedErrorId : undefined;
+  const resolvedErrorId = error ? `${id}-fehler` : isInvalid ? errorId : undefined;
   const describedBy =
-    resolvedHintId && activeErrorId
-      ? `${resolvedHintId} ${activeErrorId}`
-      : (resolvedHintId ?? activeErrorId);
+    resolvedHintId && resolvedErrorId
+      ? `${resolvedHintId} ${resolvedErrorId}`
+      : (resolvedHintId ?? resolvedErrorId);
 
   return (
-    <div className={spacing === 'compact' ? 'space-y-1' : 'space-y-2'}>
+    <div className={cn('min-w-0', spacing === 'compact' ? 'space-y-1' : 'space-y-2')}>
       <Label htmlFor={id}>{label}</Label>
       <DecimalInput
         id={id}

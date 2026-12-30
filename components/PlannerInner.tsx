@@ -1088,18 +1088,6 @@ function PlannerShell() {
       <SharePlanModalShell />
       <EblRetrofitWizardShell />
       <ShortcutOverlayShell />
-      {focusMode && (
-        <button
-          type="button"
-          data-testid="focus-mode-exit"
-          onClick={() => setFocusMode(false)}
-          className="planner-focus-exit cad-btn cad-btn--line min-h-11 min-w-11 justify-center"
-          aria-label="Fokusmodus verlassen"
-          title="Fokusmodus verlassen"
-        >
-          <Minimize2 size={18} aria-hidden="true" />
-        </button>
-      )}
 
       {/*
         Zwei Geräteklassen, ein Baum: Ab `md` (und ohne flaches Fenster) steht
@@ -1121,12 +1109,23 @@ function PlannerShell() {
 
       <div
         data-testid="planner-workspace"
-        // `relative`: Bezug für die Blätter auf dem Handy und für die
-        // Panel-Umschalter, die als absolut positionierte Griffe auf der
-        // Panelkante sitzen. Bezug ist damit der Arbeitsbereich — nicht die
-        // Anwendungsshell, sonst lägen sie unter der Menüleiste.
+        // `relative`: Bezug für die Blätter auf dem Handy, die Panel-Umschalter
+        // und den Fokusmodus-Ausstieg — damit liegt er unterhalb eines
+        // sichtbaren Nur-Lese-Banners statt dessen Aktionen zu überdecken.
         className="planner-workspace relative flex min-h-0 min-w-0 flex-1 flex-col md:flex-row"
       >
+        {focusMode && (
+          <button
+            type="button"
+            data-testid="focus-mode-exit"
+            onClick={() => setFocusMode(false)}
+            className="planner-focus-exit cad-btn cad-btn--line min-h-11 min-w-11 justify-center"
+            aria-label="Fokusmodus verlassen"
+            title="Fokusmodus verlassen"
+          >
+            <Minimize2 size={18} aria-hidden="true" />
+          </button>
+        )}
         {/* Kein `w-auto`: die exakte Spaltenbreite (260 px Tablet / 248 px
             Desktop) setzt das einklappbare Panel selbst, damit „eingeklappt“
             auch wirklich 0 px Spaltenbreite bedeutet. */}

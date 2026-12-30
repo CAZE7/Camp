@@ -15,11 +15,13 @@ import {
   HEIZUNG_BOUNDS,
   SOLAR_BOUNDS,
   VOLTAGE_DROP_BOUNDS,
+  calculatorFieldError,
   fieldIssue,
   isWithinBounds,
   parseCalculatorInput,
   parseDecimal,
   rangeMessage,
+  summarizeFieldErrors,
 } from './inputBounds';
 
 /**
@@ -367,6 +369,27 @@ describe('inputBounds-Helfer', () => {
     // parseDecimal bleibt unverändert ohne Komma-Ersetzung.
     expect(parseDecimal('3,5')).toBeNull();
   });
+
+  it('calculatorFieldError prüft deutsche Kommazahlen und liefert feldbezogene Fehlermeldungen', () => {
+    expect(
+      calculatorFieldError('2,5', 'Die Zahl autarker Tage', BATTERY_BOUNDS.autonomyDays)
+    ).toBeUndefined();
+    expect(calculatorFieldError('840', 'Die Zahl autarker Tage', BATTERY_BOUNDS.autonomyDays)).toBe(
+      'Die Zahl autarker Tage liegt zwischen 0,5 und 14.'
+    );
+    expect(calculatorFieldError('abc', 'Der Tagesbedarf', BATTERY_BOUNDS.energyWh, 'Wh')).toBe(
+      'Der Tagesbedarf braucht eine Zahl zwischen 1 und 20.000 Wh.'
+    );
+    expect(calculatorFieldError('', 'Der Betriebsstrom', VOLTAGE_DROP_BOUNDS.currentA, 'A')).toBe(
+      'Der Betriebsstrom braucht eine Zahl zwischen 0,1 und 500 A.'
+    );
+
+    expect(summarizeFieldErrors([undefined, undefined])).toBeUndefined();
+    expect(summarizeFieldErrors([undefined, 'Fehler A'])).toBe('Fehler A');
+    expect(summarizeFieldErrors(['Fehler A', 'Fehler B'])).toBe(
+      'Mehrere Eingaben sind ungültig — Hinweise stehen direkt unter den markierten Feldern.'
+    );
+  });
 });
 
 describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
@@ -528,7 +551,7 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
 });
 
 describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
-  it('BatteriekapazitaetRechner setzt aria-invalid, Inline-Feldmeldungen und erhält das Ergebnis bei Einzelfeld-Bearbeitung', () => {
+  it('BatteriekapazitaetRechner setzt feldspezifische Inline-Fehler für Einzel- und Mehrfachfehler und erhält das Ergebnis', () => {
     const { container } = render(<BatteriekapazitaetRechner />);
     const energy = screen.getByLabelText('Tagesbedarf in Wattstunden');
     const days = screen.getByLabelText('Autarke Tage ohne Ladung');
@@ -539,15 +562,15 @@ describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
     expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis');
     expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis');
 
+    // Einzelfehler: nur betroffenes Feld erhält aria-invalid und eigene Fehler-ID.
     fireEvent.change(energy, { target: { value: '1000' } });
     fireEvent.change(days, { target: { value: '840' } });
 
     const daysError = container.querySelector('#batterie-tage-fehler');
     expect(daysError).toBeInTheDocument();
     expect(daysError).toHaveClass('text-signal');
-    expect(daysError?.textContent).toContain('Die Zahl autarker Tage liegt zwischen 0,5 und 14.');
+    expect(daysError?.textContent).toBe('Die Zahl autarker Tage liegt zwischen 0,5 und 14.');
     expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
-
     expect(days).toHaveAttribute('aria-invalid', 'true');
     expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis batterie-tage-fehler');
     expect(energy).not.toHaveAttribute('aria-invalid');
@@ -555,17 +578,40 @@ describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
     expect(reserve).not.toHaveAttribute('aria-invalid');
     expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis');
 
-    fireEvent.change(days, { target: { value: '2' } });
+    // Mehrfachfehler: beide Felder erhalten eigene Inline-Meldungen und eigene aria-describedby-IDs.
+    fireEvent.change(energy, { target: { value: '99999' } });
     fireEvent.change(reserve, { target: { value: '-5' } });
-    expect(days).not.toHaveAttribute('aria-invalid');
-    expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis');
+
+    const energyError = container.querySelector('#batterie-energie-fehler');
+    const reserveError = container.querySelector('#batterie-reserve-fehler');
+    expect(energyError?.textContent).toBe('Der Tagesbedarf liegt zwischen 1 und 20.000 Wh.');
+    expect(container.querySelector('#batterie-tage-fehler')?.textContent).toBe(
+      'Die Zahl autarker Tage liegt zwischen 0,5 und 14.'
+    );
+    expect(reserveError?.textContent).toBe('Der Reservezuschlag liegt zwischen 0 und 50 %.');
+
+    expect(energy).toHaveAttribute('aria-invalid', 'true');
+    expect(energy).toHaveAttribute('aria-describedby', 'batterie-energie-hinweis batterie-energie-fehler');
+    expect(days).toHaveAttribute('aria-invalid', 'true');
+    expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis batterie-tage-fehler');
     expect(reserve).toHaveAttribute('aria-invalid', 'true');
     expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis batterie-reserve-fehler');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
 
+    // Korrektur aller Felder entfernt Fehler-IDs und stellt das Ergebnis wieder her.
+    fireEvent.change(energy, { target: { value: '1000' } });
+    fireEvent.change(days, { target: { value: '2' } });
     fireEvent.change(reserve, { target: { value: '10' } });
+    expect(energy).not.toHaveAttribute('aria-invalid');
+    expect(energy).toHaveAttribute('aria-describedby', 'batterie-energie-hinweis');
+    expect(days).not.toHaveAttribute('aria-invalid');
+    expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis');
     expect(reserve).not.toHaveAttribute('aria-invalid');
     expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis');
+    expect(container.querySelector('#batterie-energie-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#batterie-tage-fehler')).not.toBeInTheDocument();
     expect(container.querySelector('#batterie-reserve-fehler')).not.toBeInTheDocument();
+    expect(status().textContent).toContain('Empfohlene Nennkapazität');
 
     // Leeren aller Pflichtfelder zeigt weiterhin den Leerzustand
     fireEvent.change(energy, { target: { value: '' } });
@@ -573,7 +619,7 @@ describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
     expect(status().textContent).toContain('Tagesbedarf eintragen');
   });
 
-  it('SolaranlageRechner verknüpft ungültige Felder inline mit und ohne Hinweis-ID', () => {
+  it('SolaranlageRechner verknüpft ungültige Felder einzeln und gleichzeitig mit eigenen Inline-Fehler-IDs', () => {
     const { container } = render(<SolaranlageRechner />);
     const energy = screen.getByLabelText('Tagesbedarf in Wattstunden');
     const yieldInput = screen.getByLabelText('Spezifischer Ertrag in kWh je kWp und Tag');
@@ -585,26 +631,65 @@ describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
     expect(panel).not.toHaveAttribute('aria-describedby');
     expect(derate).not.toHaveAttribute('aria-describedby');
 
+    // Einzelfehler ohne Hinweis-ID
     fireEvent.change(energy, { target: { value: '1000' } });
     fireEvent.change(panel, { target: { value: '30000' } });
 
-    expect(container.querySelector('#solar-panel-fehler')).toBeInTheDocument();
+    expect(container.querySelector('#solar-panel-fehler')?.textContent).toBe(
+      'Ein Panel liegt zwischen 5 und 600 Wp.'
+    );
     expect(panel).toHaveAttribute('aria-invalid', 'true');
     expect(panel).toHaveAttribute('aria-describedby', 'solar-panel-fehler');
     expect(energy).not.toHaveAttribute('aria-invalid');
     expect(energy).toHaveAttribute('aria-describedby', 'solar-energie-hinweis');
 
-    fireEvent.change(panel, { target: { value: '100' } });
+    // Mehrfachfehler über alle vier Felder gleichzeitig
+    fireEvent.change(energy, { target: { value: '50000' } });
     fireEvent.change(yieldInput, { target: { value: '400' } });
-    expect(panel).not.toHaveAttribute('aria-invalid');
-    expect(panel).not.toHaveAttribute('aria-describedby');
+    fireEvent.change(derate, { target: { value: '90' } });
+
+    expect(container.querySelector('#solar-energie-fehler')?.textContent).toBe(
+      'Der Tagesbedarf liegt zwischen 1 und 20.000 Wh.'
+    );
+    expect(container.querySelector('#solar-ertrag-fehler')?.textContent).toBe(
+      'Der spezifische Ertrag liegt zwischen 0,1 und 8 kWh/kWp/Tag.'
+    );
+    expect(container.querySelector('#solar-panel-fehler')?.textContent).toBe(
+      'Ein Panel liegt zwischen 5 und 600 Wp.'
+    );
+    expect(container.querySelector('#solar-abschlag-fehler')?.textContent).toBe(
+      'Der Abschlag liegt zwischen 0 und 70 %.'
+    );
+
+    expect(energy).toHaveAttribute('aria-invalid', 'true');
+    expect(energy).toHaveAttribute('aria-describedby', 'solar-energie-hinweis solar-energie-fehler');
     expect(yieldInput).toHaveAttribute('aria-invalid', 'true');
     expect(yieldInput).toHaveAttribute('aria-describedby', 'solar-ertrag-hinweis solar-ertrag-fehler');
+    expect(panel).toHaveAttribute('aria-invalid', 'true');
+    expect(panel).toHaveAttribute('aria-describedby', 'solar-panel-fehler');
+    expect(derate).toHaveAttribute('aria-invalid', 'true');
+    expect(derate).toHaveAttribute('aria-describedby', 'solar-abschlag-fehler');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
 
+    // Korrektur aller Felder entfernt Fehler-IDs und stellt das Ergebnis wieder her.
+    fireEvent.change(energy, { target: { value: '1000' } });
     fireEvent.change(yieldInput, { target: { value: '3,5' } });
+    fireEvent.change(panel, { target: { value: '100' } });
+    fireEvent.change(derate, { target: { value: '0' } });
+
+    expect(energy).not.toHaveAttribute('aria-invalid');
+    expect(energy).toHaveAttribute('aria-describedby', 'solar-energie-hinweis');
     expect(yieldInput).not.toHaveAttribute('aria-invalid');
     expect(yieldInput).toHaveAttribute('aria-describedby', 'solar-ertrag-hinweis');
+    expect(panel).not.toHaveAttribute('aria-invalid');
+    expect(panel).not.toHaveAttribute('aria-describedby');
+    expect(derate).not.toHaveAttribute('aria-invalid');
+    expect(derate).not.toHaveAttribute('aria-describedby');
+    expect(container.querySelector('#solar-energie-fehler')).not.toBeInTheDocument();
     expect(container.querySelector('#solar-ertrag-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#solar-panel-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#solar-abschlag-fehler')).not.toBeInTheDocument();
+    expect(status().textContent).toContain('Nötige Modulleistung');
 
     // Leeren aller Pflichtfelder zeigt den Leerzustand
     fireEvent.change(energy, { target: { value: '' } });
@@ -613,7 +698,7 @@ describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
     expect(status().textContent).toContain('Tagesbedarf eintragen');
   });
 
-  it('SpannungsabfallRechner setzt und entfernt aria-invalid sowie feldbezogenes aria-describedby', () => {
+  it('SpannungsabfallRechner setzt und entfernt feldspezifische Inline-Fehler für Einzel- und Mehrfachfehler', () => {
     const { container } = render(<SpannungsabfallRechner />);
     const current = screen.getByLabelText('Betriebsstrom I in Ampere');
     const length = screen.getByLabelText('Einfache Leitungslänge L in Metern');
@@ -624,16 +709,37 @@ describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
     fireEvent.change(current, { target: { value: '501' } });
     fireEvent.change(length, { target: { value: '5' } });
 
-    expect(container.querySelector('#spannung-strom-fehler')).toBeInTheDocument();
+    expect(container.querySelector('#spannung-strom-fehler')?.textContent).toBe(
+      'Der Betriebsstrom liegt zwischen 0,1 und 500 A.'
+    );
     expect(current).toHaveAttribute('aria-invalid', 'true');
     expect(current).toHaveAttribute('aria-describedby', 'spannung-strom-hinweis spannung-strom-fehler');
     expect(length).not.toHaveAttribute('aria-invalid');
     expect(length).toHaveAttribute('aria-describedby', 'spannung-laenge-hinweis');
 
+    // Gleichzeitiger Fehler in Strom und Länge
+    fireEvent.change(length, { target: { value: '150' } });
+    expect(container.querySelector('#spannung-strom-fehler')?.textContent).toBe(
+      'Der Betriebsstrom liegt zwischen 0,1 und 500 A.'
+    );
+    expect(container.querySelector('#spannung-laenge-fehler')?.textContent).toBe(
+      'Die einfache Leitungslänge liegt zwischen 0,1 und 100 m.'
+    );
+    expect(current).toHaveAttribute('aria-invalid', 'true');
+    expect(current).toHaveAttribute('aria-describedby', 'spannung-strom-hinweis spannung-strom-fehler');
+    expect(length).toHaveAttribute('aria-invalid', 'true');
+    expect(length).toHaveAttribute('aria-describedby', 'spannung-laenge-hinweis spannung-laenge-fehler');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+
     fireEvent.change(current, { target: { value: '10' } });
+    fireEvent.change(length, { target: { value: '5' } });
     expect(current).not.toHaveAttribute('aria-invalid');
     expect(current).toHaveAttribute('aria-describedby', 'spannung-strom-hinweis');
+    expect(length).not.toHaveAttribute('aria-invalid');
+    expect(length).toHaveAttribute('aria-describedby', 'spannung-laenge-hinweis');
     expect(container.querySelector('#spannung-strom-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#spannung-laenge-fehler')).not.toBeInTheDocument();
+    expect(status().textContent).toContain('Spannungsfall der Leitung');
 
     // Leeren aller Pflichtfelder zeigt den Leerzustand
     fireEvent.change(current, { target: { value: '' } });
@@ -750,37 +856,43 @@ describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
     expect(factor1).not.toHaveAttribute('aria-invalid');
     expect(factor1).not.toHaveAttribute('aria-describedby');
 
-    // Ungültige Leistung in Zeile 1 und ungültiger Faktor in Zeile 2 gleichzeitig:
-    // Jedes Feld erhält seine eigene Inline-Fehlermeldung und sein eigenes aria-describedby.
+    // Gleichzeitige Fehler in Zeile 1 (Leistung) und Zeile 2 (Leistung + Faktor):
+    // Jedes fehlerhafte Feld erhält aria-invalid="true" und seine eigene ${id}-fehler-Verknüpfung.
     fireEvent.change(watts1, { target: { value: '50000' } });
+    fireEvent.change(watts2, { target: { value: '0' } });
     fireEvent.change(factor2, { target: { value: '99' } });
 
     const watts1Error = container.querySelector('#wechselrichter-leistung-1-fehler');
+    const watts2Error = container.querySelector('#wechselrichter-leistung-2-fehler');
     const factor2Error = container.querySelector('#wechselrichter-faktor-2-fehler');
-    expect(watts1Error).toBeInTheDocument();
     expect(watts1Error).toHaveClass('text-signal');
-    expect(watts1Error?.textContent).toContain('Die Verbraucherleistung liegt zwischen 1 und 10.000 W.');
-    expect(factor2Error).toBeInTheDocument();
+    expect(watts1Error?.textContent).toBe('Die Verbraucherleistung liegt zwischen 1 und 10.000 W.');
+    expect(watts2Error?.textContent).toBe('Die Verbraucherleistung liegt zwischen 1 und 10.000 W.');
     expect(factor2Error).toHaveClass('text-signal');
-    expect(factor2Error?.textContent).toContain('Der Anlauffaktor');
-    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+    expect(factor2Error?.textContent).toBe('Der Anlauffaktor liegt zwischen 1 und 10.');
 
     expect(watts1).toHaveAttribute('aria-invalid', 'true');
     expect(watts1).toHaveAttribute('aria-describedby', 'wechselrichter-leistung-1-fehler');
+    expect(watts2).toHaveAttribute('aria-invalid', 'true');
+    expect(watts2).toHaveAttribute('aria-describedby', 'wechselrichter-leistung-2-fehler');
     expect(factor2).toHaveAttribute('aria-invalid', 'true');
     expect(factor2).toHaveAttribute('aria-describedby', 'wechselrichter-faktor-2-fehler');
-    expect(watts2).not.toHaveAttribute('aria-invalid');
-    expect(watts2).not.toHaveAttribute('aria-describedby');
     expect(factor1).not.toHaveAttribute('aria-invalid');
     expect(factor1).not.toHaveAttribute('aria-describedby');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
 
-    // Nach Korrektur von Zeile 1 bleibt nur noch der Fehler in Zeile 2 bestehen.
+    // Nach Korrektur von Zeile 1 und Leistung 2 bleibt nur der Faktor-Fehler in Zeile 2 aktiv.
     fireEvent.change(watts1, { target: { value: '120' } });
+    fireEvent.change(watts2, { target: { value: '100' } });
     expect(watts1).not.toHaveAttribute('aria-invalid');
     expect(watts1).not.toHaveAttribute('aria-describedby');
+    expect(watts2).not.toHaveAttribute('aria-invalid');
+    expect(watts2).not.toHaveAttribute('aria-describedby');
     expect(container.querySelector('#wechselrichter-leistung-1-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#wechselrichter-leistung-2-fehler')).not.toBeInTheDocument();
     expect(factor2).toHaveAttribute('aria-invalid', 'true');
     expect(factor2).toHaveAttribute('aria-describedby', 'wechselrichter-faktor-2-fehler');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
 
     // Nach Korrektur verschwinden alle Fehlerattribute und die Stale-Markierung.
     fireEvent.change(factor2, { target: { value: '2' } });
@@ -790,6 +902,7 @@ describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
     expect(
       screen.queryByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')
     ).not.toBeInTheDocument();
+    expect(status().textContent).toContain('Erforderliche Dauerleistung');
 
     // Leeren aller Leistungsfelder zeigt weiterhin den Leerzustand.
     fireEvent.change(watts1, { target: { value: '' } });

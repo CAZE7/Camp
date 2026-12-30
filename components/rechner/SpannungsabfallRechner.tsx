@@ -13,7 +13,12 @@ import {
   CalculatorStaleBanner,
   SystemVoltageSelect,
 } from './CalculatorPrimitives';
-import { VOLTAGE_DROP_BOUNDS, isWithinBounds, parseCalculatorInput, rangeMessage } from './inputBounds';
+import {
+  VOLTAGE_DROP_BOUNDS,
+  calculatorFieldError,
+  parseCalculatorInput,
+  summarizeFieldErrors,
+} from './inputBounds';
 import {
   parseVoltageDropQuery,
   serializeVoltageDropQuery,
@@ -53,8 +58,6 @@ interface ValidSnapshot {
   readonly section: number;
   readonly shareQuery: string;
 }
-
-const ERROR_ID = 'spannung-fehler';
 
 const VOLTAGE_DROP_PRESETS: readonly {
   readonly id: string;
@@ -119,28 +122,16 @@ export function SpannungsabfallRechner() {
 
   const currentError = allEmpty
     ? undefined
-    : current === null
-      ? 'Bitte Betriebsstrom (0,1–500 A) eingeben.'
-      : !isWithinBounds(current, VOLTAGE_DROP_BOUNDS.currentA)
-        ? rangeMessage('Der Betriebsstrom', VOLTAGE_DROP_BOUNDS.currentA, 'A')
-        : undefined;
+    : calculatorFieldError(currentRaw, 'Der Betriebsstrom', VOLTAGE_DROP_BOUNDS.currentA, 'A');
 
   const lengthError = allEmpty
     ? undefined
-    : length === null
-      ? 'Bitte einfache Leitungslänge (0,1–100 m) eingeben.'
-      : !isWithinBounds(length, VOLTAGE_DROP_BOUNDS.lengthM)
-        ? rangeMessage('Die einfache Leitungslänge', VOLTAGE_DROP_BOUNDS.lengthM, 'm')
-        : undefined;
+    : calculatorFieldError(lengthRaw, 'Die einfache Leitungslänge', VOLTAGE_DROP_BOUNDS.lengthM, 'm');
+
+  const errorSummary = summarizeFieldErrors([currentError, lengthError]);
 
   const currentValid: ValidSnapshot | null = useMemo(() => {
-    if (
-      allEmpty ||
-      currentError !== undefined ||
-      lengthError !== undefined ||
-      current === null ||
-      length === null
-    ) {
+    if (allEmpty || errorSummary !== undefined || current === null || length === null) {
       return null;
     }
     return {
@@ -155,14 +146,14 @@ export function SpannungsabfallRechner() {
         systemVoltageV,
       }),
     };
-  }, [allEmpty, current, currentError, length, lengthError, section, systemVoltageV]);
+  }, [allEmpty, current, errorSummary, length, section, systemVoltageV]);
 
   useSyncCalculatorQuery(currentValid?.shareQuery ?? null, hasUserEdited);
 
   const { displayedSnapshot, isStale, panelState, preserveLastValid } = useLastValidCalculation({
     allEmpty,
     currentValid,
-    invalidMessage: currentError ?? lengthError ?? 'Bitte Eingaben vervollständigen.',
+    invalidMessage: errorSummary ?? 'Bitte Eingaben vervollständigen.',
   });
 
   const handleCurrentChange = (next: string) => {
@@ -190,7 +181,6 @@ export function SpannungsabfallRechner() {
     (displayedSnapshot.result.exceedsStandardRange ||
       displayedSnapshot.result.recommendedCrossSectionMm2 === null);
   const transferDisabled = isOutOfRange || isStale;
-
   return (
     <CalculatorShell
       inputs={
@@ -266,7 +256,6 @@ export function SpannungsabfallRechner() {
         <CalculatorResultPanel
           state={panelState}
           emptyMessage="Strom, Länge und Querschnitt eintragen — der Rechner nennt den Spannungsfall und ordnet ihn ein."
-          errorId={ERROR_ID}
         >
           {displayedSnapshot !== null && (
             <div className="space-y-4">
