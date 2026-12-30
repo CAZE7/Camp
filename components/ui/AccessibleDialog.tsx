@@ -439,7 +439,7 @@ export function AccessibleDialog({
 
       const remainingTopmostKey = openDialogStack.at(-1)?.key ?? null;
       const previous = previousFocusRef.current;
-      const tryRestoreFocus = (): boolean => {
+      const tryRestoreSpecificTarget = (): boolean => {
         if (focusIfRestorable(previous, preventScroll)) {
           return true;
         }
@@ -460,16 +460,16 @@ export function AccessibleDialog({
         ) {
           return true;
         }
-        if (focusIfRestorable(resolveTopmostOpenDialogFocusTarget(), preventScroll)) {
-          return true;
-        }
-        return focusMainLandmark(preventScroll);
+        return focusIfRestorable(resolveTopmostOpenDialogFocusTarget(), preventScroll);
       };
 
-      if (!tryRestoreFocus()) {
+      if (!tryRestoreSpecificTarget()) {
         window.requestAnimationFrame(() => {
           if ((openDialogStack.at(-1)?.key ?? null) !== remainingTopmostKey) return;
-          tryRestoreFocus();
+          if (hasValidActiveFocus()) return;
+          if (!tryRestoreSpecificTarget()) {
+            focusMainLandmark(preventScroll);
+          }
         });
       }
     };
