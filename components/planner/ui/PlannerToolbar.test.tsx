@@ -175,6 +175,43 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
+
+  it('fokussiert den Vorlagen-Auslöser vor onOpenEblWizard und open-ebl-wizard', () => {
+    let activeDuringCallback: Element | null = null;
+    const onOpenEblWizard = vi.fn(() => {
+      activeDuringCallback = document.activeElement;
+    });
+    const { trigger } = renderToolbar({ onOpenEblWizard });
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId('toolbar-template-ebl-wizard'));
+
+    expect(onOpenEblWizard).toHaveBeenCalledTimes(1);
+    expect(activeDuringCallback).toBe(trigger);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('fokussiert den Vorlagen-Auslöser vor dem open-ebl-wizard-Ereignis ohne Callback', () => {
+    let activeDuringEvent: Element | null = null;
+    const onOpenEvent = vi.fn(() => {
+      activeDuringEvent = document.activeElement;
+    });
+    window.addEventListener('open-ebl-wizard', onOpenEvent);
+    try {
+      const { trigger } = renderToolbar({ onOpenEblWizard: undefined });
+
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByTestId('toolbar-template-ebl-wizard'));
+
+      expect(onOpenEvent).toHaveBeenCalledTimes(1);
+      expect(activeDuringEvent).toBe(trigger);
+      expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      window.removeEventListener('open-ebl-wizard', onOpenEvent);
+    }
+  });
 });
 
 describe('Überlaufmenü der Werkzeugleiste', () => {

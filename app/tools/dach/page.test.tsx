@@ -540,11 +540,17 @@ describe('DachPlanerPage', () => {
     );
 
     try {
-      render(<DachPlanerPage />);
+      const { container } = render(<DachPlanerPage />);
 
       // Vehicle strip sits above the canvas and floating ReactFlow Panel is omitted
       expect(screen.getByTestId('dach-mobile-vehicle-bar')).toBeInTheDocument();
       expect(screen.queryByTestId('rf-panel')).not.toBeInTheDocument();
+      const canvasWrapper = container.querySelector('.react-flow-wrapper');
+      expect(canvasWrapper).not.toBeNull();
+      expect(canvasWrapper).not.toHaveAttribute('inert');
+      expect(canvasWrapper).not.toHaveAttribute('aria-hidden');
+      expect(screen.getByTestId('rf-controls')).toBeInTheDocument();
+
       const dock = screen.getByTestId('dach-mobile-dock');
       expect(dock).toBeInTheDocument();
       expect(dock.className).toContain('flex-col-reverse');
@@ -560,7 +566,7 @@ describe('DachPlanerPage', () => {
         expect(btn).not.toHaveAttribute('aria-controls');
       }
 
-      // Open component picker sheet: focus moves to sheet, DOM places triggers before sheet
+      // Open component picker sheet: focus moves to sheet, canvas is inert, controls are hidden
       fireEvent.click(componentsBtn);
       const sheet = screen.getByTestId('dach-mobile-sheet');
       expect(sheet).toBeInTheDocument();
@@ -574,8 +580,11 @@ describe('DachPlanerPage', () => {
         true
       );
       expect(document.activeElement).toBe(sheet);
+      expect(canvasWrapper).toHaveAttribute('inert');
+      expect(canvasWrapper).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
 
-      // Switching tabs transfers focus back to the sheet and moves aria-controls
+      // Switching tabs transfers focus back to the sheet, keeps canvas inert, and moves aria-controls
       const closeBtn = screen.getByRole('button', { name: 'Unteres Panel schließen' });
       closeBtn.focus();
       expect(document.activeElement).toBe(closeBtn);
@@ -584,33 +593,58 @@ describe('DachPlanerPage', () => {
       expect(editorBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
       expect(componentsBtn).not.toHaveAttribute('aria-controls');
       expect(document.activeElement).toBe(sheet);
+      expect(canvasWrapper).toHaveAttribute('inert');
+      expect(canvasWrapper).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
 
-      // Escape dismisses the sheet and restores focus to the last-opened tab button
+      // Escape dismisses the sheet, restores canvas interactivity/controls, and returns focus
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
       expect(document.activeElement).toBe(editorBtn);
       expect(editorBtn).not.toHaveAttribute('aria-controls');
+      expect(canvasWrapper).not.toHaveAttribute('inert');
+      expect(canvasWrapper).not.toHaveAttribute('aria-hidden');
+      expect(screen.getByTestId('rf-controls')).toBeInTheDocument();
 
-      // Re-open components sheet and close via explicit close button -> focus returns to Bauteile
+      // Re-open components sheet and close via explicit close button -> focus and canvas restore
       fireEvent.click(componentsBtn);
       expect(document.activeElement).toBe(screen.getByTestId('dach-mobile-sheet'));
+      expect(canvasWrapper).toHaveAttribute('inert');
+      expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Unteres Panel schließen' }));
       expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
       expect(document.activeElement).toBe(componentsBtn);
+      expect(canvasWrapper).not.toHaveAttribute('inert');
+      expect(canvasWrapper).not.toHaveAttribute('aria-hidden');
+      expect(screen.getByTestId('rf-controls')).toBeInTheDocument();
 
-      // Re-open components sheet and add a window -> closes sheet and restores focus to Bauteile
+      // Re-open components sheet and add a window -> closes sheet and restores focus and canvas
       fireEvent.click(componentsBtn);
       expect(screen.getByTestId('dach-mobile-sheet')).toBeInTheDocument();
+      expect(canvasWrapper).toHaveAttribute('inert');
+      expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /Dachfenster aufs Dach setzen/i }));
       expect(rfMockState.latestNodes.some((n) => n.type === 'roofWindow')).toBe(true);
       expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
       expect(document.activeElement).toBe(componentsBtn);
+      expect(canvasWrapper).not.toHaveAttribute('inert');
+      expect(canvasWrapper).not.toHaveAttribute('aria-hidden');
+      expect(screen.getByTestId('rf-controls')).toBeInTheDocument();
 
-      // Open handoff sheet — still keeps single unique dach-handoff-card
+      // Open handoff sheet — still keeps single unique dach-handoff-card and disables canvas
       fireEvent.click(handoffBtn);
       expect(handoffBtn).toHaveAttribute('aria-controls', 'dach-mobile-sheet-panel');
       expect(screen.getAllByTestId('dach-handoff-card')).toHaveLength(1);
       expect(screen.getByText(/Dach in Schaltplan übernehmen/i)).toBeInTheDocument();
+      expect(canvasWrapper).toHaveAttribute('inert');
+      expect(canvasWrapper).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
+
+      // Closing handoff sheet restores canvas and controls
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(canvasWrapper).not.toHaveAttribute('inert');
+      expect(canvasWrapper).not.toHaveAttribute('aria-hidden');
+      expect(screen.getByTestId('rf-controls')).toBeInTheDocument();
     } finally {
       matchMediaSpy.mockRestore();
     }

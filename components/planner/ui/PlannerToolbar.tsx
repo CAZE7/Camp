@@ -332,7 +332,7 @@ function TemplateMenuButton({
               tabIndex={-1}
               data-testid="toolbar-template-ebl-wizard"
               onClick={() => {
-                close(false);
+                close(true);
                 if (onOpenEblWizard) {
                   onOpenEblWizard();
                 } else {
