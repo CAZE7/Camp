@@ -492,9 +492,10 @@ function AutoWireReviewDialog({ preview }: { preview: AutoWirePreview }) {
         {conditionedEdges > 0 && (
           <p className="aw-section border-border text-xs" data-testid="autowire-condition-note">
             <strong>{conditionedEdges} Leitung(en) mit eigener Verlegebedingung:</strong> Querschnitt und
-            Sicherung wurden gegen die eigene I_z aus Temperatur, Bündelung oder Datenblatt dimensioniert,
-            nicht gegen die 0,7-Pauschale. Ungültige Angaben werden im Plan als „nicht ausführbar" markiert.
-            Grundlage: hinterlegte Tabellenwerte für Verlegebedingungen — keine normgeprüfte Auslegung.
+            Sicherung wurden gegen die eigene zulässige Strombelastbarkeit aus Temperatur, Bündelung oder
+            Datenblatt dimensioniert, nicht gegen die 0,7-Pauschale. Ungültige Angaben werden im Plan als
+            „nicht ausführbar" markiert. Grundlage: hinterlegte Tabellenwerte für Verlegebedingungen — keine
+            normgeprüfte Auslegung.
           </p>
         )}
 

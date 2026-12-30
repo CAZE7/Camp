@@ -6,6 +6,7 @@ import {
   type ChargerNodeData,
   type InverterNodeData,
 } from '@/components/nodes/types';
+import { formatFixedDe } from '@/components/nodes/formatNumber';
 import { type Node, type Edge } from '@xyflow/react';
 import { getSystemVoltage } from '../utils/voltage';
 import { isAcConverterNodeType, readAcConverterChargerAmps } from '../../../lib/domain/acConverter';
@@ -853,7 +854,7 @@ function calculateChargingTime(
     // „0–100 %" lädt die NENNkapazität. Die nutzbare (DoD-reduzierte)
     // Kapazität gilt für die Autarkie, nicht für den Ladehub.
     const chargingTime = (nominalCapacityAh / totalChargerAmps) * VDE_CHARGE_DERATING_FACTOR;
-    chargingTimeStr = `${chargingTime.toFixed(1)} Stunden`;
+    chargingTimeStr = `${formatFixedDe(chargingTime, 1)} Stunden`;
   } else if (chargers.length > 0 || solarNodesCount > 0 || calculatedSolarWatts > 0) {
     chargingTimeStr = '0 Ladeleistung';
   }

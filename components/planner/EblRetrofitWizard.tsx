@@ -24,6 +24,7 @@ import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../store/plannerCapabilities';
 import { requestAutoFit } from '../../lib/planner/viewportIntent';
 import { WIRE_COLORS } from '../edges/utils/edgeColors';
+import { formatFixedDe } from '../nodes/formatNumber';
 import { isStarterPlan } from './templates';
 import {
   buildEblOnboardingPlan,
@@ -886,7 +887,7 @@ export function EblRetrofitWizard({
                         unselectedClassName="border-border bg-card text-muted-foreground hover:border-foreground/30"
                       >
                         <span className="font-mono text-sm">{ah} Ah</span>
-                        <span className="text-[10px]">{((ah * 12.8) / 1000).toFixed(1)} kWh</span>
+                        <span className="text-[10px]">{formatFixedDe((ah * 12.8) / 1000, 1)} kWh</span>
                       </RadioCardOption>
                     ))}
                   </RadioCardGroup>
@@ -1152,7 +1153,7 @@ export function EblRetrofitWizard({
               <span className="font-semibold text-foreground">{summary.eblModel.shortName}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">
-                {config.lifepo4CapacityAh} Ah ({(summary.batteryEnergyWh / 1000).toFixed(2)} kWh)
+                {config.lifepo4CapacityAh} Ah ({formatFixedDe(summary.batteryEnergyWh / 1000, 2)} kWh)
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">
