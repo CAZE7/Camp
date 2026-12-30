@@ -1,5 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { KabelquerschnittRechner } from '@/components/elektrik/KabelquerschnittRechner';
 import { LadeboosterVergleich } from '@/components/seo/LadeboosterVergleich';
@@ -39,49 +39,71 @@ afterEach(() => {
 });
 
 describe('Eingabebereiche der Rechner', () => {
-  it('meldet zu viele autarke Tage statt sie durchzurechnen', () => {
-    render(<BatteriekapazitaetRechner />);
+  it('meldet zu viele autarke Tage inline, behält das letzte gültige Ergebnis und sperrt die Übergabe', () => {
+    const { container } = render(<BatteriekapazitaetRechner />);
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
     fireEvent.change(screen.getByLabelText('Autarke Tage ohne Ladung'), { target: { value: '840' } });
 
-    expect(status().textContent).toContain('Die Zahl autarker Tage liegt zwischen 0,5 und 14.');
-    expect(status().textContent).not.toContain('Nennkapazität');
+    const errorNode = container.querySelector('#batterie-tage-fehler');
+    expect(errorNode).toBeInTheDocument();
+    expect(errorNode).toHaveClass('text-signal');
+    expect(errorNode?.textContent).toContain('Die Zahl autarker Tage liegt zwischen 0,5 und 14.');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+    expect(status().textContent).toContain('Empfohlene Nennkapazität');
+    expect(status().textContent).not.toContain('77.780 Ah');
+    expect(screen.getByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeDisabled();
   });
 
-  it('meldet einen Tagesbedarf über der Obergrenze', () => {
-    render(<BatteriekapazitaetRechner />);
+  it('meldet einen Tagesbedarf über der Obergrenze inline am Feld', () => {
+    const { container } = render(<BatteriekapazitaetRechner />);
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '9999999' } });
 
-    expect(status().textContent).toContain('Der Tagesbedarf liegt zwischen 1 und 20.000 Wh.');
+    const errorNode = container.querySelector('#batterie-energie-fehler');
+    expect(errorNode).toBeInTheDocument();
+    expect(errorNode?.textContent).toContain('Der Tagesbedarf liegt zwischen 1 und 20.000 Wh.');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
   });
 
-  it('verwirft einen negativen Reservezuschlag mit Bereichsmeldung', () => {
-    render(<BatteriekapazitaetRechner />);
+  it('verwirft einen negativen Reservezuschlag mit Inline-Bereichsmeldung', () => {
+    const { container } = render(<BatteriekapazitaetRechner />);
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
     fireEvent.change(screen.getByLabelText('Reserve für Alterung und Kälte in Prozent'), {
       target: { value: '-5' },
     });
 
-    expect(status().textContent).toContain('Der Reservezuschlag liegt zwischen 0 und 50 %.');
+    const errorNode = container.querySelector('#batterie-reserve-fehler');
+    expect(errorNode).toBeInTheDocument();
+    expect(errorNode?.textContent).toContain('Der Reservezuschlag liegt zwischen 0 und 50 %.');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
   });
 
-  it('meldet ein Panel über der Obergrenze statt 1.666,7 A Ladestrom zu zeigen', () => {
-    render(<SolaranlageRechner />);
+  it('meldet ein Panel über der Obergrenze inline statt 1.666,7 A Ladestrom zu zeigen', () => {
+    const { container } = render(<SolaranlageRechner />);
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
     fireEvent.change(screen.getByLabelText('Panel in Wp'), { target: { value: '30000' } });
 
-    expect(status().textContent).toContain('Ein Panel liegt zwischen 5 und 600 Wp.');
-    expect(status().textContent).not.toContain('Ladestrom');
+    const errorNode = container.querySelector('#solar-panel-fehler');
+    expect(errorNode).toBeInTheDocument();
+    expect(errorNode).toHaveClass('text-signal');
+    expect(errorNode?.textContent).toContain('Ein Panel liegt zwischen 5 und 600 Wp.');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+    expect(status().textContent).toContain('Nötige Modulleistung');
+    expect(status().textContent).not.toContain('1.666,7 A');
+    expect(screen.getByTestId('solar-monthly-coverage')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeDisabled();
   });
 
-  it('meldet einen spezifischen Ertrag außerhalb des Bereichs', () => {
-    render(<SolaranlageRechner />);
+  it('meldet einen spezifischen Ertrag außerhalb des Bereichs inline am Feld', () => {
+    const { container } = render(<SolaranlageRechner />);
     fireEvent.change(screen.getByLabelText('Tagesbedarf in Wattstunden'), { target: { value: '1000' } });
     fireEvent.change(screen.getByLabelText('Spezifischer Ertrag in kWh je kWp und Tag'), {
       target: { value: '400' },
     });
 
-    expect(status().textContent).toContain('Der spezifische Ertrag liegt zwischen 0,1 und 8 kWh/kWp/Tag.');
+    const errorNode = container.querySelector('#solar-ertrag-fehler');
+    expect(errorNode).toBeInTheDocument();
+    expect(errorNode?.textContent).toContain('Der spezifische Ertrag liegt zwischen 0,1 und 8 kWh/kWp/Tag.');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
   });
 
   it('lässt gültige Eingaben unverändert durchrechnen', () => {
@@ -104,18 +126,22 @@ describe('Eingabebereiche der Rechner', () => {
 });
 
 describe('Spannungsfall-Rechner', () => {
-  it('verweigert Eingaben außerhalb der Feldgrenzen statt sie durchzurechnen', () => {
-    render(<SpannungsabfallRechner />);
+  it('verweigert Eingaben außerhalb der Feldgrenzen inline, erhält das letzte Ergebnis und sperrt die Übergabe', () => {
+    const { container } = render(<SpannungsabfallRechner />);
     fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '501' } });
     fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
       target: { value: '5' },
     });
 
-    expect(status().textContent).toContain('Der Betriebsstrom liegt zwischen 0,1 und 500 A.');
-    expect(status().textContent).not.toContain('Spannungsfall der Leitung');
+    const errorNode = container.querySelector('#spannung-strom-fehler');
+    expect(errorNode).toBeInTheDocument();
+    expect(errorNode?.textContent).toContain('Der Betriebsstrom liegt zwischen 0,1 und 500 A.');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+    expect(status().textContent).toContain('Spannungsfall der Leitung');
+    expect(screen.getByRole('button', { name: /Für Schaltplan-Kabel vormerken/i })).toBeDisabled();
   });
 
-  it('zeigt bei einer Strecke jenseits der Normreihe keine 185,0-mm²-Empfehlung', () => {
+  it('zeigt bei einer Strecke jenseits der Normreihe keine 185,0-mm²-Empfehlung, sperrt Übergabe und hält Link kopieren aktiv', () => {
     render(<SpannungsabfallRechner />);
     fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '30' } });
     fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
@@ -129,9 +155,11 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).toContain('größte modellierte Normgröße');
     expect(status().textContent).not.toContain('185,0 mm²');
     expect(screen.queryByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Für Schaltplan-Kabel vormerken/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Link kopieren/i })).toBeEnabled();
   });
 
-  it('blendet SizingHandoffFooter bei 200 A, 10 m, 2,5 mm² und 12 V aus, damit kein 2,5-mm²-Fallback übergeben wird', () => {
+  it('sperrt die Planer-Übergabe bei 200 A, 10 m, 2,5 mm² und 12 V, damit kein 2,5-mm²-Fallback übergeben wird, und hält Link kopieren aktiv', () => {
     render(<SpannungsabfallRechner />);
     fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '200' } });
     fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
@@ -145,9 +173,11 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).toContain('außerhalb der Normreihe');
     expect(status().textContent).toContain('größte modellierte Normgröße');
     expect(screen.queryByRole('link', { name: /Für Schaltplan-Kabel vormerken/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Für Schaltplan-Kabel vormerken/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Link kopieren/i })).toBeEnabled();
   });
 
-  it('KabelquerschnittRechner nennt bei Überschreitung die aktuelle 185-mm²- und 205,8-A-Grenze statt 70 mm²', () => {
+  it('KabelquerschnittRechner nennt bei Überschreitung die aktuelle 185-mm²- und 205,8-A-Grenze statt 70 mm² und hält Link kopieren aktiv', () => {
     render(<KabelquerschnittRechner />);
     fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '250' } });
     fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), { target: { value: '1' } });
@@ -155,6 +185,8 @@ describe('Spannungsfall-Rechner', () => {
     expect(status().textContent).toContain('185 mm²');
     expect(status().textContent).toContain('205,8 A');
     expect(status().textContent).not.toContain('70 mm²');
+    expect(screen.getByRole('button', { name: /Für Schaltplan-Kabel vormerken/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Link kopieren/i })).toBeEnabled();
 
     fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '100' } });
     fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
@@ -163,6 +195,43 @@ describe('Spannungsfall-Rechner', () => {
 
     expect(status().textContent).toContain('die Reihe endet bei 185 mm²');
     expect(status().textContent).not.toContain('70 mm²');
+    expect(screen.getByRole('button', { name: /Für Schaltplan-Kabel vormerken/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Link kopieren/i })).toBeEnabled();
+  });
+
+  it('kopiert bei Überschreitung der Normreihe in KabelquerschnittRechner und SpannungsabfallRechner den gültigen shareQuery-Link', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { unmount } = render(<KabelquerschnittRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '250' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), { target: { value: '1' } });
+    expect(screen.getByRole('button', { name: /Für Schaltplan-Kabel vormerken/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Link kopieren/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    expect(writeText.mock.calls[0]?.[0]).toContain('currentA=250');
+    expect(writeText.mock.calls[0]?.[0]).toContain('lengthM=1');
+    unmount();
+
+    render(<SpannungsabfallRechner />);
+    fireEvent.change(screen.getByLabelText('Betriebsstrom I in Ampere'), { target: { value: '30' } });
+    fireEvent.change(screen.getByLabelText('Einfache Leitungslänge L in Metern'), {
+      target: { value: '100' },
+    });
+    expect(screen.getByRole('button', { name: /Für Schaltplan-Kabel vormerken/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Link kopieren/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(2);
+    });
+    expect(writeText.mock.calls[1]?.[0]).toContain('currentA=30');
+    expect(writeText.mock.calls[1]?.[0]).toContain('lengthM=100');
   });
 
   it('WechselrichterRechner warnt erst oberhalb von 205,8 A mit Verweis auf 185 mm²', () => {
@@ -176,7 +245,7 @@ describe('Spannungsfall-Rechner', () => {
   });
 
   it('KabelquerschnittRechner prüft CABLE_SIZING_BOUNDS und formatiert große Werte mit Tausenderpunkt', () => {
-    render(<KabelquerschnittRechner />);
+    const { container } = render(<KabelquerschnittRechner />);
     const current = screen.getByLabelText('Betriebsstrom I in Ampere') as HTMLInputElement;
     const length = screen.getByLabelText('Einfache Leitungslänge L in Metern') as HTMLInputElement;
     expect(current.getAttribute('min')).toBe(String(CABLE_SIZING_BOUNDS.currentA.min));
@@ -185,11 +254,16 @@ describe('Spannungsfall-Rechner', () => {
     expect(length.getAttribute('max')).toBe(String(CABLE_SIZING_BOUNDS.lengthM.max));
 
     fireEvent.change(current, { target: { value: '501' } });
-    expect(status().textContent).toContain('Der Betriebsstrom liegt zwischen 0,1 und 500 A.');
+    expect(container.querySelector('#rechner-strom-fehler')?.textContent).toContain(
+      'Der Betriebsstrom liegt zwischen 0,1 und 500 A.'
+    );
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
 
     fireEvent.change(current, { target: { value: '10' } });
     fireEvent.change(length, { target: { value: '101' } });
-    expect(status().textContent).toContain('Die einfache Leitungslänge liegt zwischen 0,1 und 100 m.');
+    expect(container.querySelector('#rechner-laenge-fehler')?.textContent).toContain(
+      'Die einfache Leitungslänge liegt zwischen 0,1 und 100 m.'
+    );
 
     fireEvent.change(current, { target: { value: '500' } });
     fireEvent.change(length, { target: { value: '100' } });
@@ -423,7 +497,7 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
   });
 
   it('WechselrichterRechner berechnet Dauerleistung, Anlaufspitze und DC-Strom für 12 V / 24 V / 48 V', () => {
-    render(<WechselrichterRechner />);
+    const { container } = render(<WechselrichterRechner />);
     const select = screen.getByLabelText('Systemspannung') as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(['12', '24', '48']);
 
@@ -441,16 +515,21 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     fireEvent.change(select, { target: { value: '48' } });
     expect(status().textContent).toContain('5,8 A');
 
-    // Ungültige Leistung oberhalb der Obergrenze wird mit Bereichsmeldung abgewiesen
+    // Ungültige Leistung oberhalb der Obergrenze wird mit Inline-Bereichsmeldung abgewiesen und behält letztes Ergebnis
     const wattsInputs = screen.getAllByLabelText('Leistung in Watt');
     fireEvent.change(wattsInputs[0]!, { target: { value: '50000' } });
-    expect(status().textContent).toContain('Die Verbraucherleistung liegt zwischen 1 und 10.000 W.');
+    expect(container.querySelector('#wechselrichter-leistung-1-fehler')?.textContent).toContain(
+      'Die Verbraucherleistung liegt zwischen 1 und 10.000 W.'
+    );
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+    expect(status().textContent).toContain('220 W');
+    expect(screen.getByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeDisabled();
   });
 });
 
-describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
-  it('BatteriekapazitaetRechner setzt aria-invalid und erweitert aria-describedby unter Erhalt der Hinweis-IDs', () => {
-    render(<BatteriekapazitaetRechner />);
+describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
+  it('BatteriekapazitaetRechner setzt aria-invalid, Inline-Feldmeldungen und erhält das Ergebnis bei Einzelfeld-Bearbeitung', () => {
+    const { container } = render(<BatteriekapazitaetRechner />);
     const energy = screen.getByLabelText('Tagesbedarf in Wattstunden');
     const days = screen.getByLabelText('Autarke Tage ohne Ladung');
     const reserve = screen.getByLabelText('Reserve für Alterung und Kälte in Prozent');
@@ -463,12 +542,14 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     fireEvent.change(energy, { target: { value: '1000' } });
     fireEvent.change(days, { target: { value: '840' } });
 
-    const errorNode = status().querySelector('#batterie-fehler');
-    expect(errorNode).toBeInTheDocument();
-    expect(errorNode?.textContent).toContain('Die Zahl autarker Tage liegt zwischen 0,5 und 14.');
+    const daysError = container.querySelector('#batterie-tage-fehler');
+    expect(daysError).toBeInTheDocument();
+    expect(daysError).toHaveClass('text-signal');
+    expect(daysError?.textContent).toContain('Die Zahl autarker Tage liegt zwischen 0,5 und 14.');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
 
     expect(days).toHaveAttribute('aria-invalid', 'true');
-    expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis batterie-fehler');
+    expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis batterie-tage-fehler');
     expect(energy).not.toHaveAttribute('aria-invalid');
     expect(energy).toHaveAttribute('aria-describedby', 'batterie-energie-hinweis');
     expect(reserve).not.toHaveAttribute('aria-invalid');
@@ -479,16 +560,21 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(days).not.toHaveAttribute('aria-invalid');
     expect(days).toHaveAttribute('aria-describedby', 'batterie-tage-hinweis');
     expect(reserve).toHaveAttribute('aria-invalid', 'true');
-    expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis batterie-fehler');
+    expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis batterie-reserve-fehler');
 
     fireEvent.change(reserve, { target: { value: '10' } });
     expect(reserve).not.toHaveAttribute('aria-invalid');
     expect(reserve).toHaveAttribute('aria-describedby', 'batterie-reserve-hinweis');
-    expect(status().querySelector('#batterie-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#batterie-reserve-fehler')).not.toBeInTheDocument();
+
+    // Leeren aller Pflichtfelder zeigt weiterhin den Leerzustand
+    fireEvent.change(energy, { target: { value: '' } });
+    fireEvent.change(days, { target: { value: '' } });
+    expect(status().textContent).toContain('Tagesbedarf eintragen');
   });
 
-  it('SolaranlageRechner verknüpft ungültige Felder mit und ohne Hinweis-ID auf die Fehlermeldung', () => {
-    render(<SolaranlageRechner />);
+  it('SolaranlageRechner verknüpft ungültige Felder inline mit und ohne Hinweis-ID', () => {
+    const { container } = render(<SolaranlageRechner />);
     const energy = screen.getByLabelText('Tagesbedarf in Wattstunden');
     const yieldInput = screen.getByLabelText('Spezifischer Ertrag in kWh je kWp und Tag');
     const panel = screen.getByLabelText('Panel in Wp');
@@ -502,9 +588,9 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     fireEvent.change(energy, { target: { value: '1000' } });
     fireEvent.change(panel, { target: { value: '30000' } });
 
-    expect(status().querySelector('#solar-fehler')).toBeInTheDocument();
+    expect(container.querySelector('#solar-panel-fehler')).toBeInTheDocument();
     expect(panel).toHaveAttribute('aria-invalid', 'true');
-    expect(panel).toHaveAttribute('aria-describedby', 'solar-fehler');
+    expect(panel).toHaveAttribute('aria-describedby', 'solar-panel-fehler');
     expect(energy).not.toHaveAttribute('aria-invalid');
     expect(energy).toHaveAttribute('aria-describedby', 'solar-energie-hinweis');
 
@@ -513,16 +599,22 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(panel).not.toHaveAttribute('aria-invalid');
     expect(panel).not.toHaveAttribute('aria-describedby');
     expect(yieldInput).toHaveAttribute('aria-invalid', 'true');
-    expect(yieldInput).toHaveAttribute('aria-describedby', 'solar-ertrag-hinweis solar-fehler');
+    expect(yieldInput).toHaveAttribute('aria-describedby', 'solar-ertrag-hinweis solar-ertrag-fehler');
 
     fireEvent.change(yieldInput, { target: { value: '3,5' } });
     expect(yieldInput).not.toHaveAttribute('aria-invalid');
     expect(yieldInput).toHaveAttribute('aria-describedby', 'solar-ertrag-hinweis');
-    expect(status().querySelector('#solar-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#solar-ertrag-fehler')).not.toBeInTheDocument();
+
+    // Leeren aller Pflichtfelder zeigt den Leerzustand
+    fireEvent.change(energy, { target: { value: '' } });
+    fireEvent.change(yieldInput, { target: { value: '' } });
+    fireEvent.change(panel, { target: { value: '' } });
+    expect(status().textContent).toContain('Tagesbedarf eintragen');
   });
 
-  it('SpannungsabfallRechner setzt und entfernt aria-invalid sowie aria-describedby am fehlerhaften Feld', () => {
-    render(<SpannungsabfallRechner />);
+  it('SpannungsabfallRechner setzt und entfernt aria-invalid sowie feldbezogenes aria-describedby', () => {
+    const { container } = render(<SpannungsabfallRechner />);
     const current = screen.getByLabelText('Betriebsstrom I in Ampere');
     const length = screen.getByLabelText('Einfache Leitungslänge L in Metern');
 
@@ -532,20 +624,25 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     fireEvent.change(current, { target: { value: '501' } });
     fireEvent.change(length, { target: { value: '5' } });
 
-    expect(status().querySelector('#spannung-fehler')).toBeInTheDocument();
+    expect(container.querySelector('#spannung-strom-fehler')).toBeInTheDocument();
     expect(current).toHaveAttribute('aria-invalid', 'true');
-    expect(current).toHaveAttribute('aria-describedby', 'spannung-strom-hinweis spannung-fehler');
+    expect(current).toHaveAttribute('aria-describedby', 'spannung-strom-hinweis spannung-strom-fehler');
     expect(length).not.toHaveAttribute('aria-invalid');
     expect(length).toHaveAttribute('aria-describedby', 'spannung-laenge-hinweis');
 
     fireEvent.change(current, { target: { value: '10' } });
     expect(current).not.toHaveAttribute('aria-invalid');
     expect(current).toHaveAttribute('aria-describedby', 'spannung-strom-hinweis');
-    expect(status().querySelector('#spannung-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#spannung-strom-fehler')).not.toBeInTheDocument();
+
+    // Leeren aller Pflichtfelder zeigt den Leerzustand
+    fireEvent.change(current, { target: { value: '' } });
+    fireEvent.change(length, { target: { value: '' } });
+    expect(status().textContent).toContain('Strom, Länge und Querschnitt eintragen');
   });
 
-  it('KabelquerschnittRechner setzt und entfernt aria-invalid sowie aria-describedby bei ungültigen Eingaben', () => {
-    render(<KabelquerschnittRechner />);
+  it('KabelquerschnittRechner setzt und entfernt aria-invalid sowie feldbezogenes aria-describedby bei ungültigen Eingaben', () => {
+    const { container } = render(<KabelquerschnittRechner />);
     const current = screen.getByLabelText('Betriebsstrom I in Ampere');
     const length = screen.getByLabelText('Einfache Leitungslänge L in Metern');
 
@@ -555,16 +652,22 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     fireEvent.change(current, { target: { value: '0' } });
     fireEvent.change(length, { target: { value: '5' } });
 
-    expect(status().querySelector('#rechner-fehler')).toBeInTheDocument();
+    expect(container.querySelector('#rechner-strom-fehler')).toBeInTheDocument();
     expect(current).toHaveAttribute('aria-invalid', 'true');
-    expect(current).toHaveAttribute('aria-describedby', 'rechner-strom-hinweis rechner-fehler');
+    expect(current).toHaveAttribute('aria-describedby', 'rechner-strom-hinweis rechner-strom-fehler');
     expect(length).not.toHaveAttribute('aria-invalid');
     expect(length).toHaveAttribute('aria-describedby', 'rechner-laenge-hinweis');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
 
     fireEvent.change(current, { target: { value: '10' } });
     expect(current).not.toHaveAttribute('aria-invalid');
     expect(current).toHaveAttribute('aria-describedby', 'rechner-strom-hinweis');
-    expect(status().querySelector('#rechner-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#rechner-strom-fehler')).not.toBeInTheDocument();
+
+    // Leeren aller Pflichtfelder zeigt den Leerzustand
+    fireEvent.change(current, { target: { value: '' } });
+    fireEvent.change(length, { target: { value: '' } });
+    expect(status().textContent).toContain('Strom und Länge eintragen');
   });
 
   it('LadeboosterVergleich rendert LadeboosterRechner mit Inline-Feldmeldungen, erhaltenem Ergebnis und aria-invalid je Feld', async () => {
@@ -615,14 +718,25 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(alternator).not.toHaveAttribute('aria-describedby');
   });
 
-  it('WechselrichterRechner benennt jede Verbrauchergruppe über direktes legend und verknüpft Fehlerfelder', () => {
-    render(<WechselrichterRechner />);
+  it('WechselrichterRechner benennt jede Verbrauchergruppe über direktes legend, verknüpft zeilenbezogene Inline-Fehler und stapelt mobil einspaltig', () => {
+    const { container } = render(<WechselrichterRechner />);
 
     const group1 = screen.getByRole('group', { name: /Verbraucher 1/ });
     const group2 = screen.getByRole('group', { name: /Verbraucher 2/ });
     expect(group1.firstElementChild?.tagName).toBe('LEGEND');
     expect(group2.firstElementChild?.tagName).toBe('LEGEND');
     expect(group1.firstElementChild?.textContent).not.toContain('Entfernen');
+
+    // Einspaltiges Mobile-Raster und 44px-Touch-Target am Entfernen-Button
+    const removeButtons = screen.getAllByRole('button', { name: /Verbraucher \d+ entfernen/i });
+    for (const btn of removeButtons) {
+      expect(btn).toHaveClass('min-h-11');
+    }
+    const cardGrids = group1.querySelectorAll('.grid');
+    expect(cardGrids).toHaveLength(2);
+    for (const grid of cardGrids) {
+      expect(grid).toHaveClass('grid-cols-1', 'sm:grid-cols-2');
+    }
 
     const wattsInputs = screen.getAllByLabelText('Leistung in Watt');
     const factorInputs = screen.getAllByLabelText('Eigener Faktor (optional)');
@@ -635,39 +749,54 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     expect(watts1).not.toHaveAttribute('aria-describedby');
     expect(factor1).not.toHaveAttribute('aria-invalid');
     expect(factor1).not.toHaveAttribute('aria-describedby');
-    expect(status().querySelector('#wechselrichter-fehler')).not.toBeInTheDocument();
 
     // Ungültige Leistung in Zeile 1 und ungültiger Faktor in Zeile 2 gleichzeitig:
-    // Beide erhalten aria-invalid="true", aber nur die aktive Fehlerquelle aria-describedby.
+    // Jedes Feld erhält seine eigene Inline-Fehlermeldung und sein eigenes aria-describedby.
     fireEvent.change(watts1, { target: { value: '50000' } });
     fireEvent.change(factor2, { target: { value: '99' } });
 
-    const errorNode = status().querySelector('#wechselrichter-fehler');
-    expect(errorNode).toBeInTheDocument();
-    expect(errorNode?.textContent).toContain('Die Verbraucherleistung liegt zwischen 1 und 10.000 W.');
+    const watts1Error = container.querySelector('#wechselrichter-leistung-1-fehler');
+    const factor2Error = container.querySelector('#wechselrichter-faktor-2-fehler');
+    expect(watts1Error).toBeInTheDocument();
+    expect(watts1Error).toHaveClass('text-signal');
+    expect(watts1Error?.textContent).toContain('Die Verbraucherleistung liegt zwischen 1 und 10.000 W.');
+    expect(factor2Error).toBeInTheDocument();
+    expect(factor2Error).toHaveClass('text-signal');
+    expect(factor2Error?.textContent).toContain('Der Anlauffaktor');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
 
     expect(watts1).toHaveAttribute('aria-invalid', 'true');
-    expect(watts1).toHaveAttribute('aria-describedby', 'wechselrichter-fehler');
+    expect(watts1).toHaveAttribute('aria-describedby', 'wechselrichter-leistung-1-fehler');
     expect(factor2).toHaveAttribute('aria-invalid', 'true');
-    expect(factor2).not.toHaveAttribute('aria-describedby');
+    expect(factor2).toHaveAttribute('aria-describedby', 'wechselrichter-faktor-2-fehler');
     expect(watts2).not.toHaveAttribute('aria-invalid');
     expect(watts2).not.toHaveAttribute('aria-describedby');
     expect(factor1).not.toHaveAttribute('aria-invalid');
     expect(factor1).not.toHaveAttribute('aria-describedby');
 
-    // Nach Korrektur von Zeile 1 wandert aria-describedby auf den ungültigen Faktor in Zeile 2.
+    // Nach Korrektur von Zeile 1 bleibt nur noch der Fehler in Zeile 2 bestehen.
     fireEvent.change(watts1, { target: { value: '120' } });
     expect(watts1).not.toHaveAttribute('aria-invalid');
     expect(watts1).not.toHaveAttribute('aria-describedby');
+    expect(container.querySelector('#wechselrichter-leistung-1-fehler')).not.toBeInTheDocument();
     expect(factor2).toHaveAttribute('aria-invalid', 'true');
-    expect(factor2).toHaveAttribute('aria-describedby', 'wechselrichter-fehler');
-    expect(status().querySelector('#wechselrichter-fehler')?.textContent).toContain('Der Anlauffaktor');
+    expect(factor2).toHaveAttribute('aria-describedby', 'wechselrichter-faktor-2-fehler');
 
-    // Nach Korrektur verschwinden alle Fehlerattribute und die Fehler-ID.
+    // Nach Korrektur verschwinden alle Fehlerattribute und die Stale-Markierung.
     fireEvent.change(factor2, { target: { value: '2' } });
     expect(factor2).not.toHaveAttribute('aria-invalid');
     expect(factor2).not.toHaveAttribute('aria-describedby');
-    expect(status().querySelector('#wechselrichter-fehler')).not.toBeInTheDocument();
+    expect(container.querySelector('#wechselrichter-faktor-2-fehler')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')
+    ).not.toBeInTheDocument();
+
+    // Leeren aller Leistungsfelder zeigt weiterhin den Leerzustand.
+    fireEvent.change(watts1, { target: { value: '' } });
+    expect(container.querySelector('#wechselrichter-leistung-1-fehler')).toBeInTheDocument();
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+    fireEvent.change(watts2, { target: { value: '' } });
+    expect(status().textContent).toContain('Mindestens einen 230-V-Verbraucher');
 
     // Dynamisch hinzugefügte Zeile erhält ebenfalls einen gültigen Gruppennamen.
     fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));

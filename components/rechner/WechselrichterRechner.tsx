@@ -12,6 +12,7 @@ import {
   CalculatorMetricList,
   CalculatorResultPanel,
   CalculatorShell,
+  CalculatorStaleBanner,
   SystemVoltageSelect,
 } from '@/components/rechner/CalculatorPrimitives';
 import {
@@ -28,6 +29,7 @@ import {
   useSyncCalculatorQuery,
 } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
+import { useLastValidCalculation } from '@/components/rechner/useLastValidCalculation';
 import {
   MAX_MODELED_DESIGN_CURRENT_A,
   formatMaxCrossSectionLabel,
@@ -45,6 +47,7 @@ import {
   type InverterSizingResult,
 } from '@/lib/inverterSizing';
 import { useAppStore } from '@/lib/store';
+import { cn } from '@/lib/utils';
 
 /**
  * components/rechner/WechselrichterRechner.tsx — Wechselrichter-Größe aus
@@ -95,17 +98,17 @@ const PRESET_APPLIANCES: readonly {
   { label: '+ Elektrowerkzeug (600 W, 3×)', name: 'Elektrowerkzeug', watts: '600', loadCategory: 'motor' },
 ];
 
-type State =
-  { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: InverterSizingResult };
+interface ValidSnapshot {
+  readonly result: InverterSizingResult;
+  readonly systemVoltageV: number;
+  readonly shareQuery: string;
+}
 
 const ERROR_ID = 'wechselrichter-fehler';
 
-type ValidationField = 'watts' | 'multiplier';
-
-interface ActiveValidationError {
-  rowId: number;
-  field: ValidationField;
-  message: string;
+interface RowErrors {
+  readonly watts?: string;
+  readonly multiplier?: string;
 }
 
 type PendingFocusTarget =
@@ -132,13 +135,101 @@ export function WechselrichterRechner() {
 
   const systemVoltageV = Number(voltage);
 
+  const allEmpty = appliances.every((row) => row.wattsRaw.trim() === '');
+
+  const { rowErrors, firstErrorMessage, currentValid } = useMemo(() => {
+    const errors = new Map<number, RowErrors>();
+    let firstMessage: string | null = null;
+    const parsedLoads: InverterLoadInput[] = [];
+    const serializableLoads: InverterLoadQueryInput[] = [];
+
+    if (!allEmpty) {
+      for (const row of appliances) {
+        let wattsError: string | undefined;
+        let multiplierError: string | undefined;
+
+        const watts = parseCalculatorInput(row.wattsRaw);
+        if (watts === null) {
+          wattsError = 'Bitte für alle 230-V-Verbraucher eine gültige Leistung in Watt eingeben.';
+        } else if (!isWithinBounds(watts, INVERTER_BOUNDS.watts)) {
+          wattsError = rangeMessage('Die Verbraucherleistung', INVERTER_BOUNDS.watts, 'W');
+        }
+
+        let surgeMultiplier: number | undefined;
+        if (row.customMultiplierRaw.trim() !== '') {
+          const parsedMultiplier = parseCalculatorInput(row.customMultiplierRaw);
+          if (parsedMultiplier === null) {
+            multiplierError = 'Bitte als Anlauffaktor-Überschreibung eine Zahl eingeben.';
+          } else if (!isWithinBounds(parsedMultiplier, INVERTER_BOUNDS.surgeMultiplier)) {
+            multiplierError = rangeMessage('Der Anlauffaktor', INVERTER_BOUNDS.surgeMultiplier);
+          } else {
+            surgeMultiplier = parsedMultiplier;
+          }
+        }
+
+        if (wattsError !== undefined || multiplierError !== undefined) {
+          errors.set(row.id, { watts: wattsError, multiplier: multiplierError });
+          firstMessage ??= wattsError ?? multiplierError ?? null;
+        } else if (watts !== null) {
+          parsedLoads.push({
+            watts,
+            loadCategory: row.loadCategory,
+            surgeMultiplier,
+          });
+          serializableLoads.push({
+            name: row.name,
+            watts,
+            loadCategory: row.loadCategory,
+            surgeMultiplier,
+          });
+        }
+      }
+    }
+
+    const snapshot: ValidSnapshot | null =
+      allEmpty || firstMessage !== null || parsedLoads.length === 0
+        ? null
+        : {
+            result: sizeInverter({
+              loads: parsedLoads,
+              systemVoltageV,
+            }),
+            systemVoltageV,
+            shareQuery: serializeInverterSizingQuery({
+              systemVoltageV,
+              loads: serializableLoads,
+            }),
+          };
+
+    return {
+      rowErrors: errors,
+      firstErrorMessage: firstMessage,
+      currentValid: snapshot,
+    };
+  }, [allEmpty, appliances, systemVoltageV]);
+
+  useSyncCalculatorQuery(currentValid?.shareQuery ?? null, hasUserEdited);
+
+  const { displayedSnapshot, isStale, panelState, preserveLastValid } = useLastValidCalculation({
+    allEmpty,
+    currentValid,
+    invalidMessage: firstErrorMessage ?? 'Bitte Eingaben vervollständigen.',
+  });
+
+  const handleVoltageChange = (next: string) => {
+    preserveLastValid();
+    setVoltage(next);
+  };
+
   const updateAppliance = (id: number, patch: Partial<Omit<ApplianceRow, 'id'>>) => {
+    preserveLastValid();
     setAppliances((prev) =>
       (prev ?? [...appliances]).map((row) => (row.id === id ? { ...row, ...patch } : row))
     );
   };
 
   const addAppliance = (preset?: { name: string; watts: string; loadCategory: InverterLoadCategory }) => {
+    preserveLastValid();
     setAppliances((prev) => {
       const current = prev ?? [...appliances];
       const nextId = current.reduce((max, row) => Math.max(max, row.id), 0) + 1;
@@ -156,6 +247,7 @@ export function WechselrichterRechner() {
   };
 
   const removeAppliance = (id: number) => {
+    preserveLastValid();
     const removedIndex = appliances.findIndex((row) => row.id === id);
     if (removedIndex !== -1) {
       const nextRows = appliances.filter((row) => row.id !== id);
@@ -196,98 +288,6 @@ export function WechselrichterRechner() {
     target?.focus();
   }, [appliances]);
 
-  let state: State;
-  const parsedLoads: InverterLoadInput[] = [];
-  const serializableLoads: InverterLoadQueryInput[] = [];
-  const invalidWattsRowIds = new Set<number>();
-  const invalidMultiplierRowIds = new Set<number>();
-  let activeError: ActiveValidationError | null = null;
-
-  for (const row of appliances) {
-    if (row.wattsRaw.trim() === '') continue;
-    let rowValid = true;
-    const watts = parseCalculatorInput(row.wattsRaw);
-    if (watts === null) {
-      rowValid = false;
-      invalidWattsRowIds.add(row.id);
-      activeError ??= {
-        rowId: row.id,
-        field: 'watts',
-        message: 'Bitte für alle 230-V-Verbraucher eine gültige Leistung in Watt eingeben.',
-      };
-    } else if (!isWithinBounds(watts, INVERTER_BOUNDS.watts)) {
-      rowValid = false;
-      invalidWattsRowIds.add(row.id);
-      activeError ??= {
-        rowId: row.id,
-        field: 'watts',
-        message: rangeMessage('Die Verbraucherleistung', INVERTER_BOUNDS.watts, 'W'),
-      };
-    }
-
-    let surgeMultiplier: number | undefined;
-    if (row.customMultiplierRaw.trim() !== '') {
-      const parsedMultiplier = parseCalculatorInput(row.customMultiplierRaw);
-      if (parsedMultiplier === null) {
-        rowValid = false;
-        invalidMultiplierRowIds.add(row.id);
-        activeError ??= {
-          rowId: row.id,
-          field: 'multiplier',
-          message: 'Bitte als Anlauffaktor-Überschreibung eine Zahl eingeben.',
-        };
-      } else if (!isWithinBounds(parsedMultiplier, INVERTER_BOUNDS.surgeMultiplier)) {
-        rowValid = false;
-        invalidMultiplierRowIds.add(row.id);
-        activeError ??= {
-          rowId: row.id,
-          field: 'multiplier',
-          message: rangeMessage('Der Anlauffaktor', INVERTER_BOUNDS.surgeMultiplier),
-        };
-      } else {
-        surgeMultiplier = parsedMultiplier;
-      }
-    }
-
-    if (rowValid && watts !== null) {
-      parsedLoads.push({
-        watts,
-        loadCategory: row.loadCategory,
-        surgeMultiplier,
-      });
-      serializableLoads.push({
-        name: row.name,
-        watts,
-        loadCategory: row.loadCategory,
-        surgeMultiplier,
-      });
-    }
-  }
-
-  if (activeError !== null) {
-    state = { kind: 'invalid', message: activeError.message };
-  } else if (parsedLoads.length === 0) {
-    state = { kind: 'empty' };
-  } else {
-    state = {
-      kind: 'result',
-      result: sizeInverter({
-        loads: parsedLoads,
-        systemVoltageV,
-      }),
-    };
-  }
-
-  const shareQuery =
-    state.kind === 'result'
-      ? serializeInverterSizingQuery({
-          systemVoltageV,
-          loads: serializableLoads,
-        })
-      : null;
-
-  useSyncCalculatorQuery(shareQuery, hasUserEdited);
-
   return (
     <CalculatorShell
       inputs={
@@ -295,7 +295,7 @@ export function WechselrichterRechner() {
           <SystemVoltageSelect
             id="wechselrichter-spannung"
             value={voltage}
-            onChange={setVoltage}
+            onChange={handleVoltageChange}
             hint="Bestimmt den geschätzten DC-Eingangsstrom bei Entladeschlussspannung und 85 % Wirkungsgrad."
           />
 
@@ -334,18 +334,14 @@ export function WechselrichterRechner() {
                   loadCategory: row.loadCategory,
                   surgeMultiplier: parseCalculatorInput(row.customMultiplierRaw) ?? undefined,
                 });
-                const wattsInvalid = invalidWattsRowIds.has(row.id);
-                const multiplierInvalid = invalidMultiplierRowIds.has(row.id);
-                const wattsDescribedByError = activeError?.rowId === row.id && activeError.field === 'watts';
-                const multiplierDescribedByError =
-                  activeError?.rowId === row.id && activeError.field === 'multiplier';
+                const errorsForRow = rowErrors.get(row.id);
                 return (
                   <div key={row.id} className="relative border border-rule bg-surface-raised p-3">
                     <fieldset className="m-0 min-w-0 border-0 p-0">
                       <legend
                         className={
                           appliances.length > 1
-                            ? 'block w-full pr-24 text-xs leading-5 font-medium text-ink-soft'
+                            ? 'block w-full py-3 pr-32 text-xs leading-5 font-medium text-ink-soft'
                             : 'block w-full text-xs leading-5 font-medium text-ink-soft'
                         }
                       >
@@ -363,15 +359,15 @@ export function WechselrichterRechner() {
                           type="button"
                           onClick={() => removeAppliance(row.id)}
                           aria-label={`Verbraucher ${index + 1} entfernen`}
-                          className="absolute top-0 right-3 inline-flex items-center gap-1 text-xs text-ink-soft hover:text-signal"
+                          className="absolute top-3 right-3 inline-flex min-h-11 items-center gap-1.5 border border-rule bg-bone px-3 text-xs font-medium text-ink-soft transition-colors hover:border-ink hover:text-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                         >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           Entfernen
                         </button>
                       )}
 
                       <div className="mt-3 space-y-3">
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           <div className="space-y-1">
                             <Label htmlFor={`wechselrichter-name-${row.id}`}>Bezeichnung (optional)</Label>
                             <input
@@ -398,15 +394,13 @@ export function WechselrichterRechner() {
                             step="10"
                             value={row.wattsRaw}
                             onChange={(value) => updateAppliance(row.id, { wattsRaw: value })}
-                            invalid={wattsInvalid}
-                            describeError={wattsDescribedByError}
-                            errorId={ERROR_ID}
+                            error={errorsForRow?.watts}
                             placeholder="z. B. 120"
                             spacing="compact"
                           />
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           <div className="space-y-1">
                             <Label htmlFor={`wechselrichter-kategorie-${row.id}`}>Lastkategorie</Label>
                             <select
@@ -434,9 +428,7 @@ export function WechselrichterRechner() {
                             step="0.25"
                             value={row.customMultiplierRaw}
                             onChange={(value) => updateAppliance(row.id, { customMultiplierRaw: value })}
-                            invalid={multiplierInvalid}
-                            describeError={multiplierDescribedByError}
-                            errorId={ERROR_ID}
+                            error={errorsForRow?.multiplier}
                             placeholder={`Standard: ${formatFixedDe(catFactor, catFactor % 1 === 0 ? 0 : 2)}`}
                             spacing="compact"
                           />
@@ -452,63 +444,89 @@ export function WechselrichterRechner() {
       }
       result={
         <CalculatorResultPanel
-          state={state}
+          state={panelState}
           emptyMessage="Mindestens einen 230-V-Verbraucher mit Leistung in Watt eintragen — der Rechner nennt die nötige Dauerleistung, die Anlaufspitze und den geschätzten DC-Eingangsstrom."
           errorId={ERROR_ID}
           sticky
         >
-          {state.kind === 'result' && (
+          {displayedSnapshot !== null && (
             <div className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <p className="panel-title">Erforderliche Dauerleistung</p>
-                  <p className="font-mono text-2xl font-semibold text-ink">
-                    {formatFixedDe(state.result.continuousWatts, 0)} W
-                  </p>
+              {isStale && <CalculatorStaleBanner />}
+
+              <div className={cn('space-y-4', isStale && 'text-ink-soft')}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <p className="panel-title">Erforderliche Dauerleistung</p>
+                    <p
+                      className={cn(
+                        'font-mono text-2xl font-semibold tabular-nums',
+                        isStale ? 'text-ink-soft' : 'text-ink'
+                      )}
+                    >
+                      {formatFixedDe(displayedSnapshot.result.continuousWatts, 0)} W
+                    </p>
+                  </div>
+                  <div>
+                    <p className="panel-title">Erforderliche Spitzenleistung</p>
+                    <p
+                      className={cn(
+                        'font-mono text-2xl font-semibold tabular-nums',
+                        isStale ? 'text-ink-soft' : 'text-ink'
+                      )}
+                    >
+                      {formatFixedDe(displayedSnapshot.result.peakSurgeWatts, 0)} W
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="panel-title">Erforderliche Spitzenleistung</p>
-                  <p className="font-mono text-2xl font-semibold text-ink">
-                    {formatFixedDe(state.result.peakSurgeWatts, 0)} W
+
+                <CalculatorMetricList
+                  stale={isStale}
+                  items={[
+                    [
+                      'Geschätzter DC-Dauerstrom',
+                      `${formatFixedDe(displayedSnapshot.result.dcInputAmps, 1)} A`,
+                    ],
+                    [
+                      'DC-Spitzenstrom beim Anlauf',
+                      `${formatFixedDe(displayedSnapshot.result.peakDcInputAmps, 1)} A`,
+                    ],
+                    [
+                      'Systemspannung · Mindestspannung',
+                      `${formatFixedDe(displayedSnapshot.systemVoltageV, 0)} V · ${formatFixedDe(displayedSnapshot.result.floorVoltageV, 2)} V`,
+                    ],
+                    [
+                      'Wirkungsgrad (Modellwert)',
+                      `${formatFixedDe(displayedSnapshot.result.efficiency * 100, 0)} %`,
+                    ],
+                  ]}
+                />
+
+                {displayedSnapshot.result.dcInputAmps > MAX_MODELED_DESIGN_CURRENT_A && (
+                  <p className="text-base text-signal">
+                    Über {formatMaxDesignCurrentLabel()} DC-Dauerstrom: Eine einzelne Leitung bis{' '}
+                    {formatMaxCrossSectionLabel()} reicht im Standardmodell nicht aus — prüfe ein 24-V- oder
+                    48-V-Bordnetz oder eine fachlich geplante Parallelführung.
                   </p>
-                </div>
+                )}
+
+                <p className="caption-xs text-ink-soft">
+                  Die Anlaufspitze nimmt an, dass das Gerät mit dem größten Anlauf-Zusatzbedarf startet,
+                  während alle übrigen Geräte bereits laufen. Kabelquerschnitt und Sicherung richten sich nach
+                  dem DC-Dauerstrom.
+                </p>
               </div>
 
-              <CalculatorMetricList
-                items={[
-                  ['Geschätzter DC-Dauerstrom', `${formatFixedDe(state.result.dcInputAmps, 1)} A`],
-                  ['DC-Spitzenstrom beim Anlauf', `${formatFixedDe(state.result.peakDcInputAmps, 1)} A`],
-                  [
-                    'Systemspannung · Mindestspannung',
-                    `${formatFixedDe(systemVoltageV, 0)} V · ${formatFixedDe(state.result.floorVoltageV, 2)} V`,
-                  ],
-                  ['Wirkungsgrad (Modellwert)', `${formatFixedDe(state.result.efficiency * 100, 0)} %`],
-                ]}
-              />
-
-              {state.result.dcInputAmps > MAX_MODELED_DESIGN_CURRENT_A && (
-                <p className="text-base text-signal">
-                  Über {formatMaxDesignCurrentLabel()} DC-Dauerstrom: Eine einzelne Leitung bis{' '}
-                  {formatMaxCrossSectionLabel()} reicht im Standardmodell nicht aus — prüfe ein 24-V- oder
-                  48-V-Bordnetz oder eine fachlich geplante Parallelführung.
-                </p>
-              )}
-
-              <p className="caption-xs text-ink-soft">
-                Die Anlaufspitze nimmt an, dass das Gerät mit dem größten Anlauf-Zusatzbedarf startet, während
-                alle übrigen Geräte bereits laufen. Kabelquerschnitt und Sicherung richten sich nach dem
-                DC-Dauerstrom.
-              </p>
-
               <SizingHandoffFooter
-                summary={`Übergibt ${formatFixedDe(state.result.continuousWatts, 0)} W Dauerleistung (${formatFixedDe(state.result.peakSurgeWatts, 0)} W Spitze, ${formatFixedDe(systemVoltageV, 0)} V) an den Schaltplan.`}
-                shareQuery={shareQuery ?? ''}
+                summary={`Übergibt ${formatFixedDe(displayedSnapshot.result.continuousWatts, 0)} W Dauerleistung (${formatFixedDe(displayedSnapshot.result.peakSurgeWatts, 0)} W Spitze, ${formatFixedDe(displayedSnapshot.systemVoltageV, 0)} V) an den Schaltplan.`}
+                shareQuery={displayedSnapshot.shareQuery}
+                transferDisabled={isStale}
                 onTransfer={() => {
+                  if (isStale) return;
                   useAppStore.getState().setSizingHandoff('inverter', {
-                    continuousWatts: state.result.continuousWatts,
-                    peakSurgeWatts: state.result.peakSurgeWatts,
-                    dcInputAmps: state.result.dcInputAmps,
-                    systemVoltageV,
+                    continuousWatts: displayedSnapshot.result.continuousWatts,
+                    peakSurgeWatts: displayedSnapshot.result.peakSurgeWatts,
+                    dcInputAmps: displayedSnapshot.result.dcInputAmps,
+                    systemVoltageV: displayedSnapshot.systemVoltageV,
                     updatedAt: Date.now(),
                   });
                 }}

@@ -8,13 +8,22 @@ import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { cn } from '@/lib/utils';
 
 /**
- * Gemeinsame, zusammensetzbare UI-Bausteine der fünf Elektro-Dimensionierungsrechner.
+ * Gemeinsame, zusammensetzbare UI-Bausteine der sechs Elektro-Dimensionierungsrechner.
  */
 
 export const CALCULATOR_SELECT_CLASS =
   'h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm';
 
-type CalculatorPanelState = { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result' };
+export type CalculatorPanelState =
+  { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result' };
+
+export function CalculatorStaleBanner() {
+  return (
+    <p className="border border-rule bg-bone px-3 py-2 text-xs text-ink-soft">
+      Letztes gültiges Ergebnis — Eingabe vervollständigen.
+    </p>
+  );
+}
 
 export function CalculatorShell({ inputs, result }: { inputs: ReactNode; result: ReactNode }) {
   return (
@@ -211,8 +220,10 @@ export function CalculatorPresetStrip({
 
 export function CalculatorMetricList({
   items,
+  stale = false,
 }: {
   items: readonly (readonly [label: ReactNode, value: ReactNode])[];
+  stale?: boolean;
 }) {
   return (
     <dl className="space-y-2 text-base">
@@ -222,7 +233,7 @@ export function CalculatorMetricList({
           className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-rule pt-2"
         >
           <dt className="min-w-0 text-ink-soft">{label}</dt>
-          <dd className="min-w-0 font-mono text-ink">{value}</dd>
+          <dd className={cn('min-w-0 font-mono', stale ? 'text-ink-soft' : 'text-ink')}>{value}</dd>
         </div>
       ))}
     </dl>

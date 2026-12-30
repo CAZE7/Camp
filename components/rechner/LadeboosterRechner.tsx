@@ -10,6 +10,7 @@ import {
   CalculatorPresetStrip,
   CalculatorResultPanel,
   CalculatorShell,
+  CalculatorStaleBanner,
 } from '@/components/rechner/CalculatorPrimitives';
 import { isWithinBounds, parseCalculatorInput, rangeMessage } from '@/components/rechner/inputBounds';
 import {
@@ -19,6 +20,7 @@ import {
   useSyncCalculatorQuery,
 } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
+import { useLastValidCalculation } from '@/components/rechner/useLastValidCalculation';
 import { Label } from '@/components/ui/label';
 import type { AlternatorLoadState } from '@/lib/alternator';
 import {
@@ -145,7 +147,6 @@ export function LadeboosterRechner() {
   const [chemistryOverride, setChemistry] = useState<LadeboosterChemistry | undefined>(undefined);
   const [driveHoursOverride, setDriveHoursRaw] = useState<string | undefined>(undefined);
   const [alternatorAOverride, setAlternatorARaw] = useState<string | undefined>(undefined);
-  const [lastValid, setLastValid] = useState<ValidSnapshot | null>(null);
 
   const batteryAhRaw = batteryAhOverride ?? hydrated.batteryAhRaw ?? String(LADEBOOSTER_DEFAULTS.batteryAh);
   const chemistry = chemistryOverride ?? hydrated.chemistry ?? LADEBOOSTER_DEFAULTS.chemistry;
@@ -233,11 +234,12 @@ export function LadeboosterRechner() {
 
   useSyncCalculatorQuery(currentValid?.shareQuery ?? null, hasUserEdited);
 
-  const preserveLastValid = () => {
-    if (currentValid !== null) {
-      setLastValid(currentValid);
-    }
-  };
+  const { displayedSnapshot, isStale, panelState, preserveLastValid } = useLastValidCalculation({
+    allEmpty,
+    currentValid,
+    invalidMessage:
+      batteryAhError ?? driveHoursError ?? alternatorAError ?? 'Bitte Eingaben vervollständigen.',
+  });
 
   const handleBatteryAhChange = (next: string) => {
     preserveLastValid();
@@ -258,19 +260,6 @@ export function LadeboosterRechner() {
     preserveLastValid();
     setAlternatorARaw(next);
   };
-
-  const displayedSnapshot = allEmpty ? null : (currentValid ?? lastValid);
-  const isStale = !allEmpty && currentValid === null && lastValid !== null;
-
-  const panelState = allEmpty
-    ? ({ kind: 'empty' } as const)
-    : displayedSnapshot !== null
-      ? ({ kind: 'result' } as const)
-      : ({
-          kind: 'invalid',
-          message:
-            batteryAhError ?? driveHoursError ?? alternatorAError ?? 'Bitte Eingaben vervollständigen.',
-        } as const);
 
   return (
     <CalculatorShell
@@ -361,11 +350,7 @@ export function LadeboosterRechner() {
         >
           {displayedSnapshot !== null && (
             <div className="space-y-4">
-              {isStale && (
-                <p className="border border-rule bg-bone px-3 py-2 text-xs text-ink-soft">
-                  Letztes gültiges Ergebnis — Eingabe vervollständigen.
-                </p>
-              )}
+              {isStale && <CalculatorStaleBanner />}
 
               <div className={cn('space-y-4', isStale && 'text-ink-soft')}>
                 <div className="grid gap-4 sm:grid-cols-2">

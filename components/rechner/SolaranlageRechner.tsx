@@ -11,6 +11,7 @@ import {
   CalculatorPresetStrip,
   CalculatorResultPanel,
   CalculatorShell,
+  CalculatorStaleBanner,
   SystemVoltageSelect,
 } from '@/components/rechner/CalculatorPrimitives';
 import {
@@ -26,6 +27,7 @@ import {
   useSyncCalculatorQuery,
 } from '@/components/rechner/queryParams';
 import { SizingHandoffFooter } from '@/components/rechner/SizingHandoffFooter';
+import { useLastValidCalculation } from '@/components/rechner/useLastValidCalculation';
 import { SYSTEM_VOLTAGES, allowedVoltageDropFor } from '@/lib/cableSizing';
 import { VOLTAGE_DROP_PCT_PLAN_LIMIT } from '@/lib/electrical';
 import {
@@ -45,6 +47,7 @@ import {
 } from '@/lib/solarIrradiance';
 import { type SolarSizingResult, sizeSolarArray } from '@/lib/solarSizing';
 import { useAppStore } from '@/lib/store';
+import { cn } from '@/lib/utils';
 
 /**
  * components/rechner/SolaranlageRechner.tsx — Modulleistung aus Tagesbedarf,
@@ -52,8 +55,13 @@ import { useAppStore } from '@/lib/store';
  * Ertragsvorgabe und 12-Monats-Deckungsübersicht.
  */
 
-type State =
-  { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: SolarSizingResult };
+interface ValidSnapshot {
+  readonly result: SolarSizingResult;
+  readonly regionId: SolarRegionId;
+  readonly month: SolarMonth;
+  readonly planningDropLimitV: number;
+  readonly shareQuery: string;
+}
 
 /** „1 Panel à 100 Wp", aber „2 Panels à 100 Wp". */
 function panelCountLabel(count: number): string {
@@ -146,30 +154,61 @@ export function SolaranlageRechner() {
   const energy = parseCalculatorInput(energyRaw);
   const yieldPerKwp = parseCalculatorInput(yieldRaw);
   const panelWatts = parseCalculatorInput(panelRaw);
-  const derate = parseCalculatorInput(derateRaw) ?? 0;
+  const derateParsed = parseCalculatorInput(derateRaw);
+  const derate = derateRaw.trim() === '' ? 0 : derateParsed;
   const systemVoltageV = Number(voltage);
   const planningDropLimitV = allowedVoltageDropFor(systemVoltageV);
   const regionProfile = getSolarRegion(regionId);
 
-  let state: State;
-  if (energyRaw.trim() === '') {
-    state = { kind: 'empty' };
-  } else if (energy === null || yieldPerKwp === null || panelWatts === null) {
-    state = { kind: 'invalid', message: 'Bitte für Bedarf, Ertrag und Panelgröße Zahlen eingeben.' };
-  } else if (!isWithinBounds(energy, SOLAR_BOUNDS.energyWh)) {
-    state = { kind: 'invalid', message: rangeMessage('Der Tagesbedarf', SOLAR_BOUNDS.energyWh, 'Wh') };
-  } else if (!isWithinBounds(yieldPerKwp, SOLAR_BOUNDS.yieldKwhPerKwpDay)) {
-    state = {
-      kind: 'invalid',
-      message: rangeMessage('Der spezifische Ertrag', SOLAR_BOUNDS.yieldKwhPerKwpDay, 'kWh/kWp/Tag'),
-    };
-  } else if (!isWithinBounds(panelWatts, SOLAR_BOUNDS.panelWatts)) {
-    state = { kind: 'invalid', message: rangeMessage('Ein Panel', SOLAR_BOUNDS.panelWatts, 'Wp') };
-  } else if (!isWithinBounds(derate, SOLAR_BOUNDS.deratePercent)) {
-    state = { kind: 'invalid', message: rangeMessage('Der Abschlag', SOLAR_BOUNDS.deratePercent, '%') };
-  } else {
-    state = {
-      kind: 'result',
+  const allEmpty = energyRaw.trim() === '' && yieldRaw.trim() === '' && panelRaw.trim() === '';
+
+  const energyError = allEmpty
+    ? undefined
+    : energy === null
+      ? 'Bitte Tagesbedarf (1–20.000 Wh) eingeben.'
+      : !isWithinBounds(energy, SOLAR_BOUNDS.energyWh)
+        ? rangeMessage('Der Tagesbedarf', SOLAR_BOUNDS.energyWh, 'Wh')
+        : undefined;
+
+  const yieldError = allEmpty
+    ? undefined
+    : yieldPerKwp === null
+      ? 'Bitte spezifischen Ertrag (0,1–8 kWh/kWp/Tag) eingeben.'
+      : !isWithinBounds(yieldPerKwp, SOLAR_BOUNDS.yieldKwhPerKwpDay)
+        ? rangeMessage('Der spezifische Ertrag', SOLAR_BOUNDS.yieldKwhPerKwpDay, 'kWh/kWp/Tag')
+        : undefined;
+
+  const panelError = allEmpty
+    ? undefined
+    : panelWatts === null
+      ? 'Bitte Panelgröße (5–600 Wp) eingeben.'
+      : !isWithinBounds(panelWatts, SOLAR_BOUNDS.panelWatts)
+        ? rangeMessage('Ein Panel', SOLAR_BOUNDS.panelWatts, 'Wp')
+        : undefined;
+
+  const derateError = allEmpty
+    ? undefined
+    : derate === null
+      ? 'Bitte Abschlag (0–70 %) eingeben.'
+      : !isWithinBounds(derate, SOLAR_BOUNDS.deratePercent)
+        ? rangeMessage('Der Abschlag', SOLAR_BOUNDS.deratePercent, '%')
+        : undefined;
+
+  const currentValid: ValidSnapshot | null = useMemo(() => {
+    if (
+      allEmpty ||
+      energyError !== undefined ||
+      yieldError !== undefined ||
+      panelError !== undefined ||
+      derateError !== undefined ||
+      energy === null ||
+      yieldPerKwp === null ||
+      panelWatts === null ||
+      derate === null
+    ) {
+      return null;
+    }
+    return {
       result: sizeSolarArray({
         dailyEnergyWh: energy,
         ...(isManualYieldMode ? { yieldKwhPerKwpDay: yieldPerKwp } : {}),
@@ -179,45 +218,97 @@ export function SolaranlageRechner() {
         panelWatts,
         deratePercent: derate,
       }),
+      regionId,
+      month,
+      planningDropLimitV,
+      shareQuery: serializeSolarSizingQuery({
+        dailyEnergyWh: energy,
+        region: regionId,
+        month,
+        ...(isManualYieldMode ? { yieldKwhPerKwpDay: yieldPerKwp } : {}),
+        systemVoltageV,
+        panelWatts,
+        deratePercent: derate,
+        ...(isWinterMonth(month) ? { winterDesign: true } : {}),
+      }),
     };
-  }
+  }, [
+    allEmpty,
+    derate,
+    derateError,
+    energy,
+    energyError,
+    isManualYieldMode,
+    month,
+    panelError,
+    panelWatts,
+    planningDropLimitV,
+    regionId,
+    systemVoltageV,
+    yieldError,
+    yieldPerKwp,
+  ]);
 
-  const shareQuery =
-    state.kind === 'result' && energy !== null && yieldPerKwp !== null && panelWatts !== null
-      ? serializeSolarSizingQuery({
-          dailyEnergyWh: energy,
-          region: regionId,
-          month,
-          ...(isManualYieldMode ? { yieldKwhPerKwpDay: yieldPerKwp } : {}),
-          systemVoltageV,
-          panelWatts,
-          deratePercent: derate,
-          ...(isWinterMonth(month) ? { winterDesign: true } : {}),
-        })
-      : null;
+  useSyncCalculatorQuery(currentValid?.shareQuery ?? null, hasUserEdited);
 
-  useSyncCalculatorQuery(shareQuery, hasUserEdited);
+  const { displayedSnapshot, isStale, panelState, preserveLastValid } = useLastValidCalculation({
+    allEmpty,
+    currentValid,
+    invalidMessage:
+      energyError ?? yieldError ?? panelError ?? derateError ?? 'Bitte Eingaben vervollständigen.',
+  });
 
-  const isInvalid = state.kind === 'invalid';
-  const energyInvalid = isInvalid && (energy === null || !isWithinBounds(energy, SOLAR_BOUNDS.energyWh));
-  const yieldInvalid =
-    isInvalid && (yieldPerKwp === null || !isWithinBounds(yieldPerKwp, SOLAR_BOUNDS.yieldKwhPerKwpDay));
-  const panelInvalid =
-    isInvalid && (panelWatts === null || !isWithinBounds(panelWatts, SOLAR_BOUNDS.panelWatts));
-  const derateInvalid = isInvalid && !isWithinBounds(derate, SOLAR_BOUNDS.deratePercent);
+  const handleEnergyChange = (next: string) => {
+    preserveLastValid();
+    setEnergyRaw(next);
+  };
 
   const handleRegionChange = (nextRegion: SolarRegionId) => {
+    preserveLastValid();
     setRegionId(nextRegion);
     setYieldOverride(null);
   };
 
   const handleMonthChange = (nextMonth: SolarMonth) => {
+    preserveLastValid();
     setMonth(nextMonth);
     setYieldOverride(null);
   };
 
+  const handleMonthBarSelect = (nextMonth: SolarMonth) => {
+    preserveLastValid();
+    setMonth(nextMonth);
+  };
+
+  const handleYieldChange = (val: string) => {
+    preserveLastValid();
+    setYieldOverride(val);
+  };
+
+  const handleResetYield = () => {
+    preserveLastValid();
+    setYieldOverride(null);
+  };
+
+  const handleVoltageChange = (next: string) => {
+    preserveLastValid();
+    setVoltage(next);
+  };
+
+  const handlePanelChange = (next: string) => {
+    preserveLastValid();
+    setPanelRaw(next);
+  };
+
+  const handleDerateChange = (next: string) => {
+    preserveLastValid();
+    setDerateRaw(next);
+  };
+
   const selectedEntry =
-    state.kind === 'result' ? state.result.monthlyCoverage[state.result.month - 1] : undefined;
+    displayedSnapshot !== null
+      ? displayedSnapshot.result.monthlyCoverage[displayedSnapshot.result.month - 1]
+      : undefined;
 
   return (
     <CalculatorShell
@@ -236,6 +327,7 @@ export function SolaranlageRechner() {
                 panelWatts === preset.panelWatts &&
                 derate === preset.deratePercent,
               onSelect: () => {
+                preserveLastValid();
                 setEnergyRaw(String(preset.energyWh));
                 setRegionId(preset.regionId);
                 setMonth(preset.month);
@@ -254,10 +346,9 @@ export function SolaranlageRechner() {
             max={SOLAR_BOUNDS.energyWh.max}
             step="10"
             value={energyRaw}
-            onChange={setEnergyRaw}
-            invalid={energyInvalid}
+            onChange={handleEnergyChange}
+            error={energyError}
             hint="Derselbe Tagesbedarf wie in der Batterieauslegung."
-            errorId={ERROR_ID}
             placeholder="z. B. 1000"
           />
 
@@ -308,14 +399,13 @@ export function SolaranlageRechner() {
               max={SOLAR_BOUNDS.yieldKwhPerKwpDay.max}
               step="0.1"
               value={yieldRaw}
-              onChange={(val) => setYieldOverride(val)}
-              invalid={yieldInvalid}
+              onChange={handleYieldChange}
+              error={yieldError}
               hint={
                 isManualYieldMode
                   ? `Manueller Ertrag aktiv (überschreibt ${regionProfile.label} · ${MONTH_LABELS_DE[month]}: ${regionalYieldFormatted} kWh/kWp/Tag).`
                   : `Flachdach-Richtwert für ${regionProfile.label} (${regionProfile.latitudeLabel}) im ${MONTH_LABELS_DE[month]}: ${regionalYieldFormatted} kWh/kWp/Tag. Für eigene Annahmen direkt überschreiben.`
               }
-              errorId={ERROR_ID}
             />
             {isManualYieldMode && (
               <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
@@ -324,7 +414,7 @@ export function SolaranlageRechner() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setYieldOverride(null)}
+                  onClick={handleResetYield}
                   className="font-medium text-oxide underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   Regionswert nutzen ({regionalYieldFormatted})
@@ -333,7 +423,7 @@ export function SolaranlageRechner() {
             )}
           </div>
 
-          <SystemVoltageSelect id="solar-spannung" value={voltage} onChange={setVoltage} />
+          <SystemVoltageSelect id="solar-spannung" value={voltage} onChange={handleVoltageChange} />
 
           <div className="grid grid-cols-2 gap-4">
             <CalculatorField
@@ -343,9 +433,8 @@ export function SolaranlageRechner() {
               max={SOLAR_BOUNDS.panelWatts.max}
               step="5"
               value={panelRaw}
-              onChange={setPanelRaw}
-              invalid={panelInvalid}
-              errorId={ERROR_ID}
+              onChange={handlePanelChange}
+              error={panelError}
             />
 
             <CalculatorField
@@ -355,174 +444,195 @@ export function SolaranlageRechner() {
               max={SOLAR_BOUNDS.deratePercent.max}
               step="5"
               value={derateRaw}
-              onChange={setDerateRaw}
-              invalid={derateInvalid}
-              errorId={ERROR_ID}
+              onChange={handleDerateChange}
+              error={derateError}
             />
           </div>
         </>
       }
       result={
         <CalculatorResultPanel
-          state={state}
+          state={panelState}
           emptyMessage="Tagesbedarf eintragen — der Rechner nennt Modulleistung, Panelanzahl, Ladestrom und die 12-Monats-Deckung."
           errorId={ERROR_ID}
         >
-          {state.kind === 'result' && (
+          {displayedSnapshot !== null && (
             <div className="space-y-4">
-              <div>
-                <p className="panel-title">Nötige Modulleistung</p>
-                <p className="font-mono text-2xl font-semibold text-ink">
-                  {formatFixedDe(state.result.recommendedPeakWatts, 0)} Wp
-                </p>
-                <p className="mt-1 text-base text-ink-soft">
-                  {panelCountLabel(state.result.panelCount)} {formatFixedDe(state.result.panelWatts, 0)} Wp ·
-                  rechnerisch nötig {formatFixedDe(state.result.requiredPeakWatts, 0)} Wp
-                </p>
-                <p
-                  className="mt-1 font-mono text-xs text-ink-soft tabular-nums"
-                  data-testid="solar-active-assumption"
-                >
-                  {formatFixedDe(state.result.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag ·{' '}
-                  {state.result.isManualYield
-                    ? `Manuell (${state.result.regionLabel} · ${state.result.monthLabel})`
-                    : `${state.result.regionLabel} (${state.result.regionLatitudeLabel}) · ${state.result.monthLabel} · Flachdach`}
-                </p>
-              </div>
+              {isStale && <CalculatorStaleBanner />}
 
-              {/* 12-Monats-Deckungsübersicht (Jan–Dez) */}
-              <div className="rounded border border-rule/60 bg-accent/50 p-3">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-ink">
-                    Jahresverlauf (Jan–Dez) · {state.result.regionLabel}
-                  </span>
-                  <span
-                    data-testid="solar-monthly-summary"
-                    className={`font-mono text-xs font-medium ${
-                      state.result.monthlyCoverage.some((entry) => entry.isSelfSustaining)
-                        ? 'text-moss'
-                        : 'text-signal'
-                    }`}
-                  >
-                    {formatAutarkMonthRange(state.result.monthlyCoverage)}
-                  </span>
-                </div>
-
-                {state.result.isManualYield && (
-                  <p data-testid="solar-manual-chart-note" className="mb-2 text-xs text-ink-soft">
-                    Zielmonat manuell ({formatFixedDe(state.result.effectiveYieldKwhPerKwpDay, 2)}{' '}
-                    kWh/kWp/Tag) · übrige Monate: Flachdach
-                  </p>
-                )}
-
-                <div className="max-w-full overflow-x-auto pb-1">
-                  <div
-                    data-testid="solar-monthly-coverage"
-                    role="group"
-                    aria-label="Monatliche Deckung Januar bis Dezember"
-                    className="relative grid h-24 min-w-max grid-cols-[repeat(12,minmax(24px,1fr))] items-end gap-1 px-0.5 pt-3 pb-1"
-                  >
-                    <div
-                      style={{ bottom: '49px' }}
-                      className="pointer-events-none absolute right-0 left-0 z-20 flex justify-end border-t border-dashed border-ink-soft/60"
-                    >
-                      <span className="-mt-2 bg-surface-raised px-1 font-mono text-[10px] leading-none text-ink-soft tabular-nums">
-                        100 %
-                      </span>
-                    </div>
-                    {state.result.monthlyCoverage.map((entry) => {
-                      const isSelected = entry.month === state.result.month;
-                      const clampedCoverage = Math.min(1.6, entry.coverageFactor);
-                      const heightPx = Math.max(4, Math.round((clampedCoverage / 1.6) * 56));
-                      const coveragePct = formatFixedDe(entry.coverageFactor * 100, 0);
-                      return (
-                        <button
-                          key={entry.month}
-                          type="button"
-                          data-month={entry.month}
-                          data-status={entry.isSelfSustaining ? 'self_sustaining' : 'deficit'}
-                          data-manual={entry.isManualOverride ? 'true' : undefined}
-                          aria-pressed={isSelected}
-                          aria-label={`${entry.monthLabel}: ${coveragePct} % Deckung, ${formatFixedDe(entry.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag, ${entry.isSelfSustaining ? 'gedeckt' : 'Defizit'}`}
-                          title={`${entry.monthLabel}: ${coveragePct} % Deckung (${formatFixedDe(entry.expectedDailyYieldWh, 0)} Wh/Tag)`}
-                          onClick={() => setMonth(entry.month)}
-                          className="group z-10 flex h-full min-h-6 w-full min-w-6! flex-col items-center justify-end gap-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`h-1.5 w-1.5 shrink-0 ${isSelected ? 'bg-oxide' : 'bg-transparent'}`}
-                          />
-                          <div
-                            style={{ height: `${heightPx}px` }}
-                            className={`w-full rounded-t-[2px] transition-opacity group-hover:opacity-85 ${
-                              entry.isSelfSustaining ? 'bg-moss' : 'bg-signal'
-                            } ${isSelected ? 'ring-2 ring-oxide ring-offset-1 ring-offset-surface-panel' : ''}`}
-                          />
-                          <span
-                            className={`font-mono text-[10px] leading-none ${
-                              isSelected ? 'font-semibold text-oxide' : 'text-ink-soft'
-                            }`}
-                          >
-                            {entry.monthInitial}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {selectedEntry && (
+              <div className={cn('space-y-4', isStale && 'text-ink-soft')}>
+                <div>
+                  <p className="panel-title">Nötige Modulleistung</p>
                   <p
-                    data-testid="solar-selected-month-readout"
-                    className="mt-2 border-t border-rule/60 pt-2 font-mono text-xs text-ink tabular-nums"
+                    className={cn(
+                      'font-mono text-2xl font-semibold tabular-nums',
+                      isStale ? 'text-ink-soft' : 'text-ink'
+                    )}
                   >
-                    {selectedEntry.monthLabel}
-                    {selectedEntry.isManualOverride ? ' (Manuell)' : ''}:{' '}
-                    {formatFixedDe(selectedEntry.coverageFactor * 100, 0)} % Deckung ·{' '}
-                    {formatFixedDe(selectedEntry.expectedDailyYieldWh, 0)} Wh/Tag
+                    {formatFixedDe(displayedSnapshot.result.recommendedPeakWatts, 0)} Wp
                   </p>
-                )}
+                  <p className="mt-1 text-base text-ink-soft">
+                    {panelCountLabel(displayedSnapshot.result.panelCount)}{' '}
+                    {formatFixedDe(displayedSnapshot.result.panelWatts, 0)} Wp · rechnerisch nötig{' '}
+                    {formatFixedDe(displayedSnapshot.result.requiredPeakWatts, 0)} Wp
+                  </p>
+                  <p
+                    className="mt-1 font-mono text-xs text-ink-soft tabular-nums"
+                    data-testid="solar-active-assumption"
+                  >
+                    {formatFixedDe(displayedSnapshot.result.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag ·{' '}
+                    {displayedSnapshot.result.isManualYield
+                      ? `Manuell (${displayedSnapshot.result.regionLabel} · ${displayedSnapshot.result.monthLabel})`
+                      : `${displayedSnapshot.result.regionLabel} (${displayedSnapshot.result.regionLatitudeLabel}) · ${displayedSnapshot.result.monthLabel} · Flachdach`}
+                  </p>
+                </div>
+
+                {/* 12-Monats-Deckungsübersicht (Jan–Dez) */}
+                <div
+                  className={cn('rounded border border-rule/60 bg-accent/50 p-3', isStale && 'opacity-70')}
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className={cn('text-xs font-semibold', isStale ? 'text-ink-soft' : 'text-ink')}>
+                      Jahresverlauf (Jan–Dez) · {displayedSnapshot.result.regionLabel}
+                    </span>
+                    <span
+                      data-testid="solar-monthly-summary"
+                      className={`font-mono text-xs font-medium ${
+                        displayedSnapshot.result.monthlyCoverage.some((entry) => entry.isSelfSustaining)
+                          ? 'text-moss'
+                          : 'text-signal'
+                      }`}
+                    >
+                      {formatAutarkMonthRange(displayedSnapshot.result.monthlyCoverage)}
+                    </span>
+                  </div>
+
+                  {displayedSnapshot.result.isManualYield && (
+                    <p data-testid="solar-manual-chart-note" className="mb-2 text-xs text-ink-soft">
+                      Zielmonat manuell (
+                      {formatFixedDe(displayedSnapshot.result.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag) ·
+                      übrige Monate: Flachdach
+                    </p>
+                  )}
+
+                  <div className="max-w-full overflow-x-auto pb-1">
+                    <div
+                      data-testid="solar-monthly-coverage"
+                      role="group"
+                      aria-label="Monatliche Deckung Januar bis Dezember"
+                      className="relative grid h-24 min-w-max grid-cols-[repeat(12,minmax(24px,1fr))] items-end gap-1 px-0.5 pt-3 pb-1"
+                    >
+                      <div
+                        style={{ bottom: '49px' }}
+                        className="pointer-events-none absolute right-0 left-0 z-20 flex justify-end border-t border-dashed border-ink-soft/60"
+                      >
+                        <span className="-mt-2 bg-surface-raised px-1 font-mono text-[10px] leading-none text-ink-soft tabular-nums">
+                          100 %
+                        </span>
+                      </div>
+                      {displayedSnapshot.result.monthlyCoverage.map((entry) => {
+                        const isSelected = entry.month === displayedSnapshot.result.month;
+                        const clampedCoverage = Math.min(1.6, entry.coverageFactor);
+                        const heightPx = Math.max(4, Math.round((clampedCoverage / 1.6) * 56));
+                        const coveragePct = formatFixedDe(entry.coverageFactor * 100, 0);
+                        return (
+                          <button
+                            key={entry.month}
+                            type="button"
+                            data-month={entry.month}
+                            data-status={entry.isSelfSustaining ? 'self_sustaining' : 'deficit'}
+                            data-manual={entry.isManualOverride ? 'true' : undefined}
+                            aria-pressed={isSelected}
+                            aria-label={`${entry.monthLabel}: ${coveragePct} % Deckung, ${formatFixedDe(entry.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag, ${entry.isSelfSustaining ? 'gedeckt' : 'Defizit'}`}
+                            title={`${entry.monthLabel}: ${coveragePct} % Deckung (${formatFixedDe(entry.expectedDailyYieldWh, 0)} Wh/Tag)`}
+                            onClick={() => handleMonthBarSelect(entry.month)}
+                            className="group z-10 flex h-full min-h-6 w-full min-w-6! flex-col items-center justify-end gap-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`h-1.5 w-1.5 shrink-0 ${isSelected ? 'bg-oxide' : 'bg-transparent'}`}
+                            />
+                            <div
+                              style={{ height: `${heightPx}px` }}
+                              className={`w-full rounded-t-[2px] transition-opacity group-hover:opacity-85 ${
+                                entry.isSelfSustaining ? 'bg-moss' : 'bg-signal'
+                              } ${isSelected ? 'ring-2 ring-oxide ring-offset-1 ring-offset-surface-panel' : ''}`}
+                            />
+                            <span
+                              className={`font-mono text-[10px] leading-none ${
+                                isSelected ? 'font-semibold text-oxide' : 'text-ink-soft'
+                              }`}
+                            >
+                              {entry.monthInitial}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {selectedEntry && (
+                    <p
+                      data-testid="solar-selected-month-readout"
+                      className={cn(
+                        'mt-2 border-t border-rule/60 pt-2 font-mono text-xs tabular-nums',
+                        isStale ? 'text-ink-soft' : 'text-ink'
+                      )}
+                    >
+                      {selectedEntry.monthLabel}
+                      {selectedEntry.isManualOverride ? ' (Manuell)' : ''}:{' '}
+                      {formatFixedDe(selectedEntry.coverageFactor * 100, 0)} % Deckung ·{' '}
+                      {formatFixedDe(selectedEntry.expectedDailyYieldWh, 0)} Wh/Tag
+                    </p>
+                  )}
+                </div>
+
+                <CalculatorMetricList
+                  stale={isStale}
+                  items={[
+                    [
+                      'Angesetzter Ertrag',
+                      `${formatFixedDe(displayedSnapshot.result.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag${displayedSnapshot.result.isManualYield ? ' (Manuell)' : ' (Flachdach)'}`,
+                    ],
+                    [
+                      'Region · Zielmonat',
+                      `${displayedSnapshot.result.regionLabel} (${displayedSnapshot.result.regionLatitudeLabel}) · ${displayedSnapshot.result.monthLabel}`,
+                    ],
+                    [
+                      `Erwarteter MPPT-Ladestrom (${formatFixedDe(displayedSnapshot.result.effectiveChargeVoltageV, 1)} V)`,
+                      `${formatFixedDe(displayedSnapshot.result.expectedChargeCurrentA, 1)} A`,
+                    ],
+                    [
+                      'Systemspannung · Planungsgrenze',
+                      `${formatFixedDe(displayedSnapshot.result.systemVoltageV, 0)} V · ${formatFixedDe(displayedSnapshot.planningDropLimitV, 2)} V (${VOLTAGE_DROP_PCT_PLAN_LIMIT} %)`,
+                    ],
+                    [
+                      'Deckung des Tagesbedarfs',
+                      `${formatFixedDe(displayedSnapshot.result.coverageFactor * 100, 0)} %`,
+                    ],
+                  ]}
+                />
+
+                <p className="caption-xs text-ink-soft">
+                  Horizontale Flachdach-Richtwerte je Region und Monat; Teilverschattung oder Schmutz über den
+                  Abschlag eingeben.
+                </p>
               </div>
-
-              <CalculatorMetricList
-                items={[
-                  [
-                    'Angesetzter Ertrag',
-                    `${formatFixedDe(state.result.effectiveYieldKwhPerKwpDay, 2)} kWh/kWp/Tag${state.result.isManualYield ? ' (Manuell)' : ' (Flachdach)'}`,
-                  ],
-                  [
-                    'Region · Zielmonat',
-                    `${state.result.regionLabel} (${state.result.regionLatitudeLabel}) · ${state.result.monthLabel}`,
-                  ],
-                  [
-                    `Erwarteter MPPT-Ladestrom (${formatFixedDe(state.result.effectiveChargeVoltageV, 1)} V)`,
-                    `${formatFixedDe(state.result.expectedChargeCurrentA, 1)} A`,
-                  ],
-                  [
-                    'Systemspannung · Planungsgrenze',
-                    `${formatFixedDe(state.result.systemVoltageV, 0)} V · ${formatFixedDe(planningDropLimitV, 2)} V (${VOLTAGE_DROP_PCT_PLAN_LIMIT} %)`,
-                  ],
-                  ['Deckung des Tagesbedarfs', `${formatFixedDe(state.result.coverageFactor * 100, 0)} %`],
-                ]}
-              />
-
-              <p className="caption-xs text-ink-soft">
-                Horizontale Flachdach-Richtwerte je Region und Monat; Teilverschattung oder Schmutz über den
-                Abschlag eingeben.
-              </p>
 
               <SizingHandoffFooter
-                summary={`Übergibt ${formatFixedDe(state.result.recommendedPeakWatts, 0)} Wp (${panelCountLabel(state.result.panelCount)} ${formatFixedDe(state.result.panelWatts, 0)} Wp) an den Schaltplan oder Dach-Planer.`}
-                shareQuery={shareQuery ?? ''}
+                summary={`Übergibt ${formatFixedDe(displayedSnapshot.result.recommendedPeakWatts, 0)} Wp (${panelCountLabel(displayedSnapshot.result.panelCount)} ${formatFixedDe(displayedSnapshot.result.panelWatts, 0)} Wp) an den Schaltplan oder Dach-Planer.`}
+                shareQuery={displayedSnapshot.shareQuery}
+                transferDisabled={isStale}
                 onTransfer={() => {
+                  if (isStale) return;
                   useAppStore.getState().setSizingHandoff('solar', {
-                    recommendedPeakWatts: state.result.recommendedPeakWatts,
-                    panelWatts: state.result.panelWatts,
-                    panelCount: state.result.panelCount,
-                    expectedChargeCurrentA: state.result.expectedChargeCurrentA,
-                    winterDesign: isWinterMonth(month),
-                    regionId,
-                    month,
+                    recommendedPeakWatts: displayedSnapshot.result.recommendedPeakWatts,
+                    panelWatts: displayedSnapshot.result.panelWatts,
+                    panelCount: displayedSnapshot.result.panelCount,
+                    expectedChargeCurrentA: displayedSnapshot.result.expectedChargeCurrentA,
+                    winterDesign: isWinterMonth(displayedSnapshot.month),
+                    regionId: displayedSnapshot.regionId,
+                    month: displayedSnapshot.month,
                     updatedAt: Date.now(),
                   });
                 }}
