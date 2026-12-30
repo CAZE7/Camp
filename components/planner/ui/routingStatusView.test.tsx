@@ -117,6 +117,23 @@ describe('useRoutingStatusView (AUDIT F-07)', () => {
     expect(result.current?.details[0]).toBe('1 Leitung geprüft, keine Kollisionen oder Abstandsverstöße');
     expect(result.current?.details.join(' ')).not.toMatch(/\bI[123]\b/);
   });
+
+  it('rendert standardmäßig h4 und unterstützt headingAs="h3" für flachere Hierarchien', () => {
+    clearCableRoutes();
+    const report = validateFinalRouting(route, cleanNodes);
+    act(() => {
+      publishCableRouteFinalValidation(report);
+    });
+    renderStatus();
+    expect(screen.getByRole('heading', { level: 4, name: 'Kabeltrassen' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: 'Kabeltrassen' })).not.toBeInTheDocument();
+
+    cleanup();
+    const { result } = renderHook(() => useRoutingStatusView());
+    render(<RoutingStatusSummary view={result.current!} headingAs="h3" />);
+    expect(screen.getByRole('heading', { level: 3, name: 'Kabeltrassen' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 4, name: 'Kabeltrassen' })).not.toBeInTheDocument();
+  });
 });
 
 /**
