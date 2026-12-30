@@ -691,30 +691,21 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(stripped, 'Primitive Elektro-/Schutzfelder wurden in summarizeNodeData gestrichen').toEqual([]);
   });
 
-  it('Drift-Schutz: jede AMP-*-Regel-ID aus useLiveValidation.ts ist in RULE_MATRIX registriert', () => {
+  it('Drift-Schutz (Regel M): useLiveValidation.ts emittiert keine doppelten AMP-*-Regeln (alle liegen in RULE_MATRIX / lib/verify/ampacity.ts)', () => {
     const liveValidationSource = readFileSync(
       join(process.cwd(), 'components', 'planner', 'hooks', 'useLiveValidation.ts'),
       'utf8'
     );
-    const registeredRuleIds = new Set<string>(RULE_MATRIX.map((spec) => spec.id));
     const emittedAmpRuleIds = new Set<string>();
 
     for (const match of liveValidationSource.matchAll(/ruleId:\s*['"](AMP-\d{3}-[a-z0-9-]+)['"]/g)) {
       if (match[1]) emittedAmpRuleIds.add(match[1]);
     }
 
-    expect(emittedAmpRuleIds.size).toBeGreaterThan(0);
-
-    const unregistered: string[] = [];
-    for (const emittedId of [...emittedAmpRuleIds].sort()) {
-      // Dokumentierter Live-Fallback-Suffix `-unknown` für fehlende Eingabedaten (Regel M)
-      const canonicalId = emittedId.endsWith('-unknown') ? emittedId.slice(0, -'-unknown'.length) : emittedId;
-      if (!registeredRuleIds.has(canonicalId)) {
-        unregistered.push(emittedId);
-      }
-    }
-
-    expect(unregistered, 'AMP-*-Regel-IDs in useLiveValidation.ts fehlen in RULE_MATRIX').toEqual([]);
+    expect(
+      [...emittedAmpRuleIds].sort(),
+      'AMP-*-Regeln dürfen nicht in useLiveValidation.ts dupliziert werden (Regel M → lib/verify/ampacity.ts)'
+    ).toEqual([]);
   });
 
   it('verification-rules.json stimmt exakt mit RULE_MATRIX überein und erhält clause: null', () => {
