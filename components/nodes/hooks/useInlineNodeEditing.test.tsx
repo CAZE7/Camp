@@ -8,6 +8,8 @@ const mockUpdateNodeData = vi.fn();
 
 let mockStoreState: {
   updateNodeData: typeof mockUpdateNodeData;
+  nodes?: Array<{ id: string; type?: string }>;
+  waterNodes?: Array<{ id: string; type?: string }>;
   readOnlyShare?: boolean;
   planView?: 'detail' | 'single-line' | 'circuits';
   viewMode?: 'electric' | 'water';
@@ -16,7 +18,12 @@ let mockStoreState: {
 };
 
 vi.mock('../../../store/usePlannerStore', () => ({
-  usePlannerStore: vi.fn((selector: (state: typeof mockStoreState) => unknown) => selector(mockStoreState)),
+  usePlannerStore: Object.assign(
+    vi.fn((selector: (state: typeof mockStoreState) => unknown) => selector(mockStoreState)),
+    {
+      getState: () => mockStoreState,
+    }
+  ),
 }));
 
 function renderNode(id: string) {
@@ -143,7 +150,7 @@ describe('useInlineNodeEditing', () => {
     act(() => result.current.handleBlur());
     expect(mockUpdateNodeData).not.toHaveBeenCalled();
     expect(errorEvents).toHaveLength(1);
-    expect(errorEvents[0]!.detail).toBe('Der Wert darf höchstens 1000 betragen.');
+    expect(errorEvents[0]!.detail).toBe('Der Wert darf höchstens 1.000 betragen.');
   });
 
   it('lehnt NaN ab, sendet planner-input-error und schreibt nichts', () => {
@@ -407,5 +414,123 @@ describe('useInlineNodeEditing', () => {
     act(() => result.current.setTempValue('150,5'));
     act(() => result.current.handleBlur());
     expect(mockUpdateNodeData).toHaveBeenCalledWith('n-single', { capacity: 150.5 });
+  });
+
+  it.each([
+    { nodeType: 'battery', field: 'capacity', invalidValue: '100001', expectedLimit: '100.000' },
+    { nodeType: 'powerstation', field: 'capacityWh', invalidValue: '100001', expectedLimit: '100.000' },
+    { nodeType: 'busbar', field: 'rating', invalidValue: '10001', expectedLimit: '10.000' },
+    { nodeType: 'fusedBusbar', field: 'rating', invalidValue: '10001', expectedLimit: '10.000' },
+    { nodeType: 'fuse', field: 'rating', invalidValue: '10001', expectedLimit: '10.000' },
+    { nodeType: 'mainSwitch', field: 'rating', invalidValue: '10001', expectedLimit: '10.000' },
+    { nodeType: 'charger', field: 'amps', invalidValue: '10001', expectedLimit: '10.000' },
+    { nodeType: 'mpptController', field: 'amps', invalidValue: '10001', expectedLimit: '10.000' },
+    { nodeType: 'dcdcCharger', field: 'amps', invalidValue: '10001', expectedLimit: '10.000' },
+    { nodeType: 'acBatteryCharger', field: 'amps', invalidValue: '10001', expectedLimit: '10.000' },
+    { nodeType: 'consumer', field: 'watts', invalidValue: '100001', expectedLimit: '100.000' },
+    { nodeType: 'consumer230v', field: 'watts', invalidValue: '100001', expectedLimit: '100.000' },
+    { nodeType: 'inverter', field: 'watts', invalidValue: '100001', expectedLimit: '100.000' },
+    { nodeType: 'shorePower', field: 'rating', invalidValue: '10001', expectedLimit: '10.000' },
+    { nodeType: 'transferSwitch', field: 'transferSwitchAmps', invalidValue: '1001', expectedLimit: '1.000' },
+    { nodeType: 'electroblock', field: 'amps', invalidValue: '1001', expectedLimit: '1.000' },
+    { nodeType: 'solar', field: 'vmp', invalidValue: '2000', expectedLimit: '1.500' },
+    { nodeType: 'shunt', field: 'rating', invalidValue: '10001', expectedLimit: '10.000' },
+  ])(
+    'lehnt Überschreitung der Schema-Obergrenze für $nodeType.$field über Store-Lookup mit deutscher Formatierung ab',
+    ({ nodeType, field, invalidValue, expectedLimit }) => {
+      mockStoreState = {
+        updateNodeData: mockUpdateNodeData,
+        nodes: [{ id: 'node-schema', type: nodeType }],
+      };
+      const { result } = renderHook(() => useInlineNodeEditing('node-schema'));
+
+      act(() => result.current.handleDoubleClick(field, 10));
+      act(() => result.current.setTempValue(invalidValue));
+      act(() => result.current.handleBlur());
+
+      expect(mockUpdateNodeData).not.toHaveBeenCalled();
+      expect(result.current.editingField).toBeNull();
+      expect(errorEvents).toHaveLength(1);
+      expect(errorEvents[0]!.detail).toBe(`Der Wert darf höchstens ${expectedLimit} betragen.`);
+    }
+  );
+
+  it('erzwingt Schema-Untergrenzen (> 0) über nodeType-Override und bricht vor buildPatch ab', () => {
+    const buildPatch = vi.fn((field: string, value: string | number) => ({ [field]: value }));
+    const { result } = renderHook(() =>
+      useInlineNodeEditing('isolated-1', { nodeType: 'battery', buildPatch })
+    );
+
+    act(() => result.current.handleDoubleClick('peukertExponent', 1.1));
+    act(() => result.current.setTempValue('0,5'));
+    act(() => result.current.handleBlur());
+
+    expect(buildPatch).not.toHaveBeenCalled();
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]!.detail).toBe('Der Wert muss mindestens 1 betragen.');
+  });
+
+  it('bricht vor buildPatch und updateNodeData ab, wenn vmp die Solar-Obergrenze überschreitet', () => {
+    const buildPatch = vi.fn((field: string, value: string | number) =>
+      field === 'vmp' ? { vmp: value, voltage: undefined } : { [field]: value }
+    );
+    mockStoreState = {
+      updateNodeData: mockUpdateNodeData,
+      nodes: [{ id: 'solar-1', type: 'solar' }],
+    };
+    const { result } = renderHook(() => useInlineNodeEditing('solar-1', { buildPatch }));
+
+    act(() => result.current.handleDoubleClick('vmp', 18));
+    act(() => result.current.setTempValue('2000'));
+    act(() => result.current.handleBlur());
+
+    expect(buildPatch).not.toHaveBeenCalled();
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]!.detail).toBe('Der Wert darf höchstens 1.500 betragen.');
+  });
+
+  it('bevorzugt explizite maxValues- und zeroAllowedFields-Overrides gegenüber Schema-Werten', () => {
+    mockStoreState = {
+      updateNodeData: mockUpdateNodeData,
+      nodes: [{ id: 'bat-override', type: 'battery' }],
+    };
+    const { result } = renderHook(() =>
+      useInlineNodeEditing('bat-override', {
+        maxValues: { capacity: 500 },
+        zeroAllowedFields: ['capacity'],
+      })
+    );
+
+    act(() => result.current.handleDoubleClick('capacity', 100));
+    act(() => result.current.setTempValue('0'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).toHaveBeenCalledWith('bat-override', { capacity: 0 });
+
+    mockUpdateNodeData.mockClear();
+    act(() => result.current.handleDoubleClick('capacity', 100));
+    act(() => result.current.setTempValue('600'));
+    act(() => result.current.handleBlur());
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]!.detail).toBe('Der Wert darf höchstens 500 betragen.');
+  });
+
+  it('löst den Bauteiltyp auch für Wasser-Knoten (waterNodes) zum Commit-Zeitpunkt auf', () => {
+    mockStoreState = {
+      updateNodeData: mockUpdateNodeData,
+      nodes: [],
+      waterNodes: [{ id: 'tank-1', type: 'freshWaterTank' }],
+    };
+    const { result } = renderHook(() => useInlineNodeEditing('tank-1'));
+
+    act(() => result.current.handleDoubleClick('capacityLiters', 80));
+    act(() => result.current.setTempValue('2500'));
+    act(() => result.current.handleBlur());
+
+    expect(mockUpdateNodeData).not.toHaveBeenCalled();
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]!.detail).toBe('Der Wert darf höchstens 2.000 betragen.');
   });
 });

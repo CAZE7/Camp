@@ -70,6 +70,43 @@ describe('SolarNode Component', () => {
     expect(updated?.data.voltage).toBeUndefined();
   });
 
+  it('rejects out-of-range vmp on a legacy solar node with error toast and preserves legacy voltage', () => {
+    const errors: string[] = [];
+    const onError = (event: Event) => {
+      errors.push((event as CustomEvent<string>).detail);
+    };
+    window.addEventListener('planner-input-error', onError);
+
+    try {
+      usePlannerStore.setState({
+        nodes: [
+          {
+            id: 'solar-legacy-1',
+            type: 'solar',
+            position: { x: 0, y: 0 },
+            data: { watts: 175, voltage: 18, amps: 9.7 },
+          },
+        ],
+        edges: [],
+      });
+
+      render(<SolarNode id="solar-legacy-1" data={{ watts: 175, voltage: 18, amps: 9.7 }} />);
+      const voltageDisplay = screen.getByText('Spannung: 18 V');
+      fireEvent.doubleClick(voltageDisplay);
+
+      const input = screen.getByDisplayValue('18');
+      fireEvent.change(input, { target: { value: '2000' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(errors).toEqual(['Der Wert darf höchstens 1.500 betragen.']);
+      const unchanged = usePlannerStore.getState().nodes.find((n) => n.id === 'solar-legacy-1');
+      expect(unchanged?.data.voltage).toBe(18);
+      expect(unchanged?.data.vmp).toBeUndefined();
+    } finally {
+      window.removeEventListener('planner-input-error', onError);
+    }
+  });
+
   it('applies selected styling when selected is true', () => {
     const { container } = render(<SolarNode id="1" data={{}} selected={true} />);
     const mainDiv = container.firstChild as HTMLElement;

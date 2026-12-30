@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlannerStore } from '../../../store/usePlannerStore';
 import { selectPlannerCapabilities } from '../../../store/plannerCapabilities';
+import { getNumericFieldBounds } from '../../../lib/nodeSchema';
 import { parseDecimalString } from '../../../lib/units';
 import { cn } from '../../../lib/utils';
 import type { NodeDataPatch } from '../types';
@@ -18,8 +19,9 @@ import type { NodeDataPatch } from '../types';
  *  - Double-Click auf ein Feld öffnet einen Inline-Input mit dem alten Wert.
  *  - Textfelder (`label`) werden unvalidiert übernommen.
  *  - Enum-Felder (`enumFields`) müssen einem der erlaubten Werte entsprechen.
- *  - Alle anderen Felder müssen endliche Zahlen > 0 sein; `hours` darf 0 sein
- *    und wird standardmäßig auf maximal 24 begrenzt (`maxValues`).
+ *  - Alle anderen Felder müssen endliche Zahlen > 0 sein (`zeroAllowedFields`
+ *    erlaubt 0) und werden gegen die Schema-Grenzen aus `NODE_DATA_SCHEMA`
+ *    (sowie explizite `maxValues`-Overrides) geprüft.
  *  - Ungültige Eingaben senden ein `planner-input-error`-CustomEvent
  *    (PlannerDashboard blendet es als Toast ein) und verwerfen den Edit.
  *  - Enter und Blur committen, Escape bricht ab (Verbesserung ggü. Kopie).
@@ -29,10 +31,24 @@ import type { NodeDataPatch } from '../types';
 const DEFAULT_TEXT_FIELDS = ['label'] as const;
 /** Felder, bei denen 0 ein zulässiger Wert ist (sonst > 0). */
 const DEFAULT_ZERO_ALLOWED_FIELDS = ['hours'] as const;
-/** Standard-Obergrenzen (inklusive) für numerische Inline-Felder (Spiegel zu NODE_DATA_SCHEMA). */
+/** Standard-Obergrenzen (inklusive) als Fallback ohne aufgelösten Bauteiltyp. */
 const DEFAULT_MAX_VALUES: Readonly<Record<string, number>> = {
   hours: 24,
 };
+
+function formatSchemaNumber(value: number): string {
+  return value.toLocaleString('de-DE');
+}
+
+function resolveNodeType(id: string, explicitNodeType?: string): string | undefined {
+  if (explicitNodeType) return explicitNodeType;
+  if (typeof usePlannerStore.getState !== 'function') return undefined;
+  const state = usePlannerStore.getState();
+  return (
+    state.nodes?.find((node) => node.id === id)?.type ??
+    state.waterNodes?.find((node) => node.id === id)?.type
+  );
+}
 
 export interface InlineNodeEditingOptions<K extends string = string> {
   /** Feldnamen, die als Freitext behandelt werden. Standard: label. */
@@ -41,8 +57,10 @@ export interface InlineNodeEditingOptions<K extends string = string> {
   zeroAllowedFields?: readonly string[];
   /** Erlaubte Enum-Werte je Feldname (z. B. chemistry). */
   enumFields?: Readonly<Record<string, readonly string[]>>;
-  /** Obere Schranken (inklusive) je Zahlenfeld. Standard: { hours: 24 }. */
+  /** Explizite obere Schranken (inklusive) je Zahlenfeld; überschreiben Schema-Obergrenzen. */
   maxValues?: Readonly<Record<string, number>>;
+  /** Optionaler Bauteiltyp-Override (v. a. für isolierte Tests ohne Store-Knoten). */
+  nodeType?: string;
   /** Optionaler Patch-Builder zum Überschreiben von `{ [field]: value }` beim Commit. */
   buildPatch?: (field: K, value: string | number) => NodeDataPatch;
 }
@@ -119,7 +137,8 @@ export function useInlineNodeEditing<K extends string = string>(
   const textFields = options.textFields ?? DEFAULT_TEXT_FIELDS;
   const zeroAllowedFields = options.zeroAllowedFields ?? DEFAULT_ZERO_ALLOWED_FIELDS;
   const enumFields = options.enumFields;
-  const maxValues = options.maxValues ? { ...DEFAULT_MAX_VALUES, ...options.maxValues } : DEFAULT_MAX_VALUES;
+  const explicitMaxValues = options.maxValues;
+  const explicitNodeType = options.nodeType;
 
   const handleDoubleClick = useCallback(
     (field: K, currentValue: string | number | undefined) => {
@@ -162,9 +181,17 @@ export function useInlineNodeEditing<K extends string = string>(
         setEditingField(null);
         return;
       }
-      const maxValue = maxValues[field];
+      const nodeType = resolveNodeType(id, explicitNodeType);
+      const schemaBounds = getNumericFieldBounds(nodeType, field);
+      const minValue = schemaBounds?.min;
+      if (minValue !== undefined && parsed < minValue) {
+        dispatchInputError(`Der Wert muss mindestens ${formatSchemaNumber(minValue)} betragen.`);
+        setEditingField(null);
+        return;
+      }
+      const maxValue = explicitMaxValues?.[field] ?? schemaBounds?.max ?? DEFAULT_MAX_VALUES[field];
       if (maxValue !== undefined && parsed > maxValue) {
-        dispatchInputError(`Der Wert darf höchstens ${maxValue} betragen.`);
+        dispatchInputError(`Der Wert darf höchstens ${formatSchemaNumber(maxValue)} betragen.`);
         setEditingField(null);
         return;
       }
@@ -177,7 +204,7 @@ export function useInlineNodeEditing<K extends string = string>(
     // oder Moduleigene Objekte der aufrufenden Komponente); ein Re-Memoing pro
     // Render wäre Rauschen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canEdit, editingField, tempValue, id, updateNodeData]);
+  }, [canEdit, editingField, tempValue, id, explicitNodeType, updateNodeData]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {

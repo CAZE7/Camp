@@ -46,9 +46,21 @@ export const createMutationsAutoFixSlice: PlannerSlice<MutationsAutoFixSlice> = 
       nodeType: string | null | undefined,
       patch: Record<string, unknown>
     ): Record<string, unknown> => {
+      const entries = Object.entries(patch);
+      let hasInvalidValue = false;
+      for (const [key, value] of entries) {
+        if (value !== undefined && !isNodeDataFieldValid(nodeType, key, value)) {
+          hasInvalidValue = true;
+          break;
+        }
+      }
       const valid: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(patch)) {
-        if (isNodeDataFieldValid(nodeType, key, value)) {
+      for (const [key, value] of entries) {
+        if (value === undefined) {
+          if (!hasInvalidValue) {
+            valid[key] = value;
+          }
+        } else if (isNodeDataFieldValid(nodeType, key, value)) {
           valid[key] = value;
         }
       }

@@ -1591,5 +1591,53 @@ describe('usePlannerStore', () => {
       expect(state.historyPast).toHaveLength(0);
       expect(state.electricalRevision).toBe(revisionBefore);
     });
+
+    it('löscht keine undefined-Schlüssel in einem Multi-Field-Patch, wenn ein Geschwisterfeld ungültig ist', () => {
+      const legacySolar: Node = {
+        id: 'solar-legacy',
+        type: 'solar',
+        position: { x: 80, y: 120 },
+        data: { label: 'Solarmodul', watts: 175, voltage: 18, amps: 9.7 },
+      };
+
+      usePlannerStore.setState({
+        nodes: [legacySolar],
+        edges: [],
+        historyPast: [],
+        historyFuture: [],
+        canUndo: false,
+        canRedo: false,
+      });
+
+      const revisionBefore = usePlannerStore.getState().electricalRevision;
+
+      act(() => {
+        usePlannerStore.getState().updateNodeData('solar-legacy', {
+          vmp: 2000,
+          voltage: undefined,
+        });
+      });
+
+      const afterInvalid = usePlannerStore.getState();
+      const solarNode = afterInvalid.nodes.find((n) => n.id === 'solar-legacy')!;
+      expect(solarNode.data.voltage).toBe(18);
+      expect(solarNode.data.vmp).toBeUndefined();
+      expect(afterInvalid.historyPast).toHaveLength(0);
+      expect(afterInvalid.electricalRevision).toBe(revisionBefore);
+
+      // Gültiger Multi-Field-Patch übernimmt vmp und entfernt weiterhin das Legacy-Feld voltage.
+      act(() => {
+        usePlannerStore.getState().updateNodeData('solar-legacy', {
+          vmp: 36,
+          voltage: undefined,
+        });
+      });
+
+      const afterValid = usePlannerStore.getState();
+      const updatedSolar = afterValid.nodes.find((n) => n.id === 'solar-legacy')!;
+      expect(updatedSolar.data.vmp).toBe(36);
+      expect('voltage' in updatedSolar.data).toBe(false);
+      expect(afterValid.historyPast).toHaveLength(1);
+    });
   });
 });
