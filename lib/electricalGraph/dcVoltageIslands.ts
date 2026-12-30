@@ -122,9 +122,9 @@ export interface DcVoltageIslandModel {
   readonly islandIdByEdgeId: ReadonlyMap<string, string>;
   /** Knoten-ID → Insel-ID (Nicht-Wandler, Einzel-DC-Wandler, eindeutige Minus-Knoten). */
   readonly islandIdByNodeId: ReadonlyMap<string, string>;
-  /** Für spannungstrennende Wandler (z. B. `dcdcCharger`): DC-Insel der Eingangsseite (`target`). */
+  /** Für spannungstrennende Wandler (z. B. `dcdcCharger`): DC-Insel der Eingangsseite (Handle-ID vor `target`). */
   readonly converterInputIslandId: ReadonlyMap<string, string>;
-  /** Für spannungstrennende Wandler (z. B. `dcdcCharger`): DC-Insel der Ausgangsseite (`source`). */
+  /** Für spannungstrennende Wandler (z. B. `dcdcCharger`): DC-Insel der Ausgangsseite (Handle-ID vor `source`). */
   readonly converterOutputIslandId: ReadonlyMap<string, string>;
   /** Verwendetes Batteriebank-Modell. */
   readonly batteryBanks: BatteryBankModel;
@@ -153,6 +153,37 @@ function edgeDomainForIsland(
   const stored = edge.data?.edgeDomain;
   if (stored === 'DC_12V' || stored === 'AC_230V' || stored === 'Solar') return stored;
   return getEdgeDomain(sourceType, targetType, edge.sourceHandle, edge.targetHandle);
+}
+
+/** Seite eines Wandlers (Eingang vs. Ausgang). */
+export type ConverterSide = 'input' | 'output';
+
+const EXPLICIT_CONVERTER_INPUT_HANDLES: ReadonlySet<string> = new Set(['dc_in_plus', 'dc_in_minus', 'ac_in']);
+
+const EXPLICIT_CONVERTER_OUTPUT_HANDLES: ReadonlySet<string> = new Set([
+  'dc_out_plus',
+  'dc_out_minus',
+  'ac_out',
+]);
+
+/**
+ * Klassifiziert die Wandlerseite (Eingang vs. Ausgang) eines Kantenendpunkts.
+ *
+ * Explizite Wandler-Handle-IDs (`dc_in_plus`, `dc_in_minus`, `ac_in` → `'input'`;
+ * `dc_out_plus`, `dc_out_minus`, `ac_out` → `'output'`) haben Vorrang vor der
+ * React-Flow-Kantenrichtung. Für generische Handles (`plus`, `minus`, `null`,
+ * `undefined`) fällt die Klassifikation auf die Endpunktrolle (`target` → `'input'`,
+ * `source` → `'output'`) zurück.
+ */
+export function classifyConverterHandleSide(
+  handle: string | null | undefined,
+  endpointRole: 'source' | 'target'
+): ConverterSide {
+  if (typeof handle === 'string') {
+    if (EXPLICIT_CONVERTER_INPUT_HANDLES.has(handle)) return 'input';
+    if (EXPLICIT_CONVERTER_OUTPUT_HANDLES.has(handle)) return 'output';
+  }
+  return endpointRole === 'target' ? 'input' : 'output';
 }
 
 function handlePolarityOf(handle: string | null | undefined): 'plus' | 'minus' | null {
@@ -405,8 +436,16 @@ export function resolveDcVoltageIslands(
       const islandId = islandIdByEdgeId.get(edge.id);
       if (!islandId) continue;
       allIslands.add(islandId);
-      if (edge.target === node.id) inputIslands.add(islandId);
-      if (edge.source === node.id) outputIslands.add(islandId);
+      if (edge.target === node.id) {
+        const side = classifyConverterHandleSide(edge.targetHandle, 'target');
+        if (side === 'input') inputIslands.add(islandId);
+        else outputIslands.add(islandId);
+      }
+      if (edge.source === node.id) {
+        const side = classifyConverterHandleSide(edge.sourceHandle, 'source');
+        if (side === 'input') inputIslands.add(islandId);
+        else outputIslands.add(islandId);
+      }
     }
 
     if (inputIslands.size === 1) {
