@@ -96,6 +96,7 @@ import {
 import { DEFAULT_VEHICLE_TEMPLATE, vehicleTemplates } from '../../lib/vehicleTemplates';
 import { checkPowerstationDcOutAmpacity } from '../../lib/verify/ampacity';
 import { buildConductionGraph } from '../../lib/verify/graph';
+import { RCD_SELECTIVITY_RATIO_HEURISTIC } from '../../lib/verify/physics';
 import { RULE_MATRIX } from '../../lib/verify/rules';
 import { buildPortGraph } from '../../lib/verify/topology';
 import { verifyWaterPlan } from '../../lib/water/verifyWater';
@@ -783,7 +784,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(amp012Rule?.limitation).toBeTruthy();
   });
 
-  it('verification-rules.json spiegelt Live-Semantik für RCD-002-rcd-type und RCD-005-loop-impedance wider', () => {
+  it('verification-rules.json spiegelt Live-Semantik für RCD-002, RCD-005, RCD-006, AMP-004 und TOPO-007 wider', () => {
     const dataset = buildVerificationRulesDataset('abc1234');
 
     const rcd002 = dataset.rules.find((item) => item.id === 'RCD-002-rcd-type');
@@ -813,6 +814,38 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(rcd005?.limitation).toContain('prospectiveIkA');
     expect(rcd005?.limitation).toMatch(/überschreibt beide Annahmen/i);
     expect(rcd005?.limitation).toContain('inverter-limited');
+
+    const rcd006 = dataset.rules.find((item) => item.id === 'RCD-006-rcd-selectivity');
+    expect(rcd006).toBeDefined();
+    expect(rcd006?.clause).toBeNull();
+    expect(rcd006?.formalTest).toContain('∧');
+    expect(rcd006?.formalTest).not.toContain('∨');
+    expect(rcd006?.formalTest).toContain(`≥ ${RCD_SELECTIVITY_RATIO_HEURISTIC}`);
+    expect(rcd006?.abortCriterion).toContain(
+      `nicht selektiv oder Verhältnis < ${RCD_SELECTIVITY_RATIO_HEURISTIC}`
+    );
+    expect(rcd006?.abortCriterion).not.toContain('nicht selektiv und Verhältnis');
+    expect(rcd006?.limitation).toContain(`${RCD_SELECTIVITY_RATIO_HEURISTIC}:1`);
+
+    const amp004 = dataset.rules.find((item) => item.id === 'AMP-004-breaking-capacity');
+    expect(amp004).toBeDefined();
+    expect(amp004?.clause).toBeNull();
+    expect(amp004?.formalTest).toContain('isFuseTypeRatedForCurrent');
+    expect(amp004?.formalTest).toContain('fuseType');
+    expect(amp004?.abortCriterion).toContain('isFuseTypeRatedForCurrent');
+    expect(amp004?.abortCriterion).toContain('fuseType');
+    expect(amp004?.limitation).toContain('fuseType');
+    expect(amp004?.limitation).toContain('fuseBreakingCapacity');
+    expect(amp004?.limitation).toContain('fuseMaxVoltageV');
+    expect(amp004?.limitation).toMatch(/geleert|leeren/i);
+
+    const topo007 = dataset.rules.find((item) => item.id === 'TOPO-007-ebl-trennrelais-loop');
+    expect(topo007).toBeDefined();
+    expect(topo007?.clause).toBeNull();
+    expect(topo007?.formalTest).toContain("trennrelaisMode = 'active'");
+    expect(topo007?.formalTest).toContain("'disabled'");
+    expect(topo007?.formalTest).toContain("'booster-loop'");
+    expect(topo007?.abortCriterion).toContain("trennrelaisMode = 'active'");
   });
 
   it('hardware-presets.json stimmt exakt mit components/registry/hardwarePresets.ts überein', () => {

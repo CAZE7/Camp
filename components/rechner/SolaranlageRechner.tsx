@@ -15,9 +15,9 @@ import {
 } from '@/components/rechner/CalculatorPrimitives';
 import {
   SOLAR_BOUNDS,
-  isWithinBounds,
+  calculatorFieldError,
   parseCalculatorInput,
-  rangeMessage,
+  summarizeFieldErrors,
 } from '@/components/rechner/inputBounds';
 import {
   parseSolarSizingQuery,
@@ -60,8 +60,6 @@ function panelCountLabel(count: number): string {
   const n = formatFixedDe(count, 0);
   return count === 1 ? `${n} Panel à` : `${n} Panels à`;
 }
-
-const ERROR_ID = 'solar-fehler';
 
 const SOLAR_PRESETS: readonly {
   readonly id: string;
@@ -151,22 +149,30 @@ export function SolaranlageRechner() {
   const planningDropLimitV = allowedVoltageDropFor(systemVoltageV);
   const regionProfile = getSolarRegion(regionId);
 
+  const isEmpty = energyRaw.trim() === '';
+  const energyError = isEmpty
+    ? undefined
+    : calculatorFieldError(energyRaw, 'Der Tagesbedarf', SOLAR_BOUNDS.energyWh, 'Wh');
+  const yieldError = isEmpty
+    ? undefined
+    : calculatorFieldError(yieldRaw, 'Der spezifische Ertrag', SOLAR_BOUNDS.yieldKwhPerKwpDay, 'kWh/kWp/Tag');
+  const panelError = isEmpty
+    ? undefined
+    : calculatorFieldError(panelRaw, 'Ein Panel', SOLAR_BOUNDS.panelWatts, 'Wp');
+  const derateError =
+    isEmpty || derateRaw.trim() === ''
+      ? undefined
+      : calculatorFieldError(derateRaw, 'Der Abschlag', SOLAR_BOUNDS.deratePercent, '%');
+  const errorSummary = summarizeFieldErrors([energyError, yieldError, panelError, derateError]);
+
   let state: State;
-  if (energyRaw.trim() === '') {
+  if (isEmpty) {
     state = { kind: 'empty' };
-  } else if (energy === null || yieldPerKwp === null || panelWatts === null) {
-    state = { kind: 'invalid', message: 'Bitte für Bedarf, Ertrag und Panelgröße Zahlen eingeben.' };
-  } else if (!isWithinBounds(energy, SOLAR_BOUNDS.energyWh)) {
-    state = { kind: 'invalid', message: rangeMessage('Der Tagesbedarf', SOLAR_BOUNDS.energyWh, 'Wh') };
-  } else if (!isWithinBounds(yieldPerKwp, SOLAR_BOUNDS.yieldKwhPerKwpDay)) {
+  } else if (errorSummary !== undefined || energy === null || yieldPerKwp === null || panelWatts === null) {
     state = {
       kind: 'invalid',
-      message: rangeMessage('Der spezifische Ertrag', SOLAR_BOUNDS.yieldKwhPerKwpDay, 'kWh/kWp/Tag'),
+      message: errorSummary ?? 'Bitte für Bedarf, Ertrag und Panelgröße Zahlen eingeben.',
     };
-  } else if (!isWithinBounds(panelWatts, SOLAR_BOUNDS.panelWatts)) {
-    state = { kind: 'invalid', message: rangeMessage('Ein Panel', SOLAR_BOUNDS.panelWatts, 'Wp') };
-  } else if (!isWithinBounds(derate, SOLAR_BOUNDS.deratePercent)) {
-    state = { kind: 'invalid', message: rangeMessage('Der Abschlag', SOLAR_BOUNDS.deratePercent, '%') };
   } else {
     state = {
       kind: 'result',
@@ -197,14 +203,6 @@ export function SolaranlageRechner() {
       : null;
 
   useSyncCalculatorQuery(shareQuery, hasUserEdited);
-
-  const isInvalid = state.kind === 'invalid';
-  const energyInvalid = isInvalid && (energy === null || !isWithinBounds(energy, SOLAR_BOUNDS.energyWh));
-  const yieldInvalid =
-    isInvalid && (yieldPerKwp === null || !isWithinBounds(yieldPerKwp, SOLAR_BOUNDS.yieldKwhPerKwpDay));
-  const panelInvalid =
-    isInvalid && (panelWatts === null || !isWithinBounds(panelWatts, SOLAR_BOUNDS.panelWatts));
-  const derateInvalid = isInvalid && !isWithinBounds(derate, SOLAR_BOUNDS.deratePercent);
 
   const handleRegionChange = (nextRegion: SolarRegionId) => {
     setRegionId(nextRegion);
@@ -255,9 +253,8 @@ export function SolaranlageRechner() {
             step="10"
             value={energyRaw}
             onChange={setEnergyRaw}
-            invalid={energyInvalid}
+            error={energyError}
             hint="Derselbe Tagesbedarf wie in der Batterieauslegung."
-            errorId={ERROR_ID}
             placeholder="z. B. 1000"
           />
 
@@ -309,13 +306,12 @@ export function SolaranlageRechner() {
               step="0.1"
               value={yieldRaw}
               onChange={(val) => setYieldOverride(val)}
-              invalid={yieldInvalid}
+              error={yieldError}
               hint={
                 isManualYieldMode
                   ? `Manueller Ertrag aktiv (überschreibt ${regionProfile.label} · ${MONTH_LABELS_DE[month]}: ${regionalYieldFormatted} kWh/kWp/Tag).`
                   : `Flachdach-Richtwert für ${regionProfile.label} (${regionProfile.latitudeLabel}) im ${MONTH_LABELS_DE[month]}: ${regionalYieldFormatted} kWh/kWp/Tag. Für eigene Annahmen direkt überschreiben.`
               }
-              errorId={ERROR_ID}
             />
             {isManualYieldMode && (
               <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
@@ -344,8 +340,7 @@ export function SolaranlageRechner() {
               step="5"
               value={panelRaw}
               onChange={setPanelRaw}
-              invalid={panelInvalid}
-              errorId={ERROR_ID}
+              error={panelError}
             />
 
             <CalculatorField
@@ -356,8 +351,7 @@ export function SolaranlageRechner() {
               step="5"
               value={derateRaw}
               onChange={setDerateRaw}
-              invalid={derateInvalid}
-              errorId={ERROR_ID}
+              error={derateError}
             />
           </div>
         </>
@@ -366,7 +360,6 @@ export function SolaranlageRechner() {
         <CalculatorResultPanel
           state={state}
           emptyMessage="Tagesbedarf eintragen — der Rechner nennt Modulleistung, Panelanzahl, Ladestrom und die 12-Monats-Deckung."
-          errorId={ERROR_ID}
         >
           {state.kind === 'result' && (
             <div className="space-y-4">

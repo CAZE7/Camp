@@ -193,6 +193,8 @@ import {
 } from './PlannerPhoneShell';
 import { PHONE_CHROME_QUERY, PHONE_VIEW_TESTIDS } from './PlannerPhoneShell';
 import { PHONE_CHROME_QUERY as QUERY_FROM_BREAKPOINTS } from './breakpoints';
+import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
+import { validateFinalRouting } from '../../../lib/routing/finalValidation';
 
 describe('PlannerPhoneShell — Handy-Hülle', () => {
   beforeEach(() => {
@@ -486,6 +488,45 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(within(card).getByTestId('eb-five-day-soc')).toBeInTheDocument();
+  });
+
+  it('Prüfung: rendert die Kabeltrassen-Überschrift ohne Ebenensprung als h3 unter h2', () => {
+    const report = validateFinalRouting(
+      [
+        {
+          id: 'e1',
+          source: 'a',
+          target: 'b',
+          waypoints: [
+            { x: 0, y: 70 },
+            { x: 300, y: 70 },
+          ],
+        },
+      ],
+      [
+        { id: 'a', x: 0, y: 0, width: 100, height: 100 },
+        { id: 'b', x: 200, y: 0, width: 100, height: 100 },
+      ]
+    );
+    publishCableRouteFinalValidation(report);
+    let unmount: (() => void) | undefined;
+    try {
+      ({ unmount } = render(
+        <PlannerPhoneLayer
+          view="pruefung"
+          onSelectView={vi.fn()}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+      ));
+
+      expect(screen.getByRole('heading', { level: 2, name: 'Prüfung' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 3, name: 'Kabeltrassen' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 4 })).not.toBeInTheDocument();
+    } finally {
+      unmount?.();
+      clearCableRoutes();
+    }
   });
 
   it('Prüfung: zeigt im Elektrikmodus Verdikt, nächsten Schritt und Prüfsiegel und blendet sie im Wassermodus zugunsten von Wasser-Hinweisen aus', () => {

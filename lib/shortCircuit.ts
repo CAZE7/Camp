@@ -55,7 +55,7 @@ import { COPPER_CONDUCTIVITY_MS_PER_MM2 } from './materials';
 
 import type { Node } from './domain/graph';
 import { deriveBatteryBanks, type BatteryBank, type BatteryBankModel } from './electricalGraph/batteryBank';
-import { DEFAULT_SYSTEM_VOLTAGE } from './vde-standards';
+import { DEFAULT_SYSTEM_VOLTAGE, getBaseBatteryVoltage } from './vde-standards';
 import { normalizeBatteryChemistry } from './peukert';
 
 /**
@@ -220,6 +220,17 @@ export function explicitInternalResistanceMilliOhmOf(node: Node | undefined): nu
 }
 
 /**
+ * Chemie-Referenzspannung (V) eines Blocks (`BATTERY_REFERENCE_VOLTAGE_V`),
+ * z. B. 12,0 V für AGM/Gel/Blei und 12,8 V für LiFePO4. Unbekannte oder
+ * fehlende Chemie fällt konservativ auf `DEFAULT_SYSTEM_VOLTAGE` (12,8 V) zurück.
+ */
+function referenceVoltageOf(node: Node | undefined): number {
+  const chemistry = normalizeBatteryChemistry(dataOf(node)?.chemistry);
+  if (chemistry === null) return DEFAULT_SYSTEM_VOLTAGE;
+  return BATTERY_REFERENCE_VOLTAGE_V[chemistry] ?? DEFAULT_SYSTEM_VOLTAGE;
+}
+
+/**
  * Geschätzter Innenwiderstand (mΩ) EINES Batterieblocks:
  * Datenblatt (internalResistance) schlägt Faustformel
  * RI(100 Ah, 12 V) × (100 / Kapazität(Ah)) × (U_nom / U_ref).
@@ -235,15 +246,20 @@ export function internalResistanceMilliOhmOf(node: Node | undefined): number | n
   if (capacity === null) return null;
   const chemistry = normalizeBatteryChemistry(dataOf(node)?.chemistry) ?? 'LiFePO4';
   const ri100 = BATTERY_RI_MILLIOHM_AT_100AH[chemistry] ?? BATTERY_RI_MILLIOHM_AT_100AH['LiFePO4']!;
-  const referenceVoltageV = BATTERY_REFERENCE_VOLTAGE_V[chemistry] ?? BATTERY_REFERENCE_VOLTAGE_V['LiFePO4']!;
-  const nominalVoltageV = finitePositive(dataOf(node)?.nominalVoltage) ?? referenceVoltageV;
+  const referenceVoltageV = referenceVoltageOf(node);
+  const nominalVoltageV = nominalVoltageOf(node);
   return ((ri100 * 100) / capacity) * (nominalVoltageV / referenceVoltageV);
 }
 
-/** Nennspannung des Blocks (data.nominalVoltage), sonst Systemdefault. */
+/**
+ * Nennspannung des Blocks (`data.nominalVoltage`), sonst die
+ * Chemie-Referenzspannung (`BATTERY_REFERENCE_VOLTAGE_V`: 12,0 V für
+ * AGM/Gel/Blei, 12,8 V für LiFePO4) bzw. `DEFAULT_SYSTEM_VOLTAGE` bei
+ * fehlender oder unbekannter Chemie.
+ */
 function nominalVoltageOf(node: Node | undefined): number {
   const v = finitePositive(dataOf(node)?.nominalVoltage);
-  return v ?? DEFAULT_SYSTEM_VOLTAGE;
+  return v ?? referenceVoltageOf(node);
 }
 
 /** Kurzschlussstrom (A) eines Blocks an seinen Polklemmen (U_nom / Ri). */
@@ -282,7 +298,7 @@ function resolveTargetBank(
   const batteryNodes = batteries.filter((node) => node.type === 'battery');
   if (batteryNodes.length === 0) return null;
 
-  const model = bankModel ?? deriveBatteryBanks(batteryNodes, DEFAULT_SYSTEM_VOLTAGE);
+  const model = bankModel ?? deriveBatteryBanks(batteryNodes, getBaseBatteryVoltage(batteryNodes));
   let bank: BatteryBank | undefined;
   if (bankId !== undefined) {
     bank = model.banks.find((candidate) => candidate.id === bankId);
@@ -359,9 +375,11 @@ export function bankEquivalentRiMilliOhm(
  *
  * Die Toleranz (10 mV) fängt nur die Gleitkommarepräsentation derselben
  * Nennspannung ab — sie ist keine fachliche Bandbreite. Fehlt `nominalVoltage`
- * bei einzelnen Blöcken, greift der Systemdefault (12,8 V): ein nicht
- * deklarierter Block ist nicht „gemischt", sondern undeklariert, und dafür
- * bleibt das bisherige Verhalten erhalten (Golden-Master-neutral).
+ * bei einzelnen Blöcken, greift die Chemie-Referenzspannung (12,0 V für
+ * AGM/Gel/Blei, 12,8 V für LiFePO4 bzw. Systemdefault bei unbekannter oder
+ * fehlender Chemie): ein nicht deklarierter Block derselben Chemie stimmt so
+ * mit explizit deklarierten Blöcken überein, während gemischte Chemien
+ * (z. B. 12,8 V LiFePO4 + 12,0 V AGM) weiterhin ehrlich `null` liefern.
  */
 function bankVoltage({ bank, members }: ResolvedBank): number | null {
   const voltages = members.map(nominalVoltageOf);

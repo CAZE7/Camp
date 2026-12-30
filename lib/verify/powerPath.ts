@@ -167,39 +167,46 @@ export function checkVoltageDropEdge(context: PassContext): CheckResult {
   const ruleId = 'VDR-001-voltage-drop-edge' as const;
   const events: AuditEvent[] = [];
   let evaluated = 0;
-  // BEFUND K-2b (Behebung 2026-11-06): AC-Leitungen wurden hier gar nicht
-  // geprüft — `VDR-001` filterte auf `dc`/`solar`. Eine 230-V-Leitung mit 5 %
-  // Spannungsfall erzeugte damit keinen Befund, obwohl die Anzeige sie rot
-  // markierte. Jetzt laufen beide Träger durch dieselbe Prüfung; das Budget
-  // kommt aus der Lastklasse (DC 1/3 %, AC 2 % über `voltageDropBudgetPercent`
-  // je Domäne).
+  // BEFUND K-2b (Behebung 2026-11-06) + AC-Zuleitungs-Erweiterung: AC-Leitungen
+  // werden auch zu Umschaltern (`TRANSFER_SWITCH`), Verteilern (`PASSIVE`) und
+  // Schutzorganen (`PROTECTION`) gegen das 2-%-AC-Budget geprüft; für DC/Solar
+  // bleibt der bestehende Ziel-Filter (`LOAD` / `CONVERTER`-Eingang) unverändert.
   const loadCables = sortedCables(context.graph).filter((cable) => {
     if (cable.carrier !== 'dc' && cable.carrier !== 'solar' && cable.carrier !== 'ac') return false;
     const targetBehavior = behaviorOf(context.graph, cable.to.nodeId);
+    if (cable.carrier === 'ac') {
+      return (
+        targetBehavior.kind === 'LOAD' ||
+        (targetBehavior.kind === 'CONVERTER' && cable.to.role === 'target') ||
+        targetBehavior.kind === 'TRANSFER_SWITCH' ||
+        targetBehavior.kind === 'PASSIVE' ||
+        targetBehavior.kind === 'PROTECTION'
+      );
+    }
     return (
       targetBehavior.kind === 'LOAD' || (targetBehavior.kind === 'CONVERTER' && cable.to.role === 'target')
     );
   });
   if (loadCables.length === 0) {
-    // Ohne Verbraucher oder Wandler-Eingänge gibt es kein Spannungsfallbudget zu prüfen.
+    // Ohne Verbraucher, Wandler-Eingänge oder AC-Zuleitungen gibt es kein Spannungsfallbudget zu prüfen.
     return passedCheck(ruleId, 0);
   }
 
   for (const cable of loadCables) {
     const entity = { kind: 'edge' as const, id: cable.edgeId };
     const label = `${labelOfNode(context.graph, cable.from.nodeId)} → ${labelOfNode(context.graph, cable.to.nodeId)}`;
-    const targetIsConverter = behaviorOf(context.graph, cable.to.nodeId).kind === 'CONVERTER';
+    const targetKind = behaviorOf(context.graph, cable.to.nodeId).kind;
     const drop = dropOfCable(context, cable);
     if (drop === null) {
+      const targetSubject =
+        targetKind === 'CONVERTER' ? 'Wandlers' : targetKind === 'LOAD' ? 'Verbrauchers' : 'AC-Stromkreises';
       events.push(
         auditEvent({
           ruleId,
           entity,
           kind: 'UNVERIFIABLE',
           message: `Leitung ${label}: ${missingDatum(cable)} fehlt — der Spannungsfall ist nicht bestimmbar.`,
-          autoFixRemedy: targetIsConverter
-            ? 'Länge (m), Querschnitt (mm²) und Leistung/Strom des Wandlers eintragen, damit ΔU = 2·L·I_b·ρ(T)/A gerechnet werden kann.'
-            : 'Länge (m), Querschnitt (mm²) und Leistung/Strom des Verbrauchers eintragen, damit ΔU = 2·L·I_b·ρ(T)/A gerechnet werden kann.',
+          autoFixRemedy: `Länge (m), Querschnitt (mm²) und Leistung/Strom des ${targetSubject} eintragen, damit ΔU = 2·L·I_b·ρ(T)/A gerechnet werden kann.`,
         })
       );
       continue;
@@ -248,6 +255,11 @@ export interface VoltageDropPathResult {
   totalPercent: number;
 }
 
+/** Polarität eines stromführenden 230-V-AC-Außenleiters (inkl. `positive` an AC-verfeinerten Durchführungen). */
+function isAcLinePolarity(polarity: PortRef['polarity']): boolean {
+  return polarity === 'line' || polarity === 'positive';
+}
+
 /**
  * Wählt alle zulässigen positiven DC-Ziel-Ports einer Komponente deterministisch
  * (nach `port.key` sortiert). Für Wandler (`CONVERTER`) gelten nur Eingänge
@@ -264,16 +276,33 @@ export function dcPositiveTargetPorts(component: CircuitComponent): PortRef[] {
 }
 
 /**
+ * Wählt alle zulässigen AC-Außenleiter-Ziel-Ports (`AC_LV`, `line`) einer
+ * Komponente deterministisch (nach `port.key` sortiert). Für Wandler
+ * (`CONVERTER`) gelten nur Eingänge (`role: 'target'`), niemals AC-Ausgänge
+ * (`role: 'source'`).
+ */
+export function acLineTargetPorts(component: CircuitComponent): PortRef[] {
+  const isConverter = component.behavior.kind === 'CONVERTER';
+  return [...component.ports]
+    .filter(
+      (port) =>
+        port.domain === 'AC_LV' && port.polarity === 'line' && (!isConverter || port.role === 'target')
+    )
+    .sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/**
  * Bestimmt die zulässigen Segmentursprünge für `targetPortKey` innerhalb seiner
- * strukturell erreichbaren DC-Komponente (über `series`-Kanten und positive
- * `dc`/`solar`-Leitungen, unabhängig von fehlenden Leitungsmaßen).
+ * strukturell erreichbaren DC- oder AC-Komponente (über `series`-Kanten und
+ * positive `dc`/`solar`- bzw. `line`-`ac`-Leitungen, unabhängig von fehlenden
+ * Leitungsmaßen).
  *
- * Primäre DC-Quellen (`SOURCE`, `polarity: 'positive'`) haben Vorrang vor
- * Wandlerausgängen, damit ein parallel angeschlossenes Ladegerät oder ein
- * Wechselrichter eine fehlerhafte/unvollständige Batteriezuleitung nicht
- * überbrückt. Wandler-DC-Eingänge (`role: 'target'`) werden niemals als Quelle
- * angesetzt. Nur wenn das DC-Segment keine primäre Quelle enthält, fallen
- * DC-Ausgänge von Wandlern (`outputDomain: 'DC_ELV'`, `role: 'source'`) als
+ * Primäre Quellen (`SOURCE`) haben Vorrang vor Wandlerausgängen, damit ein
+ * parallel angeschlossenes Ladegerät oder ein Wechselrichter an einem
+ * Umschalter eine fehlerhafte/unvollständige Primärzuleitung (Batterie bzw.
+ * Landstrom) nicht überbrückt. Wandler-Eingänge (`role: 'target'`) werden
+ * niemals als Quelle angesetzt. Nur wenn das Segment keine primäre Quelle
+ * enthält, fallen passende Wandlerausgänge (`role: 'source'`) als
  * Segmentursprung ein.
  */
 export function selectSegmentSources(
@@ -281,6 +310,8 @@ export function selectSegmentSources(
   portGraph: PortGraph,
   targetPortKey: string
 ): ReadonlySet<string> {
+  const targetPort = portGraph.ports.get(targetPortKey);
+  const isAcSegment = targetPort?.domain === 'AC_LV';
   const primarySources = new Set<string>();
   const converterSources = new Set<string>();
   const seen = new Set<string>([targetPortKey]);
@@ -291,7 +322,20 @@ export function selectSegmentSources(
     if (!current) continue;
 
     const port = portGraph.ports.get(current);
-    if (port && port.polarity === 'positive') {
+    if (isAcSegment) {
+      if (port && port.domain === 'AC_LV' && port.polarity === 'line') {
+        const component = context.graph.components.get(port.nodeId);
+        if (component?.behavior.kind === 'SOURCE' && component.behavior.carrier === 'ac') {
+          primarySources.add(port.key);
+        } else if (
+          component?.behavior.kind === 'CONVERTER' &&
+          port.role === 'source' &&
+          component.behavior.outputDomain === 'AC_LV'
+        ) {
+          converterSources.add(port.key);
+        }
+      }
+    } else if (port && port.polarity === 'positive') {
       const component = context.graph.components.get(port.nodeId);
       if (component?.behavior.kind === 'SOURCE') {
         primarySources.add(port.key);
@@ -311,8 +355,13 @@ export function selectSegmentSources(
         if (edge.kind !== 'cable' || !edge.cableId) continue;
         const cable = context.graph.cableById.get(edge.cableId);
         if (!cable) continue;
-        if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
-        if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
+        if (isAcSegment) {
+          if (cable.carrier !== 'ac') continue;
+          if (!isAcLinePolarity(cable.from.polarity) || !isAcLinePolarity(cable.to.polarity)) continue;
+        } else {
+          if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
+          if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
+        }
       }
       seen.add(edge.to);
       queue.push(edge.to);
@@ -332,12 +381,12 @@ function bestPathTo(
   portGraph: PortGraph,
   targetPortKey: string
 ): VoltageDropPathResult | null {
-  // Versorgungspfad = PLUSpotential von der primären DC-Quelle (bzw. in einem
-  // reinen Wandlersegment vom DC-Wandlerausgang) bis zur Last; Wandler-Eingänge
-  // wirken niemals als Quelle. Der Rückweg steckt im Round-Trip-Faktor 2 von
-  // `dropOfCable` — ein Pfad über Minus-/Masseleitungen würde ihn doppelt
-  // zählen und die Summe zudem kleiner rechnen (Minusleitung ohne
-  // Laststromabfall am Gerät).
+  // Versorgungspfad = PLUSpotential (DC) bzw. Außenleiter L (AC) von der
+  // primären Quelle (bzw. in einem reinen Wandlersegment vom Wandlerausgang)
+  // bis zur Last; Wandler-Eingänge wirken niemals als Quelle. Der Rückweg
+  // steckt im Round-Trip-Faktor 2 von `dropOfCable` — ein Pfad über Minus-/
+  // Neutral- oder Masseleitungen würde ihn doppelt zählen.
+  const isAcSegment = portGraph.ports.get(targetPortKey)?.domain === 'AC_LV';
   const sources = selectSegmentSources(context, portGraph, targetPortKey);
   if (sources.size === 0) return null;
 
@@ -370,8 +419,13 @@ function bestPathTo(
         if (!edge.cableId) continue;
         const cable = context.graph.cableById.get(edge.cableId);
         if (!cable) continue;
-        if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
-        if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
+        if (isAcSegment) {
+          if (cable.carrier !== 'ac') continue;
+          if (!isAcLinePolarity(cable.from.polarity) || !isAcLinePolarity(cable.to.polarity)) continue;
+        } else {
+          if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
+          if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
+        }
         const drop = dropOfCable(context, cable);
         if (drop === null) continue; // Datenlücke: Kante ist nicht traversierbar
         nextKey = edge.to;
@@ -401,24 +455,11 @@ function bestPathTo(
   return { steps, totalPercent: best.get(targetPortKey) ?? 0 };
 }
 
-/**
- * Ermittelt den günstigsten vollständigen DC-/Solar-Pluspfad (kleinster ΔU)
- * zu einer Komponente über alle ihre zulässigen positiven DC-Ziel-Ports
- * (`dcPositiveTargetPorts`).
- *
- * Liefert `null`, wenn die Komponente unbekannt ist, keine passenden Ziel-Ports
- * besitzt oder kein vollständiger Versorgungspfad existiert.
- */
-export function findLowestDropPathToComponent(
+function findLowestDropPathForPorts(
   context: PassContext,
   portGraph: PortGraph,
-  nodeId: string
+  targetPorts: readonly PortRef[]
 ): VoltageDropPathResult | null {
-  const component = context.graph.components.get(nodeId);
-  if (!component) return null;
-  const targetPorts = dcPositiveTargetPorts(component);
-  if (targetPorts.length === 0) return null;
-
   let best: VoltageDropPathResult | null = null;
   for (const port of targetPorts) {
     const candidate = bestPathTo(context, portGraph, port.key);
@@ -430,21 +471,45 @@ export function findLowestDropPathToComponent(
   return best;
 }
 
+/**
+ * Ermittelt den günstigsten vollständigen DC-/Solar-Pluspfad oder
+ * AC-Außenleiterpfad (kleinster ΔU) zu einer Komponente über ihre zulässigen
+ * Ziel-Ports (`dcPositiveTargetPorts` / `acLineTargetPorts`).
+ *
+ * Mit optionalem `domain` wird gezielt nur die angegebene Domäne (`DC_ELV` oder
+ * `AC_LV`) durchsucht, damit Kombi-Wandler mit beiden Eingängen eindeutig
+ * aufgelöst werden.
+ *
+ * Liefert `null`, wenn die Komponente unbekannt ist, keine passenden Ziel-Ports
+ * besitzt oder kein vollständiger Versorgungspfad existiert.
+ */
+export function findLowestDropPathToComponent(
+  context: PassContext,
+  portGraph: PortGraph,
+  nodeId: string,
+  domain?: 'DC_ELV' | 'AC_LV'
+): VoltageDropPathResult | null {
+  const component = context.graph.components.get(nodeId);
+  if (!component) return null;
+  const targetPorts =
+    domain === 'DC_ELV'
+      ? dcPositiveTargetPorts(component)
+      : domain === 'AC_LV'
+        ? acLineTargetPorts(component)
+        : [...dcPositiveTargetPorts(component), ...acLineTargetPorts(component)];
+  if (targetPorts.length === 0) return null;
+
+  return findLowestDropPathForPorts(context, portGraph, targetPorts);
+}
+
 export function checkVoltageDropPath(context: PassContext): CheckResult {
   const ruleId = 'VDR-002-voltage-drop-path' as const;
   const events: AuditEvent[] = [];
   let evaluated = 0;
   const portGraph = buildPortGraph(context.graph);
 
-  // Nur DC-/Solar-Verbraucher und Wandler mit DC-Eingang: Das ΔU-Budget dieses
-  // Modells ist eine DC-Auslegungsvorgabe; die 230-V-Seite hat eigene Regeln (RCD-005).
   const loads = [...context.graph.components.values()]
-    .filter(
-      (component) =>
-        component.behavior.kind === 'LOAD' ||
-        (component.behavior.kind === 'CONVERTER' && component.behavior.inputDomain === 'DC_ELV')
-    )
-    .filter((component) => component.ports.some((port) => port.domain === 'DC_ELV'))
+    .filter((component) => component.behavior.kind === 'LOAD' || component.behavior.kind === 'CONVERTER')
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   if (loads.length === 0) return passedCheck(ruleId, 0);
 
@@ -453,78 +518,91 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
     const label = labelOfNode(context.graph, load.nodeId);
     const isConverter = load.behavior.kind === 'CONVERTER';
     const subject = isConverter ? 'Wandler' : 'Verbraucher';
-    const targetPorts = dcPositiveTargetPorts(load);
-    if (targetPorts.length === 0) continue;
 
-    const best = findLowestDropPathToComponent(context, portGraph, load.nodeId);
+    // Kombi-Wechselrichter, Powerstations und Elektroblocks können sowohl
+    // DC_ELV- als auch AC_LV-Eingänge besitzen — jede verbundene Domäne wird
+    // getrennt mit ihrem eigenen Budget geprüft, ohne DC- und AC-Kanten zu mischen.
+    const domainTargets: ReadonlyArray<{
+      carrier: 'ac' | undefined;
+      ports: PortRef[];
+    }> = [
+      { carrier: undefined, ports: dcPositiveTargetPorts(load) },
+      { carrier: 'ac', ports: acLineTargetPorts(load) },
+    ];
 
-    if (!best) {
-      events.push(
-        auditEvent({
-          ruleId,
-          entity,
-          kind: 'UNVERIFIABLE',
-          message: `${subject} ${label}: kein vollständig bekannter Versorgungspfad — mindestens eine Leitung auf dem Weg hat keine Länge/keinen Querschnitt/keinen Strom.`,
-          autoFixRemedy: isConverter
-            ? 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Wandler vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.'
-            : 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Verbraucher vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.',
-        })
-      );
-      continue;
-    }
+    for (const { carrier, ports } of domainTargets) {
+      if (ports.length === 0) continue;
 
-    if (best.steps.length === 0) continue; // Verbraucher sitzt direkt an der Quelle: kein Pfadbudget
-    evaluated += 1;
-    const loadClass = loadClassAt(context.graph, load.nodeId);
-    const budget = voltageDropBudgetPercent(loadClass);
-    if (best.totalPercent > budget + 1e-9) {
-      const path = [
-        labelOfNode(context.graph, best.steps[0]?.cable.from.nodeId ?? load.nodeId),
-        ...best.steps.map((step) => labelOfNode(context.graph, step.cable.to.nodeId)),
-      ];
-      events.push(
-        auditEvent({
-          ruleId,
-          entity,
-          severity: severityForDrop(best.totalPercent),
-          calculatedValue: best.totalPercent,
-          allowedLimit: budget,
-          unit: '%',
-          message: `${subject} ${label}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
-          autoFixRemedy: `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
-            .slice()
-            .sort((a, b) => b.dropPercent - a.dropPercent)
-            .map((step) => step.cable.edgeId)
-            .join(', ')}) ODER Leitungsweg verkürzen ODER Last reduzieren.`,
-          // BEFUND T-2: Der Pfadwert ist die Summe der Einzelbeiträge; der
-          // Rechenweg je Kante steht daneben, damit die Summe nachprüfbar ist.
-          details: {
-            voltageDropTrace: {
-              // Der Pfadwert ist eine Summe; die Einzelwerte stehen daneben,
-              // damit die Summe nachvollziehbar bleibt (Betriebsstrom,
-              // Leitungslänge) bzw. der engste Querschnitt als Engstelle
-              // benannt ist. `nominalV` ist die Bezugsspannung des
-              // Verbrauchers; ΔU ergibt sich aus Prozent × U_n.
-              currentA: best.steps.reduce((sum, step) => sum + (step.cable.currentA ?? 0), 0),
-              lengthM: best.steps.reduce((sum, step) => sum + (step.cable.lengthM ?? 0), 0),
-              crossSectionMm2: best.steps.reduce(
-                (min, step) => Math.min(min, step.cable.crossSectionMm2 ?? Number.POSITIVE_INFINITY),
-                Number.POSITIVE_INFINITY
-              ),
-              currentPathFactor: 2,
-              resistivityOhmMm2PerM: copperResistivityAt(context.options.voltageDropTemperatureC),
-              conductorTemperatureC: context.options.voltageDropTemperatureC,
-              dropV:
-                (best.totalPercent *
-                  nominalVoltageOfCable(best.steps[0]!.cable, context.graph.systemVoltageV)) /
-                100,
-              nominalV: nominalVoltageOfCable(best.steps[0]!.cable, context.graph.systemVoltageV),
-              lengthIsAssumption: best.steps.some((step) => step.cable.lengthIsAssumption === true),
+      const best = findLowestDropPathForPorts(context, portGraph, ports);
+
+      if (!best) {
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            kind: 'UNVERIFIABLE',
+            message: `${subject} ${label}: kein vollständig bekannter Versorgungspfad — mindestens eine Leitung auf dem Weg hat keine Länge/keinen Querschnitt/keinen Strom.`,
+            autoFixRemedy: isConverter
+              ? 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Wandler vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.'
+              : 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Verbraucher vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.',
+          })
+        );
+        continue;
+      }
+
+      if (best.steps.length === 0) continue; // Verbraucher sitzt direkt an der Quelle: kein Pfadbudget
+      evaluated += 1;
+      const loadClass = loadClassAt(context.graph, load.nodeId);
+      const budget = voltageDropBudgetPercent(loadClass, carrier);
+      if (best.totalPercent > budget + 1e-9) {
+        const path = [
+          labelOfNode(context.graph, best.steps[0]?.cable.from.nodeId ?? load.nodeId),
+          ...best.steps.map((step) => labelOfNode(context.graph, step.cable.to.nodeId)),
+        ];
+        events.push(
+          auditEvent({
+            ruleId,
+            entity,
+            severity: severityForDrop(best.totalPercent),
+            calculatedValue: best.totalPercent,
+            allowedLimit: budget,
+            unit: '%',
+            message: `${subject} ${label}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
+            autoFixRemedy: `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
+              .slice()
+              .sort((a, b) => b.dropPercent - a.dropPercent)
+              .map((step) => step.cable.edgeId)
+              .join(', ')}) ODER Leitungsweg verkürzen ODER Last reduzieren.`,
+            // BEFUND T-2: Der Pfadwert ist die Summe der Einzelbeiträge; der
+            // Rechenweg je Kante steht daneben, damit die Summe nachprüfbar ist.
+            details: {
+              voltageDropTrace: {
+                // Der Pfadwert ist eine Summe; die Einzelwerte stehen daneben,
+                // damit die Summe nachvollziehbar bleibt (Betriebsstrom,
+                // Leitungslänge) bzw. der engste Querschnitt als Engstelle
+                // benannt ist. `nominalV` ist die Bezugsspannung des
+                // Verbrauchers; ΔU ergibt sich aus Prozent × U_n.
+                currentA: best.steps.reduce((sum, step) => sum + (step.cable.currentA ?? 0), 0),
+                lengthM: best.steps.reduce((sum, step) => sum + (step.cable.lengthM ?? 0), 0),
+                crossSectionMm2: best.steps.reduce(
+                  (min, step) => Math.min(min, step.cable.crossSectionMm2 ?? Number.POSITIVE_INFINITY),
+                  Number.POSITIVE_INFINITY
+                ),
+                currentPathFactor: 2,
+                resistivityOhmMm2PerM: copperResistivityAt(context.options.voltageDropTemperatureC),
+                conductorTemperatureC: context.options.voltageDropTemperatureC,
+                dropV:
+                  (best.totalPercent *
+                    nominalVoltageOfCable(best.steps[0]!.cable, context.graph.systemVoltageV)) /
+                  100,
+                nominalV: nominalVoltageOfCable(best.steps[0]!.cable, context.graph.systemVoltageV),
+                lengthIsAssumption: best.steps.some((step) => step.cable.lengthIsAssumption === true),
+              },
             },
-          },
-          counterexample: path,
-        })
-      );
+            counterexample: path,
+          })
+        );
+      }
     }
   }
 
