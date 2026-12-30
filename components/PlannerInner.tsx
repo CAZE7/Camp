@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { ReactFlowProvider } from '@xyflow/react';
 import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
@@ -25,6 +25,7 @@ import {
   type PhoneView,
 } from './planner/ui/PlannerPhoneShell';
 import { PhoneCanvasTools } from './planner/ui/PhoneCanvasTools';
+import { queryElementByTestId, usePhoneSheetFocus } from './planner/ui/usePhoneSheetFocus';
 
 import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
@@ -249,6 +250,13 @@ function tryFocusStableElement(element: HTMLElement | null): boolean {
   if (!element || !element.isConnected || element.closest('[inert]')) return false;
   element.focus({ preventScroll: true });
   return document.activeElement === element;
+}
+
+function captureActiveTriggerTestId(): string | null {
+  if (typeof document === 'undefined') return null;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return null;
+  return active.getAttribute('data-testid');
 }
 
 function restoreFocusAfterSizingHandoff(preferredNodeIds: readonly string[] = []): void {
@@ -674,7 +682,16 @@ function PlannerShell() {
 
   const canvasSearchOpenRef = useRef(false);
   const kabelplanTriggerRef = useRef<HTMLElement | null>(null);
+  const kabelplanTriggerTestIdRef = useRef<string | null>(null);
   const shouldRestoreKabelplanFocusRef = useRef(false);
+  const sidebarSlotRef = useRef<HTMLDivElement>(null);
+  const inspectorPanelRef = useRef<HTMLElement>(null);
+  const catalogTriggerTestIdRef = useRef<string | null>(null);
+  const inspectorTriggerTestIdRef = useRef<string | null>(null);
+  const phoneChromeRef = useRef(phoneChrome);
+  const sheetOpenRef = useRef(false);
+  const phoneKabelplanOpenRef = useRef(false);
+  const expertOpenRef = useRef(false);
 
   useEffect(() => {
     const onSearchState = (event: Event) => {
@@ -751,6 +768,15 @@ function PlannerShell() {
           state.setFocusMode(false);
           return;
         }
+        if (
+          phoneChromeRef.current &&
+          (sheetOpenRef.current || phoneKabelplanOpenRef.current || expertOpenRef.current)
+        ) {
+          // Auf dem Handy übernehmen `usePhoneSheetFocus` (Katalog, Detail,
+          // Kabelplan) und `ExpertPanelDrawer` das Escape-Schließen inklusive
+          // Fokus-Rückkehr — auch wenn der Fokus in einem Eingabefeld liegt.
+          return;
+        }
         if (state.isKabelplanOpen && state.viewMode === 'electric' && state.planView !== 'circuits') {
           event.preventDefault();
           const drawerEl = document.querySelector('[data-testid="kabelplan-drawer"]');
@@ -804,6 +830,7 @@ function PlannerShell() {
     // auf nur das neue Bauteil zu überschreiben.
     if (phoneChrome) {
       skipNextPhoneFocusRef.current = true;
+      inspectorTriggerTestIdRef.current = null;
     }
     setActiveTab(phoneChrome ? 'inspector' : 'canvas');
   };
@@ -815,7 +842,11 @@ function PlannerShell() {
    */
   const [expertOpen, setExpertOpen] = useState(false);
 
-  const closePanels = () => setActiveTab('canvas');
+  const closePanels = useCallback(() => setActiveTab('canvas'), []);
+  const closePhoneInspector = useCallback(() => {
+    setInspectorOpen(false);
+    setActiveTab('canvas');
+  }, [setInspectorOpen]);
 
   /**
    * Handy: Katalog und Detail sind volle Ebenen über der Ansicht.
@@ -829,12 +860,13 @@ function PlannerShell() {
    */
   const openPhoneCatalog = () => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
+    catalogTriggerTestIdRef.current = captureActiveTriggerTestId();
     setExpertOpen(false);
     setActiveTab('sidebar');
     usePlannerStore.getState().setSidebarOpen(true);
-    window.requestAnimationFrame(() => document.getElementById('component-search')?.focus());
   };
   const openPhoneDetail = () => {
+    inspectorTriggerTestIdRef.current = captureActiveTriggerTestId();
     setExpertOpen(false);
     setActiveTab('inspector');
     usePlannerStore.getState().setInspectorOpen(true);
@@ -842,6 +874,7 @@ function PlannerShell() {
 
   useEffect(() => {
     const openEdgeEndpoints = () => {
+      inspectorTriggerTestIdRef.current = captureActiveTriggerTestId();
       setExpertOpen(false);
       setActiveTab('inspector');
       usePlannerStore.getState().setInspectorOpen(true);
@@ -870,12 +903,15 @@ function PlannerShell() {
   useEffect(() => {
     const openCatalog = () => {
       if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
+      catalogTriggerTestIdRef.current = captureActiveTriggerTestId();
       setExpertOpen(false);
       setActiveTab('sidebar');
       usePlannerStore.getState().setSidebarOpen(true);
-      window.requestAnimationFrame(() => {
-        document.getElementById('component-search')?.focus();
-      });
+      if (!phoneChromeRef.current) {
+        window.requestAnimationFrame(() => {
+          document.getElementById('component-search')?.focus();
+        });
+      }
     };
     window.addEventListener('planner-open-catalog', openCatalog);
     return () => window.removeEventListener('planner-open-catalog', openCatalog);
@@ -935,26 +971,52 @@ function PlannerShell() {
   const phoneKabelplanOpen = phoneChrome && canShowKabelplan;
   const prevCanShowKabelplanRef = useRef(canShowKabelplan);
 
+  useLayoutEffect(() => {
+    phoneChromeRef.current = phoneChrome;
+    sheetOpenRef.current = sheetOpen;
+    phoneKabelplanOpenRef.current = phoneKabelplanOpen;
+    expertOpenRef.current = expertOpen;
+  }, [phoneChrome, sheetOpen, phoneKabelplanOpen, expertOpen]);
+
+  usePhoneSheetFocus({
+    open: phoneChrome && effectiveActiveTab === 'sidebar',
+    sheetRef: sidebarSlotRef,
+    initialFocusTarget: '#component-search',
+    onClose: closePanels,
+    returnFocusTo: () => queryElementByTestId(catalogTriggerTestIdRef.current),
+  });
+
+  usePhoneSheetFocus({
+    open: phoneChrome && effectiveActiveTab === 'inspector',
+    sheetRef: inspectorPanelRef,
+    onClose: closePhoneInspector,
+    returnFocusTo: () => queryElementByTestId(inspectorTriggerTestIdRef.current),
+  });
+
   useEffect(() => {
     const wasOpen = prevCanShowKabelplanRef.current;
     prevCanShowKabelplanRef.current = canShowKabelplan;
 
     if (canShowKabelplan && !wasOpen) {
       const activeEl = document.activeElement;
-      if (activeEl instanceof HTMLElement && activeEl.getAttribute('data-testid') === 'action-kabelplan') {
+      const activeTestId = activeEl instanceof HTMLElement ? activeEl.getAttribute('data-testid') : null;
+      if (activeEl instanceof HTMLElement && activeTestId === 'action-kabelplan') {
         kabelplanTriggerRef.current = activeEl;
       } else {
         kabelplanTriggerRef.current = null;
       }
+      kabelplanTriggerTestIdRef.current = activeTestId ?? (phoneChrome ? 'action-kabelplan' : null);
       shouldRestoreKabelplanFocusRef.current = false;
       return;
     }
 
     if (!canShowKabelplan && wasOpen && shouldRestoreKabelplanFocusRef.current) {
       shouldRestoreKabelplanFocusRef.current = false;
-      restoreKabelplanTriggerFocus(kabelplanTriggerRef);
+      if (!phoneChrome) {
+        restoreKabelplanTriggerFocus(kabelplanTriggerRef, kabelplanTriggerTestIdRef.current);
+      }
     }
-  }, [canShowKabelplan]);
+  }, [canShowKabelplan, phoneChrome]);
   const activeDomainList = usePlannerStore((state) => state.activeDomains);
   const toggleDomain = usePlannerStore((state) => state.toggleDomain);
   const activeDomains = useMemo(() => new Set(activeDomainList), [activeDomainList]);
@@ -1131,6 +1193,8 @@ function PlannerShell() {
             Desktop) setzt das einklappbare Panel selbst, damit „eingeklappt“
             auch wirklich 0 px Spaltenbreite bedeutet. */}
         <div
+          ref={sidebarSlotRef}
+          tabIndex={phoneChrome ? -1 : undefined}
           data-testid="planner-sidebar-slot"
           className={`min-h-0 w-full flex-1 md:flex md:w-fit md:flex-none ${
             effectiveActiveTab === 'sidebar'
@@ -1229,9 +1293,7 @@ function PlannerShell() {
               <DynamicKabelplanDrawer
                 phoneSheet
                 returnFocusRef={kabelplanTriggerRef}
-                onClose={() => {
-                  shouldRestoreKabelplanFocusRef.current = true;
-                }}
+                returnFocusTestIdRef={kabelplanTriggerTestIdRef}
                 onSelectRowMobile={() => {
                   setKabelplanOpen?.(false);
                   setPhoneView('schaltplan');
@@ -1295,8 +1357,10 @@ function PlannerShell() {
         )}
 
         <aside
+          ref={inspectorPanelRef}
           id="inspector-panel"
           data-testid="inspector-panel"
+          tabIndex={phoneChrome ? -1 : undefined}
           className={inspectorClass}
           aria-label="Eigenschaften"
         >

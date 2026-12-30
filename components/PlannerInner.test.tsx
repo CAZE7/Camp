@@ -37,7 +37,12 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('./planner/PlannerSidebar', () => ({
-  PlannerSidebar: () => <div data-testid="planner-sidebar">PlannerSidebar</div>,
+  PlannerSidebar: () => (
+    <div data-testid="planner-sidebar">
+      PlannerSidebar
+      <input id="component-search" data-testid="sidebar-search" type="search" />
+    </div>
+  ),
 }));
 vi.mock('./planner/PlannerInspector', () => ({
   PlannerInspector: () => <div data-testid="planner-inspector">PlannerInspector</div>,
@@ -117,10 +122,21 @@ vi.mock('./planner/ui/PlannerPhoneShell', () => ({
   // keine Ansicht. Der Stub hält denselben Vertrag.
   // Die echte Ebene rendert NUR die Ansicht — den Meldungsplatz nicht mehr
   // (er liegt einmal in der Hülle). Der Stub hält denselben Vertrag.
-  PlannerPhoneLayer: ({ view, onOpenCatalog }: { view: string; onOpenCatalog?: () => void }) => (
+  PlannerPhoneLayer: ({
+    view,
+    onOpenCatalog,
+    onOpenDetail,
+  }: {
+    view: string;
+    onOpenCatalog?: () => void;
+    onOpenDetail?: () => void;
+  }) => (
     <div data-testid="planner-phone-view" data-phone-view={view}>
       <button type="button" data-testid="mock-phone-open-catalog" onClick={() => onOpenCatalog?.()}>
         Katalog öffnen
+      </button>
+      <button type="button" data-testid="phone-part-bat-1" onClick={() => onOpenDetail?.()}>
+        Batterie
       </button>
     </div>
   ),
@@ -1768,6 +1784,67 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
     } finally {
       canvasTarget.remove();
       dialog.remove();
+    }
+  });
+
+  it('fokussiert auf dem Handy Katalog (#component-search) und Detail (#inspector-panel), schließt beide per Escape auch aus Eingabefeldern und gibt den Fokus an den Auslöser zurück', () => {
+    viewportMock.phone = true;
+    try {
+      render(<PlannerInner />);
+
+      // 1. Katalog öffnen -> Fokus landet in #component-search
+      const catalogTrigger = screen.getByTestId('mock-phone-open-catalog');
+      catalogTrigger.focus();
+      fireEvent.click(catalogTrigger);
+
+      const searchInput = document.getElementById('component-search');
+      expect(searchInput).not.toBeNull();
+      expect(document.activeElement).toBe(searchInput);
+
+      // Escape aus #component-search schließt den Katalog und gibt den Fokus an den Auslöser zurück
+      fireEvent.keyDown(searchInput!, { key: 'Escape', bubbles: true });
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('mock-phone-open-catalog'));
+
+      // 2. Detail-Inspector öffnen -> Fokus landet sofort auf #inspector-panel
+      const partTrigger = screen.getByTestId('phone-part-bat-1');
+      partTrigger.focus();
+      fireEvent.click(partTrigger);
+
+      const inspectorPanel = screen.getByTestId('inspector-panel');
+      expect(inspectorPanel).toHaveAttribute('tabindex', '-1');
+      expect(document.activeElement).toBe(inspectorPanel);
+
+      // Offener modaler Dialog blockiert das Schließen des darunterliegenden Handy-Blatts per Escape
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'inspector');
+      } finally {
+        modal.remove();
+      }
+
+      // Escape schließt Detail und gibt den Fokus an phone-part-bat-1 zurück
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('phone-part-bat-1'));
+
+      // Schließen-Button im Detail-Inspector gibt den Fokus ebenfalls an phone-part-bat-1 zurück
+      const refreshedPartTrigger = screen.getByTestId('phone-part-bat-1');
+      refreshedPartTrigger.focus();
+      fireEvent.click(refreshedPartTrigger);
+      expect(document.activeElement).toBe(screen.getByTestId('inspector-panel'));
+
+      const closeInspectorBtn = screen.getByRole('button', { name: 'Eigenschaften schließen' });
+      closeInspectorBtn.focus();
+      fireEvent.click(closeInspectorBtn);
+      expect(screen.getByTestId('planner-shell')).toHaveAttribute('data-active-tab', 'canvas');
+      expect(document.activeElement).toBe(screen.getByTestId('phone-part-bat-1'));
+    } finally {
+      viewportMock.phone = false;
     }
   });
 });
