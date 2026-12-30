@@ -614,6 +614,45 @@ describe('InverterInspector — AUD-005 Gleichzeitigkeit ist eine Überlast-Prü
     expect(screen.getByTestId('inverter-concurrent-surge').textContent).toContain('1750 W');
     expect(screen.getByTestId('inverter-concurrent-surge').textContent).toContain('ungeprüft');
   });
+
+  it('zeigt eine kritische Dauerlast-Warnkarte unabhängig von der Spitzenleistung und nutzt watts-Fallback', () => {
+    const { rerender } = render(
+      <InverterInspector
+        node={{
+          id: 'inv-legacy',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { label: 'Legacy Inverter', watts: 1500, surgePower: 4000, concurrentDevices: ['a', 'b'] },
+        }}
+        nodes={[acConsumer('a', 1000), acConsumer('b', 800)]}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    const wattsReadout = screen.getByTestId('inverter-concurrent-watts');
+    expect(wattsReadout.textContent).toContain('1800 W');
+    expect(wattsReadout.textContent).toContain('1500 W');
+    expect(wattsReadout.querySelector('strong')?.className).toContain('text-signal');
+    const warning = screen.getByTestId('inverter-continuous-overload-warning');
+    expect(warning.className).toContain('warn-card-critical');
+    expect(warning.textContent).toContain('1800 W');
+    expect(warning.textContent).toContain('1500 W');
+
+    rerender(
+      <InverterInspector
+        node={{
+          id: 'inv-legacy',
+          type: 'inverter',
+          position: { x: 0, y: 0 },
+          data: { label: 'Legacy Inverter', watts: 1500, surgePower: 4000, concurrentDevices: ['a'] },
+        }}
+        nodes={[acConsumer('a', 1000), acConsumer('b', 800)]}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('inverter-continuous-overload-warning')).not.toBeInTheDocument();
+  });
 });
 
 describe('PowerstationInspector — Gleichzeitige 230-V-Verbraucher & Anlaufspitze', () => {
@@ -679,6 +718,75 @@ describe('PowerstationInspector — Gleichzeitige 230-V-Verbraucher & Anlaufspit
     // Abwählen entfernt den Verbraucher aus concurrentDevices
     fireEvent.click(screen.getByLabelText(/Kaffeemaschine/i));
     expect(onUpdateNodeData).toHaveBeenLastCalledWith('ps-1', { concurrentDevices: ['ac-comp'] });
+  });
+
+  it('zeigt eine kritische Dauerlast-Warnkarte auch wenn die Spitzenleistung nicht überschritten ist', () => {
+    const consumerNodes = [
+      acConsumer('ac-kettle', 'Wasserkocher', 1200, 'resistive'),
+      acConsumer('ac-coffee', 'Kaffeemaschine', 1000, 'resistive'),
+    ];
+
+    const { rerender } = render(
+      <PowerstationInspector
+        node={powerstation({
+          continuousPower: 1800,
+          surgePower: 3600,
+          concurrentDevices: ['ac-kettle', 'ac-coffee'],
+        })}
+        nodes={consumerNodes}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    // Dauerlast: 2200 W > 1800 W, Anlaufspitze: 2200 W <= 3600 W
+    const wattsReadout = screen.getByTestId('powerstation-concurrent-watts');
+    expect(wattsReadout.textContent).toContain('2200 W');
+    expect(wattsReadout.textContent).toContain('1800 W');
+    expect(wattsReadout.querySelector('strong')?.className).toContain('text-signal');
+
+    const warning = screen.getByTestId('powerstation-continuous-overload-warning');
+    expect(warning.className).toContain('warn-card-critical');
+    expect(warning.textContent).toContain('2200 W');
+    expect(warning.textContent).toContain('1800 W');
+    expect(screen.queryByText(/überschreitet die Spitzenleistung der Powerstation/i)).not.toBeInTheDocument();
+
+    // Innerhalb der Dauerleistung verschwindet die Warnkarte
+    rerender(
+      <PowerstationInspector
+        node={powerstation({
+          continuousPower: 1800,
+          surgePower: 3600,
+          concurrentDevices: ['ac-kettle'],
+        })}
+        nodes={consumerNodes}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('powerstation-continuous-overload-warning')).not.toBeInTheDocument();
+  });
+
+  it('nutzt den watts-Fallback für die Dauerlast-Prüfung bei Legacy-Powerstations', () => {
+    const consumerNodes = [acConsumer('ac-kettle', 'Wasserkocher', 1600, 'resistive')];
+    render(
+      <PowerstationInspector
+        node={{
+          id: 'ps-legacy',
+          type: 'powerstation',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Alte Powerstation',
+            watts: 1200,
+            concurrentDevices: ['ac-kettle'],
+          },
+        }}
+        nodes={consumerNodes}
+        onUpdateNodeData={vi.fn()}
+      />
+    );
+
+    const warning = screen.getByTestId('powerstation-continuous-overload-warning');
+    expect(warning.textContent).toContain('1600 W');
+    expect(warning.textContent).toContain('1200 W');
   });
 });
 

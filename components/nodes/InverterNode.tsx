@@ -9,6 +9,7 @@ import { NodeSymbol } from './NodeSymbol';
 import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency';
+import { evaluateAcConverterContinuousOverload } from '../../lib/inverterSizing';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
 
@@ -32,24 +33,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
     [configuredDcVoltage, nodes]
   );
 
-  const overloadStats = useMemo(() => {
-    const concurrentDevices = data.concurrentDevices || [];
-    const continuousPower = data.continuousPower || 0;
-
-    let totalWatts = 0;
-    const deviceSet = new Set(concurrentDevices);
-    nodes.forEach((n) => {
-      if (n.type === 'consumer230v' && deviceSet.has(n.id)) {
-        totalWatts += n.data?.watts || 0;
-      }
-    });
-
-    return {
-      isOverloaded: continuousPower > 0 && totalWatts > continuousPower,
-      totalWatts,
-      continuousPower,
-    };
-  }, [nodes, data.concurrentDevices, data.continuousPower]);
+  const overloadStats = useMemo(() => evaluateAcConverterContinuousOverload({ data }, nodes), [data, nodes]);
 
   const chargerAmps =
     typeof data.chargerAmps === 'number' && Number.isFinite(data.chargerAmps) && data.chargerAmps > 0
@@ -128,7 +112,7 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         <div>{formatNumberDe(dcInputVoltage)} V Eingang / 230 V Ausgang</div>
         {showAcIn && <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>}
         <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
-        {overloadStats.continuousPower > 0 && (
+        {overloadStats.continuousPower !== null && (
           <div>Leistung: {formatNumberDe(overloadStats.continuousPower)} W</div>
         )}
         <div
@@ -144,13 +128,13 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       </div>
 
-      {overloadStats.isOverloaded && (
+      {overloadStats.isOverloaded && overloadStats.continuousPower !== null && (
         // AUD-005: Der Badge rechnete mit der AUSWAHL „gleichzeitige Nutzung",
         // sprach aber von „angeschlossenen" Geräten. Kabel und Schutz werden
         // für die volle Insel ausgelegt — der Text trennt das jetzt sauber.
         <div
           className="mt-2 rounded bg-destructive p-1 text-center text-xs leading-tight font-bold text-on-signal"
-          title={`Gleichzeitig ausgewählt: ${overloadStats.totalWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
+          title={`Gleichzeitig ausgewählt: ${overloadStats.selectedWatts} W · Dauerleistung: ${overloadStats.continuousPower} W`}
         >
           Überlastung! Zu schwach für die gleichzeitig ausgewählten Geräte.
         </div>

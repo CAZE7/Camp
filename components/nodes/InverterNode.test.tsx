@@ -86,6 +86,17 @@ describe('InverterNode Component', () => {
     expect(mainDiv.className).toContain('bg-warn-critical-bg');
   });
 
+  it('uses watts fallback when continuousPower is omitted', () => {
+    vi.mocked(useNodes).mockReturnValue([
+      { id: 'c1', type: 'consumer230v', data: { watts: 1800 }, position: { x: 0, y: 0 } },
+    ]);
+    const { container } = render(<InverterNode id="1" data={{ watts: 1200, concurrentDevices: ['c1'] }} />);
+    expect(screen.getByText('Leistung: 1.200 W')).toBeInTheDocument();
+    expect(screen.getByText(/Überlastung!/)).toBeInTheDocument();
+    const mainDiv = container.firstChild as HTMLElement;
+    expect(mainDiv.className).toContain('node-card--error de-node-card--error');
+  });
+
   it('applies selected styling and overload styling together correctly', () => {
     vi.mocked(useNodes).mockReturnValue([
       { id: 'c1', type: 'consumer230v', data: { watts: 2000 }, position: { x: 0, y: 0 } },
