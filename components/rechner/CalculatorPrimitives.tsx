@@ -153,7 +153,7 @@ export function CalculatorField({
         </p>
       )}
       {error && (
-        <p id={resolvedErrorId} className="caption-xs font-medium text-signal">
+        <p id={resolvedErrorId} role="alert" className="caption-xs font-medium text-signal">
           {error}
         </p>
       )}

@@ -687,6 +687,7 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
     fireEvent.change(ah, { target: { value: '10' } });
     const ahError = container.querySelector<HTMLElement>('#ladebooster-kapazitaet-fehler');
     expect(ahError).toBeInTheDocument();
+    expect(ahError).toHaveAttribute('role', 'alert');
     expect(ahError?.textContent).toContain('zwischen 50 und 1.200 Ah');
     expect(screen.getByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')).toBeInTheDocument();
     expect(screen.getByText('90-A-Klasse')).toBeInTheDocument();
@@ -700,6 +701,8 @@ describe('ARIA-Fehlerzustände in allen fünf Rechnern', () => {
 
     fireEvent.change(hours, { target: { value: '0' } });
     fireEvent.change(alternator, { target: { value: '500' } });
+    expect(container.querySelector('#ladebooster-fahrzeit-fehler')).toHaveAttribute('role', 'alert');
+    expect(container.querySelector('#ladebooster-lichtmaschine-fehler')).toHaveAttribute('role', 'alert');
     expect(hours).toHaveAttribute('aria-invalid', 'true');
     expect(hours).toHaveAttribute('aria-describedby', 'ladebooster-fahrzeit-fehler');
     expect(alternator).toHaveAttribute('aria-invalid', 'true');
