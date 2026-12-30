@@ -1,6 +1,9 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ExpertPanel } from './ExpertPanel';
+import { DEFAULT_TIP, resolveExpertKnowledge } from './ExpertPanelDrawer';
+import { BUILTIN_COMPONENT_SPECS } from '../registry/builtinComponents';
+import { calculateCrossSection, calculateMaxFuse, getSingleConductorModelLimit } from '../../lib/electrical';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { withSelector } from '../../test-helpers/reactflowMocks';
 
@@ -55,6 +58,11 @@ describe('ExpertPanel', () => {
     expect(panelText).toContain('Dimensionierungs-Hilfsmittel');
     expect(panelText).not.toContain('DOM-001');
     expect(panelText).not.toContain('DOM-002');
+    expect(panelText).not.toContain('IEC 60364-5-54');
+    expect(panelText).not.toContain('Zs·Ia');
+    expect(panelText).not.toContain('I²t-Koordination');
+    expect(panelText).not.toContain('Peukert-Lastkorrektur');
+    expect(screen.getAllByRole('listitem').length).toBeGreaterThanOrEqual(3);
   });
 
   it('lässt sich über die mobile Menüaktion öffnen, wenn das FAB ausgeblendet ist', () => {
@@ -392,5 +400,108 @@ describe('ExpertPanel', () => {
     fireEvent.click(bauteileTab);
     expect(screen.queryByTestId('expert-panel-open')).not.toBeInTheDocument();
     expect(bauteileTab).toHaveFocus();
+  });
+
+  it('recommends 24V-scaled cross-section in LiveRecommendationCard (35 A over 5 m → 10 mm²)', () => {
+    const expectedCrossSection = calculateCrossSection(35, 5, undefined, 'DC_12V', 24);
+    const expectedFuse = calculateMaxFuse(expectedCrossSection);
+    expect(expectedCrossSection).toBe(10);
+
+    const selectedState = {
+      selectedNodes: [{ id: 'c1', type: 'consumer', data: { watts: 840 } }],
+      nodes: [
+        { id: 'b1', type: 'battery', data: { nominalVoltage: 24, chemistry: 'LiFePO4' } },
+        { id: 'c1', type: 'consumer', data: { watts: 840 } },
+      ],
+      edges: [{ id: 'e1', source: 'b1', target: 'c1', data: { length: 5 } }],
+    };
+    vi.mocked(usePlannerStore).mockImplementation(withSelector(selectedState) as typeof usePlannerStore);
+
+    render(<ExpertPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i }));
+
+    const panel = screen.getByTestId('expert-panel-open');
+    expect(panel).toHaveTextContent(`${String(expectedCrossSection).replace('.', ',')} mm²`);
+    expect(panel).not.toHaveTextContent('25 mm²');
+    expect(panel).toHaveTextContent(`${expectedFuse} A`);
+    expect(panel).toHaveTextContent('35,0 A');
+  });
+
+  it('recommends 48V-scaled cross-section in LiveRecommendationCard matching calculateCrossSection(..., 48)', () => {
+    const expectedCrossSection = calculateCrossSection(35, 5, undefined, 'DC_12V', 48);
+    const expectedFuse = calculateMaxFuse(expectedCrossSection);
+
+    const selectedState = {
+      selectedNodes: [{ id: 'c1', type: 'consumer', data: { amps: 35 } }],
+      nodes: [
+        { id: 'b1', type: 'battery', data: { nominalVoltage: 48, chemistry: 'LiFePO4' } },
+        { id: 'c1', type: 'consumer', data: { amps: 35 } },
+      ],
+      edges: [{ id: 'e1', source: 'b1', target: 'c1', data: { length: 5 } }],
+    };
+    vi.mocked(usePlannerStore).mockImplementation(withSelector(selectedState) as typeof usePlannerStore);
+
+    render(<ExpertPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i }));
+
+    const panel = screen.getByTestId('expert-panel-open');
+    expect(panel).toHaveTextContent(`${String(expectedCrossSection).replace('.', ',')} mm²`);
+    expect(panel).not.toHaveTextContent('25 mm²');
+    expect(panel).toHaveTextContent(`${expectedFuse} A`);
+    expect(panel).toHaveTextContent('35,0 A');
+  });
+
+  it('displays dynamic single-conductor limit from getSingleConductorModelLimit() in battery and consumer230v tips', () => {
+    const limit = getSingleConductorModelLimit();
+    const deratedLabel = limit.deratedAmpacityA.toFixed(1).replace('.', ',');
+
+    const batteryKnowledge = resolveExpertKnowledge('battery');
+    const batteryCableTip = batteryKnowledge.tips.find((t) => t.heading === 'Kabelquerschnitt zur Batterie');
+    const batteryFuseTip = batteryKnowledge.tips.find((t) => t.heading === 'Absicherung');
+    expect(batteryCableTip?.body).toContain(`${limit.maxCrossSectionMm2} mm²`);
+    expect(batteryCableTip?.body).toContain(`${deratedLabel} A`);
+    expect(batteryCableTip?.body).toContain(`${limit.maxStandardFuseA} A`);
+    expect(batteryCableTip?.body).not.toContain('70 mm²');
+    expect(batteryFuseTip?.body).toContain('70 mm² → 100 A');
+
+    const consumer230vKnowledge = resolveExpertKnowledge('consumer230v');
+    const loadTip = consumer230vKnowledge.tips.find((t) => t.heading === 'Batterie-Belastung');
+    expect(loadTip?.body).toContain(`${limit.maxCrossSectionMm2} mm²`);
+    expect(loadTip?.body).toContain(`${deratedLabel} A`);
+    expect(loadTip?.body).toContain(`${limit.maxStandardFuseA} A`);
+    expect(loadTip?.body).not.toContain('70-mm²');
+  });
+
+  it('resolves every electric component in BUILTIN_COMPONENT_SPECS to a dedicated knowledge entry (never DEFAULT_TIP)', () => {
+    const electricSpecs = BUILTIN_COMPONENT_SPECS.filter((spec) => spec.mode === 'electric');
+    expect(electricSpecs.length).toBeGreaterThanOrEqual(20);
+
+    for (const spec of electricSpecs) {
+      const knowledge = resolveExpertKnowledge(spec.id);
+      expect(knowledge, `Missing EXPERT_KNOWLEDGE entry for "${spec.id}"`).not.toBe(DEFAULT_TIP);
+      expect(knowledge.title.length).toBeGreaterThan(0);
+      expect(knowledge.tips.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it.each([
+    ['powerstation', 'Powerstation — Fachwissen'],
+    ['electroblock', 'Elektroblock (EBL) — Fachwissen'],
+    ['fusedBusbar', 'Sicherungsverteiler — Fachwissen'],
+    ['transferSwitch', 'Netzvorrangschaltung — Fachwissen'],
+    ['mainSwitch', 'Batterie-Hauptschalter — Fachwissen'],
+  ])('renders dedicated German heading and tips when %s is selected', (nodeType, expectedTitle) => {
+    const selectedState = {
+      selectedNodes: [{ id: 'n1', type: nodeType, data: {} }],
+      nodes: [{ id: 'n1', type: nodeType, data: {} }],
+      edges: [],
+    };
+    vi.mocked(usePlannerStore).mockImplementation(withSelector(selectedState) as typeof usePlannerStore);
+
+    render(<ExpertPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /^hilfe & fachwissen.*öffnen$/i }));
+
+    expect(screen.getByText(expectedTitle)).toBeInTheDocument();
+    expect(screen.queryByText("So funktioniert's")).not.toBeInTheDocument();
   });
 });

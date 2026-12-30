@@ -262,4 +262,204 @@ describe('InverterNode Component', () => {
     expect(okBadge).toHaveAttribute('data-rcd-status', 'ok');
     expect(okBadge.className).toContain('text-success');
   });
+
+  describe('DC-Spannungsinsel-Auflösung', () => {
+    const primary12vBattery = {
+      id: 'bat-12',
+      type: 'battery',
+      data: {
+        label: '12V Hauptbank',
+        nominalVoltage: 12.8,
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        bankId: 'bank-12',
+        bankTopology: 'single',
+      },
+      position: { x: 0, y: 0 },
+    };
+
+    const secondary24vBattery = {
+      id: 'bat-24',
+      type: 'battery',
+      data: {
+        label: '24V Sekundärbank',
+        nominalVoltage: 25.6,
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        bankId: 'bank-24',
+        bankTopology: 'single',
+      },
+      position: { x: 0, y: 160 },
+    };
+
+    const secondary48vBattery = {
+      id: 'bat-48',
+      type: 'battery',
+      data: {
+        label: '48V Sekundärbank',
+        nominalVoltage: 51.2,
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        bankId: 'bank-48',
+        bankTopology: 'single',
+      },
+      position: { x: 0, y: 320 },
+    };
+
+    const inverterNode = {
+      id: 'inv-1',
+      type: 'inverter',
+      data: { label: 'Wechselrichter', continuousPower: 2400 },
+      position: { x: 260, y: 160 },
+    };
+
+    it('zeigt die Spannung der angeschlossenen 24-V- oder 48-V-Sekundärinsel statt globaler 12 V an', () => {
+      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary24vBattery, inverterNode]);
+      vi.mocked(useEdges).mockReturnValue([
+        {
+          id: 'e-bat24-inv',
+          source: 'bat-24',
+          sourceHandle: 'plus',
+          target: 'inv-1',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+      ]);
+
+      const { rerender } = render(<InverterNode id="inv-1" data={inverterNode.data} />);
+      expect(screen.getByText('24 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+
+      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary48vBattery, inverterNode]);
+      vi.mocked(useEdges).mockReturnValue([
+        {
+          id: 'e-bat48-inv',
+          source: 'bat-48',
+          sourceHandle: 'plus',
+          target: 'inv-1',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+      ]);
+
+      rerender(<InverterNode id="inv-1" data={{ ...inverterNode.data }} />);
+      expect(screen.getByText('48 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+    });
+
+    it('fällt bei unverbundenem Wechselrichter weiterhin auf die globale Systemspannung zurück', () => {
+      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary24vBattery, inverterNode]);
+      vi.mocked(useEdges).mockReturnValue([]);
+
+      render(<InverterNode id="inv-1" data={inverterNode.data} />);
+      expect(screen.getByText('12 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+    });
+
+    it('bevorzugt explizite nominalVoltage oder systemVoltageV vor der verbundenen DC-Insel', () => {
+      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary24vBattery, inverterNode]);
+      vi.mocked(useEdges).mockReturnValue([
+        {
+          id: 'e-bat24-inv',
+          source: 'bat-24',
+          sourceHandle: 'plus',
+          target: 'inv-1',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+      ]);
+
+      const { rerender } = render(
+        <InverterNode id="inv-1" data={{ ...inverterNode.data, nominalVoltage: 48 }} />
+      );
+      expect(screen.getByText('48 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+
+      rerender(<InverterNode id="inv-1" data={{ ...inverterNode.data, systemVoltageV: 48 }} />);
+      expect(screen.getByText('48 V Eingang / 230 V Ausgang')).toBeInTheDocument();
+    });
+
+    it('zeigt bei Spannungskonflikt oder ungeklärter Banktopologie ein neutrales Label ohne 12-V-Fallback', () => {
+      const busbar = {
+        id: 'bus-conflict',
+        type: 'busbar',
+        data: { label: 'Plus-Schiene', polarity: 'plus' },
+        position: { x: 140, y: 120 },
+      };
+
+      // Spannungskonflikt: 12-V- und 48-V-Batterie auf derselben DC-Insel
+      vi.mocked(useNodes).mockReturnValue([primary12vBattery, secondary48vBattery, busbar, inverterNode]);
+      vi.mocked(useEdges).mockReturnValue([
+        {
+          id: 'e-12-bus',
+          source: 'bat-12',
+          sourceHandle: 'plus',
+          target: 'bus-conflict',
+          targetHandle: 'in',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-48-bus',
+          source: 'bat-48',
+          sourceHandle: 'plus',
+          target: 'bus-conflict',
+          targetHandle: 'in',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-bus-inv',
+          source: 'bus-conflict',
+          sourceHandle: 'out',
+          target: 'inv-1',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+      ]);
+
+      const { rerender } = render(<InverterNode id="inv-1" data={inverterNode.data} />);
+      expect(screen.getByText('DC-Eingang (ungeklärt) / 230 V Ausgang')).toBeInTheDocument();
+      expect(screen.queryByText(/12 V Eingang/)).not.toBeInTheDocument();
+
+      // Ungeklärte Banktopologie: zwei gleichspannige Batterien ohne deklarierte Verschaltung
+      const batA = {
+        id: 'bat-a',
+        type: 'battery',
+        data: { label: 'Bat A', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+        position: { x: 0, y: 0 },
+      };
+      const batB = {
+        id: 'bat-b',
+        type: 'battery',
+        data: { label: 'Bat B', nominalVoltage: 12.8, capacity: 100, chemistry: 'LiFePO4' },
+        position: { x: 0, y: 120 },
+      };
+      vi.mocked(useNodes).mockReturnValue([batA, batB, busbar, inverterNode]);
+      vi.mocked(useEdges).mockReturnValue([
+        {
+          id: 'e-a-bus',
+          source: 'bat-a',
+          sourceHandle: 'plus',
+          target: 'bus-conflict',
+          targetHandle: 'in',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-b-bus',
+          source: 'bat-b',
+          sourceHandle: 'plus',
+          target: 'bus-conflict',
+          targetHandle: 'in',
+          data: { edgeDomain: 'DC_12V' },
+        },
+        {
+          id: 'e-bus-inv-unassigned',
+          source: 'bus-conflict',
+          sourceHandle: 'out',
+          target: 'inv-1',
+          targetHandle: 'plus',
+          data: { edgeDomain: 'DC_12V' },
+        },
+      ]);
+
+      rerender(<InverterNode id="inv-1" data={{ ...inverterNode.data }} />);
+      expect(screen.getByText('DC-Eingang (ungeklärt) / 230 V Ausgang')).toBeInTheDocument();
+      expect(screen.queryByText(/12 V Eingang/)).not.toBeInTheDocument();
+    });
+  });
 });

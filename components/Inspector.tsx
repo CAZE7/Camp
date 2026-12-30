@@ -601,6 +601,8 @@ function TypeSpecificInspector({
           node={typedAs(node, 'inverter')}
           onUpdateNodeData={onUpdateNodeData}
           nodes={nodes}
+          edges={edges}
+          dcIslandModel={dcIslandModel}
         />
       );
     case 'consumer230v':

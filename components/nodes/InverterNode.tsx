@@ -1,7 +1,7 @@
 'use client';
 import React, { useContext, useEffect, useMemo, useRef } from 'react';
 import { Position, useEdges, useNodes, useUpdateNodeInternals, type Node } from '@xyflow/react';
-import { type InverterNodeData, type PlannerNodeProps } from './types';
+import { type InverterNodeData, type PlannerFlowNode, type PlannerNodeProps } from './types';
 import { useInlineNodeEditing } from './hooks/useInlineNodeEditing';
 import { InlineNodeInput } from './InlineNodeInput';
 import { type CommonNodeData } from './types';
@@ -10,6 +10,7 @@ import { DesignatorContext, resolvedDesignator } from './designators';
 import { formatNumberDe } from './formatNumber';
 import { resolveConverterEfficiency } from '../../lib/domain/converterEfficiency';
 import { evaluateAcConverterContinuousOverload } from '../../lib/inverterSizing';
+import { resolveInspectorNodeDcDisplayVoltage, useDcIslandVoltage } from '../inspector/useDcIslandVoltage';
 import { getDisplaySystemVoltage } from '../planner/utils/systemVoltageLabel';
 import { ElectricTerminal } from './ElectricTerminal';
 
@@ -26,12 +27,21 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
   const nodes = useNodes<Node<CommonNodeData>>();
   const edges = useEdges();
   const updateNodeInternals = useUpdateNodeInternals();
+  const dcIslandModel = useDcIslandVoltage(nodes as readonly PlannerFlowNode[], edges);
   const configuredDcVoltage =
     positiveFiniteNumber(data.nominalVoltage) ?? positiveFiniteNumber(data.systemVoltageV);
-  const dcInputVoltage = useMemo(
-    () => configuredDcVoltage ?? getDisplaySystemVoltage(nodes),
-    [configuredDcVoltage, nodes]
-  );
+  const dcInputVoltage = useMemo(() => {
+    if (configuredDcVoltage !== null) return configuredDcVoltage;
+    const islandDisplayVoltage = resolveInspectorNodeDcDisplayVoltage(
+      id,
+      dcIslandModel,
+      nodes as readonly PlannerFlowNode[]
+    );
+    if (islandDisplayVoltage !== undefined) return islandDisplayVoltage;
+    const hasAssignedIsland =
+      dcIslandModel.islandIdByNodeId.has(id) || dcIslandModel.converterOutputIslandId.has(id);
+    return hasAssignedIsland ? undefined : getDisplaySystemVoltage(nodes);
+  }, [configuredDcVoltage, id, dcIslandModel, nodes]);
 
   const overloadStats = useMemo(() => evaluateAcConverterContinuousOverload({ data }, nodes), [data, nodes]);
 
@@ -109,7 +119,11 @@ const InverterNode = function ({ id, data, isConnectable, selected }: PlannerNod
         </div>
       )}
       <div className="measure flex flex-col gap-1 text-xs text-muted-foreground">
-        <div>{formatNumberDe(dcInputVoltage)} V Eingang / 230 V Ausgang</div>
+        <div>
+          {dcInputVoltage !== undefined
+            ? `${formatNumberDe(dcInputVoltage)} V Eingang / 230 V Ausgang`
+            : 'DC-Eingang (ungeklärt) / 230 V Ausgang'}
+        </div>
         {showAcIn && <div className="measure text-xs text-muted-foreground">230-V-Eingang oben</div>}
         <div>Effizienz: {formatNumberDe(resolvedEfficiency.percent)}%</div>
         {overloadStats.continuousPower !== null && (
