@@ -6,15 +6,16 @@ import type { CableEdgeData } from '../../edges/CableEdge';
 import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
 import { useLiveValidation, useVerificationReport } from './useLiveValidation';
 
-function emptyReport() {
-  const { result } = renderHook(() => useVerificationReport([], []));
-  return result.current;
+function validateWithReport(nodes: Node[], edges: Edge<CableEdgeData>[]) {
+  return renderHook(() => {
+    const report = useVerificationReport(nodes, edges);
+    return useLiveValidation(nodes, edges, report);
+  }).result.current;
 }
 
 describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank, Euro-6 BFS, Lock-Routen)', () => {
-  describe('Transfer Switch (AMP-008) & Kombi-Wechselrichter (AMP-008 / AMP-009) Fallback-Zweige', () => {
+  describe('Transfer Switch (AMP-008) & Kombi-Wechselrichter (AMP-008 / AMP-009) über Engine-Bericht', () => {
     it('meldet fehlenden und ungültigen transferSwitchAmps am separaten Transferschalter', () => {
-      const report = emptyReport();
       const missingNode: Node[] = [
         {
           id: 'ts-missing',
@@ -29,31 +30,36 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { label: 'NVS Ungültig', transferSwitchAmps: -16 },
         },
       ];
-      const { result } = renderHook(() => useLiveValidation(missingNode, [], report));
-      const missingWarning = result.current.find((w) => w.id === 'transfer-switch-rating-unknown-ts-missing');
-      const invalidWarning = result.current.find((w) => w.id === 'transfer-switch-rating-unknown-ts-invalid');
+      const warnings = validateWithReport(missingNode, []);
+      const missingWarning = warnings.find(
+        (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ts-missing'
+      );
+      const invalidWarning = warnings.find(
+        (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ts-invalid'
+      );
 
       expect(missingWarning).toEqual(
         expect.objectContaining({
           ruleId: 'AMP-008-transfer-switch-ampacity',
+          focusId: 'ts-missing',
+          type: 'info',
           status: 'incomplete',
           unverified: true,
-          measuredValue: 'nicht angegeben',
         })
       );
       expect(invalidWarning).toEqual(
         expect.objectContaining({
           ruleId: 'AMP-008-transfer-switch-ampacity',
+          focusId: 'ts-invalid',
+          type: 'info',
           status: 'incomplete',
           unverified: true,
-          measuredValue: 'ungültige Eingabe (-16)',
         })
       );
     });
 
     it('prüft separaten Transferschalter ohne AC-Kanten, mit unbestimmtem Strom, eingehend-only und Überlast/OK', () => {
-      const report = emptyReport();
-      // 1. Keine AC-Kanten -> kein Befund
+      // 1. Keine AC-Kanten -> kein AMP-008-Befund
       const isolatedNodes: Node[] = [
         {
           id: 'ts-iso',
@@ -62,8 +68,10 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { label: 'NVS Isoliert', transferSwitchAmps: 16 },
         },
       ];
-      const isolated = renderHook(() => useLiveValidation(isolatedNodes, [], report)).result.current;
-      expect(isolated.filter((w) => w.focusId === 'ts-iso')).toHaveLength(0);
+      const isolated = validateWithReport(isolatedNodes, []);
+      expect(
+        isolated.filter((w) => w.focusId === 'ts-iso' && w.ruleId === 'AMP-008-transfer-switch-ampacity')
+      ).toHaveLength(0);
 
       // 2. Unbestimmter AC-Strom (Verbraucher ohne watts)
       const unknownNodes: Node[] = [
@@ -94,11 +102,14 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const unkWarnings = renderHook(() => useLiveValidation(unknownNodes, unknownEdges, report)).result
-        .current;
-      expect(unkWarnings.find((w) => w.id === 'transfer-switch-current-unknown-ts-unk')).toEqual(
+      const unkWarnings = validateWithReport(unknownNodes, unknownEdges);
+      expect(
+        unkWarnings.find((w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ts-unk')
+      ).toEqual(
         expect.objectContaining({
           ruleId: 'AMP-008-transfer-switch-ampacity',
+          focusId: 'ts-unk',
+          type: 'info',
           status: 'incomplete',
           unverified: true,
         })
@@ -138,13 +149,15 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const ovWarnings = renderHook(() => useLiveValidation(overloadNodes, overloadEdges, report)).result
-        .current;
-      expect(ovWarnings.find((w) => w.id === 'transfer-switch-overload-ts-ov')).toEqual(
+      const ovWarnings = validateWithReport(overloadNodes, overloadEdges);
+      expect(
+        ovWarnings.find((w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ts-ov')
+      ).toEqual(
         expect.objectContaining({
           ruleId: 'AMP-008-transfer-switch-ampacity',
-          type: 'critical',
           focusId: 'ts-ov',
+          type: 'warning',
+          status: 'violated',
         })
       );
 
@@ -168,13 +181,13 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2, totalAmps: 10 } as CableEdgeData,
         },
       ];
-      const inOnlyWarnings = renderHook(() => useLiveValidation(incomingOnlyNodes, incomingOnlyEdges, report))
-        .result.current;
-      expect(inOnlyWarnings.filter((w) => w.focusId === 'ts-in')).toHaveLength(0);
+      const inOnlyWarnings = validateWithReport(incomingOnlyNodes, incomingOnlyEdges);
+      expect(
+        inOnlyWarnings.filter((w) => w.focusId === 'ts-in' && w.ruleId === 'AMP-008-transfer-switch-ampacity')
+      ).toHaveLength(0);
     });
 
     it('prüft Kombi-Wechselrichter transferSwitchAmps und acInputLimitAmps (fehlend, ungültig, unbekannt, Überlast, OK)', () => {
-      const report = emptyReport();
       // 1. Fehlende und ungültige Werte am Kombi-WR
       const badCombiNodes: Node[] = [
         { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
@@ -215,19 +228,50 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const badWarnings = renderHook(() => useLiveValidation(badCombiNodes, badCombiEdges, report)).result
-        .current;
-      expect(badWarnings.find((w) => w.id === 'inverter-ats-rating-unknown-mp-missing')).toEqual(
-        expect.objectContaining({ measuredValue: 'nicht angegeben', status: 'incomplete' })
+      const badWarnings = validateWithReport(badCombiNodes, badCombiEdges);
+      expect(
+        badWarnings.find((w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'mp-missing')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-008-transfer-switch-ampacity',
+          focusId: 'mp-missing',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
       );
-      expect(badWarnings.find((w) => w.id === 'inverter-ats-rating-unknown-mp-invalid')).toEqual(
-        expect.objectContaining({ measuredValue: 'ungültige Eingabe (-10)', status: 'incomplete' })
+      expect(
+        badWarnings.find((w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'mp-invalid')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-008-transfer-switch-ampacity',
+          focusId: 'mp-invalid',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
       );
-      expect(badWarnings.find((w) => w.id === 'inverter-ac-input-limit-unknown-mp-missing')).toEqual(
-        expect.objectContaining({ measuredValue: 'nicht angegeben', status: 'incomplete' })
+      expect(
+        badWarnings.find((w) => w.ruleId === 'AMP-009-ac-input-limit' && w.focusId === 'mp-missing')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-009-ac-input-limit',
+          focusId: 'mp-missing',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
       );
-      expect(badWarnings.find((w) => w.id === 'inverter-ac-input-limit-unknown-mp-invalid')).toEqual(
-        expect.objectContaining({ measuredValue: 'ungültige Eingabe (0)', status: 'incomplete' })
+      expect(
+        badWarnings.find((w) => w.ruleId === 'AMP-009-ac-input-limit' && w.focusId === 'mp-invalid')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-009-ac-input-limit',
+          focusId: 'mp-invalid',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
       );
 
       // 2. Unbestimmter AC-Strom am Kombi-WR
@@ -265,13 +309,30 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const unkCombiWarnings = renderHook(() => useLiveValidation(unkCombiNodes, unkCombiEdges, report))
-        .result.current;
-      expect(unkCombiWarnings.find((w) => w.id === 'inverter-ats-current-unknown-mp-unk')).toEqual(
-        expect.objectContaining({ ruleId: 'AMP-008-transfer-switch-ampacity', status: 'incomplete' })
+      const unkCombiWarnings = validateWithReport(unkCombiNodes, unkCombiEdges);
+      expect(
+        unkCombiWarnings.find(
+          (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'mp-unk'
+        )
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-008-transfer-switch-ampacity',
+          focusId: 'mp-unk',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
       );
-      expect(unkCombiWarnings.find((w) => w.id === 'inverter-ac-input-current-unknown-mp-unk')).toEqual(
-        expect.objectContaining({ ruleId: 'AMP-009-ac-input-limit', status: 'incomplete' })
+      expect(
+        unkCombiWarnings.find((w) => w.ruleId === 'AMP-009-ac-input-limit' && w.focusId === 'mp-unk')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-009-ac-input-limit',
+          focusId: 'mp-unk',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
       );
 
       // 3. Überlast am Kombi-WR (ATS & AC-Input > 16 A)
@@ -336,16 +397,29 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const ovCombiWarnings = renderHook(() => useLiveValidation(ovCombiNodes, ovCombiEdges, report)).result
-        .current;
-      expect(ovCombiWarnings.find((w) => w.id === 'inverter-ats-overload-mp-ov')).toEqual(
-        expect.objectContaining({ ruleId: 'AMP-008-transfer-switch-ampacity', type: 'critical' })
+      const ovCombiWarnings = validateWithReport(ovCombiNodes, ovCombiEdges);
+      expect(
+        ovCombiWarnings.find((w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'mp-ov')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-008-transfer-switch-ampacity',
+          focusId: 'mp-ov',
+          type: 'warning',
+          status: 'violated',
+        })
       );
-      expect(ovCombiWarnings.find((w) => w.id === 'inverter-ac-input-overload-mp-ov')).toEqual(
-        expect.objectContaining({ ruleId: 'AMP-009-ac-input-limit', type: 'critical' })
+      expect(
+        ovCombiWarnings.find((w) => w.ruleId === 'AMP-009-ac-input-limit' && w.focusId === 'mp-ov')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-009-ac-input-limit',
+          focusId: 'mp-ov',
+          type: 'warning',
+          status: 'violated',
+        })
       );
 
-      // 4. Kombi-WR innerhalb des Limits (1000 W = 4,35 A <= 16 A) -> keine Überlast
+      // 4. Kombi-WR innerhalb des Limits (200 W <= 16 A) -> keine Überlast
       const okCombiNodes: Node[] = [
         { id: 'shore', type: 'shorePower', position: { x: 0, y: 160 }, data: { label: 'Landstrom' } },
         {
@@ -385,8 +459,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const okCombiWarnings = renderHook(() => useLiveValidation(okCombiNodes, okCombiEdges, report)).result
-        .current;
+      const okCombiWarnings = validateWithReport(okCombiNodes, okCombiEdges);
       expect(
         okCombiWarnings.filter(
           (w) =>
@@ -395,7 +468,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
         )
       ).toHaveLength(0);
 
-      // 5. Kombi-WR mit gültigen Limits aber ohne AC-Kanten -> kein Befund
+      // 5. Kombi-WR mit gültigen Limits aber ohne AC-Kanten -> kein AMP-008/AMP-009-Befund
       const isolatedCombiNodes: Node[] = [
         {
           id: 'mp-iso',
@@ -410,9 +483,14 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           },
         },
       ];
-      const isoCombiWarnings = renderHook(() => useLiveValidation(isolatedCombiNodes, [], report)).result
-        .current;
-      expect(isoCombiWarnings.filter((w) => w.focusId === 'mp-iso')).toHaveLength(0);
+      const isoCombiWarnings = validateWithReport(isolatedCombiNodes, []);
+      expect(
+        isoCombiWarnings.filter(
+          (w) =>
+            w.focusId === 'mp-iso' &&
+            (w.ruleId === 'AMP-008-transfer-switch-ampacity' || w.ruleId === 'AMP-009-ac-input-limit')
+        )
+      ).toHaveLength(0);
     });
   });
 
@@ -917,32 +995,137 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
         },
       ];
 
-      const report = emptyReport();
-      const warnings = renderHook(() => useLiveValidation(nodes, edges, report)).result.current;
+      const warnings = validateWithReport(nodes, edges);
 
       expect(
-        warnings.some((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-no-rating')
-      ).toBe(true);
+        warnings.find((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-no-rating')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-010-busbar-ampacity',
+          focusId: 'bus-no-rating',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
+      );
       expect(
-        warnings.some((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-no-current')
-      ).toBe(true);
+        warnings.find((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-no-current')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-010-busbar-ampacity',
+          focusId: 'bus-no-current',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
+      );
       expect(
-        warnings.some(
-          (w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-over' && w.type === 'critical'
-        )
-      ).toBe(true);
+        warnings.find((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-over')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-010-busbar-ampacity',
+          focusId: 'bus-over',
+          type: 'warning',
+          status: 'violated',
+        })
+      );
 
       expect(
-        warnings.some((w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-no-rating')
-      ).toBe(true);
+        warnings.find((w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-no-rating')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-011-shunt-ampacity',
+          focusId: 'shunt-no-rating',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
+      );
       expect(
-        warnings.some((w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-no-current')
-      ).toBe(true);
+        warnings.find((w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-no-current')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-011-shunt-ampacity',
+          focusId: 'shunt-no-current',
+          type: 'info',
+          status: 'incomplete',
+          unverified: true,
+        })
+      );
       expect(
-        warnings.some(
-          (w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-over' && w.type === 'critical'
-        )
-      ).toBe(true);
+        warnings.find((w) => w.ruleId === 'AMP-011-shunt-ampacity' && w.focusId === 'shunt-over')
+      ).toEqual(
+        expect.objectContaining({
+          ruleId: 'AMP-011-shunt-ampacity',
+          focusId: 'shunt-over',
+          type: 'warning',
+          status: 'violated',
+        })
+      );
+    });
+
+    it('erzeugt keine falsche AMP-010-Überlastwarnung an einer bestandenen zweipoligen Sammelschiene (role: dual)', () => {
+      // 1200 W @ 12 V = 100 A je Pol (Plus- und Minus-Schiene je 100 A <= 120 A Nennstrom).
+      // Der entfernte Fallback summierte beide Pole fälschlich zu 200 A > 120 A.
+      const nodes: Node[] = [
+        {
+          id: 'bat',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: { label: 'Batterie', capacity: 200, nominalVoltage: 12, role: 'house' },
+        },
+        {
+          id: 'bus-dual',
+          type: 'busbar',
+          position: { x: 160, y: 0 },
+          data: { label: 'Doppel-Schiene 120A', role: 'dual', rating: 120 },
+        },
+        {
+          id: 'load-dc',
+          type: 'consumer',
+          position: { x: 320, y: 0 },
+          data: { label: 'DC-Verbraucher', watts: 1200 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'e-bat-bus-plus',
+          source: 'bat',
+          target: 'bus-dual',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, crossSection: 35 },
+        },
+        {
+          id: 'e-bus-load-plus',
+          source: 'bus-dual',
+          target: 'load-dc',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { length: 1, crossSection: 35 },
+        },
+        {
+          id: 'e-load-bus-minus',
+          source: 'load-dc',
+          target: 'bus-dual',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1, crossSection: 35 },
+        },
+        {
+          id: 'e-bus-bat-minus',
+          source: 'bus-dual',
+          target: 'bat',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: { length: 1, crossSection: 35 },
+        },
+      ];
+
+      const warnings = validateWithReport(nodes, edges);
+      expect(
+        warnings.filter((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-dual')
+      ).toHaveLength(0);
     });
   });
 });
