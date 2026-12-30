@@ -193,6 +193,8 @@ import {
 } from './PlannerPhoneShell';
 import { PHONE_CHROME_QUERY, PHONE_VIEW_TESTIDS } from './PlannerPhoneShell';
 import { PHONE_CHROME_QUERY as QUERY_FROM_BREAKPOINTS } from './breakpoints';
+import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
+import { validateFinalRouting } from '../../../lib/routing/finalValidation';
 
 describe('PlannerPhoneShell — Handy-Hülle', () => {
   beforeEach(() => {
@@ -488,6 +490,45 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(within(card).getByTestId('eb-five-day-soc')).toBeInTheDocument();
   });
 
+  it('Prüfung: rendert die Kabeltrassen-Überschrift ohne Ebenensprung als h3 unter h2', () => {
+    const report = validateFinalRouting(
+      [
+        {
+          id: 'e1',
+          source: 'a',
+          target: 'b',
+          waypoints: [
+            { x: 0, y: 70 },
+            { x: 300, y: 70 },
+          ],
+        },
+      ],
+      [
+        { id: 'a', x: 0, y: 0, width: 100, height: 100 },
+        { id: 'b', x: 200, y: 0, width: 100, height: 100 },
+      ]
+    );
+    publishCableRouteFinalValidation(report);
+    let unmount: (() => void) | undefined;
+    try {
+      ({ unmount } = render(
+        <PlannerPhoneLayer
+          view="pruefung"
+          onSelectView={vi.fn()}
+          onOpenCatalog={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+      ));
+
+      expect(screen.getByRole('heading', { level: 2, name: 'Prüfung' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 3, name: 'Kabeltrassen' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 4 })).not.toBeInTheDocument();
+    } finally {
+      unmount?.();
+      clearCableRoutes();
+    }
+  });
+
   it('Prüfung: zeigt im Elektrikmodus Verdikt, nächsten Schritt und Prüfsiegel und blendet sie im Wassermodus zugunsten von Wasser-Hinweisen aus', () => {
     const { rerender } = render(
       <PlannerPhoneLayer
@@ -679,22 +720,38 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     expect(sheet).toHaveAttribute('tabindex', '-1');
     expect(document.activeElement).toBe(sheet);
 
-    // Ein geöffneter Modal-Dialog über dem Sheet schützt das Sheet vor Escape.
-    const modal = document.createElement('div');
-    modal.setAttribute('role', 'dialog');
-    modal.setAttribute('aria-modal', 'true');
-    document.body.appendChild(modal);
-    try {
-      fireEvent.keyDown(window, { key: 'Escape' });
-      expect(screen.getByTestId('phone-energy-balance-sheet')).toBeInTheDocument();
-    } finally {
-      modal.remove();
-    }
+    const bubbleEscapeSpy = vi.fn();
+    const onBubbleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') bubbleEscapeSpy(event.defaultPrevented);
+    };
+    document.addEventListener('keydown', onBubbleKeyDown);
 
-    // Escape ohne Modal schließt das Sheet und stellt den Fokus auf den Auslöser zurück.
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
+    try {
+      // Ein geöffneter Modal-Dialog über dem Sheet schützt das Sheet vor Escape.
+      const modal = document.createElement('div');
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+      try {
+        fireEvent.keyDown(modal, { key: 'Escape' });
+        expect(screen.getByTestId('phone-energy-balance-sheet')).toBeInTheDocument();
+        expect(bubbleEscapeSpy).toHaveBeenCalledTimes(1);
+        expect(bubbleEscapeSpy).toHaveBeenCalledWith(false);
+      } finally {
+        modal.remove();
+      }
+
+      bubbleEscapeSpy.mockClear();
+
+      // Escape ohne Modal fängt im Capture-Phase-Listener vor Document-Bubble-Handlern ab,
+      // schließt das Sheet und stellt den Fokus auf den Auslöser zurück.
+      fireEvent.keyDown(sheet, { key: 'Escape' });
+      expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByTestId('phone-energy-balance'));
+      expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', onBubbleKeyDown);
+    }
 
     // Erneut öffnen und über den Schließen-Knopf schließen -> Fokus kehrt zurück.
     fireEvent.click(screen.getByTestId('phone-energy-balance'));

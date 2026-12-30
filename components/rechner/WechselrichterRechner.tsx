@@ -16,9 +16,9 @@ import {
 } from '@/components/rechner/CalculatorPrimitives';
 import {
   INVERTER_BOUNDS,
-  isWithinBounds,
+  calculatorFieldError,
   parseCalculatorInput,
-  rangeMessage,
+  summarizeFieldErrors,
 } from '@/components/rechner/inputBounds';
 import {
   type InverterLoadQueryInput,
@@ -97,16 +97,6 @@ const PRESET_APPLIANCES: readonly {
 
 type State =
   { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result'; result: InverterSizingResult };
-
-const ERROR_ID = 'wechselrichter-fehler';
-
-type ValidationField = 'watts' | 'multiplier';
-
-interface ActiveValidationError {
-  rowId: number;
-  field: ValidationField;
-  message: string;
-}
 
 type PendingFocusTarget =
   { kind: 'remove'; rowId: number } | { kind: 'name'; rowId: number } | { kind: 'add' };
@@ -199,57 +189,36 @@ export function WechselrichterRechner() {
   let state: State;
   const parsedLoads: InverterLoadInput[] = [];
   const serializableLoads: InverterLoadQueryInput[] = [];
-  const invalidWattsRowIds = new Set<number>();
-  const invalidMultiplierRowIds = new Set<number>();
-  let activeError: ActiveValidationError | null = null;
+  const wattsErrors = new Map<number, string>();
+  const multiplierErrors = new Map<number, string>();
+  const rowErrors: string[] = [];
 
   for (const row of appliances) {
-    if (row.wattsRaw.trim() === '') continue;
-    let rowValid = true;
+    const hasWatts = row.wattsRaw.trim() !== '';
+    const wattsError = hasWatts
+      ? calculatorFieldError(row.wattsRaw, 'Die Verbraucherleistung', INVERTER_BOUNDS.watts, 'W')
+      : undefined;
+    if (wattsError !== undefined) {
+      wattsErrors.set(row.id, wattsError);
+      rowErrors.push(wattsError);
+    }
+
+    const hasMultiplier = row.customMultiplierRaw.trim() !== '';
+    const multiplierError = hasMultiplier
+      ? calculatorFieldError(row.customMultiplierRaw, 'Der Anlauffaktor', INVERTER_BOUNDS.surgeMultiplier)
+      : undefined;
+    if (multiplierError !== undefined) {
+      multiplierErrors.set(row.id, multiplierError);
+      rowErrors.push(multiplierError);
+    }
+
+    if (!hasWatts || wattsError !== undefined || multiplierError !== undefined) continue;
+
     const watts = parseCalculatorInput(row.wattsRaw);
-    if (watts === null) {
-      rowValid = false;
-      invalidWattsRowIds.add(row.id);
-      activeError ??= {
-        rowId: row.id,
-        field: 'watts',
-        message: 'Bitte für alle 230-V-Verbraucher eine gültige Leistung in Watt eingeben.',
-      };
-    } else if (!isWithinBounds(watts, INVERTER_BOUNDS.watts)) {
-      rowValid = false;
-      invalidWattsRowIds.add(row.id);
-      activeError ??= {
-        rowId: row.id,
-        field: 'watts',
-        message: rangeMessage('Die Verbraucherleistung', INVERTER_BOUNDS.watts, 'W'),
-      };
-    }
-
-    let surgeMultiplier: number | undefined;
-    if (row.customMultiplierRaw.trim() !== '') {
-      const parsedMultiplier = parseCalculatorInput(row.customMultiplierRaw);
-      if (parsedMultiplier === null) {
-        rowValid = false;
-        invalidMultiplierRowIds.add(row.id);
-        activeError ??= {
-          rowId: row.id,
-          field: 'multiplier',
-          message: 'Bitte als Anlauffaktor-Überschreibung eine Zahl eingeben.',
-        };
-      } else if (!isWithinBounds(parsedMultiplier, INVERTER_BOUNDS.surgeMultiplier)) {
-        rowValid = false;
-        invalidMultiplierRowIds.add(row.id);
-        activeError ??= {
-          rowId: row.id,
-          field: 'multiplier',
-          message: rangeMessage('Der Anlauffaktor', INVERTER_BOUNDS.surgeMultiplier),
-        };
-      } else {
-        surgeMultiplier = parsedMultiplier;
-      }
-    }
-
-    if (rowValid && watts !== null) {
+    const surgeMultiplier = hasMultiplier
+      ? (parseCalculatorInput(row.customMultiplierRaw) ?? undefined)
+      : undefined;
+    if (watts !== null) {
       parsedLoads.push({
         watts,
         loadCategory: row.loadCategory,
@@ -264,8 +233,9 @@ export function WechselrichterRechner() {
     }
   }
 
-  if (activeError !== null) {
-    state = { kind: 'invalid', message: activeError.message };
+  const errorSummary = summarizeFieldErrors(rowErrors);
+  if (errorSummary !== undefined) {
+    state = { kind: 'invalid', message: errorSummary };
   } else if (parsedLoads.length === 0) {
     state = { kind: 'empty' };
   } else {
@@ -320,7 +290,7 @@ export function WechselrichterRechner() {
                   key={preset.name}
                   type="button"
                   onClick={() => addAppliance(preset)}
-                  className="border border-rule bg-surface-raised px-2.5 py-1 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
+                  className="border border-control-border bg-surface-raised px-2.5 py-1 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oxide"
                 >
                   {preset.label}
                 </button>
@@ -334,11 +304,8 @@ export function WechselrichterRechner() {
                   loadCategory: row.loadCategory,
                   surgeMultiplier: parseCalculatorInput(row.customMultiplierRaw) ?? undefined,
                 });
-                const wattsInvalid = invalidWattsRowIds.has(row.id);
-                const multiplierInvalid = invalidMultiplierRowIds.has(row.id);
-                const wattsDescribedByError = activeError?.rowId === row.id && activeError.field === 'watts';
-                const multiplierDescribedByError =
-                  activeError?.rowId === row.id && activeError.field === 'multiplier';
+                const wattsError = wattsErrors.get(row.id);
+                const multiplierError = multiplierErrors.get(row.id);
                 return (
                   <div key={row.id} className="relative border border-rule bg-surface-raised p-3">
                     <fieldset className="m-0 min-w-0 border-0 p-0">
@@ -398,9 +365,7 @@ export function WechselrichterRechner() {
                             step="10"
                             value={row.wattsRaw}
                             onChange={(value) => updateAppliance(row.id, { wattsRaw: value })}
-                            invalid={wattsInvalid}
-                            describeError={wattsDescribedByError}
-                            errorId={ERROR_ID}
+                            error={wattsError}
                             placeholder="z. B. 120"
                             spacing="compact"
                           />
@@ -434,9 +399,7 @@ export function WechselrichterRechner() {
                             step="0.25"
                             value={row.customMultiplierRaw}
                             onChange={(value) => updateAppliance(row.id, { customMultiplierRaw: value })}
-                            invalid={multiplierInvalid}
-                            describeError={multiplierDescribedByError}
-                            errorId={ERROR_ID}
+                            error={multiplierError}
                             placeholder={`Standard: ${formatFixedDe(catFactor, catFactor % 1 === 0 ? 0 : 2)}`}
                             spacing="compact"
                           />
@@ -454,7 +417,6 @@ export function WechselrichterRechner() {
         <CalculatorResultPanel
           state={state}
           emptyMessage="Mindestens einen 230-V-Verbraucher mit Leistung in Watt eintragen — der Rechner nennt die nötige Dauerleistung, die Anlaufspitze und den geschätzten DC-Eingangsstrom."
-          errorId={ERROR_ID}
           sticky
         >
           {state.kind === 'result' && (

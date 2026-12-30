@@ -598,7 +598,7 @@ describe('DachPlanerPage', () => {
       expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
 
       // Escape dismisses the sheet, restores canvas interactivity/controls, and returns focus
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByTestId('dach-mobile-sheet')).not.toBeInTheDocument();
       expect(document.activeElement).toBe(editorBtn);
       expect(editorBtn).not.toHaveAttribute('aria-controls');
@@ -641,7 +641,7 @@ describe('DachPlanerPage', () => {
       expect(screen.queryByTestId('rf-controls')).not.toBeInTheDocument();
 
       // Closing handoff sheet restores canvas and controls
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
       expect(canvasWrapper).not.toHaveAttribute('inert');
       expect(canvasWrapper).not.toHaveAttribute('aria-hidden');
       expect(screen.getByTestId('rf-controls')).toBeInTheDocument();

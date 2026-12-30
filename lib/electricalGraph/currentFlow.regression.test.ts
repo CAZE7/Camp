@@ -15,7 +15,12 @@ import { describe, expect, it } from 'vitest';
 import type { Node, Edge } from '@xyflow/react';
 import { performAutoWiring } from '../autoWire';
 import { verifyPlan } from '../verify';
-import { computeCableCurrents, getCableCurrents, type CableCurrentModel } from './currentFlow';
+import {
+  computeCableCurrents,
+  getCableCurrents,
+  summarizeNodeThroughCurrent,
+  type CableCurrentModel,
+} from './currentFlow';
 
 type PlanNode = Node;
 type PlanEdge = Edge;
@@ -1507,5 +1512,119 @@ describe('PV-Passthrough-Knoten im Solar-Stromfluss (busbar, fusedBusbar, fuse, 
     expect(model.byEdgeId.get('e-pv3-ps')?.operatingCurrent).toBe(6.25);
     expect(model.byEdgeId.get('e-m1-dc-p')?.operatingCurrent).toBeCloseTo((400 * 0.95) / 12.8, 2);
     expect(model.byEdgeId.get('e-m2-dc-p')?.operatingCurrent).toBeCloseTo((200 * 0.95) / 12.8, 2);
+  });
+});
+
+describe('summarizeNodeThroughCurrent — Partitionierung nach Flussrichtung', () => {
+  it('trennt eingehende und ausgehende Ströme über flowDirection auch bei umgekehrter Kantenrichtung', () => {
+    // bat -> bus (160 A, forward: eingehend) und load -> bus (160 A, reverse: ausgehend)
+    const summary = summarizeNodeThroughCurrent(
+      [
+        { fromNodeId: 'bat', toNodeId: 'bus', operatingCurrent: 160, flowDirection: 'forward' },
+        { fromNodeId: 'load', toNodeId: 'bus', operatingCurrent: 160, flowDirection: 'reverse' },
+      ],
+      'bus'
+    );
+    expect(summary).toEqual({
+      currentA: 160,
+      incomingA: 160,
+      outgoingA: 160,
+      hasUnknown: false,
+    });
+  });
+
+  it('orientiert bidirektionale Leitungen über das letzte Knotenpaar von path', () => {
+    // Dominanter Entladefluss: bat -> bus (incoming 160 A), bus -> load (outgoing 160 A)
+    const loadDominant = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 160,
+          flowDirection: 'bidirectional',
+          path: ['bat', 'bus'],
+        },
+        {
+          fromNodeId: 'load',
+          toNodeId: 'bus',
+          operatingCurrent: 160,
+          flowDirection: 'reverse',
+          path: ['bat', 'bus', 'load'],
+        },
+      ],
+      'bus'
+    );
+    expect(loadDominant).toEqual({
+      currentA: 160,
+      incomingA: 160,
+      outgoingA: 160,
+      hasUnknown: false,
+    });
+
+    // Dominanter Ladefluss: charger -> bus (incoming 100 A), bus -> bat (outgoing 100 A über path)
+    const chargeDominant = summarizeNodeThroughCurrent(
+      [
+        {
+          fromNodeId: 'charger',
+          toNodeId: 'bus',
+          operatingCurrent: 100,
+          flowDirection: 'forward',
+          path: ['charger', 'bus'],
+        },
+        {
+          fromNodeId: 'bat',
+          toNodeId: 'bus',
+          operatingCurrent: 100,
+          flowDirection: 'bidirectional',
+          path: ['charger', 'bus', 'bat'],
+        },
+      ],
+      'bus'
+    );
+    expect(chargeDominant).toEqual({
+      currentA: 100,
+      incomingA: 100,
+      outgoingA: 100,
+      hasUnknown: false,
+    });
+  });
+
+  it('fällt bei flowDirection=unknown ohne Pfad auf Endpunkte zurück, ignoriert Selbstschleifen und meldet null-Ströme', () => {
+    const fallback = summarizeNodeThroughCurrent(
+      [
+        { fromNodeId: 'bat', toNodeId: 'bus', operatingCurrent: 80, flowDirection: 'unknown', path: [] },
+        { fromNodeId: 'bus', toNodeId: 'load', operatingCurrent: 80, flowDirection: 'unknown', path: [] },
+        // Selbstschleife darf nicht doppelt gezählt werden
+        { fromNodeId: 'bus', toNodeId: 'bus', operatingCurrent: 50, flowDirection: 'unknown', path: [] },
+      ],
+      'bus'
+    );
+    expect(fallback).toEqual({
+      currentA: 80,
+      incomingA: 80,
+      outgoingA: 80,
+      hasUnknown: false,
+    });
+
+    const unknownCurrent = summarizeNodeThroughCurrent(
+      [
+        { fromNodeId: 'bat', toNodeId: 'bus', operatingCurrent: 80, flowDirection: 'forward' },
+        { fromNodeId: 'load', toNodeId: 'bus', operatingCurrent: null, flowDirection: 'unknown' },
+      ],
+      'bus'
+    );
+    expect(unknownCurrent).toEqual({
+      currentA: 0,
+      incomingA: 0,
+      outgoingA: 0,
+      hasUnknown: true,
+    });
+
+    expect(summarizeNodeThroughCurrent([], 'bus')).toEqual({
+      currentA: 0,
+      incomingA: 0,
+      outgoingA: 0,
+      hasUnknown: false,
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import {
-  hasOpenModalDialog,
   resolveDismissableLayerTarget,
+  useDismissableLayer,
   type DismissableLayerTarget,
 } from './useDismissableLayer';
 
@@ -20,10 +20,9 @@ export interface UsePhoneSheetFocusOptions {
 /**
  * Shared focus lifecycle hook for in-flow phone sheets (`role="region"`, `tabIndex={-1}` or `tabIndex={0}`).
  *
- * Mirrors the verified pattern from `ExpertPanelDrawer` / `ExpertPanel`:
  * - Moves focus into the sheet container on open (and when `focusKey` changes while open) (`preventScroll: true`).
- * - Listens for `Escape` on `window`, ignoring it when a `[role="dialog"][aria-modal="true"]`
- *   modal is open above the sheet.
+ * - Delegates `Escape` dismissal to `useDismissableLayer` in the `document` capture phase, ignoring it when a
+ *   `[role="dialog"][aria-modal="true"]` modal is open above the sheet or when `defaultPrevented` is already set.
  * - Restores focus to the originating trigger element (`isConnected` guarded,
  *   `preventScroll: true`) after `open` transitions from `true` to `false`.
  */
@@ -42,6 +41,21 @@ export function usePhoneSheetFocus({
     latestRef.current = { sheetRef, onClose, returnFocusTo };
   });
 
+  useDismissableLayer({
+    open: open && Boolean(onClose),
+    onDismiss: () => {
+      latestRef.current.onClose?.();
+    },
+    enableOutsidePointer: false,
+    enableEscape: true,
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
+    respectDefaultPrevented: true,
+    ignoreWhenModalOpen: true,
+    restoreFocusPolicy: 'never',
+  });
+
   useEffect(() => {
     const wasOpen = prevOpenRef.current;
     const prevFocusKey = prevFocusKeyRef.current;
@@ -55,17 +69,7 @@ export function usePhoneSheetFocus({
           sheet.focus({ preventScroll: true });
         }
       }
-
-      const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        if (hasOpenModalDialog()) return;
-        if (!latestRef.current.onClose) return;
-        event.preventDefault();
-        latestRef.current.onClose();
-      };
-
-      window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
+      return;
     }
 
     if (wasOpen) {

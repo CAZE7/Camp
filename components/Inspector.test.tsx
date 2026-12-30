@@ -1372,6 +1372,63 @@ describe('Inspector Component', () => {
       });
     });
 
+    it('reicht edges und dcIslandModel an InverterInspector weiter, sodass eine 24-V-Sekundärinsel korrekt berechnet wird', () => {
+      const bat12: PlannerFlowNode = {
+        id: 'bat-12',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: '12V Hauptbank',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+          bankId: 'bank-12',
+          bankTopology: 'single',
+        },
+      };
+      const bat24: PlannerFlowNode = {
+        id: 'bat-24',
+        type: 'battery',
+        position: { x: 0, y: 160 },
+        data: {
+          label: '24V Sekundärbank',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 25.6,
+          bankId: 'bank-24',
+          bankTopology: 'single',
+        },
+      };
+      const inverterNode: PlannerFlowNode = {
+        id: 'inv-24',
+        type: 'inverter',
+        position: { x: 260, y: 160 },
+        data: { label: 'Wechselrichter 2400W', continuousPower: 2400, watts: 2400 },
+      };
+
+      render(
+        <Inspector
+          selectedNode={inverterNode}
+          nodes={[bat12, bat24, inverterNode]}
+          edges={[
+            {
+              id: 'e-bat24-inv',
+              source: 'bat-24',
+              sourceHandle: 'plus',
+              target: 'inv-24',
+              targetHandle: 'plus',
+              data: { edgeDomain: 'DC_12V' },
+            },
+          ]}
+        />
+      );
+
+      expect(
+        screen.getByText(/DC-Eingangsstrom ≈ 117,6 A \(bei 25,6 V Systemspannung\)/)
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Modellgrenze Einzelader/)).not.toBeInTheDocument();
+    });
+
     it('vermeidet tote aria-controls-Referenzen, unmountet role="listbox" bei leerer Suche und meldet Status über role="status"', () => {
       const battery12v: PlannerFlowNode = {
         id: 'bat-aria',

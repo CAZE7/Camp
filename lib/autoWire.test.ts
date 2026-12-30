@@ -2577,7 +2577,13 @@ describe('autoWire — Nutzerangaben an Auto-Kanten (AUDIT D3)', () => {
   });
 
   it('Datenblattwerte des Schutzorgans und fuseOffset überleben ebenfalls', () => {
-    const { first, solar } = firstRun();
+    const verifiedPlan = [
+      n('b1', 'battery', { label: 'Aufbaubatterie', capacity: 100, chemistry: 'LiFePO4' }),
+      n('s1', 'solar', { label: '400W Solar', watts: 400, voc: 44, isc: 11 }),
+      n('c1', 'consumer', { label: 'LED-Beleuchtung', watts: 20 }),
+    ];
+    const first = performAutoWiring(verifiedPlan)!;
+    const solar = first.edges.find((x) => x.data?.edgeDomain === 'Solar' && x.sourceHandle === 'plus')!;
     const edited = first.edges.map((x) =>
       x.id === solar.id
         ? {
@@ -3661,6 +3667,254 @@ describe('autoWire — veraltete Sicherungs-Metadaten bei erneutem Auto-Wire (i2
     expect(again.data?.fuseType).toBe('mrbf');
     expect(again.data?.fuseMaxVoltageV).toBe(58);
     expect(again.data?.fuseBreakingCapacity).toBe(10_000);
+  });
+
+  it('Powerstation-only-Plan (51,2 V, ohne Batterie) löscht veraltete 32-V-MEGA/ATO-Metadaten auf Auto-Kanten', () => {
+    const initialNodes = [
+      n('ps1', 'powerstation', { label: 'Powerstation', capacity: 100, watts: 2000, nominalVoltage: 51.2 }),
+      n('load', 'consumer', { label: 'Verbraucher', watts: 240 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const fusedAutoEdges = first.edges.filter(
+      (ed) => ed.data?.autoWired === true && Number(ed.data?.fuseSize) > 0
+    );
+    expect(fusedAutoEdges.length).toBeGreaterThan(0);
+
+    const poisonedEdges = first.edges.map((ed) =>
+      ed.data?.autoWired === true && Number(ed.data?.fuseSize) > 0
+        ? {
+            ...ed,
+            data: {
+              ...ed.data,
+              fuseType: 'ato' as const,
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 1_000,
+              i2A: 24,
+            },
+          }
+        : ed
+    );
+
+    const second = performAutoWiring(first.nodes, poisonedEdges)!;
+    const regeneratedFused = second.edges.filter(
+      (ed) => ed.data?.autoWired === true && Number(ed.data?.fuseSize) > 0
+    );
+    expect(regeneratedFused.length).toBeGreaterThan(0);
+    for (const edge of regeneratedFused) {
+      expect(edge.data?.fuseType).toBeUndefined();
+      expect(edge.data?.fuseMaxVoltageV).toBeUndefined();
+      expect(edge.data?.fuseBreakingCapacity).toBeUndefined();
+      expect(edge.data?.i2A).toBeUndefined();
+    }
+  });
+
+  it('Batterie ohne Kapazität löscht veraltete Sicherungs-Metadaten bei erneutem Auto-Wire', () => {
+    const initialNodes = [
+      n('bat', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      n('inv', 'inverter', { label: 'Wechselrichter', watts: 600 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const mainPlus = first.edges.find((ed) => ed.source === 'bat' && ed.sourceHandle?.includes('plus'))!;
+    expect(mainPlus.data?.fuseSize).toBeGreaterThan(0);
+
+    const poisonedEdges = first.edges.map((ed) =>
+      ed.id === mainPlus.id
+        ? {
+            ...ed,
+            data: {
+              ...ed.data,
+              fuseType: 'mega' as const,
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 2_000,
+              i2A: 120,
+            },
+          }
+        : ed
+    );
+    const missingCapNodes = first.nodes.map((node) =>
+      node.id === 'bat'
+        ? {
+            ...node,
+            data: {
+              label: 'Aufbaubatterie',
+              chemistry: 'LiFePO4',
+              nominalVoltage: 51.2,
+            },
+          }
+        : node
+    );
+
+    const second = performAutoWiring(missingCapNodes, poisonedEdges)!;
+    const updatedMainPlus = second.edges.find(
+      (ed) => ed.source === 'bat' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(updatedMainPlus.data?.fuseType).toBeUndefined();
+    expect(updatedMainPlus.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(updatedMainPlus.data?.fuseBreakingCapacity).toBeUndefined();
+    expect(updatedMainPlus.data?.i2A).toBeUndefined();
+  });
+
+  it('undeklarierte Mehrbatterie-Insel (unassigned-bank-topology) löscht veraltete Sicherungs-Metadaten auf Auto-Kanten', () => {
+    const nodes = [
+      n('bat1', 'battery', {
+        label: 'Aufbaubatterie 1',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+      }),
+      n('bat2', 'battery', {
+        label: 'Aufbaubatterie 2',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 51.2,
+      }),
+      n('busPlus', 'busbar', { label: 'Plus-Schiene', role: 'plus', rating: 300 }),
+      n('load', 'consumer', { label: 'Verbraucher', watts: 240 }),
+      n('userLoad1', 'consumer', { label: 'Nutzer-Verbraucher 1', watts: 120 }),
+      n('userLoad2', 'consumer', { label: 'Nutzer-Verbraucher 2', watts: 120 }),
+    ];
+    const userEdges: Edge<CableEdgeData>[] = [
+      e({
+        id: 'u-b1-plus',
+        source: 'bat1',
+        target: 'busPlus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { autoWired: false, edgeDomain: 'DC_12V', crossSection: 35, fuseSize: 100 },
+      }),
+      e({
+        id: 'u-b2-plus',
+        source: 'bat2',
+        target: 'busPlus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { autoWired: false, edgeDomain: 'DC_12V', crossSection: 35, fuseSize: 100 },
+      }),
+      e({
+        id: 'u-load-1',
+        source: 'busPlus',
+        target: 'userLoad1',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          crossSection: 4,
+          fuseSize: 15,
+          fuseType: 'mega',
+          fuseMaxVoltageV: 32,
+        },
+      }),
+      e({
+        id: 'u-load-2',
+        source: 'busPlus',
+        target: 'userLoad2',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          autoWired: false,
+          edgeDomain: 'DC_12V',
+          crossSection: 4,
+          fuseSize: 15,
+          fuseMaxVoltageV: 32,
+          i2A: 24,
+        },
+      }),
+    ];
+    const first = performAutoWiring(nodes, userEdges)!;
+    const loadPlus = first.edges.find(
+      (ed) => ed.data?.autoWired === true && ed.target === 'load' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(loadPlus).toBeDefined();
+
+    const poisonedEdges = first.edges.map((ed) =>
+      ed.id === loadPlus.id
+        ? {
+            ...ed,
+            data: {
+              ...ed.data,
+              fuseType: 'ato' as const,
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 1_000,
+              i2A: 24,
+            },
+          }
+        : ed
+    );
+
+    const second = performAutoWiring(first.nodes, poisonedEdges)!;
+    const updatedLoadPlus = second.edges.find(
+      (ed) => ed.data?.autoWired === true && ed.target === 'load' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(updatedLoadPlus.data?.fuseType).toBeUndefined();
+    expect(updatedLoadPlus.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(updatedLoadPlus.data?.fuseBreakingCapacity).toBeUndefined();
+    expect(updatedLoadPlus.data?.i2A).toBeUndefined();
+
+    // Nutzerkanten (vollständig & partiell) bleiben unangetastet (D1)
+    const userEdge1 = second.edges.find((ed) => ed.id === 'u-load-1')!;
+    const userEdge2 = second.edges.find((ed) => ed.id === 'u-load-2')!;
+    expect(userEdge1.data?.fuseType).toBe('mega');
+    expect(userEdge1.data?.fuseMaxVoltageV).toBe(32);
+    expect(userEdge2.data?.fuseMaxVoltageV).toBe(32);
+    expect(userEdge2.data?.i2A).toBe(24);
+  });
+
+  it('Solar-Auto-Kante ohne Voc löscht veraltete 32-V-ATO-Metadaten bei erneutem Auto-Wire', () => {
+    const initialNodes = [
+      n('bat', 'battery', {
+        label: 'Aufbaubatterie',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      n('pv1', 'solar', { label: 'Solarpanel', watts: 200, voc: 22, isc: 10 }),
+    ];
+    const first = performAutoWiring(initialNodes)!;
+    const pvPlus = first.edges.find(
+      (ed) => ed.data?.autoWired === true && ed.source === 'pv1' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(pvPlus.data?.fuseSize).toBeGreaterThan(0);
+
+    const poisonedEdges = first.edges.map((ed) =>
+      ed.id === pvPlus.id
+        ? {
+            ...ed,
+            data: {
+              ...ed.data,
+              fuseType: 'ato' as const,
+              fuseMaxVoltageV: 32,
+              fuseBreakingCapacity: 1_000,
+              i2A: 32,
+            },
+          }
+        : ed
+    );
+    const missingVocNodes = first.nodes.map((node) =>
+      node.id === 'pv1'
+        ? {
+            ...node,
+            data: {
+              label: 'Solarpanel',
+              watts: 200,
+            },
+          }
+        : node
+    );
+
+    const second = performAutoWiring(missingVocNodes, poisonedEdges)!;
+    const updatedPvPlus = second.edges.find(
+      (ed) => ed.data?.autoWired === true && ed.source === 'pv1' && ed.sourceHandle?.includes('plus')
+    )!;
+    expect(updatedPvPlus.data?.fuseType).toBeUndefined();
+    expect(updatedPvPlus.data?.fuseMaxVoltageV).toBeUndefined();
+    expect(updatedPvPlus.data?.fuseBreakingCapacity).toBeUndefined();
+    expect(updatedPvPlus.data?.i2A).toBeUndefined();
   });
 });
 

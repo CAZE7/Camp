@@ -133,6 +133,43 @@ describe('Vorlagenmenü der Werkzeugleiste', () => {
     expect(shiftTabNotCanceled).toBe(true);
     expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
   });
+
+  it('fokussiert den Vorlagen-Auslöser vor onOpenEblWizard und open-ebl-wizard', () => {
+    let activeDuringCallback: Element | null = null;
+    const onOpenEblWizard = vi.fn(() => {
+      activeDuringCallback = document.activeElement;
+    });
+    const { trigger } = renderToolbar({ onOpenEblWizard });
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId('toolbar-template-ebl-wizard'));
+
+    expect(onOpenEblWizard).toHaveBeenCalledTimes(1);
+    expect(activeDuringCallback).toBe(trigger);
+    expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('fokussiert den Vorlagen-Auslöser vor dem open-ebl-wizard-Ereignis ohne Callback', () => {
+    let activeDuringEvent: Element | null = null;
+    const onOpenEvent = vi.fn(() => {
+      activeDuringEvent = document.activeElement;
+    });
+    window.addEventListener('open-ebl-wizard', onOpenEvent);
+    try {
+      const { trigger } = renderToolbar({ onOpenEblWizard: undefined });
+
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByTestId('toolbar-template-ebl-wizard'));
+
+      expect(onOpenEvent).toHaveBeenCalledTimes(1);
+      expect(activeDuringEvent).toBe(trigger);
+      expect(screen.queryByRole('menu', { name: 'Vorlage laden' })).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      window.removeEventListener('open-ebl-wizard', onOpenEvent);
+    }
+  });
 });
 
 describe('Überlaufmenü der Werkzeugleiste', () => {
@@ -345,13 +382,47 @@ describe('Werkzeugleiste — Export-Steuerung', () => {
     expect(onAutoWire).not.toHaveBeenCalled();
   });
 
-  it('sperrt den Export-Knopf während eines laufenden Exports und animiert das Lade-Symbol', () => {
+  it('hält den Export-Knopf während eines laufenden Exports fokussierbar mit aria-disabled/aria-busy und blockiert Klicks', () => {
     const onExport = vi.fn();
-    renderToolbar({ busy: 'export', onExport });
+    const { rerender } = render(<PlannerToolbar {...baseProps} busy={null} onExport={onExport} />);
 
     const exportBtn = screen.getByTestId('action-export');
-    expect(exportBtn).toBeDisabled();
+    exportBtn.focus();
+    expect(exportBtn).toHaveFocus();
+
+    rerender(<PlannerToolbar {...baseProps} busy="export" onExport={onExport} />);
+
+    expect(exportBtn).not.toBeDisabled();
+    expect(exportBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(exportBtn).toHaveAttribute('aria-busy', 'true');
+    expect(exportBtn).toHaveFocus();
+    fireEvent.click(exportBtn);
+    expect(onExport).not.toHaveBeenCalled();
+
     const icon = exportBtn.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('class')).toContain('animate-spin');
+    expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');
+  });
+
+  it('hält Automatisch verbinden während busy fokussierbar mit aria-disabled/aria-busy und blockiert Klicks', () => {
+    const onAutoWire = vi.fn();
+    const { rerender } = render(<PlannerToolbar {...baseProps} busy={null} onAutoWire={onAutoWire} />);
+
+    const autoWireBtn = screen.getByTestId('action-autowire');
+    autoWireBtn.focus();
+    expect(autoWireBtn).toHaveFocus();
+
+    rerender(<PlannerToolbar {...baseProps} busy="wire" onAutoWire={onAutoWire} />);
+
+    expect(autoWireBtn).not.toBeDisabled();
+    expect(autoWireBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(autoWireBtn).toHaveAttribute('aria-busy', 'true');
+    expect(autoWireBtn).toHaveFocus();
+    fireEvent.click(autoWireBtn);
+    expect(onAutoWire).not.toHaveBeenCalled();
+
+    const icon = autoWireBtn.querySelector('svg');
     expect(icon).not.toBeNull();
     expect(icon?.getAttribute('class')).toContain('animate-spin');
     expect(icon?.getAttribute('class')).toContain('motion-reduce:animate-none');

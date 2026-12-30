@@ -1,12 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Battery,
+  BatteryCharging,
   Cable,
   CheckCircle2,
   Compass,
+  Cpu,
   Droplets,
   Earth,
   Gauge,
@@ -14,8 +17,10 @@ import {
   Lightbulb,
   Plug,
   PlugZap,
+  Power,
   RefreshCw,
   Shield,
+  ShieldCheck,
   Sun,
   Zap,
   type LucideIcon,
@@ -24,7 +29,7 @@ import type { PlannerState } from '../../store/slices/types';
 import { usePlannerStore } from '../../store/usePlannerStore';
 import { selectDomainCapabilities } from '../../store/plannerCapabilities';
 import { useRevisionGatedSnapshot } from './hooks/useRevisionGatedSnapshot';
-import { calculateCrossSection, calculateMaxFuse } from '../../lib/electrical';
+import { calculateCrossSection, calculateMaxFuse, getSingleConductorModelLimit } from '../../lib/electrical';
 import { calculateInverterDcInputCurrent } from '../../lib/domain/converterEfficiency';
 import { verificationReportFor } from './utils/verificationWarnings';
 import { useCableRouteFinalValidation } from '../edges/utils/cableRouteStore';
@@ -34,6 +39,7 @@ import { cn } from '@/lib/utils';
 import { type Node, type Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { usePhoneSheetFocus } from './ui/usePhoneSheetFocus';
 
 /* ─── Knowledge Database ─── */
 
@@ -47,9 +53,13 @@ interface ExpertTip {
   tips: {
     heading: string;
     body: string;
+    bullets?: string[];
     norm?: string;
   }[];
 }
+
+const SINGLE_CONDUCTOR_LIMIT = getSingleConductorModelLimit();
+const SINGLE_CONDUCTOR_DERATED_LABEL = SINGLE_CONDUCTOR_LIMIT.deratedAmpacityA.toFixed(1).replace('.', ',');
 
 const EXPERT_KNOWLEDGE: Record<string, ExpertTip> = {
   battery: {
@@ -63,7 +73,7 @@ const EXPERT_KNOWLEDGE: Record<string, ExpertTip> = {
       },
       {
         heading: 'Kabelquerschnitt zur Batterie',
-        body: 'Die Zuleitung zur Batterie muss den maximalen Entladestrom tragen. Bei 100 Ah LiFePO4 mit 1C (100 A) dimensioniert der Planer thermisch 70 mm² — liegt der Strom darüber, warnt die App (Leitungen parallel legen oder 24-V-System erwägen).',
+        body: `Die Zuleitung zur Batterie muss den maximalen Entladestrom tragen. Der Planer unterstützt Einzeladern bis ${SINGLE_CONDUCTOR_LIMIT.maxCrossSectionMm2} mm² (bis ${SINGLE_CONDUCTOR_DERATED_LABEL} A Dauerstrom, max. ${SINGLE_CONDUCTOR_LIMIT.maxStandardFuseA} A Sicherung) — liegt der Strom darüber, warnt die App (Leitungen parallel legen oder auf 24 V / 48 V wechseln).`,
         norm: 'DIN VDE 0298-4',
       },
       {
@@ -155,7 +165,7 @@ const EXPERT_KNOWLEDGE: Record<string, ExpertTip> = {
       },
       {
         heading: 'Batterie-Belastung',
-        body: '2000 W bei 12 V ≈ 185 A Entladestrom (inkl. ~15 % Verluste)! Das liegt über der 70-mm²-Belastbarkeit des Planers — die App warnt. Abhilfe: zwei parallel geführte Leitungen, einen 24-V-Aufbau oder einen kleineren/wechselrichternahen Verbraucher.',
+        body: `Hohe 230-V-Leistungen ziehen auf der 12-V-Seite enorme Ströme (z. B. 2000 W ≈ 185 A inkl. ~15 % Verluste). Der Planer rechnet Einzeladern bis ${SINGLE_CONDUCTOR_LIMIT.maxCrossSectionMm2} mm² (${SINGLE_CONDUCTOR_DERATED_LABEL} A Dauerstrom, max. ${SINGLE_CONDUCTOR_LIMIT.maxStandardFuseA} A Sicherung) — darüber warnt die App. Abhilfe bei sehr großen Lasten: auf 24 V / 48 V wechseln, zwei parallele Leitungen gleicher Länge verlegen oder die Dauerleistung reduzieren.`,
       },
       {
         heading: 'Schutzmaßnahmen',
@@ -297,10 +307,107 @@ const EXPERT_KNOWLEDGE: Record<string, ExpertTip> = {
       },
     ],
   },
+  powerstation: {
+    title: 'Powerstation — Fachwissen',
+    icon: BatteryCharging,
+    color: 'bg-moss',
+    tips: [
+      {
+        heading: 'Anschluss & Ladeeingänge',
+        body: 'Solar- und 12/24-V-DC-Eingang ermöglichen das Laden über Solarmodule oder während der Fahrt über die Lichtmaschine. Über den 230-V-Eingang lädt die Powerstation am Campingplatz schnell über Landstrom.',
+      },
+      {
+        heading: `Absicherung & Kabelgrenze (bis ${SINGLE_CONDUCTOR_LIMIT.maxCrossSectionMm2} mm²)`,
+        body: `Jede Plusleitung zur Batterie oder Verteilung gehört nah an der Quelle abgesichert. Der Planer unterstützt Einzeladern bis ${SINGLE_CONDUCTOR_LIMIT.maxCrossSectionMm2} mm² (${SINGLE_CONDUCTOR_DERATED_LABEL} A Dauerstrom, max. ${SINGLE_CONDUCTOR_LIMIT.maxStandardFuseA} A Sicherung).`,
+        norm: 'DIN VDE 0298-4',
+      },
+      {
+        heading: 'Wechselrichter & 230-V-Ausgang',
+        body: 'Der integrierte Wechselrichter versorgt 230-V-Geräte direkt. Werden mehrere fest eingebaute Steckdosen im Fahrzeug gespeist, muss eine Elektrofachkraft die passenden Schutzmaßnahmen prüfen.',
+      },
+    ],
+  },
+  electroblock: {
+    title: 'Elektroblock (EBL) — Fachwissen',
+    icon: Cpu,
+    color: 'bg-oak',
+    tips: [
+      {
+        heading: 'Zentrale Werks-Verteilung',
+        body: 'Ein Elektroblock (z. B. Schaudt, CBE oder Nordelettronica) bündelt 230-V-Ladegerät, 12-V-Verteilung, Trennrelais und oft einen Mess-Shunt in einem Gehäuse.',
+      },
+      {
+        heading: 'Nachrüstung mit LiFePO4 & Ladebooster',
+        body: 'Ältere EBL-Ladegeräte haben oft keine passende LiFePO4-Ladekennlinie. Ein externer Ladebooster (DC-DC) entlastet das interne Trennrelais und sorgt für eine zuverlässige Ladung während der Fahrt.',
+      },
+      {
+        heading: 'Belastungsgrenzen einhalten',
+        body: 'Beachte die vom Hersteller vorgegebenen Maximalströme pro Ausgang und am Batterieeingang. Große Verbraucher wie ein Wechselrichter gehören direkt an die Batterie mit eigener Sicherung — nicht über den EBL.',
+      },
+    ],
+  },
+  fusedBusbar: {
+    title: 'Sicherungsverteiler — Fachwissen',
+    icon: ShieldCheck,
+    color: 'bg-copper-deep',
+    tips: [
+      {
+        heading: 'Plus und Minus zentral gebündelt',
+        body: 'Ein Sicherungsverteiler (z. B. Lynx Distributor) vereint Plus- und Minusschiene mit integrierten Abgangssicherungen in einem kompakten Modul — das spart Klemmstellen und Übergangswiderstände.',
+      },
+      {
+        heading: 'Passende Sicherung je Abgang',
+        body: 'Jede Abgangssicherung schützt die jeweils abgehende Leitung passend zu ihrem Querschnitt. Die Hauptsicherung vor dem Verteiler muss größer sein als die einzelnen Abgangssicherungen.',
+      },
+      {
+        heading: 'Belastbarkeit & Drehmoment',
+        body: 'Achte auf den zulässigen Gesamtstrom der Schiene und ziehe alle Kabelschuhe mit dem vorgegebenen Drehmoment fest, damit sich Verbindungen im Fahrzeug nicht lockern oder erwärmen.',
+      },
+    ],
+  },
+  transferSwitch: {
+    title: 'Netzvorrangschaltung — Fachwissen',
+    icon: ArrowLeftRight,
+    color: 'bg-signal',
+    tips: [
+      {
+        heading: 'Automatische Umschaltung',
+        body: 'Eine Netzvorrangschaltung versorgt gemeinsame 230-V-Steckdosen automatisch mit Landstrom, sobald der Camper angeschlossen ist, und schaltet unterwegs auf den Wechselrichter um.',
+      },
+      {
+        heading: 'Sichere Verriegelung beider Quellen',
+        body: 'Landstrom und Wechselrichter dürfen niemals gleichzeitig auf denselben Stromkreis geschaltet sein. Die Vorrangschaltung trennt beide Quellen allpolig mit kurzer Umschaltpause.',
+      },
+      {
+        heading: 'Schutz & Prüfung durch Fachkraft',
+        body: 'Vor und hinter der Netzvorrangschaltung sind passende 2-polige Fehlerstrom- und Leitungsschutzschalter (FI/LS, 30 mA, Typ A) nötig. 230-V-Anlagen müssen immer von einer Elektrofachkraft geprüft werden.',
+        norm: 'DIN VDE 0100-721',
+      },
+    ],
+  },
+  mainSwitch: {
+    title: 'Batterie-Hauptschalter — Fachwissen',
+    icon: Power,
+    color: 'bg-copper-deep',
+    tips: [
+      {
+        heading: 'Einbauort & Reihenfolge',
+        body: 'Der Batterie-Hauptschalter sitzt in der Plus-Leitung direkt hinter der Hauptsicherung — nicht davor, damit die Leitung zwischen Batteriepol und Schalter geschützt bleibt.',
+      },
+      {
+        heading: 'Wartung, Not-Aus & Winterpause',
+        body: 'Mit einem Dreh trennst du das Bordnetz spannungsfrei für Umbauten, im Notfall oder gegen schleichende Entladung im Winterlager. Plane ihn gut erreichbar ein.',
+      },
+      {
+        heading: 'Belastbarkeit & Schalten unter Last',
+        body: 'Wähle einen Schalter, dessen Dauerstrom über dem maximalen Anlagenstrom liegt (typisch 250 A–300 A). Große Verbraucher wie Wechselrichter möglichst vorher abschalten, um die Kontakte zu schonen.',
+      },
+    ],
+  },
 };
 
 /* Standardwert when nothing is selected */
-const DEFAULT_TIP: ExpertTip = {
+export const DEFAULT_TIP: ExpertTip = {
   title: 'Fachwissen',
   icon: Compass,
   color: 'bg-ink',
@@ -317,10 +424,49 @@ const DEFAULT_TIP: ExpertTip = {
       // AUDIT DOM-001/002: Ehrliche Abgrenzung statt impliziter
       // Vollständigkeits-Anspruch — der Planer dimensioniert, er prüft nicht.
       heading: 'Was der Planer NICHT leistet (Modellgrenzen)',
-      body: 'Der Planer ist ein Dimensionierungs-Hilfsmittel und ersetzt keine Elektrofachkraft. 230-V-Mehrleiter: Kanten bleiben einleiterige Schemata, aber die Aderung ist im Modell berücksichtigt — PE-Mindestquerschnitt nach IEC 60364-5-54 Tabelle 54.2, LS-Daten (Bauform/Charakteristik/Icn) im Leitungs-Inspektor und eine geschätzte Abschaltbedingung (TN, Zs·Ia ≤ U0 nach IEC 60364-4-41 mit 2/3-Regel; vorgelagerte Netzimpedanz ≈ 0,8 Ω als Annahme — Schleifenimpedanz vor Ort messen lassen). Wechselrichter-Ausgänge bleiben Hersteller-Datenblatt (elektronische Strombegrenzung, kein TN-Schleifenmodell). Nicht modelliert bleiben: N-Leiterführung einzeln, Trenn-/Umschalteinrichtungen, Anlassströme, Selektivität/I²t-Koordination sowie die exakte Sicherungsposition (nur Abstand zur Quelle als Feld). Kurzschlussstrom und Abschaltvermögen (kA) sind als Schätzung modelliert (Batterie-Innenwiderstand oder Chemie-Faustformel + Bauform-Datenblattanker nach Littelfuse/Blue Sea — das konkrete Produkt kann abweichen; geprüft wird nur: kann die Sicherung den Bank-Kurzschlussstrom trennen?). Peukert-Lastkorrektur der Autarkie ist als Faustformel aktiv (k = 1,05 LiFePO4 / 1,12 AGM / 1,15 Gel oder Datenblatt). Weiterhin nicht modelliert: Temperatur-/Alterseffekte (Kälte erhöht den Innenwiderstand und senkt den Kurzschlussstrom — wirkt hier entlastend, für die Verfügbarkeit aber relevant), Selbstentladung. Für die endgültige Auslegung gelten die einschlägigen Normen durch eine fachkundige Person.',
+      body: 'Der Planer ist ein Dimensionierungs-Hilfsmittel für deine Camper-Elektrik und ersetzt keine Elektrofachkraft.',
+      bullets: [
+        'Was abgedeckt ist: Kabelquerschnitte, Sicherungsgrößen, Spannungsfall und grundlegende Sicherheitsprüfungen für 12 V, 24 V, 48 V, Solar und 230 V.',
+        '230-V-Anlagen: Schutzleiter, FI/LS-Auslegung und Abschaltbedingungen sind Planungsschätzungen — vor der Inbetriebnahme muss eine Elektrofachkraft die Anlage prüfen und vor Ort messen.',
+        'Vereinfachte Annahmen: Kurzschlussströme, Batterie-Alterung, extreme Temperaturen, Anlaufströme sowie einzelne Trenn- und Umschalteinrichtungen sind vereinfacht oder nicht im Detail abgebildet.',
+        'Verbindliche Grundlage: Für den endgültigen Einbau gelten immer die Herstellerangaben deiner Geräte und die Abnahme durch eine fachkundige Person.',
+      ],
     },
   ],
 };
+
+const WATER_NODE_TYPES = new Set([
+  'freshWaterTank',
+  'grayWaterTank',
+  'pump',
+  'accumulator',
+  'preFilter',
+  'boiler',
+  'mixingValve',
+  'drinkingFilter',
+  'frostDrain',
+  'sink',
+  'shower',
+]);
+
+export function resolveExpertKnowledge(
+  nodeType: string | undefined,
+  hasElectricalVerification = true
+): ExpertTip {
+  if (!hasElectricalVerification) {
+    return EXPERT_KNOWLEDGE.water ?? DEFAULT_TIP;
+  }
+  if (!nodeType) return DEFAULT_TIP;
+
+  if (nodeType === 'mpptController' || nodeType === 'dcdcCharger' || nodeType === 'acBatteryCharger') {
+    return EXPERT_KNOWLEDGE.charger ?? DEFAULT_TIP;
+  }
+  if (WATER_NODE_TYPES.has(nodeType)) {
+    return EXPERT_KNOWLEDGE.water ?? DEFAULT_TIP;
+  }
+
+  return EXPERT_KNOWLEDGE[nodeType] ?? DEFAULT_TIP;
+}
 
 /* ─── Component ─── */
 
@@ -367,7 +513,7 @@ function LiveRecommendationCard({
 
   // Determine domain for cross-section calculation
   const domain: 'DC_12V' | 'AC_230V' = isAC ? 'AC_230V' : 'DC_12V';
-  const crossSection = calculateCrossSection(I, length, undefined, domain);
+  const crossSection = calculateCrossSection(I, length, undefined, domain, isAC ? undefined : sysVoltage);
   // 230-V-Leitungen werden nicht über die DC-FUSE_MAP abgesichert, sondern
   // über einen FI/LS (RCBO) — die DC-Tabelle wäre hier irreführend.
   const fuseLabel = isAC ? '16 A RCBO' : `${calculateMaxFuse(crossSection)} A`;
@@ -469,18 +615,11 @@ export function ExpertPanelDrawer({
   const [expandedTip, setExpandedTip] = useState<number | null>(0);
   const phoneSheetRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!phoneSheet) return;
-    phoneSheetRef.current?.focus({ preventScroll: true });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phoneSheet, onClose]);
+  usePhoneSheetFocus({
+    open: phoneSheet,
+    sheetRef: phoneSheetRef,
+    onClose,
+  });
 
   // Read-only subscription to selection state
   const domainCapabilities = usePlannerStore(selectDomainCapabilities);
@@ -506,39 +645,10 @@ export function ExpertPanelDrawer({
     };
   }, [autoWireSummary, edges, nodes, routingValidation]);
 
-  const currentKnowledge = useMemo(() => {
-    if (!domainCapabilities.hasElectricalVerification) {
-      return EXPERT_KNOWLEDGE.water ?? DEFAULT_TIP;
-    }
-    const firstSelected = selectedNodes.at(0);
-    if (!firstSelected) return DEFAULT_TIP;
-    let nodeType = firstSelected.type;
-    if (!nodeType) return DEFAULT_TIP;
-
-    // Map new charger types to the general charger knowledge
-    if (['mpptController', 'dcdcCharger', 'acBatteryCharger'].includes(nodeType)) {
-      nodeType = 'charger';
-    }
-    if (
-      [
-        'freshWaterTank',
-        'grayWaterTank',
-        'pump',
-        'accumulator',
-        'preFilter',
-        'boiler',
-        'mixingValve',
-        'drinkingFilter',
-        'frostDrain',
-        'sink',
-        'shower',
-      ].includes(nodeType)
-    ) {
-      nodeType = 'water';
-    }
-
-    return EXPERT_KNOWLEDGE[nodeType] || DEFAULT_TIP;
-  }, [domainCapabilities.hasElectricalVerification, selectedNodes]);
+  const currentKnowledge = useMemo(
+    () => resolveExpertKnowledge(selectedNodes.at(0)?.type, domainCapabilities.hasElectricalVerification),
+    [domainCapabilities.hasElectricalVerification, selectedNodes]
+  );
 
   // Reset expanded tip when the knowledge context changes
   // AUDIT T1 (react-hooks/set-state-in-effect): zur Render-Zeit statt in einem
@@ -695,6 +805,13 @@ export function ExpertPanelDrawer({
               {isExpanded && (
                 <div id={`tip-content-${idx}`} className="ui-animate-fade-in px-5 pb-4 pl-10">
                   <p className="text-sm leading-relaxed text-ink-soft">{tip.body}</p>
+                  {tip.bullets && tip.bullets.length > 0 && (
+                    <ul className="mt-2 list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-ink-soft">
+                      {tip.bullets.map((bullet, bulletIdx) => (
+                        <li key={bulletIdx}>{bullet}</li>
+                      ))}
+                    </ul>
+                  )}
                   {tip.norm && (
                     <span className="mt-2 inline-flex items-center gap-1 rounded-md border border-oxide/20 bg-oxide/10 px-2 py-0.5 text-xs font-bold tracking-wider text-oxide uppercase">
                       <svg

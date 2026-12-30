@@ -20,6 +20,7 @@
 import { formatCrossSectionRange } from '../ampacityFormat';
 import { SYSTEM_VOLTAGES } from '../cableSizing';
 import { LADEBOOSTER_DEVICE_CLASS_THRESHOLDS } from '../ladeboosterSizing';
+import { SOLAR_REGIONS } from '../solarIrradiance';
 import { formatHyphenatedVoltageList, formatVoltageList } from '../voltageFormat';
 import { CONTENT_PAGES } from './content';
 import { queriesForPage } from './opportunities';
@@ -42,6 +43,8 @@ const LADEBOOSTER_DEVICE_CLASSES = (() => {
     ? `${classes.slice(0, -1).join(', ')} oder ${classes[classes.length - 1]}`
     : (classes[0] ?? '');
 })();
+const SOLAR_REGION_COUNT = SOLAR_REGIONS.length;
+const SOLAR_REGION_LABELS = SOLAR_REGIONS.map((region) => region.label).join(', ');
 
 /**
  * Fähigkeitsangaben je eingebettetem Rechner — maschinenlesbare Grundlage für
@@ -81,7 +84,7 @@ const CALCULATOR_WEB_APPLICATIONS: Record<CalculatorId, WebApplicationCapabiliti
     features: [
       'Erforderliche Solarleistung in Wp aus Tagesverbrauch und Jahreszeit berechnen',
       'Systemverluste für Regler, Leitungen und Erwärmung einrechnen',
-      'Erwarteten Tagesertrag in Wh und Ah je Standort- und Saisonannahme abschätzen',
+      `Erwarteten Tagesertrag in Wh und Ah über 12-Monats-Flachdach-Ertragskurven für ${SOLAR_REGION_COUNT} europäische Reiseregionen (${SOLAR_REGION_LABELS}) abschätzen`,
       'Passenden MPPT-Laderegler-Strom für die Modulleistung ableiten',
     ],
   },

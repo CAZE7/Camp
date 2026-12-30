@@ -25,6 +25,7 @@ import {
   type PhoneView,
 } from './planner/ui/PlannerPhoneShell';
 import { PhoneCanvasTools } from './planner/ui/PhoneCanvasTools';
+import { useDismissableLayer } from './planner/ui/useDismissableLayer';
 
 import { ErrorBoundary } from './ErrorBoundary';
 import { PlannerCrashFallback } from './planner/ui/PlannerCrashFallback';
@@ -38,7 +39,11 @@ import {
 import { ConfirmDialogHost } from './ui/ConfirmDialog';
 import { getPendingProjectImport, subscribeProjectImport } from './ui/projectImportEvents';
 import { ReadOnlyShareBanner } from './planner/ui/ReadOnlyShareBanner';
-import { ensureShareModalOpenPending, hasPendingShareModalOpen } from './planner/utils/modalEvents';
+import {
+  ensureShareModalOpenPending,
+  hasPendingShareModalOpen,
+  OPEN_EBL_WIZARD_EVENT,
+} from './planner/utils/modalEvents';
 import { isReadOnlyShareHash } from '../store/sharePlan';
 import { CanvasSkeleton } from './ui/Skeleton';
 import { Lock, Minimize2, X } from 'lucide-react';
@@ -171,8 +176,8 @@ function EblRetrofitWizardShell() {
       returnFocusRef.current = active instanceof HTMLElement ? active : null;
       setOpen(true);
     };
-    window.addEventListener('open-ebl-wizard', onOpen);
-    return () => window.removeEventListener('open-ebl-wizard', onOpen);
+    window.addEventListener(OPEN_EBL_WIZARD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_EBL_WIZARD_EVENT, onOpen);
   }, []);
 
   return open ? (
@@ -891,6 +896,26 @@ function PlannerShell() {
   const effectiveActiveTab =
     activeTab === 'sidebar' && !capabilities.canUseComponentPalette ? 'canvas' : activeTab;
 
+  const dismissPhoneSheet = useCallback(() => {
+    if (effectiveActiveTab === 'inspector') {
+      setInspectorOpen(false);
+    }
+    setActiveTab('canvas');
+  }, [effectiveActiveTab, setInspectorOpen]);
+
+  useDismissableLayer({
+    open: phoneChrome && effectiveActiveTab !== 'canvas',
+    onDismiss: dismissPhoneSheet,
+    enableOutsidePointer: false,
+    enableEscape: true,
+    escapeCapture: true,
+    preventEscapeDefault: true,
+    stopEscapePropagation: true,
+    respectDefaultPrevented: true,
+    ignoreWhenModalOpen: true,
+    restoreFocusPolicy: 'never',
+  });
+
   // 56 px Kantenlänge – deutlich über den geforderten 44 px Touch-Target.
   /**
    * Eigenschaften-Spalte: auf jeder Geräteklasse dieselbe Box, drei Zustände.
@@ -1088,18 +1113,6 @@ function PlannerShell() {
       <SharePlanModalShell />
       <EblRetrofitWizardShell />
       <ShortcutOverlayShell />
-      {focusMode && (
-        <button
-          type="button"
-          data-testid="focus-mode-exit"
-          onClick={() => setFocusMode(false)}
-          className="planner-focus-exit cad-btn cad-btn--line min-h-11 min-w-11 justify-center"
-          aria-label="Fokusmodus verlassen"
-          title="Fokusmodus verlassen"
-        >
-          <Minimize2 size={18} aria-hidden="true" />
-        </button>
-      )}
 
       {/*
         Zwei Geräteklassen, ein Baum: Ab `md` (und ohne flaches Fenster) steht
@@ -1121,12 +1134,23 @@ function PlannerShell() {
 
       <div
         data-testid="planner-workspace"
-        // `relative`: Bezug für die Blätter auf dem Handy und für die
-        // Panel-Umschalter, die als absolut positionierte Griffe auf der
-        // Panelkante sitzen. Bezug ist damit der Arbeitsbereich — nicht die
-        // Anwendungsshell, sonst lägen sie unter der Menüleiste.
+        // `relative`: Bezug für die Blätter auf dem Handy, die Panel-Umschalter
+        // und den Fokusmodus-Ausstieg — damit liegt er unterhalb eines
+        // sichtbaren Nur-Lese-Banners statt dessen Aktionen zu überdecken.
         className="planner-workspace relative flex min-h-0 min-w-0 flex-1 flex-col md:flex-row"
       >
+        {focusMode && (
+          <button
+            type="button"
+            data-testid="focus-mode-exit"
+            onClick={() => setFocusMode(false)}
+            className="planner-focus-exit cad-btn cad-btn--line min-h-11 min-w-11 justify-center"
+            aria-label="Fokusmodus verlassen"
+            title="Fokusmodus verlassen"
+          >
+            <Minimize2 size={18} aria-hidden="true" />
+          </button>
+        )}
         {/* Kein `w-auto`: die exakte Spaltenbreite (260 px Tablet / 248 px
             Desktop) setzt das einklappbare Panel selbst, damit „eingeklappt“
             auch wirklich 0 px Spaltenbreite bedeutet. */}

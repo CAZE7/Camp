@@ -72,6 +72,7 @@ import {
 import { CanvasDisplayOptions } from './ui/CanvasDisplayOptions';
 import { CanvasSearchBar, createCanvasSearchSession } from './ui/CanvasSearchBar';
 import { CANVAS_SEARCH_STATE_EVENT } from './utils/canvasSearch';
+import { ensureBomModalOpenPending, hasPendingBomModalOpen } from './utils/modalEvents';
 import { PlannerModeSwitch } from './ui/PlannerModeSwitch';
 import { PlanViewSwitch } from './ui/PlanViewSwitch';
 import { ZoneBandNode } from './ui/ZoneBandNode';
@@ -142,6 +143,27 @@ const DynamicAutoWireReviewModal = dynamic(
   () => import('./AutoWireReviewModal').then((mod) => mod.AutoWireReviewModal),
   { ssr: false, loading: () => null }
 );
+
+function BOMModalShell() {
+  const [mounted, setMounted] = useState(() => hasPendingBomModalOpen());
+
+  useEffect(() => {
+    if (mounted) return;
+    const onShowBomModal = () => {
+      ensureBomModalOpenPending();
+      setMounted(true);
+    };
+    window.addEventListener('show-bom-modal', onShowBomModal);
+    return () => window.removeEventListener('show-bom-modal', onShowBomModal);
+  }, [mounted]);
+
+  return mounted ? <DynamicBOMModal /> : null;
+}
+
+function AutoWireReviewModalShell() {
+  const hasPreview = usePlannerStore((state) => state.autoWirePreview != null);
+  return hasPreview ? <DynamicAutoWireReviewModal /> : null;
+}
 
 // Stromkreis-Tabellenansicht: lädt inkl. circuitTable.ts erst beim Wechsel auf
 // die Ansicht „Stromkreise“ (nicht im initialen Canvas-Chunk).
@@ -2209,8 +2231,8 @@ export function FlowCanvas() {
 
       {contextMenu && <CanvasContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />}
 
-      <DynamicBOMModal />
-      <DynamicAutoWireReviewModal />
+      <BOMModalShell />
+      <AutoWireReviewModalShell />
     </>
   );
 }

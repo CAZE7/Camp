@@ -21,8 +21,10 @@ import {
 import { ROUTING_TOKENS, type RoutingTokens } from './tokens';
 import {
   checkClearance,
+  checkCoreInvariants,
   checkEdgeEdgeOverlaps,
   checkEdgeNodeCollisions,
+  checkInvariants,
   countCrossings,
   createValidationContext,
   type InvariantViolation,
@@ -297,6 +299,12 @@ describe('spatial-grid differential parity against all-pairs reference', () => {
     expect(checkClearance(routed, rects)).toEqual(refCheckClearance(routed, rects));
     expect(checkClearance(routed, rects, ROUTING_TOKENS, context)).toEqual(refCheckClearance(routed, rects));
 
+    const fused = checkCoreInvariants(routed, rects, ROUTING_TOKENS, context);
+    expect(fused.i1).toEqual(refCheckEdgeNodeCollisions(routed, rects));
+    expect(fused.i2).toEqual(refCheckEdgeEdgeOverlaps(routed));
+    expect(fused.i3).toEqual(refCheckClearance(routed, rects));
+    expect(checkCoreInvariants(routed, rects)).toEqual(fused);
+
     expect(countCrossings(routed)).toBe(refCountCrossings(routed));
 
     const paths = routed.map((edge) => edge.waypoints);
@@ -308,16 +316,91 @@ describe('spatial-grid differential parity against all-pairs reference', () => {
       const { edges, nodes } = buildSeededOrthogonalPlan(seed, 32, 12);
       const context = createValidationContext(edges, nodes);
 
-      expect(checkEdgeNodeCollisions(edges, nodes, context)).toEqual(
-        refCheckEdgeNodeCollisions(edges, nodes)
-      );
-      expect(checkEdgeEdgeOverlaps(edges, context)).toEqual(refCheckEdgeEdgeOverlaps(edges));
-      expect(checkClearance(edges, nodes, ROUTING_TOKENS, context)).toEqual(refCheckClearance(edges, nodes));
+      const refI1 = refCheckEdgeNodeCollisions(edges, nodes);
+      const refI2 = refCheckEdgeEdgeOverlaps(edges);
+      const refI3 = refCheckClearance(edges, nodes);
+
+      expect(checkEdgeNodeCollisions(edges, nodes, context)).toEqual(refI1);
+      expect(checkEdgeEdgeOverlaps(edges, context)).toEqual(refI2);
+      expect(checkClearance(edges, nodes, ROUTING_TOKENS, context)).toEqual(refI3);
+
+      const fused = checkCoreInvariants(edges, nodes, ROUTING_TOKENS, context);
+      expect(fused.i1).toEqual(refI1);
+      expect(fused.i2).toEqual(refI2);
+      expect(fused.i3).toEqual(refI3);
+
       expect(countCrossings(edges)).toBe(refCountCrossings(edges));
 
       const paths = edges.map((edge) => edge.waypoints);
       expect(nudgeQuality(paths)).toEqual(refNudgeQuality(paths));
     }
+  });
+
+  it('matches standalone and reference checks for custom tokens.cableClearance values', () => {
+    const { edges, nodes } = buildSeededOrthogonalPlan(42, 24, 10);
+    const context = createValidationContext(edges, nodes);
+
+    for (const customClearance of [0, 4, 24]) {
+      const customTokens: RoutingTokens = { ...ROUTING_TOKENS, cableClearance: customClearance };
+      const fused = checkCoreInvariants(edges, nodes, customTokens, context);
+
+      expect(fused.i1).toEqual(checkEdgeNodeCollisions(edges, nodes, context));
+      expect(fused.i1).toEqual(refCheckEdgeNodeCollisions(edges, nodes));
+      expect(fused.i2).toEqual(checkEdgeEdgeOverlaps(edges, context));
+      expect(fused.i2).toEqual(refCheckEdgeEdgeOverlaps(edges));
+      expect(fused.i3).toEqual(checkClearance(edges, nodes, customTokens, context));
+      expect(fused.i3).toEqual(refCheckClearance(edges, nodes, customTokens));
+
+      const invReport = checkInvariants(edges, nodes, customTokens);
+      expect(invReport.I1).toEqual(fused.i1);
+      expect(invReport.I2).toEqual(fused.i2);
+      expect(invReport.I3).toEqual(fused.i3);
+    }
+  });
+
+  it('preserves I3 hits on remaining segment pairs even after (i, j) already triggered I2', () => {
+    // Shared start port (0, 0):
+    // - Middle segments overlap collinearly outside stubs (y=120, x=100..200) -> I2 (reported once for pair).
+    // - Further segments run parallel 4px apart beyond port corridor (y=200 vs y=204, x=220..320) -> I3.
+    const edges: RoutedEdge[] = [
+      {
+        id: 'e-a',
+        source: 'n1',
+        target: 'n2',
+        waypoints: [
+          { x: 0, y: 0 },
+          { x: 40, y: 0 },
+          { x: 40, y: 120 },
+          { x: 220, y: 120 },
+          { x: 220, y: 200 },
+          { x: 320, y: 200 },
+          { x: 320, y: 260 },
+        ],
+      },
+      {
+        id: 'e-b',
+        source: 'n1',
+        target: 'n3',
+        waypoints: [
+          { x: 0, y: 0 },
+          { x: 80, y: 0 },
+          { x: 80, y: 120 },
+          { x: 200, y: 120 },
+          { x: 200, y: 204 },
+          { x: 320, y: 204 },
+          { x: 320, y: 280 },
+        ],
+      },
+    ];
+    const nodes: NodeRect[] = [];
+    const context = createValidationContext(edges, nodes);
+    const fused = checkCoreInvariants(edges, nodes, ROUTING_TOKENS, context);
+
+    expect(fused.i2).toHaveLength(1);
+    expect(fused.i2).toEqual(refCheckEdgeEdgeOverlaps(edges));
+    expect(fused.i3.length).toBeGreaterThan(0);
+    expect(fused.i3).toEqual(refCheckClearance(edges, nodes));
+    expect(fused.i3).toEqual(checkClearance(edges, nodes, ROUTING_TOKENS, context));
   });
 });
 

@@ -206,4 +206,26 @@ describe('HeizungRechnerClient handoff', () => {
       expect(screen.getByLabelText('Fahrzeug')).toHaveValue('sprinter-l3');
     });
   });
+
+  it('exposes the full visible label as the quick-heat switch accessible name via aria-labelledby and toggles on label click', () => {
+    render(<HeizungRechnerClient />);
+
+    const quickHeatSwitch = screen.getByRole('switch', {
+      name: 'Aufheizzuschlag (schnelles Warmwerden)',
+    });
+    expect(quickHeatSwitch).toHaveAttribute('aria-labelledby', 'quick-heat-label');
+    expect(quickHeatSwitch).not.toHaveAttribute('aria-label');
+    expect(quickHeatSwitch).not.toBeChecked();
+
+    const quickHeatLabel = screen.getByText('Aufheizzuschlag (schnelles Warmwerden)');
+    expect(quickHeatLabel.tagName).toBe('LABEL');
+    expect(quickHeatLabel).toHaveAttribute('id', 'quick-heat-label');
+    expect(quickHeatLabel).toHaveAttribute('for', 'quick-heat');
+
+    fireEvent.click(quickHeatLabel);
+    expect(quickHeatSwitch).toBeChecked();
+
+    fireEvent.click(quickHeatLabel);
+    expect(quickHeatSwitch).not.toBeChecked();
+  });
 });

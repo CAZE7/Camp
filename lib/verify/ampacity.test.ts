@@ -3019,6 +3019,150 @@ describe('lib/verify/ampacity — AMP-010 (Dauerstrom DC-Sammelschiene) & AMP-01
     expect(shuntCheck.status).toBe('UNPROVABLE');
     expect(shuntCheck.events[0]!.kind).toBe('UNVERIFIABLE');
   });
+
+  it('AMP-010 & AMP-011: liefern bei umgekehrter Kantenrichtung an Plus-, Minus-Sammelschiene und Shunt keinen doppelten Strom', () => {
+    // 1920 W / 12 V = 160 A (bzw. 1664 W / 12 V = 138,67 A):
+    // Mit umgekehrten Kanten (load -> bus-plus, load -> bus-minus, bus-minus -> shunt)
+    // darf weder 320 A an einer 250-A-Schiene noch 277,34 A an einem 200-A-Shunt entstehen.
+    const reversedBackbone = (opts: {
+      plusBusRating: number;
+      minusBusRating: number;
+      shuntRating: number;
+      loadWatts: number;
+    }): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          internalResistance: 15,
+        }),
+        fixtureNode('bus-plus', 'busbar', {
+          label: 'Plus Busbar',
+          role: 'positive',
+          rating: opts.plusBusRating,
+        }),
+        fixtureNode('shunt1', 'shunt', {
+          label: 'Smart Shunt',
+          rating: opts.shuntRating,
+        }),
+        fixtureNode('bus-minus', 'busbar', {
+          label: 'Minus Busbar',
+          role: 'negative',
+          rating: opts.minusBusRating,
+        }),
+        fixtureNode('load1', 'consumer', {
+          label: 'Großverbraucher',
+          watts: opts.loadWatts,
+          hours: 1,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-plus', 'bat1', 'plus', 'bus-plus', 'plus', {
+          crossSection: 50,
+          length: 0.5,
+          fuseSize: 200,
+          fuseType: 'classT',
+        }),
+        // Umgekehrt gezeichnet: Last -> Plus-Sammelschiene
+        fixtureEdge('e-load-plus-rev', 'load1', 'plus', 'bus-plus', 'plus', {
+          crossSection: 50,
+          length: 1.0,
+          fuseSize: 200,
+          fuseType: 'classT',
+        }),
+        fixtureEdge('e-bat-shunt', 'bat1', 'minus', 'shunt1', 'minus', { crossSection: 50, length: 0.3 }),
+        // Umgekehrt gezeichnet: Minus-Sammelschiene -> Shunt und Last -> Minus-Sammelschiene
+        fixtureEdge('e-minus-shunt-rev', 'bus-minus', 'minus', 'shunt1', 'minus', {
+          crossSection: 50,
+          length: 0.3,
+        }),
+        fixtureEdge('e-load-minus-rev', 'load1', 'minus', 'bus-minus', 'minus', {
+          crossSection: 50,
+          length: 1.0,
+        }),
+      ],
+    });
+
+    // 160 A auf 250-A-Sammelschienen & 200-A-Shunt: muss bestehen
+    const passingCtx = contextOf(
+      reversedBackbone({ plusBusRating: 250, minusBusRating: 250, shuntRating: 200, loadWatts: 1920 })
+    );
+    expect(checkBusbarAmpacity(passingCtx).status).toBe('PASS');
+    expect(checkShuntAmpacity(passingCtx).status).toBe('PASS');
+
+    // Echte Überlast (160 A > 150 A Schiene, 138,67 A > 120 A Shunt): muss mit 1× Strom fehlschlagen
+    const overloadedBus = checkBusbarAmpacity(
+      contextOf(
+        reversedBackbone({ plusBusRating: 150, minusBusRating: 150, shuntRating: 200, loadWatts: 1920 })
+      )
+    );
+    expect(overloadedBus.status).toBe('FAIL');
+    expect(overloadedBus.events).toHaveLength(2);
+    for (const ev of overloadedBus.events) {
+      expect(ev.calculatedValue).toBeCloseTo(160, 1);
+      expect(ev.allowedLimit).toBe(150);
+    }
+
+    const overloadedShunt = checkShuntAmpacity(
+      contextOf(
+        reversedBackbone({ plusBusRating: 250, minusBusRating: 250, shuntRating: 120, loadWatts: 1664 })
+      )
+    );
+    expect(overloadedShunt.status).toBe('FAIL');
+    expect(overloadedShunt.events).toHaveLength(1);
+    expect(overloadedShunt.events[0]!.calculatedValue).toBeCloseTo(138.67, 1);
+    expect(overloadedShunt.events[0]!.allowedLimit).toBe(120);
+  });
+
+  it('AMP-010: zweipolige Sammelschiene (role: dual) besteht bei umgekehrten Lastkanten und meldet reale Überlast exakt', () => {
+    const dualReversed = (rating: number): FixturePlan => ({
+      nodes: [
+        fixtureNode('bat', 'battery', {
+          label: 'Aufbaubatterie',
+          capacity: 200,
+          nominalVoltage: 12.8,
+          chemistry: 'LiFePO4',
+        }),
+        fixtureNode('lynx', 'busbar', {
+          label: 'Dual Busbar',
+          role: 'dual',
+          rating,
+        }),
+        fixtureNode('load1', 'consumer', { label: 'Wechselrichter-Last', watts: 1920 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-plus', 'bat', 'plus', 'lynx', 'plus', {
+          length: 0.4,
+          crossSection: 50,
+          fuseSize: 200,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-bat-minus', 'bat', 'minus', 'lynx', 'minus', { length: 0.4, crossSection: 50 }),
+        // Beide Lastkanten umgekehrt gezeichnet: load1 -> lynx
+        fixtureEdge('e-load-plus-rev', 'load1', 'plus', 'lynx', 'plus', {
+          length: 1.0,
+          crossSection: 50,
+          fuseSize: 200,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-load-minus-rev', 'load1', 'minus', 'lynx', 'minus', {
+          length: 1.0,
+          crossSection: 50,
+        }),
+      ],
+    });
+
+    // 1920 W / 12 V = 160 A ≤ 250 A → PASS (kein falsches 320 A)
+    expect(checkBusbarAmpacity(contextOf(dualReversed(250))).status).toBe('PASS');
+
+    // 160 A > 150 A → FAIL mit 160 A (nicht 320 A)
+    const overloaded = checkBusbarAmpacity(contextOf(dualReversed(150)));
+    expect(overloaded.status).toBe('FAIL');
+    expect(overloaded.events).toHaveLength(1);
+    expect(overloaded.events[0]!.calculatedValue).toBeCloseTo(160, 1);
+  });
 });
 
 describe('lib/verify/ampacity — zielseitige fusedBusbar-Slot-Sicherungen (AMP-003 & AMP-004)', () => {

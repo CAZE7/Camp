@@ -697,7 +697,7 @@ function PhoneCheckView({
         )}
         {routing && (
           <div className="shrink-0 border-b border-border px-3 py-2">
-            <RoutingStatusSummary view={routing} />
+            <RoutingStatusSummary view={routing} headingAs="h3" />
           </div>
         )}
         {displayEntries.length === 0 ? (
