@@ -412,6 +412,7 @@ function AutoWireReviewDialog({ preview }: { preview: AutoWirePreview }) {
     <AccessibleDialog
       open
       onClose={handleCancel}
+      returnFocusTestId="action-autowire"
       title="Automatisch verbinden — Vorschlag prüfen"
       description="Die automatische Verkabelung hat einen Vorschlag berechnet. Prüfe die Änderungen vor der Übernahme."
       className="min-h-0 max-w-2xl min-w-0"
