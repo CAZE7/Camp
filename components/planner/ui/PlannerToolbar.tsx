@@ -257,8 +257,17 @@ function TemplateMenuButton({
   const ariaLabel =
     disabled && disabledReason ? formatDisabledAriaLabel('Vorlage laden', disabledReason) : 'Vorlage laden';
 
+  const handleBlur = (event: React.FocusEvent<HTMLDivElement>) => {
+    if (!isOpen) return;
+    const nextTarget = event.relatedTarget as Node | null;
+    if (menuRef.current?.contains(nextTarget) || buttonRef.current?.contains(nextTarget)) {
+      return;
+    }
+    close();
+  };
+
   return (
-    <div className="relative">
+    <div className="relative" onBlur={handleBlur}>
       {/* Nur EIN gefüllter Akzentknopf pro Ansicht (Designkonzept 2026-12,
           §2.2): Der steht auf „Automatisch verbinden“ — der Aktion, die den
           Plan verändert. „Vorlage laden“ ist ein Einstieg, kein Eingriff und
@@ -295,9 +304,6 @@ function TemplateMenuButton({
             role="menu"
             aria-label="Vorlage laden"
             onKeyDown={(event) => handleMenuKeyDown(event, close)}
-            onBlur={(event) => {
-              if (!menuRef.current?.contains(event.relatedTarget as Node | null)) close();
-            }}
           >
             <p className="cad-menu__label" role="presentation">
               Fertiges Setup als Startpunkt
