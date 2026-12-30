@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { usePlannerStore } from '../usePlannerStore';
-import { batteryDesignator } from '../../components/nodes/batteryDesignator';
+import { designatorMapFor } from '../../components/nodes/designators';
 
 /**
  * QA B-03 (Regression): Ein Drop auf eine belegte Fläche legt das neue Bauteil
@@ -61,8 +61,13 @@ describe('graphSlice · Wasser-Drop ohne Überlappung (B-13)', () => {
 
 describe('Batterie-Bezeichnung (B-03)', () => {
   it('vergibt jeder Batterie eine eigene Bezeichnung', () => {
-    const labels = [0, 1, 2].map(batteryDesignator);
+    const map = designatorMapFor([
+      { id: 'b1', type: 'battery' },
+      { id: 'b2', type: 'battery' },
+      { id: 'b3', type: 'battery' },
+    ]);
+    const labels = ['b1', 'b2', 'b3'].map((id) => map.get(id));
     expect(new Set(labels).size).toBe(labels.length);
-    expect(labels[0]).toBe('G1');
+    expect(labels).toEqual(['G1', 'G2', 'G3']);
   });
 });
