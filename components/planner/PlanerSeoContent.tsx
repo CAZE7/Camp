@@ -2,10 +2,12 @@ import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 
 import { ContentRevisionStamp } from '@/components/seo/ContentRevisionStamp';
+import { PinPreviewSection } from '@/components/seo/PinPreviewSection';
 import { RechnerLeiste } from '@/components/seo/RechnerLeiste';
 import { RichText } from '@/components/seo/RichText';
 import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { pageByPath } from '@/lib/seo/inventory';
+import { pinCardsForPath } from '@/lib/seo/pinCards';
 import { formatHyphenatedVoltageList } from '@/lib/voltageFormat';
 
 import {
@@ -29,6 +31,7 @@ if (!PLANER_SEITE) throw new Error('Route "/planer/" fehlt im SEO-Inventar.');
 /** Name der aktuellen Seite in der sichtbaren Brotkrume. */
 const PLANER_BROTKRUME = PLANER_SEITE.h1;
 const DC_HYPHEN_UND = formatHyphenatedVoltageList(SYSTEM_VOLTAGES, 'und');
+const PLANER_PIN_CARDS = pinCardsForPath('/planer/');
 
 /**
  * Statischer Inhalt unterhalb des Planers auf `/planer/` (siehe
@@ -224,6 +227,8 @@ export function PlanerSeoContent() {
             ))}
           </div>
         </section>
+
+        <PinPreviewSection pins={PLANER_PIN_CARDS} />
 
         <div
           role="region"

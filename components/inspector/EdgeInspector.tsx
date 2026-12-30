@@ -1,3 +1,4 @@
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { type Connection, type Edge } from '@xyflow/react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,7 +8,13 @@ import { InspectorReadOnlyContext, InspectorSection, useInspectorReadOnly } from
 import { formatFuseTypeOption, RcdTypeSelectField } from './ProtectionControls';
 import { type CableEdgeData } from '../edges/CableEdge';
 import { useCableRoute } from '../edges/utils/cableRouteStore';
-import { extractDraggableSegments, nudgeOrthogonalSegment, waypointsEqual } from '../edges/utils/segmentDrag';
+import {
+  extractDraggableSegments,
+  findShiftedSegmentIndex,
+  nudgeOrthogonalSegment,
+  waypointsEqual,
+  type DraggableSegment,
+} from '../edges/utils/segmentDrag';
 import { PLANNER_SNAP_GRID } from '../planner/grid';
 import type { Point } from '../../lib/routing/geometry';
 import { PX_PER_METER } from '../../lib/units';
@@ -109,6 +116,17 @@ const FUSE_TYPE_SHORT_LABELS: Record<FuseType, string> = {
   classT: 'Class T',
 };
 
+type NudgeDirection = 'up' | 'down' | 'left' | 'right';
+
+const EMPTY_WAYPOINTS: readonly Point[] = [];
+
+const nudgeButtonKey = (
+  edgeId: string,
+  segmentIndex: number,
+  orientation: DraggableSegment['orientation'],
+  direction: NudgeDirection
+): string => `${edgeId}:${segmentIndex}-${orientation}-${direction}`;
+
 export function EdgeInspector({
   edge,
   systemVoltage,
@@ -177,19 +195,54 @@ export function EdgeInspector({
     if (isReadOnly) return;
     onChangeCableConditions?.(edge.id, patch);
   };
+  const nudgeButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingFocusButtonKeyRef = useRef<string | null>(null);
   // R1: Ohne eingetragene Länge zeigt das Feld die geroutete Verlegelänge
   // (dieselbe Quelle wie das Kanten-Label) statt einer fiktiven Konstante.
   // Beim Drag des Plans ändert sich die Schätzung live (gedrosselt).
   const globalRoute = useCableRoute(edge.id);
-  const routeWaypoints = globalRoute?.waypoints ?? [];
-  const draggableSegments =
-    !isReadOnly && allowRouteReset && Boolean(onChangeLockedWaypoints)
-      ? extractDraggableSegments(routeWaypoints)
-      : [];
-  const handleNudgeSegment = (segmentIndex: number, deltaPx: number) => {
+  const routeWaypoints = globalRoute?.waypoints ?? EMPTY_WAYPOINTS;
+  const draggableSegments = useMemo(
+    () =>
+      !isReadOnly && allowRouteReset && Boolean(onChangeLockedWaypoints)
+        ? extractDraggableSegments(routeWaypoints)
+        : [],
+    [isReadOnly, allowRouteReset, onChangeLockedWaypoints, routeWaypoints]
+  );
+
+  useLayoutEffect(() => {
+    pendingFocusButtonKeyRef.current = null;
+  }, [edge.id, isReadOnly, allowRouteReset]);
+
+  useLayoutEffect(() => {
+    const pendingKey = pendingFocusButtonKeyRef.current;
+    if (!pendingKey) return;
+    const targetButton = nudgeButtonRefs.current.get(pendingKey);
+    if (!targetButton) return;
+    pendingFocusButtonKeyRef.current = null;
+    if (typeof document !== 'undefined' && document.activeElement !== targetButton) {
+      targetButton.focus({ preventScroll: true });
+    }
+  }, [draggableSegments]);
+
+  const setNudgeButtonRef = (buttonKey: string) => (el: HTMLButtonElement | null) => {
+    if (el) {
+      nudgeButtonRefs.current.set(buttonKey, el);
+    } else {
+      nudgeButtonRefs.current.delete(buttonKey);
+    }
+  };
+
+  const handleNudgeSegment = (segment: DraggableSegment, deltaPx: number, direction: NudgeDirection) => {
     if (isReadOnly || !allowRouteReset || !onChangeLockedWaypoints) return;
-    const nextWaypoints = nudgeOrthogonalSegment(routeWaypoints, segmentIndex, deltaPx, PLANNER_SNAP_GRID);
+    const nextWaypoints = nudgeOrthogonalSegment(routeWaypoints, segment.index, deltaPx, PLANNER_SNAP_GRID);
     if (!waypointsEqual(routeWaypoints, nextWaypoints)) {
+      const nextIndex = findShiftedSegmentIndex(nextWaypoints, segment, deltaPx, PLANNER_SNAP_GRID);
+      if (nextIndex !== null && nextIndex !== segment.index) {
+        pendingFocusButtonKeyRef.current = nudgeButtonKey(edge.id, nextIndex, segment.orientation, direction);
+      } else {
+        pendingFocusButtonKeyRef.current = null;
+      }
       onChangeLockedWaypoints(edge.id, nextWaypoints);
     }
   };
@@ -525,24 +578,30 @@ export function EdgeInspector({
                         {isHorizontal ? (
                           <>
                             <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'up')
+                              )}
                               type="button"
                               variant="outline"
                               size="icon"
                               className="min-h-11 min-w-11 shrink-0"
                               data-testid={`edge-segment-nudge-${segment.index}-up`}
                               aria-label={`Segment ${segmentNumber} nach oben verschieben`}
-                              onClick={() => handleNudgeSegment(segment.index, -PLANNER_SNAP_GRID[1])}
+                              onClick={() => handleNudgeSegment(segment, -PLANNER_SNAP_GRID[1], 'up')}
                             >
                               <ArrowUp className="h-4 w-4" aria-hidden="true" />
                             </Button>
                             <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'down')
+                              )}
                               type="button"
                               variant="outline"
                               size="icon"
                               className="min-h-11 min-w-11 shrink-0"
                               data-testid={`edge-segment-nudge-${segment.index}-down`}
                               aria-label={`Segment ${segmentNumber} nach unten verschieben`}
-                              onClick={() => handleNudgeSegment(segment.index, PLANNER_SNAP_GRID[1])}
+                              onClick={() => handleNudgeSegment(segment, PLANNER_SNAP_GRID[1], 'down')}
                             >
                               <ArrowDown className="h-4 w-4" aria-hidden="true" />
                             </Button>
@@ -550,24 +609,30 @@ export function EdgeInspector({
                         ) : (
                           <>
                             <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'left')
+                              )}
                               type="button"
                               variant="outline"
                               size="icon"
                               className="min-h-11 min-w-11 shrink-0"
                               data-testid={`edge-segment-nudge-${segment.index}-left`}
                               aria-label={`Segment ${segmentNumber} nach links verschieben`}
-                              onClick={() => handleNudgeSegment(segment.index, -PLANNER_SNAP_GRID[0])}
+                              onClick={() => handleNudgeSegment(segment, -PLANNER_SNAP_GRID[0], 'left')}
                             >
                               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                             </Button>
                             <Button
+                              ref={setNudgeButtonRef(
+                                nudgeButtonKey(edge.id, segment.index, segment.orientation, 'right')
+                              )}
                               type="button"
                               variant="outline"
                               size="icon"
                               className="min-h-11 min-w-11 shrink-0"
                               data-testid={`edge-segment-nudge-${segment.index}-right`}
                               aria-label={`Segment ${segmentNumber} nach rechts verschieben`}
-                              onClick={() => handleNudgeSegment(segment.index, PLANNER_SNAP_GRID[0])}
+                              onClick={() => handleNudgeSegment(segment, PLANNER_SNAP_GRID[0], 'right')}
                             >
                               <ArrowRight className="h-4 w-4" aria-hidden="true" />
                             </Button>

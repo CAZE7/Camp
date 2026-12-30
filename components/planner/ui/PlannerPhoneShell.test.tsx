@@ -805,6 +805,91 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     planState.readOnlyShare = false;
   });
 
+  it.each(['single-line', 'circuits'] as const)(
+    'Bauteile (%s): deaktiviert Hinzufügen-Knöpfe mit deutschem Grund im leeren und befüllten Plan',
+    (nonDetailView) => {
+      const onOpenCatalog = vi.fn();
+      planState.viewMode = 'electric';
+      planState.planView = nonDetailView;
+      planState.nodes = [];
+
+      const { rerender } = render(
+        <PlannerPhoneLayer
+          view="bauteile"
+          onSelectView={vi.fn()}
+          onOpenCatalog={onOpenCatalog}
+          onOpenDetail={vi.fn()}
+        />
+      );
+
+      const addBatteryBtn = screen.getByTestId('phone-add-battery');
+      expect(addBatteryBtn).toBeDisabled();
+      expect(addBatteryBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+      expect(screen.getByText(PLANNER_DISABLED_COPY.detailPlanOnlyReason)).toBeVisible();
+      fireEvent.click(addBatteryBtn);
+      expect(onOpenCatalog).not.toHaveBeenCalled();
+
+      planState.nodes = [{ id: 'battery-1', type: 'battery', data: { label: '12V Batterie' } }];
+      rerender(
+        <PlannerPhoneLayer
+          view="bauteile"
+          onSelectView={vi.fn()}
+          onOpenCatalog={onOpenCatalog}
+          onOpenDetail={vi.fn()}
+        />
+      );
+
+      const addBtn = screen.getByTestId('phone-add');
+      expect(addBtn).toBeDisabled();
+      expect(addBtn).toHaveAttribute('title', PLANNER_DISABLED_COPY.detailPlanOnlyReason);
+      expect(screen.getByText(PLANNER_DISABLED_COPY.detailPlanOnlyReason)).toBeVisible();
+      fireEvent.click(addBtn);
+      expect(onOpenCatalog).not.toHaveBeenCalled();
+    }
+  );
+
+  it('Bauteile: lässt Hinzufügen-Knöpfe im Elektrik-Detailplan und im Wasserplan aktiv', () => {
+    const onOpenCatalog = vi.fn();
+    planState.viewMode = 'electric';
+    planState.planView = 'detail';
+    planState.nodes = [];
+
+    const { rerender } = render(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={onOpenCatalog}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const addBatteryBtn = screen.getByTestId('phone-add-battery');
+    expect(addBatteryBtn).toBeEnabled();
+    expect(addBatteryBtn).not.toHaveAttribute('title');
+    expect(screen.queryByText(PLANNER_DISABLED_COPY.detailPlanOnlyReason)).not.toBeInTheDocument();
+    fireEvent.click(addBatteryBtn);
+    expect(onOpenCatalog).toHaveBeenCalledTimes(1);
+
+    planState.viewMode = 'water';
+    planState.planView = 'single-line';
+    planState.waterNodes = [{ id: 'tank-1', type: 'water_tank', data: { label: 'Frischwassertank' } }];
+    rerender(
+      <PlannerPhoneLayer
+        view="bauteile"
+        onSelectView={vi.fn()}
+        onOpenCatalog={onOpenCatalog}
+        onOpenDetail={vi.fn()}
+      />
+    );
+
+    const addWaterBtn = screen.getByTestId('phone-add');
+    expect(addWaterBtn).toBeEnabled();
+    expect(addWaterBtn).not.toHaveAttribute('title');
+    expect(screen.queryByText(PLANNER_DISABLED_COPY.detailPlanOnlyReason)).not.toBeInTheDocument();
+    fireEvent.click(addWaterBtn);
+    expect(onOpenCatalog).toHaveBeenCalledTimes(2);
+  });
+
   it('Schreibgeschützte Ansicht: Mehr blendet alle Mutationen und Vorlagen aus, lässt Prüfung/Export/Darstellung/Hilfe erreichbar', () => {
     planState.readOnlyShare = true;
     render(

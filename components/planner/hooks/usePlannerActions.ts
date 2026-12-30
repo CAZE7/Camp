@@ -62,11 +62,8 @@ import { requestConfirm } from '../../ui/ConfirmDialog';
 import { requestProjectImportChoice } from '../../ui/projectImportEvents';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
 import { downloadTextFile, pickTextFile } from '../utils/fileIO';
-import {
-  extractUsedCustomPresets,
-  loadCustomPresets,
-  mergeImportedCustomPresets,
-} from '../../../lib/domain/customPresets';
+import { extractUsedCustomPresets, loadCustomPresets } from '../../../lib/domain/customPresets';
+import { mergeCustomPresetsIntoLibrary } from '../../sidebar/useCustomPresets';
 import { parsePlannerProject, projectFileName, serializePlannerProject } from '../../../store/projectFile';
 import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
@@ -778,9 +775,11 @@ export function usePlannerActions({
       });
       return;
     }
-    if (result.plan.customPresets && result.plan.customPresets.length > 0) {
-      mergeImportedCustomPresets(result.plan.customPresets);
-    }
+    const mergeImportedPresets = () => {
+      if (result.plan.customPresets && result.plan.customPresets.length > 0) {
+        mergeCustomPresetsIntoLibrary(result.plan.customPresets);
+      }
+    };
     const state = usePlannerStore.getState();
     const hasContent = state.nodes.length + state.waterNodes.length > 0;
     const warningNote =
@@ -808,6 +807,7 @@ export function usePlannerActions({
           });
           return;
         }
+        mergeImportedPresets();
         fitViewAfterEntry();
         onFeedback({
           type: result.warnings.length > 0 ? 'info' : 'success',
@@ -844,6 +844,7 @@ export function usePlannerActions({
       });
       return;
     }
+    mergeImportedPresets();
     onFeedback({
       type: result.warnings.length > 0 ? 'info' : 'success',
       message: `Projekt „${picked.name}“ geöffnet.${warningNote}`,

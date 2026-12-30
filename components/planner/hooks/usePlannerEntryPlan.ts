@@ -411,8 +411,7 @@ export function usePlannerEntryPlan(): {
           targetTemplate !== undefined && isSameAsCurrentPlan(targetTemplate.nodes, targetTemplate.edges);
         const accepted = alreadyLoaded || (await awaitConfirm('Die Vorlage'));
         if (!alive) return;
-        if (accepted) {
-          applyTemplateOrNotify(templateId);
+        if (accepted && applyTemplateOrNotify(templateId)) {
           setHasOnboarded(true);
           scheduleFit();
           setNotice(vorlagenMeldung(targetLabel, templateId));
@@ -433,12 +432,13 @@ export function usePlannerEntryPlan(): {
             hasEntryPlan: false,
           })
         ) {
-          applyTemplateOrNotify(STARTER_TEMPLATE_ID);
-          scheduleFit();
-          setNotice({
-            type: 'info',
-            message: `Unbekannte Vorlage „${rawTemplateParam.trim()}“ — stattdessen wurde das Standard-Beispiel geladen. Über „Vorlage laden“ kannst du wählen.`,
-          });
+          if (applyTemplateOrNotify(STARTER_TEMPLATE_ID)) {
+            scheduleFit();
+            setNotice({
+              type: 'info',
+              message: `Unbekannte Vorlage „${rawTemplateParam.trim()}“ — stattdessen wurde das Standard-Beispiel geladen. Über „Vorlage laden“ kannst du wählen.`,
+            });
+          }
         } else {
           setNotice({
             type: 'error',
@@ -458,13 +458,14 @@ export function usePlannerEntryPlan(): {
           hasEntryPlan: false,
         })
       ) {
-        applyTemplateOrNotify(STARTER_TEMPLATE_ID);
-        scheduleFit();
-        setNotice({
-          type: 'info',
-          message:
-            'Beispiel geladen: klassisches Kastenwagen-Setup (100 Ah LiFePO4, 200 W Solar, 30 A Ladebooster) — bereits automatisch verbunden und angeordnet. Werte anklicken und anpassen oder über „Vorlage laden“ neu starten.',
-        });
+        if (applyTemplateOrNotify(STARTER_TEMPLATE_ID)) {
+          scheduleFit();
+          setNotice({
+            type: 'info',
+            message:
+              'Beispiel geladen: klassisches Kastenwagen-Setup (100 Ah LiFePO4, 200 W Solar, 30 A Ladebooster) — bereits automatisch verbunden und angeordnet. Werte anklicken und anpassen oder über „Vorlage laden“ neu starten.',
+          });
+        }
       }
       // Auch der Fall „nichts zu laden" (eigener Plan im Speicher, leere
       // Adresszeile) endet hier — dann steht der Plan bereits auf der Fläche.

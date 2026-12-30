@@ -275,6 +275,119 @@ function stampUserEdgeDomains(userEdges: readonly CableEdge[], nodeMap: Map<stri
   }
 }
 
+interface WireTransferSwitchInputsParams {
+  transferSwitches: readonly Node[];
+  shorePowers: readonly Node[];
+  inverterSources: readonly Node[];
+  newEdges: CableEdge[];
+  edgeIdRef: { counter: number; usedIds: Set<string> };
+  existingConnections: Set<string>;
+  conflicts: ConflictCollector;
+}
+
+/**
+ * Verdrahtet die Eingänge einer einzelnen, verriegelten Netzvorrangschaltung (ATS):
+ * Landstrom → `ac_shore_in` und Wechselrichter-Quelle (reiner Wechselrichter oder
+ * Powerstation) → `ac_inv_in`. Bei mehreren ATS oder mehreren Quellen derselben Art
+ * wird nicht geraten (Regel M), sondern `AUTO-AC-001` inkl. offener Frage gemeldet.
+ */
+function wireTransferSwitchInputs({
+  transferSwitches,
+  shorePowers,
+  inverterSources,
+  newEdges,
+  edgeIdRef,
+  existingConnections,
+  conflicts,
+}: WireTransferSwitchInputsParams): void {
+  const interlockedTransferSwitches = transferSwitches.filter(isInterlockedTransferSwitch);
+  const singleTransferSwitch =
+    transferSwitches.length === 1 && interlockedTransferSwitches.length === 1
+      ? interlockedTransferSwitches[0]
+      : undefined;
+
+  if (transferSwitches.length > 1) {
+    if (shorePowers.length > 0 || inverterSources.length > 0) {
+      const involved = [...transferSwitches, ...shorePowers, ...inverterSources];
+      conflicts.add({
+        kind: 'ambiguous-ac-source',
+        severity: 'warning',
+        ruleId: 'AUTO-AC-001',
+        message:
+          'Mehrere Netzvorrangschaltungen (ATS) im Plan — AutoWire ordnet Landstrom und Wechselrichter nicht automatisch zu. Bitte die Eingänge manuell verdrahten.',
+        edgeIds: [],
+        nodeIds: involved.map((node) => node.id).sort(compareIds),
+      });
+      conflicts.ask(
+        `Welche Netzvorrangschaltung soll gespeist werden — ${transferSwitches
+          .map((node) => `„${safeText(node.data?.label) || node.id}"`)
+          .join(' oder ')}?`
+      );
+    }
+    return;
+  }
+
+  if (!singleTransferSwitch) return;
+
+  if (shorePowers.length === 1) {
+    const shore = shorePowers[0]!;
+    addAcEdge(
+      newEdges,
+      edgeIdRef,
+      existingConnections,
+      shore.id,
+      singleTransferSwitch.id,
+      acSourceHandleFor(shore.type),
+      'ac_shore_in',
+      meters(2),
+      mm2(2.5)
+    );
+  } else if (shorePowers.length > 1) {
+    conflicts.add({
+      kind: 'ambiguous-ac-source',
+      severity: 'warning',
+      ruleId: 'AUTO-AC-001',
+      message: `„${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" hat mehrere Landstrom-Quellen im Plan — AutoWire wählt keine davon automatisch aus.`,
+      edgeIds: [],
+      nodeIds: [singleTransferSwitch.id, ...shorePowers.map((node) => node.id)].sort(compareIds),
+    });
+    conflicts.ask(
+      `Welche Landstrom-Quelle speist „${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" — ${shorePowers
+        .map((node) => `„${safeText(node.data?.label) || node.id}"`)
+        .join(' oder ')}?`
+    );
+  }
+
+  if (inverterSources.length === 1) {
+    const source = inverterSources[0]!;
+    addAcEdge(
+      newEdges,
+      edgeIdRef,
+      existingConnections,
+      source.id,
+      singleTransferSwitch.id,
+      acSourceHandleFor(source.type),
+      'ac_inv_in',
+      meters(2),
+      mm2(2.5)
+    );
+  } else if (inverterSources.length > 1) {
+    conflicts.add({
+      kind: 'ambiguous-ac-source',
+      severity: 'warning',
+      ruleId: 'AUTO-AC-001',
+      message: `„${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" hat mehrere Wechselrichter im Plan — AutoWire wählt keinen davon automatisch aus.`,
+      edgeIds: [],
+      nodeIds: [singleTransferSwitch.id, ...inverterSources.map((node) => node.id)].sort(compareIds),
+    });
+    conflicts.ask(
+      `Welcher Wechselrichter speist „${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" — ${inverterSources
+        .map((node) => `„${safeText(node.data?.label) || node.id}"`)
+        .join(' oder ')}?`
+    );
+  }
+}
+
 interface PowerstationAutoWireContext {
   currentNodes: Node[];
   existingEdges: readonly CableEdge[];
@@ -732,6 +845,19 @@ function performPowerstationAutoWiring(ctx: PowerstationAutoWireContext): AutoWi
       mm2(1.5)
     );
   }
+
+  // Eigenständige Netzvorrangschaltung (ATS): Landstrom → `ac_shore_in` und
+  // Powerstation (bzw. reiner Wechselrichter) → `ac_inv_in`.
+  const nonCombiInverters = orderedInverters.filter((inverter) => !isCombiTransferInverter(inverter));
+  wireTransferSwitchInputs({
+    transferSwitches,
+    shorePowers,
+    inverterSources: [powerstation, ...nonCombiInverters],
+    newEdges,
+    edgeIdRef,
+    existingConnections,
+    conflicts,
+  });
 
   const grounds = stableNodeOrder(nodesByType['ground'] || []);
   for (const ground of grounds) {
@@ -1688,83 +1814,15 @@ export function performAutoWiring(
   // reiner Wechselrichter (ohne integrierten Umschalter) → `ac_inv_in`.
   // Bei mehreren ATS oder mehreren Quellen derselben Art nicht raten (Regel M).
   const nonCombiInverters = orderedInverters.filter((inverter) => !isCombiTransferInverter(inverter));
-  if (transferSwitches.length > 1) {
-    if (shorePowers.length > 0 || nonCombiInverters.length > 0) {
-      const involved = [...transferSwitches, ...shorePowers, ...nonCombiInverters];
-      conflicts.add({
-        kind: 'ambiguous-ac-source',
-        severity: 'warning',
-        ruleId: 'AUTO-AC-001',
-        message:
-          'Mehrere Netzvorrangschaltungen (ATS) im Plan — AutoWire ordnet Landstrom und Wechselrichter nicht automatisch zu. Bitte die Eingänge manuell verdrahten.',
-        edgeIds: [],
-        nodeIds: involved.map((node) => node.id).sort(compareIds),
-      });
-      conflicts.ask(
-        `Welche Netzvorrangschaltung soll gespeist werden — ${transferSwitches
-          .map((node) => `„${safeText(node.data?.label) || node.id}"`)
-          .join(' oder ')}?`
-      );
-    }
-  } else if (singleTransferSwitch) {
-    if (shorePowers.length === 1) {
-      const shore = shorePowers[0]!;
-      addAcEdge(
-        newEdges,
-        edgeIdRef,
-        existingConnections,
-        shore.id,
-        singleTransferSwitch.id,
-        acSourceHandleFor(shore.type),
-        'ac_shore_in',
-        meters(2),
-        mm2(2.5)
-      );
-    } else if (shorePowers.length > 1) {
-      conflicts.add({
-        kind: 'ambiguous-ac-source',
-        severity: 'warning',
-        ruleId: 'AUTO-AC-001',
-        message: `„${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" hat mehrere Landstrom-Quellen im Plan — AutoWire wählt keine davon automatisch aus.`,
-        edgeIds: [],
-        nodeIds: [singleTransferSwitch.id, ...shorePowers.map((node) => node.id)].sort(compareIds),
-      });
-      conflicts.ask(
-        `Welche Landstrom-Quelle speist „${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" — ${shorePowers
-          .map((node) => `„${safeText(node.data?.label) || node.id}"`)
-          .join(' oder ')}?`
-      );
-    }
-
-    if (nonCombiInverters.length === 1) {
-      const inverter = nonCombiInverters[0]!;
-      addAcEdge(
-        newEdges,
-        edgeIdRef,
-        existingConnections,
-        inverter.id,
-        singleTransferSwitch.id,
-        acSourceHandleFor(inverter.type),
-        'ac_inv_in',
-        meters(2),
-        mm2(2.5)
-      );
-    } else if (nonCombiInverters.length > 1) {
-      conflicts.add({
-        kind: 'ambiguous-ac-source',
-        severity: 'warning',
-        ruleId: 'AUTO-AC-001',
-        message: `„${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" hat mehrere Wechselrichter im Plan — AutoWire wählt keinen davon automatisch aus.`,
-        edgeIds: [],
-        nodeIds: [singleTransferSwitch.id, ...nonCombiInverters.map((node) => node.id)].sort(compareIds),
-      });
-      conflicts.ask(
-        `Welcher Wechselrichter speist „${safeText(singleTransferSwitch.data?.label) || singleTransferSwitch.id}" — ${nonCombiInverters
-          .map((node) => `„${safeText(node.data?.label) || node.id}"`)
-          .join(' oder ')}?`
-      );
-    }
-  }
+  wireTransferSwitchInputs({
+    transferSwitches,
+    shorePowers,
+    inverterSources: nonCombiInverters,
+    newEdges,
+    edgeIdRef,
+    existingConnections,
+    conflicts,
+  });
 
   // Landstrom → Wechselrichter-Eingang: Nur für explizite Kombi-Wechselrichter
   // mit integriertem Transferschalter (`hasTransferSwitch === true`). Reine
