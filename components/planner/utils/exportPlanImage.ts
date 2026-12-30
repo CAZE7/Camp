@@ -97,7 +97,7 @@ export function buildPinterestSummaryItems(
   if (viewMode === 'water') {
     const freshTanks = realNodes.filter((n) => isPlannerNodeType(n, 'freshWaterTank'));
     if (freshTanks.length > 0) {
-      const totalL = freshTanks.reduce((sum, n) => sum + numericField(n.data, 'capacity'), 0);
+      const totalL = freshTanks.reduce((sum, n) => sum + numericField(n.data, 'capacityLiters'), 0);
       items.push({
         label: 'Frischwasser',
         value: totalL > 0 ? `${Math.round(totalL)} L` : `${freshTanks.length}× Tank`,
@@ -109,7 +109,7 @@ export function buildPinterestSummaryItems(
     }
     const grayTanks = realNodes.filter((n) => isPlannerNodeType(n, 'grayWaterTank'));
     if (grayTanks.length > 0) {
-      const totalL = grayTanks.reduce((sum, n) => sum + numericField(n.data, 'capacity'), 0);
+      const totalL = grayTanks.reduce((sum, n) => sum + numericField(n.data, 'capacityLiters'), 0);
       items.push({
         label: 'Grauwasser',
         value: totalL > 0 ? `${Math.round(totalL)} L` : `${grayTanks.length}× Tank`,
