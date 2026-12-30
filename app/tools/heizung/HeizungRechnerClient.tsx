@@ -702,7 +702,7 @@ function AdvancedParameters({
         {/* Aufheizzuschlag */}
         <div className="flex items-start justify-between gap-4 border-t border-rule pt-4">
           <div className="flex-1">
-            <Label htmlFor="quick-heat" className="text-sm font-semibold text-ink">
+            <Label id="quick-heat-label" htmlFor="quick-heat" className="text-sm font-semibold text-ink">
               Aufheizzuschlag (schnelles Warmwerden)
             </Label>
             <p className="caption-xs mt-1 text-ink-soft">
@@ -720,7 +720,7 @@ function AdvancedParameters({
             id="quick-heat"
             checked={quickHeat}
             onCheckedChange={setQuickHeat}
-            aria-label="Aufheizzuschlag"
+            aria-labelledby="quick-heat-label"
           />
         </div>
       </CardContent>
