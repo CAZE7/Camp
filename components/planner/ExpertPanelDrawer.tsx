@@ -29,6 +29,7 @@ import { calculateInverterDcInputCurrent } from '../../lib/domain/converterEffic
 import { verificationReportFor } from './utils/verificationWarnings';
 import { useCableRouteFinalValidation } from '../edges/utils/cableRouteStore';
 import { VDE_SOLAR_VMP_VOLTAGE, dischargeFloorVoltage, getSystemVoltage } from '../../lib/vde-standards';
+import { WATER_VERIFICATION_SCOPE_SHORT } from '../../lib/water/verificationScope';
 import { cn } from '@/lib/utils';
 import { type Node, type Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
@@ -735,8 +736,7 @@ export function ExpertPanelDrawer({
               Hinweise zum Wassersystem (Frisch- und Abwasser).
             </p>
             <p className="mt-1 text-xs font-semibold text-ink-soft" data-testid="expert-water-no-check">
-              Der Wasserplan wird nicht fachlich geprüft — Druck, Durchfluss und Querschnitte bitte nach
-              Herstellerangaben selbst auslegen.
+              {WATER_VERIFICATION_SCOPE_SHORT}
             </p>
           </>
         )}
