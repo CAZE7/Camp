@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -39,6 +39,7 @@ import { cn } from '@/lib/utils';
 import { type Node, type Edge } from '@xyflow/react';
 import type { CableEdgeData } from '../edges/CableEdge';
 import { AccessibleDialog } from '@/components/ui/AccessibleDialog';
+import { usePhoneSheetFocus } from './ui/usePhoneSheetFocus';
 
 /* ─── Knowledge Database ─── */
 
@@ -614,18 +615,11 @@ export function ExpertPanelDrawer({
   const [expandedTip, setExpandedTip] = useState<number | null>(0);
   const phoneSheetRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!phoneSheet) return;
-    phoneSheetRef.current?.focus({ preventScroll: true });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phoneSheet, onClose]);
+  usePhoneSheetFocus({
+    open: phoneSheet,
+    sheetRef: phoneSheetRef,
+    onClose,
+  });
 
   // Read-only subscription to selection state
   const domainCapabilities = usePlannerStore(selectDomainCapabilities);
