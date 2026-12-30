@@ -1422,6 +1422,79 @@ describe('WCAG 2.2 SC 2.4.11 — SiteHeader-Höhentoken & scroll-padding-top', (
     );
   });
 
+  it('setzt scroll-padding-bottom für heizung-mobile-summary-bar nur unter 64rem / 48rem und vor .analytics-consent', () => {
+    let unconditionalHtmlScrollPaddingBottom: string | null = null;
+    let unscopedSummaryBarScrollPaddingBottom: string | null = null;
+    let tabletSummaryBarScrollPaddingBottom: string | null = null;
+    let unscopedStackedScrollPaddingBottom: string | null = null;
+    let mobileStackedScrollPaddingBottom: string | null = null;
+
+    let ruleIndex = 0;
+    let tabletSummaryBarOrder = -1;
+    let mobileStackedOrder = -1;
+    let consentOrder = -1;
+
+    const normalizeSelector = (selector: string) => selector.replace(/"/g, "'").replace(/\s+/g, ' ').trim();
+    const normalizeValue = (value: string) =>
+      value.replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').trim();
+
+    ast.walkRules((rule) => {
+      ruleIndex += 1;
+      const selector = normalizeSelector(rule.selector);
+      const parent = rule.parent;
+      const mediaParams =
+        parent?.type === 'atrule' && parent.name === 'media'
+          ? parent.params.replace(/\s+/g, ' ').trim()
+          : null;
+
+      if (selector === 'html') {
+        rule.walkDecls('scroll-padding-bottom', (decl) => {
+          unconditionalHtmlScrollPaddingBottom = normalizeValue(decl.value);
+        });
+      }
+
+      if (selector === "html:has([data-testid='heizung-mobile-summary-bar'])") {
+        rule.walkDecls('scroll-padding-bottom', (decl) => {
+          if (mediaParams === '(width < 64rem)') {
+            tabletSummaryBarScrollPaddingBottom = normalizeValue(decl.value);
+            tabletSummaryBarOrder = ruleIndex;
+          } else {
+            unscopedSummaryBarScrollPaddingBottom = normalizeValue(decl.value);
+          }
+        });
+      }
+
+      if (
+        selector === "html:has(nav[data-mobile-bottom-nav]):has([data-testid='heizung-mobile-summary-bar'])"
+      ) {
+        rule.walkDecls('scroll-padding-bottom', (decl) => {
+          if (mediaParams === '(width < 48rem)') {
+            mobileStackedScrollPaddingBottom = normalizeValue(decl.value);
+            mobileStackedOrder = ruleIndex;
+          } else {
+            unscopedStackedScrollPaddingBottom = normalizeValue(decl.value);
+          }
+        });
+      }
+
+      if (selector === 'html:has(header.sticky):has(.analytics-consent)' && consentOrder === -1) {
+        rule.walkDecls('scroll-padding-bottom', () => {
+          consentOrder = ruleIndex;
+        });
+      }
+    });
+
+    expect(unconditionalHtmlScrollPaddingBottom).toBeNull();
+    expect(unscopedSummaryBarScrollPaddingBottom).toBeNull();
+    expect(unscopedStackedScrollPaddingBottom).toBeNull();
+    expect(tabletSummaryBarScrollPaddingBottom).toBe('calc(4rem + env(safe-area-inset-bottom, 0px) + 1rem)');
+    expect(mobileStackedScrollPaddingBottom).toBe(
+      'calc(var(--mobile-bottom-nav-height) + 4rem + env(safe-area-inset-bottom, 0px) + 1rem)'
+    );
+    expect(consentOrder).toBeGreaterThan(tabletSummaryBarOrder);
+    expect(consentOrder).toBeGreaterThan(mobileStackedOrder);
+  });
+
   it('unterdrückt den Vollseiten-Fokusrahmen auf programmatisch fokussiertem main#main[tabindex="-1"]', () => {
     let suppressesMainFocusOutline = false;
     ast.walkRules((rule) => {

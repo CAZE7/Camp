@@ -707,6 +707,24 @@
   }
 
   /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente auf
+     /tools/heizung/ unterhalb von lg (64rem) über der festen
+     Heizungs-Zusammenfassungsleiste (~61 px) — mobil (< 48rem) zusätzlich
+     zur festen MobileBottomNav. */
+  @media (width < 64rem) {
+    html:has([data-testid='heizung-mobile-summary-bar']) {
+      scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px) + 1rem);
+    }
+  }
+
+  @media (width < 48rem) {
+    html:has(nav[data-mobile-bottom-nav]):has([data-testid='heizung-mobile-summary-bar']) {
+      scroll-padding-bottom: calc(
+        var(--mobile-bottom-nav-height) + 4rem + env(safe-area-inset-bottom, 0px) + 1rem
+      );
+    }
+  }
+
+  /* WCAG 2.2 SC 2.4.11 (Technik C43): hält fokussierte Elemente auf
      Inhalts- und Werkzeugseiten über dem sichtbaren Einwilligungsbanner,
      ohne die h-dvh-App-Shell auf /planer/ zu verschieben. */
   html:has(header.sticky):has(.analytics-consent) {
