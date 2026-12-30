@@ -13,12 +13,17 @@ import {
   type SizingHandoffState,
 } from './sizingHandoff';
 import {
+  buildSizingHandoffPresetResetPatch,
+  collectSizingHandoffDatasheetResets,
   effectiveCableCrossSectionHandoff,
+  hasPresetMetadata,
+  hasPrimarySizingChanged,
   listEligibleDcCableEdges,
   resolveEdgeFuseUpdate,
   resolveSizingHandoffForSchematic,
   resolveSolarHandoffTarget,
 } from './sizingHandoffPlanner';
+import { PRESET_MANAGED_KEYS_BY_TYPE } from './domain/hardwarePresetMetadata';
 import { PLANNER_STORAGE_KEY } from './storageKeys';
 
 describe('lib/sizingHandoff', () => {
@@ -1288,6 +1293,8 @@ describe('lib/sizingHandoff', () => {
         data: {
           label: 'Victron BlueSolar 115W Mono',
           presetId: 'victron-bluesolar-115w-mono',
+          manufacturer: 'Victron Energy',
+          model: 'BlueSolar 115W Mono',
           watts: 115,
           vmp: 19.0,
           amps: 6.04,
@@ -1297,7 +1304,7 @@ describe('lib/sizingHandoff', () => {
         },
       };
 
-      const resolved = resolveSolarHandoffTarget([presetNode], 400);
+      const resolved = resolveSolarHandoffTarget([presetNode], 400, 'Victron BlueSolar 115W Mono');
       expect(resolved.targetNode?.id).toBe('sol-preset');
       expect(resolved.wattsChanged).toBe(true);
       expect(resolved.willClearDatasheetFields).toBe(true);
@@ -1312,7 +1319,12 @@ describe('lib/sizingHandoff', () => {
         voc: undefined,
         tempCoefficient: undefined,
         presetId: undefined,
+        manufacturer: undefined,
+        model: undefined,
+        label: 'Solarmodul',
       });
+      expect('manufacturer' in resolved.dataPatch).toBe(true);
+      expect('model' in resolved.dataPatch).toBe(true);
     });
 
     it('keeps existing datasheet fields and amps intact on idempotent same-wattage re-apply', () => {
@@ -1322,6 +1334,8 @@ describe('lib/sizingHandoff', () => {
         position: { x: 0, y: 0 },
         data: {
           presetId: 'victron-bluesolar-115w-mono',
+          manufacturer: 'Victron Energy',
+          model: 'BlueSolar 115W Mono',
           watts: 115,
           vmp: 19.0,
           amps: 6.04,
@@ -1331,7 +1345,7 @@ describe('lib/sizingHandoff', () => {
         },
       };
 
-      const resolved = resolveSolarHandoffTarget([presetNode], 115);
+      const resolved = resolveSolarHandoffTarget([presetNode], 115, 'Victron BlueSolar 115W Mono');
       expect(resolved.targetNode?.id).toBe('sol-preset');
       expect(resolved.wattsChanged).toBe(false);
       expect(resolved.willClearDatasheetFields).toBe(false);
@@ -1340,6 +1354,8 @@ describe('lib/sizingHandoff', () => {
       expect('voc' in resolved.dataPatch).toBe(false);
       expect('tempCoefficient' in resolved.dataPatch).toBe(false);
       expect('presetId' in resolved.dataPatch).toBe(false);
+      expect('manufacturer' in resolved.dataPatch).toBe(false);
+      expect('model' in resolved.dataPatch).toBe(false);
     });
 
     it('resolves roofSolar when no solar node exists and does not flag datasheet reset without datasheet fields', () => {
@@ -1356,12 +1372,200 @@ describe('lib/sizingHandoff', () => {
       expect(resolved.willClearDatasheetFields).toBe(false);
       expect(resolved.dataPatch.isc).toBeUndefined();
       expect('isc' in resolved.dataPatch).toBe(true);
+      expect('manufacturer' in resolved.dataPatch).toBe(true);
+      expect('model' in resolved.dataPatch).toBe(true);
 
       const emptyResolved = resolveSolarHandoffTarget([], 300);
       expect(emptyResolved.targetNode).toBeNull();
       expect(emptyResolved.vmp).toBe(18);
       expect(emptyResolved.amps).toBe(16.7);
       expect(emptyResolved.willClearDatasheetFields).toBe(false);
+    });
+  });
+
+  describe('preset datasheet reset helpers', () => {
+    it('detects preset metadata and primary sizing changes with voltage-class equivalence', () => {
+      expect(hasPresetMetadata(undefined)).toBe(false);
+      expect(hasPresetMetadata({ capacity: 100 })).toBe(false);
+      expect(hasPresetMetadata({ presetId: 'liontron-lx-smart-12-100' })).toBe(true);
+      expect(hasPresetMetadata({ manufacturer: 'Victron Energy' })).toBe(true);
+      expect(hasPresetMetadata({ model: 'MultiPlus 12/1600/70' })).toBe(true);
+
+      // 12.8 V LiFePO4 battery matches 12 V calculator handoff within voltage class
+      expect(
+        hasPrimarySizingChanged(
+          'battery',
+          { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+          { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12 }
+        )
+      ).toBe(false);
+
+      // Voltage class change (12.8 V -> 24 V) is detected
+      expect(
+        hasPrimarySizingChanged(
+          'battery',
+          { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12.8 },
+          { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 24 }
+        )
+      ).toBe(true);
+
+      // Chemistry or capacity change is detected
+      expect(
+        hasPrimarySizingChanged(
+          'battery',
+          { capacity: 100, chemistry: 'AGM', nominalVoltage: 12 },
+          { capacity: 100, chemistry: 'LiFePO4', nominalVoltage: 12 }
+        )
+      ).toBe(true);
+
+      // Inverter surgePower change is detected even if continuousPower matches
+      expect(
+        hasPrimarySizingChanged(
+          'inverter',
+          { continuousPower: 1300, surgePower: 2800, nominalVoltage: 12 },
+          { continuousPower: 1300, surgePower: 3000, nominalVoltage: 12 }
+        )
+      ).toBe(true);
+
+      // Ladebooster amps tolerance
+      expect(hasPrimarySizingChanged('dcdcCharger', { amps: 30 }, { amps: 30 })).toBe(false);
+      expect(hasPrimarySizingChanged('dcdcCharger', { amps: 30 }, { amps: 50 })).toBe(true);
+    });
+
+    it('clears all non-updated PRESET_MANAGED_KEYS_BY_TYPE keys and metadata on primary change while preserving custom labels', () => {
+      const batteryData = {
+        label: 'Liontron LX Smart BMS 12,8V 100Ah',
+        presetId: 'liontron-lx-smart-12-100',
+        manufacturer: 'Liontron',
+        model: 'LX Smart BMS 12,8V 100Ah LiFePO4',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 6.5,
+        peukertExponent: 1.05,
+        hasInternalBms: true,
+        hasExternalBms: false,
+        bmsContinuousDischarge: 150,
+        bmsPeakDischarge: 200,
+        bmsContinuousCharge: 100,
+        role: 'house',
+        designator: 'BAT-G1',
+      };
+
+      const changed = buildSizingHandoffPresetResetPatch({
+        nodeType: 'battery',
+        currentData: batteryData,
+        handoffPatch: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12 },
+        primarySizingChanged: true,
+        previousPresetLabel: 'Liontron LX Smart BMS 12,8V 100Ah',
+        fallbackLabel: 'Aufbaubatterie',
+      });
+
+      expect(changed.willClearDatasheetFields).toBe(true);
+      expect(changed.patch.label).toBe('Aufbaubatterie');
+      expect(changed.patch.presetId).toBeUndefined();
+      expect(changed.patch.manufacturer).toBeUndefined();
+      expect(changed.patch.model).toBeUndefined();
+      expect('presetId' in changed.patch).toBe(true);
+      expect('manufacturer' in changed.patch).toBe(true);
+      expect('model' in changed.patch).toBe(true);
+      for (const key of PRESET_MANAGED_KEYS_BY_TYPE.battery) {
+        if (key === 'capacity' || key === 'chemistry' || key === 'nominalVoltage') continue;
+        expect(key in changed.patch).toBe(true);
+        expect(changed.patch[key]).toBeUndefined();
+      }
+
+      // Custom label is kept intact
+      const customLabelResult = buildSizingHandoffPresetResetPatch({
+        nodeType: 'battery',
+        currentData: { ...batteryData, label: 'Sitzbank-Batterie' },
+        handoffPatch: { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12 },
+        primarySizingChanged: true,
+        previousPresetLabel: 'Liontron LX Smart BMS 12,8V 100Ah',
+        fallbackLabel: 'Aufbaubatterie',
+      });
+      expect('label' in customLabelResult.patch).toBe(false);
+
+      // No-op keeps everything intact
+      const unchanged = buildSizingHandoffPresetResetPatch({
+        nodeType: 'battery',
+        currentData: batteryData,
+        handoffPatch: { capacity: 100, chemistry: 'LiFePO4' },
+        primarySizingChanged: false,
+        previousPresetLabel: 'Liontron LX Smart BMS 12,8V 100Ah',
+        fallbackLabel: 'Aufbaubatterie',
+      });
+      expect(unchanged.willClearDatasheetFields).toBe(false);
+      expect('presetId' in unchanged.patch).toBe(false);
+      expect('internalResistance' in unchanged.patch).toBe(false);
+    });
+
+    it('collects affected preset components across handoffs and confirmed voltage conversion without touching starter batteries', () => {
+      const nodes = [
+        {
+          id: 'bat-house',
+          type: 'battery',
+          position: { x: 0, y: 0 },
+          data: {
+            label: 'Liontron LX Smart BMS 12,8V 100Ah',
+            presetId: 'liontron-lx-smart-12-100',
+            capacity: 100,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12.8,
+            role: 'house',
+          },
+        },
+        {
+          id: 'bat-starter',
+          type: 'battery',
+          position: { x: 0, y: 120 },
+          data: {
+            label: 'Starterbatterie',
+            presetId: 'custom-starter',
+            capacity: 90,
+            chemistry: 'AGM',
+            nominalVoltage: 12,
+            role: 'starter',
+          },
+        },
+        {
+          id: 'inv-1',
+          type: 'inverter',
+          position: { x: 200, y: 0 },
+          data: {
+            label: 'Victron MultiPlus 12/1600/70',
+            presetId: 'victron-multiplus-12-1600-70',
+            continuousPower: 1300,
+            surgePower: 2800,
+            nominalVoltage: 12,
+          },
+        },
+      ];
+
+      const handoff: SizingHandoffState = {
+        battery: {
+          recommendedNominalAh: 100,
+          chemistry: 'LiFePO4',
+          systemVoltageV: 24,
+          chargeCurrentA: 40,
+          dailyEnergyWh: 1200,
+          autonomyDays: 2,
+          updatedAt: 1000,
+        },
+      };
+
+      const resolvedConvert = resolveSizingHandoffForSchematic(handoff, 12.8, 'apply-handoff');
+      const affected = collectSizingHandoffDatasheetResets({
+        nodes,
+        handoff,
+        resolvedHandoff: resolvedConvert,
+        solarTargetWatts: null,
+      });
+      expect(affected.map((a) => a.nodeId)).toEqual(['bat-house', 'inv-1']);
+      expect(affected.map((a) => a.displayLabel)).toEqual([
+        'Aufbaubatterie (Liontron LX Smart BMS 12,8V 100Ah)',
+        'Wechselrichter (Victron MultiPlus 12/1600/70)',
+      ]);
     });
   });
 });

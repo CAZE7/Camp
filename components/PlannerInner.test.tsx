@@ -117,8 +117,12 @@ vi.mock('./planner/ui/PlannerPhoneShell', () => ({
   // keine Ansicht. Der Stub hält denselben Vertrag.
   // Die echte Ebene rendert NUR die Ansicht — den Meldungsplatz nicht mehr
   // (er liegt einmal in der Hülle). Der Stub hält denselben Vertrag.
-  PlannerPhoneLayer: ({ view }: { view: string }) => (
-    <div data-testid="planner-phone-view" data-phone-view={view} />
+  PlannerPhoneLayer: ({ view, onOpenCatalog }: { view: string; onOpenCatalog?: () => void }) => (
+    <div data-testid="planner-phone-view" data-phone-view={view}>
+      <button type="button" data-testid="mock-phone-open-catalog" onClick={() => onOpenCatalog?.()}>
+        Katalog öffnen
+      </button>
+    </div>
   ),
   PlannerPhoneMessageBar: ({ entryMessage }: { entryMessage: unknown }) => (
     <div data-testid="planner-phone-message" data-entry={entryMessage ? 'yes' : 'no'} />
@@ -280,6 +284,7 @@ describe('PlannerInner — responsives Layout', () => {
     plannerState.selectedEdges = [];
     plannerState.nodes = [];
     plannerState.waterNodes = [];
+    plannerState.readOnlyShare = false;
     plannerState.viewMode = 'electric';
     plannerState.planView = 'detail';
     plannerState.lastCanvasView = 'detail';
@@ -641,6 +646,73 @@ describe('PlannerInner — responsives Layout', () => {
     focusSpy.mockRestore();
     search.remove();
   });
+
+  it.each(['single-line', 'circuits'] as const)(
+    'ignoriert openPhoneCatalog und planner-open-catalog in %s ohne leeres Sidebar-Blatt oder inertes Canvas',
+    (nonDetailView) => {
+      viewportMock.phone = true;
+      plannerState.viewMode = 'electric';
+      plannerState.planView = nonDetailView;
+
+      render(<PlannerInner />);
+
+      // In der Bauteile-Ansicht darf openPhoneCatalog kein leeres Sidebar-Blatt öffnen.
+      fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+      expect(setSidebarOpen).not.toHaveBeenCalled();
+      expect(shell()).toHaveAttribute('data-active-tab', 'canvas');
+      expect(shell()).toHaveAttribute('data-panel-open', 'false');
+      expect(screen.getByTestId('planner-sidebar-slot')).toHaveClass('hidden');
+      expect(screen.getByTestId('planner-phone-view')).toBeInTheDocument();
+
+      // In der Schaltplan-Ansicht darf planner-open-catalog die Zeichenfläche nicht inert setzen.
+      fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+      expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent('planner-open-catalog'));
+      });
+
+      expect(setSidebarOpen).not.toHaveBeenCalled();
+      expect(shell()).toHaveAttribute('data-active-tab', 'canvas');
+      expect(shell()).toHaveAttribute('data-panel-open', 'false');
+      expect(screen.getByTestId('planner-sidebar-slot')).toHaveClass('hidden');
+      expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+    }
+  );
+
+  it.each(['single-line', 'circuits'] as const)(
+    'schließt ein offenes Handy-Katalogblatt beim Wechsel von detail nach %s sofort',
+    (nonDetailView) => {
+      viewportMock.phone = true;
+      plannerState.viewMode = 'electric';
+      plannerState.planView = 'detail';
+
+      const { rerender } = render(<PlannerInner />);
+
+      fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+      expect(setSidebarOpen).toHaveBeenCalledWith(true);
+      expect(shell()).toHaveAttribute('data-active-tab', 'sidebar');
+      expect(shell()).toHaveAttribute('data-panel-open', 'true');
+      expect(screen.queryByTestId('planner-phone-view')).not.toBeInTheDocument();
+
+      // Ansicht verliert Paletten-Fähigkeit -> Blatt schließt sofort und Ansicht kehrt zurück.
+      plannerState.planView = nonDetailView;
+      rerender(<PlannerInner />);
+
+      expect(shell()).toHaveAttribute('data-active-tab', 'canvas');
+      expect(shell()).toHaveAttribute('data-panel-open', 'false');
+      expect(screen.getByTestId('planner-sidebar-slot')).toHaveClass('hidden');
+      expect(screen.getByTestId('planner-phone-view')).toBeInTheDocument();
+
+      // Rückkehr in den Detailplan öffnet das zuvor geschlossene Blatt nicht wieder.
+      plannerState.planView = 'detail';
+      rerender(<PlannerInner />);
+
+      expect(shell()).toHaveAttribute('data-active-tab', 'canvas');
+      expect(shell()).toHaveAttribute('data-panel-open', 'false');
+      expect(screen.getByTestId('planner-phone-view')).toBeInTheDocument();
+    }
+  );
 });
 
 /**

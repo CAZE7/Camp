@@ -14,6 +14,7 @@ import {
   importCustomPresetsJson,
   isNumericValueWithinBounds,
   loadCustomPresets,
+  mergeCustomPresetLists,
   mergeImportedCustomPresets,
   normalizeCustomPresetFormData,
   renameCustomPreset,
@@ -723,5 +724,51 @@ describe('lib/domain/customPresets', () => {
     expect(formatNumericBoundsError({ min: undefined, max: undefined, allowZero: true })).toBe(
       'Ungültiger Zahlenwert.'
     );
+  });
+
+  it('merges custom preset lists purely while preserving existing IDs and deduplicating incoming entries', () => {
+    const existing = sanitizeCustomPresetList([
+      {
+        id: 'custom-bat-1',
+        type: 'battery',
+        label: 'Lokale Batterie (bearbeitet)',
+        manufacturer: 'EVE',
+        model: 'LF280K-Lokal',
+        data: { capacity: 280, nominalVoltage: 12.8 },
+      },
+    ]).presets;
+
+    const emptyResult = mergeCustomPresetLists(existing, []);
+    expect(emptyResult.addedCount).toBe(0);
+    expect(emptyResult.presets).toEqual(existing);
+    expect(emptyResult.presets).not.toBe(existing);
+
+    const incoming = sanitizeCustomPresetList([
+      {
+        id: 'custom-bat-1',
+        type: 'battery',
+        label: 'Importierte Batterie (soll lokal nicht überschreiben)',
+        manufacturer: 'Other',
+        model: 'OverwriteAttempt',
+        data: { capacity: 100 },
+      },
+      {
+        id: 'custom-shunt-1',
+        type: 'shunt',
+        label: 'Import-Shunt',
+        manufacturer: 'Victron',
+        model: 'SmartShunt 500A',
+        data: { rating: 500 },
+      },
+    ]).presets;
+
+    const duplicateIncoming = [...incoming, incoming[1]!];
+    const merged = mergeCustomPresetLists(existing, duplicateIncoming);
+    expect(merged.addedCount).toBe(1);
+    expect(merged.presets).toHaveLength(2);
+    expect(merged.presets[0]?.label).toBe('Lokale Batterie (bearbeitet)');
+    expect(merged.presets[0]?.model).toBe('LF280K-Lokal');
+    expect(merged.presets[1]?.id).toBe('custom-shunt-1');
+    expect(existing).toHaveLength(1);
   });
 });

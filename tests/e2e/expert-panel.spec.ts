@@ -187,4 +187,36 @@ test.describe('M8-2 Fachwissen-Panel', () => {
     await page.locator('.planner-sheet-backdrop').click({ position: { x: 20, y: 20 } });
     await expect(dialog).toHaveCount(0);
   });
+
+  test('Desktop (1280x800) öffnet Fachwissen per Enter und gibt Fokus bei Escape an den Auslöser zurück', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openPlanner(page);
+
+    const openFab = page.locator('button[aria-label*="Hilfe & Fachwissen"]');
+    await expect(openFab).toBeVisible();
+    await openFab.focus();
+    await expect(openFab).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    const dialog = page.getByTestId('expert-panel-open');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('role', 'dialog');
+    await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(openFab).toBeVisible();
+    await expect(openFab).toBeFocused();
+
+    const activeElementInfo = await page.evaluate(() => ({
+      tag: document.activeElement?.tagName ?? '',
+      id: document.activeElement?.id ?? '',
+      ariaLabel: document.activeElement?.getAttribute('aria-label') ?? '',
+    }));
+    expect(activeElementInfo.tag).toBe('BUTTON');
+    expect(activeElementInfo.id).not.toBe('main');
+    expect(activeElementInfo.ariaLabel).toContain('Hilfe & Fachwissen');
+  });
 });

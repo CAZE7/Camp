@@ -691,7 +691,7 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
     expect(stripped, 'Primitive Elektro-/Schutzfelder wurden in summarizeNodeData gestrichen').toEqual([]);
   });
 
-  it('Drift-Schutz (Regel M): useLiveValidation.ts emittiert keine doppelten AMP-*-Regeln mehr; AMP-008 bis AMP-012 sind in RULE_MATRIX registriert', () => {
+  it('Drift-Schutz (Regel M): useLiveValidation.ts emittiert keine AMP-*-Regel-IDs direkt und AMP-008..012 stehen in RULE_MATRIX', () => {
     const liveValidationSource = readFileSync(
       join(process.cwd(), 'components', 'planner', 'hooks', 'useLiveValidation.ts'),
       'utf8'
@@ -705,17 +705,17 @@ describe('scripts/data/datasets — Build-Zeit-Datensätze', () => {
 
     expect(
       [...emittedAmpRuleIds].sort(),
-      'AMP-*-Regeln gehören zentral in lib/verify/ampacity.ts (Regel M), nicht als Duplikat in useLiveValidation.ts'
+      'AMP-*-Regeln gehören zentral in lib/verify/ampacity.ts statt doppelt in useLiveValidation.ts (Regel M)'
     ).toEqual([]);
 
-    for (const requiredRuleId of [
+    for (const ruleId of [
       'AMP-008-transfer-switch-ampacity',
       'AMP-009-ac-input-limit',
       'AMP-010-busbar-ampacity',
       'AMP-011-shunt-ampacity',
       'AMP-012-powerstation-dc-out',
     ]) {
-      expect(registeredRuleIds.has(requiredRuleId), `${requiredRuleId} fehlt in RULE_MATRIX`).toBe(true);
+      expect(registeredRuleIds.has(ruleId), `${ruleId} fehlt in RULE_MATRIX`).toBe(true);
     }
   });
 

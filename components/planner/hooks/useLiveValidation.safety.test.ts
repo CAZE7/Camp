@@ -6,15 +6,13 @@ import type { CableEdgeData } from '../../edges/CableEdge';
 import { clearCableRoutes, publishCableRouteFinalValidation } from '../../edges/utils/cableRouteStore';
 import { useLiveValidation, useVerificationReport } from './useLiveValidation';
 
-function validateWithReport(nodes: Node[], edges: Edge<CableEdgeData>[]) {
-  return renderHook(() => {
-    const report = useVerificationReport(nodes, edges);
-    return useLiveValidation(nodes, edges, report);
-  }).result.current;
+function validateWithRealReport(nodes: Node[], edges: Edge<CableEdgeData>[]) {
+  return renderHook(() => useLiveValidation(nodes, edges, useVerificationReport(nodes, edges))).result
+    .current;
 }
 
 describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank, Euro-6 BFS, Lock-Routen)', () => {
-  describe('Transfer Switch (AMP-008) & Kombi-Wechselrichter (AMP-008 / AMP-009) über Engine-Bericht', () => {
+  describe('Transfer Switch (AMP-008) & Kombi-Wechselrichter (AMP-008 / AMP-009) via Verifikations-Engine', () => {
     it('meldet fehlenden und ungültigen transferSwitchAmps am separaten Transferschalter', () => {
       const missingNode: Node[] = [
         {
@@ -30,7 +28,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { label: 'NVS Ungültig', transferSwitchAmps: -16 },
         },
       ];
-      const warnings = validateWithReport(missingNode, []);
+      const warnings = validateWithRealReport(missingNode, []);
       const missingWarning = warnings.find(
         (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ts-missing'
       );
@@ -68,7 +66,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { label: 'NVS Isoliert', transferSwitchAmps: 16 },
         },
       ];
-      const isolated = validateWithReport(isolatedNodes, []);
+      const isolated = validateWithRealReport(isolatedNodes, []);
       expect(
         isolated.filter((w) => w.focusId === 'ts-iso' && w.ruleId === 'AMP-008-transfer-switch-ampacity')
       ).toHaveLength(0);
@@ -102,7 +100,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const unkWarnings = validateWithReport(unknownNodes, unknownEdges);
+      const unkWarnings = validateWithRealReport(unknownNodes, unknownEdges);
       expect(
         unkWarnings.find((w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ts-unk')
       ).toEqual(
@@ -149,7 +147,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const ovWarnings = validateWithReport(overloadNodes, overloadEdges);
+      const ovWarnings = validateWithRealReport(overloadNodes, overloadEdges);
       expect(
         ovWarnings.find((w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'ts-ov')
       ).toEqual(
@@ -161,7 +159,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
         })
       );
 
-      // 4. Nur eingehende AC-Kante (outgoing.length === 0) mit zulässigem Strom -> kein Overload
+      // 4. Nur eingehende AC-Kante (outgoing.length === 0) mit zulässigem Strom -> kein AMP-008-Overload
       const incomingOnlyNodes: Node[] = [
         { id: 'shore', type: 'shorePower', position: { x: 0, y: 0 }, data: { label: 'Landstrom' } },
         {
@@ -181,7 +179,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2, totalAmps: 10 } as CableEdgeData,
         },
       ];
-      const inOnlyWarnings = validateWithReport(incomingOnlyNodes, incomingOnlyEdges);
+      const inOnlyWarnings = validateWithRealReport(incomingOnlyNodes, incomingOnlyEdges);
       expect(
         inOnlyWarnings.filter((w) => w.focusId === 'ts-in' && w.ruleId === 'AMP-008-transfer-switch-ampacity')
       ).toHaveLength(0);
@@ -228,7 +226,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const badWarnings = validateWithReport(badCombiNodes, badCombiEdges);
+      const badWarnings = validateWithRealReport(badCombiNodes, badCombiEdges);
       expect(
         badWarnings.find((w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'mp-missing')
       ).toEqual(
@@ -309,7 +307,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const unkCombiWarnings = validateWithReport(unkCombiNodes, unkCombiEdges);
+      const unkCombiWarnings = validateWithRealReport(unkCombiNodes, unkCombiEdges);
       expect(
         unkCombiWarnings.find(
           (w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'mp-unk'
@@ -397,7 +395,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const ovCombiWarnings = validateWithReport(ovCombiNodes, ovCombiEdges);
+      const ovCombiWarnings = validateWithRealReport(ovCombiNodes, ovCombiEdges);
       expect(
         ovCombiWarnings.find((w) => w.ruleId === 'AMP-008-transfer-switch-ampacity' && w.focusId === 'mp-ov')
       ).toEqual(
@@ -419,7 +417,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
         })
       );
 
-      // 4. Kombi-WR innerhalb des Limits (200 W <= 16 A) -> keine Überlast
+      // 4. Kombi-WR innerhalb des Limits (200 W = 0,87 A <= 16 A) -> keine Überlast
       const okCombiNodes: Node[] = [
         { id: 'shore', type: 'shorePower', position: { x: 0, y: 160 }, data: { label: 'Landstrom' } },
         {
@@ -459,7 +457,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           data: { edgeDomain: 'AC_230V', length: 2 },
         },
       ];
-      const okCombiWarnings = validateWithReport(okCombiNodes, okCombiEdges);
+      const okCombiWarnings = validateWithRealReport(okCombiNodes, okCombiEdges);
       expect(
         okCombiWarnings.filter(
           (w) =>
@@ -483,7 +481,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
           },
         },
       ];
-      const isoCombiWarnings = validateWithReport(isolatedCombiNodes, []);
+      const isoCombiWarnings = validateWithRealReport(isolatedCombiNodes, []);
       expect(
         isoCombiWarnings.filter(
           (w) =>
@@ -995,7 +993,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
         },
       ];
 
-      const warnings = validateWithReport(nodes, edges);
+      const warnings = validateWithRealReport(nodes, edges);
 
       expect(
         warnings.find((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-no-rating')
@@ -1065,55 +1063,62 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
     });
 
     it('erzeugt keine falsche AMP-010-Überlastwarnung an einer bestandenen zweipoligen Sammelschiene (role: dual)', () => {
-      // 1200 W @ 12 V = 100 A je Pol (Plus- und Minus-Schiene je 100 A <= 120 A Nennstrom).
-      // Der entfernte Fallback summierte beide Pole fälschlich zu 200 A > 120 A.
+      // 960 W @ 12 V = 80 A auf Plus- UND Minus-Schiene gleichzeitig.
+      // Nennstrom pro Schiene: 100 A -> 80 A <= 100 A (bestanden).
+      // Der frühere Duplikat-Block summierte Plus + Minus (160 A > 100 A) fälschlich zu einer Überlast.
       const nodes: Node[] = [
         {
           id: 'bat',
           type: 'battery',
           position: { x: 0, y: 0 },
-          data: { label: 'Batterie', capacity: 200, nominalVoltage: 12, role: 'house' },
+          data: {
+            label: 'Aufbaubatterie',
+            capacity: 200,
+            chemistry: 'LiFePO4',
+            nominalVoltage: 12,
+            role: 'house',
+          },
         },
         {
           id: 'bus-dual',
           type: 'busbar',
-          position: { x: 160, y: 0 },
-          data: { label: 'Doppel-Schiene 120A', role: 'dual', rating: 120 },
+          position: { x: 200, y: 0 },
+          data: { label: 'Doppel-Sammelschiene 100 A', role: 'dual', rating: 100 },
         },
         {
-          id: 'load-dc',
+          id: 'load-80a',
           type: 'consumer',
-          position: { x: 320, y: 0 },
-          data: { label: 'DC-Verbraucher', watts: 1200 },
+          position: { x: 400, y: 0 },
+          data: { label: 'Großverbraucher 80 A', watts: 960 },
         },
       ];
       const edges: Edge<CableEdgeData>[] = [
         {
-          id: 'e-bat-bus-plus',
+          id: 'e-bat-plus',
           source: 'bat',
           target: 'bus-dual',
           sourceHandle: 'plus',
           targetHandle: 'plus',
-          data: { length: 1, crossSection: 35 },
+          data: { length: 1, crossSection: 35, fuseSize: 100 },
         },
         {
-          id: 'e-bus-load-plus',
+          id: 'e-load-plus',
           source: 'bus-dual',
-          target: 'load-dc',
+          target: 'load-80a',
           sourceHandle: 'plus',
           targetHandle: 'plus',
-          data: { length: 1, crossSection: 35 },
+          data: { length: 1, crossSection: 35, fuseSize: 100 },
         },
         {
-          id: 'e-load-bus-minus',
-          source: 'load-dc',
+          id: 'e-load-minus',
+          source: 'load-80a',
           target: 'bus-dual',
           sourceHandle: 'minus',
           targetHandle: 'minus',
           data: { length: 1, crossSection: 35 },
         },
         {
-          id: 'e-bus-bat-minus',
+          id: 'e-bat-minus',
           source: 'bus-dual',
           target: 'bat',
           sourceHandle: 'minus',
@@ -1122,7 +1127,7 @@ describe('useLiveValidation — Sicherheitszweige (Transfer Switch, Batteriebank
         },
       ];
 
-      const warnings = validateWithReport(nodes, edges);
+      const warnings = validateWithRealReport(nodes, edges);
       expect(
         warnings.filter((w) => w.ruleId === 'AMP-010-busbar-ampacity' && w.focusId === 'bus-dual')
       ).toHaveLength(0);

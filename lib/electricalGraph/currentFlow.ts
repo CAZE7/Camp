@@ -62,10 +62,12 @@ import { FUSED_BUSBAR_MINUS_HANDLES, FUSED_BUSBAR_PLUS_HANDLES } from '../domain
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { converterEfficiencyFraction } from '../domain/converterEfficiency';
 import type { Edge, Node } from '../domain/graph';
+import { handleDomain } from '../domain/handleDomains';
 import { getSystemVoltage, VDE_SOLAR_VMP_VOLTAGE } from '../vde-standards';
 import { getEdgeDomain } from '../electrical';
 import { COPPER_RESISTIVITY_OHM_MM2_PER_M } from '../materials';
 import {
+  isPvPassthroughType,
   solarArrayTopologyOf,
   solarDropBasisVoltageOf,
   solarOperatingImpOf,
@@ -692,6 +694,8 @@ const solarTerminalKey = (nodeId: string, polarity: SolarPolarity): string => `$
 interface SolarGraph {
   adjacency: Map<string, Array<{ edgeId: string; other: string }>>;
   isSolarNode: (nodeId: string) => boolean;
+  /** Gehört die Kante zum PV-Teilgraphen (direkte Solar-Kante oder PV-erreichbare Passthrough-Kante)? */
+  isSolarEdge: (edgeId: string) => boolean;
   /** Destinationsknoten (nicht-solar), die von `start` über Solar-Kanten erreichbar sind. */
   targetsOf: (start: string) => string[];
   /** Alle Pfade von `start` (über mind. einen aktiven Pol) zu EINEM Ziel nutzen `edgeId`? */
@@ -714,8 +718,37 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     Array<{ edgeId: string; otherNodeId: string; otherPolarity: SolarPolarity }>
   >();
   const polaritiesByPanel = new Map<string, Set<SolarPolarity>>();
+  const solarEdgeIds = new Set<string>();
 
   const isSolarNode = (nodeId: string): boolean => isSolarType(index.nodeById.get(nodeId)?.type);
+  const isPvBusbarNode = (nodeId: string): boolean => {
+    const type = index.nodeById.get(nodeId)?.type;
+    return type === 'busbar' || type === 'fusedBusbar';
+  };
+  const isPassivePvPassthroughNode = (nodeId: string): boolean => {
+    const type = index.nodeById.get(nodeId)?.type;
+    return !isSolarType(type) && isPvPassthroughType(type);
+  };
+
+  /**
+   * Verhindert das Überqueren von Nicht-Solar-Klemmen (z. B. DC-Ausgang eines
+   * MPPT oder DC-Ein-/Ausgang einer Powerstation) zu passiven PV-Passthrough-
+   * Knoten (Sammelschiene, Sicherung, Leerrohr). Direkte Panel↔Regler-Kanten
+   * bleiben unverändert erlaubt.
+   */
+  const isBlockedControllerEdge = (edge: Edge<CableEdgeData>): boolean => {
+    const sourceNode = index.nodeById.get(edge.source);
+    const targetNode = index.nodeById.get(edge.target);
+    if (!sourceNode || !targetNode) return false;
+    if (isSolarType(sourceNode.type) || isSolarType(targetNode.type)) return false;
+    if (sourceNode.type === 'mpptController' || sourceNode.type === 'powerstation') {
+      if (handleDomain(sourceNode.type, edge.sourceHandle, 'source') !== 'Solar') return true;
+    }
+    if (targetNode.type === 'mpptController' || targetNode.type === 'powerstation') {
+      if (handleDomain(targetNode.type, edge.targetHandle, 'target') !== 'Solar') return true;
+    }
+    return false;
+  };
 
   const recordPanelPolarity = (nodeId: string, polarity: SolarPolarity): void => {
     if (!isSolarNode(nodeId)) return;
@@ -724,8 +757,105 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     polaritiesByPanel.set(nodeId, set);
   };
 
+  const panelIds = index.sortedNodes.filter((node) => isSolarType(node.type)).map((node) => node.id);
+
+  // 1) Direkte Solar-Kanten und potenzielle Passthrough-zu-Passthrough-Kanten sammeln,
+  //    dann per polaritätsbewusster BFS ab allen Panels nur PV-erreichbare
+  //    Passthrough-Kanten (z. B. fuse → busbar im PV-Kreis) aufnehmen.
+  const candidateAdj = new Map<
+    string,
+    Array<{
+      edge: Edge<CableEdgeData>;
+      otherNodeId: string;
+      otherPolarity: SolarPolarity;
+      isPassthroughBridge: boolean;
+    }>
+  >();
+
+  const addCandidateEdge = (edge: Edge<CableEdgeData>, isPassthroughBridge: boolean): void => {
+    const pSource: SolarPolarity = handlePolarity(edge.sourceHandle) ?? 'unknown';
+    const pTarget: SolarPolarity = handlePolarity(edge.targetHandle) ?? 'unknown';
+    const sourceKey = solarTerminalKey(edge.source, pSource);
+    const targetKey = solarTerminalKey(edge.target, pTarget);
+    const sa = candidateAdj.get(sourceKey) ?? [];
+    sa.push({ edge, otherNodeId: edge.target, otherPolarity: pTarget, isPassthroughBridge });
+    candidateAdj.set(sourceKey, sa);
+    const tb = candidateAdj.get(targetKey) ?? [];
+    tb.push({ edge, otherNodeId: edge.source, otherPolarity: pSource, isPassthroughBridge });
+    candidateAdj.set(targetKey, tb);
+  };
+
+  const directSolarEdges: Edge<CableEdgeData>[] = [];
   for (const edge of index.validEdges) {
-    if (index.edgeDomain.get(edge.id) !== 'Solar') continue;
+    const domain = index.edgeDomain.get(edge.id);
+    if (domain === 'Solar') {
+      if (isBlockedControllerEdge(edge)) continue;
+      directSolarEdges.push(edge);
+      addCandidateEdge(edge, false);
+    } else if (
+      domain !== 'AC_230V' &&
+      isPassivePvPassthroughNode(edge.source) &&
+      isPassivePvPassthroughNode(edge.target)
+    ) {
+      addCandidateEdge(edge, true);
+    }
+  }
+
+  const pvReachableBridgeEdges = new Map<string, Edge<CableEdgeData>>();
+  for (const panelId of panelIds) {
+    for (const startPolarity of SOLAR_TERMINAL_POLARITIES) {
+      const startKey = solarTerminalKey(panelId, startPolarity);
+      if (!candidateAdj.has(startKey)) continue;
+      const seen = new Set<string>([startKey]);
+      const queue: Array<{ nodeId: string; polarity: SolarPolarity }> = [
+        { nodeId: panelId, polarity: startPolarity },
+      ];
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        const key = solarTerminalKey(current.nodeId, current.polarity);
+        for (const step of candidateAdj.get(key) ?? []) {
+          if (!isSolarNode(step.otherNodeId) && !isPassivePvPassthroughNode(step.otherNodeId)) {
+            continue;
+          }
+          if (
+            isPassivePvPassthroughNode(step.otherNodeId) &&
+            startPolarity !== 'unknown' &&
+            step.otherPolarity !== 'unknown' &&
+            step.otherPolarity !== startPolarity
+          ) {
+            continue;
+          }
+          if (step.isPassthroughBridge) {
+            pvReachableBridgeEdges.set(step.edge.id, step.edge);
+          }
+          const nextKey = solarTerminalKey(step.otherNodeId, step.otherPolarity);
+          if (!seen.has(nextKey)) {
+            seen.add(nextKey);
+            queue.push({ nodeId: step.otherNodeId, polarity: step.otherPolarity });
+          }
+          if (isPassivePvPassthroughNode(step.otherNodeId) && !isPvBusbarNode(step.otherNodeId)) {
+            if (startPolarity !== 'unknown' && step.otherPolarity === 'unknown') {
+              const matchedKey = solarTerminalKey(step.otherNodeId, startPolarity);
+              if (!seen.has(matchedKey)) {
+                seen.add(matchedKey);
+                queue.push({ nodeId: step.otherNodeId, polarity: startPolarity });
+              }
+            } else if (startPolarity !== 'unknown' && step.otherPolarity === startPolarity) {
+              const unknownKey = solarTerminalKey(step.otherNodeId, 'unknown');
+              if (!seen.has(unknownKey)) {
+                seen.add(unknownKey);
+                queue.push({ nodeId: step.otherNodeId, polarity: 'unknown' });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const indexSolarEdge = (edge: Edge<CableEdgeData>): void => {
+    if (solarEdgeIds.has(edge.id)) return;
+    solarEdgeIds.add(edge.id);
     const a = adjacency.get(edge.source) ?? [];
     a.push({ edgeId: edge.id, other: edge.target });
     adjacency.set(edge.source, a);
@@ -746,9 +876,12 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
     const pb = polarizedAdjacency.get(targetKey) ?? [];
     pb.push({ edgeId: edge.id, otherNodeId: edge.source, otherPolarity: pSource });
     polarizedAdjacency.set(targetKey, pb);
-  }
+  };
 
-  const panelIds = index.sortedNodes.filter((node) => isSolarType(node.type)).map((node) => node.id);
+  for (const edge of directSolarEdges) indexSolarEdge(edge);
+  for (const edge of [...pvReachableBridgeEdges.values()].sort((a, b) => compareIds(a.id, b.id))) {
+    indexSolarEdge(edge);
+  }
 
   /**
    * Erreichbare nicht-solare Zielknoten ausgehend von einem Pol `(start, startPolarity)`.
@@ -758,8 +891,11 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
    * - Rückleiter (`minus`): Eintritt am `plus`-Pol eines Serien-Panels führt intern zum `minus`-Pol.
    * - Unpolarisiert (`unknown`): kein interner Polwechsel.
    *
-   * Dadurch wird der gegenpolige Rückleiter nie als Parallelpfad zum Hinleiter behandelt,
-   * während Serienverbindungen (`plus`↔`minus`) über beliebig viele Module durchgängig bleiben.
+   * Passive PV-Passthrough-Knoten (`busbar`, `fusedBusbar`, `fuse`, `conduit`) werden
+   * durchquert statt als Ziel-Sink zu terminieren:
+   * - `busbar`/`fusedBusbar` isolieren `plus`- und `minus`-Schienen strikt.
+   * - `fuse`/`conduit` erlauben unpolarisierte Übergänge (`unknown` ↔ `startPolarity`),
+   *   ohne je zwischen `plus` und `minus` zu wechseln.
    */
   const targetsOfTerminal = (
     start: string,
@@ -779,29 +915,66 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
       const key = solarTerminalKey(current.nodeId, current.polarity);
       for (const edge of polarizedAdjacency.get(key) ?? []) {
         if (excludedEdgeId !== undefined && edge.edgeId === excludedEdgeId) continue;
-        if (!isSolarNode(edge.otherNodeId)) {
-          targets.add(edge.otherNodeId);
+        if (isSolarNode(edge.otherNodeId)) {
+          const nextKey = solarTerminalKey(edge.otherNodeId, edge.otherPolarity);
+          if (!seen.has(nextKey)) {
+            seen.add(nextKey);
+            queue.push({ nodeId: edge.otherNodeId, polarity: edge.otherPolarity });
+          }
+          // Gerichteter interner Serien-Übergang durch das nächste Solarmodul.
+          if (startPolarity === 'plus' && edge.otherPolarity === 'minus') {
+            const oppKey = solarTerminalKey(edge.otherNodeId, 'plus');
+            if (!seen.has(oppKey)) {
+              seen.add(oppKey);
+              queue.push({ nodeId: edge.otherNodeId, polarity: 'plus' });
+            }
+          } else if (startPolarity === 'minus' && edge.otherPolarity === 'plus') {
+            const oppKey = solarTerminalKey(edge.otherNodeId, 'minus');
+            if (!seen.has(oppKey)) {
+              seen.add(oppKey);
+              queue.push({ nodeId: edge.otherNodeId, polarity: 'minus' });
+            }
+          }
           continue;
         }
-        const nextKey = solarTerminalKey(edge.otherNodeId, edge.otherPolarity);
-        if (!seen.has(nextKey)) {
-          seen.add(nextKey);
-          queue.push({ nodeId: edge.otherNodeId, polarity: edge.otherPolarity });
-        }
-        // Gerichteter interner Serien-Übergang durch das nächste Solarmodul.
-        if (startPolarity === 'plus' && edge.otherPolarity === 'minus') {
-          const oppKey = solarTerminalKey(edge.otherNodeId, 'plus');
-          if (!seen.has(oppKey)) {
-            seen.add(oppKey);
-            queue.push({ nodeId: edge.otherNodeId, polarity: 'plus' });
+        if (isPassivePvPassthroughNode(edge.otherNodeId)) {
+          if (
+            startPolarity !== 'unknown' &&
+            edge.otherPolarity !== 'unknown' &&
+            edge.otherPolarity !== startPolarity
+          ) {
+            continue;
           }
-        } else if (startPolarity === 'minus' && edge.otherPolarity === 'plus') {
-          const oppKey = solarTerminalKey(edge.otherNodeId, 'minus');
-          if (!seen.has(oppKey)) {
-            seen.add(oppKey);
-            queue.push({ nodeId: edge.otherNodeId, polarity: 'minus' });
+          const nextKey = solarTerminalKey(edge.otherNodeId, edge.otherPolarity);
+          if (!seen.has(nextKey)) {
+            seen.add(nextKey);
+            queue.push({ nodeId: edge.otherNodeId, polarity: edge.otherPolarity });
           }
+          if (!isPvBusbarNode(edge.otherNodeId) && startPolarity !== 'unknown') {
+            if (edge.otherPolarity === 'unknown') {
+              const matchedKey = solarTerminalKey(edge.otherNodeId, startPolarity);
+              if (!seen.has(matchedKey)) {
+                seen.add(matchedKey);
+                queue.push({ nodeId: edge.otherNodeId, polarity: startPolarity });
+              }
+            } else if (edge.otherPolarity === startPolarity) {
+              const unknownKey = solarTerminalKey(edge.otherNodeId, 'unknown');
+              if (!seen.has(unknownKey)) {
+                seen.add(unknownKey);
+                queue.push({ nodeId: edge.otherNodeId, polarity: 'unknown' });
+              }
+            }
+          }
+          continue;
         }
+        if (
+          startPolarity !== 'unknown' &&
+          edge.otherPolarity !== 'unknown' &&
+          edge.otherPolarity !== startPolarity
+        ) {
+          continue;
+        }
+        targets.add(edge.otherNodeId);
       }
     }
     return [...targets].sort();
@@ -864,6 +1037,7 @@ function buildSolarGraph(index: PlanIndex): SolarGraph {
   return {
     adjacency,
     isSolarNode,
+    isSolarEdge: (edgeId: string) => solarEdgeIds.has(edgeId),
     targetsOf,
     allPathsUseEdge,
     panelsFeeding,
@@ -927,7 +1101,7 @@ function buildSolarCableCurrent(
   }
 
   for (const edge of index.validEdges) {
-    if (index.edgeDomain.get(edge.id) !== 'Solar') continue;
+    if (!graph.isSolarEdge(edge.id)) continue;
     if (ambiguousComponents.has(edge.source) || ambiguousComponents.has(edge.target)) {
       currentOf.set(edge.id, null);
       continue;
@@ -945,7 +1119,11 @@ function buildSolarCableCurrent(
         continue;
       }
       // Isolierter/offener Solar-Kreis ohne Sink: 0 A bei deklarierter Panel-Angabe, sonst null.
-      const anyPanelDeclared = [edge.source, edge.target].some((nodeId) => {
+      const declarationCandidates =
+        graph.isSolarNode(edge.source) || graph.isSolarNode(edge.target)
+          ? [edge.source, edge.target]
+          : [...component];
+      const anyPanelDeclared = declarationCandidates.some((nodeId) => {
         if (!graph.isSolarNode(nodeId)) return false;
         const data = index.nodeById.get(nodeId)?.data as Record<string, unknown> | undefined;
         return graph.panelWatts(nodeId) !== null || numberField(data, 'amps') !== null;
@@ -1062,7 +1240,8 @@ function buildFlowNet(
     // sonst der deklarierte Ausgangsstrom (A) bzw. die Leistung (W).
     const hasSolar = index.validEdges.some(
       (edge) =>
-        index.edgeDomain.get(edge.id) === 'Solar' && (edge.source === node.id || edge.target === node.id)
+        (index.edgeDomain.get(edge.id) === 'Solar' || solarGraph.isSolarEdge(edge.id)) &&
+        (edge.source === node.id || edge.target === node.id)
     );
     if (hasSolar) {
       const feeding = solarGraph.panelsFeedingNode(node.id);
@@ -1424,7 +1603,7 @@ function buildFlowNet(
   for (const edge of index.validEdges) {
     const domain = index.edgeDomain.get(edge.id);
     if (domain === undefined) continue;
-    if (domain === 'Solar') continue; // separat berechnet
+    if (domain === 'Solar' || solarGraph.isSolarEdge(edge.id)) continue; // separat berechnet
     const sourceNode = index.nodeById.get(edge.source);
     const targetNode = index.nodeById.get(edge.target);
     if (!sourceNode || !targetNode) continue;
@@ -2123,9 +2302,6 @@ function runNetFlows(
   //   erreichbaren Lasten Pro-Rata ihrer Versorgungsfähigkeit, gedeckelt auf
   //   ihre eigene Versorgungsfähigkeit (Regel A3).
   if (fixedSources.length > 0) {
-    const totalSupply = fixedSources.reduce((sum, id) => sum + (net.members.get(id)?.supply ?? 0), 0);
-    const totalDemand = sinks.reduce((sum, id) => sum + (net.members.get(id)?.loadDemand ?? 0), 0);
-
     /** Erreicht eine flexible Quelle die Last `sinkId` OHNE Knoten `avoidId`? */
     const hasBypassCache = new Map<string, boolean>();
     const hasBypass = (sinkId: string, avoidId: string): boolean => {
@@ -2158,6 +2334,14 @@ function runNetFlows(
       mandatorySumCache.set(sinkId, total);
       return total;
     };
+
+    const unhandledFixedSources: Array<{
+      sourceId: string;
+      member: NetMember;
+      supply: number;
+      reachable: Array<{ sinkId: string; demand: number; paths: PathResult[] }>;
+    }> = [];
+    const competingSupplyBySink = new Map<string, number>();
 
     for (const sourceId of fixedSources) {
       const member = net.members.get(sourceId);
@@ -2228,10 +2412,7 @@ function runNetFlows(
         }
       }
       if (!handled) {
-        // (a2): eigener Output = min(eigene Versorgung, Pro-Rata-Anteil an der
-        // erreichbaren Netznachfrage); auf die erreichbaren Lasten anteilig nach Nachfrage.
-        const weight = totalSupply > 0 ? supply / totalSupply : 1;
-        let reachableDemand = 0;
+        // (a2): erreichbare Lasten und je Last konkurrierende (a2)-Versorgung sammeln.
         const reachable: Array<{ sinkId: string; demand: number; paths: PathResult[] }> = [];
         for (const sinkId of sinks) {
           if (sinkId === sourceId) continue;
@@ -2245,33 +2426,48 @@ function runNetFlows(
               : { paths: rawPaths, note: null };
           if (restricted.paths.length === 0) continue;
           reachable.push({ sinkId, demand, paths: restricted.paths });
-          reachableDemand += demand;
+          competingSupplyBySink.set(sinkId, (competingSupplyBySink.get(sinkId) ?? 0) + supply);
         }
-        const output = Math.min(supply, weight * Math.min(totalDemand, reachableDemand));
-        if (output <= 1e-9) continue;
         if (reachable.length === 0) {
           notes.push(
             `Quelle „${member.label}“ (${sourceId}) speist weder Batterie noch Last (kein Pfad) — ihr Strom wird nicht eingeordnet.`
           );
           continue;
         }
-        for (const { sinkId, demand, paths } of reachable) {
-          const amount = output * (reachableDemand > 0 ? demand / reachableDemand : 1);
-          if (!(amount > 1e-9)) continue;
-          const isAltAcMode = net.kind === 'ac' && flexibleSources.length > 0 && hasBypass(sinkId, sourceId);
-          applyFlow(
-            net,
-            flows,
-            paths,
-            amount,
-            sourceId,
-            member.label,
-            'source',
-            isAltAcMode ? 'alt-load' : 'load',
-            splitInfo,
-            dataFor
-          );
-        }
+        unhandledFixedSources.push({ sourceId, member, supply, reachable });
+      }
+    }
+
+    for (const { sourceId, member, supply, reachable } of unhandledFixedSources) {
+      // (a2): Pro-Rata je Last nur über die (a2)-Quellen, die diese Last erreichen,
+      // gedeckelt auf die eigene Versorgungsfähigkeit (Regel A3).
+      let totalShare = 0;
+      const shares: Array<{ sinkId: string; share: number; paths: PathResult[] }> = [];
+      for (const { sinkId, demand, paths } of reachable) {
+        const sinkSupply = competingSupplyBySink.get(sinkId) ?? 0;
+        const sinkShare = demand * (sinkSupply > 0 ? supply / sinkSupply : 1);
+        shares.push({ sinkId, share: sinkShare, paths });
+        totalShare += sinkShare;
+      }
+      const output = Math.min(supply, totalShare);
+      if (output <= 1e-9 || totalShare <= 1e-9) continue;
+      const scale = output / totalShare;
+      for (const { sinkId, share, paths } of shares) {
+        const amount = share * scale;
+        if (!(amount > 1e-9)) continue;
+        const isAltAcMode = net.kind === 'ac' && flexibleSources.length > 0 && hasBypass(sinkId, sourceId);
+        applyFlow(
+          net,
+          flows,
+          paths,
+          amount,
+          sourceId,
+          member.label,
+          'source',
+          isAltAcMode ? 'alt-load' : 'load',
+          splitInfo,
+          dataFor
+        );
       }
     }
   }
@@ -2516,7 +2712,7 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
     }
 
     // 2) Solar-Kabel: NsMp-Topologie (String-Imp je Serienstrang, Summe paralleler Stränge).
-    if (domain === 'Solar') {
+    if (domain === 'Solar' || solarGraph.isSolarEdge(edge.id)) {
       const current = solarCurrents.get(edge.id) ?? null;
       const feeding = solarGraph.panelsFeeding(edge.id);
       const panelIds =

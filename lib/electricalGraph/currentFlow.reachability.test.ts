@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from '@xyflow/react';
 import { computeCableCurrents } from './currentFlow';
+import { verifyPlan } from '../verify';
 
 type PlanNode = Node;
 type PlanEdge = Edge;
@@ -328,5 +329,110 @@ describe('BFS reachability, bypass logic, mandatorySum, and undeterminedEdge', (
     expect(model.byEdgeId.get('e-bat-bus')?.calculationMethod).toBe('no-flow');
     expect(model.byEdgeId.get('e-island-unknown')?.operatingCurrent).toBe(0);
     expect(model.byEdgeId.get('e-island-unknown')?.calculationMethod).toBe('no-flow');
+  });
+});
+
+describe('fixed-source branch (a2) per-sink pro-rata sharing', () => {
+  it('computes full 15.65 A on two independent 3600 W inverter circuits and triggers AMP-001 violations on undersized cables', () => {
+    const nodes: PlanNode[] = [
+      node('inv-1', 'inverter', { label: 'Wechselrichter 1', continuousPower: 3600, watts: 3600 }),
+      node('load-1', 'consumer230v', { label: 'Heizung 1', watts: 3600 }),
+      node('inv-2', 'inverter', { label: 'Wechselrichter 2', continuousPower: 3600, watts: 3600 }),
+      node('load-2', 'consumer230v', { label: 'Heizung 2', watts: 3600 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-ac-1', 'inv-1', 'load-1', 'ac_out', 'plus', {
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 1.5,
+      }),
+      edge('e-ac-2', 'inv-2', 'load-2', 'ac_out', 'plus', {
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 1.5,
+      }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e-ac-1')?.operatingCurrent).toBeCloseTo(3600 / 230, 2);
+    expect(model.byEdgeId.get('e-ac-2')?.operatingCurrent).toBeCloseTo(3600 / 230, 2);
+
+    const report = verifyPlan({ nodes, edges });
+    const ampCheck = report.passes
+      .flatMap((pass) => pass.checks)
+      .find((c) => c.ruleId === 'AMP-001-ib-in-iz');
+    const acViolations = (ampCheck?.events ?? []).filter(
+      (event) =>
+        event.kind === 'VIOLATION' &&
+        event.severity === 'CRITICAL_SAFETY' &&
+        (event.entity.id === 'e-ac-1' || event.entity.id === 'e-ac-2')
+    );
+    expect(acViolations.map((event) => event.entity.id).sort()).toEqual(['e-ac-1', 'e-ac-2']);
+  });
+
+  it('does not dilute a 1000 W inverter when an independent 3000 W powerstation is present in the same plan', () => {
+    const nodes: PlanNode[] = [
+      node('inv-1', 'inverter', { label: 'Wechselrichter 1000W', continuousPower: 1000, watts: 1000 }),
+      node('load-inv', 'consumer230v', { label: 'Kaffeemaschine', watts: 1000 }),
+      node('ps-1', 'powerstation', { label: 'Powerstation 3000W', continuousPower: 3000 }),
+      node('load-ps', 'consumer230v', { label: 'Induktionsfeld', watts: 3000 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-inv-load', 'inv-1', 'load-inv', 'ac_out', 'plus', {
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 1.5,
+      }),
+      edge('e-ps-load', 'ps-1', 'load-ps', 'ac_out', 'plus', {
+        edgeDomain: 'AC_230V',
+        length: 2,
+        crossSection: 2.5,
+      }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    expect(model.byEdgeId.get('e-inv-load')?.operatingCurrent).toBeCloseTo(1000 / 230, 2);
+    expect(model.byEdgeId.get('e-ps-load')?.operatingCurrent).toBeCloseTo(3000 / 230, 2);
+  });
+
+  it('splits load pro-rata between two parallel inverters sharing one AC busbar', () => {
+    const nodes: PlanNode[] = [
+      node('inv-1', 'inverter', { label: 'WR 2000W', continuousPower: 2000, watts: 2000 }),
+      node('inv-2', 'inverter', { label: 'WR 4000W', continuousPower: 4000, watts: 4000 }),
+      node('ac-bus', 'busbar', { label: 'AC-Verteiler' }),
+      node('load-1', 'consumer230v', { label: 'Heizlüfter 1500W', watts: 1500 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-inv1-bus', 'inv-1', 'ac-bus', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-inv2-bus', 'inv-2', 'ac-bus', 'ac_out', 'plus', { edgeDomain: 'AC_230V' }),
+      edge('e-bus-load', 'ac-bus', 'load-1', 'plus', 'plus', { edgeDomain: 'AC_230V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    // Pro-rata across shared AC busbar: 2000/(2000+4000) = 1/3 => 500 W, 4000/6000 = 2/3 => 1000 W.
+    expect(model.byEdgeId.get('e-inv1-bus')?.operatingCurrent).toBeCloseTo(500 / 230, 2);
+    expect(model.byEdgeId.get('e-inv2-bus')?.operatingCurrent).toBeCloseTo(1000 / 230, 2);
+    expect(model.byEdgeId.get('e-bus-load')?.operatingCurrent).toBeCloseTo(1500 / 230, 2);
+  });
+
+  it('caps an overloaded fixed source at its own supply and distributes output proportionally across multiple sinks', () => {
+    // Battery-less DC net so acBatteryCharger runs in branch (a2) with fixed supply = 10 A.
+    const nodes: PlanNode[] = [
+      node('chg-1', 'acBatteryCharger', { label: 'Netzteil 10A', amps: 10 }),
+      node('dc-bus', 'busbar', { label: 'DC-Verteiler' }),
+      node('load-1', 'consumer', { label: 'Last A 8A', watts: 96 }),
+      node('load-2', 'consumer', { label: 'Last B 12A', watts: 144 }),
+    ];
+    const edges: PlanEdge[] = [
+      edge('e-chg-bus', 'chg-1', 'dc-bus', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-load1', 'dc-bus', 'load-1', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+      edge('e-bus-load2', 'dc-bus', 'load-2', 'plus', 'plus', { edgeDomain: 'DC_12V' }),
+    ];
+
+    const model = computeCableCurrents({ nodes, edges });
+    // Supply = 10 A; demand = 8 A + 12 A = 20 A -> scaled by 10/20 = 0.5 => 4 A and 6 A.
+    expect(model.byEdgeId.get('e-chg-bus')?.operatingCurrent).toBeCloseTo(10, 2);
+    expect(model.byEdgeId.get('e-bus-load1')?.operatingCurrent).toBeCloseTo(4, 2);
+    expect(model.byEdgeId.get('e-bus-load2')?.operatingCurrent).toBeCloseTo(6, 2);
   });
 });

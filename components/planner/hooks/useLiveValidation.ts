@@ -1258,7 +1258,7 @@ export function useLiveValidation(
       }
     }
 
-    // --- Rules AMP-008 bis AMP-011: Netzvorrangschaltung, AC-Eingangslimit, Sammelschienen & Shunts ---
+    // --- Rules AMP-008 bis AMP-011: ATS, AC-Eingangslimit, Sammelschienen & Batterie-Shunts ---
     // Werden zentral in `lib/verify/ampacity.ts` (`checkTransferSwitchAmpacity`,
     // `checkAcInputLimitAmpacity`, `checkBusbarAmpacity`, `checkShuntAmpacity`)
     // geprüft und oben über `verificationWarnings(report)` in `warnings` eingespeist (Regel M).
