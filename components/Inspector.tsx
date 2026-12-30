@@ -773,16 +773,29 @@ const NodeInspector = ({
   const presetMetaText = [node.data?.manufacturer, node.data?.model].filter(Boolean).join(' · ');
 
   const handleSelectPreset = (preset: ResolvableHardwarePreset) => {
-    if (!onUpdate) return;
+    if (!onUpdate || preset.type !== node.type) return;
     setPresetSavedMessage(null);
     onUpdate(
       node.id,
-      buildHardwarePresetPatch(preset, node.data as Record<string, unknown>, undefined, customPresets)
+      buildHardwarePresetPatch(
+        preset,
+        node.data as Record<string, unknown>,
+        undefined,
+        customPresets,
+        node.type
+      )
     );
   };
 
   const handleResetToPreset = () => {
-    if (!onUpdate || !presetComparison.preset) return;
+    if (
+      !onUpdate ||
+      presetComparison.isTypeMismatch ||
+      !presetComparison.preset ||
+      presetComparison.preset.type !== node.type
+    ) {
+      return;
+    }
     const presetLabelToRestore = presetComparison.preset.label;
     onUpdate(
       node.id,
@@ -790,7 +803,8 @@ const NodeInspector = ({
         presetComparison.preset,
         node.data as Record<string, unknown>,
         undefined,
-        customPresets
+        customPresets,
+        node.type
       )
     );
     setPresetSavedMessage(`Auf Modellwerte von „${presetLabelToRestore}“ zurückgesetzt.`);
@@ -874,7 +888,38 @@ const NodeInspector = ({
           placeholder="Bezeichnung"
         />
         {!hasAnyPresets &&
-          (presetComparison.isModified && presetComparison.preset ? (
+          (presetComparison.isTypeMismatch ? (
+            <div
+              data-testid="inspector-preset-type-mismatch"
+              className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
+            >
+              <p className="leading-snug font-medium">
+                Modelltyp passt nicht zu diesem Bauteil
+                {presetMetaText || presetComparison.mismatchedPreset?.label ? (
+                  <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+                    {presetMetaText || presetComparison.mismatchedPreset?.label}
+                  </span>
+                ) : null}
+              </p>
+              <p className="mt-1 leading-snug text-muted-foreground">
+                Das verknüpfte Modell gehört zu einem anderen Komponententyp und kann hier nicht zurückgesetzt
+                werden. Bitte vom Modell lösen.
+              </p>
+              {!readOnly && onUpdate && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="inspector-preset-detach"
+                    onClick={handleDetachPreset}
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Vom Modell lösen</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : presetComparison.isModified && presetComparison.preset ? (
             <div
               data-testid="inspector-preset-modified"
               className="mt-2 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
@@ -940,7 +985,7 @@ const NodeInspector = ({
           onToggleIncompatible={() => setShowIncompatiblePresets((previous) => !previous)}
           readOnly={readOnly}
           onSelectPreset={onUpdate ? handleSelectPreset : undefined}
-          onResetPreset={onUpdate ? handleResetToPreset : undefined}
+          onResetPreset={onUpdate && !presetComparison.isTypeMismatch ? handleResetToPreset : undefined}
           onDetachPreset={onUpdate ? handleDetachPreset : undefined}
         />
       )}

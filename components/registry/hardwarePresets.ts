@@ -2427,8 +2427,13 @@ export function buildHardwarePresetPatch(
   preset: ResolvableHardwarePreset,
   currentData?: Record<string, unknown>,
   defaultComponentLabel?: string,
-  customPresets?: readonly CustomHardwarePreset[]
+  customPresets?: readonly CustomHardwarePreset[],
+  targetNodeType?: string | null
 ): NodeDataPatch {
+  if (typeof targetNodeType === 'string' && targetNodeType.trim() !== '' && targetNodeType !== preset.type) {
+    return {};
+  }
+
   const patch: Record<string, unknown> = {};
 
   for (const managedKey of PRESET_MANAGED_KEYS_BY_TYPE[preset.type]) {
@@ -2562,12 +2567,16 @@ export interface PresetFieldDrift {
 }
 
 export interface PresetComparisonResult {
-  /** Aufgelöstes Referenz-Preset, falls `data.presetId` bekannt ist. */
+  /** Aufgelöstes Referenz-Preset, falls `data.presetId` bekannt ist und zum Knotentyp passt. */
   preset: ResolvableHardwarePreset | null;
-  /** `true`, sobald `data.presetId` am Knoten gesetzt ist (auch bei unbekannter ID). */
+  /** Aufgelöstes Preset bei Typabweichung (für Hinweise im UI, nicht auf den Knoten anwendbar). */
+  mismatchedPreset?: ResolvableHardwarePreset | null;
+  /** `true`, sobald `data.presetId` am Knoten gesetzt ist (auch bei unbekannter ID oder Typabweichung). */
   hasPresetId: boolean;
-  /** `true`, wenn der Knoten elektrisch von seinem Referenz-Preset abweicht. */
+  /** `true`, wenn der Knoten elektrisch von seinem passenden Referenz-Preset abweicht. */
   isModified: boolean;
+  /** `true`, wenn `data.presetId` auf ein Modell eines anderen Bauteiltyps verweist. */
+  isTypeMismatch: boolean;
   /** Liste der abweichenden elektrischen Spezifikationsfelder. */
   changedFields: readonly PresetFieldDrift[];
 }
@@ -2600,19 +2609,40 @@ export function compareNodeToPreset(
   const data = node?.data;
   const rawPresetId = typeof data?.presetId === 'string' ? data.presetId.trim() : '';
   if (!rawPresetId) {
-    return { preset: null, hasPresetId: false, isModified: false, changedFields: [] };
+    return {
+      preset: null,
+      mismatchedPreset: null,
+      hasPresetId: false,
+      isModified: false,
+      isTypeMismatch: false,
+      changedFields: [],
+    };
   }
 
   const preset = resolveHardwarePreset(rawPresetId, customPresets);
   if (!preset) {
-    return { preset: null, hasPresetId: true, isModified: false, changedFields: [] };
+    return {
+      preset: null,
+      mismatchedPreset: null,
+      hasPresetId: true,
+      isModified: false,
+      isTypeMismatch: false,
+      changedFields: [],
+    };
+  }
+
+  if (node?.type && node.type !== preset.type) {
+    return {
+      preset: null,
+      mismatchedPreset: preset,
+      hasPresetId: true,
+      isModified: false,
+      isTypeMismatch: true,
+      changedFields: [{ field: 'type', presetValue: preset.type, actualValue: node.type }],
+    };
   }
 
   const changedFields: PresetFieldDrift[] = [];
-  if (node?.type && node.type !== preset.type) {
-    changedFields.push({ field: 'type', presetValue: preset.type, actualValue: node.type });
-  }
-
   if (data) {
     for (const [key, presetValue] of Object.entries(preset.data)) {
       if (IGNORED_PRESET_COMPARISON_KEYS.has(key)) continue;
@@ -2628,8 +2658,10 @@ export function compareNodeToPreset(
 
   return {
     preset,
+    mismatchedPreset: null,
     hasPresetId: true,
     isModified: changedFields.length > 0,
+    isTypeMismatch: false,
     changedFields,
   };
 }

@@ -511,4 +511,39 @@ describe('CustomPresetManagerModal', () => {
     expect(stored).toHaveLength(1);
     expect(stored[0]?.label).toBe('Test Wechselrichter');
   });
+
+  it('locks cpm-type with a German helper note when editing an existing preset and re-enables it on Neues Modell', () => {
+    render(<CustomPresetManagerModal open onClose={() => {}} />);
+
+    const typeSelect = screen.getByTestId('custom-preset-type') as HTMLSelectElement;
+    expect(typeSelect).toBeEnabled();
+    expect(screen.queryByTestId('custom-preset-type-locked-hint')).not.toBeInTheDocument();
+
+    // Save a new battery preset -> becomes selectedRecord
+    fireEvent.change(screen.getByTestId('custom-preset-label'), {
+      target: { value: 'Meine 200Ah Batterie' },
+    });
+    fireEvent.click(screen.getByTestId('custom-preset-save'));
+
+    expect(typeSelect).toBeDisabled();
+    expect(typeSelect).toHaveValue('battery');
+    expect(typeSelect).toHaveAttribute('aria-describedby', 'cpm-type-locked-hint');
+    expect(screen.getByTestId('custom-preset-type-locked-hint')).toHaveTextContent(
+      /Komponententyp ist für gespeicherte Modelle gesperrt.*Neues Modell/
+    );
+
+    // Click "Neues Modell" -> re-enables cpm-type and hides helper note
+    fireEvent.click(screen.getByTestId('custom-preset-new'));
+    expect(typeSelect).toBeEnabled();
+    expect(typeSelect).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByTestId('custom-preset-type-locked-hint')).not.toBeInTheDocument();
+
+    // Re-selecting the saved preset from the list disables cpm-type again
+    const savedOption = within(
+      screen.getByRole('listbox', { name: 'Gespeicherte eigene Modelle' })
+    ).getByRole('option');
+    fireEvent.click(savedOption);
+    expect(typeSelect).toBeDisabled();
+    expect(screen.getByTestId('custom-preset-type-locked-hint')).toBeInTheDocument();
+  });
 });

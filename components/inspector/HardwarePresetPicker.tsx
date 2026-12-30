@@ -124,8 +124,9 @@ export function HardwarePresetPicker({
 
   const presetMetaText = [manufacturer, model].filter(Boolean).join(' · ');
   const hasPresetId = Boolean(activePresetId?.trim());
-  const isCustomActive = Boolean(activePreset?.isCustom);
-  const isModified = presetComparison.isModified && Boolean(presetComparison.preset);
+  const isTypeMismatch = presetComparison.isTypeMismatch;
+  const isCustomActive = Boolean((activePreset ?? presetComparison.mismatchedPreset)?.isCustom);
+  const isModified = !isTypeMismatch && presetComparison.isModified && Boolean(presetComparison.preset);
   const canEdit = !readOnly && Boolean(onSelectPreset);
 
   const openPicker = () => {
@@ -294,6 +295,14 @@ export function HardwarePresetPicker({
                   Eigenes Modell
                 </span>
               )}
+              {isTypeMismatch && (
+                <span
+                  data-testid="hardware-preset-type-mismatch-badge"
+                  className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-foreground"
+                >
+                  Typabweichung
+                </span>
+              )}
               {isModified && (
                 <span
                   data-testid="hardware-preset-adapted-badge"
@@ -325,6 +334,14 @@ export function HardwarePresetPicker({
                 </span>
               )}
             </span>
+            {isTypeMismatch && (
+              <span
+                data-testid="hardware-preset-type-mismatch-badge"
+                className="inline-flex items-center rounded border border-warn-warning/40 bg-warn-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-foreground"
+              >
+                Typabweichung
+              </span>
+            )}
             {isModified && (
               <span
                 data-testid="hardware-preset-adapted-badge"
@@ -337,7 +354,38 @@ export function HardwarePresetPicker({
         )}
       </div>
 
-      {isModified && presetComparison.preset ? (
+      {isTypeMismatch ? (
+        <div
+          data-testid="inspector-preset-type-mismatch"
+          className="mt-2 min-w-0 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"
+        >
+          <p className="leading-snug font-medium">
+            Modelltyp passt nicht zu diesem Bauteil
+            {presetMetaText || presetComparison.mismatchedPreset?.label ? (
+              <span className="mt-0.5 block font-mono text-[11px] font-normal break-words text-muted-foreground">
+                {presetMetaText || presetComparison.mismatchedPreset?.label}
+              </span>
+            ) : null}
+          </p>
+          <p className="mt-1 leading-snug text-muted-foreground">
+            Das verknüpfte Modell gehört zu einem anderen Komponententyp und kann hier nicht zurückgesetzt
+            werden. Bitte vom Modell lösen oder oben ein passendes Modell wählen.
+          </p>
+          {!readOnly && onDetachPreset && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                data-testid="inspector-preset-detach"
+                onClick={onDetachPreset}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Vom Modell lösen</span>
+              </button>
+            </div>
+          )}
+        </div>
+      ) : isModified && presetComparison.preset ? (
         <div
           data-testid="inspector-preset-modified"
           className="mt-2 min-w-0 rounded border border-warn-warning/35 bg-warn-warning/10 px-2.5 py-2 text-xs text-foreground"

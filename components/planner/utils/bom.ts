@@ -831,7 +831,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     const manufacturer = trimmedString(data?.manufacturer);
     const model = trimmedString(data?.model);
     const presetComparison = compareNodeToPreset(node, customPresets);
-    const isModifiedPreset = presetComparison.isModified;
+    const isModifiedPreset = presetComparison.isModified || presetComparison.isTypeMismatch;
     const driftSignature = isModifiedPreset
       ? presetComparison.changedFields
           .map((drift) => `${drift.field}=${String(drift.actualValue)}`)

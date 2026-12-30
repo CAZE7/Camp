@@ -366,7 +366,13 @@ describe('lib/domain/customPresets', () => {
       })
     ).toThrow('Modellbezeichnung');
 
-    const updatedElectric = updateCustomPreset(r1.list, r1.created.id, {
+    const electricBase = createCustomPreset(r1.list, {
+      type: 'busbar',
+      manufacturer: 'Victron',
+      model: 'Bus Base',
+      data: { rating: 200 },
+    });
+    const updatedElectric = updateCustomPreset(electricBase.list, electricBase.created.id, {
       type: 'busbar',
       manufacturer: 'Victron',
       model: 'Bus',
@@ -381,6 +387,18 @@ describe('lib/domain/customPresets', () => {
       data: { watts: 60 },
     });
     expect(updatedWater.updated?.supportedVoltages).toBeUndefined();
+
+    // Rejecting type mutation on an existing preset leaves the stored preset untouched
+    const beforeReject = structuredClone(updatedWater.list);
+    expect(() =>
+      updateCustomPreset(updatedWater.list, r1.created.id, {
+        type: 'inverter',
+        manufacturer: 'Victron',
+        model: 'MultiPlus',
+        data: { continuousPower: 3000 },
+      })
+    ).toThrow('Komponententyp');
+    expect(updatedWater.list).toEqual(beforeReject);
 
     // duplicateCustomPreset missing ID
     expect(duplicateCustomPreset(r1.list, 'missing').duplicated).toBeNull();
@@ -475,10 +493,17 @@ describe('lib/domain/customPresets', () => {
       expect(replaced.presets[1]?.supportedVoltages).toEqual([24, 48]);
       expect(replaced.presets[2]?.mode).toBe('water');
 
-      // Merge mode overwrites existing ID and appends new ID
+      // Merge mode overwrites existing ID when types match, appends new ID, and allocates a fresh ID on cross-type conflict
       const merged = importCustomPresetsJson(
         baseEnvelope([
           { id: 'dup-id', type: 'battery', manufacturer: 'EVE', model: 'A-Updated', data: { capacity: 300 } },
+          {
+            id: 'dup-id',
+            type: 'inverter',
+            manufacturer: 'Victron',
+            model: 'Phoenix 1200',
+            data: { continuousPower: 1200, nominalVoltage: 12 },
+          },
           { id: 'brand-new', type: 'shunt', manufacturer: 'Victron', model: '500A', data: { rating: 500 } },
         ]),
         replaced.presets,
@@ -486,8 +511,15 @@ describe('lib/domain/customPresets', () => {
       );
       expect(merged.ok).toBe(true);
       if (merged.ok) {
-        expect(merged.presets).toHaveLength(4);
-        expect(merged.presets.find((p) => p.id === 'dup-id')?.model).toBe('A-Updated');
+        expect(merged.presets).toHaveLength(5);
+        expect(merged.importedCount).toBe(3);
+        const preservedBattery = merged.presets.find((p) => p.id === 'dup-id');
+        expect(preservedBattery?.type).toBe('battery');
+        expect(preservedBattery?.model).toBe('A-Updated');
+        const importedInverter = merged.presets.find((p) => p.type === 'inverter');
+        expect(importedInverter).toBeDefined();
+        expect(importedInverter?.id).not.toBe('dup-id');
+        expect(importedInverter?.data.presetId).toBe(importedInverter?.id);
       }
     }
 

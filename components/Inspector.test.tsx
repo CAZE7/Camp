@@ -1884,4 +1884,124 @@ describe('Inspector Component', () => {
       });
     });
   });
+
+  describe('Typabweichung bei verknüpftem Hardware-Modell', () => {
+    it('blendet Zurücksetzen aus, zeigt deutschen Hinweis, erlaubt Lösen und Auswahl kompatibler Modelle', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      const inverterCustom = addCustomPresetToLibrary({
+        type: 'inverter',
+        label: 'Mein 2000W Wechselrichter',
+        manufacturer: 'Eigenbau',
+        model: 'INV-2000',
+        supportedVoltages: [12],
+        data: {
+          continuousPower: 2000,
+          surgePower: 4000,
+          nominalVoltage: 12,
+          hasTransferSwitch: true,
+        },
+      });
+
+      const onUpdateNodeData = vi.fn();
+      const mismatchedBatteryNode: PlannerFlowNode = {
+        id: 'bat-mismatch-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Aufbaubatterie',
+          presetId: inverterCustom.id,
+          manufacturer: 'Eigenbau',
+          model: 'INV-2000',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        },
+      };
+
+      try {
+        render(<Inspector selectedNode={mismatchedBatteryNode} onUpdateNodeData={onUpdateNodeData} />);
+
+        expect(screen.getByTestId('inspector-preset-type-mismatch')).toBeInTheDocument();
+        expect(screen.getByTestId('inspector-preset-type-mismatch')).toHaveTextContent(
+          'Modelltyp passt nicht zu diesem Bauteil'
+        );
+        expect(screen.getByTestId('hardware-preset-type-mismatch-badge')).toHaveTextContent('Typabweichung');
+        expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('inspector-preset-modified')).not.toBeInTheDocument();
+
+        // Vom Modell lösen bleibt verfügbar
+        fireEvent.click(screen.getByTestId('inspector-preset-detach'));
+        expect(onUpdateNodeData).toHaveBeenCalledWith('bat-mismatch-1', {
+          presetId: undefined,
+          manufacturer: undefined,
+          model: undefined,
+        });
+
+        // Kompatibles Batterie-Modell bleibt im Picker wählbar
+        onUpdateNodeData.mockClear();
+        fireEvent.click(screen.getByTestId('hardware-preset-picker-toggle'));
+        const compatibleOption = screen.getByTestId('hardware-preset-option-victron-lifepo4-12-100-smart');
+        fireEvent.click(compatibleOption);
+        expect(onUpdateNodeData).toHaveBeenCalledWith(
+          'bat-mismatch-1',
+          expect.objectContaining({
+            presetId: 'victron-lifepo4-12-100-smart',
+            capacity: 100,
+          })
+        );
+        const appliedPatch = onUpdateNodeData.mock.calls[0]?.[1] as Record<string, unknown>;
+        expect(appliedPatch).not.toHaveProperty('continuousPower');
+        expect(appliedPatch).not.toHaveProperty('surgePower');
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
+    it('zeigt auch bei Bauteiltypen ohne verfügbare Presets den Typabweichungs-Hinweis ohne Zurücksetzen', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      const inverterCustom = addCustomPresetToLibrary({
+        type: 'inverter',
+        label: 'Wechselrichter 1200W',
+        manufacturer: 'Eigenbau',
+        model: 'INV-1200',
+        supportedVoltages: [12],
+        data: { continuousPower: 1200, nominalVoltage: 12 },
+      });
+
+      const onUpdateNodeData = vi.fn();
+      const loadNodeWithMismatchedPreset: PlannerFlowNode = {
+        id: 'load-mismatch-1',
+        type: 'load',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Kühlbox',
+          watts: 45,
+          presetId: inverterCustom.id,
+          manufacturer: 'Eigenbau',
+          model: 'INV-1200',
+        },
+      };
+
+      try {
+        render(<Inspector selectedNode={loadNodeWithMismatchedPreset} onUpdateNodeData={onUpdateNodeData} />);
+
+        expect(screen.getByTestId('inspector-preset-type-mismatch')).toBeInTheDocument();
+        expect(screen.queryByTestId('inspector-preset-reset')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('inspector-preset-detach'));
+        expect(onUpdateNodeData).toHaveBeenCalledWith('load-mismatch-1', {
+          presetId: undefined,
+          manufacturer: undefined,
+          model: undefined,
+        });
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+  });
 });

@@ -525,31 +525,36 @@ export function updateCustomPreset(
   if (index < 0) return { list: [...existing], updated: null };
 
   const previous = existing[index]!;
+  if (draft.type !== previous.type) {
+    throw new Error(
+      'Der Komponententyp eines gespeicherten Modells kann nicht geändert werden. Bitte ein neues Modell anlegen.'
+    );
+  }
   const manufacturer = draft.manufacturer.trim();
   const model = draft.model.trim();
   if (!manufacturer) throw new Error('Hersteller darf nicht leer sein.');
   if (!model) throw new Error('Modellbezeichnung darf nicht leer sein.');
 
   const label = (draft.label?.trim() || `${manufacturer} ${model}`).trim();
-  const mode = modeForCustomPresetType(draft.type);
+  const mode = previous.mode;
   const supportedVoltages: CustomPresetVoltage[] | undefined =
     mode === 'electric'
       ? draft.supportedVoltages && draft.supportedVoltages.length > 0
         ? [...draft.supportedVoltages]
         : [12]
       : undefined;
-  const data = cleanDataRecord(draft.type, draft.data, { id, manufacturer, model });
-  const specsSummary = deriveSpecsSummary(draft.type, data, supportedVoltages);
+  const data = cleanDataRecord(previous.type, draft.data, { id, manufacturer, model });
+  const specsSummary = deriveSpecsSummary(previous.type, data, supportedVoltages);
 
   const updated: CustomHardwarePreset = {
     ...previous,
-    type: draft.type,
+    type: previous.type,
     mode,
     label,
     manufacturer,
     model,
     description:
-      draft.description?.trim() || `Eigenes Modell (${CUSTOM_PRESET_TYPE_LABELS[draft.type]}): ${label}.`,
+      draft.description?.trim() || `Eigenes Modell (${CUSTOM_PRESET_TYPE_LABELS[previous.type]}): ${label}.`,
     specsSummary,
     ...(supportedVoltages ? { supportedVoltages } : { supportedVoltages: undefined }),
     data,
@@ -833,11 +838,25 @@ export function importCustomPresetsJson(
 
   const merged = [...existing];
   const byId = new Map(merged.map((p, idx) => [p.id, idx]));
+  const usedIds = new Set(byId.keys());
   for (const preset of validated) {
     const existingIdx = byId.get(preset.id);
     if (existingIdx !== undefined) {
-      merged[existingIdx] = preset;
+      const current = merged[existingIdx]!;
+      if (current.type === preset.type) {
+        merged[existingIdx] = preset;
+      } else {
+        const nextId = uniqueId(slugify(`${preset.manufacturer}-${preset.model}`), usedIds);
+        usedIds.add(nextId);
+        byId.set(nextId, merged.length);
+        merged.push({
+          ...preset,
+          id: nextId,
+          data: { ...preset.data, presetId: nextId },
+        });
+      }
     } else {
+      usedIds.add(preset.id);
       byId.set(preset.id, merged.length);
       merged.push(preset);
     }
