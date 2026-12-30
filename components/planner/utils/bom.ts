@@ -823,6 +823,18 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     });
   };
 
+  const formatPresetDriftValue = (value: unknown): string => {
+    if (value === undefined) return '<unset>';
+    if (value === null) return '<null>';
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      return String(value);
+    }
+    if (Array.isArray(value)) {
+      return `[${value.map((entry) => formatPresetDriftValue(entry)).join(',')}]`;
+    }
+    return JSON.stringify(value) ?? '<unknown>';
+  };
+
   const componentBuckets = new Map<string, BomComponentItem>();
   const addComponentItem = (typeKey: string, node?: Node) => {
     const info = componentTypeInfo(typeKey);
@@ -834,7 +846,7 @@ export function buildBom(input: BomInput, routeOf: RouteLookup = getCableRoute):
     const isModifiedPreset = presetComparison.isModified;
     const driftSignature = isModifiedPreset
       ? presetComparison.changedFields
-          .map((drift) => `${drift.field}=${String(drift.actualValue)}`)
+          .map((drift) => `${drift.field}=${formatPresetDriftValue(drift.actualValue)}`)
           .sort()
           .join(',')
       : '';

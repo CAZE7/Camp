@@ -804,6 +804,14 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
       data: {
         label: 'Victron LiFePO4 100Ah #1',
         capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        hasInternalBms: false,
+        hasExternalBms: true,
+        bmsContinuousDischarge: 200,
+        bmsPeakDischarge: 300,
+        bmsContinuousCharge: 100,
+        peukertExponent: 1.05,
         presetId: 'victron-lifepo4-12-100-smart',
         manufacturer: 'Victron Energy',
         model: 'LiFePO4 Battery 12,8V/100Ah Smart',
@@ -1150,6 +1158,12 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
         capacity: 100,
         chemistry: 'LiFePO4',
         nominalVoltage: 12.8,
+        hasInternalBms: false,
+        hasExternalBms: true,
+        bmsContinuousDischarge: 200,
+        bmsPeakDischarge: 300,
+        bmsContinuousCharge: 100,
+        peukertExponent: 1.05,
         presetId: 'victron-lifepo4-12-100-smart',
         manufacturer: 'Victron Energy',
         model: 'LiFePO4 Battery 12,8V/100Ah Smart',
@@ -1211,6 +1225,88 @@ describe('buildBom & getMemoizedCableSchedule — Modelle, Kabelplan und Memoisi
     const csv = bomToCsv(editedOnlyBom, { planFingerprint: 'fp-drift', documentStatus: 'Entwurf' });
     expect(csv).toContain('Batterie (angepasst)');
     expect(csv).not.toContain('LiFePO4 Battery 12,8V/100Ah Smart');
+  });
+
+  it('exportiert Presets mit hinzugefügten Fähigkeiten oder geleerten Werksfeldern als angepasst statt als Stock-SKU', () => {
+    const phoenixWithTransferSwitch: Node = {
+      id: 'inv-1',
+      type: 'inverter',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'Victron Phoenix 12/500 VE.Direct',
+        presetId: 'victron-phoenix-12-500',
+        manufacturer: 'Victron Energy',
+        model: 'Phoenix Inverter 12/500 VE.Direct',
+        nominalVoltage: 12,
+        continuousPower: 400,
+        watts: 400,
+        surgePower: 900,
+        idleWatts: 6,
+        efficiency: 85,
+        hasTransferSwitch: true,
+        transferSwitchAmps: 16,
+      },
+    };
+
+    const clearedBmsBat1: Node = {
+      id: 'bat-cleared-1',
+      type: 'battery',
+      position: { x: 200, y: 0 },
+      data: {
+        label: 'LiFePO4 100Ah #1',
+        presetId: 'victron-lifepo4-12-100-smart',
+        manufacturer: 'Victron Energy',
+        model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        hasInternalBms: false,
+        hasExternalBms: true,
+        bmsContinuousDischarge: undefined,
+        bmsPeakDischarge: 300,
+        bmsContinuousCharge: 100,
+        peukertExponent: 1.05,
+      },
+    };
+    const clearedBmsBat2: Node = {
+      ...clearedBmsBat1,
+      id: 'bat-cleared-2',
+      data: {
+        ...clearedBmsBat1.data,
+        label: 'LiFePO4 100Ah #2',
+      },
+    };
+
+    const bom = buildBom(
+      {
+        nodes: [phoenixWithTransferSwitch, clearedBmsBat1, clearedBmsBat2],
+        edges: [],
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+
+    const invItem = bom.componentItems?.find((item) => item.type === 'inverter');
+    expect(invItem).toMatchObject({
+      customized: true,
+      label: 'Wechselrichter (angepasst)',
+      count: 1,
+    });
+    expect(invItem?.key).not.toBe('preset:victron-phoenix-12-500');
+    expect(invItem?.presetId).toBeUndefined();
+    expect(invItem?.manufacturer).toBeUndefined();
+    expect(invItem?.model).toBeUndefined();
+
+    const batItem = bom.componentItems?.find((item) => item.type === 'battery');
+    expect(batItem).toMatchObject({
+      customized: true,
+      label: 'Batterie (angepasst)',
+      count: 2,
+    });
+    expect(batItem?.key).toContain('bmsContinuousDischarge=<unset>');
+    expect(batItem?.key).not.toBe('preset:victron-lifepo4-12-100-smart');
+    expect(batItem?.presetId).toBeUndefined();
   });
 
   it('leitet bom.cableLugs exakt aus den Kabelplan-Leitungsenden ab (DC, Solar, 3-adrig AC und modellierte Rückleitung)', () => {

@@ -1,6 +1,6 @@
 import type { NodeDataPatch, PlannerNodeType } from '../nodes/types';
 import { getComponentSpec, type PlannerMode } from './componentRegistry';
-import { BUILTIN_COMPONENT_DEFAULTS } from '../../lib/domain/componentDefaults';
+import { BUILTIN_COMPONENT_DEFAULTS, getComponentDefaults } from '../../lib/domain/componentDefaults';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../lib/domain/converterEfficiency';
 import type { CustomHardwarePreset } from '../../lib/domain/customPresets';
 import {
@@ -2614,15 +2614,50 @@ export function compareNodeToPreset(
   }
 
   if (data) {
-    for (const [key, presetValue] of Object.entries(preset.data)) {
+    const presetData = preset.data as Record<string, unknown>;
+    const managedKeys = PRESET_MANAGED_KEYS_BY_TYPE[preset.type] ?? [];
+    const comparisonKeys = new Set<string>([...managedKeys, ...Object.keys(presetData)]);
+    const componentDefaults = getComponentDefaults(
+      preset.type,
+      typeof presetData.watts === 'number' ? presetData.watts : undefined
+    );
+
+    for (const key of comparisonKeys) {
       if (IGNORED_PRESET_COMPARISON_KEYS.has(key)) continue;
       if (key === 'role' && preset.type === 'battery') continue;
-      if (presetValue === undefined) continue;
+
+      const presetValue = presetData[key];
       const actualValue = data[key];
-      if (actualValue === undefined) continue;
-      if (!presetValuesEqual(presetValue, actualValue)) {
-        changedFields.push({ field: key, presetValue, actualValue });
+
+      if (presetValue !== undefined) {
+        if (!presetValuesEqual(presetValue, actualValue)) {
+          changedFields.push({ field: key, presetValue, actualValue });
+        }
+        continue;
       }
+
+      if (actualValue === undefined) continue;
+
+      if (
+        preset.type === 'busbar' &&
+        key === 'role' &&
+        (actualValue === 'positive' || actualValue === 'negative' || actualValue === 'dual')
+      ) {
+        continue;
+      }
+
+      if (typeof actualValue === 'boolean') {
+        if (actualValue === false) continue;
+        changedFields.push({ field: key, presetValue: undefined, actualValue });
+        continue;
+      }
+
+      const defaultValue = componentDefaults?.[key];
+      if (defaultValue !== undefined && presetValuesEqual(defaultValue, actualValue)) {
+        continue;
+      }
+
+      changedFields.push({ field: key, presetValue: undefined, actualValue });
     }
   }
 

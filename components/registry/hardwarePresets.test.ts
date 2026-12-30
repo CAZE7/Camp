@@ -453,7 +453,7 @@ describe('Preset-Platzierung über Store (onCustomDrop & addNode)', () => {
       ).toBe(false);
     }
 
-    // Gespeicherter Altplan ohne Persistenz-Migration: bereits editierte Batterie sofort erkannt
+    // Gespeicherter Plan mit vollständigen Datenblattfeldern: geänderte Kapazität sofort erkannt
     const savedEditedBattery = {
       type: 'battery',
       data: {
@@ -464,6 +464,12 @@ describe('Preset-Platzierung über Store (onCustomDrop & addNode)', () => {
         capacity: 150,
         chemistry: 'LiFePO4',
         nominalVoltage: 12.8,
+        hasInternalBms: false,
+        hasExternalBms: true,
+        bmsContinuousDischarge: 200,
+        bmsPeakDischarge: 300,
+        bmsContinuousCharge: 100,
+        peukertExponent: 1.05,
         bankId: 'house-bank',
         bankTopology: 'parallel',
       },
@@ -471,6 +477,149 @@ describe('Preset-Platzierung über Store (onCustomDrop & addNode)', () => {
     const savedDrift = compareNodeToPreset(savedEditedBattery);
     expect(savedDrift.isModified).toBe(true);
     expect(savedDrift.changedFields).toEqual([{ field: 'capacity', presetValue: 100, actualValue: 150 }]);
+
+    // Veralteter Altplan ohne neuere Datenblattfelder: fehlende Felder werden als Drift erkannt
+    const legacyPartialBattery = {
+      type: 'battery',
+      data: {
+        label: 'Alte Aufbaubatterie',
+        presetId: 'victron-lifepo4-12-100-smart',
+        manufacturer: 'Victron Energy',
+        model: 'LiFePO4 Battery 12,8V/100Ah Smart',
+        capacity: 100,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      },
+    };
+    const legacyDrift = compareNodeToPreset(legacyPartialBattery);
+    expect(legacyDrift.isModified).toBe(true);
+    expect(legacyDrift.changedFields).toEqual(
+      expect.arrayContaining([
+        { field: 'bmsContinuousDischarge', presetValue: 200, actualValue: undefined },
+        { field: 'bmsPeakDischarge', presetValue: 300, actualValue: undefined },
+        { field: 'bmsContinuousCharge', presetValue: 100, actualValue: undefined },
+        { field: 'peukertExponent', presetValue: 1.05, actualValue: undefined },
+      ])
+    );
+  });
+
+  it('erkennt hinzugefügte verwaltete Fähigkeiten und geleerte Datenblattfelder bei Standard- und Custom-Presets', () => {
+    const phoenix = getHardwarePresetById('victron-phoenix-12-500')!;
+    const lifepo4 = getHardwarePresetById('victron-lifepo4-12-100-smart')!;
+
+    // 1. Reiner Wechselrichter mit per Default injiziertem hasTransferSwitch: false → kein Drift
+    const phoenixWithDefaultFalse = {
+      type: 'inverter',
+      data: {
+        label: phoenix.label,
+        ...phoenix.data,
+        hasTransferSwitch: false,
+      },
+    };
+    expect(compareNodeToPreset(phoenixWithDefaultFalse).isModified).toBe(false);
+
+    // 2. Hinzufügen von hasTransferSwitch, transferSwitchAmps, chargerAmps oder hasRcd → Drift
+    for (const [field, value] of [
+      ['hasTransferSwitch', true],
+      ['transferSwitchAmps', 16],
+      ['chargerAmps', 30],
+      ['hasRcd', true],
+    ] as const) {
+      const comparison = compareNodeToPreset({
+        type: 'inverter',
+        data: {
+          label: phoenix.label,
+          ...phoenix.data,
+          [field]: value,
+        },
+      });
+      expect(comparison.isModified, `victron-phoenix-12-500 + ${field}=${String(value)}`).toBe(true);
+      expect(comparison.changedFields).toEqual([{ field, presetValue: undefined, actualValue: value }]);
+    }
+
+    // 3. Checkbox einschalten und wieder auf false zurücksetzen → kein Drift
+    const toggledBackOff = compareNodeToPreset({
+      type: 'inverter',
+      data: {
+        label: phoenix.label,
+        ...phoenix.data,
+        hasTransferSwitch: false,
+        hasRcd: false,
+      },
+    });
+    expect(toggledBackOff.isModified).toBe(false);
+    expect(toggledBackOff.changedFields).toEqual([]);
+
+    // 4. Leeren einzelner BMS-Werksangaben (undefined) auf LiFePO4-Batterie → Drift mit actualValue: undefined
+    for (const [field, expectedPresetValue] of [
+      ['bmsContinuousDischarge', 200],
+      ['bmsPeakDischarge', 300],
+      ['bmsContinuousCharge', 100],
+    ] as const) {
+      const comparison = compareNodeToPreset({
+        type: 'battery',
+        data: {
+          label: lifepo4.label,
+          ...lifepo4.data,
+          [field]: undefined,
+        },
+      });
+      expect(comparison.isModified, `victron-lifepo4-12-100-smart ohne ${field}`).toBe(true);
+      expect(comparison.changedFields).toEqual([
+        { field, presetValue: expectedPresetValue, actualValue: undefined },
+      ]);
+    }
+
+    // 5. Nicht-boolesches weggelassenes Feld: Default-Wert aus getComponentDefaults kein Drift, abweichender Wert Drift
+    const { list: customPresets, created: customInverter } = createCustomPreset([], {
+      type: 'inverter',
+      label: 'Mein Sinus 800',
+      manufacturer: 'Eigenbau',
+      model: 'Sinus 800',
+      supportedVoltages: [12],
+      data: {
+        nominalVoltage: 12,
+        continuousPower: 800,
+        watts: 800,
+      },
+    });
+
+    // efficiency ist im Custom-Preset weggelassen, Default aus getComponentDefaults('inverter') ist 85
+    const withDefaultEfficiency = compareNodeToPreset(
+      {
+        type: 'inverter',
+        data: {
+          label: customInverter.label,
+          ...customInverter.data,
+          efficiency: 85,
+          hasTransferSwitch: false,
+        },
+      },
+      customPresets
+    );
+    expect(withDefaultEfficiency.isModified).toBe(false);
+
+    const withCustomEfficiencyAndCharger = compareNodeToPreset(
+      {
+        type: 'inverter',
+        data: {
+          label: customInverter.label,
+          ...customInverter.data,
+          efficiency: 92,
+          chargerAmps: 25,
+          continuousPower: undefined,
+        },
+      },
+      customPresets
+    );
+    expect(withCustomEfficiencyAndCharger.isModified).toBe(true);
+    expect(withCustomEfficiencyAndCharger.changedFields).toEqual(
+      expect.arrayContaining([
+        { field: 'efficiency', presetValue: undefined, actualValue: 92 },
+        { field: 'chargerAmps', presetValue: undefined, actualValue: 25 },
+        { field: 'continuousPower', presetValue: 800, actualValue: undefined },
+      ])
+    );
   });
 
   it('addNode übernimmt alle Solar- und Wechselrichter-Datenblattwerte ohne Default-Überschreibung', () => {
