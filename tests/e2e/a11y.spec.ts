@@ -254,6 +254,16 @@ test.describe('axe & Tastatur: Planer-Menüs und Kontextmenü', () => {
     await page.keyboard.press('Tab');
     await expect(templateMenu).toBeHidden();
 
+    // EBL-Assistent über das Vorlagenmenü öffnen und per Escape schließen: Fokus kehrt zu action-templates zurück
+    await templateTrigger.click();
+    await expect(templateMenu).toBeVisible();
+    await templateMenu.getByTestId('toolbar-template-ebl-wizard').click();
+    const eblDialog = page.getByRole('dialog', { name: 'EBL-Umrüstung planen' });
+    await expect(eblDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(eblDialog).toBeHidden();
+    await expect(templateTrigger).toBeFocused();
+
     // 2. PlannerMenubar (Roving tabIndex, Pfeiltasten auf Leiste & im offenen Dropdown)
     const menubar = page.getByRole('menubar', { name: 'Hauptmenü des Planers' });
     const menubarTriggers = menubar.getByRole('menuitem');
