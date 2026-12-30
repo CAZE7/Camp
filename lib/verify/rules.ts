@@ -593,7 +593,7 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     pass: 4,
     title: 'Spannungsfall einer Leitung',
     requirement:
-      'Der Spannungsfall einer Leitung darf das Budget ihrer Lastklasse nicht überschreiten (Ladekreise/Sensorik 1 %, Standard 3 %).',
+      'Der Spannungsfall einer Leitung darf das Budget ihrer Lastklasse bzw. Domäne nicht überschreiten (DC: Ladekreise/Sensorik 1 %, Standard 3 %; 230 V AC: 2 %).',
     standard: 'CAMP-Planungsvorgabe ΔU-Budget (DIN VDE 0298-4 enthält keine Spannungsfall-Grenzwerte)',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
@@ -605,14 +605,14 @@ export const RULE_MATRIX: readonly RuleSpec[] = [
     profile: 'CAMP_MODEL',
     contexts: ALL_CONTEXTS,
     limitation:
-      'Die Grenzwerte 1 %/3 % sind Planungsvorgaben (fachüblich), keine Normzitate; ρ(T) wird mit der Leiter-Betriebstemperatur gerechnet.',
+      'Die Grenzwerte 1 %/3 % (DC) bzw. 2 % (230 V AC) sind Planungsvorgaben (fachüblich), keine Normzitate; ρ(T) wird mit der Leiter-Betriebstemperatur gerechnet.',
   },
   {
     id: 'VDR-002-voltage-drop-path',
     pass: 4,
     title: 'Spannungsfall über den Gesamtpfad',
     requirement:
-      'Der kumulierte Spannungsfall von der Quelle bis zum Verbraucher darf das Budget nicht reißen.',
+      'Der kumulierte Spannungsfall von der Quelle bis zum Verbraucher oder Wandlereingang darf das Budget nicht reißen (DC: Ladekreise/Sensorik 1 %, Standard 3 %; 230 V AC: 2 %).',
     standard: 'CAMP-Planungsvorgabe ΔU-Budget',
     clause: null,
     provenance: 'MODEL_ASSUMPTION',
