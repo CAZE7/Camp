@@ -5,6 +5,7 @@
   --lb-muted: var(--text-med);
   --lb-rule: var(--rule);
   --lb-rule-strong: var(--rule-strong);
+  --lb-control-border: var(--control-border);
   --lb-accent: var(--oxide);
   --lb-deep: var(--soot);
   --lb-deep-ink: var(--paper);
@@ -216,7 +217,7 @@
   align-items: center;
   min-height: 2.25rem;
   padding: 0.35rem 0.7rem;
-  border: 1px solid var(--lb-rule);
+  border: 1px solid var(--lb-control-border);
   background: transparent;
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 0.68rem;
@@ -227,7 +228,7 @@
 
 .lb-filter button:hover,
 .lb-filter button:focus-visible {
-  border-color: var(--lb-rule-strong);
+  border-color: var(--lb-ink);
   color: var(--lb-ink);
   outline: 2px solid var(--lb-accent);
   outline-offset: 2px;
@@ -1047,11 +1048,17 @@
 
 .lb-sort button {
   padding: 0.35rem 0.6rem;
-  border: 1px solid var(--lb-rule);
+  border: 1px solid var(--lb-control-border);
   background: transparent;
   color: var(--lb-muted);
   font-size: 0.72rem;
   cursor: pointer;
+}
+
+.lb-sort button:hover,
+.lb-sort button:focus-visible {
+  border-color: var(--lb-ink);
+  color: var(--lb-ink);
 }
 
 .lb-sort button[aria-pressed='true'] {
