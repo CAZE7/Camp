@@ -26,6 +26,7 @@ import {
   MAX_BOARD_DESCRIPTION_LENGTH,
   MAX_BOARD_NAME_LENGTH,
   MAX_BULK_CSV_DESCRIPTION_LENGTH,
+  MAX_BULK_CSV_SCHEDULE_DAYS,
   MAX_PIN_ALT_TEXT_LENGTH,
   MAX_PIN_DESCRIPTION_LENGTH,
   MAX_PIN_TITLE_LENGTH,
@@ -43,10 +44,12 @@ import {
   resolveDachBoardForRoute,
   serializePublishBatch,
   serializePublishBatchCsv,
+  serializePublishBatchCsvWaves,
   sumMetricSummaries,
   VALID_PLANNER_TEMPLATE_KEYS,
   validateBoardDraft,
   validateBulkCsvPinDraft,
+  validateBulkCsvScheduleOffset,
   validateImageUrl,
   validateOAuthScopes,
   validatePinDestinationUrl,
@@ -534,51 +537,208 @@ describe('DACH board catalog and deterministic batch generator', () => {
       expect(keywords.split(', ').length).toBeGreaterThanOrEqual(5);
     }
 
-    const scheduledCsv = serializePublishBatchCsv(batch, {
+    // Rejects scheduled single-file export when dates exceed Pinterest's 30-day window
+    expect(() =>
+      serializePublishBatchCsv(batch, {
+        startDate: '2026-05-01',
+        cadence: 'playbook',
+      })
+    ).toThrow(/exceeds Pinterest Bulk Create CSV scheduling limit of 30 days/);
+    expect(() =>
+      serializePublishBatchCsv(batch, {
+        startDate: '2026-05-01',
+        cadence: 'daily',
+      })
+    ).toThrow(/exceeds Pinterest Bulk Create CSV scheduling limit of 30 days/);
+    expect(() =>
+      serializePublishBatchCsv(batch, {
+        startDate: '2026-05-01',
+        cadence: 'every-2-days',
+      })
+    ).toThrow(/exceeds Pinterest Bulk Create CSV scheduling limit of 30 days/);
+
+    // Single-file export succeeds when all scheduled pins fit within 30 days (31 daily pins -> offsets 0..30)
+    const thirtyOneDailyBatch: PublishBatchInput = {
+      boards: batch.boards,
+      pins: batch.pins.slice(0, 31),
+    };
+    const withinWindowCsv = serializePublishBatchCsv(thirtyOneDailyBatch, {
+      startDate: '2026-05-01',
+      cadence: 'daily',
+    });
+    const withinWindowRows = withinWindowCsv.trimEnd().split('\n').slice(1);
+    expect(withinWindowRows).toHaveLength(31);
+    expect(withinWindowRows[0]).toContain(',2026-05-01T09:00:00,');
+    expect(withinWindowRows[30]).toContain(',2026-05-31T09:00:00,');
+
+    // 32 daily pins (offset 31) throws under default 30-day cap
+    expect(() =>
+      serializePublishBatchCsv(
+        { boards: batch.boards, pins: batch.pins.slice(0, 32) },
+        { startDate: '2026-05-01', cadence: 'daily' }
+      )
+    ).toThrow(/scheduling limit of 30 days/);
+
+    // cadence without startDate throws
+    expect(() => serializePublishBatchCsv(batch, { cadence: 'daily' })).toThrow(
+      /requires an explicit "startDate"/
+    );
+
+    // Non-positive or non-integer maxWindowDays throws
+    expect(() => serializePublishBatchCsv(batch, { startDate: '2026-05-01', maxWindowDays: 0 })).toThrow(
+      /maxWindowDays/
+    );
+    expect(() => serializePublishBatchCsv(batch, { startDate: '2026-05-01', maxWindowDays: -5 })).toThrow(
+      /maxWindowDays/
+    );
+    expect(() => serializePublishBatchCsv(batch, { startDate: '2026-05-01', maxWindowDays: 10.5 })).toThrow(
+      /maxWindowDays/
+    );
+  });
+
+  it('validates 30-day Bulk Create CSV schedule offsets at 0, 30, 31, and -1 day boundaries', () => {
+    expect(MAX_BULK_CSV_SCHEDULE_DAYS).toBe(30);
+
+    expect(validateBulkCsvScheduleOffset(0, 0)).toBeNull();
+    expect(validateBulkCsvScheduleOffset(30, 5)).toBeNull();
+
+    const overCap = validateBulkCsvScheduleOffset(31, 6);
+    expect(overCap).not.toBeNull();
+    expect(overCap?.field).toBe('publishDate');
+    expect(overCap?.index).toBe(6);
+    expect(overCap?.message).toContain('+31 days');
+    expect(overCap?.message).toContain('30 days');
+
+    const negative = validateBulkCsvScheduleOffset(-1, 2);
+    expect(negative).not.toBeNull();
+    expect(negative?.field).toBe('publishDate');
+    expect(negative?.index).toBe(2);
+    expect(negative?.message).toContain('-1');
+
+    const nonInteger = validateBulkCsvScheduleOffset(1.5, 3);
+    expect(nonInteger).not.toBeNull();
+    expect(nonInteger?.field).toBe('publishDate');
+
+    expect(() => validateBulkCsvScheduleOffset(0, 0, 0)).toThrow(/positive integer maxWindowDays/);
+    expect(() => validateBulkCsvScheduleOffset(0, 0, -10)).toThrow(/positive integer maxWindowDays/);
+
+    const pinDraft = buildDachPublishBatch().pins[0]!;
+    expect(validateBulkCsvPinDraft(pinDraft, 0, { scheduleOffsetDays: 0 }).issues).toEqual([]);
+    expect(validateBulkCsvPinDraft(pinDraft, 0, { scheduleOffsetDays: 30 }).issues).toEqual([]);
+
+    const draftOverCap = validateBulkCsvPinDraft(pinDraft, 4, { scheduleOffsetDays: 31 });
+    expect(draftOverCap.issues).toHaveLength(1);
+    expect(draftOverCap.issues[0]?.field).toBe('publishDate');
+    expect(draftOverCap.issues[0]?.index).toBe(4);
+
+    const draftNegative = validateBulkCsvPinDraft(pinDraft, 7, { scheduleOffsetDays: -1 });
+    expect(draftNegative.issues).toHaveLength(1);
+    expect(draftNegative.issues[0]?.field).toBe('publishDate');
+  });
+
+  it('splits scheduled CSV exports into compliant 30-day waves across playbook, daily, and every-2-days cadences', () => {
+    const batch = buildDachPublishBatch();
+
+    // Helper to extract YYYY-MM-DD from each CSV data row
+    const extractDates = (csv: string): string[] =>
+      csv
+        .trimEnd()
+        .split('\n')
+        .slice(1)
+        .map((row) => {
+          const match = /,(\d{4}-\d{2}-\d{2})T09:00:00,/.exec(row);
+          if (!match?.[1]) {
+            throw new Error(`Missing Publish date in row: ${row}`);
+          }
+          return match[1];
+        });
+
+    const daysBetween = (startIso: string, endIso: string): number => {
+      for (let d = 0; d <= 120; d += 1) {
+        if (addDaysToIsoDate(startIso, d) === endIso) return d;
+      }
+      throw new Error(`Date ${endIso} not within 120 days of ${startIso}`);
+    };
+
+    // 1. Playbook cadence: 55 pins across 3 compliant waves, preserving global dates and round-robin board order
+    const playbookWaves = serializePublishBatchCsvWaves(batch, {
       startDate: '2026-05-01',
       cadence: 'playbook',
     });
-    const rows = scheduledCsv.trimEnd().split('\n').slice(1);
-    expect(rows).toHaveLength(55);
+    expect(playbookWaves).toHaveLength(3);
+    expect(playbookWaves.reduce((sum, w) => sum + w.pinCount, 0)).toBe(55);
+
+    const allPlaybookRows: string[] = [];
+    for (const [idx, wave] of playbookWaves.entries()) {
+      expect(wave.waveNumber).toBe(idx + 1);
+      expect(wave.totalWaves).toBe(3);
+      expect(wave.csv.endsWith('\n')).toBe(true);
+      const lines = wave.csv.trimEnd().split('\n');
+      expect(lines[0]).toBe(
+        'Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords'
+      );
+      expect(lines.length - 1).toBe(wave.pinCount);
+      const dates = extractDates(wave.csv);
+      expect(dates[0]).toBe(wave.startDate);
+      expect(dates[dates.length - 1]).toBe(wave.endDate);
+      expect(daysBetween(wave.startDate, wave.endDate)).toBeLessThanOrEqual(MAX_BULK_CSV_SCHEDULE_DAYS);
+      allPlaybookRows.push(...lines.slice(1));
+    }
+    expect(allPlaybookRows).toHaveLength(55);
+    expect(new Set(allPlaybookRows).size).toBe(55);
 
     // First 6 scheduled rows rotate across all 6 distinct DACH boards (round-robin)
-    const firstSixBoards = rows.slice(0, 6).map((row) => {
+    const firstSixBoards = allPlaybookRows.slice(0, 6).map((row) => {
       const boardMatch = DACH_BOARDS.find((board) => row.includes(board.name));
       return boardMatch?.slug;
     });
     expect(new Set(firstSixBoards).size).toBe(6);
 
-    // Weeks 1-2 (slots 0..13): 1 pin/day -> 2026-05-01..2026-05-14
-    expect(rows[0]).toContain(',2026-05-01T09:00:00,');
-    expect(rows[13]).toContain(',2026-05-14T09:00:00,');
-    // Post-launch pacing (slot 14): +2 days -> 2026-05-16
-    expect(rows[14]).toContain(',2026-05-16T09:00:00,');
+    // Weeks 1-2 (slots 0..13): 1 pin/day -> 2026-05-01..2026-05-14; slot 14: +2 days -> 2026-05-16
+    expect(allPlaybookRows[0]).toContain(',2026-05-01T09:00:00,');
+    expect(allPlaybookRows[13]).toContain(',2026-05-14T09:00:00,');
+    expect(allPlaybookRows[14]).toContain(',2026-05-16T09:00:00,');
+    // Wave 1 ends on 2026-05-30 (day +29), Wave 2 starts on 2026-06-01 (day +31, preserving +2 step)
+    expect(playbookWaves[0]?.startDate).toBe('2026-05-01');
+    expect(playbookWaves[0]?.endDate).toBe('2026-05-30');
+    expect(playbookWaves[1]?.startDate).toBe('2026-06-01');
 
-    // Daily cadence increments by 1 day per pin
-    const dailyRows = serializePublishBatchCsv(batch, {
+    // 2. Daily cadence: 55 pins -> Wave 1 (31 pins, days 0..30), Wave 2 (24 pins, days 31..54)
+    const dailyWaves = serializePublishBatchCsvWaves(batch, {
       startDate: '2026-05-01',
       cadence: 'daily',
-    })
-      .trimEnd()
-      .split('\n')
-      .slice(1);
-    expect(dailyRows[0]).toContain(',2026-05-01T09:00:00,');
-    expect(dailyRows[42]).toContain(',2026-06-12T09:00:00,');
+    });
+    expect(dailyWaves).toHaveLength(2);
+    expect(dailyWaves[0]?.pinCount).toBe(31);
+    expect(dailyWaves[0]?.startDate).toBe('2026-05-01');
+    expect(dailyWaves[0]?.endDate).toBe('2026-05-31');
+    expect(dailyWaves[1]?.pinCount).toBe(24);
+    expect(dailyWaves[1]?.startDate).toBe('2026-06-01');
+    expect(dailyWaves[1]?.endDate).toBe('2026-06-24');
+    const allDailyRows = dailyWaves.flatMap((w) => w.csv.trimEnd().split('\n').slice(1));
+    expect(allDailyRows).toHaveLength(55);
+    expect(allDailyRows[42]).toContain(',2026-06-12T09:00:00,');
 
-    // Every-2-days cadence increments by 2 days per pin
-    const twoDayRows = serializePublishBatchCsv(batch, {
+    // 3. Every-2-days cadence: 55 pins -> 4 waves (16, 16, 16, 7), each <= 30 days
+    const twoDayWaves = serializePublishBatchCsvWaves(batch, {
       startDate: '2026-05-01',
       cadence: 'every-2-days',
-    })
-      .trimEnd()
-      .split('\n')
-      .slice(1);
-    expect(twoDayRows[0]).toContain(',2026-05-01T09:00:00,');
-    expect(twoDayRows[1]).toContain(',2026-05-03T09:00:00,');
+    });
+    expect(twoDayWaves).toHaveLength(4);
+    expect(twoDayWaves.map((w) => w.pinCount)).toEqual([16, 16, 16, 7]);
+    for (const wave of twoDayWaves) {
+      expect(daysBetween(wave.startDate, wave.endDate)).toBeLessThanOrEqual(MAX_BULK_CSV_SCHEDULE_DAYS);
+    }
+    const allTwoDayRows = twoDayWaves.flatMap((w) => w.csv.trimEnd().split('\n').slice(1));
+    expect(allTwoDayRows[0]).toContain(',2026-05-01T09:00:00,');
+    expect(allTwoDayRows[1]).toContain(',2026-05-03T09:00:00,');
 
-    // cadence without startDate throws
-    expect(() => serializePublishBatchCsv(batch, { cadence: 'daily' })).toThrow(
-      /requires an explicit "startDate"/
+    // Empty batch returns empty wave array; non-positive maxWindowDays throws
+    expect(
+      serializePublishBatchCsvWaves({ boards: batch.boards, pins: [] }, { startDate: '2026-05-01' })
+    ).toEqual([]);
+    expect(() => serializePublishBatchCsvWaves(batch, { startDate: '2026-05-01', maxWindowDays: 0 })).toThrow(
+      /maxWindowDays/
     );
   });
 });

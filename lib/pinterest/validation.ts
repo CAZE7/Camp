@@ -19,6 +19,7 @@ export const MAX_BOARD_DESCRIPTION_LENGTH = 500;
 export const MAX_PIN_TITLE_LENGTH = 100;
 export const MAX_PIN_DESCRIPTION_LENGTH = 800;
 export const MAX_BULK_CSV_DESCRIPTION_LENGTH = 500;
+export const MAX_BULK_CSV_SCHEDULE_DAYS = 30;
 export const MAX_PIN_ALT_TEXT_LENGTH = 500;
 
 export const CANONICAL_DESTINATION_PATHS: ReadonlySet<string> = new Set(
@@ -298,33 +299,91 @@ export function validatePinDraft(
   };
 }
 
+export interface ValidateBulkCsvPinDraftOptions {
+  /**
+   * Optional scheduled day offset relative to the CSV wave's start date (`0` = same day).
+   * When provided, validated against `maxWindowDays` (default `MAX_BULK_CSV_SCHEDULE_DAYS`).
+   */
+  readonly scheduleOffsetDays?: number;
+  /**
+   * Maximum allowed scheduling horizon in days (default `MAX_BULK_CSV_SCHEDULE_DAYS = 30`).
+   */
+  readonly maxWindowDays?: number;
+}
+
+/**
+ * Validates that a scheduled Bulk Create CSV `Publish date` day offset is a
+ * non-negative integer within Pinterest Business Hub's scheduling window
+ * (`0..maxWindowDays`, default 30 days).
+ */
+export function validateBulkCsvScheduleOffset(
+  dayOffset: number,
+  index: number,
+  maxWindowDays: number = MAX_BULK_CSV_SCHEDULE_DAYS
+): ValidationIssue | null {
+  if (!Number.isInteger(maxWindowDays) || maxWindowDays <= 0) {
+    throw new Error(`Expected positive integer maxWindowDays, received ${maxWindowDays}.`);
+  }
+
+  if (!Number.isInteger(dayOffset) || dayOffset < 0) {
+    return {
+      scope: 'pin',
+      index,
+      field: 'publishDate',
+      message: `Scheduled Publish date offset must be a non-negative integer within ${maxWindowDays} days (received ${dayOffset}).`,
+    };
+  }
+
+  if (dayOffset > maxWindowDays) {
+    return {
+      scope: 'pin',
+      index,
+      field: 'publishDate',
+      message: `Scheduled Publish date offset (+${dayOffset} days) exceeds Pinterest Bulk Create CSV scheduling limit of ${maxWindowDays} days.`,
+    };
+  }
+
+  return null;
+}
+
 /**
  * Validates a `PinDraft` against Pinterest Business Hub Bulk Create CSV rules,
  * enforcing the stricter 500-character description limit (`MAX_BULK_CSV_DESCRIPTION_LENGTH`)
+ * and optional 30-day scheduling horizon (`MAX_BULK_CSV_SCHEDULE_DAYS`)
  * in addition to all canonical `validatePinDraft()` checks.
  */
 export function validateBulkCsvPinDraft(
   draft: PinDraft,
-  index: number
+  index: number,
+  options?: ValidateBulkCsvPinDraftOptions
 ): { issues: ValidationIssue[]; canonicalDestinationUrl?: string; routePath?: string; imageUrl?: string } {
   const base = validatePinDraft(draft, index);
+  const issues = [...base.issues];
   const description = draft.description.trim();
-  const hasDescriptionLengthIssue = base.issues.some((issue) => issue.field === 'description');
+  const hasDescriptionLengthIssue = issues.some((issue) => issue.field === 'description');
 
   if (!hasDescriptionLengthIssue && description.length > MAX_BULK_CSV_DESCRIPTION_LENGTH) {
-    return {
-      ...base,
-      issues: [
-        ...base.issues,
-        {
-          scope: 'pin',
-          index,
-          field: 'description',
-          message: `Pin description exceeds Pinterest Bulk Create CSV limit of ${MAX_BULK_CSV_DESCRIPTION_LENGTH} characters (received ${description.length}).`,
-        },
-      ],
-    };
+    issues.push({
+      scope: 'pin',
+      index,
+      field: 'description',
+      message: `Pin description exceeds Pinterest Bulk Create CSV limit of ${MAX_BULK_CSV_DESCRIPTION_LENGTH} characters (received ${description.length}).`,
+    });
   }
 
-  return base;
+  if (options?.scheduleOffsetDays !== undefined) {
+    const scheduleIssue = validateBulkCsvScheduleOffset(
+      options.scheduleOffsetDays,
+      index,
+      options.maxWindowDays ?? MAX_BULK_CSV_SCHEDULE_DAYS
+    );
+    if (scheduleIssue) {
+      issues.push(scheduleIssue);
+    }
+  }
+
+  return {
+    ...base,
+    issues,
+  };
 }

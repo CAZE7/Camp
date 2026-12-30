@@ -11,7 +11,11 @@ import { siteUrl } from '../site';
 import { DACH_BOARDS, getDachBoardBySlug, type DachBoardDefinition } from './dachCatalog';
 import { buildUtmDestinationUrl, resolvePinTarget } from './pinTarget';
 import type { BoardDraft, PinDraft, PublishBatchInput } from './types';
-import { validateBulkCsvPinDraft } from './validation';
+import {
+  MAX_BULK_CSV_SCHEDULE_DAYS,
+  validateBulkCsvPinDraft,
+  validateBulkCsvScheduleOffset,
+} from './validation';
 
 export const DEFAULT_DACH_BATCH_PATH = 'docs/marketing/pinterest-dach-launch-batch.json';
 export const DEFAULT_DACH_CSV_PATH = 'docs/marketing/pinterest-dach-launch-batch.csv';
@@ -32,6 +36,37 @@ export interface SerializePublishBatchCsvOptions {
    * 1–2, then 4 pins/week).
    */
   readonly cadence?: CsvPublishCadence;
+  /**
+   * Maximum scheduling horizon in days from `startDate` allowed in a single CSV
+   * file (default: `MAX_BULK_CSV_SCHEDULE_DAYS = 30`).
+   */
+  readonly maxWindowDays?: number;
+}
+
+export interface SerializePublishBatchCsvWavesOptions {
+  /**
+   * Required ISO calendar start date (`YYYY-MM-DD`) for paced `Publish date`
+   * wave scheduling.
+   */
+  readonly startDate: string;
+  /**
+   * Scheduling rhythm applied across all waves (default: `'playbook'`).
+   */
+  readonly cadence?: CsvPublishCadence;
+  /**
+   * Maximum scheduling horizon in days per wave relative to each wave's own
+   * `startDate` (default: `MAX_BULK_CSV_SCHEDULE_DAYS = 30`).
+   */
+  readonly maxWindowDays?: number;
+}
+
+export interface PublishBatchCsvWave {
+  readonly waveNumber: number;
+  readonly totalWaves: number;
+  readonly startDate: string;
+  readonly endDate: string;
+  readonly pinCount: number;
+  readonly csv: string;
 }
 
 export const PINTEREST_BULK_CSV_HEADERS = [
@@ -298,27 +333,21 @@ function orderPinsRoundRobin<T extends { readonly pin: PinDraft }>(entries: read
   return ordered;
 }
 
-/**
- * Serializes a validated `PublishBatchInput` into a deterministic RFC 4180 CSV
- * matching the Pinterest Business Hub Bulk Create Pins template:
- * `Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords`.
- *
- * - Enforces Pinterest's 500-character Bulk Create CSV description limit.
- * - Populates German (`de-DE`) `Keywords` deterministically on every row.
- * - When `options.startDate` is provided, distributes pins round-robin across
- *   all boards with paced `Publish date` timestamps (`YYYY-MM-DDTHH:MM:SS`).
- */
-export function serializePublishBatchCsv(
-  batch: PublishBatchInput,
-  options: SerializePublishBatchCsvOptions = {}
-): string {
-  if (options.cadence && !options.startDate) {
-    throw new Error('Option "cadence" requires an explicit "startDate" (YYYY-MM-DD).');
-  }
-  const normalizedStartDate = options.startDate ? addDaysToIsoDate(options.startDate, 0) : undefined;
-  const cadence: CsvPublishCadence = options.cadence ?? 'playbook';
+interface ValidatedCsvEntry {
+  readonly pin: PinDraft;
+  readonly imageUrl: string;
+  readonly destinationUrl: string;
+}
 
-  const validatedEntries = batch.pins.map((pin, index) => {
+function resolveMaxWindowDays(maxWindowDays: number = MAX_BULK_CSV_SCHEDULE_DAYS): number {
+  if (!Number.isInteger(maxWindowDays) || maxWindowDays <= 0) {
+    throw new Error(`Option "maxWindowDays" must be a positive integer (received ${maxWindowDays}).`);
+  }
+  return maxWindowDays;
+}
+
+function validateBulkCsvEntries(pins: readonly PinDraft[]): readonly ValidatedCsvEntry[] {
+  return pins.map((pin, index) => {
     const validation = validateBulkCsvPinDraft(pin, index);
     if (validation.issues.length > 0) {
       const summary = validation.issues.map((issue) => `${issue.field}: ${issue.message}`).join('; ');
@@ -330,29 +359,133 @@ export function serializePublishBatchCsv(
       destinationUrl: validation.canonicalDestinationUrl ?? pin.destinationUrl,
     };
   });
+}
 
+function formatBulkCsvRow(entry: ValidatedCsvEntry, publishDate: string): string {
+  const keywords = derivePinKeywords(entry.pin, entry.destinationUrl);
+  const fields = [
+    entry.pin.title,
+    entry.imageUrl,
+    entry.pin.boardName,
+    '',
+    entry.pin.description,
+    entry.destinationUrl,
+    publishDate,
+    keywords,
+  ];
+  return fields.map(escapeCsvField).join(',');
+}
+
+/**
+ * Serializes a validated `PublishBatchInput` into a deterministic RFC 4180 CSV
+ * matching the Pinterest Business Hub Bulk Create Pins template:
+ * `Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords`.
+ *
+ * - Enforces Pinterest's 500-character Bulk Create CSV description limit.
+ * - Enforces Pinterest's 30-day Bulk Create CSV scheduling window (`maxWindowDays`)
+ *   when `options.startDate` is provided; use `serializePublishBatchCsvWaves()`
+ *   to split longer schedules into sequential 30-day waves.
+ * - Populates German (`de-DE`) `Keywords` deterministically on every row.
+ * - When `options.startDate` is provided, distributes pins round-robin across
+ *   all boards with paced `Publish date` timestamps (`YYYY-MM-DDTHH:MM:SS`).
+ */
+export function serializePublishBatchCsv(
+  batch: PublishBatchInput,
+  options: SerializePublishBatchCsvOptions = {}
+): string {
+  if (options.cadence && !options.startDate) {
+    throw new Error('Option "cadence" requires an explicit "startDate" (YYYY-MM-DD).');
+  }
+  const maxWindowDays = resolveMaxWindowDays(options.maxWindowDays);
+  const normalizedStartDate = options.startDate ? addDaysToIsoDate(options.startDate, 0) : undefined;
+  const cadence: CsvPublishCadence = options.cadence ?? 'playbook';
+
+  const validatedEntries = validateBulkCsvEntries(batch.pins);
   const orderedEntries = normalizedStartDate ? orderPinsRoundRobin(validatedEntries) : validatedEntries;
   const headerLine = PINTEREST_BULK_CSV_HEADERS.map(escapeCsvField).join(',');
   const rows: string[] = [headerLine];
 
   orderedEntries.forEach((entry, slotIndex) => {
-    const publishDate = normalizedStartDate
-      ? `${addDaysToIsoDate(normalizedStartDate, dayOffsetForScheduleSlot(slotIndex, cadence))}T${DEFAULT_CSV_PUBLISH_TIME_UTC}`
-      : '';
-    const keywords = derivePinKeywords(entry.pin, entry.destinationUrl);
-
-    const fields = [
-      entry.pin.title,
-      entry.imageUrl,
-      entry.pin.boardName,
-      '',
-      entry.pin.description,
-      entry.destinationUrl,
-      publishDate,
-      keywords,
-    ];
-    rows.push(fields.map(escapeCsvField).join(','));
+    let publishDate = '';
+    if (normalizedStartDate) {
+      const dayOffset = dayOffsetForScheduleSlot(slotIndex, cadence);
+      const scheduleIssue = validateBulkCsvScheduleOffset(dayOffset, slotIndex, maxWindowDays);
+      if (scheduleIssue) {
+        throw new Error(
+          `Invalid pin at index ${slotIndex} ("${entry.pin.title}"): ${scheduleIssue.field}: ${scheduleIssue.message} Use serializePublishBatchCsvWaves() to split scheduled exports into ${maxWindowDays}-day waves.`
+        );
+      }
+      publishDate = `${addDaysToIsoDate(normalizedStartDate, dayOffset)}T${DEFAULT_CSV_PUBLISH_TIME_UTC}`;
+    }
+    rows.push(formatBulkCsvRow(entry, publishDate));
   });
 
   return `${rows.join('\n')}\n`;
+}
+
+/**
+ * Partitions a scheduled `PublishBatchInput` into sequential Pinterest Business
+ * Hub Bulk Create CSV waves so every wave stays within `maxWindowDays` (default
+ * 30 days) of its own `startDate` while preserving exact global cadence and
+ * round-robin board ordering across wave boundaries.
+ */
+export function serializePublishBatchCsvWaves(
+  batch: PublishBatchInput,
+  options: SerializePublishBatchCsvWavesOptions
+): readonly PublishBatchCsvWave[] {
+  const maxWindowDays = resolveMaxWindowDays(options.maxWindowDays);
+  const normalizedStartDate = addDaysToIsoDate(options.startDate, 0);
+  const cadence: CsvPublishCadence = options.cadence ?? 'playbook';
+
+  const validatedEntries = validateBulkCsvEntries(batch.pins);
+  if (validatedEntries.length === 0) {
+    return [];
+  }
+
+  const orderedEntries = orderPinsRoundRobin(validatedEntries);
+  const headerLine = PINTEREST_BULK_CSV_HEADERS.map(escapeCsvField).join(',');
+
+  interface WaveAccumulator {
+    readonly startOffset: number;
+    endOffset: number;
+    readonly rows: string[];
+  }
+
+  const waveAccumulators: WaveAccumulator[] = [];
+
+  orderedEntries.forEach((entry, slotIndex) => {
+    const dayOffset = dayOffsetForScheduleSlot(slotIndex, cadence);
+    let currentWave = waveAccumulators[waveAccumulators.length - 1];
+
+    if (!currentWave || dayOffset - currentWave.startOffset > maxWindowDays) {
+      currentWave = {
+        startOffset: dayOffset,
+        endOffset: dayOffset,
+        rows: [headerLine],
+      };
+      waveAccumulators.push(currentWave);
+    }
+
+    const relativeOffset = dayOffset - currentWave.startOffset;
+    const scheduleIssue = validateBulkCsvScheduleOffset(relativeOffset, slotIndex, maxWindowDays);
+    if (scheduleIssue) {
+      throw new Error(
+        `Invalid pin at index ${slotIndex} ("${entry.pin.title}"): ${scheduleIssue.field}: ${scheduleIssue.message}`
+      );
+    }
+
+    const publishDate = `${addDaysToIsoDate(normalizedStartDate, dayOffset)}T${DEFAULT_CSV_PUBLISH_TIME_UTC}`;
+    currentWave.rows.push(formatBulkCsvRow(entry, publishDate));
+    currentWave.endOffset = dayOffset;
+  });
+
+  const totalWaves = waveAccumulators.length;
+  return waveAccumulators.map((wave, waveIndex) => ({
+    waveNumber: waveIndex + 1,
+    totalWaves,
+    startDate: addDaysToIsoDate(normalizedStartDate, wave.startOffset),
+    endDate: addDaysToIsoDate(normalizedStartDate, wave.endOffset),
+    pinCount: wave.rows.length - 1,
+    csv: `${wave.rows.join('\n')}\n`,
+  }));
 }

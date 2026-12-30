@@ -88,38 +88,41 @@ This writes `docs/marketing/pinterest-dach-launch-batch.json` with all 6 DACH bo
 
 When Pinterest API v5 Standard Access write approval is pending (or when only read-only `composio:PINTEREST` tools are available), use the two built-in zero-API distribution paths below. Both emit the exact same validated 43 pins, 1000×1500 `/pins/*.png` assets, and UTM-tagged `https://12v-planer.de/...` destination URLs as the API batch.
 
-### 4.1 Scheduled Launch via Pinterest Business Hub Bulk Create CSV
+### 4.1 Scheduled Launch via Pinterest Business Hub Bulk Create CSV (30-Day Waves)
 
-1. **Generate (or verify) the deterministic Bulk Create CSV** from `lib/seo/pins.manifest.json` and `lib/pinterest/dachCatalog.ts`:
+Pinterest Business Hub Bulk Create Pins enforces a **30-day maximum scheduling horizon** (`MAX_BULK_CSV_SCHEDULE_DAYS = 30`) from the upload date and rejects rows scheduled more than 30 days ahead. Because the full paced DACH batch spans more than 30 days across `playbook`, `daily`, and `every-2-days` cadences, scheduled exports are automatically split into sequential **30-day CSV waves** (`<stem>-wave-<N>.csv`) that preserve global cadence and round-robin board ordering across wave boundaries.
+
+1. **Generate (or verify) the deterministic Bulk Create CSV waves** from `lib/seo/pins.manifest.json` and `lib/pinterest/dachCatalog.ts`:
 
    ```bash
    # Generate or refresh docs/marketing/pinterest-dach-launch-batch.csv (unscheduled, deterministic for CI)
    npm run pinterest:generate-batch -- --csv
 
-   # Generate a paced launch CSV distributed round-robin across all 6 boards
+   # Generate 30-day paced launch waves distributed round-robin across all 6 boards
    # (matches docs/marketing/pinterest-dach-playbook.md: ~1 pin/day in weeks 1-2, then 4 pins/week)
+   # Writes /tmp/pinterest-dach-scheduled-wave-1.csv, -wave-2.csv, -wave-3.csv
    npm run pinterest:generate-batch -- --csv --start-date 2026-05-01 --out /tmp/pinterest-dach-scheduled.csv
 
-   # Optional cadence override: playbook (default), daily, or every-2-days
-   npm run pinterest:generate-batch -- --csv --start-date 2026-05-01 --cadence daily --stdout
+   # Print a single wave to stdout (required when using --stdout on a multi-wave schedule)
+   npm run pinterest:generate-batch -- --csv --start-date 2026-05-01 --cadence daily --wave 1 --stdout
 
-   # Verify byte-identical parity of the checked-in CSV (CI / pre-upload drift check)
+   # Verify byte-identical parity of the checked-in unscheduled CSV (CI / pre-upload drift check)
    npm run pinterest:generate-batch -- --csv --check
    ```
 
-   Optional flags: `--out <path>` writes to a custom location, `--stdout` prints the RFC 4180 CSV to standard output, `--start-date <YYYY-MM-DD>` enables paced round-robin `Publish date` scheduling (`YYYY-MM-DDT09:00:00` UTC), and `--cadence <playbook|daily|every-2-days>` selects the scheduling rhythm.
+   Optional flags: `--out <path>` writes to a custom location (multi-wave scheduled runs emit `<stem>-wave-<N>.csv` and log each wave's date range and pin count), `--wave <N>` selects a single wave (required when combining `--stdout` with a multi-wave schedule), `--stdout` prints the RFC 4180 CSV to standard output, `--start-date <YYYY-MM-DD>` enables paced round-robin `Publish date` scheduling (`YYYY-MM-DDT09:00:00` UTC), and `--cadence <playbook|daily|every-2-days>` selects the scheduling rhythm.
 
 2. **Confirm the CSV columns & validation**:
-   - The generated file uses the Pinterest Business Hub Bulk Create Pins header (`Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords`) with 43 validated rows across the 6 German DACH boards.
-   - `Keywords` is deterministically populated on all 43 rows with 100% German (`de-DE`) keywords derived from each board definition and pin metadata.
+   - Each generated wave file uses the Pinterest Business Hub Bulk Create Pins header (`Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords`) across the 6 German DACH boards, with every row's `Publish date` guaranteed to fall within **30 days** of that wave's own start date (`MAX_BULK_CSV_SCHEDULE_DAYS = 30`).
+   - `Keywords` is deterministically populated on every row with 100% German (`de-DE`) keywords derived from each board definition and pin metadata.
    - `Description` is strictly validated against Pinterest Bulk Create CSV's **500-character** limit (`MAX_BULK_CSV_DESCRIPTION_LENGTH = 500`), while Pinterest API v5 JSON payloads retain `MAX_PIN_DESCRIPTION_LENGTH = 800`.
    - `Thumbnail` is intentionally blank for static PNG pins. `Publish date` is populated when `--start-date <YYYY-MM-DD>` is supplied and blank in the checked-in CI artifact so `--csv --check` stays deterministic without wall-clock timestamps.
 3. **Create the 6 German boards in Pinterest Business Hub** (if not already present) using the exact board names from `lib/pinterest/dachCatalog.ts` / `docs/marketing/pinterest-dach-launch-batch.json`.
-4. **Upload in Pinterest Business Hub**:
+4. **Upload wave-by-wave in Pinterest Business Hub**:
    - Sign in to the Business account (`1126181587978405923`, `@elektroplanercamper`) and open **Business Hub -> Create -> Bulk create Pins** (or **Create Pin -> Create multiple Pins via CSV**).
-   - Upload the generated CSV (use a `--start-date <YYYY-MM-DD>` export for paced launch scheduling, or `docs/marketing/pinterest-dach-launch-batch.csv` for immediate upload).
-   - Confirm Pinterest maps all 43 rows to their target boards with titles, descriptions (<= 500 chars), German `Keywords`, `1000×1500` PNG media URLs, UTM-tagged destination links (`utm_source=pinterest&utm_medium=organic&utm_campaign=<board_slug>`), and paced `Publish date` values.
-   - Submit the batch to schedule (or publish) all 43 pins across all 6 boards.
+   - **Wave 1:** Upload `<stem>-wave-1.csv` on (or on the day before) Wave 1's logged `startDate` so all rows fall within Pinterest's 30-day scheduling window.
+   - **Subsequent waves (`wave-2`, `wave-3`, ...):** Upload each next wave on its logged `startDate` (once the final `Publish date` of that wave is <= 30 days ahead). For immediate unscheduled publishing, upload `docs/marketing/pinterest-dach-launch-batch.csv`.
+   - Confirm Pinterest maps every row in the wave to its target board with title, description (<= 500 chars), German `Keywords`, `1000×1500` PNG media URL, UTM-tagged destination link (`utm_source=pinterest&utm_medium=organic&utm_campaign=<board_slug>`), and paced `Publish date` values, then submit the wave.
 
 ### 4.2 Ongoing Automation via Per-Board Pinterest RSS Auto-Publish (`/pins/rss/<board-slug>.xml`)
 
