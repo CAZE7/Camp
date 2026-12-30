@@ -3,13 +3,15 @@ import AxeBuilder from '@axe-core/playwright';
 
 import { addComponent, autoWire, dismissOnboarding, openMenubar, openPlanner } from './helpers';
 
-async function expandLadeboosterSources(page: Page): Promise<void> {
-  const sources = page.locator('details#vergleich-quellen');
-  const isOpen = await sources.evaluate((el: HTMLDetailsElement) => el.open);
-  if (!isOpen) {
-    await sources.locator('summary').click();
+async function expandLadeboosterDisclosures(page: Page): Promise<void> {
+  for (const selector of ['details#vergleich-foren', 'details#vergleich-quellen']) {
+    const disclosure = page.locator(selector);
+    const isOpen = await disclosure.evaluate((el: HTMLDetailsElement) => el.open);
+    if (!isOpen) {
+      await disclosure.locator('summary').click();
+    }
+    await expect(disclosure).toHaveAttribute('open', '');
   }
-  await expect(sources).toHaveAttribute('open', '');
 }
 
 /**
@@ -53,7 +55,7 @@ for (const { path, name } of PAGES) {
     await page.waitForLoadState('networkidle');
 
     if (path === '/camper-elektrik/ladebooster/') {
-      await expandLadeboosterSources(page);
+      await expandLadeboosterDisclosures(page);
     }
 
     const builder = new AxeBuilder({ page }).withTags([
@@ -646,7 +648,7 @@ test.describe('axe: Ladebooster-Vergleich im dunklen Schema', () => {
     await page.goto('/camper-elektrik/ladebooster/');
     await expect(page.locator('body')).not.toBeEmpty();
     await page.waitForLoadState('networkidle');
-    await expandLadeboosterSources(page);
+    await expandLadeboosterDisclosures(page);
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

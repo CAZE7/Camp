@@ -7,8 +7,8 @@
   --lb-rule-strong: var(--rule-strong);
   --lb-control-border: var(--control-border);
   --lb-accent: var(--oxide);
-  --lb-deep: var(--soot);
-  --lb-deep-ink: var(--paper);
+  --lb-deep: var(--surface-inverted);
+  --lb-deep-ink: var(--ink-on-inverted);
   --lb-ok: var(--ok);
   --lb-warn: var(--warn);
   --lb-bad: var(--error);
@@ -24,7 +24,7 @@
   color: var(--lb-accent);
 }
 
-.lb-compare h3:not(.lb-rechner-host *) {
+.lb-compare :where(h3:not(.lb-rechner-host *)) {
   font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.35rem;
   line-height: 1.25;
@@ -33,7 +33,7 @@
   color: var(--lb-ink);
 }
 
-.lb-compare h4:not(.lb-rechner-host *) {
+.lb-compare :where(h4:not(.lb-rechner-host *)) {
   font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
   font-size: 1.08rem;
   line-height: 1.3;
@@ -41,11 +41,11 @@
   color: var(--lb-ink);
 }
 
-.lb-compare :is(p, li):not(.lb-rechner-host *) {
+.lb-compare :where(p, li):where(:not(.lb-rechner-host *)) {
   color: var(--lb-muted);
 }
 
-.lb-compare a:not(.lb-rechner-host *) {
+.lb-compare :where(a:not(.lb-rechner-host *)) {
   color: inherit;
   text-decoration-line: underline;
   text-decoration-thickness: 1px;
@@ -53,7 +53,7 @@
   text-underline-offset: 2px;
 }
 
-.lb-compare a:not(.lb-rechner-host *):hover {
+.lb-compare :where(a:not(.lb-rechner-host *):hover) {
   color: var(--lb-ink);
   text-decoration-color: var(--lb-accent);
 }
@@ -394,21 +394,19 @@
 }
 
 .lb-dark {
-  --lb-accent: var(--paper);
-  --lb-deep-ink: var(--paper);
+  --lb-ink: var(--ink-on-inverted);
+  --lb-muted: var(--ink-on-inverted-muted);
+  --lb-deep: var(--surface-inverted);
+  --lb-deep-ink: var(--ink-on-inverted);
+  --lb-accent: var(--ink-on-inverted);
   padding: 1.35rem 1.25rem;
   border-radius: 12px;
-  background: var(--lb-deep);
-  color: var(--lb-deep-ink);
-}
-
-.dark .lb-compare .lb-dark {
-  --lb-accent: var(--oxide);
-  --lb-deep-ink: var(--ink);
+  background: var(--surface-inverted);
+  color: var(--ink-on-inverted);
 }
 
 .lb-dark h3 {
-  color: var(--lb-deep-ink);
+  color: var(--ink-on-inverted);
 }
 
 .lb-dark .prose-measure {
@@ -417,24 +415,29 @@
 
 .lb-dark p,
 .lb-dark li {
-  color: color-mix(in srgb, var(--lb-deep-ink) 78%, transparent);
+  color: var(--ink-on-inverted-muted);
 }
 
 .lb-dark a {
-  color: var(--lb-deep-ink);
-  text-decoration-color: color-mix(in srgb, var(--lb-accent) 75%, transparent);
+  color: var(--ink-on-inverted);
+  text-decoration-color: color-mix(in srgb, var(--ink-on-inverted) 75%, transparent);
 }
 
 .lb-dark a:hover {
-  color: var(--lb-deep-ink);
-  text-decoration-color: var(--lb-deep-ink);
+  color: var(--ink-on-inverted);
+  text-decoration-color: var(--ink-on-inverted);
+}
+
+.lb-dark a:focus-visible {
+  outline: 2px solid var(--ink-on-inverted);
+  outline-offset: 2px;
 }
 
 .lb-insights {
   display: grid;
   gap: 0;
   margin-top: 0.9rem;
-  border-top: 1px solid color-mix(in srgb, var(--lb-deep-ink) 18%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--ink-on-inverted) 18%, transparent);
 }
 
 .lb-insight {
@@ -442,7 +445,7 @@
   grid-template-columns: 2.1rem minmax(0, 1fr);
   gap: 0.5rem 0.8rem;
   padding: 0.9rem 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--lb-deep-ink) 14%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ink-on-inverted) 14%, transparent);
 }
 
 .lb-insight__num {
@@ -454,7 +457,7 @@
 
 .lb-insight h4 {
   margin: 0 0 0.2rem;
-  color: var(--lb-deep-ink);
+  color: var(--ink-on-inverted);
   font-size: 0.95rem;
 }
 
