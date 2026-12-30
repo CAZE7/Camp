@@ -828,7 +828,7 @@ function PlannerShell() {
    * (Spec §6.1, Schritt 1–3 übernimmt der bestehende Auswahl-Effekt).
    */
   const openPhoneCatalog = () => {
-    if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+    if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
     setExpertOpen(false);
     setActiveTab('sidebar');
     usePlannerStore.getState().setSidebarOpen(true);
@@ -869,7 +869,7 @@ function PlannerShell() {
    */
   useEffect(() => {
     const openCatalog = () => {
-      if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
+      if (!selectPlannerCapabilities(usePlannerStore.getState()).canUseComponentPalette) return;
       setExpertOpen(false);
       setActiveTab('sidebar');
       usePlannerStore.getState().setSidebarOpen(true);
@@ -880,6 +880,16 @@ function PlannerShell() {
     window.addEventListener('planner-open-catalog', openCatalog);
     return () => window.removeEventListener('planner-open-catalog', openCatalog);
   }, []);
+
+  // Render-Zeit-Abgleich statt setState im Effect (react-hooks/set-state-in-effect):
+  // Wenn die aktive Ansicht `canUseComponentPalette` verliert (z. B. Wechsel in
+  // Einlinien-, Stromkreise- oder Schreibschutz-Ansicht), Katalogblatt schließen.
+  if (activeTab === 'sidebar' && !capabilities.canUseComponentPalette) {
+    setActiveTab('canvas');
+  }
+
+  const effectiveActiveTab =
+    activeTab === 'sidebar' && !capabilities.canUseComponentPalette ? 'canvas' : activeTab;
 
   // 56 px Kantenlänge – deutlich über den geforderten 44 px Touch-Target.
   /**
@@ -902,7 +912,9 @@ function PlannerShell() {
    */
   const inspectorClass = [
     'min-h-0 flex-col bg-surface-panel',
-    activeTab === 'inspector' ? 'max-md:absolute max-md:inset-0 max-md:z-sheet max-md:flex' : 'max-md:hidden',
+    effectiveActiveTab === 'inspector'
+      ? 'max-md:absolute max-md:inset-0 max-md:z-sheet max-md:flex'
+      : 'max-md:hidden',
     isInspectorOpen
       ? 'md:absolute md:inset-y-0 md:right-0 md:z-sheet md:flex md:w-80 md:flex-none md:border-l md:border-border'
       : 'md:hidden',
@@ -917,7 +929,7 @@ function PlannerShell() {
   const projectName = activeProjectTitle ?? (viewMode === 'water' ? 'Wasserplan' : 'Elektrikplan');
   const entryMessage = entryNotice ? { type: entryNotice.type, message: entryNotice.message } : null;
   /** Katalog/Detail sind auf dem Handy volle Ebenen (Spec §7) — dann schweigt die Ansicht. */
-  const sheetOpen = activeTab !== 'canvas';
+  const sheetOpen = effectiveActiveTab !== 'canvas';
   const canShowKabelplan =
     Boolean(isKabelplanOpen) && viewMode === 'electric' && !focusMode && planView !== 'circuits';
   const phoneKabelplanOpen = phoneChrome && canShowKabelplan;
@@ -1058,8 +1070,8 @@ function PlannerShell() {
   return (
     <div
       data-testid="planner-shell"
-      data-panel-open={activeTab === 'canvas' ? 'false' : 'true'}
-      data-active-tab={activeTab}
+      data-panel-open={effectiveActiveTab === 'canvas' ? 'false' : 'true'}
+      data-active-tab={effectiveActiveTab}
       /* „fertig aufgebaut“ — siehe `planSettled` oben. Kein Anzeigezustand,
          nur die ehrliche Antwort auf die Frage, ob Einstieg und Struktur
          durch sind. */
@@ -1121,7 +1133,7 @@ function PlannerShell() {
         <div
           data-testid="planner-sidebar-slot"
           className={`min-h-0 w-full flex-1 md:flex md:w-fit md:flex-none ${
-            activeTab === 'sidebar'
+            effectiveActiveTab === 'sidebar'
               ? 'max-md:absolute max-md:inset-0 max-md:z-sheet max-md:flex max-md:flex-col'
               : 'hidden md:flex'
           }`}
