@@ -1411,6 +1411,21 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     }
   });
 
+  it('verankert den Fokusmodus-Ausstieg im Arbeitsbereich (planner-workspace)', () => {
+    plannerState.focusMode = true;
+    try {
+      render(<PlannerInner />);
+      const workspace = screen.getByTestId('planner-workspace');
+      const exitButton = screen.getByTestId('focus-mode-exit');
+      expect(workspace).toContainElement(exitButton);
+
+      fireEvent.click(exitButton);
+      expect(setFocusMode).toHaveBeenCalledWith(false);
+    } finally {
+      plannerState.focusMode = false;
+    }
+  });
+
   it('rendert den Kabelplan auf dem Handy als Vollflächen-Blatt und hält die Zeichenfläche inert', () => {
     viewportMock.phone = true;
     plannerState.isKabelplanOpen = true;
