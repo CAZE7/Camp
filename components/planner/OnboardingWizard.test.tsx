@@ -427,7 +427,7 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
 
     const cableRuns = screen.getByTestId('onboarding-cable-runs');
-    expect(within(cableRuns).getByText('Batterie → Busbar (Hauptstrang)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Batterie → Sammelschiene (Hauptstrang)')).toBeInTheDocument();
     expect(within(cableRuns).getByText('0,5 m')).toBeInTheDocument();
     expect(
       within(cableRuns).getByText('Weitere Leitungen erscheinen, sobald Quellen oder Geräte gewählt sind.')
@@ -435,7 +435,7 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     expect(within(cableRuns).queryByText('Starter → Aufbau (Ladebooster)')).not.toBeInTheDocument();
     expect(within(cableRuns).queryByText('Dach → MPPT-Regler (Solar)')).not.toBeInTheDocument();
     expect(within(cableRuns).queryByText('Verbraucher-Abzweige')).not.toBeInTheDocument();
-    expect(within(cableRuns).queryByText('Wechselrichter → Busbar')).not.toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Wechselrichter → Sammelschiene')).not.toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: 'Mit Beispielplan starten' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Schaltplan erstellen' }));
@@ -466,11 +466,11 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
 
     let cableRuns = screen.getByTestId('onboarding-cable-runs');
-    expect(within(cableRuns).getByText('Batterie → Busbar (Hauptstrang)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Batterie → Sammelschiene (Hauptstrang)')).toBeInTheDocument();
     expect(within(cableRuns).getByText('Dach → MPPT-Regler (Solar)')).toBeInTheDocument();
     expect(within(cableRuns).getByText('Verbraucher-Abzweige')).toBeInTheDocument();
     expect(within(cableRuns).queryByText('Starter → Aufbau (Ladebooster)')).not.toBeInTheDocument();
-    expect(within(cableRuns).queryByText('Wechselrichter → Busbar')).not.toBeInTheDocument();
+    expect(within(cableRuns).queryByText('Wechselrichter → Sammelschiene')).not.toBeInTheDocument();
     expect(
       within(cableRuns).queryByText('Weitere Leitungen erscheinen, sobald Quellen oder Geräte gewählt sind.')
     ).not.toBeInTheDocument();
@@ -483,9 +483,9 @@ describe('OnboardingWizard — 3-Schritt Fahrzeug- & Mehrspannungs-Assistent', (
     fireEvent.click(screen.getByRole('button', { name: 'Weiter zu Vorschau & Leitungen' }));
 
     cableRuns = screen.getByTestId('onboarding-cable-runs');
-    expect(within(cableRuns).getByText('Batterie → Busbar (Hauptstrang)')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Batterie → Sammelschiene (Hauptstrang)')).toBeInTheDocument();
     expect(within(cableRuns).getByText('Starter → Aufbau (Ladebooster)')).toBeInTheDocument();
-    expect(within(cableRuns).getByText('Wechselrichter → Busbar')).toBeInTheDocument();
+    expect(within(cableRuns).getByText('Wechselrichter → Sammelschiene')).toBeInTheDocument();
     expect(within(cableRuns).queryByText('Dach → MPPT-Regler (Solar)')).not.toBeInTheDocument();
     expect(within(cableRuns).queryByText('Verbraucher-Abzweige')).not.toBeInTheDocument();
   });

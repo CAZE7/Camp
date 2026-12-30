@@ -820,7 +820,7 @@ describe('EdgeInspector — Schreibschutz-Modus (readOnly)', () => {
     const conditionSelect = screen.getByLabelText(/Einbausituation/i) as HTMLSelectElement;
     expect(conditionSelect).toBeDisabled();
     expect(conditionSelect.value).toBe('engine-bay');
-    expect(screen.getByText(/I_z für 16 mm²/i)).toBeVisible();
+    expect(screen.getByText(/Zulässige Strombelastbarkeit für 16 mm²/i)).toBeVisible();
     expect(screen.getByText(/größte zulässige Sicherung/i)).toBeVisible();
     expect(screen.getByText('Rechenweg und Datengrundlage')).toBeVisible();
 

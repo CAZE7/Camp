@@ -816,7 +816,10 @@ export function KabelplanDrawer({
             })}
           </ul>
         ) : (
-          <table aria-label="Kabelplan" className="w-full table-fixed border-collapse text-left text-xs">
+          <table
+            aria-label="Kabelplan"
+            className="w-full min-w-[960px] table-fixed border-collapse text-left text-xs"
+          >
             <thead className="sticky top-0 z-10 border-b border-rule bg-surface-panel">
               <tr>
                 <th scope="col" aria-sort={ariaSortFor('wireId')} className="w-[80px] px-2 py-0">
@@ -829,7 +832,7 @@ export function KabelplanDrawer({
                     {renderSortIcon('wireId')}
                   </button>
                 </th>
-                <th scope="col" aria-sort={ariaSortFor('fromLabel')} className="px-2 py-0">
+                <th scope="col" aria-sort={ariaSortFor('fromLabel')} className="min-w-[172px] px-2 py-0">
                   <button
                     type="button"
                     onClick={() => toggleSort('fromLabel')}

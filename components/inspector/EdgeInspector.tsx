@@ -21,6 +21,7 @@ import { PX_PER_METER } from '../../lib/units';
 import { buildEdgeSchemaRules } from '../ui/ValidatingInput';
 import { FUSE_MAP } from '../../lib/electrical';
 import type { PlannerFlowNode } from '../nodes/types';
+import { formatFixedDe } from '../nodes/formatNumber';
 import type { ReconnectEdgeResult } from '../../store/slices/types';
 import { connectionRejectionMessage } from '../planner/utils/connectionFeedback';
 import { decodeEndpointValue, encodeEndpointValue, listCompatibleEndpoints } from './edgeEndpoints';
@@ -961,7 +962,7 @@ export function EdgeInspector({
                     cableConditions?.assessment !== 'manufacturer-data' && {
                       testId: 'cable-ampacity-basis',
                       content:
-                        'Die Tabelle gilt für Hausinstallation (DIN VDE 0298-4, Verlegeart B2) — nicht für Fahrzeugleitungen nach ISO 6722 / FLRY. Für eine belegte Auslegung die Herstellerangabe I_z aus dem Kabel-Datenblatt eintragen.',
+                        'Die Tabelle gilt für Hausinstallation (DIN VDE 0298-4, Verlegeart B2) — nicht für Fahrzeugleitungen nach ISO 6722 / FLRY. Für eine belegte Auslegung die zulässige Strombelastbarkeit aus dem Kabel-Datenblatt eintragen.',
                     },
                   ]}
                 >
@@ -984,7 +985,7 @@ export function EdgeInspector({
                         </option>
                       ))}
                       <option value="custom">Eigene Werte (Temperatur / Bündelung / Leitungstyp)</option>
-                      <option value="datasheet">Herstellerangabe I_z aus Datenblatt</option>
+                      <option value="datasheet">Herstellerangabe zur Strombelastbarkeit (Datenblatt)</option>
                     </select>
                   )}
                 </InspectorField>
@@ -1029,7 +1030,7 @@ export function EdgeInspector({
                     {conditionFields.installationCondition === 'datasheet' && (
                       <InspectorNumberField
                         id="cable-datasheet-iz"
-                        label="I_z laut Datenblatt (A)"
+                        label="Zulässige Strombelastbarkeit laut Datenblatt (A)"
                         wrapperClassName="col-span-2"
                         isFloat
                         step="1"
@@ -1048,8 +1049,8 @@ export function EdgeInspector({
                 )}
                 {!conditionError && conditionIz !== null && (
                   <p className="text-xs text-muted-foreground">
-                    I_z für {storedCs} mm²:{' '}
-                    <strong className="text-foreground">{conditionIz.toFixed(1).replace('.', ',')} A</strong>
+                    Zulässige Strombelastbarkeit für {storedCs} mm²:{' '}
+                    <strong className="text-foreground">{formatFixedDe(conditionIz, 1)} A</strong>
                     {conditionMaxFuse !== null && ` · größte zulässige Sicherung ${conditionMaxFuse} A`}.
                   </p>
                 )}

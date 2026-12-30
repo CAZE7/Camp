@@ -897,7 +897,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                         </h4>
                         <dl className="divide-y divide-border text-sm">
                           <div className="flex items-center justify-between gap-3 py-2">
-                            <dt className="text-muted-foreground">Batterie → Busbar (Hauptstrang)</dt>
+                            <dt className="text-muted-foreground">Batterie → Sammelschiene (Hauptstrang)</dt>
                             <dd className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
                               {formatRunMetersDe(cableRuns.backboneM)} m
                             </dd>
@@ -928,7 +928,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                           )}
                           {showInverterCable && (
                             <div className="flex items-center justify-between gap-3 py-2">
-                              <dt className="text-muted-foreground">Wechselrichter → Busbar</dt>
+                              <dt className="text-muted-foreground">Wechselrichter → Sammelschiene</dt>
                               <dd className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
                                 {formatRunMetersDe(cableRuns.inverterToBusbarM)} m
                               </dd>
@@ -950,7 +950,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps = {}) {
                               {summary.vehicleTemplate.brand} {summary.vehicleTemplate.model}{' '}
                               {summary.vehicleTemplate.version}
                             </strong>{' '}
-                            — bleibt im Plan für späteres Auto-Wire gespeichert.
+                            — bleibt im Plan für die spätere automatische Verkabelung gespeichert.
                           </p>
                         ) : (
                           <p>
