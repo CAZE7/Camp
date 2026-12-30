@@ -151,7 +151,8 @@ export function addDcEdge(
   return edge;
 }
 
-export type FusedBusbarBranchRole = 'inverter' | 'dcdcCharger' | 'mpptController' | 'charger' | 'fuse';
+export type FusedBusbarBranchRole =
+  'inverter' | 'dcdcCharger' | 'mpptController' | 'charger' | 'fuse' | 'consumer';
 
 const FUSED_BUSBAR_ROLE_LABEL_PATTERNS: Readonly<Record<FusedBusbarBranchRole, RegExp>> = {
   inverter: /wechselrichter|inverter|\bwr\b/i,
@@ -159,6 +160,7 @@ const FUSED_BUSBAR_ROLE_LABEL_PATTERNS: Readonly<Record<FusedBusbarBranchRole, R
   mpptController: /mppt|solar|laderegler|lader|charger/i,
   charger: /mppt|solar|laderegler|lader|charger/i,
   fuse: /verbraucher|verteiler|sicherung|fuse|bordnetz|12v|24v|48v/i,
+  consumer: /verbraucher|consumer|last|load|bordnetz|12v|24v|48v/i,
 };
 
 const FUSED_BUSBAR_DEFAULT_SLOT_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, FusedBusbarSlotNumber>> = {
@@ -167,6 +169,7 @@ const FUSED_BUSBAR_DEFAULT_SLOT_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, 
   mpptController: 3,
   charger: 3,
   fuse: 4,
+  consumer: 4,
 };
 
 const FUSED_BUSBAR_DEFAULT_RATING_BY_ROLE: Readonly<Record<FusedBusbarBranchRole, number>> = {
@@ -175,6 +178,7 @@ const FUSED_BUSBAR_DEFAULT_RATING_BY_ROLE: Readonly<Record<FusedBusbarBranchRole
   mpptController: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot3Rating,
   charger: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot3Rating,
   fuse: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot4Rating,
+  consumer: BUILTIN_COMPONENT_DEFAULTS.fusedBusbar.slot4Rating,
 };
 
 function labelMatchesOtherRole(label: string, role: FusedBusbarBranchRole): boolean {
@@ -185,7 +189,9 @@ function labelMatchesOtherRole(label: string, role: FusedBusbarBranchRole): bool
     if (otherRole === role) continue;
     if (
       (role === 'mpptController' && otherRole === 'charger') ||
-      (role === 'charger' && otherRole === 'mpptController')
+      (role === 'charger' && otherRole === 'mpptController') ||
+      (role === 'fuse' && otherRole === 'consumer') ||
+      (role === 'consumer' && otherRole === 'fuse')
     ) {
       continue;
     }
@@ -258,10 +264,18 @@ export class FusedBusbarSlotAllocator {
       return leftDist - rightDist || left.slot - right.slot;
     };
 
+    const byLowestRating = (left: FusedBusbarSlotConfig, right: FusedBusbarSlotConfig): number => {
+      const leftRating = left.rating ?? Number.POSITIVE_INFINITY;
+      const rightRating = right.rating ?? Number.POSITIVE_INFINITY;
+      return leftRating - rightRating || left.slot - right.slot;
+    };
+
+    const slotComparator = role === 'consumer' ? byLowestRating : byRatingDistance;
+
     // 1. Expliziter Label-Treffer für die Zweig-Rolle
     const labelMatches = freeSlots.filter((cfg) => cfg.label !== '' && labelPattern.test(cfg.label));
     if (labelMatches.length > 0) {
-      const chosen = [...labelMatches].sort(byRatingDistance)[0]!;
+      const chosen = [...labelMatches].sort(slotComparator)[0]!;
       return this.claim(nodeId, chosen.slot);
     }
 
@@ -273,10 +287,10 @@ export class FusedBusbarSlotAllocator {
       return this.claim(nodeId, canonical.slot);
     }
 
-    // 3. Nächstliegender Nennstrom zum Standard-Slot der Rolle (bevorzugt unbeschriftete/passende Plätze)
+    // 3. Nächstliegender Nennstrom (bzw. kleinster Nennstrom bei Verbrauchern) zum Standard-Slot der Rolle
     const unlabeledOrNeutral = freeSlots.filter((cfg) => !labelMatchesOtherRole(cfg.label, role));
     const ratingPool = unlabeledOrNeutral.length > 0 ? unlabeledOrNeutral : freeSlots;
-    const chosen = [...ratingPool].sort(byRatingDistance)[0]!;
+    const chosen = [...ratingPool].sort(slotComparator)[0]!;
     return this.claim(nodeId, chosen.slot);
   }
 
