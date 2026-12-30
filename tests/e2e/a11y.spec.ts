@@ -1537,6 +1537,57 @@ test.describe('axe: Dach-Planer Warnlisten (WCAG 2.2 SC 1.3.1 & SC 4.1.3)', () =
   });
 });
 
+test.describe('WCAG 2.2 SC 2.4.7 & SC 1.4.11: Dach-Planer Tastaturfokus auf Canvas-Nodes', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`Auswählbare Dach-Nodes zeigen bei Tastaturfokus einen sichtbaren Fokusring (${colorScheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.goto('/tools/dach/', { waitUntil: 'load' });
+
+      const selectableNode = page.locator('.react-flow-wrapper .react-flow__node.selectable').first();
+      await expect(selectableNode).toBeVisible({ timeout: 30_000 });
+
+      let reachedSelectableNode = false;
+      for (let step = 0; step < 80; step += 1) {
+        await page.keyboard.press('Tab');
+        reachedSelectableNode = await page.evaluate(
+          () => document.activeElement?.matches('.react-flow__node.selectable') ?? false
+        );
+        if (reachedSelectableNode) break;
+      }
+
+      expect(reachedSelectableNode, `Kein auswählbarer Dach-Node per Tab erreichbar (${colorScheme})`).toBe(
+        true
+      );
+
+      const focusStyle = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el) return null;
+        const style = window.getComputedStyle(el);
+        return {
+          matchesSelectable: el.matches('.react-flow__node.selectable'),
+          matchesFocusVisible: el.matches(':focus-visible'),
+          outlineStyle: style.outlineStyle,
+          outlineWidthPx: Number.parseFloat(style.outlineWidth),
+        };
+      });
+
+      expect(focusStyle).not.toBeNull();
+      expect(
+        focusStyle?.matchesSelectable,
+        `Fokussiertes Element ist kein .react-flow__node.selectable (${colorScheme})`
+      ).toBe(true);
+      expect(focusStyle?.matchesFocusVisible, `Dach-Node :focus-visible inaktiv (${colorScheme})`).toBe(true);
+      expect(focusStyle?.outlineStyle, `Dach-Node fehlender Fokusring (${colorScheme})`).toBe('solid');
+      expect(
+        focusStyle?.outlineWidthPx ?? 0,
+        `Dach-Node Fokusring zu schmal (${colorScheme})`
+      ).toBeGreaterThanOrEqual(3);
+    });
+  }
+});
+
 test.describe('axe & WCAG 2.2: Solaranlagen-Rechner Monatsbalken (SC 2.5.8 & SC 1.4.10)', () => {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`Monatsbalken erfüllen 24x24 px Zielgröße ohne Seiten-Überlauf (${colorScheme})`, async ({
