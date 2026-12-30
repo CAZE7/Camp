@@ -964,6 +964,12 @@ body:has(.planner-warning-dialog) .planner-action-feedback {
   background: var(--surface-panel);
 }
 
+/* Unterhalb des Nur-Lese-Banners übernimmt das Banner bereits den oberen Rand;
+   kein doppelter Safe-Area-Abstand auf Geräten mit Notch/Dynamic Island. */
+[data-testid='readonly-share-banner'] + .planner-workspace .planner-focus-exit {
+  top: 0.5rem;
+}
+
 .cad-scroll {
   overflow: auto;
   scrollbar-width: thin;
