@@ -15,7 +15,7 @@
 
 import { STANDARD_MCB_RATINGS_A } from '../acProtection';
 import { FUSE_MAX_UNPROTECTED_LENGTH_M, STANDARD_FUSE_SIZES, VDE_SIZES } from '../electrical';
-import { cableIzFor } from '../cableConditions';
+import { cableIzFor, tableCableIzFor } from '../cableConditions';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
 import type { Node } from '../domain/graph';
@@ -351,12 +351,19 @@ function nextVdeCrossSection(currentMm2: number): number | null {
 }
 
 /** Berechnet `I_z` für eine Leitung bei gegebenem Querschnitt unter denselben Lauf-/Kabelbedingungen. */
-function effectiveIzForEdge(context: PassContext, edgeId: string, crossSectionMm2: number): number | null {
+function effectiveIzForEdge(
+  context: PassContext,
+  edgeId: string,
+  crossSectionMm2: number,
+  options?: { useTableAmpacity?: boolean }
+): number | null {
   const own = cableConditionsFor(context, edgeId);
   if (own.kind === 'invalid') return null;
   if (own.kind === 'resolved') {
     try {
-      return cableIzFor(crossSectionMm2, own.conditions).correctedIz;
+      return options?.useTableAmpacity
+        ? tableCableIzFor(crossSectionMm2, own.conditions).correctedIz
+        : cableIzFor(crossSectionMm2, own.conditions).correctedIz;
     } catch {
       return null;
     }
@@ -382,7 +389,9 @@ function smallestVdeCrossSectionForCurrent(
 ): { size: number; izA: number } | null {
   for (const size of VDE_SIZES) {
     if (size < minMm2 - EPSILON) continue;
-    const izA = effectiveIzForEdge(context, edgeId, size);
+    const izA = effectiveIzForEdge(context, edgeId, size, {
+      useTableAmpacity: size > minMm2 + EPSILON,
+    });
     if (izA !== null && izA + EPSILON >= requiredA) {
       return { size, izA };
     }
