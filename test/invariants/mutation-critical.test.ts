@@ -49,7 +49,12 @@ import { evaluateAcEdgeProtection, protectiveEarthCrossSectionMm2 } from '../../
 import { calculateEnergyBalance } from '../../lib/energyBalance';
 import { effectiveSurgeMultiplier, sizeInverter } from '../../lib/inverterSizing';
 import { sizeSolarArray } from '../../lib/solarSizing';
-import { csvCell, edgeLengthOf, lengthsDiverge } from '../../components/planner/utils/bom';
+import {
+  buildCableSchedule,
+  csvCell,
+  edgeLengthOf,
+  lengthsDiverge,
+} from '../../components/planner/utils/bom';
 import { deriveCircuitTable } from '../../components/planner/utils/circuitTable';
 import {
   analyzeConduitAssignments,
@@ -61,9 +66,11 @@ import {
   bankEquivalentRiMilliOhm,
   bankShortCircuitCurrentA,
   breakingCapacityAOf,
+  isFuseTypeRatedForCurrent,
   isFuseTypeRatedForVoltage,
   maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
+  type FuseType,
 } from '../../lib/shortCircuit';
 import {
   checkBreakingCapacity,
@@ -72,6 +79,7 @@ import {
   checkIbInIz,
   checkPowerstationDcOutAmpacity,
   checkShuntAmpacity,
+  checkSourceProtectionPosition,
 } from '../../lib/verify/ampacity';
 import { calculateLadeboosterSizing, classifyLadeboosterDeviceClass } from '../../lib/ladeboosterSizing';
 import { verificationOptions, type PassContext } from '../../lib/verify/context';
@@ -80,6 +88,7 @@ import { fixtureEdge, fixtureNode } from '../../lib/verify/planFixtures';
 import { runPass2 } from '../../lib/verify/topology';
 import {
   analyseAcProtectionChains,
+  checkChassisBond,
   checkIslandFaultLoop,
   checkRcdCoverage,
 } from '../../lib/verify/protection';
@@ -87,13 +96,21 @@ import { checkVoltageDropEdge, checkVoltageDropPath } from '../../lib/verify/pow
 import { computeAutoFixPlan } from '../../lib/verify/autoFixPlan';
 import { resolveDcVoltageIslands } from '../../lib/electricalGraph/dcVoltageIslands';
 import { getCableCurrents } from '../../lib/electricalGraph/currentFlow';
-import { resolveFusedBusbarPlusSlotForEdge } from '../../lib/domain/fusedBusbar';
-import { solarColdVocOf, solarFuseFloorOf } from '../../lib/solar';
+import {
+  resolveEffectiveDcEdgeProtection,
+  resolveFusedBusbarPlusSlotForEdge,
+} from '../../lib/domain/fusedBusbar';
+import { solarArrayTopologyOf, solarColdVocOf, solarFuseFloorOf } from '../../lib/solar';
 import { applyFuseTypes, markInfeasibleSizing } from '../../lib/autoWire/sizing';
 import { getMonthlyFlatRoofYield, getMonthlySolarFactor, SOLAR_REGIONS } from '../../lib/solarIrradiance';
+import { isConnectionAllowed } from '../../lib/connectionRules';
+import { deriveBatteryBanks } from '../../lib/electricalGraph/batteryBank';
+import { buildEblRetrofitPlan, DEFAULT_EBL_RETROFIT_CONFIG } from '../../lib/eblRetrofit';
+import { summarizeHouseBankCapacity } from '../../lib/electricalGraph/houseBankCapacity';
+import { createShoreOnlyAcContext, isShoreOnlyConsumer230v } from '../../lib/electricalGraph/acSystem';
+import { collectEdgeErrors, type CableEdgeData } from '../../components/edges/CableEdge';
 import type { Edge, Node } from '../../lib/domain/graph';
 import type { Edge as ReactFlowEdge, Node as ReactFlowNode } from '@xyflow/react';
-import type { CableEdgeData } from '../../components/edges/CableEdge';
 
 type CableEdge = Parameters<typeof applyFuseTypes>[0][number];
 
@@ -1796,6 +1813,598 @@ describe('G4 — Post-617710da Sicherheitsregeln (DC-Inseln, ATS, FusedBusbar, P
   });
 
   /**
+   * PR #1088 — GND-001 auf 230-V-AC-Fahrzeug-/Marineplänen ohne Ground-Knoten:
+   * Mutant: `checkChassisBond` liefert `NOT_APPLICABLE` / `PASS`, wenn kein
+   * `ground`-Knoten im Plan vorhanden ist, obwohl ein 230-V-AC-Kreis existiert.
+   */
+  it('PR #1088 (GND-001): 230-V-AC-Plan ohne Masseknoten verletzt GND-001 in VEHICLE und MARINE', () => {
+    const nodes: Node[] = [
+      fixtureNode('shore', 'shorePower', { label: 'Landstrom', hasRcd: true, rcdType: 'A' }),
+      fixtureNode('ac1', 'consumer230v', { label: 'Steckdose', watts: 1000 }),
+    ];
+    const edges: Edge[] = [
+      fixtureEdge('e-ac', 'shore', 'ac_out', 'ac1', 'ac_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 3,
+        fuseSize: 16,
+      }),
+    ];
+    for (const context of ['VEHICLE', 'MARINE'] as const) {
+      const ctx: PassContext = {
+        nodes,
+        edges,
+        graph: buildConductionGraph(nodes, edges),
+        options: verificationOptions({ profile: 'PRACTICE', context }),
+      };
+      const result = checkChassisBond(ctx);
+      expect(result.status, `${context}: fehlender Ground-Knoten muss FAIL liefern`).toBe('FAIL');
+      expect(
+        result.events.some((e) => e.ruleId === 'GND-001-chassis-bond-cross-section' && e.kind === 'VIOLATION')
+      ).toBe(true);
+    }
+  });
+
+  /**
+   * PR #1094 — Gemischte Spannungen in Parallel-Verbindungen und degradierte Batteriebänke:
+   * Mutant 1: `isConnectionAllowed` erlaubt Parallelverbindung 12,8 V ↔ 25,6 V.
+   * Mutant 2: `deriveBatteryBanks` wählt still eine Spannung statt `nominalVoltage: null`.
+   */
+  it('PR #1094: lehnt Parallel-Kante bei gemischter Spannung ab und degradiert ungültige Batteriebank', () => {
+    const b12 = fixtureNode('b12', 'battery', {
+      label: '12V Bat',
+      role: 'house',
+      capacity: 100,
+      nominalVoltage: 12.8,
+      chemistry: 'LiFePO4',
+    });
+    const b24 = fixtureNode('b24', 'battery', {
+      label: '24V Bat',
+      role: 'house',
+      capacity: 100,
+      nominalVoltage: 25.6,
+      chemistry: 'LiFePO4',
+    });
+    const byId = new Map<string, Node>([
+      [b12.id, b12],
+      [b24.id, b24],
+    ]);
+    const allowed = isConnectionAllowed({
+      connection: { source: 'b12', target: 'b24', sourceHandle: 'plus', targetHandle: 'plus' },
+      getNode: (id) => byId.get(id),
+      viewMode: 'electric',
+      activeEdges: [],
+    });
+    expect(allowed).toBe(false);
+
+    const mixedBankNodes: Node[] = [
+      fixtureNode('b12p', 'battery', {
+        label: '12V Bat',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        chemistry: 'LiFePO4',
+        bankTopology: 'parallel',
+        bankId: 'mixed-bank',
+      }),
+      fixtureNode('b24p', 'battery', {
+        label: '24V Bat',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 25.6,
+        chemistry: 'LiFePO4',
+        bankTopology: 'parallel',
+        bankId: 'mixed-bank',
+      }),
+    ];
+    const bankModel = deriveBatteryBanks(mixedBankNodes);
+    expect(bankModel.banks.length).toBeGreaterThan(0);
+    expect(bankModel.banks[0]?.nominalVoltage).toBeNull();
+  });
+
+  /**
+   * PR #1099 — EBL-Retrofit-Koordination & katalogkonforme Sicherungstypen:
+   * Mutant: 70-A-Booster auf 50 mm² (I_z < I_n) oder Sicherungstyp außerhalb des Katalog-Nennstrombereichs.
+   */
+  it('PR #1099 (EBL-Retrofit): koordiniert Querschnitte (I_B ≤ I_n ≤ I_z) und wählt katalogkonforme Sicherungstypen', () => {
+    const built = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      boosterAmps: 70,
+      inverterWatts: 2000,
+      solarWp: 300,
+    });
+    const fusedDcEdges = built.edges.filter(
+      (edge) =>
+        edge.data?.edgeDomain !== 'AC_230V' &&
+        typeof edge.data?.fuseSize === 'number' &&
+        edge.data.fuseSize > 0
+    );
+    expect(fusedDcEdges.length).toBeGreaterThan(0);
+    let typedFuseCount = 0;
+    for (const edge of fusedDcEdges) {
+      const fuseSize = edge.data!.fuseSize!;
+      const crossSection = edge.data!.crossSection;
+      const fuseType = edge.data?.fuseType as FuseType | undefined;
+      expect(typeof crossSection, `Kante ${edge.id}: crossSection gesetzt`).toBe('number');
+      expect(fuseSize, `Kante ${edge.id}: I_n ≤ I_z`).toBeLessThanOrEqual(
+        calculateCableIz({ crossSectionMm2: crossSection! }).correctedIz + 1e-9
+      );
+      if (fuseType !== undefined) {
+        typedFuseCount += 1;
+        expect(
+          isFuseTypeRatedForCurrent(fuseType, fuseSize),
+          `Kante ${edge.id}: ${fuseType} ${fuseSize} A im Katalogbereich`
+        ).toBe(true);
+        expect(
+          isFuseTypeRatedForVoltage(fuseType, 12.8),
+          `Kante ${edge.id}: ${fuseType} für 12,8 V zulässig`
+        ).toBe(true);
+      }
+    }
+    expect(typedFuseCount).toBeGreaterThanOrEqual(3);
+  });
+
+  /**
+   * PR #1101 — PV-Combiner-Busbar-Traversierung mit DC-Seiten-Guard:
+   * Mutant: Traversierung über MPPT-DC-Ausgangs-Busbar zieht fremde PV-Module herein,
+   * oder PV-Combiner-Busbar auf der `pv_in`-Seite wird ignoriert.
+   */
+  it('PR #1101 (PV-Combiner): traversiert PV-Combiner-Busbar auf Solar-Seite, blockt aber DC-Ausgangs-Busbar', () => {
+    const nodes: Node[] = [
+      fixtureNode('pv1', 'solar', { label: 'PV 1', watts: 200, voc: 24, vmp: 20, isc: 10.5 }),
+      fixtureNode('pv2', 'solar', { label: 'PV 2', watts: 200, voc: 24, vmp: 20, isc: 10.5 }),
+      fixtureNode('comb', 'busbar', { label: 'PV Combiner', role: 'positive', rating: 60 }),
+      fixtureNode('mppt', 'mpptController', { label: 'MPPT', amps: 30, maxPvVoltage: 100 }),
+      fixtureNode('dcBus', 'busbar', { label: 'DC Bus', role: 'positive', rating: 200 }),
+      fixtureNode('pvRogue', 'solar', { label: 'Fremd-PV', watts: 150, voc: 22, vmp: 18, isc: 9 }),
+    ];
+    const edges: Edge[] = [
+      fixtureEdge('e1', 'pv1', 'plus', 'comb', 'plus', { edgeDomain: 'Solar', crossSection: 4, length: 2 }),
+      fixtureEdge('e2', 'pv2', 'plus', 'comb', 'plus', { edgeDomain: 'Solar', crossSection: 4, length: 2 }),
+      fixtureEdge('e3', 'comb', 'plus', 'mppt', 'pv_in_plus', {
+        edgeDomain: 'Solar',
+        crossSection: 6,
+        length: 2,
+      }),
+      // DC-Ausgang des MPPT geht auf dcBus; selbst wenn dort irrtümlich ein Solar-Knoten hängt, darf
+      // der DC-Seiten-Guard nicht über den DC-Ausgang zurück in die PV-Topologie laufen.
+      fixtureEdge('e4', 'mppt', 'plus', 'dcBus', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 6,
+        length: 1,
+      }),
+      fixtureEdge('e5', 'dcBus', 'plus', 'pvRogue', 'plus', {
+        edgeDomain: 'DC_12V',
+        crossSection: 4,
+        length: 1,
+      }),
+    ];
+    const topo = solarArrayTopologyOf(nodes, edges);
+    const mpptTopo = topo.byMpptId.get('mppt');
+    expect(mpptTopo).toBeDefined();
+    const panelIds = mpptTopo!.strings.flatMap((s) => s.panels.map((p) => p.id));
+    expect(panelIds).toContain('pv1');
+    expect(panelIds).toContain('pv2');
+    expect(panelIds).not.toContain('pvRogue');
+  });
+
+  /**
+   * PR #1103 — House-Bank-Wh-Tracking & konservativer Fallback bei mehrdeutigen Bänken:
+   * Mutant: rohe Ah über verschiedene Spannungen addiert oder `totalParallelStrings` > 1 bei `unassigned`.
+   */
+  it('PR #1103 (House-Bank Wh): summiert Wh statt roher Ah bei Mischspannung und bleibt konservativ bei unassigned', () => {
+    const mixedNodes: Node[] = [
+      fixtureNode('b1', 'battery', {
+        label: '12V',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        chemistry: 'LiFePO4',
+        bankTopology: 'single',
+      }),
+      fixtureNode('b2', 'battery', {
+        label: '24V',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 25.6,
+        chemistry: 'LiFePO4',
+        bankTopology: 'single',
+      }),
+    ];
+    const mixedSummary = summarizeHouseBankCapacity(mixedNodes);
+    expect(mixedSummary.hasMixedVoltages).toBe(true);
+    expect(mixedSummary.nominalEnergyWh).toBeCloseTo(100 * 12.8 + 100 * 25.6, 4);
+    expect(mixedSummary.nominalCapacityAh).toBe(0);
+
+    // Mit expliziter Referenzspannung wird aus Wh korrekt umgerechnet:
+    const mixedWithRef = summarizeHouseBankCapacity(mixedNodes, { referenceVoltageV: 12.8 });
+    expect(mixedWithRef.nominalCapacityAh).toBeCloseTo(300, 4);
+
+    // Unassigned-Bank-Topologie (2 Aufbaubatterien ohne Bank-Zuordnung):
+    const ambigNodes: Node[] = [
+      fixtureNode('a1', 'battery', {
+        label: 'Bat A',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        chemistry: 'LiFePO4',
+      }),
+      fixtureNode('a2', 'battery', {
+        label: 'Bat B',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        chemistry: 'LiFePO4',
+      }),
+    ];
+    const ambigSummary = summarizeHouseBankCapacity(ambigNodes);
+    expect(ambigSummary.hasAmbiguousTopology).toBe(true);
+    expect(ambigSummary.totalParallelStrings).toBe(1);
+    // Konservativer Fallback: nur eine Bank (1280 Wh), niemals unbewiesene Addition (2560 Wh)!
+    expect(ambigSummary.nominalEnergyWh).toBeCloseTo(1280, 4);
+  });
+
+  /**
+   * PR #1104 — Leerrohr-Häufungs-Derating in AMP-001:
+   * Mutant: `conduit`-Zuordnung reduziert I_z in `checkIbInIz` nicht → grenzwertige Leitung besteht still.
+   */
+  it('PR #1104 (Conduit-Derating): Leerrohr-Häufung reduziert I_z in checkIbInIz und kippt Grenzkabel auf FAIL', () => {
+    const nodesBase: Node[] = [
+      fixtureNode('bat', 'battery', {
+        label: 'Bat',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        chemistry: 'LiFePO4',
+      }),
+      fixtureNode('l1', 'consumer', { label: 'L1', watts: 192, hours: 1 }), // 192/12.8 = 15 A -> auf 2.5 mm² (I_z = 16.1 A) allein OK
+      fixtureNode('l2', 'consumer', { label: 'L2', watts: 60, hours: 1 }),
+      fixtureNode('l3', 'consumer', { label: 'L3', watts: 60, hours: 1 }),
+      fixtureNode('l4', 'consumer', { label: 'L4', watts: 60, hours: 1 }),
+    ];
+    const edges: Edge[] = [
+      fixtureEdge('e1p', 'bat', 'plus', 'l1', 'plus', {
+        crossSection: 2.5,
+        length: 1,
+        fuseSize: 16,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e1m', 'l1', 'minus', 'bat', 'minus', { crossSection: 2.5, length: 1 }),
+      fixtureEdge('e2p', 'bat', 'plus', 'l2', 'plus', {
+        crossSection: 2.5,
+        length: 1,
+        fuseSize: 10,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e2m', 'l2', 'minus', 'bat', 'minus', { crossSection: 2.5, length: 1 }),
+      fixtureEdge('e3p', 'bat', 'plus', 'l3', 'plus', {
+        crossSection: 2.5,
+        length: 1,
+        fuseSize: 10,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e3m', 'l3', 'minus', 'bat', 'minus', { crossSection: 2.5, length: 1 }),
+      fixtureEdge('e4p', 'bat', 'plus', 'l4', 'plus', {
+        crossSection: 2.5,
+        length: 1,
+        fuseSize: 10,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e4m', 'l4', 'minus', 'bat', 'minus', { crossSection: 2.5, length: 1 }),
+    ];
+    const withoutConduit = checkIbInIz(verifyContextOf(nodesBase, edges));
+    expect(withoutConduit.status).toBe('PASS');
+
+    const withConduitNodes: Node[] = [
+      ...nodesBase,
+      fixtureNode('c1', 'conduit', {
+        label: 'Leerrohr',
+        assignedEdges: ['e1p', 'e2p', 'e3p', 'e4p'],
+      }),
+    ];
+    const withConduit = checkIbInIz(verifyContextOf(withConduitNodes, edges));
+    expect(withConduit.status).toBe('FAIL');
+    expect(withConduit.events.some((e) => e.ruleId === 'AMP-001-ib-in-iz' && e.kind === 'VIOLATION')).toBe(
+      true
+    );
+  });
+
+  /**
+   * PR #1105 — Insel-spezifische DC-Spannung in buildCableSchedule (BOM):
+   * Mutant: globale Systemspannung statt Inselspannung genutzt oder Konfliktinsel still auf 12 V zurückgefallen.
+   */
+  it('PR #1105 (BOM-Inselspannung): nutzt eigene DC-Inselspannung und markiert Konfliktinseln als unverifizierbar', () => {
+    const dualNodes: ReactFlowNode[] = [
+      {
+        id: 'starter',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'Starter', role: 'starter', capacity: 80, nominalVoltage: 12, chemistry: 'AGM' },
+      },
+      {
+        id: 'dcdc',
+        type: 'dcdcCharger',
+        position: { x: 200, y: 0 },
+        data: { label: 'Booster', amps: 30, efficiency: 92 },
+      },
+      {
+        id: 'house',
+        type: 'battery',
+        position: { x: 400, y: 0 },
+        data: { label: 'Aufbau 24V', role: 'house', capacity: 100, nominalVoltage: 24, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'load24',
+        type: 'consumer',
+        position: { x: 600, y: 0 },
+        data: { label: 'Last 24V', watts: 240, hours: 1 }, // 10 A bei 24 V
+      },
+    ];
+    const dualEdges: ReactFlowEdge[] = [
+      {
+        id: 'e-in-p',
+        source: 'starter',
+        target: 'dcdc',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 2, fuseSize: 50 },
+      },
+      {
+        id: 'e-in-m',
+        source: 'starter',
+        target: 'dcdc',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 2 },
+      },
+      {
+        id: 'e-out-p',
+        source: 'dcdc',
+        target: 'house',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 10, length: 2, fuseSize: 40 },
+      },
+      {
+        id: 'e-out-m',
+        source: 'dcdc',
+        target: 'house',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 10, length: 2 },
+      },
+      {
+        id: 'e-load-p',
+        source: 'house',
+        target: 'load24',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5, length: 5, fuseSize: 15 },
+      },
+      {
+        id: 'e-load-m',
+        source: 'load24',
+        target: 'house',
+        sourceHandle: 'minus',
+        targetHandle: 'minus',
+        data: { edgeDomain: 'DC_12V', crossSection: 2.5, length: 5 },
+      },
+    ];
+    const schedule = buildCableSchedule(dualNodes, dualEdges);
+    const loadRow = schedule.find((r) => r.edgeId === 'e-load-p');
+    expect(loadRow).toBeDefined();
+    // 10 A auf 5 m (Hin+Rück = 10 m) mit 2,5 mm² bei κ=58: ΔU = 2*5*10/(58*2.5) = 0.6897 V -> bei 24 V = 2.87% (bei 12 V wären es 5.75%!)
+    expect(loadRow!.voltageDropPercent).not.toBeNull();
+    expect(loadRow!.voltageDropPercent!).toBeLessThan(3.5);
+
+    // Spannungskonflikt-Insel (12,8 V + 25,6 V an gleicher Busbar) -> voltageDropPercent: null + voltageUnverifiable: true
+    const conflictNodes: ReactFlowNode[] = [
+      {
+        id: 'b1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'B1', role: 'house', capacity: 100, nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'b2',
+        type: 'battery',
+        position: { x: 0, y: 120 },
+        data: { label: 'B2', role: 'house', capacity: 100, nominalVoltage: 25.6, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'bus',
+        type: 'busbar',
+        position: { x: 200, y: 0 },
+        data: { label: 'Bus', role: 'positive', rating: 200 },
+      },
+    ];
+    const conflictEdges: ReactFlowEdge[] = [
+      {
+        id: 'ec1',
+        source: 'b1',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 1, fuseSize: 50 },
+      },
+      {
+        id: 'ec2',
+        source: 'b2',
+        target: 'bus',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', crossSection: 16, length: 1, fuseSize: 50 },
+      },
+    ];
+    const conflictSchedule = buildCableSchedule(conflictNodes, conflictEdges);
+    expect(conflictSchedule[0]?.voltageDropPercent).toBeNull();
+    expect(conflictSchedule[0]?.voltageUnverifiable).toBe(true);
+  });
+
+  /**
+   * PR #1106 — AMP-003 bidirektionale Traversierung ungesicherter Leitungen über passive Knoten:
+   * Mutant: nur Vorwärtskanten (`battery -> busbar`) geprüft → umgekehrte Kantenrichtung (`busbar -> battery`)
+   * entkommt der 20-cm-Prüfung.
+   */
+  it('PR #1106 (AMP-003): erkennt ungesicherte Batterieleitung über passiven Busbar auch bei umgekehrter Kantenrichtung', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat', 'battery', {
+        label: 'Bat',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        chemistry: 'LiFePO4',
+      }),
+      fixtureNode('bus', 'busbar', { label: 'Bus', role: 'positive', rating: 200 }),
+      fixtureNode('load', 'consumer', { label: 'Last', watts: 120, hours: 1 }),
+    ];
+    // Kante absichtlich in Gegenrichtung (bus -> bat) und 0,6 m lang ohne Sicherung:
+    const edges: Edge[] = [
+      fixtureEdge('e-rev', 'bus', 'plus', 'bat', 'plus', { crossSection: 16, length: 0.6 }),
+      fixtureEdge('e-load', 'bus', 'plus', 'load', 'plus', {
+        crossSection: 4,
+        length: 1,
+        fuseSize: 15,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-m', 'load', 'minus', 'bat', 'minus', { crossSection: 4, length: 1 }),
+    ];
+    const result = checkSourceProtectionPosition(verifyContextOf(nodes, edges));
+    expect(result.status).toBe('FAIL');
+    expect(
+      result.events.some((e) => e.ruleId === 'AMP-003-source-protection-position' && e.kind === 'VIOLATION')
+    ).toBe(true);
+  });
+
+  /**
+   * PR #1107 — AC_230V-Sicherungsprüfungen in collectEdgeErrors auch bei isPlus === false:
+   * Mutant: `if (isPlus)` statt `if (isPlus || edgeDomain === 'AC_230V')` überspringt LS-Prüfung
+   * auf AC-Kanten mit `ac_out`/`ac_in`-Handles.
+   */
+  it('PR #1107 (AC_230V-LS): collectEdgeErrors prüft überdimensionierten LS auch bei isPlus === false', () => {
+    const errors = collectEdgeErrors({
+      edgeDomain: 'AC_230V',
+      data: {
+        length: 3,
+        crossSection: 1.5,
+        fuseSize: 32,
+        edgeDomain: 'AC_230V',
+      },
+      I: 10,
+      maxFuse: 10,
+      conservativeMaxFuse: 10,
+      crossSection: 1.5,
+      recommendedCrossSection: 1.5,
+      isPlus: false,
+      sourceNodeType: 'shorePower',
+      targetNodeType: 'consumer230v',
+      length: 3,
+      totalDropPercentage: 0.5,
+    });
+    expect(errors.some((e) => e.ruleId === 'fuse-too-large' && e.severity === 'critical')).toBe(true);
+  });
+
+  /**
+   * PR #1111 — Landstrom-exklusive 230-V-Verbraucher aus DC-Batteriebedarf ausschließen:
+   * Mutant: Landstrom-230-V-Gerät wird im Batterie-Tagesbedarf (Wh) mitgezählt.
+   */
+  it('PR #1111 (Shore-only 230 V): schließt rein landstromgespeiste 230-V-Last aus dem DC-Batteriebedarf aus', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat', 'battery', {
+        label: 'Bat',
+        role: 'house',
+        capacity: 100,
+        nominalVoltage: 12.8,
+        chemistry: 'LiFePO4',
+      }),
+      fixtureNode('shore', 'shorePower', { label: 'Landstrom', hasRcd: true }),
+      fixtureNode('inv', 'inverter', { label: 'WR', watts: 1000, efficiency: 90 }),
+      fixtureNode('shoreLoad', 'consumer230v', { label: 'Heizlüfter Landstrom', watts: 1000, hours: 2 }),
+      fixtureNode('invLoad', 'consumer230v', { label: 'Kaffeemaschine WR', watts: 500, hours: 1 }),
+    ];
+    const edges: Edge[] = [
+      fixtureEdge('e-sh', 'shore', 'ac_out', 'shoreLoad', 'ac_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 16,
+      }),
+      fixtureEdge('e-inv-p', 'bat', 'plus', 'inv', 'plus', {
+        crossSection: 35,
+        length: 1,
+        fuseSize: 125,
+        fuseType: 'mega',
+      }),
+      fixtureEdge('e-inv-m', 'inv', 'minus', 'bat', 'minus', { crossSection: 35, length: 1 }),
+      fixtureEdge('e-inv-ac', 'inv', 'ac_out', 'invLoad', 'ac_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 2.5,
+        length: 2,
+        fuseSize: 16,
+      }),
+    ];
+    const acCtx = createShoreOnlyAcContext(nodes, edges);
+    expect(isShoreOnlyConsumer230v('shoreLoad', nodes, edges, acCtx)).toBe(true);
+    expect(isShoreOnlyConsumer230v('invLoad', nodes, edges, acCtx)).toBe(false);
+
+    const balance = calculateEnergyBalance({
+      nodes,
+      edges,
+      systemVoltage: 12.8,
+      scenario: {
+        month: 6,
+      },
+    });
+    // Nur invLoad (500 Wh / 0.9 ≈ 556 Wh) darf in den DC-Bedarf eingehen, NICHT shoreLoad (2000 Wh)!
+    expect(balance.consumption.totalWh).toBeLessThan(1000);
+    expect(balance.consumption.totalWh).toBeGreaterThan(500);
+    expect(balance.consumption.shoreAcConsumersWh).toBeCloseTo(2000, 4);
+  });
+
+  /**
+   * PR #1133 — Gemeinsamer fusedBusbar-DC-Schutz-Resolver:
+   * Mutant 1: veralteter Spiegelwert `edge.data.fuseSize` überschreibt aktiven Slot.
+   * Mutant 2: Batteriepol-Inline-Sicherung am anderen Ende (`battery ↔ fusedBusbar`) geht verloren.
+   */
+  it('PR #1133 (fusedBusbar-Resolver): Slot hat Vorrang vor edge.data.fuseSize, behält aber Batteriepol-Sicherung', () => {
+    const fbb = fixtureNode('fbb', 'fusedBusbar', {
+      label: 'Lynx',
+      rating: 500,
+      slot1Rating: 30,
+      slot1FuseType: 'mega',
+    });
+    const load = fixtureNode('load', 'consumer', { label: 'Last', watts: 120 });
+    const bat = fixtureNode('bat', 'battery', {
+      label: 'Bat',
+      role: 'house',
+      capacity: 100,
+      nominalVoltage: 12.8,
+    });
+
+    const loadEdge = fixtureEdge('e-load', 'fbb', 'slot-1-plus', 'load', 'plus', {
+      crossSection: 6,
+      length: 2,
+      fuseSize: 80, // veralteter Spiegelwert — muss ignoriert werden!
+    });
+    const loadProt = resolveEffectiveDcEdgeProtection(loadEdge, fbb, load);
+    expect(loadProt.source).toBe('fused-busbar-slot');
+    expect(loadProt.effectiveFuseSize).toBe(30);
+    expect(loadProt.includeEdgeDataProtection).toBe(false);
+    expect(loadProt.hasBatteryAtUnfusedEnd).toBe(false);
+
+    const batEdge = fixtureEdge('e-bat', 'bat', 'plus', 'fbb', 'slot-1-plus', {
+      crossSection: 35,
+      length: 1,
+      fuseSize: 150,
+    });
+    const batProt = resolveEffectiveDcEdgeProtection(batEdge, bat, fbb);
+    expect(batProt.source).toBe('fused-busbar-slot');
+    expect(batProt.hasBatteryAtUnfusedEnd).toBe(true);
+    expect(batProt.batteryPoleFuseSize).toBe(150);
+    expect(batProt.includeEdgeDataProtection).toBe(true);
+  });
+
+  /**
    * Mutant: `resolveGoverningOvercurrentDevice` gibt für unabgesicherte
    * DC-Minus-Rückleiter `null` zurück (wie früher `effectiveOvercurrentDevice`),
    * sodass AMP-001 und AMP-002 still `PASS` melden.
@@ -1894,9 +2503,20 @@ describe('G4 — Bilanz des Gates', () => {
       'autofix-kataloggrenzen-und-rueckleiter-sync',
       'ebl-dc-durchleitung-mit-landstrom',
       'amp004-missing-cross-section-und-katalog-nennstrom',
+      'gnd001-230v-ac-missing-ground-vehicle-marine',
+      'mixed-voltage-parallel-and-invalid-battery-bank',
+      'ebl-retrofit-coordination-and-catalog-fuse',
+      'pv-combiner-busbar-dc-side-guard',
+      'house-bank-wh-conservative-fallback-ambiguous',
+      'conduit-grouping-derating-into-amp001',
+      'bom-per-island-dc-voltage-resolution',
+      'amp003-bidirectional-unfused-feeder-passive',
+      'ac230v-breaker-checks-all-ac-edges',
+      'shore-only-230v-load-excluded-from-dc-demand',
+      'fused-busbar-shared-dc-protection-resolver',
       'dc-return-pair-amp001-amp002-und-unverifiable',
     ];
-    expect(klassen).toHaveLength(34);
-    expect(new Set(klassen).size).toBe(34);
+    expect(klassen).toHaveLength(45);
+    expect(new Set(klassen).size).toBe(45);
   });
 });

@@ -323,6 +323,103 @@ describe('lib/verify/pathSearch — Aufwärtssuche auf dem Port-Graphen', () => 
     expect(context.upstreamChainCache.has(unprotectedCable.edgeId)).toBe(false);
     expect(context.upstreamChainCache.has(protectedCable.edgeId)).toBe(true);
   });
+
+  it('effectiveOvercurrentDevice überspringt Nicht-Überstromorgane und 0-A-Geräte in upstreamChain', () => {
+    const plan = healthyDcPlan();
+    const graph = buildConductionGraph(plan.nodes, plan.edges);
+    const unprotectedCable = cableOf(graph, 'e-bond');
+    const fakeChain = {
+      devices: [
+        {
+          placement: {
+            device: {
+              type: 'rcd' as const,
+              ratedResidualCurrentA: 0.03,
+              residualType: 'A' as const,
+              poles: 2 as const,
+            },
+            host: 'node' as const,
+            hostId: 'rcd-1',
+            positionFromSourceM: null,
+            assumedAtSource: false,
+          },
+          hostId: 'rcd-1',
+          distanceFromStartM: 1,
+          label: 'RCD',
+        },
+        {
+          placement: {
+            device: {
+              type: 'fuse' as const,
+              productClass: null,
+              ratedCurrentA: 0,
+              i2A: null,
+              breakingCapacityA: null,
+              voltageRatingV: null,
+            },
+            host: 'node' as const,
+            hostId: 'fuse-0',
+            positionFromSourceM: null,
+            assumedAtSource: false,
+          },
+          hostId: 'fuse-0',
+          distanceFromStartM: 2,
+          label: '0A Fuse',
+        },
+      ],
+      sourceNodeIds: ['bat1'],
+      lengthToSourceM: null,
+      lengthUnknown: true,
+      reachedPorts: [],
+    };
+    expect(effectiveOvercurrentDevice(unprotectedCable, fakeChain, true)).toBeNull();
+  });
+
+  it('upstreamChain markiert distanceFromStartM als null bei unbekannter Kabellänge vor Schutz-Knoten', () => {
+    const nodes = [
+      fixtureNode('bat1', 'battery', { label: 'Bat', role: 'house', capacity: 100, nominalVoltage: 12.8 }),
+      fixtureNode('f1', 'fuse', { label: 'Sicherung', rating: 30, fuseType: 'ato' }),
+      fixtureNode('bus1', 'busbar', { label: 'Bus', role: 'positive', rating: 100 }),
+      fixtureNode('load1', 'consumer', { label: 'Last', watts: 60, hours: 1 }),
+    ];
+    const edges = [
+      fixtureEdge('e1', 'bat1', 'plus', 'f1', 'plus', { crossSection: 6, length: 0.2 }),
+      fixtureEdge('e2', 'f1', 'plus', 'bus1', 'plus', { crossSection: 6, length: undefined }),
+      fixtureEdge('e3', 'bus1', 'plus', 'load1', 'plus', { crossSection: 4, length: 1 }),
+      fixtureEdge('em', 'load1', 'minus', 'bat1', 'minus', { crossSection: 4, length: 1 }),
+    ];
+    const graph = buildConductionGraph(nodes, edges);
+    const portGraph = buildPortGraph(graph);
+    const chain = upstreamChain(graph, portGraph, cableOf(graph, 'e3'));
+    expect(chain.lengthUnknown).toBe(true);
+    expect(chain.devices.some((d) => d.hostId === 'f1' && d.distanceFromStartM === null)).toBe(true);
+  });
+
+  it('upstreamChain dedupliziert wiederholt erreichte Quelle und hält lengthToSourceM bei unbekannter Länge auf null', () => {
+    const nodes = [
+      fixtureNode('bat1', 'battery', { label: 'Bat 1', role: 'house', capacity: 100, nominalVoltage: 12.8 }),
+      fixtureNode('bat2', 'battery', { label: 'Bat 2', role: 'house', capacity: 100, nominalVoltage: 12.8 }),
+      fixtureNode('bus1', 'busbar', { label: 'Bus', role: 'positive', rating: 200 }),
+      fixtureNode('load1', 'consumer', { label: 'Last', watts: 60, hours: 1 }),
+    ];
+    const edges = [
+      // Zwei Zuleitungen: bat1 ohne Länge (length: null), bat2 mit bekannter Länge 2 m
+      fixtureEdge('e-unk', 'bat1', 'plus', 'bus1', 'plus', {
+        crossSection: 16,
+        length: null as unknown as number,
+        fuseSize: 50,
+      }),
+      fixtureEdge('e-known', 'bat2', 'plus', 'bus1', 'plus', { crossSection: 16, length: 2, fuseSize: 50 }),
+      fixtureEdge('e-load', 'bus1', 'plus', 'load1', 'plus', { crossSection: 4, length: 1, fuseSize: 15 }),
+      fixtureEdge('e-m', 'load1', 'minus', 'bat1', 'minus', { crossSection: 4, length: 1 }),
+    ];
+    const graph = buildConductionGraph(nodes, edges);
+    const portGraph = buildPortGraph(graph);
+    const chain = upstreamChain(graph, portGraph, cableOf(graph, 'e-load'));
+    expect(chain.sourceNodeIds).toEqual(['bat1', 'bat2']);
+    expect(chain.lengthUnknown).toBe(true);
+    expect(chain.lengthToSourceM).toBeNull();
+  });
 });
 
 function reverseEdge(edge: PlanEdge): PlanEdge {

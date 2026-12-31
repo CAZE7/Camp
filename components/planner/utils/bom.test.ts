@@ -3275,6 +3275,117 @@ describe('buildCableSchedule — per-island DC voltage and unverifiable islands'
       expect(row.warningReason).toContain('Verschaltung ungeklärt');
     }
   });
+
+  it('formatiert FusedBusbar-Slots ohne/mit unbekanntem fuseType, priorisiert plannerErrors und nutzt ID-Fallback ohne Label', () => {
+    const nodes: Node[] = [
+      {
+        id: 'bat',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { role: 'house', capacity: 100, nominalVoltage: 12.8, chemistry: 'LiFePO4' },
+      },
+      {
+        id: 'fbb',
+        type: 'fusedBusbar',
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'Verteiler',
+          rating: 200,
+          slot1Rating: 30,
+          slot2Rating: 40,
+          slot2FuseType: 'customType',
+        },
+      },
+      {
+        id: 'l1',
+        type: 'consumer',
+        position: { x: 400, y: 0 },
+        data: { watts: 120, hours: 1 },
+      },
+      {
+        id: 'l2',
+        type: 'consumer',
+        position: { x: 400, y: 120 },
+        data: { label: 'L2', watts: 120, hours: 1 },
+      },
+    ];
+    const edges: Edge<CableEdgeData>[] = [
+      {
+        id: 'e-bat',
+        source: 'bat',
+        target: 'fbb',
+        sourceHandle: 'plus',
+        targetHandle: 'plus',
+        data: {
+          edgeDomain: 'DC_12V',
+          length: 1,
+          crossSection: 16,
+          fuseSize: 80,
+          fuseType: 'special' as never,
+        },
+      },
+      {
+        id: 'e-s1',
+        source: 'fbb',
+        target: 'l1',
+        sourceHandle: 'slot-1-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 4 },
+      },
+      {
+        id: 'e-s2',
+        source: 'fbb',
+        target: 'l2',
+        sourceHandle: 'slot-2-plus',
+        targetHandle: 'plus',
+        data: { edgeDomain: 'DC_12V', length: 2, crossSection: 6 },
+      },
+    ];
+
+    const schedule = buildCableSchedule(nodes, edges, {
+      routeOf: noRoute,
+      plannerErrors: [
+        {
+          code: 'VOLTAGE_MISMATCH',
+          severity: 'info',
+          category: 'fuse',
+          message: 'Nur Info',
+          nodeIds: [],
+          edgeIds: ['e-s1'],
+        },
+        {
+          code: 'VOLTAGE_MISMATCH',
+          severity: 'warning',
+          category: 'fuse',
+          message: 'Warnung zuerst',
+          nodeIds: [],
+          edgeIds: ['e-s1'],
+        },
+        {
+          code: 'VOLTAGE_MISMATCH',
+          severity: 'critical',
+          category: 'fuse',
+          message: 'Kritisch überschreibt Warnung',
+          nodeIds: [],
+          edgeIds: ['e-s1'],
+        },
+        {
+          code: 'VOLTAGE_MISMATCH',
+          severity: 'warning',
+          category: 'fuse',
+          message: 'Darf Kritisch nicht verdrängen',
+          nodeIds: [],
+          edgeIds: ['e-s1'],
+        },
+      ],
+    });
+
+    expect(schedule.find((r) => r.edgeId === 'e-bat')?.fuseLabel).toBe('80 A SPECIAL');
+    expect(schedule.find((r) => r.edgeId === 'e-bat')?.fromLabel).toBe('bat');
+    expect(schedule.find((r) => r.edgeId === 'e-s1')?.fuseLabel).toBe('30 A');
+    expect(schedule.find((r) => r.edgeId === 'e-s1')?.warningReason).toContain('Kritisch');
+    expect(schedule.find((r) => r.edgeId === 'e-s2')?.fuseLabel).toBe('40 A');
+  });
 });
 
 describe('bomToCsv — deutsche Dezimalkommas für alle Zeilentypen', () => {
