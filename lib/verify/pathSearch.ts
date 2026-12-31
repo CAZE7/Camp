@@ -81,7 +81,7 @@ export interface UpstreamChain {
 
 const portSortKey = (port: { key: string }): string => port.key;
 
-type SupplyGoalKind = 'source' | 'converter-ac-output';
+type SupplyGoalKind = 'source' | 'converter-ac-output' | 'converter-dc-output';
 
 function supplyGoalKindOf(
   component: CircuitComponent,
@@ -97,6 +97,14 @@ function supplyGoalKindOf(
     (port.domain === 'AC_LV' || port.handleId === 'ac_out')
   ) {
     return 'converter-ac-output';
+  }
+  if (
+    cable.domain === 'DC_ELV' &&
+    component.behavior.kind === 'CONVERTER' &&
+    component.behavior.dcOutputSource === true &&
+    (port.handleId === 'dc_out_plus' || port.handleId === 'dc_out_minus')
+  ) {
+    return 'converter-dc-output';
   }
   return null;
 }
@@ -156,6 +164,7 @@ export function upstreamChain(
     cableId: string | null;
   }
 
+  const seedSet = new Set<PortKey>(seedKeys);
   const hops = new Map<PortKey, number>();
   const goalKindByPort = new Map<PortKey, SupplyGoalKind>();
   const incomingForward = new Map<PortKey, ForwardEdge[]>();
@@ -187,9 +196,18 @@ export function upstreamChain(
     }
 
     const currentHop = hops.get(currentKey) ?? 0;
+    // Niemals zwei aufeinanderfolgende bauteilinterne `series`-Kanten begehen:
+    // reguläre Bauteile sind im Port-Graphen bereits als Clique modelliert (max.
+    // 1 `series`-Schritt), und ein verriegelter Umschalter (`TRANSFER_SWITCH` /
+    // NVS) darf niemals transitiv über `ac_shore_in → ac_out → ac_inv_in`
+    // überbrückt werden.
+    const currentCanTakeSeries =
+      seedSet.has(currentKey) ||
+      (incomingForward.get(currentKey)?.some((edge) => edge.kind === 'cable') ?? false);
     const outgoing = portGraph.adjacency.get(currentKey) ?? [];
     for (const edge of outgoing) {
       if (edge.kind === 'chassis') continue;
+      if (edge.kind === 'series' && !currentCanTakeSeries) continue;
       if (edge.kind === 'cable') {
         if (!edge.cableId || edge.cableId === cable.edgeId || !graph.cableById.has(edge.cableId)) continue;
       }

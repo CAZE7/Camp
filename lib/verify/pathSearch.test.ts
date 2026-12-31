@@ -757,4 +757,105 @@ describe('lib/verify/pathSearch — richtungsunabhängige Aufwärtssuche', () =>
       ).toEqual(baseFuse);
     }
   });
+
+  it('überbrückt verriegelte Netzvorrangschaltung (NVS) niemals transitiv zwischen Landstrom- und Wechselrichter-Eingang', () => {
+    const nvsPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', hasRcd: true, rating: 16 }),
+        fixtureNode('inv1', 'inverter', { label: 'WR', continuousPower: 2000, neutralEarthBond: 'always' }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'NVS', interlocked: true }),
+        fixtureNode('load1', 'consumer230v', { label: 'Steckdose', watts: 800 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 1.5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'load1', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+          acProtection: { kind: 'mcb', characteristic: 'B', breakingCapacityKA: 6, poles: 2 },
+        }),
+      ],
+    };
+
+    for (const reversed of [[], ['e-shore-ats'], ['e-ats-load'], ['e-shore-ats', 'e-ats-load']] as const) {
+      const candidate = withReversedEdges(nvsPlan, reversed);
+      const graph = buildConductionGraph(candidate.nodes, candidate.edges);
+      const portGraph = buildPortGraph(graph);
+
+      const shoreChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-shore-ats'));
+      expect(shoreChain.devices, `e-shore-ats (${reversed.join(',')})`).toEqual([]);
+      expect(shoreChain.sourceNodeIds, `e-shore-ats sources (${reversed.join(',')})`).toEqual(['shore1']);
+
+      const invChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-inv-ats'));
+      expect(invChain.devices, `e-inv-ats (${reversed.join(',')})`).toEqual([]);
+      expect(invChain.sourceNodeIds, `e-inv-ats sources (${reversed.join(',')})`).toEqual([]);
+
+      const loadChain = upstreamChain(graph, portGraph, cableOf(graph, 'e-ats-load'));
+      expect(
+        [...new Set(loadChain.devices.map((d) => d.hostId))].sort(),
+        `e-ats-load (${reversed.join(',')})`
+      ).toEqual(['e-inv-ats', 'e-shore-ats']);
+      expect(loadChain.sourceNodeIds, `e-ats-load sources (${reversed.join(',')})`).toEqual(['shore1']);
+    }
+  });
+
+  it('erkennt Powerstation-DC-Ausgang als DC-Versorgungsziel und meldet nachgelagerte Sicherungen nicht als vorgelagert', () => {
+    const psPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('ps1', 'powerstation', {
+          label: 'Powerstation',
+          capacityWh: 1280,
+          maxDcOutAmps: 30,
+          continuousPower: 2000,
+        }),
+        fixtureNode('lynx1', 'fusedBusbar', { label: 'Lynx Distributor', rating: 1000, slot4Rating: 30 }),
+        fixtureNode('fuse1', 'fuse', { label: '12V Sicherungskasten', rating: 30 }),
+        fixtureNode('load1', 'consumer', { label: 'Kühlbox', watts: 60, hours: 4 }),
+      ],
+      edges: [
+        fixtureEdge('e-ps-lynx', 'ps1', 'dc_out_plus', 'lynx1', 'plus', {
+          crossSection: 10,
+          length: 1,
+          fuseSize: 50,
+        }),
+        fixtureEdge('e-lynx-fuse', 'lynx1', 'slot-4-plus', 'fuse1', 'plus', {
+          crossSection: 6,
+          length: 1,
+          fuseSize: 30,
+        }),
+        fixtureEdge('e-fuse-load', 'fuse1', 'plus', 'load1', 'plus', {
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 10,
+        }),
+        fixtureEdge('e-ret', 'load1', 'minus', 'ps1', 'dc_out_minus', { crossSection: 10, length: 3 }),
+      ],
+    };
+
+    for (const reversed of [[], ['e-lynx-fuse'], ['e-ps-lynx', 'e-lynx-fuse']] as const) {
+      const candidate = withReversedEdges(psPlan, reversed);
+      const graph = buildConductionGraph(candidate.nodes, candidate.edges);
+      const portGraph = buildPortGraph(graph);
+      const chain = upstreamChain(graph, portGraph, cableOf(graph, 'e-lynx-fuse'));
+      expect(
+        chain.devices.map((d) => d.hostId),
+        `e-lynx-fuse (${reversed.join(',')})`
+      ).toEqual(['e-ps-lynx']);
+      expect(chain.sourceNodeIds).toEqual([]);
+    }
+  });
 });
