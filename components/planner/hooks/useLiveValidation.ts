@@ -486,12 +486,18 @@ export function useLiveValidation(
       return sysVoltage;
     };
 
+    const chemistryPairKey = (leftId: string, rightId: string): string =>
+      leftId < rightId ? `${leftId}|${rightId}` : `${rightId}|${leftId}`;
+    const reportedChemistryPairs = new Set<string>();
+    const directSeriesBatteryPairs = new Set<string>();
+
     const actionableBankQuestions = bankModel.questions.filter(
       (question) =>
         question.kind === 'member-count-mismatch' ||
         question.kind === 'declaration-mismatch' ||
         question.kind === 'missing-counts' ||
-        question.kind === 'ambiguous-topology'
+        question.kind === 'ambiguous-topology' ||
+        question.kind === 'mixed-chemistry'
     );
     for (const question of actionableBankQuestions) {
       if (question.kind === 'ambiguous-topology') {
@@ -507,6 +513,28 @@ export function useLiveValidation(
           source: 'Batterie-Inspektor → Batteriebank',
           message:
             'Hinweis: Mehrere Aufbaubatterien sind noch nicht als Bank erklärt. Öffne die Batterie und wähle unter „Batteriebank" die Verschaltung (Parallel, Reihe oder Reihe-Parallel). Bis dahin bleibt eine weitere Batterie unverbunden und die Bank zählt wie ihre schwächste Einzelbatterie.',
+        });
+        continue;
+      }
+      if (question.kind === 'mixed-chemistry') {
+        for (let i = 0; i < question.batteryIds.length; i += 1) {
+          for (let j = i + 1; j < question.batteryIds.length; j += 1) {
+            reportedChemistryPairs.add(chemistryPairKey(question.batteryIds[i]!, question.batteryIds[j]!));
+          }
+        }
+        warnings.push({
+          id: `battery-bank-mixed-chemistry-${question.bankId}`,
+          category: 'safety',
+          type: 'critical',
+          title: 'Batterie-Bank: unterschiedliche Zellchemien gemischt',
+          focusId: question.batteryIds[0],
+          focusType: 'node',
+          ruleId: 'BANK-MIXED-CHEMISTRY',
+          unit: '',
+          source: 'Explizite Angaben am Batteriebank-Modell',
+          remedy:
+            'Batterien unterschiedlicher Zellchemie trennen oder in einer Bank ausschließlich Batterien derselben Chemie verwenden.',
+          message: `Kritisch: ${question.question}`,
         });
         continue;
       }
@@ -613,8 +641,12 @@ export function useLiveValidation(
       const sMinus = edge.sourceHandle?.includes('minus') ?? false;
       const tMinus = edge.targetHandle?.includes('minus') ?? false;
       const isParallel = (sPlus && tPlus) || (sMinus && tMinus);
-      if (!isParallel) return; // plus↔minus = Serienfall, dafür gibt es A3
+      if (!isParallel) {
+        directSeriesBatteryPairs.add(chemistryPairKey(sourceNode.id, targetNode.id));
+        return; // plus↔minus = Serienfall, dafür gibt es A3
+      }
       if (!chemistriesParallelSafe(sourceNode, targetNode)) {
+        reportedChemistryPairs.add(chemistryPairKey(sourceNode.id, targetNode.id));
         warnings.push({
           id: `battery-parallel-chemistry-${edge.id}`,
           category: 'safety',
@@ -649,6 +681,40 @@ export function useLiveValidation(
         });
       }
     });
+
+    // Auch indirekt (z. B. über Sammelschienen) gekoppelte Batterien auf derselben
+    // DC-Spannungsinsel auf inkompatible Chemien prüfen. Bereits über eine direkte
+    // Batterie-Kante oder BANK-MIXED-CHEMISTRY gemeldete Paare werden dedupliziert.
+    for (const island of dcVoltageIslands.islands) {
+      if (island.batteryIds.length < 2) continue;
+      for (let i = 0; i < island.batteryIds.length; i += 1) {
+        const batA = nodeMap.get(island.batteryIds[i]!);
+        if (batA?.type !== 'battery') continue;
+        for (let j = i + 1; j < island.batteryIds.length; j += 1) {
+          const batB = nodeMap.get(island.batteryIds[j]!);
+          if (batB?.type !== 'battery') continue;
+          const pairKey = chemistryPairKey(batA.id, batB.id);
+          if (reportedChemistryPairs.has(pairKey) || directSeriesBatteryPairs.has(pairKey)) continue;
+          if (!chemistriesParallelSafe(batA, batB)) {
+            reportedChemistryPairs.add(pairKey);
+            warnings.push({
+              id: `battery-parallel-chemistry-island-${island.id}-${batA.id}-${batB.id}`,
+              category: 'safety',
+              type: 'critical',
+              title: 'Batterie-Chemien nicht parallel-sicher',
+              focusId: batA.id,
+              focusType: 'node',
+              ruleId: 'AUTO-003-parallel-chemistry',
+              measuredValue: `${nodeField(batA, 'chemistry', '?')} ‖ ${nodeField(batB, 'chemistry', '?')}`,
+              expectedValue: 'identische Chemie (z. B. AGM ‖ AGM)',
+              unit: '',
+              source: 'Modell: Ladeschlussspannungen/Fenster je Chemie (AGM ~14,4–14,7 V, Gel ~14,1–14,4 V)',
+              message: `Kritisch: „${nodeLabel(batA, 'Batterie')}“ (${nodeField(batA, 'chemistry', '?')}) und „${nodeLabel(batB, 'Batterie')}“ (${nodeField(batB, 'chemistry', '?')}) teilen sich eine gemeinsame Gleichspannungs-Insel (z. B. über Sammelschienen). Unterschiedliche Chemien haben unterschiedliche Ladeschlussspannungen — ein Partner wird dauerhaft über- oder unterladen (Sulfatierung/Gasung). Trenne die Batterien (z. B. über einen Ladebooster) oder verwende identische Chemien.`,
+            });
+          }
+        }
+      }
+    }
 
     // --- Rule A6: MPPT-Hüllkurve (NsMp-Topologie, Kalt-Voc, max. PV-Isc, Startspannung, Parallel-Mismatch) ---
     // Vorab: physikalische Plausibilität jedes Solarmoduls prüfen (gespeicherter Isc < Imp).

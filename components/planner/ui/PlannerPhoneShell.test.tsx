@@ -697,14 +697,19 @@ describe('PlannerPhoneShell — Handy-Hülle', () => {
     fireEvent.click(within(sheet).getByTestId('eb-month-12'));
     expect(within(sheet).getByTestId('eb-yield-caption')).toHaveTextContent('0,63 kWh/kWp/Tag');
 
-    // Stabiler Accessible Name „Landstrom“, Zustand über aria-checked
-    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom' });
+    // Sichtbarer Accessible Name inkl. Zustand via aria-labelledby + eigener Slider-Name
+    const shoreSwitch = within(sheet).getByRole('switch', { name: 'Landstrom Aus' });
+    expect(shoreSwitch).toHaveAttribute('aria-labelledby', 'eb-shore-label eb-shore-switch-state');
+    expect(shoreSwitch).not.toHaveAttribute('aria-label');
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'false');
     expect(shoreSwitch).toHaveTextContent('Aus');
+    const shoreSlider = within(sheet).getByRole('slider', { name: 'Landstrom (h/Tag)' });
+    expect(shoreSlider).toBeDisabled();
     fireEvent.click(shoreSwitch);
     expect(shoreSwitch).toHaveAttribute('aria-checked', 'true');
-    expect(within(sheet).getByRole('switch', { name: 'Landstrom' })).toBe(shoreSwitch);
+    expect(within(sheet).getByRole('switch', { name: 'Landstrom Aktiv' })).toBe(shoreSwitch);
     expect(shoreSwitch).toHaveTextContent('Aktiv');
+    expect(shoreSlider).not.toBeDisabled();
 
     fireEvent.click(screen.getByTestId('phone-energy-balance-close'));
     expect(screen.queryByTestId('phone-energy-balance-sheet')).not.toBeInTheDocument();

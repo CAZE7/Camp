@@ -23,7 +23,7 @@ const pinterestDomainVerify = process.env.NEXT_PUBLIC_PINTEREST_DOMAIN_VERIFY?.t
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN),
   title: {
-    default: 'Camper-Ausbau planen: Elektrik, Dach und Heizlast | 12V-Planer',
+    default: '12V-Planer – Camper-Elektrik, 12V-Schaltplan & Elektroplaner',
     template: `%s | ${SITE_NAME}`,
   },
   applicationName: SITE_NAME,
@@ -56,7 +56,7 @@ function siteDescriptionJsonLd() {
         '@id': siteNodeId('website'),
         url: siteUrl('/'),
         name: SITE_NAME,
-        alternateName: ['Elektroplaner Camper', 'elektroplaner-camper.de'],
+        alternateName: ['12v-planer.de', '12V Planer', 'Elektroplaner Camper', 'elektroplaner-camper.de'],
         description:
           'Kostenlose Planungs- und Rechenwerkzeuge für den Camper-Ausbau: 12-V-, 24-V-, 48-V- und 230-V-Schaltplan mit Wechselrichter, Kombi-Wechselrichter/Ladegerät und automatischer Netzvorrangschaltung (ATS), Kabelquerschnitt, Batterie, Solar, Dachbelegung und Heizlast.',
         inLanguage: 'de-DE',

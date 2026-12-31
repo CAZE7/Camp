@@ -1859,4 +1859,82 @@ describe('lib/verify/autoFixPlan', () => {
     expect(plusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(6);
     expect(minusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(6);
   });
+
+  it('behebt VDR-002 auf dem überbudgetierten Wechselrichter-AC-Zweig am Umschalter trotz kurzem Landstrom-Zweig', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        nominalVoltage: 12.8,
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        internalResistance: 5,
+      }),
+      fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+      fixtureNode('inv1', 'inverter', {
+        label: 'Wechselrichter',
+        continuousPower: 3000,
+        efficiency: 90,
+      }),
+      fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+      fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 2300 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-bat-inv-pos', 'bat1', 'plus', 'inv1', 'plus', {
+        crossSection: 70,
+        length: 0.6,
+        fuseSize: 250,
+        fuseType: 'mega',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-inv-neg', 'inv1', 'minus', 'bat1', 'minus', {
+        crossSection: 70,
+        length: 0.6,
+      }),
+      fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 4,
+        length: 1,
+        fuseSize: 16,
+        acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+      }),
+      fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+        edgeDomain: 'AC_230V',
+        crossSection: 1.5,
+        length: 12,
+        fuseSize: 16,
+        acProtection: { characteristic: 'B', poles: 2 },
+      }),
+      fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+        edgeDomain: 'AC_230V',
+        crossSection: 1.5,
+        length: 8,
+        fuseSize: 16,
+        acProtection: { characteristic: 'B', poles: 2 },
+      }),
+    ];
+
+    const initialReport = verifyPlan({ nodes, edges, options: PRACTICE_OPTIONS });
+    const initialVdr2 = initialReport.events.filter(
+      (event) =>
+        event.ruleId === 'VDR-002-voltage-drop-path' &&
+        event.entity.kind === 'node' &&
+        event.entity.id === 'acLoad'
+    );
+    expect(initialVdr2).toHaveLength(1);
+    expect(initialVdr2[0]?.counterexample?.[0]).toBe('Wechselrichter');
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    expect(plan.edgeDiffs.find((diff) => diff.edgeId === 'e-shore-ats')).toBeUndefined();
+    const invFeederDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-inv-ats');
+    expect(invFeederDiff?.proposed.crossSection).toBeGreaterThan(1.5);
+    expect(
+      plan.simulatedReport.events.some(
+        (event) =>
+          event.ruleId === 'VDR-002-voltage-drop-path' &&
+          event.entity.kind === 'node' &&
+          event.entity.id === 'acLoad'
+      )
+    ).toBe(false);
+  });
 });

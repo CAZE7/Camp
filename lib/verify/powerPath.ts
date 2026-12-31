@@ -294,37 +294,49 @@ export function acLineTargetPorts(component: CircuitComponent): PortRef[] {
     .sort((a, b) => a.key.localeCompare(b.key));
 }
 
+export interface SegmentSourceGroups {
+  primarySources: ReadonlySet<string>;
+  converterSources: ReadonlySet<string>;
+}
+
+export type AcSupplyMode = 'shore' | 'inverter';
+
+export interface AcModeVoltageDropPath {
+  mode: AcSupplyMode;
+  sources: ReadonlySet<string>;
+  path: VoltageDropPathResult | null;
+}
+
+function traversalStateKey(portKey: string, lastWasSeries: boolean): string {
+  return `${portKey}|${lastWasSeries ? '1' : '0'}`;
+}
+
 /**
- * Bestimmt die zulässigen Segmentursprünge für `targetPortKey` innerhalb seiner
- * strukturell erreichbaren DC- oder AC-Komponente (über `series`-Kanten und
- * positive `dc`/`solar`- bzw. `line`-`ac`-Leitungen, unabhängig von fehlenden
- * Leitungsmaßen).
- *
- * Primäre Quellen (`SOURCE`) haben Vorrang vor Wandlerausgängen, damit ein
- * parallel angeschlossenes Ladegerät oder ein Wechselrichter an einem
- * Umschalter eine fehlerhafte/unvollständige Primärzuleitung (Batterie bzw.
- * Landstrom) nicht überbrückt. Wandler-Eingänge (`role: 'target'`) werden
- * niemals als Quelle angesetzt. Nur wenn das Segment keine primäre Quelle
- * enthält, fallen passende Wandlerausgänge (`role: 'source'`) als
- * Segmentursprung ein.
+ * Bestimmt die strukturell erreichbaren primären Quellen (`SOURCE`) und
+ * Wandlerausgänge (`CONVERTER` mit `role: 'source'`) für `targetPortKey`
+ * getrennt, ohne zwei aufeinanderfolgende bauteilinterne `series`-Kanten zu
+ * begehen (verhindert transitive Überbrückung eines verriegelten Umschalters
+ * über `ac_shore_in → ac_out → ac_inv_in`).
  */
-export function selectSegmentSources(
+export function selectSegmentSourceGroups(
   context: PassContext,
   portGraph: PortGraph,
   targetPortKey: string
-): ReadonlySet<string> {
+): SegmentSourceGroups {
   const targetPort = portGraph.ports.get(targetPortKey);
   const isAcSegment = targetPort?.domain === 'AC_LV';
   const primarySources = new Set<string>();
   const converterSources = new Set<string>();
-  const seen = new Set<string>([targetPortKey]);
-  const queue: string[] = [targetPortKey];
+  const seen = new Set<string>([traversalStateKey(targetPortKey, false)]);
+  const queue: Array<{ key: string; lastWasSeries: boolean }> = [
+    { key: targetPortKey, lastWasSeries: false },
+  ];
 
   while (queue.length > 0) {
     const current = queue.shift();
     if (!current) continue;
 
-    const port = portGraph.ports.get(current);
+    const port = portGraph.ports.get(current.key);
     if (isAcSegment) {
       if (port && port.domain === 'AC_LV' && port.polarity === 'line') {
         const component = context.graph.components.get(port.nodeId);
@@ -352,9 +364,12 @@ export function selectSegmentSources(
       }
     }
 
-    for (const edge of portGraph.adjacency.get(current) ?? []) {
-      if (seen.has(edge.to)) continue;
-      if (edge.kind !== 'series') {
+    for (const edge of portGraph.adjacency.get(current.key) ?? []) {
+      let nextLastWasSeries: boolean;
+      if (edge.kind === 'series') {
+        if (current.lastWasSeries) continue;
+        nextLastWasSeries = true;
+      } else {
         if (edge.kind !== 'cable' || !edge.cableId) continue;
         const cable = context.graph.cableById.get(edge.cableId);
         if (!cable) continue;
@@ -365,61 +380,98 @@ export function selectSegmentSources(
           if (cable.carrier !== 'dc' && cable.carrier !== 'solar') continue;
           if (cable.from.polarity !== 'positive' || cable.to.polarity !== 'positive') continue;
         }
+        nextLastWasSeries = false;
       }
-      seen.add(edge.to);
-      queue.push(edge.to);
+      const nextState = traversalStateKey(edge.to, nextLastWasSeries);
+      if (seen.has(nextState)) continue;
+      seen.add(nextState);
+      queue.push({ key: edge.to, lastWasSeries: nextLastWasSeries });
     }
   }
 
+  return { primarySources, converterSources };
+}
+
+/**
+ * Bestimmt die zulässigen Segmentursprünge für `targetPortKey` innerhalb seiner
+ * strukturell erreichbaren DC- oder AC-Komponente (über `series`-Kanten und
+ * positive `dc`/`solar`- bzw. `line`-`ac`-Leitungen, unabhängig von fehlenden
+ * Leitungsmaßen).
+ *
+ * Primäre Quellen (`SOURCE`) haben Vorrang vor Wandlerausgängen, damit ein
+ * parallel angeschlossenes Ladegerät eine fehlerhafte/unvollständige
+ * Primärzuleitung (Batterie) nicht überbrückt. Wandler-Eingänge (`role: 'target'`)
+ * werden niemals als Quelle angesetzt. Nur wenn das Segment keine primäre Quelle
+ * enthält, fallen passende Wandlerausgänge (`role: 'source'`) als
+ * Segmentursprung ein.
+ */
+export function selectSegmentSources(
+  context: PassContext,
+  portGraph: PortGraph,
+  targetPortKey: string
+): ReadonlySet<string> {
+  const { primarySources, converterSources } = selectSegmentSourceGroups(context, portGraph, targetPortKey);
   return primarySources.size > 0 ? primarySources : converterSources;
 }
 
 /**
- * Günstigster Pfad (kleinster ΔU) von irgendeinem Segmentursprung zu einem
- * Ziel-Port. Nur Leitungen mit vollständigen Daten sind traversierbar — ein
- * Kabel mit Datenlücke macht den Pfad UNPROVABLE, nicht »kurz«.
+ * Günstigster Pfad (kleinster ΔU) von einem expliziten oder automatisch
+ * gewählten Quellensatz zu einem Ziel-Port. Nur Leitungen mit vollständigen
+ * Daten sind traversierbar — ein Kabel mit Datenlücke macht den Pfad
+ * UNPROVABLE, nicht »kurz«. Zwei aufeinanderfolgende `series`-Kanten sind
+ * gesperrt, sodass verriegelte Umschalter niemals transitiv überbrückt werden.
  */
 function bestPathTo(
   context: PassContext,
   portGraph: PortGraph,
-  targetPortKey: string
+  targetPortKey: string,
+  explicitSources?: ReadonlySet<string>
 ): VoltageDropPathResult | null {
   // Versorgungspfad = PLUSpotential (DC) bzw. Außenleiter L (AC) von der
-  // primären Quelle (bzw. in einem reinen Wandlersegment vom Wandlerausgang)
-  // bis zur Last; Wandler-Eingänge wirken niemals als Quelle. Der Rückweg
-  // steckt im Round-Trip-Faktor 2 von `dropOfCable` — ein Pfad über Minus-/
-  // Neutral- oder Masseleitungen würde ihn doppelt zählen.
+  // primären Quelle (bzw. in einem reinen Wandlersegment oder AC-Inselmodus
+  // vom Wandlerausgang) bis zur Last; Wandler-Eingänge wirken niemals als
+  // Quelle. Der Rückweg steckt im Round-Trip-Faktor 2 von `dropOfCable` — ein
+  // Pfad über Minus-/Neutral- oder Masseleitungen würde ihn doppelt zählen.
   const isAcSegment = portGraph.ports.get(targetPortKey)?.domain === 'AC_LV';
-  const sources = selectSegmentSources(context, portGraph, targetPortKey);
+  const sources = explicitSources ?? selectSegmentSources(context, portGraph, targetPortKey);
   if (sources.size === 0) return null;
 
   const best = new Map<string, number>();
   // Auch bauteilinterne Durchführungen (kind 'series') werden als Schritt
   // festgehalten, damit die Rückverfolgung den GESAMTEN Pfad rekonstruiert und
   // nicht am ersten Zwischenknoten abbricht.
-  const previous = new Map<string, { from: string; cable: CableModel | null; percent: number }>();
+  const previous = new Map<string, { fromState: string; cable: CableModel | null; percent: number }>();
   const done = new Set<string>();
-  const frontier: Array<{ key: string; cost: number }> = [];
+  const frontier: Array<{ key: string; lastWasSeries: boolean; state: string; cost: number }> = [];
   for (const key of [...sources].sort((a, b) => a.localeCompare(b))) {
-    best.set(key, 0);
-    frontier.push({ key, cost: 0 });
+    const state = traversalStateKey(key, false);
+    best.set(state, 0);
+    frontier.push({ key, lastWasSeries: false, state, cost: 0 });
   }
 
+  let targetState: string | null = null;
+
   while (frontier.length > 0) {
-    frontier.sort((a, b) => (a.cost === b.cost ? a.key.localeCompare(b.key) : a.cost - b.cost));
+    frontier.sort((a, b) => (a.cost === b.cost ? a.state.localeCompare(b.state) : a.cost - b.cost));
     const current = frontier.shift();
-    if (!current || done.has(current.key)) continue;
-    done.add(current.key);
-    if (current.key === targetPortKey) break;
+    if (!current || done.has(current.state)) continue;
+    done.add(current.state);
+    if (current.key === targetPortKey) {
+      targetState = current.state;
+      break;
+    }
 
     for (const edge of portGraph.adjacency.get(current.key) ?? []) {
       let nextKey: string;
+      let nextLastWasSeries: boolean;
       let added = 0;
       let usedCable: CableModel | null = null;
       if (edge.kind === 'series') {
+        if (current.lastWasSeries) continue;
         nextKey = edge.to;
+        nextLastWasSeries = true;
       } else {
-        if (!edge.cableId) continue;
+        if (edge.kind !== 'cable' || !edge.cableId) continue;
         const cable = context.graph.cableById.get(edge.cableId);
         if (!cable) continue;
         if (isAcSegment) {
@@ -432,46 +484,102 @@ function bestPathTo(
         const drop = dropOfCable(context, cable);
         if (drop === null) continue; // Datenlücke: Kante ist nicht traversierbar
         nextKey = edge.to;
+        nextLastWasSeries = false;
         added = drop.percent;
         usedCable = cable;
       }
-      if (done.has(nextKey)) continue;
+      const nextState = traversalStateKey(nextKey, nextLastWasSeries);
+      if (done.has(nextState)) continue;
       const candidate = current.cost + added;
-      const known = best.get(nextKey);
+      const known = best.get(nextState);
       if (known === undefined || candidate < known - 1e-12) {
-        best.set(nextKey, candidate);
-        previous.set(nextKey, { from: current.key, cable: usedCable, percent: added });
-        frontier.push({ key: nextKey, cost: candidate });
+        best.set(nextState, candidate);
+        previous.set(nextState, { fromState: current.state, cable: usedCable, percent: added });
+        frontier.push({ key: nextKey, lastWasSeries: nextLastWasSeries, state: nextState, cost: candidate });
       }
     }
   }
 
-  if (!best.has(targetPortKey)) return null;
+  if (targetState === null) return null;
   const steps: VoltageDropPathStep[] = [];
-  let cursor = targetPortKey;
+  let cursor = targetState;
   while (previous.has(cursor)) {
     const step = previous.get(cursor);
     if (!step) break;
     if (step.cable) steps.unshift({ cable: step.cable, dropPercent: step.percent });
-    cursor = step.from;
+    cursor = step.fromState;
   }
-  return { steps, totalPercent: best.get(targetPortKey) ?? 0 };
+  return { steps, totalPercent: best.get(targetState) ?? 0 };
 }
 
 function findLowestDropPathForPorts(
   context: PassContext,
   portGraph: PortGraph,
-  targetPorts: readonly PortRef[]
+  targetPorts: readonly PortRef[],
+  explicitSources?: ReadonlySet<string>
 ): VoltageDropPathResult | null {
   let best: VoltageDropPathResult | null = null;
   for (const port of targetPorts) {
-    const candidate = bestPathTo(context, portGraph, port.key);
+    const candidate = bestPathTo(context, portGraph, port.key, explicitSources);
     if (!candidate) continue;
     if (!best || candidate.totalPercent < best.totalPercent - 1e-12) {
       best = candidate;
     }
   }
   return best;
+}
+
+function evaluateAcModePathsForPorts(
+  context: PassContext,
+  portGraph: PortGraph,
+  targetPorts: readonly PortRef[]
+): AcModeVoltageDropPath[] {
+  const primarySources = new Set<string>();
+  const converterSources = new Set<string>();
+  for (const port of targetPorts) {
+    const groups = selectSegmentSourceGroups(context, portGraph, port.key);
+    for (const key of groups.primarySources) primarySources.add(key);
+    for (const key of groups.converterSources) converterSources.add(key);
+  }
+
+  const results: AcModeVoltageDropPath[] = [];
+  if (primarySources.size > 0) {
+    results.push({
+      mode: 'shore',
+      sources: primarySources,
+      path: findLowestDropPathForPorts(context, portGraph, targetPorts, primarySources),
+    });
+  }
+  if (converterSources.size > 0) {
+    results.push({
+      mode: 'inverter',
+      sources: converterSources,
+      path: findLowestDropPathForPorts(context, portGraph, targetPorts, converterSources),
+    });
+  }
+  return results;
+}
+
+/**
+ * Ermittelt alle auswertbaren AC-Versorgungsbetriebsarten (`shore` / `inverter`)
+ * zu einer Komponente über ihre zulässigen AC-Außenleiter-Ziel-Ports
+ * (`acLineTargetPorts`).
+ *
+ * Landstrom- (`SOURCE`) und Wechselrichter-Betriebsarten (`CONVERTER`) werden
+ * getrennt ausgewertet, sodass an einem verriegelten Umschalter kein kurzer
+ * Zweig einen überbudgetierten oder unvollständigen zweiten Zweig verdeckt.
+ */
+export function findAcModePathsToComponent(
+  context: PassContext,
+  portGraph: PortGraph,
+  nodeId: string
+): AcModeVoltageDropPath[] {
+  const component = context.graph.components.get(nodeId);
+  if (!component) return [];
+  const targetPorts = acLineTargetPorts(component);
+  if (targetPorts.length === 0) return [];
+
+  return evaluateAcModePathsForPorts(context, portGraph, targetPorts);
 }
 
 /**
@@ -505,6 +613,21 @@ export function findLowestDropPathToComponent(
   return findLowestDropPathForPorts(context, portGraph, targetPorts);
 }
 
+function sourceLabelsForPortKeys(
+  context: PassContext,
+  portGraph: PortGraph,
+  sourcePortKeys: ReadonlySet<string>
+): string[] {
+  return [
+    ...new Set(
+      [...sourcePortKeys]
+        .map((portKey) => portGraph.ports.get(portKey)?.nodeId)
+        .filter((nodeId): nodeId is string => nodeId !== undefined)
+        .map((nodeId) => labelOfNode(context.graph, nodeId))
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+}
+
 export function checkVoltageDropPath(context: PassContext): CheckResult {
   const ruleId = 'VDR-002-voltage-drop-path' as const;
   const events: AuditEvent[] = [];
@@ -516,102 +639,124 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
     .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   if (loads.length === 0) return passedCheck(ruleId, 0);
 
-  for (const load of loads) {
+  const emitPathFindings = (
+    load: CircuitComponent,
+    carrier: 'ac' | undefined,
+    best: VoltageDropPathResult | null,
+    modeSuffix: string,
+    unverifiableCounterexample?: readonly string[]
+  ): void => {
     const entity = { kind: 'node' as const, id: load.nodeId };
     const label = labelOfNode(context.graph, load.nodeId);
     const isConverter = load.behavior.kind === 'CONVERTER';
     const subject = isConverter ? 'Wandler' : 'Verbraucher';
 
+    if (!best) {
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          kind: 'UNVERIFIABLE',
+          message: `${subject} ${label}${modeSuffix}: kein vollständig bekannter Versorgungspfad — mindestens eine Leitung auf dem Weg hat keine Länge/keinen Querschnitt/keinen Strom.`,
+          autoFixRemedy: isConverter
+            ? 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Wandler vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.'
+            : 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Verbraucher vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.',
+          ...(unverifiableCounterexample ? { counterexample: unverifiableCounterexample } : {}),
+        })
+      );
+      return;
+    }
+
+    if (best.steps.length === 0) return; // Verbraucher sitzt direkt an der Quelle: kein Pfadbudget
+    evaluated += 1;
+    const loadClass = loadClassAt(context.graph, load.nodeId);
+    const budget = voltageDropBudgetPercent(loadClass, carrier);
+    if (best.totalPercent > budget + 1e-9) {
+      const path = [
+        labelOfNode(context.graph, best.steps[0]?.cable.from.nodeId ?? load.nodeId),
+        ...best.steps.map((step) => labelOfNode(context.graph, step.cable.to.nodeId)),
+      ];
+      const allAtMaxCrossSection = best.steps.every(
+        (step) => step.cable.crossSectionMm2 !== null && step.cable.crossSectionMm2 >= 70
+      );
+      events.push(
+        auditEvent({
+          ruleId,
+          entity,
+          severity: severityForDrop(best.totalPercent),
+          calculatedValue: best.totalPercent,
+          allowedLimit: budget,
+          unit: '%',
+          message: `${subject} ${label}${modeSuffix}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
+          autoFixRemedy: allAtMaxCrossSection
+            ? 'Maximaler Standardquerschnitt 70 mm² auf dem Pfad reicht nicht aus — bitte kürzere Leitung wählen, Sammelschiene näher platzieren oder eine höhere Systemspannung (24 V / 48 V) einsetzen.'
+            : `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
+                .slice()
+                .sort((a, b) => b.dropPercent - a.dropPercent)
+                .map((step) => step.cable.edgeId)
+                .join(
+                  ', '
+                )}) ODER Leitungsweg verkürzen ODER Sammelschiene näher platzieren ODER Last reduzieren.`,
+          // BEFUND T-2: Der Pfadwert ist die Summe der Einzelbeiträge; der
+          // Rechenweg je Kante steht daneben, damit die Summe nachprüfbar ist.
+          details: {
+            voltageDropTrace: {
+              // Der Pfadwert ist eine Summe; die Einzelwerte stehen daneben,
+              // damit die Summe nachvollziehbar bleibt (Betriebsstrom,
+              // Leitungslänge) bzw. der engste Querschnitt als Engstelle
+              // benannt ist. `nominalV` ist die Bezugsspannung des
+              // Verbrauchers; ΔU ergibt sich aus Prozent × U_n.
+              currentA: best.steps.reduce((sum, step) => sum + (step.cable.currentA ?? 0), 0),
+              lengthM: best.steps.reduce((sum, step) => sum + (step.cable.lengthM ?? 0), 0),
+              crossSectionMm2: best.steps.reduce(
+                (min, step) => Math.min(min, step.cable.crossSectionMm2 ?? Number.POSITIVE_INFINITY),
+                Number.POSITIVE_INFINITY
+              ),
+              currentPathFactor: 2,
+              resistivityOhmMm2PerM: copperResistivityAt(context.options.voltageDropTemperatureC),
+              conductorTemperatureC: context.options.voltageDropTemperatureC,
+              dropV:
+                (best.totalPercent *
+                  nominalVoltageOfCable(best.steps[0]!.cable, context.graph.systemVoltageV)) /
+                100,
+              nominalV: nominalVoltageOfCable(best.steps[0]!.cable, context.graph.systemVoltageV),
+              lengthIsAssumption: best.steps.some((step) => step.cable.lengthIsAssumption === true),
+            },
+          },
+          counterexample: path,
+        })
+      );
+    }
+  };
+
+  for (const load of loads) {
     // Kombi-Wechselrichter, Powerstations und Elektroblocks können sowohl
     // DC_ELV- als auch AC_LV-Eingänge besitzen — jede verbundene Domäne wird
     // getrennt mit ihrem eigenen Budget geprüft, ohne DC- und AC-Kanten zu mischen.
-    const domainTargets: ReadonlyArray<{
-      carrier: 'ac' | undefined;
-      ports: PortRef[];
-    }> = [
-      { carrier: undefined, ports: dcPositiveTargetPorts(load) },
-      { carrier: 'ac', ports: acLineTargetPorts(load) },
-    ];
+    const dcPorts = dcPositiveTargetPorts(load);
+    if (dcPorts.length > 0) {
+      const bestDc = findLowestDropPathForPorts(context, portGraph, dcPorts);
+      emitPathFindings(load, undefined, bestDc, '');
+    }
 
-    for (const { carrier, ports } of domainTargets) {
-      if (ports.length === 0) continue;
-
-      const best = findLowestDropPathForPorts(context, portGraph, ports);
-
-      if (!best) {
-        events.push(
-          auditEvent({
-            ruleId,
-            entity,
-            kind: 'UNVERIFIABLE',
-            message: `${subject} ${label}: kein vollständig bekannter Versorgungspfad — mindestens eine Leitung auf dem Weg hat keine Länge/keinen Querschnitt/keinen Strom.`,
-            autoFixRemedy: isConverter
-              ? 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Wandler vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.'
-              : 'Längen und Querschnitte der Leitungen auf dem Weg von der Quelle zum Verbraucher vervollständigen; erst dann ist der kumulierte Spannungsfall prüfbar.',
-          })
-        );
-        continue;
-      }
-
-      if (best.steps.length === 0) continue; // Verbraucher sitzt direkt an der Quelle: kein Pfadbudget
-      evaluated += 1;
-      const loadClass = loadClassAt(context.graph, load.nodeId);
-      const budget = voltageDropBudgetPercent(loadClass, carrier);
-      if (best.totalPercent > budget + 1e-9) {
-        const path = [
-          labelOfNode(context.graph, best.steps[0]?.cable.from.nodeId ?? load.nodeId),
-          ...best.steps.map((step) => labelOfNode(context.graph, step.cable.to.nodeId)),
-        ];
-        const allAtMaxCrossSection = best.steps.every(
-          (step) => step.cable.crossSectionMm2 !== null && step.cable.crossSectionMm2 >= 70
-        );
-        events.push(
-          auditEvent({
-            ruleId,
-            entity,
-            severity: severityForDrop(best.totalPercent),
-            calculatedValue: best.totalPercent,
-            allowedLimit: budget,
-            unit: '%',
-            message: `${subject} ${label}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
-            autoFixRemedy: allAtMaxCrossSection
-              ? 'Maximaler Standardquerschnitt 70 mm² auf dem Pfad reicht nicht aus — bitte kürzere Leitung wählen, Sammelschiene näher platzieren oder eine höhere Systemspannung (24 V / 48 V) einsetzen.'
-              : `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
-                  .slice()
-                  .sort((a, b) => b.dropPercent - a.dropPercent)
-                  .map((step) => step.cable.edgeId)
-                  .join(
-                    ', '
-                  )}) ODER Leitungsweg verkürzen ODER Sammelschiene näher platzieren ODER Last reduzieren.`,
-            // BEFUND T-2: Der Pfadwert ist die Summe der Einzelbeiträge; der
-            // Rechenweg je Kante steht daneben, damit die Summe nachprüfbar ist.
-            details: {
-              voltageDropTrace: {
-                // Der Pfadwert ist eine Summe; die Einzelwerte stehen daneben,
-                // damit die Summe nachvollziehbar bleibt (Betriebsstrom,
-                // Leitungslänge) bzw. der engste Querschnitt als Engstelle
-                // benannt ist. `nominalV` ist die Bezugsspannung des
-                // Verbrauchers; ΔU ergibt sich aus Prozent × U_n.
-                currentA: best.steps.reduce((sum, step) => sum + (step.cable.currentA ?? 0), 0),
-                lengthM: best.steps.reduce((sum, step) => sum + (step.cable.lengthM ?? 0), 0),
-                crossSectionMm2: best.steps.reduce(
-                  (min, step) => Math.min(min, step.cable.crossSectionMm2 ?? Number.POSITIVE_INFINITY),
-                  Number.POSITIVE_INFINITY
-                ),
-                currentPathFactor: 2,
-                resistivityOhmMm2PerM: copperResistivityAt(context.options.voltageDropTemperatureC),
-                conductorTemperatureC: context.options.voltageDropTemperatureC,
-                dropV:
-                  (best.totalPercent *
-                    nominalVoltageOfCable(best.steps[0]!.cable, context.graph.systemVoltageV)) /
-                  100,
-                nominalV: nominalVoltageOfCable(best.steps[0]!.cable, context.graph.systemVoltageV),
-                lengthIsAssumption: best.steps.some((step) => step.cable.lengthIsAssumption === true),
-              },
-            },
-            counterexample: path,
-          })
-        );
+    const acPorts = acLineTargetPorts(load);
+    if (acPorts.length > 0) {
+      const acModePaths = evaluateAcModePathsForPorts(context, portGraph, acPorts);
+      if (acModePaths.length === 0) {
+        emitPathFindings(load, 'ac', null, '');
+      } else {
+        const label = labelOfNode(context.graph, load.nodeId);
+        for (const modeEntry of acModePaths) {
+          const modeSuffix =
+            acModePaths.length > 1
+              ? modeEntry.mode === 'shore'
+                ? ' (Landstrombetrieb)'
+                : ' (Wechselrichterbetrieb)'
+              : '';
+          const sourceLabels = sourceLabelsForPortKeys(context, portGraph, modeEntry.sources);
+          const unverifiableCounterexample = sourceLabels.length > 0 ? [...sourceLabels, label] : undefined;
+          emitPathFindings(load, 'ac', modeEntry.path, modeSuffix, unverifiableCounterexample);
+        }
       }
     }
   }

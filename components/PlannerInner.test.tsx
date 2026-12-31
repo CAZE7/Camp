@@ -8,6 +8,7 @@ import {
   resetSaveFailure,
 } from '../store/storage';
 import { useProjectLibraryStore } from '../store/useProjectLibraryStore';
+import { OPEN_CANVAS_SEARCH_EVENT } from './planner/utils/canvasSearch';
 import { saveFailureNotice } from './planner/utils/saveFailureText';
 
 vi.mock('next/dynamic', async () => {
@@ -1438,6 +1439,34 @@ describe('PlannerInner — Duplizieren und Kopieren/Einfügen per Tastatur', () 
     }
   });
 
+  it('verlässt den Fokusmodus mit Escape direkt, wenn der Kabelplan in Wasser- oder Stromkreis-Ansicht nicht anwendbar ist', () => {
+    try {
+      render(<PlannerInner />);
+
+      for (const override of [
+        { viewMode: 'water', planView: 'detail' },
+        { viewMode: 'electric', planView: 'circuits' },
+      ] as const) {
+        setFocusMode.mockClear();
+        setKabelplanOpen.mockClear();
+        plannerState.focusMode = true;
+        plannerState.isKabelplanOpen = true;
+        plannerState.viewMode = override.viewMode;
+        plannerState.planView = override.planView;
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+
+        expect(setFocusMode).toHaveBeenCalledWith(false);
+        expect(setKabelplanOpen).not.toHaveBeenCalled();
+      }
+    } finally {
+      plannerState.focusMode = false;
+      plannerState.isKabelplanOpen = false;
+      plannerState.viewMode = 'electric';
+      plannerState.planView = 'detail';
+    }
+  });
+
   it('verankert den Fokusmodus-Ausstieg im Arbeitsbereich (planner-workspace)', () => {
     plannerState.focusMode = true;
     try {
@@ -2087,7 +2116,21 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
 
-    // Zweites Escape auf der Zeichenfläche hebt die Auswahl auf.
+    // Auf der weiterhin aktiven Bauteile-Ansicht bleibt die Zeichenfläche inert —
+    // Escape darf dort keine verdeckte Canvas-Auswahl aufheben.
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    expect(clearSelection).not.toHaveBeenCalled();
+    expect(setSelectedNodes).not.toHaveBeenCalled();
+    expect(setSelectedEdges).not.toHaveBeenCalled();
+
+    // Erst nach Wechsel auf den Schaltplan (aktive Zeichenfläche) hebt Escape die Auswahl auf.
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
     act(() => {
       document.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
@@ -2123,5 +2166,391 @@ describe('PlannerInner — Handy-Blätter Escape-Priorität (useDismissableLayer
     expect(clearSelection).not.toHaveBeenCalled();
     expect(setSelectedNodes).not.toHaveBeenCalled();
     expect(setSelectedEdges).not.toHaveBeenCalled();
+  });
+
+  it('blockiert globale Canvas-Tastenkürzel und Escape-Auswahlaufhebung solange die Handy-Zeichenfläche inert ist', () => {
+    const onOpenSearch = vi.fn();
+    const onSaveEvent = vi.fn();
+    window.addEventListener(OPEN_CANVAS_SEARCH_EVENT, onOpenSearch);
+    window.addEventListener('planner-save', onSaveEvent);
+
+    const assertShortcutsBlocked = () => {
+      vi.clearAllMocks();
+      onOpenSearch.mockClear();
+      onSaveEvent.mockClear();
+
+      const shortcuts: KeyboardEventInit[] = [
+        { key: 'f', ctrlKey: true, cancelable: true },
+        { key: 'z', ctrlKey: true, cancelable: true },
+        { key: 'y', ctrlKey: true, cancelable: true },
+        { key: 's', ctrlKey: true, cancelable: true },
+        { key: 'd', ctrlKey: true, cancelable: true },
+        { key: 'c', ctrlKey: true, cancelable: true },
+        { key: 'v', ctrlKey: true, cancelable: true },
+        { key: 'Delete', cancelable: true },
+        { key: 'Backspace', cancelable: true },
+      ];
+
+      for (const init of shortcuts) {
+        const event = new KeyboardEvent('keydown', init);
+        document.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+
+      expect(onOpenSearch).not.toHaveBeenCalled();
+      expect(onSaveEvent).not.toHaveBeenCalled();
+      expect(plannerState.undo).not.toHaveBeenCalled();
+      expect(plannerState.redo).not.toHaveBeenCalled();
+      expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+      expect(plannerState.copySelected).not.toHaveBeenCalled();
+      expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+      expect(plannerState.deleteSelected).not.toHaveBeenCalled();
+    };
+
+    try {
+      const { rerender } = render(<PlannerInner />);
+
+      // 1. Nicht-Canvas-Handy-Ansichten (bauteile / pruefung / mehr)
+      for (const tabName of ['bauteile', 'pruefung', 'mehr'] as const) {
+        fireEvent.click(screen.getByRole('button', { name: tabName }));
+        expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+        assertShortcutsBlocked();
+
+        const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+        document.dispatchEvent(escEvent);
+        expect(clearSelection).not.toHaveBeenCalled();
+        expect(setSelectedNodes).not.toHaveBeenCalled();
+        expect(setSelectedEdges).not.toHaveBeenCalled();
+        expect(setInspectorOpen).not.toHaveBeenCalled();
+      }
+
+      // 2. Katalog-Blatt auf dem Handy
+      fireEvent.click(screen.getByRole('button', { name: 'bauteile' }));
+      fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      assertShortcutsBlocked();
+
+      // 3. Eigenschaften-Blatt auf dem Handy
+      fireEvent.click(screen.getByRole('button', { name: 'bauteile' }));
+      fireEvent.click(screen.getByTestId('mock-phone-open-detail'));
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      assertShortcutsBlocked();
+
+      // 4. Fachwissen-Blatt auf dem Handy
+      fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+      fireEvent.click(screen.getByTestId('mock-open-expert'));
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      assertShortcutsBlocked();
+
+      // 5. Mobiles Kabelplan-Blatt: Canvas-Kürzel bleiben blockiert, Escape schließt aber den Kabelplan.
+      fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+      plannerState.isKabelplanOpen = true;
+      rerender(<PlannerInner />);
+      expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+      assertShortcutsBlocked();
+
+      const kabelplanEsc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      document.dispatchEvent(kabelplanEsc);
+      expect(kabelplanEsc.defaultPrevented).toBe(true);
+      expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+      expect(clearSelection).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      plannerState.isKabelplanOpen = false;
+      rerender(<PlannerInner />);
+
+      // 6. Aktiver Schaltplan ohne Blatt: alle globalen Canvas-Kürzel funktionieren wieder normal.
+      expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+      vi.clearAllMocks();
+      onOpenSearch.mockClear();
+      onSaveEvent.mockClear();
+
+      const findEvent = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+      act(() => {
+        document.dispatchEvent(findEvent);
+      });
+      expect(findEvent.defaultPrevented).toBe(true);
+      expect(onOpenSearch).toHaveBeenCalledTimes(1);
+
+      const undoEvent = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(undoEvent);
+      expect(undoEvent.defaultPrevented).toBe(true);
+      expect(plannerState.undo).toHaveBeenCalledTimes(1);
+
+      const redoEvent = new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(redoEvent);
+      expect(redoEvent.defaultPrevented).toBe(true);
+      expect(plannerState.redo).toHaveBeenCalledTimes(1);
+
+      const saveEvent = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(saveEvent);
+      expect(saveEvent.defaultPrevented).toBe(true);
+      expect(onSaveEvent).toHaveBeenCalledTimes(1);
+
+      const dupEvent = new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(dupEvent);
+      expect(dupEvent.defaultPrevented).toBe(true);
+      expect(plannerState.duplicateSelected).toHaveBeenCalledTimes(1);
+
+      const copyEvent = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(copyEvent);
+      expect(copyEvent.defaultPrevented).toBe(true);
+      expect(plannerState.copySelected).toHaveBeenCalledTimes(1);
+
+      const pasteEvent = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, cancelable: true });
+      document.dispatchEvent(pasteEvent);
+      expect(pasteEvent.defaultPrevented).toBe(true);
+      expect(plannerState.pasteClipboard).toHaveBeenCalledTimes(1);
+
+      const delEvent = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true });
+      act(() => {
+        document.dispatchEvent(delEvent);
+      });
+      expect(delEvent.defaultPrevented).toBe(true);
+    } finally {
+      plannerState.isKabelplanOpen = false;
+      window.removeEventListener(OPEN_CANVAS_SEARCH_EVENT, onOpenSearch);
+      window.removeEventListener('planner-save', onSaveEvent);
+    }
+  });
+});
+
+describe('PlannerInner — Canvas-Shortcuts bei inerter Zeichenfläche und Escape-Reihenfolge', () => {
+  const dispatchAllCanvasShortcuts = () => {
+    const saveListener = vi.fn();
+    window.addEventListener('planner-save', saveListener);
+    try {
+      const ctrlF = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+      const ctrlZ = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true });
+      const ctrlShiftZ = new KeyboardEvent('keydown', {
+        key: 'z',
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+      const ctrlY = new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true });
+      const ctrlS = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      const ctrlD = new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, cancelable: true });
+      const ctrlC = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true });
+      const ctrlV = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, cancelable: true });
+      const del = new KeyboardEvent('keydown', { key: 'Delete', cancelable: true });
+      const backspace = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
+
+      act(() => {
+        for (const ev of [ctrlF, ctrlZ, ctrlShiftZ, ctrlY, ctrlS, ctrlD, ctrlC, ctrlV, del, backspace]) {
+          document.dispatchEvent(ev);
+        }
+      });
+
+      return { ctrlF, saveListener };
+    } finally {
+      window.removeEventListener('planner-save', saveListener);
+    }
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewportMock.phone = false;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.calculatedSolarWatts = 0;
+    onboardingMock.sizingHandoff = {};
+    plannerState.viewMode = 'electric';
+    plannerState.planView = 'detail';
+    plannerState.lastCanvasView = 'detail';
+    plannerState.readOnlyShare = false;
+    plannerState.isInspectorOpen = false;
+    plannerState.isSidebarOpen = false;
+    plannerState.isKabelplanOpen = false;
+    plannerState.focusMode = false;
+    plannerState.canUndo = true;
+    plannerState.canRedo = true;
+    plannerState.selectedNodes = [{ id: 'bat-1' }];
+    plannerState.selectedEdges = [{ id: 'e-1' }];
+    plannerState.nodes = [{ id: 'bat-1' }];
+    plannerState.edges = [{ id: 'e-1' }];
+    plannerState.clipboardNodes = [{ id: 'bat-1' }];
+    plannerState.clipboardDomain = 'electric';
+  });
+
+  afterEach(() => {
+    viewportMock.phone = false;
+    plannerState.isKabelplanOpen = false;
+    plannerState.focusMode = false;
+  });
+
+  it.each(['bauteile', 'pruefung', 'mehr'] as const)(
+    'blockiert alle Canvas-Shortcuts und Escape-Auswahlaufhebung auf der Handy-Ansicht „%s“',
+    (view) => {
+      viewportMock.phone = true;
+      render(<PlannerInner />);
+
+      if (view !== 'bauteile') {
+        fireEvent.click(screen.getByRole('button', { name: view }));
+      }
+
+      const canvasSurface = screen.getByTestId('planner-canvas-surface');
+      expect(canvasSurface).toHaveAttribute('inert');
+      expect(canvasSurface).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByTestId('planner-phone-header')).not.toHaveAttribute('inert');
+      expect(screen.getByTestId('planner-phone-nav')).not.toHaveAttribute('inert');
+
+      setSelectedNodes.mockClear();
+      setSelectedEdges.mockClear();
+      clearSelection.mockClear();
+      setInspectorOpen.mockClear();
+
+      const { ctrlF, saveListener } = dispatchAllCanvasShortcuts();
+
+      expect(ctrlF.defaultPrevented).toBe(false);
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+      expect(plannerState.undo).not.toHaveBeenCalled();
+      expect(plannerState.redo).not.toHaveBeenCalled();
+      expect(saveListener).not.toHaveBeenCalled();
+      expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+      expect(plannerState.copySelected).not.toHaveBeenCalled();
+      expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+      expect(clearSelection).not.toHaveBeenCalled();
+      expect(setSelectedNodes).not.toHaveBeenCalled();
+      expect(setSelectedEdges).not.toHaveBeenCalled();
+    }
+  );
+
+  it('blockiert Canvas-Shortcuts über offenen Handy-Blättern (Katalog, Detail, Fachwissen, Kabelplan)', () => {
+    viewportMock.phone = true;
+    const { rerender } = render(<PlannerInner />);
+
+    // 1. Katalog-Blatt
+    fireEvent.click(screen.getByTestId('mock-phone-open-catalog'));
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    let result = dispatchAllCanvasShortcuts();
+    expect(result.ctrlF.defaultPrevented).toBe(false);
+    expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+    expect(plannerState.undo).not.toHaveBeenCalled();
+    expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+    expect(result.saveListener).not.toHaveBeenCalled();
+
+    // 2. Detail-Blatt (Inspector)
+    fireEvent.click(screen.getByRole('button', { name: 'bauteile' }));
+    fireEvent.click(screen.getByTestId('mock-phone-open-detail'));
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    result = dispatchAllCanvasShortcuts();
+    expect(result.ctrlF.defaultPrevented).toBe(false);
+    expect(plannerState.undo).not.toHaveBeenCalled();
+    expect(plannerState.copySelected).not.toHaveBeenCalled();
+    expect(plannerState.pasteClipboard).not.toHaveBeenCalled();
+
+    // 3. Fachwissen-Blatt (ExpertPanel) auf Schaltplan-Ansicht
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    fireEvent.click(screen.getByTestId('mock-open-expert'));
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    result = dispatchAllCanvasShortcuts();
+    expect(result.ctrlF.defaultPrevented).toBe(false);
+    expect(plannerState.redo).not.toHaveBeenCalled();
+    expect(result.saveListener).not.toHaveBeenCalled();
+
+    // 4. Kabelplan-Blatt auf Schaltplan-Ansicht
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    plannerState.isKabelplanOpen = true;
+    rerender(<PlannerInner />);
+    expect(screen.getByTestId('kabelplan-drawer')).toBeInTheDocument();
+    expect(screen.getByTestId('planner-canvas-surface')).toHaveAttribute('inert');
+    result = dispatchAllCanvasShortcuts();
+    expect(result.ctrlF.defaultPrevented).toBe(false);
+    expect(plannerState.undo).not.toHaveBeenCalled();
+    expect(plannerState.duplicateSelected).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('erlaubt alle Canvas-Shortcuts auf der aktiven Handy-Schaltplan-Ansicht ohne offenes Blatt', () => {
+    viewportMock.phone = true;
+    render(<PlannerInner />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    expect(screen.getByTestId('planner-canvas-surface')).not.toHaveAttribute('inert');
+
+    const saveListener = vi.fn();
+    window.addEventListener('planner-save', saveListener);
+    try {
+      const ctrlF = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true });
+      act(() => {
+        document.dispatchEvent(ctrlF);
+      });
+      expect(ctrlF.defaultPrevented).toBe(true);
+      expect(screen.getByTestId('canvas-search-bar')).toBeInTheDocument();
+
+      // Suche per Escape schließen, bevor die übrigen Shortcuts getestet werden.
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+      expect(screen.queryByTestId('canvas-search-bar')).not.toBeInTheDocument();
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, cancelable: true }));
+      });
+
+      expect(plannerState.undo).toHaveBeenCalledTimes(1);
+      expect(plannerState.redo).toHaveBeenCalledTimes(1);
+      expect(saveListener).toHaveBeenCalledTimes(1);
+      expect(plannerState.duplicateSelected).toHaveBeenCalledTimes(1);
+      expect(plannerState.copySelected).toHaveBeenCalledTimes(1);
+      expect(plannerState.pasteClipboard).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('planner-save', saveListener);
+    }
+  });
+
+  it('schließt auf dem Desktop einen montierten Kabelplan-Drawer per Escape vor dem Fokusmodus und stellt Trigger-Fokus wieder her', () => {
+    plannerState.isKabelplanOpen = true;
+    plannerState.focusMode = true;
+
+    const { rerender } = render(
+      <div>
+        <button type="button" data-testid="action-kabelplan">
+          Kabelplan
+        </button>
+        <div data-testid="kabelplan-drawer">
+          <button type="button" data-testid="mock-mounted-drawer-close">
+            Schließen
+          </button>
+        </div>
+        <PlannerInner />
+      </div>
+    );
+
+    const drawerBtn = screen.getByTestId('mock-mounted-drawer-close');
+    drawerBtn.focus();
+    expect(drawerBtn).toHaveFocus();
+
+    // Erstes Escape: montierter Kabelplan-Drawer schließt vor Fokusmodus und gibt Fokus an action-kabelplan zurück.
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    expect(setKabelplanOpen).toHaveBeenCalledWith(false);
+    expect(setFocusMode).not.toHaveBeenCalled();
+    expect(screen.getByTestId('action-kabelplan')).toHaveFocus();
+
+    // Nach dem Schließen des Drawers verlässt das nächste Escape den Fokusmodus.
+    plannerState.isKabelplanOpen = false;
+    rerender(
+      <div>
+        <button type="button" data-testid="action-kabelplan">
+          Kabelplan
+        </button>
+        <PlannerInner />
+      </div>
+    );
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    expect(setFocusMode).toHaveBeenCalledWith(false);
   });
 });

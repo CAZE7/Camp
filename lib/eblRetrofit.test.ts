@@ -83,11 +83,29 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     expect(plan.nodes.some((n) => n.type === 'transferSwitch')).toBe(true);
     expect(plan.nodes.some((n) => n.type === 'consumer230v')).toBe(true);
 
-    const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+    const report = verifyPlan({
+      nodes: plan.nodes,
+      edges: plan.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
     expect(report.events.filter((f) => f.ruleId === 'SYN-002-unmodeled-component')).toEqual([]);
     expect(report.events.filter((f) => f.ruleId === 'TOPO-007-ebl-trennrelais-loop')).toEqual([]);
     expect(report.events.filter((f) => f.ruleId === 'TOPO-008-ebl-internal-shunt-conflict')).toEqual([]);
     expect(report.events.filter((f) => f.ruleId === 'NET-004-ac-backfeed')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'RCD-006-rcd-selectivity')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'RCD-001-rcd-deviation')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'RCD-003-rcd-position')).toEqual([]);
+    expect(report.events.filter((f) => f.ruleId === 'RCD-004-two-pole-switching')).toEqual([]);
+
+    const nvsLoadEdge = plan.edges.find((e) => e.id === 'e-nvs-to-load230v');
+    expect(nvsLoadEdge?.data?.fuseSize).toBe(10);
+    expect(nvsLoadEdge?.data?.acProtection).toEqual({
+      kind: 'mcb',
+      characteristic: 'B',
+      breakingCapacityKA: 6,
+      poles: 2,
+    });
+    expect(nvsLoadEdge?.data?.acProtection?.residualType).toBeUndefined();
   });
 
   it('meldet TOPO-007 in Checkliste und Pass 2, wenn internes Trennrelais trotz Ladebooster aktiv bleibt', () => {
@@ -253,16 +271,24 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
     ).toBe(true);
   });
 
-  it('2000-W-NVS-Preset besteht verifyPlan ohne AMP-001, ohne AMP-005 und ohne RCD-005 auf e-nvs-to-load230v', () => {
+  it('2000-W-NVS-Preset besteht verifyPlan im PRACTICE-Profil ohne AMP-001, AMP-005, RCD-001/003/004/006 und ohne RCD-005-Verstoß auf e-nvs-to-load230v', () => {
     const plan = buildEblRetrofitPlan({
       ...DEFAULT_EBL_RETROFIT_CONFIG,
       inverterWatts: 2000,
       enableNvs: true,
       keepShorePower: true,
     });
-    const report = verifyPlan({ nodes: plan.nodes, edges: plan.edges });
+    const report = verifyPlan({
+      nodes: plan.nodes,
+      edges: plan.edges,
+      options: { profile: 'PRACTICE', context: 'VEHICLE' },
+    });
     expect(report.events.filter((e) => e.ruleId === 'AMP-001-ib-in-iz')).toEqual([]);
     expect(report.events.filter((e) => e.ruleId === 'AMP-005-selectivity')).toEqual([]);
+    expect(report.events.filter((e) => e.ruleId === 'RCD-001-rcd-deviation')).toEqual([]);
+    expect(report.events.filter((e) => e.ruleId === 'RCD-003-rcd-position')).toEqual([]);
+    expect(report.events.filter((e) => e.ruleId === 'RCD-004-two-pole-switching')).toEqual([]);
+    expect(report.events.filter((e) => e.ruleId === 'RCD-006-rcd-selectivity')).toEqual([]);
     const nvsLoopEvents = report.events.filter(
       (e) => e.ruleId === 'RCD-005-loop-impedance' && e.entity.id === 'e-nvs-to-load230v'
     );
@@ -271,12 +297,91 @@ describe('lib/eblRetrofit — deterministischer EBL-Umrüstungsgenerator', () =>
       nvsLoopEvents.every((e) => e.kind === 'UNVERIFIABLE' && e.message.includes('inverter-limited'))
     ).toBe(true);
 
+    const shoreToNvs = plan.edges.find((e) => e.id === 'e-shore-to-nvs');
+    const inverterToNvs = plan.edges.find((e) => e.id === 'e-inverter-to-nvs');
+    const nvsToLoad = plan.edges.find((e) => e.id === 'e-nvs-to-load230v');
+    const shoreToEbl = plan.edges.find((e) => e.id === 'e-shore-to-ebl-ac');
+    expect(shoreToNvs?.data?.acProtection).toEqual({
+      kind: 'rcbo',
+      characteristic: 'B',
+      breakingCapacityKA: 6,
+      poles: 2,
+      residualType: 'A',
+    });
+    expect(inverterToNvs?.data?.acProtection).toEqual({
+      kind: 'rcbo',
+      characteristic: 'B',
+      breakingCapacityKA: 6,
+      poles: 2,
+      residualType: 'A',
+    });
+    expect(shoreToEbl?.data?.acProtection).toEqual({
+      kind: 'rcbo',
+      characteristic: 'B',
+      breakingCapacityKA: 6,
+      poles: 2,
+      residualType: 'A',
+    });
+    expect(nvsToLoad?.data?.fuseSize).toBe(10);
+    expect(nvsToLoad?.data?.acProtection).toEqual({
+      kind: 'mcb',
+      characteristic: 'B',
+      breakingCapacityKA: 6,
+      poles: 2,
+    });
+
     const graph = buildConductionGraph(plan.nodes, plan.edges);
     const inv = graph.components.get('ebl-inverter');
     expect(inv?.behavior.kind).toBe('CONVERTER');
     if (inv?.behavior.kind === 'CONVERTER') {
       expect(inv.behavior.hasIntegratedRcd).toBe(true);
     }
+  });
+
+  it('NVS-Pläne bestehen PRACTICE/VEHICLE-Prüfung über alle EBL-Modelle und Wechselrichtergrößen ohne RCD-006 oder Sicherheitsverstöße', () => {
+    for (const model of EBL_MODELS) {
+      for (const inverterWatts of [1200, 2000] as const) {
+        const plan = buildEblRetrofitPlan({
+          ...DEFAULT_EBL_RETROFIT_CONFIG,
+          eblModelId: model.id,
+          inverterWatts,
+          enableNvs: true,
+          keepShorePower: true,
+        });
+
+        const nvsLoadEdge = plan.edges.find((e) => e.id === 'e-nvs-to-load230v');
+        expect(nvsLoadEdge?.data?.acProtection?.kind, `${model.id} ${inverterWatts}W`).toBe('mcb');
+        expect(nvsLoadEdge?.data?.acProtection?.poles, `${model.id} ${inverterWatts}W`).toBe(2);
+        expect(nvsLoadEdge?.data?.fuseSize, `${model.id} ${inverterWatts}W`).toBe(10);
+
+        const report = verifyPlan({
+          nodes: plan.nodes,
+          edges: plan.edges,
+          options: { profile: 'PRACTICE', context: 'VEHICLE' },
+        });
+        const blockingViolations = report.events.filter(
+          (e) =>
+            e.kind === 'VIOLATION' && (e.severity === 'CRITICAL_SAFETY' || e.severity === 'CODE_VIOLATION')
+        );
+        expect(blockingViolations, `${model.id} ${inverterWatts}W`).toEqual([]);
+      }
+    }
+
+    // Insel-Wechselrichter ohne NVS behält 2-poligen 30-mA-FI/LS auf e-inverter-to-load230v
+    const islandPlan = buildEblRetrofitPlan({
+      ...DEFAULT_EBL_RETROFIT_CONFIG,
+      inverterWatts: 1200,
+      enableNvs: false,
+      keepShorePower: true,
+    });
+    const islandEdge = islandPlan.edges.find((e) => e.id === 'e-inverter-to-load230v');
+    expect(islandEdge?.data?.acProtection).toEqual({
+      kind: 'rcbo',
+      characteristic: 'B',
+      breakingCapacityKA: 6,
+      poles: 2,
+      residualType: 'A',
+    });
   });
 
   it('covers non-shunt EBL checklist, island inverter without NVS, no shore power, 70A booster, and 1200W inverter specs', () => {

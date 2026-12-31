@@ -270,13 +270,165 @@ describe('V2-BANK — explizites Batteriebank-Modell', () => {
     expect(invalid.questions.some((question) => question.kind === 'declaration-mismatch')).toBe(true);
   });
 
-  it('gemischte Chemie in einer erklärten Bank ist eine Frage, kein Kennwert', () => {
-    const model = deriveBatteryBanks([
-      battery('b1', { bankId: 'mix', bankTopology: 'parallel', chemistry: 'LiFePO4' }),
-      battery('b2', { bankId: 'mix', bankTopology: 'parallel', chemistry: 'AGM' }),
+  it('gemischte Chemie in einer erklärten Bank stuft auf unassigned zurück ohne Kapazität oder Ströme zu addieren', () => {
+    const parallelModel = deriveBatteryBanks([
+      battery('b1', {
+        bankId: 'mix',
+        bankTopology: 'parallel',
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        bmsContinuousCharge: 50,
+        bmsContinuousDischarge: 100,
+      }),
+      battery('b2', {
+        bankId: 'mix',
+        bankTopology: 'parallel',
+        chemistry: 'AGM',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        bmsContinuousCharge: 30,
+        bmsContinuousDischarge: 80,
+      }),
     ]);
-    expect(model.questions.some((question) => question.kind === 'mixed-chemistry')).toBe(true);
-    expect(model.banks[0]!.chemistry).toBe('');
+    expect(parallelModel.questions.some((question) => question.kind === 'mixed-chemistry')).toBe(true);
+    expect(parallelModel.banks[0]).toMatchObject({
+      topology: 'unassigned',
+      declared: false,
+      seriesCount: 1,
+      parallelCount: 1,
+      nominalVoltage: volts(12.8),
+      capacityAh: 100,
+      maxChargeCurrent: amps(30),
+      maxDischargeCurrent: amps(80),
+      chemistry: '',
+    });
+
+    const seriesModel = deriveBatteryBanks([
+      battery('b1', {
+        bankId: 'mix-s',
+        bankTopology: 'series',
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        bmsContinuousCharge: 50,
+        bmsContinuousDischarge: 100,
+      }),
+      battery('b2', {
+        bankId: 'mix-s',
+        bankTopology: 'series',
+        chemistry: 'AGM',
+        nominalVoltage: 12.8,
+        capacity: 120,
+        bmsContinuousCharge: 40,
+        bmsContinuousDischarge: 90,
+      }),
+    ]);
+    expect(seriesModel.questions.some((question) => question.kind === 'mixed-chemistry')).toBe(true);
+    expect(seriesModel.banks[0]).toMatchObject({
+      topology: 'unassigned',
+      declared: false,
+      seriesCount: 1,
+      parallelCount: 1,
+      nominalVoltage: volts(12.8),
+      capacityAh: 100,
+      maxChargeCurrent: amps(40),
+      maxDischargeCurrent: amps(90),
+      chemistry: '',
+    });
+
+    const seriesParallelModel = deriveBatteryBanks([
+      battery('b1', {
+        bankId: 'mix-sp',
+        bankTopology: 'series-parallel',
+        bankSeries: 2,
+        bankParallel: 2,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        bmsContinuousCharge: 50,
+        bmsContinuousDischarge: 100,
+      }),
+      battery('b2', {
+        bankId: 'mix-sp',
+        bankTopology: 'series-parallel',
+        chemistry: 'AGM',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        bmsContinuousCharge: 30,
+        bmsContinuousDischarge: 80,
+      }),
+      battery('b3', {
+        bankId: 'mix-sp',
+        bankTopology: 'series-parallel',
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        bmsContinuousCharge: 50,
+        bmsContinuousDischarge: 100,
+      }),
+      battery('b4', {
+        bankId: 'mix-sp',
+        bankTopology: 'series-parallel',
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        capacity: 100,
+        bmsContinuousCharge: 50,
+        bmsContinuousDischarge: 100,
+      }),
+    ]);
+    expect(seriesParallelModel.questions.some((question) => question.kind === 'mixed-chemistry')).toBe(true);
+    expect(seriesParallelModel.banks[0]).toMatchObject({
+      topology: 'unassigned',
+      declared: false,
+      seriesCount: 1,
+      parallelCount: 1,
+      nominalVoltage: volts(12.8),
+      capacityAh: 100,
+      maxChargeCurrent: amps(30),
+      maxDischargeCurrent: amps(80),
+      chemistry: '',
+    });
+
+    const mixedChemAndVoltage = deriveBatteryBanks([
+      battery('b1', {
+        bankId: 'mix-cv',
+        bankTopology: 'parallel',
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+      }),
+      battery('b2', {
+        bankId: 'mix-cv',
+        bankTopology: 'parallel',
+        chemistry: 'AGM',
+        nominalVoltage: 12.0,
+      }),
+    ]);
+    expect(mixedChemAndVoltage.questions.some((question) => question.kind === 'mixed-chemistry')).toBe(true);
+    expect(mixedChemAndVoltage.questions.some((question) => question.kind === 'voltage-mismatch')).toBe(true);
+    expect(mixedChemAndVoltage.banks[0]).toMatchObject({
+      topology: 'unassigned',
+      declared: false,
+      seriesCount: 1,
+      parallelCount: 1,
+      nominalVoltage: null,
+      voltageClass: 'unknown',
+    });
+  });
+
+  it('zwei Batterien ohne Chemie-Angabe lösen keine falsche mixed-chemistry-Abstufung aus', () => {
+    const model = deriveBatteryBanks([
+      battery('b1', { bankId: 'plain', bankTopology: 'parallel', chemistry: undefined, capacity: 100 }),
+      battery('b2', { bankId: 'plain', bankTopology: 'parallel', chemistry: undefined, capacity: 100 }),
+    ]);
+    expect(model.questions.some((question) => question.kind === 'mixed-chemistry')).toBe(false);
+    expect(model.banks[0]).toMatchObject({
+      topology: 'parallel',
+      declared: true,
+      parallelCount: 2,
+      capacityAh: 200,
+      chemistry: '',
+    });
   });
 
   it('ungleiche Nennspannungen in einer Bank stufen die Bank auf unassigned mit nominalVoltage null zurück', () => {
