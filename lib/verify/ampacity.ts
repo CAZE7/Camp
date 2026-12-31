@@ -85,6 +85,7 @@ import type { AuditEventDetails } from './types';
 import {
   cachedUpstreamChain,
   effectiveOvercurrentDevice,
+  isAdjacentUpstreamNodeType,
   protectionsOnCable,
   sortedCables,
   type OvercurrentPlacement,
@@ -645,8 +646,8 @@ export function checkIbInIz(context: PassContext): CheckResult {
     }
 
     const chain = cachedUpstreamChain(context, cable);
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const effective = effectiveOvercurrentDevice(cable, chain, fromIsMainSwitch);
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const effective = effectiveOvercurrentDevice(cable, chain, upstreamIsMainSwitch);
     if (!effective) {
       // Rückleiter (Minus/Masse) sind über das Schutzorgan ihres Stromkreises
       // geschützt; ihre I_n-Prüfung wäre eine Doppelforderung. Auf der
@@ -742,12 +743,9 @@ export function checkI2VsIz(context: PassContext): CheckResult {
     // Belastbarkeit geprüft (eigene Leitung, sonst das nächstgelegene
     // vorgelagerte) — sonst würde ein zusätzliches Organ am Leitungsanfang die
     // nachgelagerte Leitung doppelt bewerten (Fehlalarm).
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const placement = effectiveOvercurrentDevice(
-      cable,
-      cachedUpstreamChain(context, cable),
-      fromIsMainSwitch
-    );
+    const chain = cachedUpstreamChain(context, cable);
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const placement = effectiveOvercurrentDevice(cable, chain, upstreamIsMainSwitch);
     if (!placement) continue;
     const entity = { kind: 'edge' as const, id: cable.edgeId };
     const label = cableLabel(context, cable);
@@ -1168,8 +1166,9 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
     // DC-Inseln ohne Batterie (z. B. isolierter Powerstation-Kreis) sehen keinen
     // Kurzschlussstrom einer unverbundenen Batteriebank im selben Plan.
     if (cable.dcIslandStatus === 'no-battery') continue;
-    const fromIsMainSwitch = context.graph.components.get(cable.from.nodeId)?.nodeType === 'mainSwitch';
-    const placements = protectingPlacements(cable, cachedUpstreamChain(context, cable), fromIsMainSwitch);
+    const chain = cachedUpstreamChain(context, cable);
+    const upstreamIsMainSwitch = isAdjacentUpstreamNodeType(context.graph, cable, chain, 'mainSwitch');
+    const placements = protectingPlacements(cable, chain, upstreamIsMainSwitch);
     for (const placement of dedupeByHost(placements)) {
       const device = placement.device;
       if (!(device.ratedCurrentA > 0)) continue;
