@@ -15,6 +15,8 @@ import {
   maxCurrentAOfFuseType,
   maxVoltageVOfFuseType,
   shortCircuitAtFuseA,
+  shortCircuitWithUpstreamLoopA,
+  singleConductorResistanceOhm,
 } from './shortCircuit';
 import { VDE_SOLAR_VMP_VOLTAGE } from './vde-standards';
 import type { Node } from './domain/graph';
@@ -640,5 +642,24 @@ describe('FUSE_SPECS — Nennstrom-Obergrenzen je Bauform', () => {
     expect(maxCurrentAOfFuseType('classT')).toBe(400);
     expect(maxCurrentAOfFuseType('unbekannt')).toBeNull();
     expect(maxCurrentAOfFuseType(undefined)).toBeNull();
+  });
+
+  it('belegt jede Katalog-Bauform mit einer Norm- oder Herstellerdatenblatt-Quelle', () => {
+    for (const [type, spec] of Object.entries(FUSE_SPECS)) {
+      expect(spec.source.trim().length, `Quelle fehlt für ${type}`).toBeGreaterThan(10);
+    }
+  });
+
+  it('shortCircuitWithUpstreamLoopA dämpft I_k durch vorgeschalteten Schleifenwiderstand und stimmt bei 0 Ω mit shortCircuitAtFuseA überein', () => {
+    const bank = [battery('b1', { capacity: 200, chemistry: 'LiFePO4', nominalVoltage: 12.8 })];
+    const atPole = shortCircuitAtFuseA(bank, 0, 35, 12.8)!;
+    expect(shortCircuitWithUpstreamLoopA(bank, 0, 0, 35, 12.8)).toBeCloseTo(atPole, 6);
+
+    // 1 m Hin- + 1 m Rückleiter 10 mm² + 1 mΩ Übergangswiderstand
+    const rUpstream = singleConductorResistanceOhm(1, 10) + singleConductorResistanceOhm(1, 10) + 0.001;
+    const ikDownstream = shortCircuitWithUpstreamLoopA(bank, rUpstream, 0, 2.5, 12.8)!;
+    expect(ikDownstream).toBeLessThan(atPole);
+    // R_ges = 0,0015 + 2/(58*10) + 0,001 = 0,005948 Ω → I_k ≈ 2152 A
+    expect(ikDownstream).toBeCloseTo(12.8 / (0.0015 + rUpstream), 1);
   });
 });

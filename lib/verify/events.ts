@@ -221,7 +221,7 @@ export function highestSeverity(events: readonly AuditEvent[]): VerificationSeve
  * bzw. `warning`, und eine Datenlücke wird nie zur Verletzung.
  */
 export function validationSeverityOf(event: AuditEvent): ValidationSeverity {
-  if (isCoverageEvent(event) || event.kind === 'UNVERIFIABLE') return 'info';
+  if (isCoverageEvent(event) || event.kind === 'UNVERIFIABLE' || event.kind === 'INFO') return 'info';
   switch (event.severity) {
     case 'CRITICAL_SAFETY':
       return 'critical';
@@ -237,12 +237,14 @@ export function validationSeverityOf(event: AuditEvent): ValidationSeverity {
  *
  *   VIOLATION                 → violated
  *   UNVERIFIABLE              → incomplete
+ *   INFO                      → satisfied
  *   Abdeckungs-Ereignis       → not_applicable
  *   sonst (kein Befund)       → satisfied
  */
 export function validationStatusOf(event: AuditEvent): ValidationStatus {
   if (isCoverageEvent(event)) return 'not_applicable';
   if (event.kind === 'VIOLATION') return 'violated';
+  if (event.kind === 'INFO') return 'satisfied';
   return 'incomplete';
 }
 

@@ -38,10 +38,14 @@ import {
 } from '../electrical';
 import {
   FUSE_SPECS,
+  FUSE_TYPE_LABELS,
+  UPSTREAM_FUSE_RESISTANCE_OHM,
+  UPSTREAM_TERMINAL_RESISTANCE_OHM,
   bankShortCircuitCurrentA,
   isFuseType,
   isFuseTypeRatedForCurrent,
-  shortCircuitAtFuseA,
+  shortCircuitWithUpstreamLoopA,
+  singleConductorResistanceOhm,
 } from '../shortCircuit';
 import {
   hasAcConverterTransferSwitchScope,
@@ -87,6 +91,7 @@ import {
   cachedUpstreamChain,
   effectiveOvercurrentDevice,
   isAdjacentUpstreamNodeType,
+  portGraphFor,
   protectionsOnCable,
   sortedCables,
   type OvercurrentPlacement,
@@ -1290,6 +1295,252 @@ export function checkSourceProtectionPosition(context: PassContext): CheckResult
   return checkOrNotApplicable(ruleId, events, evaluated);
 }
 
+/**
+ * Berechnet den kleinsten vorgeschalteten DC-Schleifenwiderstand (Ω) von der
+ * Batteriebank bis zum quellseitigen Einbauort einer Leitung:
+ *   R_upstream = Σ (R_plus + R_minus_gepaart + R_klemme + R_sicherung)
+ *
+ * Konservative Regelung (kein Unterschätzen von I_k):
+ * - Direkt an der Batterie (`battery`-Port am Leitungsende): 0 Ω.
+ * - Bei mehreren parallelen Pfaden zählt der niederohmigste Pfad (höchstes I_k).
+ * - Fehlen Länge oder Querschnitt eines vorgelagerten Kabels, trägt es 0 Ω bei.
+ * - Ist für ein vorgelagertes Pluskabel kein Minus-Rückleiter eindeutig gepaart,
+ *   wird für die Rückleitung konservativ 0 Ω angesetzt (statt unbewiesen 2×R_plus).
+ */
+function upstreamDcLoopResistanceOhm(context: PassContext, cable: CableModel, chain: UpstreamChain): number {
+  const portGraph = portGraphFor(context);
+  const returnPairs = dcReturnPairsFor(context);
+  const startKeys =
+    chain.upstreamEndpointKeys && chain.upstreamEndpointKeys.length > 0
+      ? chain.upstreamEndpointKeys
+      : [cable.from.key, cable.to.key];
+
+  // Direkt an einer Batteriequelle: 0 Ω vorgeschalteter Schleifenwiderstand.
+  for (const key of startKeys) {
+    const port = portGraph.ports.get(key);
+    const component = port ? context.graph.components.get(port.nodeId) : undefined;
+    if (component?.nodeType === 'battery') return 0;
+  }
+
+  const distByPort = new Map<string, number>();
+  const visited = new Set<string>();
+  for (const key of startKeys) {
+    if (portGraph.ports.has(key)) {
+      distByPort.set(key, 0);
+    }
+  }
+
+  let minToBattery = Number.POSITIVE_INFINITY;
+
+  while (true) {
+    let bestKey: string | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const [key, dist] of distByPort.entries()) {
+      if (!visited.has(key) && dist < bestDist) {
+        bestDist = dist;
+        bestKey = key;
+      }
+    }
+    if (bestKey === null || bestDist >= minToBattery) break;
+    visited.add(bestKey);
+
+    const currentPort = portGraph.ports.get(bestKey);
+    const currentComponent = currentPort ? context.graph.components.get(currentPort.nodeId) : undefined;
+    if (!currentPort || !currentComponent) continue;
+
+    if (currentComponent.nodeType === 'battery') {
+      if (bestDist < minToBattery) minToBattery = bestDist;
+      continue;
+    }
+    // Nicht durch andere Quellen oder Verbraucher weiterlaufen.
+    if (currentComponent.behavior.kind === 'SOURCE' || currentComponent.behavior.kind === 'LOAD') {
+      continue;
+    }
+
+    const outgoing = portGraph.adjacency.get(bestKey) ?? [];
+    for (const edge of outgoing) {
+      if (edge.kind === 'chassis') continue;
+      let stepR = 0;
+      if (edge.kind === 'cable') {
+        if (!edge.cableId || edge.cableId === cable.edgeId) continue;
+        const upstreamCable = context.graph.cableById.get(edge.cableId);
+        if (!upstreamCable || !isDcLike(upstreamCable) || upstreamCable.carrier === 'solar') continue;
+
+        const rPlus =
+          upstreamCable.lengthM !== null &&
+          upstreamCable.lengthM > 0 &&
+          upstreamCable.crossSectionMm2 !== null &&
+          upstreamCable.crossSectionMm2 > 0
+            ? singleConductorResistanceOhm(upstreamCable.lengthM, upstreamCable.crossSectionMm2)
+            : 0;
+
+        let rMinus = 0;
+        const negIds = returnPairs.negativeEdgeIdsByPositiveEdgeId.get(upstreamCable.edgeId) ?? [];
+        if (negIds.length > 0) {
+          let minNegR = Number.POSITIVE_INFINITY;
+          for (const negId of negIds) {
+            const negCable = context.graph.cableById.get(negId);
+            if (
+              negCable &&
+              negCable.lengthM !== null &&
+              negCable.lengthM > 0 &&
+              negCable.crossSectionMm2 !== null &&
+              negCable.crossSectionMm2 > 0
+            ) {
+              const r = singleConductorResistanceOhm(negCable.lengthM, negCable.crossSectionMm2);
+              if (r < minNegR) minNegR = r;
+            }
+          }
+          if (Number.isFinite(minNegR)) rMinus = minNegR;
+        }
+
+        const rContacts =
+          UPSTREAM_TERMINAL_RESISTANCE_OHM +
+          (upstreamCable.protections.length > 0 ? UPSTREAM_FUSE_RESISTANCE_OHM : 0);
+        stepR = rPlus + rMinus + rContacts;
+      }
+
+      const nextDist = bestDist + stepR;
+      const prevDist = distByPort.get(edge.to);
+      if (prevDist === undefined || nextDist < prevDist) {
+        distByPort.set(edge.to, nextDist);
+      }
+    }
+  }
+
+  return Number.isFinite(minToBattery) ? minToBattery : 0;
+}
+
+function computeIkForCablePlacement(
+  context: PassContext,
+  batteries: readonly Node[],
+  cable: CableModel,
+  placement: OvercurrentPlacement,
+  chain: UpstreamChain,
+  cableVoltageV: number
+): number | null {
+  const position = placement.assumedAtSource ? undefined : (placement.positionFromSourceM ?? undefined);
+  const upstreamR = upstreamDcLoopResistanceOhm(context, cable, chain);
+  if (cable.dcIslandBankId !== undefined) {
+    if (cable.dcIslandBankId === null) return null;
+    return shortCircuitWithUpstreamLoopA(
+      batteries,
+      upstreamR,
+      position,
+      cable.crossSectionMm2 ?? undefined,
+      cableVoltageV,
+      context.graph.batteryBanks,
+      cable.dcIslandBankId
+    );
+  }
+  return shortCircuitWithUpstreamLoopA(
+    batteries,
+    upstreamR,
+    position,
+    cable.crossSectionMm2 ?? undefined,
+    cableVoltageV,
+    context.graph.batteryBanks
+  );
+}
+
+/**
+ * Sucht ein vorgeschaltetes Überstrom-Schutzorgan mit ausreichendem
+ * Abschaltvermögen für Back-up-Schutz nach IEC 60364-4-43 / DIN VDE 0100-430
+ * Abschnitt 434.5.1.
+ *
+ * Bedingung: Das vorgeschaltete Organ muss
+ * - für die Systemspannung zugelassen sein,
+ * - im Katalog-Nennstrombereich seiner Bauform liegen (sofern Standardbauform),
+ * - ein belegtes Abschaltvermögen besitzen, das sowohl den Kurzschlussstrom am
+ *   eigenen Einbauort als auch `ikAtDownstream` sicher abschaltet.
+ */
+function findUpstreamBackupProtection(
+  context: PassContext,
+  batteries: readonly Node[],
+  cable: CableModel,
+  ownPlacement: OvercurrentPlacement,
+  chain: UpstreamChain,
+  cableVoltageV: number,
+  ikAtDownstream: number
+): { device: OvercurrentProtectionDevice; breakingA: number; label: string } | null {
+  for (const entry of chain.devices) {
+    const upPlacement = entry.placement;
+    if (
+      upPlacement.host === ownPlacement.host &&
+      upPlacement.hostId === ownPlacement.hostId &&
+      upPlacement.device.type === ownPlacement.device.type &&
+      upPlacement.device.ratedCurrentA === ownPlacement.device.ratedCurrentA
+    ) {
+      continue;
+    }
+    const upDevice = upPlacement.device;
+    if (!isOvercurrentProtection(upDevice) || !(upDevice.ratedCurrentA > 0)) continue;
+
+    const upMaxV = maxVoltageVOf(upDevice);
+    if (upMaxV !== null && cableVoltageV > upMaxV) continue;
+    if (
+      upDevice.type === 'fuse' &&
+      isFuseType(upDevice.variant) &&
+      !isFuseTypeRatedForCurrent(upDevice.variant, upDevice.ratedCurrentA)
+    ) {
+      continue;
+    }
+
+    const upBreaking = breakingCapacityOf(upDevice, cableVoltageV);
+    if (upBreaking === null || upBreaking < ikAtDownstream) continue;
+
+    // Kurzschlussstrom am Einbauort des vorgeschalteten Schutzorgans selbst prüfen:
+    let ikAtUpstream: number | null;
+    if (upPlacement.host === 'edge-data') {
+      const upCable = context.graph.cableById.get(upPlacement.hostId);
+      if (upCable) {
+        const upChain = cachedUpstreamChain(context, upCable);
+        ikAtUpstream = computeIkForCablePlacement(
+          context,
+          batteries,
+          upCable,
+          { ...upPlacement, device: upDevice },
+          upChain,
+          cableVoltageV
+        );
+      } else {
+        ikAtUpstream = shortCircuitWithUpstreamLoopA(
+          batteries,
+          0,
+          undefined,
+          undefined,
+          cableVoltageV,
+          context.graph.batteryBanks,
+          cable.dcIslandBankId ?? undefined
+        );
+      }
+    } else {
+      ikAtUpstream = shortCircuitWithUpstreamLoopA(
+        batteries,
+        0,
+        undefined,
+        undefined,
+        cableVoltageV,
+        context.graph.batteryBanks,
+        cable.dcIslandBankId ?? undefined
+      );
+    }
+
+    if (ikAtUpstream === null || upBreaking < ikAtUpstream) continue;
+
+    const bauform =
+      upDevice.type === 'fuse' && isFuseType(upDevice.variant)
+        ? FUSE_TYPE_LABELS[upDevice.variant]
+        : describeDevice(upDevice);
+    const label =
+      upDevice.type === 'fuse' && isFuseType(upDevice.variant)
+        ? `${bauform} ${upDevice.ratedCurrentA} A`
+        : describeDevice(upDevice);
+    return { device: upDevice, breakingA: upBreaking, label };
+  }
+  return null;
+}
+
 // ============================================================================
 // AMP-004 — Abschaltvermögen ≥ prospektiver Kurzschlussstrom
 // ============================================================================
@@ -1383,26 +1634,14 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
         }
 
         const cableVoltageV = cable.dcIslandVoltageV ?? context.graph.systemVoltageV;
-        const position = placement.assumedAtSource ? undefined : (placement.positionFromSourceM ?? undefined);
-        const resolvedIk =
-          cable.dcIslandBankId !== undefined
-            ? cable.dcIslandBankId !== null
-              ? shortCircuitAtFuseA(
-                  batteries,
-                  position,
-                  cable.crossSectionMm2 ?? undefined,
-                  cableVoltageV,
-                  context.graph.batteryBanks,
-                  cable.dcIslandBankId
-                )
-              : null
-            : shortCircuitAtFuseA(
-                batteries,
-                position,
-                cable.crossSectionMm2 ?? undefined,
-                cableVoltageV,
-                context.graph.batteryBanks
-              );
+        const resolvedIk = computeIkForCablePlacement(
+          context,
+          batteries,
+          cable,
+          placement,
+          chain,
+          cableVoltageV
+        );
         if (resolvedIk === null) {
           const isMultiBankIsland = cable.dcIslandStatus === 'resolved' && cable.dcIslandBankId === null;
           events.push(
@@ -1482,17 +1721,44 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             allowedLimit: null,
             unit: 'A',
             message: isSolarCable
-              ? `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder PV-Datenblattwert (\`fuseBreakingCapacity\`) eintragen (Strang-Kurzschlussstrom I_sc = ${ikAtDevice.toFixed(1)} A).`
-              : `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Bauform („fuseType“) angeben oder Datenblattwert eintragen.`,
+              ? `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Herstellerdatenblatt prüfen und Bauform („fuseType“) oder PV-Datenblattwert (\`fuseBreakingCapacity\`) eintragen (Strang-Kurzschlussstrom I_sc = ${ikAtDevice.toFixed(1)} A).`
+              : `Kabel ${label}: Abschaltvermögen von ${describeDevice(device)} ist nicht belegt — Herstellerdatenblatt prüfen und Bauform („fuseType“) oder Datenblattwert eintragen.`,
             autoFixRemedy: isSolarCable
-              ? 'Passende Bauform wählen oder „fuseType“ leeren und explizite Datenblattwerte (`fuseBreakingCapacity` und `fuseMaxVoltageV`) einer PV-Sicherung eintragen.'
-              : 'Bauform der Sicherung wählen (z. B. Class T für hohe Kurzschlussströme) oder `fuseBreakingCapacity` aus dem Datenblatt eintragen.',
+              ? 'Herstellerdatenblatt prüfen: Passende Bauform wählen oder „fuseType“ leeren und explizite Datenblattwerte (`fuseBreakingCapacity` und `fuseMaxVoltageV`) einer PV-Sicherung eintragen.'
+              : 'Herstellerdatenblatt prüfen: Bauform der Sicherung wählen (z. B. Class T oder MRBF für hohe Kurzschlussströme) oder `fuseBreakingCapacity` aus dem Datenblatt eintragen.',
           })
         );
         continue;
       }
 
       if (breaking < ikAtDevice) {
+        const backup = isSolarCable
+          ? null
+          : findUpstreamBackupProtection(
+              context,
+              batteries,
+              cable,
+              placement,
+              chain,
+              evalVoltageV,
+              ikAtDevice
+            );
+        if (backup !== null) {
+          events.push(
+            auditEvent({
+              ruleId,
+              entity,
+              severity: 'EFFICIENCY_WARNING',
+              kind: 'INFO',
+              calculatedValue: breaking,
+              allowedLimit: ikAtDevice,
+              unit: 'A',
+              message: `Kabel ${label}: Back-up-Schutz durch vorgeschaltete ${backup.label} (Abschaltvermögen ${backup.breakingA} A ≥ ${ikAtDevice.toFixed(0)} A nach IEC 60364-4-43 / DIN VDE 0100-430 Abschnitt 434.5.1) — ${describeDevice(device)} (${breaking} A) ist im Kurzschlussfall abgesichert.`,
+              autoFixRemedy: `Back-up-Schutz über vorgeschaltete ${backup.label} erfüllt; für volle Selektivität im Kurzschlussfall Hersteller-Durchlasskennlinien prüfen.`,
+            })
+          );
+          continue;
+        }
         events.push(
           auditEvent({
             ruleId,
@@ -1503,10 +1769,10 @@ export function checkBreakingCapacity(context: PassContext): CheckResult {
             unit: 'A',
             message: isSolarCable
               ? `Kabel ${label}: Abschaltvermögen ${breaking} A liegt unter dem PV-Kurzschlussstrom I_sc = ${ikAtDevice.toFixed(1)} A am Einbauort von ${describeDevice(device)}.`
-              : `Kabel ${label}: Abschaltvermögen ${breaking} A liegt unter dem prospektiven Kurzschlussstrom ${ikAtDevice.toFixed(0)} A am Einbauort von ${describeDevice(device)}.`,
+              : `Kabel ${label}: Abschaltvermögen ${breaking} A liegt unter dem prospektiven Kurzschlussstrom ${ikAtDevice.toFixed(0)} A am Einbauort von ${describeDevice(device)} (kein ausreichender vorgelagerter Back-up-Schutz vorhanden).`,
             autoFixRemedy: isSolarCable
               ? `PV-Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A und ausreichender DC-Spannungsfestigkeit (≥ ${evalVoltageV.toFixed(2)} V) einsetzen.`
-              : `Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A einsetzen (z. B. Class T) oder die ungeschützte Länge durch Polnähe verkürzen; ggf. Batterie-Innenwiderstand/Anzahl prüfen.`,
+              : `Sicherung mit Abschaltvermögen ≥ ${Math.ceil(ikAtDevice)} A einsetzen (z. B. Class T oder MRBF direkt an der Batterie als Back-up-Schutz) oder die ungeschützte Länge durch Polnähe verkürzen; ggf. Batterie-Innenwiderstand/Anzahl prüfen.`,
           })
         );
       }

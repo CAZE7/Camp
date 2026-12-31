@@ -235,7 +235,7 @@ export const TEMPLATE_ALLROUNDER = {
       position: { x: 980, y: 540 },
       data: { label: '230V Steckdose', watts: 300, hours: 1 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 860 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -481,7 +481,7 @@ export const TEMPLATE_AUTARK = {
       position: { x: 980, y: 540 },
       data: { label: 'E-Bike-Lader / Reisekocher (230 V)', watts: 500, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 900 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -702,7 +702,7 @@ export const TEMPLATE_KASTENWAGEN = {
     {
       id: 'shunt-1',
       type: 'shunt',
-      position: { x: 230, y: 620 },
+      position: { x: 80, y: 620 },
       data: { label: 'Smart Shunt', rating: 500 },
     },
   ] as Node[],
@@ -785,7 +785,7 @@ export const TEMPLATE_AUTARK_24V = {
     {
       id: 'shunt-1',
       type: 'shunt',
-      position: { x: 230, y: 688 },
+      position: { x: 80, y: 820 },
       data: { label: 'Smart Shunt', rating: 500 },
     },
     {
@@ -848,7 +848,7 @@ export const TEMPLATE_AUTARK_24V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1000, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 900 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1109,7 +1109,7 @@ export const TEMPLATE_AUTARK_48V = {
     {
       id: 'shunt-1',
       type: 'shunt',
-      position: { x: 230, y: 688 },
+      position: { x: 80, y: 820 },
       data: { label: 'Smart Shunt', rating: 500 },
     },
     {
@@ -1177,7 +1177,7 @@ export const TEMPLATE_AUTARK_48V = {
       position: { x: 980, y: 540 },
       data: { label: 'Induktionskochfeld / 230 V', watts: 1800, hours: 0.5 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 380, y: 740 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 380, y: 900 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {
@@ -1710,7 +1710,7 @@ export const TEMPLATE_EBL_RETROFIT = {
       position: { x: 1180, y: 400 },
       data: { label: 'LED-Licht & Wasserpumpe', watts: 35, hours: 4 },
     },
-    { id: 'ground-1', type: 'ground', position: { x: 640, y: 660 }, data: { label: 'Massepunkt' } },
+    { id: 'ground-1', type: 'ground', position: { x: 640, y: 900 }, data: { label: 'Massepunkt' } },
   ] as Node[],
   edges: [
     {

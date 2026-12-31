@@ -95,17 +95,19 @@ export const SEVERITY_ORDER: readonly VerificationSeverity[] = [
  * Art des Befunds — die Unterscheidung, die eine reine Severity-Skala nicht
  * leisten kann:
  *
- *   - `VIOLATION`:   Ein Prädikat ist WIDERLEGT (Gegenbeispiel vorhanden).
+ *   - `VIOLATION`:    Ein Prädikat ist WIDERLEGT (Gegenbeispiel vorhanden).
  *   - `UNVERIFIABLE`: Ein Prädikat ist mit der Datenlage NICHT ENTSCHEIDBAR.
+ *   - `INFO`:         Normkonformer Nachweis mit Hinweis (z. B. Back-up-Schutz
+ *                     nach IEC 60364-4-43 §434.5.1) — kein Verstoß, keine Lücke.
  *
  * Ohne diese Trennung würde „fehlende Angabe“ wie „Regelverstoß“ aussehen
  * (und umgekehrt „Regelverstoß“ wie „fehlende Angabe“). Die Severity bleibt
  * trotzdem aussagekräftig: Sie benennt die Schutzwirkung, um die es geht.
  */
-export type FindingKind = 'VIOLATION' | 'UNVERIFIABLE';
+export type FindingKind = 'VIOLATION' | 'UNVERIFIABLE' | 'INFO';
 
 /** Alle gültigen Befundarten. */
-export const FINDING_KINDS: readonly FindingKind[] = ['VIOLATION', 'UNVERIFIABLE'];
+export const FINDING_KINDS: readonly FindingKind[] = ['VIOLATION', 'UNVERIFIABLE', 'INFO'];
 
 /**
  * Herkunft einer Regel/Grenze. Steuert, ob eine Regel im Profil überhaupt

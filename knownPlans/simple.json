@@ -119,7 +119,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 2.5,
+          "crossSection": 4,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 5,
@@ -136,7 +136,7 @@
       {
         "data": {
           "autoWired": true,
-          "crossSection": 2.5,
+          "crossSection": 4,
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseWarning": false,
@@ -260,7 +260,7 @@
       "auto:3:batterie-hauptschalter": 0.025,
       "battery-1": 0,
       "cons-light": 0.294,
-      "cons-pump": 0.319,
+      "cons-pump": 0.264,
       "fusebox-1": 0.172
     },
     "edgeCurrents": {

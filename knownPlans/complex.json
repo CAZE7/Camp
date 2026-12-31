@@ -184,9 +184,8 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 15,
-          "fuseType": "midi",
+          "fuseType": "ato",
           "fuseWarning": false,
-          "i2A": 54,
           "length": 1
         },
         "id": "e-busbar-fuse",
@@ -378,9 +377,7 @@
           "dropWarning": false,
           "edgeDomain": "DC_12V",
           "fuseSize": 25,
-          "fuseType": "mrbf",
           "fuseWarning": false,
-          "i2A": 54,
           "length": 5
         },
         "id": "e-starter-dcdc",

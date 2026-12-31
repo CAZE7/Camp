@@ -252,7 +252,11 @@ function buildEdgeMap(edges: readonly PlanEdge[]): Map<string, PlanEdge> {
 
 function auditEventDedupeKey(event: AuditEvent): string {
   const severity: PlannerErrorSeverity =
-    event.kind === 'UNVERIFIABLE' ? 'info' : event.severity === 'CRITICAL_SAFETY' ? 'critical' : 'warning';
+    event.kind === 'UNVERIFIABLE' || event.kind === 'INFO'
+      ? 'info'
+      : event.severity === 'CRITICAL_SAFETY'
+        ? 'critical'
+        : 'warning';
   return findingDedupeKey({
     ruleId: event.ruleId,
     severity,
@@ -265,7 +269,7 @@ function dedupeActiveEvents(report: VerificationReport): AuditEvent[] {
   const seen = new Set<string>();
   const out: AuditEvent[] = [];
   for (const event of report.events) {
-    if (isCoverageEvent(event)) continue;
+    if (isCoverageEvent(event) || event.kind === 'INFO') continue;
     const key = auditEventDedupeKey(event);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -1055,13 +1059,29 @@ export function computeAutoFixPlan(
         return a.cable.edgeId.localeCompare(b.cable.edgeId);
       });
 
+      const budgetPct =
+        typeof event.allowedLimit === 'number' && event.allowedLimit > 0
+          ? event.allowedLimit
+          : voltageDropBudgetPercent('standard', domain === 'AC_LV' ? 'ac' : 'dc');
+      const excessPct = Math.max(0, path.totalPercent - budgetPct);
+
       for (const candidateStep of ranked) {
         const candidateEdgeId = candidateStep.cable.edgeId;
         if (steppedInThisPassForVdr002.has(candidateEdgeId)) break;
         const edge = workingEdgeById.get(candidateEdgeId);
-        const currentMm2 = edge?.data?.crossSection;
-        if (!edge || !edge.data || typeof currentMm2 !== 'number' || !Number.isFinite(currentMm2)) continue;
-        const nextSize = nextVdeCrossSection(currentMm2);
+        const currentMm2 = edge?.data?.crossSection ?? candidateStep.cable.crossSectionMm2;
+        if (!edge || typeof currentMm2 !== 'number' || !Number.isFinite(currentMm2)) continue;
+        if (!edge.data) edge.data = {};
+        const desiredStepDrop =
+          excessPct > EPSILON && candidateStep.dropPercent > excessPct + EPSILON
+            ? candidateStep.dropPercent - excessPct
+            : candidateStep.dropPercent * 0.5;
+        const requiredMm2 =
+          desiredStepDrop > EPSILON
+            ? currentMm2 * (candidateStep.dropPercent / desiredStepDrop)
+            : currentMm2 * 2;
+        const nextSize =
+          smallestVdeCrossSectionAtLeast(currentMm2, requiredMm2) ?? nextVdeCrossSection(currentMm2);
         if (nextSize === null) continue;
 
         const loadName = labelOfNode(vdr002Context.graph, event.entity.id);

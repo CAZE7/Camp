@@ -70,6 +70,9 @@ function remedyForDrop(
   const parts: string[] = [];
   if (crossSectionMm2 !== null && neededFactor > 1) {
     const target = crossSectionMm2 * neededFactor;
+    if (target > 70) {
+      return `Maximaler Standardquerschnitt 70 mm² reicht nicht aus (rechnerisch ≥ ${Math.ceil(target * 10) / 10} mm²) — bitte kürzere Leitung wählen, Sammelschiene näher platzieren oder eine höhere Systemspannung (24 V / 48 V) einsetzen.`;
+    }
     parts.push(
       `Querschnitt ${crossSectionMm2} mm² → mindestens ${Math.ceil(target * 10) / 10} mm² (nächster Normquerschnitt)`
     );
@@ -673,6 +676,9 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
         labelOfNode(context.graph, best.steps[0]?.cable.from.nodeId ?? load.nodeId),
         ...best.steps.map((step) => labelOfNode(context.graph, step.cable.to.nodeId)),
       ];
+      const allAtMaxCrossSection = best.steps.every(
+        (step) => step.cable.crossSectionMm2 !== null && step.cable.crossSectionMm2 >= 70
+      );
       events.push(
         auditEvent({
           ruleId,
@@ -682,11 +688,15 @@ export function checkVoltageDropPath(context: PassContext): CheckResult {
           allowedLimit: budget,
           unit: '%',
           message: `${subject} ${label}${modeSuffix}: kumulierter Spannungsfall ${best.totalPercent.toFixed(2)} % über ${best.steps.length} Leitung(en) des günstigsten Versorgungspfades überschreitet das Budget ${budget} % (Lastklasse „${loadClass}“).`,
-          autoFixRemedy: `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
-            .slice()
-            .sort((a, b) => b.dropPercent - a.dropPercent)
-            .map((step) => step.cable.edgeId)
-            .join(', ')}) ODER Leitungsweg verkürzen ODER Last reduzieren.`,
+          autoFixRemedy: allAtMaxCrossSection
+            ? 'Maximaler Standardquerschnitt 70 mm² auf dem Pfad reicht nicht aus — bitte kürzere Leitung wählen, Sammelschiene näher platzieren oder eine höhere Systemspannung (24 V / 48 V) einsetzen.'
+            : `Querschnitt auf dem Pfad erhöhen (größte Einzelbeiträge zuerst: ${best.steps
+                .slice()
+                .sort((a, b) => b.dropPercent - a.dropPercent)
+                .map((step) => step.cable.edgeId)
+                .join(
+                  ', '
+                )}) ODER Leitungsweg verkürzen ODER Sammelschiene näher platzieren ODER Last reduzieren.`,
           // BEFUND T-2: Der Pfadwert ist die Summe der Einzelbeiträge; der
           // Rechenweg je Kante steht daneben, damit die Summe nachprüfbar ist.
           details: {

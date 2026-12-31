@@ -53,7 +53,12 @@ import {
 import { resolveDcReturnPairs } from '../electricalGraph/dcReturnPairs';
 import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { loadClassOf } from '../verify/graph';
-import { voltageDropBudgetPercent } from '../verify/physics';
+import {
+  MAX_CONDUCTOR_TEMPERATURE_C,
+  REFERENCE_TEMPERATURE_C,
+  voltageDropBudgetPercent,
+} from '../verify/physics';
+import { COPPER_TEMPERATURE_COEFFICIENT_PER_K } from '../materials';
 
 // lib/autoWire/sizing.ts — Spannungsfall, Querschnitt- und Sicherungsdimensionierung (M6-6).
 
@@ -515,17 +520,26 @@ export function sizeDcEdges(
     return chain;
   };
 
+  // Temperaturfaktor für die Verifikation bei 70 °C PVC-Leitertemperatur
+  // gegenüber der 20-°C-Referenz (`edgeVoltageDrop`):
+  //   ρ(70 °C) / ρ(20 °C) = 1 + α₂₀ · (70 − 20) ≈ 1,1965.
+  // Damit hält jede durch AutoWire dimensionierte DC-Lastkette auch unter dem
+  // konservativen Betriebspunkt von `verifyPlan` (VDR-002) das 3-%-Budget ein.
+  const thermalDropFactor =
+    1 + COPPER_TEMPERATURE_COEFFICIENT_PER_K * (MAX_CONDUCTOR_TEMPERATURE_C.PVC - REFERENCE_TEMPERATURE_C);
+
   for (const loadNode of nodes) {
     if (loadNode.type !== 'consumer' && loadNode.type !== 'inverter') continue;
     const loadDropLimit = loadDropBudgetOf(loadNode, nodeNominalVoltage(loadNode.id)).limit;
-    if (dropAt(loadNode.id) <= loadDropLimit) continue;
+    const effectiveLimit = volts(loadDropLimit / thermalDropFactor);
+    if (dropAt(loadNode.id) <= effectiveLimit) continue;
     const chain = chainOf(loadNode.id, new Set<string>());
     if (chain.length === 0) continue;
     // Termination: jede Iteration hebt genau eine Kante um einen Normschritt;
     // mehr als Kanten × Stufen ist unmöglich.
     const guardMax = dcEdges.length * VDE_SIZES.length + 1;
     for (let guard = 0; guard < guardMax; guard++) {
-      if (dropAt(loadNode.id) <= loadDropLimit) break;
+      if (dropAt(loadNode.id) <= effectiveLimit) break;
       let victim: CableEdge | undefined;
       let victimDrop: Volts = ZERO_VOLTS;
       for (const edge of chain) {
@@ -1141,7 +1155,55 @@ export function applyFuseTypes(
   const dcIslands = resolveDcVoltageIslands(nodes, allEdges, { fallbackVoltageV: sysVoltage });
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   let solarTopology: ReturnType<typeof solarArrayTopologyOf> | undefined;
-  for (const edge of dcEdges) {
+
+  // Batterie-nahe Hauptkanten zuerst bewerten, damit nachgelagerte Abzweige
+  // anschließend einen vorhandenen vorgelagerten Back-up-Schutz (z. B. Class T /
+  // MRBF an der Batterie, IEC 60364-4-43 §434.5.1) erkennen können.
+  const orderedEdges = [...dcEdges].sort((a, b) => {
+    const aAtBattery =
+      nodeMap.get(a.source)?.type === 'battery' || nodeMap.get(a.target)?.type === 'battery' ? 0 : 1;
+    const bAtBattery =
+      nodeMap.get(b.source)?.type === 'battery' || nodeMap.get(b.target)?.type === 'battery' ? 0 : 1;
+    return aAtBattery - bAtBattery;
+  });
+
+  const hasUpstreamBackupForIsland = (
+    edge: CableEdge,
+    islandId: string | undefined,
+    evalVoltage: number,
+    requiredIkA: number
+  ): boolean => {
+    const isAtBattery =
+      nodeMap.get(edge.source)?.type === 'battery' || nodeMap.get(edge.target)?.type === 'battery';
+    if (isAtBattery) return false;
+    for (const candidate of allEdges) {
+      if (candidate.id === edge.id) continue;
+      const candData = candidate.data;
+      const candFuseA = Number(candData?.fuseSize);
+      if (!candData || !(candFuseA > 0)) continue;
+      if (candData.edgeDomain === 'AC_230V' || candData.edgeDomain === 'Solar') continue;
+      if (islandId !== undefined && dcIslands.islandIdByEdgeId.get(candidate.id) !== islandId) continue;
+      const candAtBattery =
+        nodeMap.get(candidate.source)?.type === 'battery' ||
+        nodeMap.get(candidate.target)?.type === 'battery';
+      if (!candAtBattery) continue;
+      const candType = candData.fuseType;
+      const candExplicitBreaking =
+        typeof candData.fuseBreakingCapacity === 'number' &&
+        Number.isFinite(candData.fuseBreakingCapacity) &&
+        candData.fuseBreakingCapacity > 0
+          ? candData.fuseBreakingCapacity
+          : undefined;
+      if (isFuseType(candType) && !isFuseTypeRatedForCurrent(candType, candFuseA)) continue;
+      const candBreaking = breakingCapacityAOf(candType, candExplicitBreaking, evalVoltage);
+      if (candBreaking !== null && candBreaking >= requiredIkA) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (const edge of orderedEdges) {
     const data = edge.data;
     const fuseSizeA = Number(data?.fuseSize);
     if (!data || !(fuseSizeA > 0)) continue;
@@ -1161,19 +1223,14 @@ export function applyFuseTypes(
         ? data.fuseMaxVoltageV
         : null;
 
-    // Nutzerkanten behalten eingetragene Bauform / Abschaltvermögen unverändert (D1).
-    if (!isAutoEdge && (hasFuseType || explicitBreakingCapacityA !== null)) continue;
-
-    // Regenerierte Auto-Kanten: übernommene Bauform sofort verwerfen, wenn der
-    // neue Nennstrom außerhalb ihres Katalogbereichs liegt (z. B. 10-A-MRBF).
-    let currentFuseTypeValid = hasFuseType;
-    let currentBreakingCapacityA = explicitBreakingCapacityA;
-    let currentMaxVoltageV = explicitMaxVoltageV;
-    if (isAutoEdge && currentFuseTypeValid && !isFuseTypeRatedForCurrent(data.fuseType, fuseSizeA)) {
-      clearAutoEdgeFuseMetadata(data);
-      currentFuseTypeValid = false;
-      currentBreakingCapacityA = null;
-      currentMaxVoltageV = null;
+    // Nutzerkanten behalten gültige eingetragene Bauform / Abschaltvermögen unverändert (D1).
+    // Liegt der (ggf. durch AutoWire neu berechnete) Nennstrom jedoch außerhalb des
+    // Katalogbereichs der gespeicherten Bauform (z. B. 20 A bei MIDI 30–200 A) und
+    // existiert kein expliziter Datenblattwert, MUSS eine katalogkonforme Bauform
+    // neu gewählt werden (Bug 2).
+    const fuseTypeOutOfCatalog = hasFuseType && !isFuseTypeRatedForCurrent(data.fuseType, fuseSizeA);
+    if (!isAutoEdge && (explicitBreakingCapacityA !== null || (hasFuseType && !fuseTypeOutOfCatalog))) {
+      continue;
     }
 
     const sourceNode = nodeMap.get(edge.source);
@@ -1182,6 +1239,7 @@ export function applyFuseTypes(
 
     let evalVoltage: number;
     let ik: number | null;
+    let edgeIslandId: string | undefined;
     if (isSolar) {
       solarTopology ??= solarArrayTopologyOf(nodes, allEdges);
       const pvContext = resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology);
@@ -1192,8 +1250,8 @@ export function applyFuseTypes(
       evalVoltage = pvContext.coldVocV;
       ik = pvContext.faultCurrentA;
     } else {
-      const islandId = dcIslands.islandIdByEdgeId.get(edge.id);
-      const island = islandId ? dcIslands.islandById.get(islandId) : undefined;
+      edgeIslandId = dcIslands.islandIdByEdgeId.get(edge.id);
+      const island = edgeIslandId ? dcIslands.islandById.get(edgeIslandId) : undefined;
       if (
         island &&
         (island.status === 'voltage-conflict' ||
@@ -1219,6 +1277,20 @@ export function applyFuseTypes(
       }
     }
 
+    // Übernommene Bauform verwerfen, wenn der Nennstrom außerhalb ihres
+    // Katalogbereichs liegt (z. B. 10-A-MRBF oder 20-A-MIDI). Erst nach
+    // gesicherter Spannungs-/Inselauflösung ausführen, damit Nutzerkanten auf
+    // ungeklärten Inseln (z. B. unassigned-bank-topology) unangetastet bleiben (D1).
+    let currentFuseTypeValid = hasFuseType;
+    let currentBreakingCapacityA = explicitBreakingCapacityA;
+    let currentMaxVoltageV = explicitMaxVoltageV;
+    if (fuseTypeOutOfCatalog) {
+      clearAutoEdgeFuseMetadata(data);
+      currentFuseTypeValid = false;
+      currentBreakingCapacityA = null;
+      currentMaxVoltageV = null;
+    }
+
     if (isAutoEdge) {
       if (currentFuseTypeValid) {
         const voltageValid =
@@ -1230,7 +1302,10 @@ export function applyFuseTypes(
           currentBreakingCapacityA ?? undefined,
           evalVoltage
         );
-        const breakingCapacityValid = effectiveBreakingCapacityA !== null && effectiveBreakingCapacityA >= ik;
+        const breakingCapacityValid =
+          effectiveBreakingCapacityA !== null &&
+          (effectiveBreakingCapacityA >= ik ||
+            (!isSolar && hasUpstreamBackupForIsland(edge, edgeIslandId, evalVoltage, ik)));
         if (voltageValid && breakingCapacityValid) {
           continue;
         }
@@ -1252,7 +1327,11 @@ export function applyFuseTypes(
 
     // Kandidaten nach Spannungsfestigkeit UND realem Katalog-Nennstrombereich
     // filtern, aufsteigend nach wirksamem Abschaltvermögen sortieren und die
-    // kleinste tragende Bauform stempeln. Passt keine modellierte Bauform,
+    // kleinste tragende Bauform stempeln. Reicht bei einem nachgelagerten
+    // Abzweig (z. B. 5–25 A ATO) das eigene Abschaltvermögen nicht aus, deckt
+    // aber eine vorgeschaltete Batterie-Hauptsicherung (Class T / MRBF) I_k ab
+    // (Back-up-Schutz nach IEC 60364-4-43 §434.5.1), wird die kleinste
+    // katalogkonforme Bauform (z. B. ATO) gestempelt. Passt keine Bauform,
     // bleibt `fuseType` ehrlich ungesetzt (Regel M — kein stiller Fallback).
     const nominees = FUSE_TYPE_CANDIDATES.filter(
       (t) => isFuseTypeRatedForVoltage(t, evalVoltage) && isFuseTypeRatedForCurrent(t, fuseSizeA)
@@ -1261,7 +1340,11 @@ export function applyFuseTypes(
         (breakingCapacityAOf(a, undefined, evalVoltage) ?? 0) -
         (breakingCapacityAOf(b, undefined, evalVoltage) ?? 0)
     );
-    const chosen = nominees.find((t) => (breakingCapacityAOf(t, undefined, evalVoltage) ?? 0) >= ik);
+    const chosen =
+      nominees.find((t) => (breakingCapacityAOf(t, undefined, evalVoltage) ?? 0) >= ik) ??
+      (!isSolar && nominees.length > 0 && hasUpstreamBackupForIsland(edge, edgeIslandId, evalVoltage, ik)
+        ? nominees[0]
+        : undefined);
     if (chosen !== undefined) {
       data.fuseType = chosen;
     }

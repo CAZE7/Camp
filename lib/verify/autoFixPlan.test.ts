@@ -1925,6 +1925,40 @@ describe('lib/verify/autoFixPlan', () => {
     expect(shuntBusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(50);
   });
 
+  it('behebt VDR-002-Pfadspannungsfall direkt statt keine Änderung zu melden (inkl. Rückleiter)', () => {
+    const nodes: Node[] = [
+      houseBattery('bat', 200, 15),
+      fixtureNode('busP', 'busbar', { label: 'Plus', role: 'plus', rating: 200 }),
+      fixtureNode('busM', 'busbar', { label: 'Minus', role: 'minus', rating: 200 }),
+      fixtureNode('load', 'consumer', { label: 'Kühlschrank', watts: 120, hours: 8 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-main-p', 'bat', 'plus', 'busP', 'plus', {
+        crossSection: 35,
+        length: 0.5,
+        fuseSize: 100,
+        fuseType: 'classT',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-main-m', 'busM', 'minus', 'bat', 'minus', { crossSection: 35, length: 0.5 }),
+      // 1,5 mm² auf 5 m bei ~9,4 A → deutlicher Spannungsfall (> 3 %), AutoFix muss direkt auf ≥ 6 mm² anheben
+      fixtureEdge('e-load-p', 'busP', 'plus', 'load', 'plus', {
+        crossSection: 1.5,
+        length: 5,
+        fuseSize: 15,
+        fuseType: 'ato',
+      }),
+      fixtureEdge('e-load-m', 'load', 'minus', 'busM', 'minus', { crossSection: 1.5, length: 5 }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    expect(plan.edgeDiffs.length).toBeGreaterThan(0);
+    const plusDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-load-p');
+    const minusDiff = plan.edgeDiffs.find((d) => d.edgeId === 'e-load-m');
+    expect(plusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(6);
+    expect(minusDiff?.proposed.crossSection).toBeGreaterThanOrEqual(6);
+  });
+
   it('Szenario 1: verwirft veraltetes Datenblatt-Iz bei Querschnittsänderung und konvergiert ohne 70-mm²-Eskalation oder AMP-004', () => {
     const nodes: Node[] = [
       houseBattery('bat', 100, 15),

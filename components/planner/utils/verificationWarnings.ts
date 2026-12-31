@@ -91,13 +91,11 @@ function formatValue(value: number | null): string | undefined {
 export function verificationWarning(event: AuditEvent, index: number): ValidationWarning {
   const spec = ruleSpec(event.ruleId);
   const isGap = event.kind === 'UNVERIFIABLE';
-  const type: ValidationWarning['type'] = isGap
-    ? 'info'
-    : event.severity === 'CRITICAL_SAFETY'
-      ? 'critical'
-      : 'warning';
+  const isInfo = event.kind === 'INFO';
+  const type: ValidationWarning['type'] =
+    isGap || isInfo ? 'info' : event.severity === 'CRITICAL_SAFETY' ? 'critical' : 'warning';
   const category: ValidationWarning['category'] =
-    isGap || event.severity === 'EFFICIENCY_WARNING' ? 'estimation' : 'safety';
+    isGap || isInfo || event.severity === 'EFFICIENCY_WARNING' ? 'estimation' : 'safety';
 
   const focusType =
     event.entity.kind === 'node' || event.entity.kind === 'edge' ? event.entity.kind : undefined;
