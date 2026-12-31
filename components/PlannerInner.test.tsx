@@ -81,7 +81,9 @@ const onboardingMock = vi.hoisted(() => ({
   hasOnboarded: true,
   calculatedSolarWatts: 0,
   sizingHandoff: {} as Record<string, unknown>,
+  pendingHandoffArrival: false,
   clearSizingHandoff: vi.fn(),
+  consumeSizingHandoffArrival: vi.fn(),
 }));
 vi.mock('./planner/OnboardingWizard', () => ({
   OnboardingWizard: ({
@@ -178,12 +180,14 @@ const entryPlanMock = vi.hoisted(() => ({
   notice: null as null | { type: string; message: string },
   dismissNotice: vi.fn(),
   entryPending: false,
+  sharedPlanActive: false,
 }));
 vi.mock('./planner/hooks/usePlannerEntryPlan', () => ({
   usePlannerEntryPlan: () => ({
     notice: entryPlanMock.notice,
     dismissNotice: entryPlanMock.dismissNotice,
     entryPending: entryPlanMock.entryPending,
+    sharedPlanActive: entryPlanMock.sharedPlanActive,
   }),
 }));
 
@@ -265,14 +269,18 @@ vi.mock('../lib/store', () => ({
           hasOnboarded: boolean;
           calculatedSolarWatts: number;
           sizingHandoff: Record<string, unknown>;
+          pendingHandoffArrival: boolean;
           clearSizingHandoff: () => void;
+          consumeSizingHandoffArrival: () => void;
         }) => unknown
       ) =>
         selector({
           hasOnboarded: onboardingMock.hasOnboarded,
           calculatedSolarWatts: onboardingMock.calculatedSolarWatts,
           sizingHandoff: onboardingMock.sizingHandoff,
+          pendingHandoffArrival: onboardingMock.pendingHandoffArrival,
           clearSizingHandoff: onboardingMock.clearSizingHandoff,
+          consumeSizingHandoffArrival: onboardingMock.consumeSizingHandoffArrival,
         })
     ),
     {
@@ -280,7 +288,9 @@ vi.mock('../lib/store', () => ({
         hasOnboarded: onboardingMock.hasOnboarded,
         calculatedSolarWatts: onboardingMock.calculatedSolarWatts,
         sizingHandoff: onboardingMock.sizingHandoff,
+        pendingHandoffArrival: onboardingMock.pendingHandoffArrival,
         clearSizingHandoff: onboardingMock.clearSizingHandoff,
+        consumeSizingHandoffArrival: onboardingMock.consumeSizingHandoffArrival,
       }),
     }
   ),
@@ -1576,7 +1586,12 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
     onboardingMock.hasOnboarded = false;
     onboardingMock.calculatedSolarWatts = 0;
     onboardingMock.sizingHandoff = {};
+    onboardingMock.pendingHandoffArrival = false;
     onboardingMock.clearSizingHandoff.mockClear();
+    onboardingMock.consumeSizingHandoffArrival.mockClear();
+    entryPlanMock.entryPending = false;
+    entryPlanMock.sharedPlanActive = false;
+    plannerState.setViewMode = vi.fn();
   });
 
   it('unterdrückt automatisches Onboarding bei vorgemerkter Rechner-Übergabe und dockt SizingHandoffBar am Desktop vor der Statuszeile an', () => {
@@ -1805,6 +1820,206 @@ describe('PlannerInner — Onboarding-Bypass & angedockte Schaltplan-Übergabe',
       canvasTarget.remove();
       dialog.remove();
     }
+  });
+
+  it('wechselt bei frischer Rechner-Übergabe aus persistiertem Wassermodus automatisch auf Elektrik und konsumiert das Ankunfts-Flag', () => {
+    plannerState.viewMode = 'water';
+    const setViewModeMock = vi.fn((mode: string) => {
+      plannerState.viewMode = mode;
+    });
+    plannerState.setViewMode = setViewModeMock;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = true;
+    onboardingMock.consumeSizingHandoffArrival.mockImplementationOnce(() => {
+      onboardingMock.pendingHandoffArrival = false;
+    });
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 1200,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+    };
+
+    const { rerender } = render(<PlannerInner />);
+
+    expect(setViewModeMock).toHaveBeenCalledWith('electric');
+    expect(onboardingMock.consumeSizingHandoffArrival).toHaveBeenCalledTimes(1);
+
+    rerender(<PlannerInner />);
+    expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+  });
+
+  it('bleibt im Wassermodus ohne frisches Ankunfts-Flag, zeigt den kompakten Wasser-Hinweis und wechselt per Button zurück zur Elektrik', async () => {
+    plannerState.viewMode = 'water';
+    const setViewModeMock = vi.fn((mode: string) => {
+      plannerState.viewMode = mode;
+    });
+    plannerState.setViewMode = setViewModeMock;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = false;
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 1200,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      roofSolar: {
+        totalWatts: 400,
+        panelCount: 2,
+        updatedAt: 1100,
+      },
+    };
+
+    const { rerender } = render(<PlannerInner />);
+
+    expect(setViewModeMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    const noticeBar = screen.getByTestId('water-handoff-notice-bar');
+    expect(noticeBar).toHaveAttribute('data-variant', 'docked-desktop');
+    expect(noticeBar).toHaveTextContent('2 vorgemerkte Werte warten in der Elektrik');
+    expect(noticeBar).toHaveTextContent('Batterie · Solar');
+    expect(screen.getByTestId('planner-canvas-column')).toContainElement(noticeBar);
+
+    // Klick auf „Zur Elektrik wechseln“ schaltet auf Elektrik und öffnet die volle SizingHandoffBar.
+    const switchBtn = screen.getByTestId('water-handoff-switch-electric');
+    switchBtn.focus();
+    fireEvent.click(switchBtn);
+    expect(setViewModeMock).toHaveBeenCalledWith('electric');
+
+    rerender(<PlannerInner />);
+    expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sizing-handoff-bar')).toBeInTheDocument();
+    expect(onboardingMock.clearSizingHandoff).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByTestId('sizing-handoff-apply'));
+    });
+  });
+
+  it('verwirft die Übergabe im Wasser-Hinweis sauber mit Meldung und Fokus-Wiederherstellung', async () => {
+    plannerState.viewMode = 'water';
+    const setPlannerMessageMock = vi.fn();
+    plannerState.setPlannerMessage = setPlannerMessageMock;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = false;
+    onboardingMock.sizingHandoff = {
+      roofSolar: {
+        totalWatts: 360,
+        panelCount: 2,
+        updatedAt: 1100,
+      },
+    };
+    onboardingMock.clearSizingHandoff.mockImplementationOnce(() => {
+      onboardingMock.sizingHandoff = {};
+    });
+
+    const canvasTarget = document.createElement('div');
+    canvasTarget.className = 'de-canvas';
+    canvasTarget.setAttribute('tabindex', '-1');
+    document.body.appendChild(canvasTarget);
+
+    try {
+      const { rerender } = render(<PlannerInner />);
+      const dismissBtn = screen.getByTestId('water-handoff-dismiss');
+      dismissBtn.focus();
+      fireEvent.click(dismissBtn);
+
+      expect(onboardingMock.clearSizingHandoff).toHaveBeenCalledTimes(1);
+      expect(setPlannerMessageMock).toHaveBeenCalledWith({
+        type: 'info',
+        message: 'Rechner-Übergabe verworfen.',
+      });
+
+      rerender(<PlannerInner />);
+      expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(canvasTarget);
+      });
+    } finally {
+      canvasTarget.remove();
+    }
+  });
+
+  it('unterstützt Minimieren des mobilen Wasser-Hinweises mit Badge-Parität in PlannerPhoneNav', () => {
+    viewportMock.phone = true;
+    plannerState.viewMode = 'water';
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = false;
+    onboardingMock.sizingHandoff = {
+      battery: {
+        recommendedNominalAh: 200,
+        chemistry: 'LiFePO4',
+        systemVoltageV: 12,
+        chargeCurrentA: 40,
+        dailyEnergyWh: 1200,
+        autonomyDays: 2,
+        updatedAt: 1000,
+      },
+      roofSolar: {
+        totalWatts: 400,
+        panelCount: 2,
+        updatedAt: 1100,
+      },
+    };
+
+    render(<PlannerInner />);
+
+    const noticeBar = screen.getByTestId('water-handoff-notice-bar');
+    expect(noticeBar).toHaveAttribute('data-variant', 'docked-mobile');
+    expect(screen.getByTestId('planner-canvas-surface')).not.toContainElement(noticeBar);
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
+
+    // Minimieren blendet den Wasser-Hinweis aus und zeigt den Zähler-Badge in PlannerPhoneNav.
+    fireEvent.click(screen.getByTestId('water-handoff-minimize'));
+    expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '2');
+
+    // Tippen auf Schaltplan stellt den mobilen Wasser-Hinweis wieder her.
+    fireEvent.click(screen.getByRole('button', { name: 'schaltplan' }));
+    expect(screen.getByTestId('water-handoff-notice-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('planner-phone-nav')).toHaveAttribute('data-handoff-count', '0');
+  });
+
+  it('wechselt im Schreibschutz (readOnlyShare) und bei geteiltem Wasserplan nicht auf Elektrik und löscht sizingHandoff nicht', () => {
+    const setViewModeMock = vi.fn();
+    plannerState.setViewMode = setViewModeMock;
+    plannerState.viewMode = 'water';
+    plannerState.readOnlyShare = true;
+    onboardingMock.hasOnboarded = true;
+    onboardingMock.pendingHandoffArrival = true;
+    onboardingMock.sizingHandoff = {
+      roofSolar: { totalWatts: 400, panelCount: 2, updatedAt: 1200 },
+    };
+
+    const { unmount } = render(<PlannerInner />);
+    expect(setViewModeMock).not.toHaveBeenCalled();
+    expect(onboardingMock.clearSizingHandoff).not.toHaveBeenCalled();
+    expect(onboardingMock.consumeSizingHandoffArrival).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('water-handoff-notice-bar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sizing-handoff-bar')).not.toBeInTheDocument();
+    unmount();
+
+    // Geteilter bearbeitbarer Wasserplan: bleibt im Wassermodus, zeigt den Hinweis und löscht sizingHandoff nicht.
+    plannerState.readOnlyShare = false;
+    entryPlanMock.sharedPlanActive = true;
+    onboardingMock.pendingHandoffArrival = true;
+    render(<PlannerInner />);
+
+    expect(setViewModeMock).not.toHaveBeenCalled();
+    expect(onboardingMock.clearSizingHandoff).not.toHaveBeenCalled();
+    expect(onboardingMock.consumeSizingHandoffArrival).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('water-handoff-notice-bar')).toBeInTheDocument();
   });
 });
 
