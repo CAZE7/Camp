@@ -109,6 +109,76 @@ export function effectiveSurgeMultiplier(
   return LOAD_CATEGORY_SURGE_MULTIPLIERS.resistive;
 }
 
+export interface AcConverterNodeInput {
+  data?: {
+    continuousPower?: unknown;
+    watts?: unknown;
+    concurrentDevices?: unknown;
+  };
+}
+
+export interface AcConsumerNodeInput {
+  id: string;
+  type?: string;
+  data?: {
+    watts?: unknown;
+  };
+}
+
+export interface AcConverterContinuousOverloadResult {
+  /** true, wenn eine gültige Dauerleistung (> 0) vorliegt und die Summe der ausgewählten 230-V-Geräte sie überschreitet. */
+  isOverloaded: boolean;
+  /** Summe der Nennleistungen (W) aller ausgewählten 230-V-Verbraucher. */
+  selectedWatts: number;
+  /** Aufgelöste Dauerleistung (`continuousPower ?? watts`) in Watt, oder `null` bei fehlendem/ungültigem Wert. */
+  continuousPower: number | null;
+}
+
+function positiveFiniteNumber(value: unknown): number | null {
+  const numeric =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : Number.NaN;
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
+/**
+ * Prüft die gleichzeitige Dauerlast eines AC-Wandlers (`inverter` oder `powerstation`)
+ * anhand seiner `concurrentDevices`-Auswahl gegen `continuousPower ?? watts`.
+ *
+ * Erfindet keinen Standardwert, wenn sowohl `continuousPower` als auch `watts`
+ * fehlen oder nicht positiv sind (`continuousPower: null`, `isOverloaded: false`).
+ */
+export function evaluateAcConverterContinuousOverload(
+  converter: AcConverterNodeInput,
+  consumerNodes: readonly AcConsumerNodeInput[]
+): AcConverterContinuousOverloadResult {
+  const continuousPower = positiveFiniteNumber(converter.data?.continuousPower ?? converter.data?.watts);
+  const rawConcurrent = converter.data?.concurrentDevices;
+  const selectedIds = new Set<string>(
+    Array.isArray(rawConcurrent) ? rawConcurrent.filter((id): id is string => typeof id === 'string') : []
+  );
+
+  let selectedWatts = 0;
+  if (selectedIds.size > 0) {
+    for (const consumer of consumerNodes) {
+      if (consumer.type !== 'consumer230v' || !selectedIds.has(consumer.id)) continue;
+      const watts = positiveFiniteNumber(consumer.data?.watts);
+      if (watts !== null) {
+        selectedWatts += watts;
+      }
+    }
+  }
+
+  return {
+    isOverloaded: continuousPower !== null && selectedWatts > continuousPower + 1e-9,
+    selectedWatts,
+    continuousPower,
+  };
+}
+
 /**
  * Berechnet Dauerleistung, Anlaufspitze und DC-Eingangsstrom für eine Liste
  * gleichzeitig laufender 230-V-Verbraucher.

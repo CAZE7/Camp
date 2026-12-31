@@ -57,18 +57,18 @@ const StepModule = ({ step }: { step: AusbauFahrplanStep }) => (
     </div>
 
     {step.zusatzInfo && (
-      <div className="mb-8 border-l-2 border-copper bg-bone p-4">
+      <div className="mb-8 border-l-2 border-copper bg-bone p-4 print:break-inside-avoid">
         <h3 className="kicker mb-1 text-copper">Zusatzinfo</h3>
         <p className="text-sm leading-relaxed text-ink-soft">{step.zusatzInfo}</p>
       </div>
     )}
 
     {step.comparison && (
-      <div className="mb-8">
+      <div className="mb-8 print:break-inside-avoid">
         <h3 className="kicker mb-4 text-ink">{step.comparison.title}</h3>
         <div className="grid grid-cols-1 gap-px border border-rule bg-rule sm:grid-cols-2 lg:grid-cols-3">
           {step.comparison.items.map((item, index) => (
-            <div key={index} className="bg-paper p-5">
+            <div key={index} className="bg-paper p-5 print:break-inside-avoid">
               <h4 className="mb-2 font-display text-lg tracking-[-0.02em] text-ink">{item.name}</h4>
               <p className="text-sm leading-relaxed text-ink-soft">{item.description}</p>
             </div>
@@ -77,7 +77,7 @@ const StepModule = ({ step }: { step: AusbauFahrplanStep }) => (
       </div>
     )}
 
-    <div className="mb-8 rounded-r-lg border-l-2 border-signal bg-copper/10 p-5">
+    <div className="mb-8 rounded-r-lg border-l-2 border-signal bg-copper/10 p-5 print:break-inside-avoid">
       <h3 className="mb-2 flex items-center text-sm font-medium text-signal">
         <svg
           className="mr-2 h-4 w-4"
@@ -98,7 +98,7 @@ const StepModule = ({ step }: { step: AusbauFahrplanStep }) => (
     </div>
 
     {step.kaufhilfe && (
-      <div className="border border-rule bg-bone p-5">
+      <div className="border border-rule bg-bone p-5 print:break-inside-avoid">
         <h3 className="kicker mb-2 text-ink">Kaufhilfe</h3>
         <p className="text-sm text-ink-soft">{step.kaufhilfe}</p>
       </div>
@@ -141,9 +141,9 @@ export default function AusbauFahrplanPage() {
     // trug damit einen eigenen Fuß und eine eigene Breite.
     <PageShell variant="article" breadcrumbs={crumbs} mainClassName="flex flex-col">
       <PageStructuredData path="/guides/ausbau-fahrplan/" breadcrumbItems={crumbs} howToSteps={howToSteps} />
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-5 py-8 md:flex-row md:gap-10 md:px-5 md:py-10">
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-5 py-8 md:flex-row md:gap-10 md:px-5 md:py-10 print:block print:max-w-none print:px-0 print:py-0">
         <aside
-          className="w-full flex-shrink-0 border-b border-rule md:w-56 md:border-r md:border-b-0"
+          className="w-full flex-shrink-0 border-b border-rule md:w-56 md:border-r md:border-b-0 print:hidden"
           aria-label="Kapitel"
         >
           {/* 48 px = Höhe des klebenden Website-Kopfs. Mit `top-0` verschwand
@@ -174,7 +174,7 @@ export default function AusbauFahrplanPage() {
           </div>
         </aside>
 
-        <div className="min-w-0 flex-1 md:pl-5">
+        <div className="min-w-0 flex-1 md:pl-5 print:pl-0">
           <header className="border-b border-rule pb-6">
             <p className="kicker">LEITFADEN // REIHENFOLGE</p>
             <h1 className="h1 mt-4">{PAGE.h1}</h1>

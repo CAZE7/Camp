@@ -33,7 +33,7 @@ export function PinPreviewSection({
   const HeadingTag = headingAs;
 
   return (
-    <section aria-labelledby="merkkarte-titel" className={cn('scroll-mt-20', className)}>
+    <section aria-labelledby="merkkarte-titel" className={cn('scroll-mt-20 print:hidden', className)}>
       <HeadingTag id="merkkarte-titel" className="h2 border-b border-rule pb-3">
         {heading}
       </HeadingTag>

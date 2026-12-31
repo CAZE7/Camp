@@ -1963,6 +1963,32 @@ describe('checkCapabilityParity', () => {
     expect(findings.every((f) => f.rule === 'capability-voltage-parity')).toBe(true);
   });
 
+  it('meldet veraltete 12-V- und 230-V-Anlage-Phrasen ohne 24 V und 48 V, akzeptiert aber vollständige und Leitungs-Formulierungen', () => {
+    const staleCompact = checkCapabilityParity(
+      'out/ki-assistent/index.html',
+      '<p>12V- und 230V-Anlage zeichnen, Kabelquerschnitte und Sicherungen prüfen.</p>'
+    );
+    expect(staleCompact.map((f) => f.rule)).toEqual(['capability-voltage-parity']);
+
+    const staleHyphenated = checkCapabilityParity(
+      'out/elektrik-planung/index.html',
+      '<p>Der Planer zeichnet daraus die vollständige 12-V- und 230-V-Anlage mit Stückliste.</p>'
+    );
+    expect(staleHyphenated.map((f) => f.rule)).toEqual(['capability-voltage-parity']);
+
+    const validFull = checkCapabilityParity(
+      'out/ki-assistent/index.html',
+      '<p>12-V-, 24-V-, 48-V- und 230-V-Anlage zeichnen, Kabelquerschnitte und Sicherungen prüfen.</p>'
+    );
+    expect(validFull).toEqual([]);
+
+    const validWiring = checkCapabilityParity(
+      'out/camper-elektrik/kabelquerschnitt/index.html',
+      '<p>12-V- und 230-V-Leitungen getrennt verlegen.</p>'
+    );
+    expect(validWiring).toEqual([]);
+  });
+
   it('meldet veraltete 3-Vorlagen-Angaben', () => {
     const staleTemplates =
       '<title>Camper-Schaltplan Beispiele: 3 Vorlagen | 12V-Planer</title>' +

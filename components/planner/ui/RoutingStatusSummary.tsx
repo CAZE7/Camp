@@ -41,8 +41,15 @@ const TONE: Record<
   },
 };
 
-export function RoutingStatusSummary({ view }: { view: RoutingStatusView }) {
+export function RoutingStatusSummary({
+  view,
+  headingAs = 'h4',
+}: {
+  view: RoutingStatusView;
+  headingAs?: 'h3' | 'h4';
+}) {
   const tone = TONE[view.tone];
+  const Heading = headingAs;
   return (
     <section
       data-testid={view.testId}
@@ -52,7 +59,9 @@ export function RoutingStatusSummary({ view }: { view: RoutingStatusView }) {
     >
       <div className="flex items-center gap-2">
         {tone.icon}
-        <h4 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{tone.heading}</h4>
+        <Heading className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+          {tone.heading}
+        </Heading>
       </div>
       <p className={`mt-1 font-bold ${tone.labelClass}`}>{view.label}</p>
       <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4 text-xs text-foreground">

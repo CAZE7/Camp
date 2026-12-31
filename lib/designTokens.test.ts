@@ -17,11 +17,13 @@ import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8');
 const plannerCss = readFileSync(resolve(process.cwd(), 'app/planer/planner.css'), 'utf8');
+const ladeboosterCss = readFileSync(resolve(process.cwd(), 'app/ladebooster-vergleich.css'), 'utf8');
 // Echte CSS-Grammatik (postcss) statt handgezählter Klammern/Regex: Werte
 // dürfen '{'/'}' in Strings, Kommentare und Semikolons in Deklarationen
 // enthalten, ohne den Token-Scan durcheinanderzubringen.
 const ast = postcss.parse(css, { from: 'app/globals.css' });
 const plannerAst = postcss.parse(plannerCss, { from: 'app/planer/planner.css' });
+const ladeboosterAst = postcss.parse(ladeboosterCss, { from: 'app/ladebooster-vergleich.css' });
 
 /** Custom Properties (--name: wert) des Blocks mit exakt diesem Selector. */
 function tokensBySelector(selector: ':root' | '.dark'): Map<string, string> {
@@ -1234,6 +1236,45 @@ describe('WCAG 1.4.11 — Bedienkanten (--control-border) und Formular-Guard', (
     expect(thumbClassName, 'SwitchPrimitive.Thumb muss className definieren').not.toBe('');
     expect(thumbClassName).toContain('data-unchecked:bg-control-border');
     expect(thumbClassName).toContain('data-checked:bg-primary-foreground');
+  });
+
+  it('definiert --lb-control-border als var(--control-border) und nutzt es auf .lb-filter/.lb-sort Buttons', () => {
+    let lbControlBorder: string | null = null;
+    const defaultBorders = new Map<string, string>();
+    const forbiddenRuleUses: string[] = [];
+
+    ladeboosterAst.walkRules((rule) => {
+      const selectors = rule.selector.split(',').map((s) => s.trim());
+
+      if (selectors.includes('.lb-compare')) {
+        rule.walkDecls('--lb-control-border', (decl) => {
+          lbControlBorder = decl.value.trim();
+        });
+      }
+
+      for (const sel of selectors) {
+        if (sel === '.lb-filter button' || sel === '.lb-sort button') {
+          rule.walkDecls(/^border(-color)?$/, (decl) => {
+            defaultBorders.set(sel, decl.value.trim());
+          });
+        }
+        if (/^\.lb-(filter|sort)\s+button(?::hover|:focus-visible|\[aria-pressed='true'\])?$/.test(sel)) {
+          rule.walkDecls(/^border(-color)?$/, (decl) => {
+            if (/var\(--lb-rule(?:-strong)?\)/.test(decl.value)) {
+              forbiddenRuleUses.push(`${sel} { ${decl.prop}: ${decl.value} }`);
+            }
+          });
+        }
+      }
+    });
+
+    expect(lbControlBorder).toBe('var(--control-border)');
+    expect(defaultBorders.get('.lb-filter button')).toContain('var(--lb-control-border)');
+    expect(defaultBorders.get('.lb-sort button')).toContain('var(--lb-control-border)');
+    expect(
+      forbiddenRuleUses,
+      `Ladebooster-Schaltflächen nutzen kontrastarmes --lb-rule/--lb-rule-strong:\n${forbiddenRuleUses.join('\n')}`
+    ).toEqual([]);
   });
 });
 

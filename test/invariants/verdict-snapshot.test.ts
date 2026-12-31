@@ -102,8 +102,10 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // VDR-001/VDR-002 prüfen jetzt auch den DC-Eingang des Wechselrichters.
     // GND-001 prüft 230-V-Fahrzeugpläne nun auch ohne platzierten Massepunkt
     // (failed 1 → 2, notApplicable 14 → 13).
+    // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade
+    // (evaluatedEntities steigt; Verdikt, Abdeckung und Befunde unverändert).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'efc7effebe1d60ed',
+    certificateHash: '0a19e6c1d407434a',
     decisionRatio: 0.7777777777777778,
     coverage: { passed: 19, failed: 2, unprovable: 6, notApplicable: 13 },
     eventCounts: {
@@ -125,8 +127,10 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // VDR-001/VDR-002 prüfen jetzt auch Wandler-Eingangsleitungen.
     // GND-001 prüft 230-V-Fahrzeugpläne nun auch ohne platzierten Massepunkt
     // (failed 3 → 4, notApplicable 12 → 11).
+    // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade
+    // (evaluatedEntities steigt; Verdikt, Abdeckung und Befunde unverändert).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'd6340250de2dc913',
+    certificateHash: '0cbd19d23ee0acfd',
     decisionRatio: 0.7586206896551724,
     coverage: { passed: 18, failed: 4, unprovable: 7, notApplicable: 11 },
     eventCounts: {
@@ -155,8 +159,10 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // AMP-004 prüft jetzt den Katalog-Nennstrombereich (`isFuseTypeRatedForCurrent`):
     // Nach Korrektur von 60 A `classT` → `mrbf` verbleiben in den von AutoWire
     // herunterskalierten Strängen 15 A `midi` und 25 A `mrbf` als 2 VIOLATION-Events (failed 1 → 2).
+    // VDR-001/VDR-002 prüfen jetzt auch AC-Zuleitungen und kumulierte AC-Pfade
+    // (evaluatedEntities steigt; Verdikt, Abdeckung und Befunde unverändert).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '5ae0aed43039c96d',
+    certificateHash: '6153d9da294d0c1f',
     decisionRatio: 0.9032258064516129,
     coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
     eventCounts: {

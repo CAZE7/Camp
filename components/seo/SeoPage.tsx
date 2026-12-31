@@ -174,6 +174,7 @@ export function SeoPage({
   const breadcrumb = breadcrumbsFor(page);
   const topic = topicOf(page.topicId);
   const pinCards = pinCardsForPath(page.path);
+  const experienceLabels = resolveExperienceCalloutLabels(page.sections);
 
   // Jede inhaltsgetriebene Seite teilt das Gerüst (PageShell): Kopf,
   // Brotkrumen unter dem Kopf, Lesespalte an derselben Kante, Fuß.
@@ -198,12 +199,13 @@ export function SeoPage({
 
         {afterHeader}
 
-        {page.sections.map((section) => (
+        {page.sections.map((section, index) => (
           <Section
             key={section.id}
             section={section}
             pagePath={page.path}
             calculatorSlots={calculatorSlots}
+            experienceLabel={experienceLabels[index]}
           />
         ))}
 
@@ -297,15 +299,55 @@ export function SeoPage({
   );
 }
 
+/**
+ * Vergibt eindeutige Landmark-Namen für alle `experience`-Hinweise einer Seite
+ * (WCAG 2.2 SC 1.3.1 / ARIA11, axe `landmark-unique`).
+ */
+function resolveExperienceCalloutLabels(sections: readonly ContentSection[]): (string | undefined)[] {
+  const baseLabels = sections.map((section) => {
+    if (section.callout?.tone !== 'experience') return undefined;
+    const heading = section.heading.trim();
+    return heading ? `Praxiserfahrung: ${heading}` : 'Praxiserfahrung';
+  });
+
+  const totalByBase = new Map<string, number>();
+  for (const label of baseLabels) {
+    if (label !== undefined) {
+      totalByBase.set(label, (totalByBase.get(label) ?? 0) + 1);
+    }
+  }
+
+  const seenByBase = new Map<string, number>();
+  const usedLabels = new Set<string>();
+  return baseLabels.map((baseLabel) => {
+    if (baseLabel === undefined) return undefined;
+    if ((totalByBase.get(baseLabel) ?? 0) === 1 && !usedLabels.has(baseLabel)) {
+      usedLabels.add(baseLabel);
+      return baseLabel;
+    }
+    let occurrence = (seenByBase.get(baseLabel) ?? 0) + 1;
+    let candidate = `${baseLabel} (${occurrence})`;
+    while (usedLabels.has(candidate)) {
+      occurrence += 1;
+      candidate = `${baseLabel} (${occurrence})`;
+    }
+    seenByBase.set(baseLabel, occurrence);
+    usedLabels.add(candidate);
+    return candidate;
+  });
+}
+
 /** Ein Abschnitt: Überschrift, Inhaltsteile in fester Reihenfolge, Verweise. */
 function Section({
   section,
   pagePath,
   calculatorSlots,
+  experienceLabel,
 }: {
   section: ContentSection;
   pagePath: string;
   calculatorSlots?: Partial<Record<CalculatorId, React.ReactNode>>;
+  experienceLabel?: string;
 }) {
   const headingId = `${section.id}-titel`;
   if (section.table?.rowIds && section.table.rowIds.length !== section.table.rows.length) {
@@ -464,7 +506,7 @@ function Section({
       {section.callout &&
         (section.callout.tone === 'experience' ? (
           <aside
-            aria-label="Praxiserfahrung"
+            aria-label={experienceLabel ?? 'Praxiserfahrung'}
             className="warn-card warn-card-info mt-4 max-w-3xl flex-col gap-1 border-l-2 border-l-oxide"
           >
             <p className="kicker">Praxiserfahrung</p>

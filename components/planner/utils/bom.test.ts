@@ -23,6 +23,7 @@ import { PX_PER_METER } from '../../../lib/units';
 import { verifyPlan } from '../../../lib/verify';
 import { getSystemVoltage } from '../../../lib/vde-standards';
 import { evaluateCableEdge, hasVoltageDropError } from '../../edges/utils/voltageDrop';
+import { TEMPLATE_POWERSTATION_HYBRID } from '../templates';
 import { ERROR_EDGE_Z_INDEX, markErrorEdgesZIndex } from './errorEdges';
 
 const battery: Node = { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } };
@@ -576,6 +577,166 @@ describe('bomToForumMarkdown', () => {
     expect(md48).toContain('(~13 Ah/Tag)');
     expect(md48).not.toContain('12 V DC');
     expect(md48).not.toContain('12-V-Gerät');
+  });
+
+  it('exportiert Powerstation-Kapazität (Wh) und Wechselrichterleistung (W) für TEMPLATE_POWERSTATION_HYBRID', () => {
+    const metrics = computeForumMetrics(TEMPLATE_POWERSTATION_HYBRID.nodes);
+    expect(metrics.powerstationCapacityWh).toBe(2048);
+    expect(metrics.inverterWatts).toBe(2400);
+    expect(metrics.batteryCapacityAh).toBeUndefined();
+
+    const bom = buildBom(
+      {
+        nodes: TEMPLATE_POWERSTATION_HYBRID.nodes,
+        edges: TEMPLATE_POWERSTATION_HYBRID.edges,
+        waterNodes: [],
+        waterEdges: [],
+      },
+      noRoute
+    );
+    const md = bomToForumMarkdown(bom, { metrics });
+
+    expect(md).toContain('Powerstation: **2048 Wh**');
+    expect(md).toContain('Wechselrichter: **2400 W**');
+    expect(md).not.toContain('Aufbaubatterie:');
+  });
+
+  it('unterstützt Standalone-Powerstations (inkl. watts-Fallback), Hybrid-Pläne und mehrere Powerstations', () => {
+    // Standalone mit watts statt continuousPower und gebrochener Wh-Angabe
+    const standaloneNodes: Node[] = [
+      {
+        id: 'ps-solo',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'Powerstation Solo', capacityWh: 1024.6, watts: 1800 },
+      },
+    ];
+    const standaloneMetrics = computeForumMetrics(standaloneNodes);
+    expect(standaloneMetrics.powerstationCapacityWh).toBe(1025);
+    expect(standaloneMetrics.inverterWatts).toBe(1800);
+    const standaloneMd = bomToForumMarkdown(
+      buildBom({ nodes: standaloneNodes, edges: [], waterNodes: [], waterEdges: [] }, noRoute),
+      { metrics: standaloneMetrics }
+    );
+    expect(standaloneMd).toContain('Powerstation: **1025 Wh**');
+    expect(standaloneMd).toContain('Wechselrichter: **1800 W**');
+    expect(standaloneMd).not.toContain('Aufbaubatterie:');
+
+    // Hybrid: Aufbaubatterie + Powerstation + separater Wechselrichter (nimmt Math.max)
+    const hybridNodes: Node[] = [
+      {
+        id: 'bat-1',
+        type: 'battery',
+        position: { x: 0, y: 0 },
+        data: { label: 'LiFePO4 200 Ah', capacity: 200, nominalVoltage: 12.8 },
+      },
+      {
+        id: 'ps-1',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: { label: 'Powerstation', capacityWh: 2048, continuousPower: 2400 },
+      },
+      {
+        id: 'inv-1',
+        type: 'inverter',
+        position: { x: 400, y: 0 },
+        data: { label: 'Wechselrichter 3000W', continuousPower: 3000 },
+      },
+    ];
+    const hybridMetrics = computeForumMetrics(hybridNodes);
+    expect(hybridMetrics.batteryCapacityAh).toBe(200);
+    expect(hybridMetrics.powerstationCapacityWh).toBe(2048);
+    expect(hybridMetrics.inverterWatts).toBe(3000);
+    const hybridMd = bomToForumMarkdown(
+      buildBom({ nodes: hybridNodes, edges: [], waterNodes: [], waterEdges: [] }, noRoute),
+      { metrics: hybridMetrics }
+    );
+    expect(hybridMd).toContain('Aufbaubatterie: **200 Ah**');
+    expect(hybridMd).toContain('Powerstation: **2048 Wh**');
+    expect(hybridMd).toContain('Wechselrichter: **3000 W**');
+
+    // Mehrere Powerstations: Kapazität summieren, Wechselrichterleistung als Maximum
+    const multiPsNodes: Node[] = [
+      {
+        id: 'ps-a',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'PS A', capacityWh: 1024, continuousPower: 1800 },
+      },
+      {
+        id: 'ps-b',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: { label: 'PS B', capacityWh: 2048, continuousPower: 2400 },
+      },
+    ];
+    const multiMetrics = computeForumMetrics(multiPsNodes);
+    expect(multiMetrics.powerstationCapacityWh).toBe(3072);
+    expect(multiMetrics.inverterWatts).toBe(2400);
+    const multiMd = bomToForumMarkdown(
+      buildBom({ nodes: multiPsNodes, edges: [], waterNodes: [], waterEdges: [] }, noRoute),
+      { metrics: multiMetrics }
+    );
+    expect(multiMd).toContain('Powerstation: **3072 Wh**');
+    expect(multiMd).toContain('Wechselrichter: **2400 W**');
+  });
+
+  it('ignoriert fehlende, leere, negative oder nicht-finite Powerstation-Werte und blendet sie im Wasserplan aus', () => {
+    const invalidPsNodes: Node[] = [
+      {
+        id: 'ps-missing',
+        type: 'powerstation',
+        position: { x: 0, y: 0 },
+        data: { label: 'Ohne Angaben' },
+      },
+      {
+        id: 'ps-zero',
+        type: 'powerstation',
+        position: { x: 100, y: 0 },
+        data: { label: 'Nullwerte', capacityWh: 0, continuousPower: 0, watts: 0 },
+      },
+      {
+        id: 'ps-bad',
+        type: 'powerstation',
+        position: { x: 200, y: 0 },
+        data: { label: 'Ungültig', capacityWh: Number.NaN, continuousPower: -500 },
+      },
+      {
+        id: 'ps-inf',
+        type: 'powerstation',
+        position: { x: 300, y: 0 },
+        data: {
+          label: 'Unendlich',
+          capacityWh: Number.POSITIVE_INFINITY,
+          continuousPower: Number.POSITIVE_INFINITY,
+        },
+      },
+    ];
+    const invalidMetrics = computeForumMetrics(invalidPsNodes);
+    expect(invalidMetrics.powerstationCapacityWh).toBeUndefined();
+    expect(invalidMetrics.inverterWatts).toBeUndefined();
+
+    const bom = buildBom({ nodes: invalidPsNodes, edges: [], waterNodes: [], waterEdges: [] }, noRoute);
+    const md = bomToForumMarkdown(bom, { metrics: invalidMetrics });
+    expect(md).not.toContain('Powerstation:');
+    expect(md).not.toContain('Wechselrichter:');
+    expect(md).not.toContain('0 Wh');
+    expect(md).not.toContain('0 W');
+
+    // Auch direkte Übergabe von 0 Wh an bomToForumMarkdown rendert nichts
+    const zeroMetricMd = bomToForumMarkdown(bom, {
+      metrics: { systemVoltage: 12, powerstationCapacityWh: 0, inverterWatts: 0 },
+    });
+    expect(zeroMetricMd).not.toContain('Powerstation:');
+    expect(zeroMetricMd).not.toContain('Wechselrichter:');
+
+    // Wasserplan-Modus darf keine Powerstation-Eckdaten ausgeben
+    const waterMd = bomToForumMarkdown(bom, {
+      viewMode: 'water',
+      metrics: { systemVoltage: 12, powerstationCapacityWh: 2048, inverterWatts: 2400 },
+    });
+    expect(waterMd).not.toContain('Powerstation:');
+    expect(waterMd).not.toContain('Wechselrichter:');
   });
 
   it('rechnet 24-V-Leitungsquerschnitt (statt 12-V-25-mm²), AC-Querschnitt, Hochstrom-Kanten-Sicherungen (200 A → Class T) und PV-Rückleitung (6 m)', () => {

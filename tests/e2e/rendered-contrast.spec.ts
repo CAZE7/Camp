@@ -752,3 +752,265 @@ test.describe('WCAG 1.4.11 & G195 — Formularfeld-Kontrast und Fokusring', () =
     });
   }
 });
+
+interface RouteControlGroups {
+  route: string;
+  groups: readonly {
+    label: string;
+    selector: string;
+    /** Wenn gesetzt, wird der sichtbare Rahmen auf diesem inneren Element gemessen (z. B. Info-Badge). */
+    borderTargetSelector?: string;
+  }[];
+}
+
+const INTERACTIVE_BUTTON_CONTRAST_ROUTES: readonly RouteControlGroups[] = [
+  {
+    route: '/camper-elektrik/ladebooster/',
+    groups: [
+      { label: 'Ladebooster-Filter', selector: '.lb-filter button' },
+      { label: 'Ladebooster-Sortierung', selector: '.lb-sort button' },
+    ],
+  },
+  {
+    route: '/tools/heizung/',
+    groups: [
+      {
+        label: 'Heizung-Dämmstärke-Schalter (inaktiv)',
+        selector: '[aria-labelledby="insulation-thickness-title"] button[aria-pressed="false"]',
+      },
+      {
+        label: 'Heizung-Info-Trigger',
+        selector: 'details > summary[aria-label^="Erklärung zu "]',
+        borderTargetSelector: 'span.rounded-full',
+      },
+      {
+        label: 'Heizung-Abschnittsanker',
+        selector: 'nav[aria-label="Abschnitte"] a',
+      },
+      {
+        label: 'Heizung-Details-Klappfeld',
+        selector: '[data-testid="heizung-details-disclosure"] > summary',
+      },
+    ],
+  },
+  {
+    route: '/rechner/wechselrichter/',
+    groups: [
+      {
+        label: 'Wechselrichter-Preset-Chips',
+        selector:
+          '#wechselrichter-geraet-hinzufuegen >> xpath=ancestor::div[1]/following-sibling::div[1]//button',
+      },
+    ],
+  },
+] as const;
+
+test.describe('WCAG 1.4.11 & G195 — Interaktive Schalter-, Preset- und Disclosure-Ränder', () => {
+  for (const schema of ['hell', 'dunkel'] as const) {
+    test(`alle Schalter-, Sortier-, Preset- und Disclosure-Ränder halten ≥ 3:1 (${schema})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({
+        colorScheme: schema === 'dunkel' ? 'dark' : 'light',
+        reducedMotion: 'reduce',
+      });
+
+      const borderViolations: string[] = [];
+      const hoverViolations: string[] = [];
+      const focusViolations: string[] = [];
+
+      const measureBorderAndFocus = async (
+        locator: import('@playwright/test').Locator,
+        borderTargetSelector?: string
+      ) =>
+        locator.evaluate(async (el, innerSelector) => {
+          const toHex = (value: string): string | null => {
+            const m = value.match(/rgba?\(([^)]+)\)/);
+            if (!m) return null;
+            const parts = (m[1] ?? '')
+              .split(/[,\s/]+/)
+              .filter(Boolean)
+              .map(Number);
+            if ((parts[3] ?? 1) < 0.02) return null;
+            const two = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+            return `#${two(parts[0] ?? 0)}${two(parts[1] ?? 0)}${two(parts[2] ?? 0)}`;
+          };
+          const effectiveBg = (node: Element | null): string => {
+            for (let cur = node; cur; cur = cur.parentElement) {
+              const c = toHex(getComputedStyle(cur).backgroundColor);
+              if (c) return c;
+            }
+            return '#ffffff';
+          };
+          const opaqueColors = (value: string): string[] => {
+            const colors: string[] = [];
+            const matches = value.matchAll(/rgba?\(([^)]+)\)/g);
+            for (const m of matches) {
+              const candidate = toHex(`rgba(${m[1] ?? ''})`);
+              if (candidate) colors.push(candidate);
+            }
+            return colors;
+          };
+          const borderEl = innerSelector ? (el.querySelector(innerSelector) ?? el) : el;
+          // Under prefers-reduced-motion: reduce, globals.css sets transition-duration: 0.01ms,
+          // so box-shadow/border-color transitions still start at t=0 until the next frame ticks.
+          // Force style recalc and await any active transitions before reading computed styles.
+          void getComputedStyle(el).boxShadow;
+          void getComputedStyle(borderEl).borderTopColor;
+          const animations = [...el.getAnimations(), ...(borderEl !== el ? borderEl.getAnimations() : [])];
+          if (animations.length > 0) {
+            await Promise.allSettled(animations.map((animation) => animation.finished));
+          }
+          const borderStyle = getComputedStyle(borderEl);
+          const focusStyle = getComputedStyle(el);
+          const outlineWidth =
+            focusStyle.outlineStyle !== 'none' ? parseFloat(focusStyle.outlineWidth) || 0 : 0;
+          const outlineColor = outlineWidth > 0 ? toHex(focusStyle.outlineColor) : null;
+          const shadowColors = focusStyle.boxShadow !== 'none' ? opaqueColors(focusStyle.boxShadow) : [];
+          return {
+            name:
+              el.getAttribute('aria-label') ||
+              el.textContent?.trim().replace(/\s+/g, ' ').slice(0, 40) ||
+              el.tagName,
+            borderWidth: parseFloat(borderStyle.borderTopWidth) || 0,
+            borderColor: toHex(borderStyle.borderTopColor),
+            bg: effectiveBg(borderEl),
+            parentBg: effectiveBg(borderEl.parentElement),
+            focusBg: effectiveBg(el),
+            focusParentBg: effectiveBg(el.parentElement),
+            outlineWidth,
+            outlineColor,
+            shadowColors,
+          };
+        }, borderTargetSelector);
+
+      for (const { route, groups } of INTERACTIVE_BUTTON_CONTRAST_ROUTES) {
+        await page.goto(route);
+
+        const collected: {
+          label: string;
+          borderTargetSelector?: string;
+          items: import('@playwright/test').Locator[];
+        }[] = [];
+
+        // Pass 1: Grundzustand und :focus-visible vor jeder Mausbewegung prüfen.
+        await page.keyboard.press('Shift');
+        for (const group of groups) {
+          const items = page.locator(group.selector);
+          await expect(items.first(), `${route} [${group.label}] nicht gefunden`).toBeVisible({
+            timeout: 15_000,
+          });
+          const count = await items.count();
+          const visibleItems: import('@playwright/test').Locator[] = [];
+
+          for (let i = 0; i < count; i += 1) {
+            const item = items.nth(i);
+            if (!(await item.isVisible().catch(() => false))) continue;
+            visibleItems.push(item);
+
+            const base = await measureBorderAndFocus(item, group.borderTargetSelector);
+            if (base.borderWidth <= 0 || !base.borderColor) {
+              borderViolations.push(`${route} [${group.label} / ${base.name}]: kein sichtbarer Rahmen`);
+            } else {
+              const best = Math.max(
+                kontrast(base.borderColor, base.bg),
+                kontrast(base.borderColor, base.parentBg)
+              );
+              if (best < 3) {
+                borderViolations.push(
+                  `${route} [${group.label} / ${base.name}]: Rand ${base.borderColor} auf ${base.bg}/${base.parentBg} = ${best.toFixed(2)}:1 (< 3:1)`
+                );
+              }
+            }
+
+            await item.scrollIntoViewIfNeeded();
+            await expect(async () => {
+              await page.keyboard.press('Shift');
+              await item.focus();
+              const isFocusVisible = await item.evaluate((el) => el.matches(':focus-visible'));
+              expect(isFocusVisible).toBe(true);
+            }).toPass({ timeout: 5_000 });
+            const focused = await measureBorderAndFocus(item, group.borderTargetSelector);
+            if (focused.borderWidth <= 0 || !focused.borderColor) {
+              focusViolations.push(
+                `${route} [${group.label} / ${focused.name}]: kein sichtbarer Rahmen bei :focus-visible`
+              );
+            } else {
+              const focusBorderRatio = Math.max(
+                kontrast(focused.borderColor, focused.bg),
+                kontrast(focused.borderColor, focused.parentBg)
+              );
+              if (focusBorderRatio < 3) {
+                focusViolations.push(
+                  `${route} [${group.label} / ${focused.name}]: :focus-visible-Rand ${focused.borderColor} auf ${focused.bg}/${focused.parentBg} = ${focusBorderRatio.toFixed(2)}:1 (< 3:1)`
+                );
+              }
+            }
+
+            const outlineRatio = focused.outlineColor
+              ? Math.max(
+                  kontrast(focused.outlineColor, focused.focusBg),
+                  kontrast(focused.outlineColor, focused.focusParentBg)
+                )
+              : 0;
+            const shadowRatio = focused.shadowColors.reduce(
+              (best, color) =>
+                Math.max(best, kontrast(color, focused.focusBg), kontrast(color, focused.focusParentBg)),
+              0
+            );
+            if (outlineRatio < 3 && shadowRatio < 3) {
+              focusViolations.push(
+                `${route} [${group.label} / ${focused.name}]: kein Fokusring ≥ 3:1 (outline=${focused.outlineWidth}px ${focused.outlineColor ?? 'none'}, shadows=${focused.shadowColors.join(',') || 'none'})`
+              );
+            }
+          }
+
+          expect(
+            visibleItems.length,
+            `${route} [${group.label}] hatte keine sichtbaren Elemente`
+          ).toBeGreaterThan(0);
+          collected.push({
+            label: group.label,
+            borderTargetSelector: group.borderTargetSelector,
+            items: visibleItems,
+          });
+        }
+
+        // Pass 2: :hover-Zustand prüfen.
+        for (const group of collected) {
+          for (const item of group.items) {
+            await item.scrollIntoViewIfNeeded();
+            await item.hover();
+            const hovered = await measureBorderAndFocus(item, group.borderTargetSelector);
+            if (hovered.borderWidth <= 0 || !hovered.borderColor) {
+              hoverViolations.push(
+                `${route} [${group.label} / ${hovered.name}]: kein sichtbarer Rahmen bei :hover`
+              );
+            } else {
+              const hoverRatio = Math.max(
+                kontrast(hovered.borderColor, hovered.bg),
+                kontrast(hovered.borderColor, hovered.parentBg)
+              );
+              if (hoverRatio < 3) {
+                hoverViolations.push(
+                  `${route} [${group.label} / ${hovered.name}]: :hover-Rand ${hovered.borderColor} auf ${hovered.bg}/${hovered.parentBg} = ${hoverRatio.toFixed(2)}:1 (< 3:1)`
+                );
+              }
+            }
+          }
+        }
+      }
+
+      expect(
+        borderViolations,
+        `Interaktive Schalterränder unter 3:1 (${schema}):\n${borderViolations.join('\n')}`
+      ).toEqual([]);
+      expect(hoverViolations, `Hover-Ränder unter 3:1 (${schema}):\n${hoverViolations.join('\n')}`).toEqual(
+        []
+      );
+      expect(focusViolations, `Fokus-Zustände unter 3:1 (${schema}):\n${focusViolations.join('\n')}`).toEqual(
+        []
+      );
+    });
+  }
+});

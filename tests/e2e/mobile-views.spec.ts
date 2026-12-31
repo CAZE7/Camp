@@ -399,3 +399,101 @@ test.describe('Handy-Hülle: Deklaration im DOM', () => {
     expect(metrics!.bottom).toBeLessThanOrEqual(metrics!.paneTop + 1);
   });
 });
+
+test.describe('Handy-Blätter Escape-Schichtung (375×667)', () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  test('Escape schließt jeweils nur das oberste Handy-Blatt, erhält die Auswahl und respektiert Modale', async ({
+    page,
+  }) => {
+    await openFreshPlanner(page);
+
+    // 1. Auf dem Schaltplan ein Bauteil auswählen und Eigenschaften öffnen.
+    await page.getByTestId('nav-tab-schaltplan').click();
+    await expectInert(page, false);
+    await page.getByTestId('mobile-overview').click();
+    const firstNode = page.locator('.react-flow__node-battery').first();
+    await expect(firstNode).toBeVisible();
+    await firstNode.click();
+
+    const openDetailBtn = page.getByTestId('phone-open-detail');
+    await expect(openDetailBtn).toBeEnabled();
+    await openDetailBtn.click();
+
+    const inspector = page.getByTestId('inspector-panel');
+    await expect(inspector).toBeVisible();
+
+    // Modal-Stapelung über Eigenschaften: Erstes Escape schließt nur das Modal, zweites das Blatt.
+    await page.keyboard.press('Control+/');
+    const shortcutHelp = page.getByRole('dialog', { name: 'Tastaturkürzel' });
+    await expect(shortcutHelp).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(shortcutHelp).toBeHidden();
+    await expect(inspector).toBeVisible();
+
+    // Escape schließt #inspector-panel, kehrt zur Zeichenfläche zurück und erhält die Auswahl.
+    await page.keyboard.press('Escape');
+    await expect(inspector).toBeHidden();
+    await expectInert(page, false);
+    await expect(openDetailBtn).toBeEnabled();
+
+    // Ein weiteres Escape auf der Zeichenfläche hebt die Auswahl auf.
+    await page.keyboard.press('Escape');
+    await expect(openDetailBtn).toBeDisabled();
+
+    // 2. Auswahl erneut setzen, Bauteile-Katalog öffnen und per Escape schließen -> Auswahl bleibt erhalten.
+    const secondNode = page.locator('.react-flow__node-battery').nth(1);
+    await expect(secondNode).toBeVisible();
+    await secondNode.click();
+    await expect(openDetailBtn).toBeEnabled();
+    await page.getByTestId('nav-tab-bauteile').click();
+    await page.getByTestId('phone-add').click();
+
+    const sidebar = page.getByTestId('sidebar');
+    await expect(sidebar).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sidebar).toBeHidden();
+    await expect(page.getByTestId('planner-phone-view')).toHaveAttribute('data-phone-view', 'bauteile');
+
+    await page.getByTestId('nav-tab-schaltplan').click();
+    await expect(openDetailBtn).toBeEnabled();
+
+    // 3. Energiebilanz-Blatt und Hilfe & Fachwissen schließen per Escape, stellen Fokus wieder her
+    // und lassen die Auswahl auf der Zeichenfläche unangetastet.
+    await page.getByTestId('nav-tab-mehr').click();
+    const energyTrigger = page.getByTestId('phone-energy-balance');
+    await expect(energyTrigger).toBeVisible();
+    await energyTrigger.click();
+
+    const energySheet = page.getByTestId('phone-energy-balance-sheet');
+    await expect(energySheet).toBeVisible();
+    await expect(energySheet).toBeFocused();
+
+    // Modal über Energiebilanz: Erstes Escape schließt nur das Modal, zweites das Blatt.
+    await page.keyboard.press('Control+/');
+    await expect(shortcutHelp).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(shortcutHelp).toBeHidden();
+    await expect(energySheet).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(energySheet).toHaveCount(0);
+    await expect(energyTrigger).toBeFocused();
+
+    const helpTrigger = page.getByTestId('action-help');
+    await expect(helpTrigger).toBeVisible();
+    await helpTrigger.click();
+
+    const expertSheet = page.getByTestId('expert-panel-open');
+    await expect(expertSheet).toBeVisible();
+    await expect(expertSheet).toHaveAttribute('role', 'region');
+    await expect(expertSheet).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(expertSheet).toHaveCount(0);
+    await expect(helpTrigger).toBeFocused();
+
+    await page.getByTestId('nav-tab-schaltplan').click();
+    await expect(openDetailBtn).toBeEnabled();
+  });
+});

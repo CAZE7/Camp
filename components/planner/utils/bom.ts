@@ -566,6 +566,7 @@ export function buildCableSchedule(
       fallbackSystemVoltageV
     );
 
+    const currentExplanation = currentsByEdgeId.get(edge.id);
     const evaluation = evaluateCableEdge({
       edge,
       sourceNode,
@@ -573,7 +574,8 @@ export function buildCableSchedule(
       nodes: nodesList,
       edges: edgesList,
       routeLengthPx: routed?.length,
-      operatingCurrent: currentsByEdgeId.get(edge.id)?.operatingCurrent ?? 0,
+      operatingCurrent: currentExplanation?.operatingCurrent ?? 0,
+      currentExplanation,
       dcSystemVoltage: edgeDcVoltage.voltageV,
       resolvedLengthMeters: lengthInfo.meters,
     });
@@ -1555,6 +1557,8 @@ export interface ForumMarkdownMetrics {
   hasAmbiguousTopology?: boolean;
   /** `true`, wenn Aufbaubatterien unterschiedliche Nennspannungen haben. */
   hasMixedVoltages?: boolean;
+  /** Gesamte Speicherkapazität der Powerstations in Wh. */
+  powerstationCapacityWh?: number;
   solarWatts?: number;
   inverterWatts?: number;
   dailyConsumptionWh?: number;
@@ -1605,11 +1609,16 @@ export function computeForumMetrics(
   const batteryCapacityAh = houseBank.nominalCapacityAh;
   const batteryEnergyWh = houseBank.nominalEnergyWh;
   const { totalWatts: solarWatts } = summarizeSolarNodes(nodes);
+  let powerstationCapacityWh = 0;
   let inverterWatts = 0;
 
   for (const node of nodes) {
     const data = (node.data ?? {}) as Record<string, unknown>;
-    if (node.type === 'inverter') {
+    if (node.type === 'powerstation') {
+      const capWh = Number(data.capacityWh);
+      if (Number.isFinite(capWh) && capWh > 0) powerstationCapacityWh += capWh;
+    }
+    if (node.type === 'inverter' || node.type === 'powerstation') {
       const w = Number(data.continuousPower ?? data.watts);
       if (Number.isFinite(w) && w > 0) inverterWatts = Math.max(inverterWatts, w);
     }
@@ -1637,6 +1646,7 @@ export function computeForumMetrics(
     batteryEnergyWh: batteryEnergyWh > 0 ? Math.round(batteryEnergyWh) : undefined,
     ...(houseBank.hasAmbiguousTopology ? { hasAmbiguousTopology: true } : {}),
     ...(houseBank.hasMixedVoltages ? { hasMixedVoltages: true } : {}),
+    powerstationCapacityWh: powerstationCapacityWh > 0 ? Math.round(powerstationCapacityWh) : undefined,
     solarWatts: solarWatts > 0 ? Math.round(solarWatts) : undefined,
     inverterWatts: inverterWatts > 0 ? Math.round(inverterWatts) : undefined,
     dailyConsumptionWh: dailyConsumptionWh > 0 ? Math.round(dailyConsumptionWh) : undefined,
@@ -1687,6 +1697,9 @@ export function bomToForumMarkdown(bom: BomData, options: ForumMarkdownOptions =
   } else if (metrics?.batteryCapacityAh) {
     const suffix = metrics.hasAmbiguousTopology ? ' (Verschaltung offen, konservativ)' : '';
     metricParts.push(`Aufbaubatterie: **${metrics.batteryCapacityAh} Ah**${suffix}`);
+  }
+  if (metrics?.powerstationCapacityWh && metrics.powerstationCapacityWh > 0) {
+    metricParts.push(`Powerstation: **${metrics.powerstationCapacityWh} Wh**`);
   }
   if (metrics?.solarWatts) metricParts.push(`Solar: **${metrics.solarWatts} Wp**`);
   if (metrics?.inverterWatts) metricParts.push(`Wechselrichter: **${metrics.inverterWatts} W**`);

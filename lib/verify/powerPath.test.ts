@@ -4,6 +4,7 @@ import { verificationOptions, type PassContext } from './context';
 import { buildConductionGraph } from './graph';
 import {
   VOLTAGE_DROP_CRITICAL_PERCENT,
+  acLineTargetPorts,
   checkEnergyBalance,
   checkVoltageDropEdge,
   checkVoltageDropPath,
@@ -537,11 +538,11 @@ describe('lib/verify/powerPath — Wandler-Eingangsleitungen (VDR-001 & VDR-002)
     expect(pathCheck.events).toEqual([]);
   });
 
-  it('schließt AC-Eingangs-Wandler aus VDR-002 aus und meldet fehlende Daten an DC-Wandlereingängen als UNVERIFIABLE', () => {
+  it('prüft AC-Eingangs-Wandler in VDR-002 gegen das 2-%-AC-Budget und meldet fehlende Daten an DC-Wandlereingängen als UNVERIFIABLE', () => {
     const acChargerPlan: FixturePlan = {
       nodes: [
         fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
-        fixtureNode('chg1', 'acBatteryCharger', { label: 'AC-Ladegerät', maxCurrent: 20 }),
+        fixtureNode('chg1', 'acBatteryCharger', { label: 'AC-Ladegerät', amps: 20, efficiency: 90 }),
         fixtureNode('bat1', 'battery', {
           label: 'Aufbaubatterie',
           role: 'house',
@@ -551,7 +552,7 @@ describe('lib/verify/powerPath — Wandler-Eingangsleitungen (VDR-001 & VDR-002)
         }),
       ],
       edges: [
-        fixtureEdge('e-shore-chg', 'shore1', 'ac_out', 'chg1', 'ac_in', {
+        fixtureEdge('e-shore-chg', 'shore1', 'plus', 'chg1', 'ac_in', {
           edgeDomain: 'AC_230V',
           crossSection: 2.5,
           length: 5,
@@ -565,10 +566,43 @@ describe('lib/verify/powerPath — Wandler-Eingangsleitungen (VDR-001 & VDR-002)
       ],
     };
 
-    const acPathCheck = checkVoltageDropPath(contextOf(acChargerPlan));
-    expect(acPathCheck.status).toBe('PASS');
-    expect(acPathCheck.evaluatedEntities).toBe(0);
-    expect(acPathCheck.events).toEqual([]);
+    const acPathPass = checkVoltageDropPath(contextOf(acChargerPlan));
+    expect(acPathPass.status).toBe('PASS');
+    expect(acPathPass.evaluatedEntities).toBe(1);
+    expect(acPathPass.events).toEqual([]);
+
+    const acChargerFailPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('chg1', 'acBatteryCharger', { label: 'AC-Ladegerät', amps: 100, efficiency: 90 }),
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-chg', 'shore1', 'plus', 'chg1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 45,
+        }),
+        fixtureEdge('e-chg-bat', 'chg1', 'plus', 'bat1', 'plus', {
+          crossSection: 35,
+          length: 1,
+          fuseSize: 125,
+          fuseType: 'mega',
+        }),
+      ],
+    };
+
+    const acPathFail = checkVoltageDropPath(contextOf(acChargerFailPlan));
+    expect(acPathFail.status).toBe('FAIL');
+    expect(acPathFail.evaluatedEntities).toBe(1);
+    expect(acPathFail.events[0]?.entity).toEqual({ kind: 'node', id: 'chg1' });
+    expect(acPathFail.events[0]?.allowedLimit).toBe(2);
 
     const missingDataInverterPlan: FixturePlan = {
       nodes: [
@@ -604,6 +638,308 @@ describe('lib/verify/powerPath — Wandler-Eingangsleitungen (VDR-001 & VDR-002)
     expect(pathCheck.status).toBe('UNPROVABLE');
     expect(pathCheck.events[0]?.kind).toBe('UNVERIFIABLE');
     expect(pathCheck.events[0]?.message).toContain('Wandler Wechselrichter');
+  });
+});
+
+describe('lib/verify/powerPath — 230-V-AC-Zuleitungen und kumulierte AC-Pfade (VDR-001 & VDR-002)', () => {
+  it('meldet FAIL in VDR-001 und VDR-002 bei 5,68 % AC-Zuleitungs-Spannungsfall in einen Netzvorrangschalter', () => {
+    // 3680 W / 230 V = 16 A; 35 m 1,5 mm² bei 20 °C (ρ = 0,0175):
+    // ΔU = 2 · 35 · 16 · 0,0175 / 1,5 = 13,067 V → 5,681 % (> 2 % AC-Budget)
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Netzvorrangschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose 16 A', watts: 3680 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 35,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx: PassContext = {
+      nodes: plan.nodes,
+      edges: plan.edges,
+      graph: buildConductionGraph(plan.nodes, plan.edges),
+      options: verificationOptions({ voltageDropTemperatureC: 20 }),
+    };
+
+    const vdr1 = checkVoltageDropEdge(ctx);
+    expect(vdr1.status).toBe('FAIL');
+    expect(vdr1.evaluatedEntities).toBe(2);
+    const feederEvent = vdr1.events.find((e) => e.entity.id === 'e-shore-ats');
+    expect(feederEvent).toBeDefined();
+    expect(feederEvent?.allowedLimit).toBe(2);
+    expect(feederEvent?.calculatedValue).toBeCloseTo(5.68, 1);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('FAIL');
+    expect(vdr2.evaluatedEntities).toBe(1);
+    expect(vdr2.events[0]?.entity).toEqual({ kind: 'node', id: 'acLoad' });
+    expect(vdr2.events[0]?.allowedLimit).toBe(2);
+    expect(vdr2.events[0]?.calculatedValue).toBeGreaterThan(5.68);
+    expect(vdr2.events[0]?.counterexample).toEqual(['Landstrom', 'Netzvorrangschalter', 'Steckdose 16 A']);
+  });
+
+  it('erkennt kumulierten 3,04-%-AC-Pfad über Netzvorrangschalter in VDR-002, auch wenn jede Einzelleitung ≤ 2 % bleibt', () => {
+    // 3680 W / 230 V = 16 A bei 20 °C (ρ = 0,0175):
+    // 16 m 2,5 mm² → 1,558 % (≤ 2 %), 15,2 m 2,5 mm² → 1,480 % (≤ 2 %) → Summe ≈ 3,04 % (> 2 %)
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Netzvorrangschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Heizlüfter', watts: 3680 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 16,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 15.2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx: PassContext = {
+      nodes: plan.nodes,
+      edges: plan.edges,
+      graph: buildConductionGraph(plan.nodes, plan.edges),
+      options: verificationOptions({ voltageDropTemperatureC: 20 }),
+    };
+
+    const vdr1 = checkVoltageDropEdge(ctx);
+    expect(vdr1.status).toBe('PASS');
+    expect(vdr1.evaluatedEntities).toBe(2);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('FAIL');
+    expect(vdr2.evaluatedEntities).toBe(1);
+    expect(vdr2.events[0]?.entity).toEqual({ kind: 'node', id: 'acLoad' });
+    expect(vdr2.events[0]?.allowedLimit).toBe(2);
+    expect(vdr2.events[0]?.calculatedValue).toBeCloseTo(3.04, 2);
+
+    const portGraph = buildPortGraph(ctx.graph);
+    const acPath = findLowestDropPathToComponent(ctx, portGraph, 'acLoad', 'AC_LV');
+    expect(acPath?.steps.map((s) => s.cable.edgeId)).toEqual(['e-shore-ats', 'e-ats-load']);
+  });
+
+  it('prüft wechselrichtergespeiste AC-Pfade über VDR-002 gegen das 2-%-Budget', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter 2000 W',
+          continuousPower: 2000,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Kaffeemaschine', watts: 2000 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-inv', 'bat1', 'plus', 'inv1', 'plus', {
+          crossSection: 70,
+          length: 1,
+          fuseSize: 200,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 18,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 18,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('FAIL');
+    const acEvent = vdr2.events.find((e) => e.entity.id === 'acLoad');
+    expect(acEvent).toBeDefined();
+    expect(acEvent?.allowedLimit).toBe(2);
+    expect(acEvent?.counterexample).toEqual(['Wechselrichter 2000 W', 'Umschalter', 'Kaffeemaschine']);
+  });
+
+  it('bevorzugt Landstrom als primäre AC-Quelle am verriegelten Umschalter gegenüber einem kürzeren Wechselrichter-Zweig', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 2000,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 3680 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 35,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 4,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const vdr2 = checkVoltageDropPath(contextOf(plan));
+    expect(vdr2.status).toBe('FAIL');
+    const acEvent = vdr2.events.find((e) => e.entity.id === 'acLoad');
+    expect(acEvent).toBeDefined();
+    expect(acEvent?.allowedLimit).toBe(2);
+    expect(acEvent?.counterexample?.[0]).toBe('Landstrom');
+  });
+
+  it('meldet UNVERIFIABLE in VDR-001 und VDR-002 bei fehlenden AC-Zuleitungsmaßen', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 2300 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: undefined,
+          length: 20,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const vdr1 = checkVoltageDropEdge(contextOf(plan));
+    expect(vdr1.status).toBe('UNPROVABLE');
+    const feederUnverifiable = vdr1.events.find((e) => e.entity.id === 'e-shore-ats');
+    expect(feederUnverifiable?.kind).toBe('UNVERIFIABLE');
+    expect(feederUnverifiable?.autoFixRemedy).toContain('AC-Stromkreises');
+
+    const vdr2 = checkVoltageDropPath(contextOf(plan));
+    expect(vdr2.status).toBe('UNPROVABLE');
+    expect(vdr2.events[0]?.kind).toBe('UNVERIFIABLE');
+    expect(vdr2.events[0]?.entity).toEqual({ kind: 'node', id: 'acLoad' });
+  });
+
+  it('prüft einen Kombi-Wechselrichter getrennt auf DC_ELV- (3 %) und AC_LV-Eingang (2 %) ohne Domänenvermischung', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('bat1', 'battery', {
+          label: 'Aufbaubatterie',
+          role: 'house',
+          capacity: 200,
+          chemistry: 'LiFePO4',
+          nominalVoltage: 12.8,
+        }),
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'MultiPlus 2000',
+          continuousPower: 2000,
+          efficiency: 90,
+          hasAcCharger: true,
+          chargerAmps: 80,
+          chargerEfficiency: 90,
+        }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 2300 }),
+      ],
+      edges: [
+        fixtureEdge('e-bat-inv', 'bat1', 'plus', 'inv1', 'plus', {
+          crossSection: 70,
+          length: 1,
+          fuseSize: 200,
+          fuseType: 'mega',
+        }),
+        fixtureEdge('e-shore-inv', 'shore1', 'plus', 'inv1', 'ac_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 40,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-load', 'inv1', 'plus', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const inv = ctx.graph.components.get('inv1')!;
+    expect(dcPositiveTargetPorts(inv).map((p) => p.handleId)).toEqual(['plus']);
+    expect(acLineTargetPorts(inv).map((p) => p.handleId)).toEqual(['ac_in']);
+
+    const portGraph = buildPortGraph(ctx.graph);
+    expect(
+      findLowestDropPathToComponent(ctx, portGraph, 'inv1', 'DC_ELV')?.steps.map((s) => s.cable.edgeId)
+    ).toEqual(['e-bat-inv']);
+    expect(
+      findLowestDropPathToComponent(ctx, portGraph, 'inv1', 'AC_LV')?.steps.map((s) => s.cable.edgeId)
+    ).toEqual(['e-shore-inv']);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('FAIL');
+    const invAcEvent = vdr2.events.find((e) => e.entity.id === 'inv1');
+    expect(invAcEvent).toBeDefined();
+    expect(invAcEvent?.allowedLimit).toBe(2);
+    expect(invAcEvent?.counterexample).toEqual(['Landstrom', 'MultiPlus 2000']);
   });
 });
 

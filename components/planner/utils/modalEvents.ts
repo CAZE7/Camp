@@ -40,10 +40,22 @@ export function createLazyModalEvents(eventName: string): LazyModalEvents {
 const bomModalEvents = createLazyModalEvents('show-bom-modal');
 const shareModalEvents = createLazyModalEvents('show-share-modal');
 
-export const { requestOpen: requestBomModalOpen, subscribe: subscribeToBomModalOpen } = bomModalEvents;
+export const {
+  hasPendingOpen: hasPendingBomModalOpen,
+  ensureOpenPending: ensureBomModalOpenPending,
+  requestOpen: requestBomModalOpen,
+  subscribe: subscribeToBomModalOpen,
+} = bomModalEvents;
 export const {
   hasPendingOpen: hasPendingShareModalOpen,
   ensureOpenPending: ensureShareModalOpenPending,
   requestOpen: requestShareModalOpen,
   subscribe: subscribeToShareModalOpen,
 } = shareModalEvents;
+
+export const OPEN_EBL_WIZARD_EVENT = 'open-ebl-wizard';
+
+export function openEblRetrofitWizard(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(OPEN_EBL_WIZARD_EVENT));
+}

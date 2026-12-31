@@ -57,7 +57,7 @@ import type { CableEdgeData } from '../../../lib/domain/cableEdgeData';
 import { autoWireFeedbackFor } from '../utils/guidedSteps';
 import { CLOSE_CANVAS_SEARCH_EVENT, OPEN_CANVAS_SEARCH_EVENT } from '../utils/canvasSearch';
 import { confirmDeleteSelection, executePlannerEditCommand } from '../utils/editCommands';
-import { requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
+import { openEblRetrofitWizard, requestBomModalOpen, requestShareModalOpen } from '../utils/modalEvents';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import { requestProjectImportChoice } from '../../ui/projectImportEvents';
 import { useOptimizeRoutingCommand } from '../ui/optimizeRoutingCommand';
@@ -68,7 +68,6 @@ import { parsePlannerProject, projectFileName, serializePlannerProject } from '.
 import { deriveImportProjectTitle } from '../../../store/projectLibraryDb';
 import { useProjectLibraryStore } from '../../../store/useProjectLibraryStore';
 import { isStarterPlan, PLANNER_TEMPLATES } from '../templates';
-import { openEblRetrofitWizard } from '../EblRetrofitWizard';
 import { isPresentationOnlyNode } from '../../edges/utils/routableNodes';
 import { ALIGN_ACTIONS, DISTRIBUTE_ACTIONS } from '../ui/SelectionArrangeBar';
 import type { ValidationWarning } from './useLiveValidation';
@@ -458,6 +457,7 @@ export function usePlannerActions({
   }, []);
 
   const runAutoWire = useCallback(() => {
+    if (busy !== null) return;
     const current = usePlannerStore.getState();
     if (!selectPlannerCapabilities(current).canEditDetailTopology) return;
     // N1 (Nachtest): Im Wasserplan erklärt die Aktion sich, statt einen
@@ -486,7 +486,7 @@ export function usePlannerActions({
         });
       }
     }
-  }, [autoWireSystem, flashBusy, onFeedback]);
+  }, [autoWireSystem, busy, flashBusy, onFeedback]);
 
   const runLayoutV2 = useCallback(async () => {
     if (!selectPlannerCapabilities(usePlannerStore.getState()).canRunAutoLayout) return;
@@ -856,8 +856,10 @@ export function usePlannerActions({
      gelesen — der `⋯`-Eintrag und der Menüleisten-Eintrag sind derselbe
      Datensatz und dürfen nie unterschiedlich gesperrt sein. */
   const { disabled: optimizeRoutingCommandDisabled, run: runOptimizeRouting } = useOptimizeRoutingCommand();
-  const exportDisabled = !contentCapabilities.canExportPlan || busy === 'export' || isCircuitsView;
-  const autoWireDisabled = !contentCapabilities.canAutoWirePlan || busy !== null;
+  const exportDisabled = !contentCapabilities.canExportPlan || isCircuitsView;
+  const autoWireDisabled = !contentCapabilities.canAutoWirePlan;
+  const exportMenuDisabled = exportDisabled || busy === 'export';
+  const autoWireMenuDisabled = autoWireDisabled || busy !== null;
   const layoutDisabled = !contentCapabilities.canLayoutPlan || isCircuitsView;
   const optimizeRoutingDisabled =
     !contentCapabilities.canOptimizeRoutingPlan || optimizeRoutingCommandDisabled || isCircuitsView;
@@ -897,7 +899,7 @@ export function usePlannerActions({
               label: 'Plan als Bild exportieren (PNG, für Foren)',
               icon: Camera,
               testId: 'action-export-image',
-              disabled: exportDisabled,
+              disabled: exportMenuDisabled,
               hint: disabledReasons.exportPlanHint,
               title: disabledReasons.exportPlan,
               run: () => void exportImage(),
@@ -906,7 +908,7 @@ export function usePlannerActions({
               label: 'Plan als Vektorgrafik exportieren (SVG)',
               icon: FileCode2,
               testId: 'action-export-svg',
-              disabled: exportDisabled,
+              disabled: exportMenuDisabled,
               hint: disabledReasons.exportPlanHint,
               title: disabledReasons.exportPlan,
               run: () => void exportSvg(),
@@ -915,7 +917,7 @@ export function usePlannerActions({
               label: 'Pinterest-Pin exportieren (2:3, 1000 × 1500)',
               icon: Frame,
               testId: 'action-export-pinterest',
-              disabled: exportDisabled,
+              disabled: exportMenuDisabled,
               hint: disabledReasons.exportPlanHint,
               title: disabledReasons.exportPlan,
               run: () => void exportPinterest(),
@@ -1193,7 +1195,7 @@ export function usePlannerActions({
               hint: automationHints.autoWire,
               title: disabledReasons.autoWire,
               testId: 'action-autowire-menu',
-              disabled: autoWireDisabled,
+              disabled: autoWireMenuDisabled,
               run: runAutoWire,
             },
             {
@@ -1384,7 +1386,7 @@ export function usePlannerActions({
     [
       alignSelectedNodes,
       automationHints,
-      autoWireDisabled,
+      autoWireMenuDisabled,
       backboneGrouping,
       capabilities,
       domainCapabilities,
@@ -1395,7 +1397,7 @@ export function usePlannerActions({
       detailLevel,
       disabledReasons,
       distributeSelectedNodes,
-      exportDisabled,
+      exportMenuDisabled,
       exportImage,
       exportSvg,
       exportPinterest,

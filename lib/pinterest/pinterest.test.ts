@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -393,6 +395,64 @@ describe('DACH board catalog and deterministic batch generator', () => {
     expect(plan.boards).toHaveLength(6);
     expect(plan.pinsToPublish).toHaveLength(25);
     expect(plan.deferredPins).toHaveLength(PIN_CARDS.length - 25);
+  });
+
+  it('keeps docs/marketing/pinterest-publishing-workflow.md in sync with buildDachPublishBatch() board counts and example payload', () => {
+    const runbookPath = resolve(process.cwd(), 'docs/marketing/pinterest-publishing-workflow.md');
+    const runbook = readFileSync(runbookPath, 'utf8');
+    const batch = buildDachPublishBatch();
+    const totalPins = batch.pins.length;
+
+    // Every DACH board RSS feed line must list its exact board name and live pin count
+    for (const board of DACH_BOARDS) {
+      const expectedCount = batch.pins.filter((pin) => pin.boardName === board.name).length;
+      const expectedLine = `- \`https://12v-planer.de/pins/rss/${board.slug}.xml\` -> **${board.name}** (${expectedCount} pins)`;
+      expect(
+        runbook,
+        `Runbook drift in docs/marketing/pinterest-publishing-workflow.md for board "${board.slug}": update RSS line to "${expectedLine}"`
+      ).toContain(expectedLine);
+    }
+
+    // No stale 43-pin count may remain anywhere in the runbook
+    expect(
+      runbook,
+      'Stale 43-pin count found in docs/marketing/pinterest-publishing-workflow.md'
+    ).not.toMatch(
+      /\b43\s+(?:vertical\s+`\/pins\/\*\.png`\s+entries|pins|validated\s+rows|rows|PNG\s+files)\b/i
+    );
+    expect(
+      runbook,
+      'Stale "validated 43 pins" reference found in docs/marketing/pinterest-publishing-workflow.md'
+    ).not.toContain('validated 43 pins');
+
+    // All explicit total pin/row/PNG counts in the runbook must match buildDachPublishBatch().pins.length
+    const totalCountPatterns = [
+      /\ball (\d+) vertical `\/pins\/\*\.png` entries\b/g,
+      /\bvalidated (\d+) pins\b/g,
+      /\bwith (\d+) validated rows\b/g,
+      /\ball (\d+) rows\b/g,
+      /\ball (\d+) pins\b/g,
+      /\ball (\d+) PNG files\b/g,
+    ];
+    let matchedTotals = 0;
+    for (const pattern of totalCountPatterns) {
+      for (const match of runbook.matchAll(pattern)) {
+        matchedTotals++;
+        expect(
+          Number(match[1]),
+          `Runbook total count "${match[0]}" in docs/marketing/pinterest-publishing-workflow.md drifted from buildDachPublishBatch() (${totalPins} pins)`
+        ).toBe(totalPins);
+      }
+    }
+    expect(matchedTotals).toBeGreaterThanOrEqual(8);
+
+    // Example blueprint-autark-24v payload must match the live board and /beispiele/ destination URL
+    const livePin24v = batch.pins.find((pin) => pin.imageUrl.endsWith('/pins/blueprint-autark-24v.png'));
+    expect(livePin24v).toBeDefined();
+    if (!livePin24v) return;
+    expect(runbook).toContain(`"boardName": "${livePin24v.boardName}"`);
+    expect(runbook).toContain(`"destinationUrl": "${livePin24v.destinationUrl}"`);
+    expect(runbook).not.toContain('/planer/?template=autark-24v');
   });
 
   it('falls back to /planer/?template=<id> on schaltplan-vorlagen when a blueprint pin route does not match template.detailPath', () => {

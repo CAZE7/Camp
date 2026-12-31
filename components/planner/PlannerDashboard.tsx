@@ -202,12 +202,6 @@ function PlannerDashboardContent({
   });
   const capabilities = actions.capabilities;
 
-  useEffect(() => {
-    if (!feedback || feedback.persistent) return;
-    const timer = window.setTimeout(() => setFeedback(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [feedback, setFeedback]);
-
   /**
    * Ein sichtbarer modaler Dialog hat Vorrang (Overlay-Regel 1 und 3): Der
    * Meldungsplatz zeichnet dann nichts, damit kein Toast über einem
@@ -215,6 +209,12 @@ function PlannerDashboardContent({
    * `AccessibleDialog`-Stapel über `useDialogOpen()`.
    */
   const dialogOpen = useDialogOpen();
+
+  useEffect(() => {
+    if (!feedback || feedback.persistent || dialogOpen) return;
+    const timer = window.setTimeout(() => setFeedback(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [dialogOpen, feedback, setFeedback]);
 
   const activeProjectTitle = useProjectLibraryStore(selectActiveProjectTitle);
   const openProjectsModal = useProjectLibraryStore((state) => state.openModal);

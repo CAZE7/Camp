@@ -222,7 +222,7 @@ function InfoHint({
         aria-label={`Erklärung zu ${title}`}
         title={title}
       >
-        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-rule bg-bone text-ink-soft group-hover/info-trigger:bg-paper">
+        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-control-border bg-bone text-ink-soft group-hover/info-trigger:bg-paper">
           <Info className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
       </summary>
@@ -256,7 +256,7 @@ function SectionAnchor({
     <a
       href={`#${id}`}
       className={cn(
-        'flex min-h-11 items-center gap-1.5 border border-rule bg-bone px-2.5 py-2 text-xs font-medium text-ink hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none',
+        'flex min-h-11 items-center gap-1.5 border border-control-border bg-bone px-2.5 py-2 text-xs font-medium text-ink hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none',
         className
       )}
     >
@@ -577,7 +577,7 @@ function InsulationInputs({
                 onClick={() => setInsulationThickness(val)}
                 aria-pressed={active}
                 className={cn(
-                  'flex h-14 flex-col items-center justify-center gap-0.5 border-rule',
+                  'flex h-14 flex-col items-center justify-center gap-0.5',
                   active && 'bg-ink text-paper hover:bg-ink/90'
                 )}
               >
@@ -702,7 +702,7 @@ function AdvancedParameters({
         {/* Aufheizzuschlag */}
         <div className="flex items-start justify-between gap-4 border-t border-rule pt-4">
           <div className="flex-1">
-            <Label htmlFor="quick-heat" className="text-sm font-semibold text-ink">
+            <Label id="quick-heat-label" htmlFor="quick-heat" className="text-sm font-semibold text-ink">
               Aufheizzuschlag (schnelles Warmwerden)
             </Label>
             <p className="caption-xs mt-1 text-ink-soft">
@@ -720,7 +720,7 @@ function AdvancedParameters({
             id="quick-heat"
             checked={quickHeat}
             onCheckedChange={setQuickHeat}
-            aria-label="Aufheizzuschlag"
+            aria-labelledby="quick-heat-label"
           />
         </div>
       </CardContent>
@@ -964,7 +964,7 @@ function ResultsView({
               }}
               className="group/details"
             >
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 border border-rule bg-paper px-3 py-2.5 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 border border-control-border bg-paper px-3 py-2.5 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none [&::-webkit-details-marker]:hidden">
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold text-ink">
                     {detailsOpen
@@ -1303,13 +1303,13 @@ export function HeizungRechnerClient() {
       </div>
 
       {/* Two-Column Calculator Layout */}
-      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px] print:grid-cols-1">
         {/* Left Input Column */}
         <div className="min-w-0 space-y-6">
           {/* Non-sticky inline section jump row */}
           <nav
             aria-label="Abschnitte"
-            className="flex flex-wrap gap-2 rounded-none border border-rule bg-bone p-2"
+            className="flex flex-wrap gap-2 rounded-none border border-rule bg-bone p-2 print:hidden"
           >
             <SectionAnchor id="section-fahrzeug" label="Fahrzeug" icon={<Home className="h-4 w-4" />} />
             <SectionAnchor id="section-heizgeraet" label="Heizgerät" icon={<Flame className="h-4 w-4" />} />
@@ -1366,7 +1366,7 @@ export function HeizungRechnerClient() {
         {/* Right Sticky Live Result Rail */}
         <aside
           ref={resultsAsideRef}
-          className="min-w-0 lg:sticky lg:top-[calc(var(--site-header-height)+1rem)] lg:z-overlay lg:max-h-[calc(100dvh-var(--site-header-height)-2rem)] lg:overflow-y-auto"
+          className="min-w-0 lg:sticky lg:top-[calc(var(--site-header-height)+1rem)] lg:z-overlay lg:max-h-[calc(100dvh-var(--site-header-height)-2rem)] lg:overflow-y-auto print:static print:top-auto print:z-auto print:max-h-none print:overflow-visible"
         >
           <ResultsView
             area={area}
@@ -1389,7 +1389,7 @@ export function HeizungRechnerClient() {
       {!isResultsVisible && (
         <div
           data-testid="heizung-mobile-summary-bar"
-          className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone px-4 py-2 shadow-sm md:bottom-0 lg:hidden"
+          className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-height)] z-overlay border-t border-rule bg-bone px-4 py-2 shadow-sm md:bottom-0 lg:hidden print:hidden"
         >
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="flex min-w-0 items-baseline gap-2">

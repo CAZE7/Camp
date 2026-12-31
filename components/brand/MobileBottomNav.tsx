@@ -68,7 +68,7 @@ export function MobileBottomNav() {
   return (
     <nav
       data-mobile-bottom-nav=""
-      className="fixed inset-x-0 bottom-0 z-chrome border-t border-rule bg-surface-panel pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-chrome border-t border-rule bg-surface-panel pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
       aria-label="Schnellnavigation"
     >
       <div className="mx-auto grid h-16 max-w-lg grid-cols-5">

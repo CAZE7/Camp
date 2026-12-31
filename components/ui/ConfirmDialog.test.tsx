@@ -218,4 +218,50 @@ describe('ConfirmDialog (keine nativen Browser-Dialoge)', () => {
     expect(order.indexOf('confirm-then')).toBeGreaterThanOrEqual(0);
     expect(order.indexOf('rAF-scheduled')).toBeGreaterThan(order.indexOf('confirm-then'));
   });
+
+  it('restores fallback focus on a follow-up frame when the first post-confirm rAF fires before the trigger unmount commits', async () => {
+    function DelayedUnmountConfirmHarness() {
+      const [mounted, setMounted] = useState(true);
+      const fallbackRef = useRef<HTMLButtonElement>(null);
+
+      return (
+        <div>
+          {mounted && (
+            <button
+              type="button"
+              onClick={() => {
+                void requestConfirm('Element löschen?', {
+                  returnFocusOnConfirm: () => fallbackRef.current,
+                }).then((ok) => {
+                  if (ok) {
+                    window.requestAnimationFrame(() => setMounted(false));
+                  }
+                });
+              }}
+            >
+              Element löschen
+            </button>
+          )}
+          <button ref={fallbackRef} type="button">
+            Fallback-Ziel
+          </button>
+          <ConfirmDialogHost />
+        </div>
+      );
+    }
+
+    render(<DelayedUnmountConfirmHarness />);
+    const trigger = screen.getByRole('button', { name: 'Element löschen' });
+    const fallback = screen.getByRole('button', { name: 'Fallback-Ziel' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    expect(await screen.findByRole('dialog', { name: 'Bitte bestätigen' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Element löschen' })).not.toBeInTheDocument();
+      expect(fallback).toHaveFocus();
+    });
+  });
 });

@@ -8,13 +8,22 @@ import { SYSTEM_VOLTAGES } from '@/lib/cableSizing';
 import { cn } from '@/lib/utils';
 
 /**
- * Gemeinsame, zusammensetzbare UI-Bausteine der fünf Elektro-Dimensionierungsrechner.
+ * Gemeinsame, zusammensetzbare UI-Bausteine der sechs Elektro-Dimensionierungsrechner.
  */
 
 export const CALCULATOR_SELECT_CLASS =
   'h-11 w-full border border-control-border bg-bone px-2.5 text-base text-ink outline-none focus-visible:border-ink focus-visible:ring-2 focus-visible:ring-ink md:text-sm';
 
-type CalculatorPanelState = { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result' };
+export type CalculatorPanelState =
+  { kind: 'empty' } | { kind: 'invalid'; message: string } | { kind: 'result' };
+
+export function CalculatorStaleBanner() {
+  return (
+    <p className="border border-rule bg-bone px-3 py-2 text-xs text-ink-soft">
+      Letztes gültiges Ergebnis — Eingabe vervollständigen.
+    </p>
+  );
+}
 
 export function CalculatorShell({ inputs, result }: { inputs: ReactNode; result: ReactNode }) {
   return (
@@ -34,7 +43,7 @@ export function CalculatorResultPanel({
 }: {
   state: CalculatorPanelState;
   emptyMessage: string;
-  errorId: string;
+  errorId?: string;
   sticky?: boolean;
   children?: ReactNode;
 }) {
@@ -43,8 +52,8 @@ export function CalculatorResultPanel({
       role="status"
       aria-live="polite"
       className={cn(
-        'flex min-h-64 min-w-0 flex-col border border-rule bg-surface-raised p-5',
-        sticky && 'md:sticky md:top-20 md:self-start'
+        'flex min-h-64 min-w-0 flex-col border border-rule bg-surface-raised p-5 print:break-inside-avoid',
+        sticky && 'md:sticky md:top-20 md:self-start print:static'
       )}
     >
       {state.kind === 'empty' ? (
@@ -106,7 +115,6 @@ export function CalculatorField({
   hint,
   hintId,
   errorId,
-  describeError,
   spacing = 'default',
 }: {
   id: string;
@@ -123,21 +131,18 @@ export function CalculatorField({
   hint?: ReactNode;
   hintId?: string;
   errorId?: string;
-  describeError?: boolean;
   spacing?: 'default' | 'compact';
 }) {
   const isInvalid = invalid || !!error;
   const resolvedHintId = hint ? (hintId ?? `${id}-hinweis`) : undefined;
-  const resolvedErrorId = error ? (errorId ?? `${id}-fehler`) : errorId;
-  const activeErrorId =
-    (error || (describeError ?? isInvalid)) && resolvedErrorId ? resolvedErrorId : undefined;
+  const resolvedErrorId = error ? `${id}-fehler` : isInvalid ? errorId : undefined;
   const describedBy =
-    resolvedHintId && activeErrorId
-      ? `${resolvedHintId} ${activeErrorId}`
-      : (resolvedHintId ?? activeErrorId);
+    resolvedHintId && resolvedErrorId
+      ? `${resolvedHintId} ${resolvedErrorId}`
+      : (resolvedHintId ?? resolvedErrorId);
 
   return (
-    <div className={spacing === 'compact' ? 'space-y-1' : 'space-y-2'}>
+    <div className={cn('min-w-0', spacing === 'compact' ? 'space-y-1' : 'space-y-2')}>
       <Label htmlFor={id}>{label}</Label>
       <DecimalInput
         id={id}
@@ -157,7 +162,7 @@ export function CalculatorField({
         </p>
       )}
       {error && (
-        <p id={resolvedErrorId} className="caption-xs font-medium text-signal">
+        <p id={resolvedErrorId} role="alert" className="caption-xs font-medium text-signal">
           {error}
         </p>
       )}
@@ -211,8 +216,10 @@ export function CalculatorPresetStrip({
 
 export function CalculatorMetricList({
   items,
+  stale = false,
 }: {
   items: readonly (readonly [label: ReactNode, value: ReactNode])[];
+  stale?: boolean;
 }) {
   return (
     <dl className="space-y-2 text-base">
@@ -222,7 +229,7 @@ export function CalculatorMetricList({
           className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-rule pt-2"
         >
           <dt className="min-w-0 text-ink-soft">{label}</dt>
-          <dd className="min-w-0 font-mono text-ink">{value}</dd>
+          <dd className={cn('min-w-0 font-mono', stale ? 'text-ink-soft' : 'text-ink')}>{value}</dd>
         </div>
       ))}
     </dl>

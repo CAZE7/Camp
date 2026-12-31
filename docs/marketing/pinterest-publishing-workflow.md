@@ -54,17 +54,17 @@ Every publishing batch is a JSON file containing `boards` and `pins`. All destin
 {
   "boards": [
     {
-      "name": "12V Schaltplan Vorlagen für Camper & Kastenwagen",
-      "description": "Kostenlose 12V-, 24V- und 48V-Schaltplan-Vorlagen für Kastenwagen, Sprinter, Ducato und Bulli. Direkt im Browser öffnen, anpassen und Querschnitte prüfen — ohne Anmeldung auf 12v-planer.de.",
+      "name": "Fertige Camper-Schaltpläne & Beispiel-Setups",
+      "description": "Praxisnahe Beispiel-Schaltpläne für den Camper-Selbstausbau: vom einfachen Wochenend-Bulli über den autarken Kastenwagen bis zum großen Winter-Autark-Setup mit Landstrom und Dokumentation.",
       "privacy": "PUBLIC"
     }
   ],
   "pins": [
     {
-      "boardName": "12V Schaltplan Vorlagen für Camper & Kastenwagen",
+      "boardName": "Fertige Camper-Schaltpläne & Beispiel-Setups",
       "title": "Autark 24 V",
       "description": "Autark 24 V Camper-Schaltplan: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter — kostenlos im 12V-Planer.",
-      "destinationUrl": "https://12v-planer.de/planer/?template=autark-24v&utm_source=pinterest&utm_medium=organic&utm_campaign=schaltplan-vorlagen",
+      "destinationUrl": "https://12v-planer.de/beispiele/autark-24v/?utm_source=pinterest&utm_medium=organic&utm_campaign=beispiel-schaltplaene",
       "imageUrl": "https://12v-planer.de/pins/blueprint-autark-24v.png",
       "altText": "Schaltplan-Vorlage Autark 24 V: 200 Ah LiFePO4 (25,6 V), 400 W Solar, 20 A Ladebooster, Landstrom und 1200 W Wechselrichter"
     }
@@ -80,13 +80,13 @@ Generate (or refresh) the deterministic DACH launch batch from `lib/seo/pins.man
 npm run pinterest:generate-batch
 ```
 
-This writes `docs/marketing/pinterest-dach-launch-batch.json` with all 6 DACH boards and all 43 vertical `/pins/*.png` entries (use `--out <path>` for a custom output path or `--check` to verify the checked-in batch is up to date).
+This writes `docs/marketing/pinterest-dach-launch-batch.json` with all 6 DACH boards and all 55 vertical `/pins/*.png` entries (use `--out <path>` for a custom output path or `--check` to verify the checked-in batch is up to date).
 
 ---
 
 ## 4. Zero-API Publishing: Bulk Create CSV & Per-Board RSS Auto-Publish
 
-When Pinterest API v5 Standard Access write approval is pending (or when only read-only `composio:PINTEREST` tools are available), use the two built-in zero-API distribution paths below. Both emit the exact same validated 43 pins, 1000×1500 `/pins/*.png` assets, and UTM-tagged `https://12v-planer.de/...` destination URLs as the API batch.
+When Pinterest API v5 Standard Access write approval is pending (or when only read-only `composio:PINTEREST` tools are available), use the two built-in zero-API distribution paths below. Both emit the exact same validated 55 pins, 1000×1500 `/pins/*.png` assets, and UTM-tagged `https://12v-planer.de/...` destination URLs as the API batch.
 
 ### 4.1 Scheduled Launch via Pinterest Business Hub Bulk Create CSV
 
@@ -110,34 +110,34 @@ When Pinterest API v5 Standard Access write approval is pending (or when only re
    Optional flags: `--out <path>` writes to a custom location, `--stdout` prints the RFC 4180 CSV to standard output, `--start-date <YYYY-MM-DD>` enables paced round-robin `Publish date` scheduling (`YYYY-MM-DDT09:00:00` UTC), and `--cadence <playbook|daily|every-2-days>` selects the scheduling rhythm.
 
 2. **Confirm the CSV columns & validation**:
-   - The generated file uses the Pinterest Business Hub Bulk Create Pins header (`Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords`) with 43 validated rows across the 6 German DACH boards.
-   - `Keywords` is deterministically populated on all 43 rows with 100% German (`de-DE`) keywords derived from each board definition and pin metadata.
+   - The generated file uses the Pinterest Business Hub Bulk Create Pins header (`Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords`) with 55 validated rows across the 6 German DACH boards.
+   - `Keywords` is deterministically populated on all 55 rows with 100% German (`de-DE`) keywords derived from each board definition and pin metadata.
    - `Description` is strictly validated against Pinterest Bulk Create CSV's **500-character** limit (`MAX_BULK_CSV_DESCRIPTION_LENGTH = 500`), while Pinterest API v5 JSON payloads retain `MAX_PIN_DESCRIPTION_LENGTH = 800`.
    - `Thumbnail` is intentionally blank for static PNG pins. `Publish date` is populated when `--start-date <YYYY-MM-DD>` is supplied and blank in the checked-in CI artifact so `--csv --check` stays deterministic without wall-clock timestamps.
 3. **Create the 6 German boards in Pinterest Business Hub** (if not already present) using the exact board names from `lib/pinterest/dachCatalog.ts` / `docs/marketing/pinterest-dach-launch-batch.json`.
 4. **Upload in Pinterest Business Hub**:
    - Sign in to the Business account (`1126181587978405923`, `@elektroplanercamper`) and open **Business Hub -> Create -> Bulk create Pins** (or **Create Pin -> Create multiple Pins via CSV**).
    - Upload the generated CSV (use a `--start-date <YYYY-MM-DD>` export for paced launch scheduling, or `docs/marketing/pinterest-dach-launch-batch.csv` for immediate upload).
-   - Confirm Pinterest maps all 43 rows to their target boards with titles, descriptions (<= 500 chars), German `Keywords`, `1000×1500` PNG media URLs, UTM-tagged destination links (`utm_source=pinterest&utm_medium=organic&utm_campaign=<board_slug>`), and paced `Publish date` values.
-   - Submit the batch to schedule (or publish) all 43 pins across all 6 boards.
+   - Confirm Pinterest maps all 55 rows to their target boards with titles, descriptions (<= 500 chars), German `Keywords`, `1000×1500` PNG media URLs, UTM-tagged destination links (`utm_source=pinterest&utm_medium=organic&utm_campaign=<board_slug>`), and paced `Publish date` values.
+   - Submit the batch to schedule (or publish) all 55 pins across all 6 boards.
 
 ### 4.2 Ongoing Automation via Per-Board Pinterest RSS Auto-Publish (`/pins/rss/<board-slug>.xml`)
 
 1. **How the per-board RSS feeds are built and verified**:
-   - `npm run build` runs `scripts/seo/generateLlms.ts`, which reads the exact positive byte sizes of all 43 PNG files in `public/pins/*.png` and writes 6 board-scoped RSS 2.0 feeds under `public/pins/rss/<board-slug>.xml` (copied into `out/pins/rss/<board-slug>.xml`) via `generateBoardPinsRssFeeds()` from `lib/seo/rss.ts`, alongside the optional aggregate feed `public/pins/rss.xml`.
+   - `npm run build` runs `scripts/seo/generateLlms.ts`, which reads the exact positive byte sizes of all 55 PNG files in `public/pins/*.png` and writes 6 board-scoped RSS 2.0 feeds under `public/pins/rss/<board-slug>.xml` (copied into `out/pins/rss/<board-slug>.xml`) via `generateBoardPinsRssFeeds()` from `lib/seo/rss.ts`, alongside the optional aggregate feed `public/pins/rss.xml`.
    - Each `<item>` contains `<title>`, XML-escaped UTM-tagged `<link>`, deterministic `<guid isPermaLink="false">`, `<description>`, board `<category>`, deterministic `<pubDate>` derived from `normalizeContentRevision`, `<enclosure url="..." length="<exact-png-bytes>" type="image/png" />`, and `<media:content medium="image" type="image/png" width="1000" height="1500" />`.
    - `lib/seo/robotsPolicy.ts` explicitly allows all 6 `/pins/rss/<board-slug>.xml` feeds and `/pins/rss.xml`, and `scripts/seo/auditExport.ts` fails the build if any feed is missing, drifts from the generator, or contains zero-byte/mismatched `<enclosure>` lengths.
    - The canonical blog/guide feed at `/rss.xml` remains unchanged for existing RSS subscribers.
 2. **Configure 6 per-board RSS Auto-Publish feeds in Pinterest**:
    - Confirm `12v-planer.de` is claimed under **Settings -> Claimed external accounts** in Pinterest Business Hub.
    - Pinterest RSS Auto-Publish maps **one RSS feed URL to one target board** and ignores `<category>` for board routing. Open **Settings -> Bulk create Pins / Auto-publish from RSS** and register each of the 6 board-scoped feed URLs to its matching German board:
-     - `https://12v-planer.de/pins/rss/schaltplan-vorlagen.xml` -> **12V Schaltplan Vorlagen für Camper & Kastenwagen** (5 pins)
-     - `https://12v-planer.de/pins/rss/kabel-sicherungen-rechner.xml` -> **12V Kabelquerschnitt, Spannungsfall & Sicherungen** (6 pins)
-     - `https://12v-planer.de/pins/rss/batterie-solar-autarkie.xml` -> **Camper Batterie (LiFePO4/AGM), Solar & Laden** (14 pins)
-     - `https://12v-planer.de/pins/rss/beispiel-schaltplaene.xml` -> **Fertige Camper-Schaltpläne & Beispiel-Setups** (9 pins)
+     - `https://12v-planer.de/pins/rss/schaltplan-vorlagen.xml` -> **12V Schaltplan Vorlagen für Camper & Kastenwagen** (9 pins)
+     - `https://12v-planer.de/pins/rss/kabel-sicherungen-rechner.xml` -> **12V Kabelquerschnitt, Spannungsfall & Sicherungen** (7 pins)
+     - `https://12v-planer.de/pins/rss/batterie-solar-autarkie.xml` -> **Camper Batterie (LiFePO4/AGM), Solar & Laden** (20 pins)
+     - `https://12v-planer.de/pins/rss/beispiel-schaltplaene.xml` -> **Fertige Camper-Schaltpläne & Beispiel-Setups** (10 pins)
      - `https://12v-planer.de/pins/rss/dach-heizung-rechner.xml` -> **Camper Dachplanung & Standheizung berechnen** (4 pins)
      - `https://12v-planer.de/pins/rss/camper-selbstausbau-guides.xml` -> **Camper Selbstausbau: Fahrplan, Holzbau & Zulassung** (5 pins)
-   - Do **not** connect the optional aggregate feed (`https://12v-planer.de/pins/rss.xml`) for multi-board auto-publishing, as Pinterest would route all 43 pins into a single board.
+   - Do **not** connect the optional aggregate feed (`https://12v-planer.de/pins/rss.xml`) for multi-board auto-publishing, as Pinterest would route all 55 pins into a single board.
    - Save all 6 feed connections. Pinterest polls each board feed automatically after each static site deployment and creates new pins directly on the assigned board whenever new entries are added to `lib/seo/pins.manifest.json`.
 
 ---

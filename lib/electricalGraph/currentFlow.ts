@@ -168,8 +168,7 @@ export interface CableCurrentExplanation {
   splitMethod: CurrentSplitMethod;
   /** Vertrauensgrad der Verteilung. */
   splitConfidence: CurrentSplitConfidence;
-  /**
-   * Berechnungsmethode (maschinenlesbar):
+  /** Berechnungsmethode (maschinenlesbar):
    *   'explicit-totalAmps' — deklarierte totalAmps (gewinnt)
    *   'solar-panel'        — Panelstrom (String-Kollaps, watts / Vmp)
    *   'flow-model'         — topologischer Fluss (Pfadaufzählung)
@@ -181,6 +180,20 @@ export interface CableCurrentExplanation {
   calculationMethod: string;
   /** Explizit getätigte Annahmen — nie versteckt. */
   assumptions: readonly string[];
+  /** Last-/Entladefluss-Komponente auf dieser Kante in A (nur bei `flow-model`). */
+  readonly loadFlow?: number;
+  /** Alternativer AC-Lastfluss (z. B. Wechselrichter hinter ATS) in A (nur bei `flow-model`). */
+  readonly altLoadFlow?: number;
+  /** Ladefluss-Komponente auf dieser Kante in A (nur bei `flow-model`). */
+  readonly chargeFlow?: number;
+  /** Flussrichtung der Lastfluss-Beiträge relativ zur Zeichenrichtung (nur bei `flow-model`). */
+  readonly loadDirection?: 'forward' | 'reverse' | null;
+  /** Flussrichtung der Ladefluss-Beiträge relativ zur Zeichenrichtung (nur bei `flow-model`). */
+  readonly chargeDirection?: 'forward' | 'reverse' | null;
+  /** Knotenfolge des Lastfluss-Pfads in physikalischer Flussrichtung (nur bei `flow-model`). */
+  readonly loadPath?: readonly string[] | null;
+  /** Knotenfolge des Ladefluss-Pfads in physikalischer Flussrichtung (nur bei `flow-model`). */
+  readonly chargePath?: readonly string[] | null;
 }
 
 /**
@@ -2909,6 +2922,17 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
           path: flowPathOf(flow),
           splitMethod: split?.method ?? (known > 1e-9 ? 'single-path' : 'not-applicable'),
           splitConfidence: split?.confidence ?? (known > 1e-9 ? 'computed' : 'unknown'),
+          ...(method === 'flow-model'
+            ? {
+                loadFlow: loadFlow > 1e-9 ? roundCurrent(loadFlow) : 0,
+                altLoadFlow: altLoadFlow > 1e-9 ? roundCurrent(altLoadFlow) : 0,
+                chargeFlow: chargeFlow > 1e-9 ? roundCurrent(chargeFlow) : 0,
+                loadDirection: flow?.loadDirection ?? null,
+                chargeDirection: flow?.chargeDirection ?? null,
+                loadPath: flow?.loadPath ? [...flow.loadPath] : null,
+                chargePath: flow?.chargePath ? [...flow.chargePath] : null,
+              }
+            : {}),
         }
       )
     );
@@ -2927,6 +2951,228 @@ export function computeCableCurrents(input: ComputeCurrentsInput): CableCurrentM
   }
 
   return { byEdgeId, systemVoltageV, dcVoltageIslands: dcIslands, dualRoleTopology, notes };
+}
+
+/**
+ * Minimale Leitungsbeschreibung für die Durchgangsstrom-Berechnung an einem
+ * Knoten (Sammelschiene, Sicherungsverteiler, Batterie-Shunt).
+ *
+ * `CableCurrentExplanation` erfüllt dieses Interface direkt.
+ */
+export interface NodeThroughCurrentCable {
+  readonly fromNodeId: string;
+  readonly toNodeId: string;
+  readonly operatingCurrent: number | null;
+  readonly flowDirection: FlowDirection;
+  readonly path?: readonly string[];
+  readonly loadFlow?: number;
+  readonly altLoadFlow?: number;
+  readonly chargeFlow?: number;
+  readonly loadDirection?: 'forward' | 'reverse' | null;
+  readonly chargeDirection?: 'forward' | 'reverse' | null;
+  readonly loadPath?: readonly string[] | null;
+  readonly chargePath?: readonly string[] | null;
+}
+
+/** Ergebnis der richtungstreuen Durchgangsstrom-Summierung an einem Knoten. */
+export interface NodeThroughCurrentSummary {
+  /** Maximaler Strom aus eingehender und ausgehender Flussseite in A. */
+  readonly currentA: number;
+  /** Summe der physikalisch in den Knoten fließenden Ströme in A. */
+  readonly incomingA: number;
+  /** Summe der physikalisch aus dem Knoten fließenden Ströme in A. */
+  readonly outgoingA: number;
+  /** `true`, wenn mindestens eine Leitung `operatingCurrent === null` hat (Regel M). */
+  readonly hasUnknown: boolean;
+}
+
+function resolveNodeFlowSideFromDirection(
+  fromNodeId: string,
+  toNodeId: string,
+  direction: FlowDirection | null | undefined,
+  path: readonly string[] | null | undefined,
+  nodeId: string
+): 'incoming' | 'outgoing' | null {
+  if (fromNodeId !== nodeId && toNodeId !== nodeId) return null;
+
+  if (direction === 'forward') {
+    return toNodeId === nodeId ? 'incoming' : 'outgoing';
+  }
+  if (direction === 'reverse') {
+    return fromNodeId === nodeId ? 'incoming' : 'outgoing';
+  }
+
+  // Bei `bidirectional`, `unknown` oder fehlender Richtung bestimmt das
+  // letzte Knotenpaar von `path` die Richtung des Flusses.
+  if (path && path.length >= 2) {
+    const prev = path[path.length - 2];
+    const last = path[path.length - 1];
+    if (last === nodeId && prev !== nodeId) return 'incoming';
+    if (prev === nodeId && last !== nodeId) return 'outgoing';
+  }
+
+  // Fallback ohne Flussrichtung/Pfad (z. B. `explicit-totalAmps` oder minimale Test-Fixtures).
+  return toNodeId === nodeId ? 'incoming' : 'outgoing';
+}
+
+function resolveNodeFlowSide(cable: NodeThroughCurrentCable, nodeId: string): 'incoming' | 'outgoing' | null {
+  return resolveNodeFlowSideFromDirection(
+    cable.fromNodeId,
+    cable.toNodeId,
+    cable.flowDirection,
+    cable.path,
+    nodeId
+  );
+}
+
+function hasPerRegimeFlow(cable: NodeThroughCurrentCable): boolean {
+  return cable.loadFlow !== undefined || cable.altLoadFlow !== undefined || cable.chargeFlow !== undefined;
+}
+
+function resolveRegimeFlowSide(
+  cable: NodeThroughCurrentCable,
+  regimeDirection: 'forward' | 'reverse' | null | undefined,
+  regimePath: readonly string[] | null | undefined,
+  nodeId: string
+): 'incoming' | 'outgoing' | null {
+  const effectiveDirection =
+    regimeDirection ??
+    (cable.flowDirection === 'forward' || cable.flowDirection === 'reverse' ? cable.flowDirection : null);
+  return resolveNodeFlowSideFromDirection(
+    cable.fromNodeId,
+    cable.toNodeId,
+    effectiveDirection,
+    regimePath ?? cable.path,
+    nodeId
+  );
+}
+
+/**
+ * Summiert eingehende und ausgehende Ströme an einem Durchgangsknoten anhand
+ * der physikalischen Flussrichtung (`flowDirection` / `path`) statt der
+ * gezeichneten Kantenrichtung (`fromNodeId` / `toNodeId`).
+ *
+ * Wenn mindestens eine Leitung getrennte Betriebsregime (`loadFlow`,
+ * `altLoadFlow`, `chargeFlow`) mitführt, wird die Knotenregel (KCL) je
+ * Betriebsregime getrennt ausgewertet und der ungünstigste Fall
+ * (`max(I_load, I_altLoad, I_charge)`) zurückgegeben, damit sich gegenseitig
+ * ausschließende Entlade- und Ladeströme nie addiert werden.
+ */
+export function summarizeNodeThroughCurrent(
+  cables: readonly NodeThroughCurrentCable[],
+  nodeId: string
+): NodeThroughCurrentSummary {
+  if (cables.length === 0) {
+    return { currentA: 0, incomingA: 0, outgoingA: 0, hasUnknown: false };
+  }
+  if (cables.some((cable) => cable.operatingCurrent === null)) {
+    return { currentA: 0, incomingA: 0, outgoingA: 0, hasUnknown: true };
+  }
+
+  const anyPerRegime = cables.some((cable) => cable.fromNodeId !== cable.toNodeId && hasPerRegimeFlow(cable));
+
+  if (!anyPerRegime) {
+    let incomingA = 0;
+    let outgoingA = 0;
+
+    for (const cable of cables) {
+      // Selbstschleifen (fromNodeId === toNodeId) dürfen nicht doppelt gezählt werden.
+      if (cable.fromNodeId === cable.toNodeId) continue;
+
+      const current = cable.operatingCurrent ?? 0;
+      const side = resolveNodeFlowSide(cable, nodeId);
+      if (side === 'incoming') {
+        incomingA += current;
+      } else if (side === 'outgoing') {
+        outgoingA += current;
+      }
+    }
+
+    return {
+      currentA: Math.max(incomingA, outgoingA),
+      incomingA,
+      outgoingA,
+      hasUnknown: false,
+    };
+  }
+
+  const regimes = {
+    load: { incomingA: 0, outgoingA: 0 },
+    altLoad: { incomingA: 0, outgoingA: 0 },
+    charge: { incomingA: 0, outgoingA: 0 },
+  };
+  const fallback = { incomingA: 0, outgoingA: 0 };
+
+  const addTo = (
+    bucket: { incomingA: number; outgoingA: number },
+    side: 'incoming' | 'outgoing' | null,
+    amountA: number
+  ): void => {
+    if (side === 'incoming') {
+      bucket.incomingA += amountA;
+    } else if (side === 'outgoing') {
+      bucket.outgoingA += amountA;
+    }
+  };
+
+  for (const cable of cables) {
+    // Selbstschleifen (fromNodeId === toNodeId) dürfen nicht doppelt gezählt werden.
+    if (cable.fromNodeId === cable.toNodeId) continue;
+
+    if (hasPerRegimeFlow(cable)) {
+      const loadA = cable.loadFlow ?? 0;
+      if (loadA > 1e-9) {
+        addTo(regimes.load, resolveRegimeFlowSide(cable, cable.loadDirection, cable.loadPath, nodeId), loadA);
+      }
+
+      const altLoadA = cable.altLoadFlow ?? 0;
+      if (altLoadA > 1e-9) {
+        addTo(
+          regimes.altLoad,
+          resolveRegimeFlowSide(cable, cable.loadDirection, cable.loadPath, nodeId),
+          altLoadA
+        );
+      }
+
+      const chargeA = cable.chargeFlow ?? 0;
+      if (chargeA > 1e-9) {
+        addTo(
+          regimes.charge,
+          resolveRegimeFlowSide(cable, cable.chargeDirection, cable.chargePath, nodeId),
+          chargeA
+        );
+      }
+    } else {
+      // Leitungen ohne Regime-Aufschlüsselung (z. B. explicit-totalAmps, solar-panel,
+      // string-internal oder minimale Test-Fixtures) dürfen nicht still entfallen.
+      const current = cable.operatingCurrent ?? 0;
+      if (current > 1e-9) {
+        addTo(fallback, resolveNodeFlowSide(cable, nodeId), current);
+      }
+    }
+  }
+
+  let bestIncomingA = regimes.load.incomingA + fallback.incomingA;
+  let bestOutgoingA = regimes.load.outgoingA + fallback.outgoingA;
+  let bestCurrentA = Math.max(bestIncomingA, bestOutgoingA);
+
+  for (const bucket of [regimes.altLoad, regimes.charge]) {
+    const incomingA = bucket.incomingA + fallback.incomingA;
+    const outgoingA = bucket.outgoingA + fallback.outgoingA;
+    const currentA = Math.max(incomingA, outgoingA);
+    if (currentA > bestCurrentA) {
+      bestCurrentA = currentA;
+      bestIncomingA = incomingA;
+      bestOutgoingA = outgoingA;
+    }
+  }
+
+  return {
+    currentA: bestCurrentA,
+    incomingA: bestIncomingA,
+    outgoingA: bestOutgoingA,
+    hasUnknown: false,
+  };
 }
 
 function netContaining(
@@ -2986,6 +3232,13 @@ interface ExplanationContext {
   path: readonly string[];
   splitMethod: CurrentSplitMethod;
   splitConfidence: CurrentSplitConfidence;
+  loadFlow?: number;
+  altLoadFlow?: number;
+  chargeFlow?: number;
+  loadDirection?: 'forward' | 'reverse' | null;
+  chargeDirection?: 'forward' | 'reverse' | null;
+  loadPath?: readonly string[] | null;
+  chargePath?: readonly string[] | null;
 }
 
 /**
@@ -3030,6 +3283,15 @@ function buildExplanation(
     splitConfidence: context.splitConfidence,
     calculationMethod,
     assumptions,
+    ...(context.loadFlow !== undefined ? { loadFlow: context.loadFlow } : {}),
+    ...(context.altLoadFlow !== undefined ? { altLoadFlow: context.altLoadFlow } : {}),
+    ...(context.chargeFlow !== undefined ? { chargeFlow: context.chargeFlow } : {}),
+    ...(context.loadDirection !== undefined ? { loadDirection: context.loadDirection } : {}),
+    ...(context.chargeDirection !== undefined ? { chargeDirection: context.chargeDirection } : {}),
+    ...(context.loadPath !== undefined ? { loadPath: context.loadPath ? [...context.loadPath] : null } : {}),
+    ...(context.chargePath !== undefined
+      ? { chargePath: context.chargePath ? [...context.chargePath] : null }
+      : {}),
   };
 }
 

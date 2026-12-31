@@ -92,6 +92,7 @@ describe('LadeboosterRechner', () => {
 
     const errorEl = container.querySelector('#ladebooster-lichtmaschine-fehler');
     expect(errorEl).toBeInTheDocument();
+    expect(errorEl).toHaveAttribute('role', 'alert');
     expect(errorEl).toHaveClass('text-signal');
     expect(errorEl).toHaveTextContent('Bitte Lichtmaschinen-Nennstrom (40–400 A) eingeben.');
     expect(alternator).toHaveAttribute('aria-invalid', 'true');
@@ -128,6 +129,7 @@ describe('LadeboosterRechner', () => {
 
     const errorEl = container.querySelector('#ladebooster-kapazitaet-fehler');
     expect(errorEl).toBeInTheDocument();
+    expect(errorEl).toHaveAttribute('role', 'alert');
     expect(errorEl).toHaveClass('text-signal');
     expect(errorEl).toHaveTextContent(/zwischen 50 und 1\.200 Ah/);
     expect(capacity).toHaveAttribute('aria-invalid', 'true');

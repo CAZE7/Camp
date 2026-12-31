@@ -72,6 +72,7 @@ import {
 import { CanvasDisplayOptions } from './ui/CanvasDisplayOptions';
 import { CanvasSearchBar, createCanvasSearchSession } from './ui/CanvasSearchBar';
 import { CANVAS_SEARCH_STATE_EVENT } from './utils/canvasSearch';
+import { ensureBomModalOpenPending, hasPendingBomModalOpen } from './utils/modalEvents';
 import { PlannerModeSwitch } from './ui/PlannerModeSwitch';
 import { PlanViewSwitch } from './ui/PlanViewSwitch';
 import { ZoneBandNode } from './ui/ZoneBandNode';
@@ -142,6 +143,27 @@ const DynamicAutoWireReviewModal = dynamic(
   () => import('./AutoWireReviewModal').then((mod) => mod.AutoWireReviewModal),
   { ssr: false, loading: () => null }
 );
+
+function BOMModalShell() {
+  const [mounted, setMounted] = useState(() => hasPendingBomModalOpen());
+
+  useEffect(() => {
+    if (mounted) return;
+    const onShowBomModal = () => {
+      ensureBomModalOpenPending();
+      setMounted(true);
+    };
+    window.addEventListener('show-bom-modal', onShowBomModal);
+    return () => window.removeEventListener('show-bom-modal', onShowBomModal);
+  }, [mounted]);
+
+  return mounted ? <DynamicBOMModal /> : null;
+}
+
+function AutoWireReviewModalShell() {
+  const hasPreview = usePlannerStore((state) => state.autoWirePreview != null);
+  return hasPreview ? <DynamicAutoWireReviewModal /> : null;
+}
 
 // Stromkreis-Tabellenansicht: lädt inkl. circuitTable.ts erst beim Wechsel auf
 // die Ansicht „Stromkreise“ (nicht im initialen Canvas-Chunk).
@@ -1352,22 +1374,47 @@ export function FlowCanvas() {
     return null;
   }, [highlightedEdgeId, highlightedNodeId, edges, waterEdges]);
 
+  const selectedEdgeId =
+    selectedEdges?.length === 1 && selectedEdges.at(0)?.id ? selectedEdges.at(0)!.id : null;
+  const selectedNodeId =
+    selectedNodes?.length === 1 && selectedNodes.at(0)?.id ? selectedNodes.at(0)!.id : null;
+  const waterTraceNodes = viewMode === 'water' ? waterNodes : null;
+  const waterTraceEdges = viewMode === 'water' ? waterEdges : null;
+
+  // Strompfad-Hervorhebung im Elektrik-Modus wie `errorMarkedEdges`/`ariaEdges`
+  // auf `electricalRevision` und `singleLineProjection` keyen, damit reine
+  // Drag-Positions-Updates (`nodes`) `traceCircuit` nicht pro Frame auslösen.
   const selectedTrace = useMemo(() => {
-    const traceNodes = viewMode === 'water' ? waterNodes : nodes;
-    const traceEdges = viewMode === 'water' ? waterEdges : edges;
-    const rawTrace =
-      selectedEdges?.length === 1 && selectedEdges.at(0)?.id
-        ? traceCircuit(traceNodes, traceEdges, { edgeId: selectedEdges.at(0)!.id })
-        : selectedNodes?.length === 1 && selectedNodes.at(0)?.id
-          ? traceCircuit(traceNodes, traceEdges, { nodeId: selectedNodes.at(0)!.id })
-          : null;
+    if (!selectedEdgeId && !selectedNodeId) return null;
+    let traceNodes: Node[];
+    let traceEdges: Edge[];
+    if (viewMode === 'water') {
+      traceNodes = waterTraceNodes ?? [];
+      traceEdges = waterTraceEdges ?? [];
+    } else {
+      void electricalRevision;
+      const state = usePlannerStore.getState();
+      traceNodes = state.nodes;
+      traceEdges = state.edges;
+    }
+    const rawTrace = selectedEdgeId
+      ? traceCircuit(traceNodes, traceEdges, { edgeId: selectedEdgeId })
+      : traceCircuit(traceNodes, traceEdges, { nodeId: selectedNodeId! });
     if (!rawTrace || !singleLineProjection) return rawTrace;
     const mappedEdgeIds = new Set<string>();
     for (const edgeId of rawTrace.edgeIds) {
       mappedEdgeIds.add(singleLineProjection.edgeIdToPrimaryId.get(edgeId) ?? edgeId);
     }
     return { ...rawTrace, edgeIds: mappedEdgeIds };
-  }, [viewMode, waterNodes, waterEdges, nodes, edges, selectedNodes, selectedEdges, singleLineProjection]);
+  }, [
+    viewMode,
+    electricalRevision,
+    singleLineProjection,
+    selectedEdgeId,
+    selectedNodeId,
+    waterTraceNodes,
+    waterTraceEdges,
+  ]);
   const focusSeedIds = selectedTrace ? null : hoverSeedIds;
 
   const hasEndpointDistanceFallbackEdge = useMemo(() => {
@@ -1451,10 +1498,22 @@ export function FlowCanvas() {
     return { nodes: outNodes, edges: outEdges };
   }, [rawNodes, ariaEdges, selectedTrace, focusSeedIds, viewMode, activeDomains]);
 
-  const traceLabel = useMemo(
-    () => (selectedTrace ? circuitTraceLabel(rawNodes, selectedTrace, rawEdges) : null),
-    [rawNodes, rawEdges, selectedTrace]
-  );
+  const traceLabel = useMemo(() => {
+    if (!selectedTrace) return null;
+    if (viewMode === 'water') {
+      return circuitTraceLabel(waterTraceNodes ?? [], selectedTrace, waterTraceEdges ?? []);
+    }
+    void electricalRevision;
+    const state = usePlannerStore.getState();
+    if (singleLineProjection) {
+      const labelNodes =
+        singleLineProjection.hiddenNodeIds.size === 0
+          ? state.nodes
+          : state.nodes.filter((node) => !singleLineProjection.hiddenNodeIds.has(node.id));
+      return circuitTraceLabel(labelNodes, selectedTrace, singleLineProjection.edges);
+    }
+    return circuitTraceLabel(state.nodes, selectedTrace, state.edges);
+  }, [viewMode, electricalRevision, singleLineProjection, selectedTrace, waterTraceNodes, waterTraceEdges]);
 
   /**
    * Darstellungs-Gruppierung als eigener Schritt.
@@ -2209,8 +2268,8 @@ export function FlowCanvas() {
 
       {contextMenu && <CanvasContextMenu state={contextMenu} onClose={() => setContextMenu(null)} />}
 
-      <DynamicBOMModal />
-      <DynamicAutoWireReviewModal />
+      <BOMModalShell />
+      <AutoWireReviewModalShell />
     </>
   );
 }

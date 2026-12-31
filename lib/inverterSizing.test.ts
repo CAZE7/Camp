@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   effectiveSurgeMultiplier,
+  evaluateAcConverterContinuousOverload,
   INVERTER_LOAD_CATEGORIES,
   isInverterLoadCategory,
   LOAD_CATEGORY_SURGE_MULTIPLIERS,
@@ -103,5 +104,120 @@ describe('lib/inverterSizing', () => {
     expect(() => sizeInverter({ loads: [], systemVoltageV: 12, efficiency: 0 })).toThrow(RangeError);
     expect(() => sizeInverter({ loads: [], systemVoltageV: 12, efficiency: 1.2 })).toThrow(RangeError);
     expect(() => sizeInverter({ loads: [{ watts: -100 }], systemVoltageV: 12 })).toThrow(RangeError);
+  });
+
+  describe('evaluateAcConverterContinuousOverload', () => {
+    const consumers = [
+      { id: 'ac-1', type: 'consumer230v', data: { watts: 1200 } },
+      { id: 'ac-2', type: 'consumer230v', data: { watts: 800 } },
+      { id: 'dc-1', type: 'consumer', data: { watts: 500 } },
+      { id: 'ac-invalid', type: 'consumer230v', data: { watts: -200 } },
+    ];
+
+    it('erkennt Dauerlast-Überlastung bei Überschreitung von continuousPower', () => {
+      const result = evaluateAcConverterContinuousOverload(
+        { data: { continuousPower: 1800, concurrentDevices: ['ac-1', 'ac-2'] } },
+        consumers
+      );
+      expect(result).toEqual({
+        isOverloaded: true,
+        selectedWatts: 2000,
+        continuousPower: 1800,
+      });
+    });
+
+    it('meldet keine Überlastung bei exakt gleicher oder geringerer Dauerlast', () => {
+      const exact = evaluateAcConverterContinuousOverload(
+        { data: { continuousPower: 2000, concurrentDevices: ['ac-1', 'ac-2'] } },
+        consumers
+      );
+      expect(exact).toEqual({
+        isOverloaded: false,
+        selectedWatts: 2000,
+        continuousPower: 2000,
+      });
+
+      const below = evaluateAcConverterContinuousOverload(
+        { data: { continuousPower: 2000, concurrentDevices: ['ac-1'] } },
+        consumers
+      );
+      expect(below).toEqual({
+        isOverloaded: false,
+        selectedWatts: 1200,
+        continuousPower: 2000,
+      });
+    });
+
+    it('fällt bei fehlender continuousPower sauber auf watts zurück', () => {
+      const overloaded = evaluateAcConverterContinuousOverload(
+        { data: { watts: 1500, concurrentDevices: ['ac-1', 'ac-2'] } },
+        consumers
+      );
+      expect(overloaded).toEqual({
+        isOverloaded: true,
+        selectedWatts: 2000,
+        continuousPower: 1500,
+      });
+
+      // Explizite continuousPower hat Vorrang vor watts
+      const preferred = evaluateAcConverterContinuousOverload(
+        { data: { continuousPower: 2400, watts: 1000, concurrentDevices: ['ac-1', 'ac-2'] } },
+        consumers
+      );
+      expect(preferred).toEqual({
+        isOverloaded: false,
+        selectedWatts: 2000,
+        continuousPower: 2400,
+      });
+    });
+
+    it('erfindet keinen Standardwert wenn continuousPower und watts fehlen oder nicht positiv sind', () => {
+      expect(
+        evaluateAcConverterContinuousOverload({ data: { concurrentDevices: ['ac-1'] } }, consumers)
+      ).toEqual({
+        isOverloaded: false,
+        selectedWatts: 1200,
+        continuousPower: null,
+      });
+
+      expect(
+        evaluateAcConverterContinuousOverload(
+          { data: { continuousPower: 0, watts: 1500, concurrentDevices: ['ac-1', 'ac-2'] } },
+          consumers
+        )
+      ).toEqual({
+        isOverloaded: false,
+        selectedWatts: 2000,
+        continuousPower: null,
+      });
+
+      expect(
+        evaluateAcConverterContinuousOverload(
+          { data: { continuousPower: -500, concurrentDevices: ['ac-1'] } },
+          consumers
+        )
+      ).toEqual({
+        isOverloaded: false,
+        selectedWatts: 1200,
+        continuousPower: null,
+      });
+    });
+
+    it('ignoriert Nicht-230-V-Knoten, doppelte IDs und ungültige Verbraucherleistungen', () => {
+      const result = evaluateAcConverterContinuousOverload(
+        {
+          data: {
+            continuousPower: 1500,
+            concurrentDevices: ['ac-1', 'ac-1', 'dc-1', 'ac-invalid', 'missing'],
+          },
+        },
+        consumers
+      );
+      expect(result).toEqual({
+        isOverloaded: false,
+        selectedWatts: 1200,
+        continuousPower: 1500,
+      });
+    });
   });
 });

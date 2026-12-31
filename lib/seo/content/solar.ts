@@ -77,9 +77,9 @@ export const SOLAR_CONTENT: SeoPageContent = {
       id: 'formel',
       heading: 'Die Formel und was jeder Buchstabe bedeutet',
       formula: {
-        expression: 'P_erf = (Bedarf_Wh / Ertrag_Wh_je_kWp) · 1000 Wp · Ladezeit-Aufschlag',
+        expression: 'P_erf = (Bedarf_Wh / (Ertrag_Wh_je_kWp · η_MPPT)) · 1000 Wp · Ladezeit-Aufschlag',
         caption:
-          'Der Ladezeit-Aufschlag (1,15) kommt aus dem Modell (`VDE_CHARGE_DERATING_FACTOR`): CC/CV-Knick, Wärme und Alterung kosten rund 15 % der Ladezeit.',
+          'Der Ladezeit-Aufschlag (1,15) kommt aus dem Modell (`VDE_CHARGE_DERATING_FACTOR`): CC/CV-Knick, Wärme und Alterung kosten rund 15 % der Ladezeit; η_MPPT (0,95) berücksichtigt den MPPT-Reglerwirkungsgrad.',
       },
       definitions: [
         { term: 'Bedarf_Wh', description: 'Tagesenergiebedarf in Wattstunden (aus der Verbrauchertabelle).' },
@@ -92,7 +92,7 @@ export const SOLAR_CONTENT: SeoPageContent = {
         { term: 'Ladezeit-Aufschlag', description: 'Faktor 1,15 für CC/CV-Knick, Wärme und Alterung.' },
       ],
       body: [
-        `Rechenbeispiel: 1 000 Wh Tagesbedarf, Mitteleuropa Juni (${summer.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} kWh/kWp/Tag). P = (1 000 / 4 200) · 1000 Wp · 1,15 = ${summer.requiredPeakWatts.toFixed(0)} Wp → aufgerundet ${summer.recommendedPeakWatts} Wp (${summer.panelCount} × 100-Wp-Panels).`,
+        `Rechenbeispiel: 1 000 Wh Tagesbedarf, Mitteleuropa Juni (${summer.effectiveYieldKwhPerKwpDay.toFixed(2).replace('.', ',')} kWh/kWp/Tag) bei 95 % MPPT-Wirkungsgrad. P = (1 000 / (4 200 · 0,95)) · 1000 Wp · 1,15 = ${summer.requiredPeakWatts.toFixed(0)} Wp → aufgerundet ${summer.recommendedPeakWatts} Wp (${summer.panelCount} × 100-Wp-Panels).`,
         'Die vier Engineering-Nuancen für Solar: (1) Niedrigste Betriebsspannung als Basis für die Batterieberechnung (10,7 V statt 12 V). (2) 20 % Puffer für Wandlerverluste. (3) Über 4 % Spannungsfall (0,48 V bei 12 V) können bei empfindlichen Geräten zur Unterspannungsabschaltung führen; die Schwelle steht im Datenblatt. (4) Temperatur-Derating im geschlossenen Sitzkasten.',
       ],
     },
