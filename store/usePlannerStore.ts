@@ -108,9 +108,47 @@ function pickPersistedReferences(state: PlannerState): Partial<PlannerState> {
   };
 }
 
+const GRAPH_ARRAY_FIELDS = new Set<keyof PlannerState>(['nodes', 'edges', 'waterNodes', 'waterEdges']);
+
+function sameElementsIgnoringSelection(
+  prev: readonly Record<string, unknown>[],
+  next: readonly Record<string, unknown>[]
+): boolean {
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const a = prev[i];
+    const b = next[i];
+    if (Object.is(a, b)) continue;
+    if (!a || !b) return false;
+    for (const key of Object.keys(a)) {
+      if (key === 'selected') continue;
+      if (!Object.is(a[key], b[key])) return false;
+    }
+    for (const key of Object.keys(b)) {
+      if (key === 'selected') continue;
+      if (!(key in a) && b[key] !== undefined) return false;
+    }
+  }
+  return true;
+}
+
 function samePersistedReferences(prev: Partial<PlannerState>, next: Partial<PlannerState>): boolean {
   for (const field of PERSISTED_FIELDS) {
-    if (!Object.is(prev[field], next[field])) return false;
+    const prevValue = prev[field];
+    const nextValue = next[field];
+    if (Object.is(prevValue, nextValue)) continue;
+    if (
+      GRAPH_ARRAY_FIELDS.has(field) &&
+      Array.isArray(prevValue) &&
+      Array.isArray(nextValue) &&
+      sameElementsIgnoringSelection(
+        prevValue as readonly Record<string, unknown>[],
+        nextValue as readonly Record<string, unknown>[]
+      )
+    ) {
+      continue;
+    }
+    return false;
   }
   return true;
 }

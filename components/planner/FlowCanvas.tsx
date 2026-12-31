@@ -854,8 +854,7 @@ export function FlowCanvas() {
     firstTappedHandle,
     selectedNodes,
     selectedEdges,
-    setSelectedNodes,
-    setSelectedEdges,
+    clearSelection,
     alignSelectedNodes,
     distributeSelectedNodes,
     highlightedNodeId,
@@ -900,8 +899,7 @@ export function FlowCanvas() {
       firstTappedHandle: state.firstTappedHandle,
       selectedNodes: state.selectedNodes,
       selectedEdges: state.selectedEdges,
-      setSelectedNodes: state.setSelectedNodes,
-      setSelectedEdges: state.setSelectedEdges,
+      clearSelection: state.clearSelection,
       alignSelectedNodes: state.alignSelectedNodes,
       distributeSelectedNodes: state.distributeSelectedNodes,
       highlightedNodeId: state.highlightedNodeId,
@@ -2040,8 +2038,7 @@ export function FlowCanvas() {
               onNodeDragStop={handleNodeDragStop}
               onPaneClick={() => {
                 setContextMenu(null);
-                setSelectedNodes([]);
-                setSelectedEdges([]);
+                clearSelection();
               }}
               aria-label={`${viewMode === 'water' ? 'Wasserplan' : 'Elektrik-Schaltplan'} Arbeitsfläche`}
               ariaLabelConfig={FLOW_ARIA_LABEL_CONFIG}
