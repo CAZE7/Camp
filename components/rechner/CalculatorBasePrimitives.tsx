@@ -34,6 +34,7 @@ export function CalculatorField({
   inputClassName,
   value,
   onChange,
+  onBlur,
   name,
   placeholder,
   min,
@@ -53,6 +54,7 @@ export function CalculatorField({
   inputClassName?: string;
   value: string;
   onChange: (value: string) => void;
+  onBlur?: () => void;
   name?: string;
   placeholder?: string;
   min?: number | string;
@@ -83,6 +85,7 @@ export function CalculatorField({
       step={step}
       value={value}
       onChange={(event) => onChange(event.target.value)}
+      onBlur={onBlur}
       aria-invalid={isInvalid || undefined}
       aria-describedby={describedBy}
       placeholder={placeholder}

@@ -14,6 +14,7 @@
 
 import type { Node } from '../domain/graph';
 import { countDistinctConduitCircuits } from '../conduitAssignments';
+import { resolveDcReturnPairs, type DcReturnPairModel } from '../electricalGraph/dcReturnPairs';
 
 import type { PlanEdge } from './graph';
 import { MAX_CONDUCTOR_TEMPERATURE_C, REFERENCE_AMBIENT_C } from './physics';
@@ -155,6 +156,8 @@ export interface PassContext {
   portGraph?: PortGraph;
   /** Pro-Lauf-Cache für `upstreamChain`, geschlüsselt nach `cable.edgeId`. */
   upstreamChainCache?: Map<string, UpstreamChain>;
+  /** Pro-Lauf-Cache für die DC-Rückleiter-Paarung (`resolveDcReturnPairs`). */
+  dcReturnPairs?: DcReturnPairModel;
 }
 
 const EMPTY_CONDUIT_BUNDLING: Readonly<Record<string, number>> = Object.freeze({});
@@ -243,6 +246,17 @@ export function createPassContext(
     options,
     conduitBundlingByEdge: deriveConduitBundlingByEdge(nodes, edges, graph),
   };
+}
+
+/**
+ * Liefert das gemeinsame DC-Rückleiter-Paarungsmodell des aktuellen
+ * `PassContext` und berechnet es bei Bedarf einmalig lazy.
+ */
+export function dcReturnPairsFor(context: PassContext): DcReturnPairModel {
+  if (!context.dcReturnPairs) {
+    context.dcReturnPairs = resolveDcReturnPairs(context.nodes, context.edges);
+  }
+  return context.dcReturnPairs;
 }
 
 function conduitBundlingFor(context: PassContext, edgeId: string): number | undefined {

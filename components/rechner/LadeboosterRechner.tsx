@@ -443,6 +443,7 @@ export function LadeboosterRechner() {
                   label: 'Zum Ladebooster-Vergleich',
                   href: '/camper-elektrik/ladebooster/#vergleich',
                   onTransfer: () => {},
+                  disableWhenTransferDisabled: false,
                 }}
                 onTransfer={() => {
                   if (isStale) return;

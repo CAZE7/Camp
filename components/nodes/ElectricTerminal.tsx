@@ -1,19 +1,9 @@
 'use client';
 import type React from 'react';
-import { Handle, type Position } from '@xyflow/react';
+import { type Position } from '@xyflow/react';
 import { handleDomain, type HandleDomainValue, type HandleType } from '../../lib/domain/handleDomains';
 import { parseFusedBusbarSlotHandle } from '../../lib/domain/fusedBusbar';
-
-const HANDLE_BASE_STYLE: React.CSSProperties = {
-  background: 'transparent',
-  border: 'none',
-  width: '24px',
-  height: '24px',
-  zIndex: 10,
-  display: 'flex',
-  justifyContent: 'center',
-  alignItems: 'center',
-};
+import { SchematicTerminal } from './SchematicTerminal';
 
 /**
  * Leitet die CSS-Signalfarbe des Anschlusspunkts aus der zentralen
@@ -147,32 +137,18 @@ export function ElectricTerminal({
   const resolvedAccessibleLabel = accessibleLabel ?? getTerminalAccessibleLabel(nodeType, id, type);
 
   return (
-    <Handle
+    <SchematicTerminal
+      id={id}
       type={type}
       position={position}
-      id={id}
-      title={title ?? resolvedAccessibleLabel}
+      domain={domain}
+      dotColor={dotColor}
+      pinLabel={resolvedPinLabel}
+      accessibleLabel={resolvedAccessibleLabel}
+      title={title}
       isConnectable={isConnectable}
-      data-handle-domain={domain}
-      data-handle-label={resolvedAccessibleLabel}
-      style={{
-        ...HANDLE_BASE_STYLE,
-        ...(top !== undefined ? { top } : {}),
-        ...style,
-      }}
-    >
-      <div
-        style={{
-          width: '8px',
-          height: '8px',
-          borderRadius: '50%',
-          background: dotColor,
-          pointerEvents: 'none',
-        }}
-      />
-      <span className="electric-terminal__pin" aria-hidden="true" data-pin-label={resolvedPinLabel}>
-        {resolvedPinLabel}
-      </span>
-    </Handle>
+      top={top}
+      style={style}
+    />
   );
 }

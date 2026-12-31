@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatFixedComma, formatFixedDe, formatNumberDe } from './formatNumber';
+import { formatDeNumber, formatFixedComma, formatFixedDe, formatNumberDe } from './formatNumber';
 
 /**
  * L18 (Layout-Runde 27.10.2026): Die Bauteilkarten renderten Rohwerte
@@ -65,5 +65,24 @@ describe('formatFixedComma', () => {
     expect(formatFixedComma(2.5)).toBe('2,5');
     expect(formatFixedComma(0.36, 2)).toBe('0,36');
     expect(formatFixedComma(0, 1)).toBe('0,0');
+  });
+});
+
+describe('formatDeNumber', () => {
+  it('formatiert Ganzzahlen ohne Nachkommastellen und Dezimalzahlen mit deutschem Komma', () => {
+    expect(formatDeNumber(6)).toBe('6');
+    expect(formatDeNumber(0)).toBe('0');
+    expect(formatDeNumber(6.5)).toBe('6,5');
+    expect(formatDeNumber(1.5)).toBe('1,5');
+    expect(formatDeNumber(12.34, 2)).toBe('12,34');
+    expect(formatDeNumber(1500.5, 1)).toBe('1500,5');
+  });
+
+  it('gibt bei null, undefined oder nicht-endlichen Werten einen leeren String zurück', () => {
+    expect(formatDeNumber(null)).toBe('');
+    expect(formatDeNumber(undefined)).toBe('');
+    expect(formatDeNumber(Number.NaN)).toBe('');
+    expect(formatDeNumber(Number.POSITIVE_INFINITY)).toBe('');
+    expect(formatDeNumber(Number.NEGATIVE_INFINITY)).toBe('');
   });
 });
