@@ -15,7 +15,7 @@
 
 import { STANDARD_MCB_RATINGS_A } from '../acProtection';
 import { FUSE_MAX_UNPROTECTED_LENGTH_M, STANDARD_FUSE_SIZES, VDE_SIZES } from '../electrical';
-import { cableIzFor, tableCableIzFor } from '../cableConditions';
+import { cableIzFor, clearDatasheetOnCrossSectionChange, tableCableIzFor } from '../cableConditions';
 import type { CableEdgeData } from '../domain/cableEdgeData';
 import { resolveFusedBusbarPlusSlotForEdge } from '../domain/fusedBusbar';
 import type { Node } from '../domain/graph';
@@ -75,6 +75,10 @@ const EPSILON = 1e-9;
 
 /** Mindest-Nennstrom für die 1,6:1-Selektivitätsheuristik (wie `ampacity.ts`). */
 const MIN_SELECTIVITY_UPSTREAM_A = 16;
+
+/** Klartext-Hinweis im Review-Dialog, wenn eine Datenblatt-Strombelastbarkeit verworfen wird. */
+const DATASHEET_CLEARED_REASON =
+  'Datenblatt-Strombelastbarkeit wurde zurückgesetzt, da sich der Leitungsquerschnitt geändert hat.';
 
 /** Atomares Kanten-Patch-Payload für die Übernahme im Store. */
 export interface AutoFixEdgePatch {
@@ -727,8 +731,15 @@ function applyCandidateMutation(
     const edge = workingEdgeById.get(step.edgeId);
     if (!edge?.data) continue;
     let stepChanged = false;
+    let clearedDatasheet = false;
     if (step.crossSection !== undefined && edge.data.crossSection !== step.crossSection) {
-      edge.data.crossSection = step.crossSection;
+      const invalidated = clearDatasheetOnCrossSectionChange(
+        edge.data,
+        edge.data.crossSection,
+        step.crossSection
+      );
+      edge.data = { ...invalidated.data, crossSection: step.crossSection };
+      clearedDatasheet = invalidated.cleared;
       stepChanged = true;
     }
     if (step.fuseSize !== undefined && edge.data.fuseSize !== step.fuseSize) {
@@ -746,6 +757,9 @@ function applyCandidateMutation(
       const tracker = getTracker(trackers, edge.id);
       tracker.ruleIds.add(step.ruleId);
       tracker.reasons.add(step.reason);
+      if (clearedDatasheet) {
+        tracker.reasons.add(DATASHEET_CLEARED_REASON);
+      }
       mutated = true;
     }
   }
@@ -1317,6 +1331,14 @@ export function computeAutoFixPlan(
 
     const tracker = trackers.get(edgeId);
     const reasons = tracker ? [...tracker.reasons] : [];
+    if (
+      crossSectionChanged &&
+      clearDatasheetOnCrossSectionChange(initialData, initialData.crossSection, finalData.crossSection)
+        .cleared &&
+      !reasons.includes(DATASHEET_CLEARED_REASON)
+    ) {
+      reasons.push(DATASHEET_CLEARED_REASON);
+    }
     const ruleIds = tracker ? [...tracker.ruleIds].sort((a, b) => a.localeCompare(b)) : [];
 
     edgeDiffs.push({
@@ -1368,9 +1390,14 @@ export function simulateAutoFixSelection(
   const simulatedEdges = edges.map((edge) => {
     const patch = patchByEdgeId.get(edge.id);
     if (!patch) return edge;
-    const nextData: CableEdgeData = { ...(edge.data ?? {}) };
-    if (patch.crossSection !== undefined) {
-      nextData.crossSection = patch.crossSection;
+    let nextData: CableEdgeData = { ...(edge.data ?? {}) };
+    if (patch.crossSection !== undefined && patch.crossSection !== nextData.crossSection) {
+      const invalidated = clearDatasheetOnCrossSectionChange(
+        nextData,
+        nextData.crossSection,
+        patch.crossSection
+      );
+      nextData = { ...invalidated.data, crossSection: patch.crossSection };
     }
     if (patch.fuseSize !== undefined) {
       nextData.fuseSize = patch.fuseSize;

@@ -195,3 +195,114 @@ describe('edge store setters — EDGE_DATA_SCHEMA guards', () => {
     expect(sanitized.removedFields).toEqual([]);
   });
 });
+
+describe('datasheet invalidation on cross-section changes in store', () => {
+  beforeEach(() => {
+    usePlannerStore.setState({
+      readOnlyShare: false,
+      nodes: [],
+      edges: [
+        {
+          id: 'e-ds',
+          source: 'n1',
+          target: 'n2',
+          data: {
+            crossSection: 2.5,
+            fuseSize: 40,
+            installationCondition: 'datasheet',
+            manufacturerIzA: 15,
+          },
+        },
+        {
+          id: 'e-custom',
+          source: 'n1',
+          target: 'n3',
+          data: {
+            crossSection: 10,
+            installationCondition: 'custom',
+            ambientC: 60,
+            bundledCircuits: 3,
+            cableInsulation: 'FLR2X-B',
+            manufacturerIzA: 45,
+          },
+        },
+      ],
+      waterEdges: [],
+      historyPast: [],
+      historyFuture: [],
+      canUndo: false,
+      canRedo: false,
+    });
+  });
+
+  it('handleChangeCrossSection verwirft manufacturerIzA und datasheet mit Undo, behält aber custom-Felder und unveränderte Querschnitte', () => {
+    // Gleicher Querschnitt: Datenblatt bleibt erhalten
+    act(() => {
+      usePlannerStore.getState().handleChangeCrossSection('e-ds', 2.5);
+    });
+    const unchanged = usePlannerStore.getState().edges.find((e) => e.id === 'e-ds')!.data!;
+    expect(unchanged.installationCondition).toBe('datasheet');
+    expect(unchanged.manufacturerIzA).toBe(15);
+
+    // Geänderter Querschnitt auf datasheet-Leitung: Datenblatt wird entfernt
+    act(() => {
+      usePlannerStore.getState().handleChangeCrossSection('e-ds', 16);
+    });
+    const updatedDs = usePlannerStore.getState().edges.find((e) => e.id === 'e-ds')!.data!;
+    expect(updatedDs.crossSection).toBe(16);
+    expect(updatedDs.manufacturerIzA).toBeUndefined();
+    expect(updatedDs.installationCondition).toBeUndefined();
+    expect(usePlannerStore.getState().canUndo).toBe(true);
+
+    // Undo stellt Querschnitt, installationCondition und manufacturerIzA wieder her
+    act(() => {
+      usePlannerStore.getState().undo();
+    });
+    const revertedDs = usePlannerStore.getState().edges.find((e) => e.id === 'e-ds')!.data!;
+    expect(revertedDs.crossSection).toBe(2.5);
+    expect(revertedDs.installationCondition).toBe('datasheet');
+    expect(revertedDs.manufacturerIzA).toBe(15);
+
+    // Geänderter Querschnitt auf custom-Leitung: manufacturerIzA weg, Umweltbedingungen bleiben
+    act(() => {
+      usePlannerStore.getState().handleChangeCrossSection('e-custom', 25);
+    });
+    const updatedCustom = usePlannerStore.getState().edges.find((e) => e.id === 'e-custom')!.data!;
+    expect(updatedCustom.crossSection).toBe(25);
+    expect(updatedCustom.manufacturerIzA).toBeUndefined();
+    expect(updatedCustom.installationCondition).toBe('custom');
+    expect(updatedCustom.ambientC).toBe(60);
+    expect(updatedCustom.bundledCircuits).toBe(3);
+    expect(updatedCustom.cableInsulation).toBe('FLR2X-B');
+  });
+
+  it('applyAutoFixPlan verwirft manufacturerIzA und datasheet bei Querschnitts-Patches und unterstützt Undo', () => {
+    let applied = 0;
+    act(() => {
+      applied = usePlannerStore.getState().applyAutoFixPlan([
+        { edgeId: 'e-ds', crossSection: 16 },
+        { edgeId: 'e-custom', crossSection: 25 },
+      ]);
+    });
+    expect(applied).toBe(2);
+
+    const dsEdge = usePlannerStore.getState().edges.find((e) => e.id === 'e-ds')!.data!;
+    expect(dsEdge.crossSection).toBe(16);
+    expect(dsEdge.manufacturerIzA).toBeUndefined();
+    expect(dsEdge.installationCondition).toBeUndefined();
+
+    const customEdge = usePlannerStore.getState().edges.find((e) => e.id === 'e-custom')!.data!;
+    expect(customEdge.crossSection).toBe(25);
+    expect(customEdge.manufacturerIzA).toBeUndefined();
+    expect(customEdge.installationCondition).toBe('custom');
+    expect(customEdge.ambientC).toBe(60);
+
+    act(() => {
+      usePlannerStore.getState().undo();
+    });
+    const reverted = usePlannerStore.getState().edges.find((e) => e.id === 'e-ds')!.data!;
+    expect(reverted.crossSection).toBe(2.5);
+    expect(reverted.installationCondition).toBe('datasheet');
+    expect(reverted.manufacturerIzA).toBe(15);
+  });
+});

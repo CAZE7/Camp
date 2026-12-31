@@ -1,6 +1,7 @@
 import type { Node } from '@xyflow/react';
 import { nodesWithUniqueDesignators } from '../../../components/nodes/designatorModel';
 import { collidingNodeIds, findNearestFreePosition } from '../../../components/planner/utils/collision';
+import { clearDatasheetOnCrossSectionChange } from '../../../lib/cableConditions';
 import { MAX_STANDARD_CROSS_SECTION_MM2 } from '../../../lib/cableSizing';
 import { DEFAULT_CONVERTER_EFFICIENCY_PERCENT } from '../../../lib/domain/converterEfficiency';
 import { newEntityId } from '../../../lib/id';
@@ -491,23 +492,28 @@ export const createSizingHandoffSlice: PlannerSlice<SizingHandoffSlice> = (set, 
           const nextCrossSectionMm2 = resolvedCable.crossSectionMm2;
           const targetEdge = currentEdges.find((edge) => edge.id === targetEdgeId);
           const fuseUpdate = resolveEdgeFuseUpdate(targetEdge?.data?.fuseSize, resolvedCable);
-          nextEdges = currentEdges.map((edge) =>
-            edge.id === targetEdgeId
-              ? {
-                  ...edge,
-                  data: {
-                    ...edge.data,
-                    crossSection: nextCrossSectionMm2,
-                    ...(fuseUpdate.nextFuseSize !== null
-                      ? {
-                          fuseSize: fuseUpdate.nextFuseSize,
-                          ...(fuseUpdate.changed ? { i2A: undefined } : {}),
-                        }
-                      : {}),
-                  },
-                }
-              : edge
-          );
+          nextEdges = currentEdges.map((edge) => {
+            if (edge.id !== targetEdgeId) return edge;
+            const currentData = edge.data ?? {};
+            const invalidated = clearDatasheetOnCrossSectionChange(
+              currentData,
+              currentData.crossSection,
+              nextCrossSectionMm2
+            );
+            return {
+              ...edge,
+              data: {
+                ...invalidated.data,
+                crossSection: nextCrossSectionMm2,
+                ...(fuseUpdate.nextFuseSize !== null
+                  ? {
+                      fuseSize: fuseUpdate.nextFuseSize,
+                      ...(fuseUpdate.changed ? { i2A: undefined } : {}),
+                    }
+                  : {}),
+              },
+            };
+          });
           updatedEdgeIds.push(targetEdgeId);
           if (fuseUpdate.changed && fuseUpdate.nextFuseSize !== null) {
             adjustedFuseEdges.push({
