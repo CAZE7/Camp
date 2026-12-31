@@ -231,13 +231,26 @@ describe('HeizungRechnerClient handoff', () => {
     expect(quickHeatSwitch).not.toBeChecked();
   });
 
-  it('preserves last valid heating load, recommendation, and mobile summary bar with CalculatorStaleBanner when clearing a field', () => {
+  it('preserves last valid heating load, recommendation, and mobile summary bar with CalculatorStaleBanner in a persistent polite live region when invalidating a field', () => {
     render(<HeizungRechnerClient />);
 
     const resultsCard = document.getElementById('section-ergebnis')!;
     const initialWattMatch = resultsCard.textContent?.match(/(\d[\d.]*)\s+Watt/);
     expect(initialWattMatch).not.toBeNull();
     const initialWattText = initialWattMatch![0];
+
+    // Persistent empty polite live region exists before invalidation
+    const emptyStaleRegions = within(resultsCard)
+      .getAllByRole('status')
+      .filter(
+        (el) =>
+          el.getAttribute('aria-live') === 'polite' &&
+          el.getAttribute('aria-atomic') === 'true' &&
+          el.textContent?.trim() === ''
+      );
+    expect(emptyStaleRegions).toHaveLength(1);
+    const staleLiveRegion = emptyStaleRegions[0]!;
+    expect(staleLiveRegion.className).toContain('sr-only');
 
     const mobileBar = screen.getByTestId('heizung-mobile-summary-bar');
     expect(mobileBar.textContent).toContain(`${initialWattMatch![1]} W`);
@@ -249,8 +262,10 @@ describe('HeizungRechnerClient handoff', () => {
     expect(tempInsideInput).toHaveAttribute('aria-describedby', 'temp-inside-fehler');
     expect(tempInsideInput).toHaveAttribute('aria-invalid', 'true');
 
-    // Results card remains visible in stale state with last valid Watt value and ValidationCard
-    expect(within(resultsCard).getByText(/Letztes gültiges Ergebnis/i)).toBeInTheDocument();
+    // Results card remains visible in stale state with banner inside the persistent live region
+    expect(within(staleLiveRegion).getByText(/Letztes gültiges Ergebnis/i)).toBeInTheDocument();
+    expect(staleLiveRegion.className).toContain('mb-3.5');
+    expect(staleLiveRegion.className).not.toContain('sr-only');
     expect(resultsCard.textContent).toContain(initialWattText);
     expect(within(resultsCard).getByText(/Auslegung passt/i)).toBeInTheDocument();
 
@@ -261,6 +276,21 @@ describe('HeizungRechnerClient handoff', () => {
     // Planner handoff button is disabled while stale
     expect(screen.getByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeDisabled();
     expect(screen.queryByRole('link', { name: /In den Schaltplan übernehmen/i })).toBeNull();
+
+    // Out-of-range input also renders CalculatorStaleBanner inside the same live region
+    fireEvent.change(tempInsideInput, { target: { value: '99' } });
+    expect(document.getElementById('temp-inside-fehler')).toHaveAttribute('role', 'alert');
+    expect(within(staleLiveRegion).getByText(/Letztes gültiges Ergebnis/i)).toBeInTheDocument();
+    expect(staleLiveRegion.className).toContain('mb-3.5');
+
+    // Restoring a valid input clears the banner while keeping the live-region container mounted
+    fireEvent.change(tempInsideInput, { target: { value: '20' } });
+    expect(document.getElementById('temp-inside-fehler')).toBeNull();
+    expect(staleLiveRegion).toBeInTheDocument();
+    expect(staleLiveRegion.textContent?.trim()).toBe('');
+    expect(staleLiveRegion.className).toContain('sr-only');
+    expect(staleLiveRegion.className).not.toContain('mb-3.5');
+    expect(screen.getByRole('link', { name: /In den Schaltplan übernehmen/i })).toBeInTheDocument();
   });
 
   it('shows informational no-heating-demand notice without stale Watt load or handoff footer when tempInside <= tempOutside', () => {

@@ -45,7 +45,11 @@ import { buildConductionGraph, labelOfNode, nominalVoltageOfCable, type PlanEdge
 import { sortedCables, upstreamChain, type OvercurrentPlacement, type UpstreamDevice } from './pathSearch';
 import { SELECTIVITY_RATIO_HEURISTIC, effectiveAmpacityA, voltageDropBudgetPercent } from './physics';
 import { verifyPlan } from './pipeline';
-import { findLowestDropPathToComponent } from './powerPath';
+import {
+  findAcModePathsToComponent,
+  findLowestDropPathToComponent,
+  type VoltageDropPathResult,
+} from './powerPath';
 import { buildPortGraph, type PortGraph } from './topology';
 import type {
   AuditEvent,
@@ -925,9 +929,14 @@ export function computeAutoFixPlan(
 
     // 1c. VDR-002 (kumulierter Pfad-Spannungsfall — nach eventuellen 1a/1b-Änderungen neu verifizieren,
     //     damit VDR-002 niemals auf veralteten Vor-Pass-Daten eine bereits korrigierte Leitung doppelt hochstuft).
+    const sortVdr002Events = (a: AuditEvent, b: AuditEvent): number => {
+      const entityCmp = a.entity.id.localeCompare(b.entity.id);
+      if (entityCmp !== 0) return entityCmp;
+      return (a.counterexample?.[0] ?? '').localeCompare(b.counterexample?.[0] ?? '');
+    };
     let vdr002Events = violations
       .filter((event) => event.ruleId === 'VDR-002-voltage-drop-path' && event.entity.kind === 'node')
-      .sort((a, b) => a.entity.id.localeCompare(b.entity.id));
+      .sort(sortVdr002Events);
 
     let vdr002Context = context;
     let vdr002PortGraph = portGraph;
@@ -941,7 +950,7 @@ export function computeAutoFixPlan(
             event.ruleId === 'VDR-002-voltage-drop-path' &&
             event.entity.kind === 'node'
         )
-        .sort((a, b) => a.entity.id.localeCompare(b.entity.id));
+        .sort(sortVdr002Events);
       if (vdr002Events.length > 0) {
         const refreshedGraph = buildConductionGraph(nodes, workingEdges, {
           context: resolvedOptions.context,
@@ -951,10 +960,45 @@ export function computeAutoFixPlan(
       }
     }
 
+    const selectViolatingAcPath = (event: AuditEvent): VoltageDropPathResult | null => {
+      const acBudget = event.allowedLimit ?? voltageDropBudgetPercent('standard', 'ac');
+      const violatingModePaths = findAcModePathsToComponent(
+        vdr002Context,
+        vdr002PortGraph,
+        event.entity.id
+      ).filter(
+        (entry) =>
+          entry.path !== null && entry.path.steps.length > 0 && entry.path.totalPercent > acBudget + EPSILON
+      );
+      if (violatingModePaths.length === 0) return null;
+
+      const counterexampleSource = event.counterexample?.[0];
+      if (counterexampleSource) {
+        const matched = violatingModePaths.find((entry) => {
+          const firstFromNodeId = entry.path?.steps[0]?.cable.from.nodeId;
+          return (
+            firstFromNodeId !== undefined &&
+            labelOfNode(vdr002Context.graph, firstFromNodeId) === counterexampleSource
+          );
+        });
+        if (matched?.path) return matched.path;
+      }
+
+      violatingModePaths.sort((a, b) => {
+        const diff = (b.path?.totalPercent ?? 0) - (a.path?.totalPercent ?? 0);
+        if (Math.abs(diff) > EPSILON) return diff;
+        return a.mode.localeCompare(b.mode);
+      });
+      return violatingModePaths[0]?.path ?? null;
+    };
+
     const steppedInThisPassForVdr002 = new Set<string>();
     for (const event of vdr002Events) {
       const domain = event.allowedLimit === voltageDropBudgetPercent('standard', 'ac') ? 'AC_LV' : 'DC_ELV';
-      const path = findLowestDropPathToComponent(vdr002Context, vdr002PortGraph, event.entity.id, domain);
+      const path =
+        domain === 'AC_LV'
+          ? selectViolatingAcPath(event)
+          : findLowestDropPathToComponent(vdr002Context, vdr002PortGraph, event.entity.id, domain);
       if (!path || path.steps.length === 0) continue;
 
       const ranked = [...path.steps].sort((a, b) => {

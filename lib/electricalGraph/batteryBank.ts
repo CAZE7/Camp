@@ -382,7 +382,8 @@ export function deriveBatteryBanks(
       seriesCount = 1;
       parallelCount = 1;
     }
-    if (chemistry === '' && members.length > 1) {
+    const hasMixedChemistry = members.length > 1 && chemistries.size > 1;
+    if (hasMixedChemistry) {
       questions.push({
         kind: 'mixed-chemistry',
         bankId: draft.id,
@@ -390,6 +391,9 @@ export function deriveBatteryBanks(
         question: `Die Bank „${draft.id}" enthält unterschiedliche Zellchemien. Eine gemeinsame Verschaltung ist fachlich unzulässig.`,
         options: [],
       });
+      topology = 'unassigned';
+      seriesCount = 1;
+      parallelCount = 1;
     }
 
     const cellCapacity = Math.min(...capacities.map((value) => (value > 0 ? value : 0)));
@@ -443,7 +447,7 @@ export function deriveBatteryBanks(
       ...(maxChargeCurrent === undefined ? {} : { maxChargeCurrent }),
       ...(maxDischargeCurrent === undefined ? {} : { maxDischargeCurrent }),
       chemistry,
-      declared: !hasVoltageMismatch && draft.declaredTopology !== undefined,
+      declared: !hasVoltageMismatch && !hasMixedChemistry && draft.declaredTopology !== undefined,
     });
     for (const id of memberIds) bankOfBattery.set(id, draft.id);
   }
