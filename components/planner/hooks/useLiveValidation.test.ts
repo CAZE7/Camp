@@ -1270,6 +1270,88 @@ describe('useLiveValidation', () => {
       expect(warning?.measuredValue).toBe('50 A');
     });
 
+    it('löst bei mpptController ohne Solarmodul kein falsches ELE-005-bms-discharge aus, prüft aber weiter die BMS-Ladegrenze', () => {
+      const nodes: Node[] = [
+        {
+          id: 'b1',
+          type: 'battery',
+          data: {
+            label: 'Batterie',
+            capacity: 100,
+            nominalVoltage: 12.8,
+            bmsContinuousDischarge: 25,
+            bmsContinuousCharge: 50,
+          },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'bus-plus',
+          type: 'busbar',
+          data: { label: 'Plus-Schiene', role: 'positive' },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'bus-minus',
+          type: 'busbar',
+          data: { label: 'Minus-Schiene', role: 'negative' },
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: 'mppt',
+          type: 'mpptController',
+          data: { label: 'MPPT 30A', amps: 30, efficiency: 98 },
+          position: { x: 0, y: 0 },
+        },
+      ];
+      const edges: Edge<CableEdgeData>[] = [
+        {
+          id: 'bat-bus-p',
+          source: 'b1',
+          target: 'bus-plus',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: {},
+        },
+        {
+          id: 'bat-bus-m',
+          source: 'b1',
+          target: 'bus-minus',
+          sourceHandle: 'minus',
+          targetHandle: 'minus',
+          data: {},
+        },
+        {
+          id: 'mppt-bus-p',
+          source: 'mppt',
+          target: 'bus-plus',
+          sourceHandle: 'out_plus',
+          targetHandle: 'plus',
+          data: {},
+        },
+        {
+          id: 'mppt-bus-m',
+          source: 'mppt',
+          target: 'bus-minus',
+          sourceHandle: 'out_minus',
+          targetHandle: 'minus',
+          data: {},
+        },
+      ];
+
+      const { result } = renderHook(() => useLiveValidation(nodes, edges));
+      expect(result.current.some((w) => w.ruleId === 'ELE-005-bms-discharge')).toBe(false);
+      expect(result.current.some((w) => w.ruleId === 'ELE-005-bms-charge')).toBe(false);
+
+      const lowChargeNodes: Node[] = nodes.map((n) =>
+        n.id === 'b1' ? { ...n, data: { ...n.data, bmsContinuousCharge: 20 } } : n
+      );
+      const { result: lowChargeResult } = renderHook(() => useLiveValidation(lowChargeNodes, edges));
+      expect(lowChargeResult.current.some((w) => w.ruleId === 'ELE-005-bms-discharge')).toBe(false);
+      const chargeWarning = lowChargeResult.current.find((w) => w.ruleId === 'ELE-005-bms-charge');
+      expect(chargeWarning?.type).toBe('critical');
+      expect(chargeWarning?.measuredValue).toBe('30 A');
+    });
+
     it('summiert getrennte Plus-Abgänge (70 A + 60 A = 130 A) gegen ein 100-A-BMS (ELE-005)', () => {
       const nodes: Node[] = [
         {
