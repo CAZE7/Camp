@@ -777,7 +777,7 @@ function DachPlanerCanvas() {
                     <button
                       type="button"
                       onClick={closeMobileSheet}
-                      className="flex h-11 w-11 shrink-0 items-center justify-center border border-rule bg-paper text-ink hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center border border-control-border bg-paper text-ink hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
                       aria-label="Unteres Panel schließen"
                     >
                       <XIcon className="h-4 w-4" aria-hidden="true" />

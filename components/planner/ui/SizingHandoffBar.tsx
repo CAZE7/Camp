@@ -648,7 +648,7 @@ export function SizingHandoffBar({
             onClick={onDismiss}
             data-testid="sizing-handoff-dismiss"
             aria-label="Übergabe verwerfen"
-            className="flex h-6 w-6 shrink-0 items-center justify-center border border-rule bg-paper text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
+            className="flex h-6 w-6 shrink-0 items-center justify-center border border-control-border bg-paper text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -783,8 +783,8 @@ export function SizingHandoffBar({
               aria-label="Übergabe minimieren"
               className={
                 isDockedMobile
-                  ? 'flex h-9 w-9 shrink-0 items-center justify-center border border-rule text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
-                  : 'flex h-7 w-7 shrink-0 items-center justify-center border border-rule text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
+                  ? 'flex h-9 w-9 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
+                  : 'flex h-7 w-7 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
               }
             >
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -797,8 +797,8 @@ export function SizingHandoffBar({
             aria-label="Übergabe verwerfen"
             className={
               isDockedMobile
-                ? 'flex h-9 w-9 shrink-0 items-center justify-center border border-rule text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
-                : 'flex h-7 w-7 shrink-0 items-center justify-center border border-rule text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
+                ? 'flex h-9 w-9 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
+                : 'flex h-7 w-7 shrink-0 items-center justify-center border border-control-border text-ink-soft hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ink focus-visible:outline-none'
             }
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />

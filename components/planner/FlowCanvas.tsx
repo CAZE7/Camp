@@ -2105,7 +2105,7 @@ export function FlowCanvas() {
                     className={`inline-flex !h-9 !min-h-9 items-center gap-1.5 rounded border px-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper ${
                       minimapOpen
                         ? 'border-copper bg-copper/10 text-copper'
-                        : 'border-border bg-surface-raised text-foreground hover:bg-surface-hover'
+                        : 'border-control-border bg-surface-raised text-foreground hover:bg-surface-hover'
                     }`}
                   >
                     <MapIcon size={14} aria-hidden="true" />

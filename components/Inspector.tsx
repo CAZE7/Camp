@@ -459,7 +459,7 @@ const MultiSelectionSummary = ({
                 aria-label={label}
                 disabled={!canAlign}
                 onClick={() => onAlign(mode)}
-                className="flex min-h-9 items-center justify-center rounded border border-border bg-surface-raised text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex min-h-9 items-center justify-center rounded border border-control-border bg-surface-raised text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -483,7 +483,7 @@ const MultiSelectionSummary = ({
                 aria-label={label}
                 disabled={!canDistribute}
                 onClick={() => onDistribute(mode)}
-                className="flex min-h-9 items-center justify-center gap-1.5 rounded border border-border bg-surface-raised px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex min-h-9 items-center justify-center gap-1.5 rounded border border-control-border bg-surface-raised px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{shortLabel}</span>
@@ -898,7 +898,7 @@ const NodeInspector = ({
                     type="button"
                     data-testid="inspector-preset-reset"
                     onClick={handleResetToPreset}
-                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-control-border bg-surface-raised px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Auf Modellwerte zurücksetzen</span>
@@ -907,7 +907,7 @@ const NodeInspector = ({
                     type="button"
                     data-testid="inspector-preset-detach"
                     onClick={handleDetachPreset}
-                    className="inline-flex min-h-8 items-center gap-1 rounded border border-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="inline-flex min-h-8 items-center gap-1 rounded border border-control-border bg-surface-raised px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <Unlink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Vom Modell lösen</span>
@@ -1037,7 +1037,7 @@ const NodeInspector = ({
                               'flex min-h-11 items-center justify-center rounded border px-2 font-mono text-xs font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                               active
                                 ? 'border-primary bg-primary/10 text-primary'
-                                : 'border-border bg-surface-raised text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                                : 'border-control-border bg-surface-raised text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                             )}
                           >
                             {voltage} V

@@ -148,7 +148,7 @@ export function SelectionArrangeBar({ selectedCount, onAlign, onDistribute }: Se
             onFocus={() => handleFocus(index)}
             onKeyDown={(event) => handleKeyDown(event, index)}
             onClick={() => onAlign(mode)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-control-border hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <Icon className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -173,7 +173,7 @@ export function SelectionArrangeBar({ selectedCount, onAlign, onDistribute }: Se
               onFocus={() => handleFocus(index)}
               onKeyDown={(event) => handleKeyDown(event, index)}
               onClick={() => onDistribute(mode)}
-              className="inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-transparent disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+              className="inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-control-border hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-transparent disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
             </button>

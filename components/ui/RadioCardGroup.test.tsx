@@ -170,4 +170,31 @@ describe('RadioCardGroup & useRovingRadioGroup', () => {
     expect(alpha).toHaveAttribute('aria-checked', 'true');
     expect(onChangeSpy).not.toHaveBeenCalled();
   });
+
+  it('setzt border-control-border standardmäßig auf nicht ausgewählten Optionen und respektiert explizite Überschreibungen', () => {
+    render(
+      <RadioCardGroup value="alpha" onChange={() => undefined} aria-label="Rahmen-Test">
+        <RadioCardOption value="alpha" data-testid="border-alpha" selectedClassName="border-primary">
+          Alpha
+        </RadioCardOption>
+        <RadioCardOption value="beta" data-testid="border-beta" className="border">
+          Beta
+        </RadioCardOption>
+        <RadioCardOption
+          value="gamma"
+          data-testid="border-gamma"
+          className="border"
+          unselectedClassName="border-destructive"
+        >
+          Gamma
+        </RadioCardOption>
+      </RadioCardGroup>
+    );
+
+    expect(screen.getByTestId('border-alpha')).toHaveClass('border-primary');
+    expect(screen.getByTestId('border-alpha')).not.toHaveClass('border-control-border');
+    expect(screen.getByTestId('border-beta')).toHaveClass('border-control-border');
+    expect(screen.getByTestId('border-gamma')).toHaveClass('border-destructive');
+    expect(screen.getByTestId('border-gamma')).not.toHaveClass('border-control-border');
+  });
 });
