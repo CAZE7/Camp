@@ -9,8 +9,10 @@ import {
   checkVoltageDropEdge,
   checkVoltageDropPath,
   dcPositiveTargetPorts,
+  findAcModePathsToComponent,
   findLowestDropPathToComponent,
   runPass4,
+  selectSegmentSourceGroups,
 } from './powerPath';
 import { buildPortGraph } from './topology';
 import {
@@ -839,6 +841,249 @@ describe('lib/verify/powerPath — 230-V-AC-Zuleitungen und kumulierte AC-Pfade 
     expect(acEvent?.counterexample?.[0]).toBe('Landstrom');
   });
 
+  it('erkennt überbudgetierten Wechselrichter-AC-Pfad am verriegelten Umschalter trotz kurzem Landstrom-Zweig', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 3000,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 2300 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 4,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 12,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 8,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const portGraph = buildPortGraph(ctx.graph);
+    const modePaths = findAcModePathsToComponent(ctx, portGraph, 'acLoad');
+    expect(modePaths.map((m) => m.mode)).toEqual(['shore', 'inverter']);
+    expect(modePaths[0]?.path?.totalPercent).toBeLessThan(2);
+    expect(modePaths[1]?.path?.totalPercent).toBeGreaterThan(2);
+    expect(findAcModePathsToComponent(ctx, portGraph, 'unknown-node')).toEqual([]);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('FAIL');
+    const acEvents = vdr2.events.filter((e) => e.entity.id === 'acLoad');
+    expect(acEvents).toHaveLength(1);
+    expect(acEvents[0]?.kind).toBe('VIOLATION');
+    expect(acEvents[0]?.allowedLimit).toBe(2);
+    expect(acEvents[0]?.counterexample).toEqual(['Wechselrichter', 'Umschalter', 'Steckdose']);
+  });
+
+  it('meldet UNVERIFIABLE für unvollständige Wechselrichter-Zuleitung am Umschalter trotz kurzem Landstrom-Zweig', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 3000,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 2300 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 4,
+          length: 1,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: undefined,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const vdr2 = checkVoltageDropPath(contextOf(plan));
+    expect(vdr2.status).toBe('UNPROVABLE');
+    const acEvents = vdr2.events.filter((e) => e.entity.id === 'acLoad');
+    expect(acEvents).toHaveLength(1);
+    expect(acEvents[0]?.kind).toBe('UNVERIFIABLE');
+    expect(acEvents[0]?.counterexample).toEqual(['Wechselrichter', 'Steckdose']);
+  });
+
+  it('meldet deterministisch beide Betriebsarten am Umschalter, wenn Landstrom und Wechselrichter fehlschlagen oder gemischt FAIL/UNVERIFIABLE sind', () => {
+    const bothFailPlan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 3680,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 3680 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 30,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: 25,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const bothFail = checkVoltageDropPath(contextOf(bothFailPlan));
+    expect(bothFail.status).toBe('FAIL');
+    const bothEvents = bothFail.events.filter((e) => e.entity.id === 'acLoad');
+    expect(bothEvents).toHaveLength(2);
+    expect(bothEvents.map((e) => e.kind)).toEqual(['VIOLATION', 'VIOLATION']);
+    expect(bothEvents.map((e) => e.counterexample?.[0])).toEqual(['Landstrom', 'Wechselrichter']);
+
+    const mixedPlan: FixturePlan = {
+      ...bothFailPlan,
+      edges: bothFailPlan.edges.map((edge) =>
+        edge.id === 'e-inv-ats' ? { ...edge, data: { ...edge.data, length: undefined } } : edge
+      ),
+    };
+    const mixed = checkVoltageDropPath(contextOf(mixedPlan));
+    expect(mixed.status).toBe('FAIL');
+    const mixedEvents = mixed.events.filter((e) => e.entity.id === 'acLoad');
+    expect(mixedEvents).toHaveLength(2);
+    expect(mixedEvents.map((e) => ({ kind: e.kind, source: e.counterexample?.[0] }))).toEqual([
+      { kind: 'VIOLATION', source: 'Landstrom' },
+      { kind: 'UNVERIFIABLE', source: 'Wechselrichter' },
+    ]);
+  });
+
+  it('wertet bei einem Umschalter mit nur einem belegten AC-Eingang nur die verbundene Betriebsart aus', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('acLoad', 'consumer230v', { label: 'Steckdose', watts: 2300 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 5,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-ats-load', 'ats1', 'ac_out', 'acLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const portGraph = buildPortGraph(ctx.graph);
+    const modePaths = findAcModePathsToComponent(ctx, portGraph, 'acLoad');
+    expect(modePaths.map((m) => m.mode)).toEqual(['shore']);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('PASS');
+    expect(vdr2.events).toEqual([]);
+  });
+
+  it('verhindert transitive Überbrückung am verriegelten Umschalter über zwei aufeinanderfolgende series-Kanten', () => {
+    const plan: FixturePlan = {
+      nodes: [
+        fixtureNode('shore1', 'shorePower', { label: 'Landstrom', systemForm: 'TN-S' }),
+        fixtureNode('inv1', 'inverter', {
+          label: 'Wechselrichter',
+          continuousPower: 2000,
+          efficiency: 90,
+        }),
+        fixtureNode('ats1', 'transferSwitch', { label: 'Umschalter', interlocked: true }),
+        fixtureNode('shoreLoad', 'consumer230v', { label: 'Landstrom-Boiler', watts: 1500 }),
+      ],
+      edges: [
+        fixtureEdge('e-shore-ats', 'shore1', 'plus', 'ats1', 'ac_shore_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { kind: 'rcbo', residualType: 'A', characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-shore-load', 'shore1', 'plus', 'shoreLoad', 'plus', {
+          edgeDomain: 'AC_230V',
+          crossSection: 2.5,
+          length: 2,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+        fixtureEdge('e-inv-ats', 'inv1', 'plus', 'ats1', 'ac_inv_in', {
+          edgeDomain: 'AC_230V',
+          crossSection: 1.5,
+          length: undefined,
+          fuseSize: 16,
+          acProtection: { characteristic: 'B', poles: 2 },
+        }),
+      ],
+    };
+
+    const ctx = contextOf(plan);
+    const portGraph = buildPortGraph(ctx.graph);
+    const shoreLoadPort = acLineTargetPorts(ctx.graph.components.get('shoreLoad')!)[0]!;
+    const groups = selectSegmentSourceGroups(ctx, portGraph, shoreLoadPort.key);
+    expect(groups.primarySources.size).toBe(1);
+    expect(groups.converterSources.size).toBe(0);
+
+    const vdr2 = checkVoltageDropPath(ctx);
+    expect(vdr2.status).toBe('PASS');
+    expect(vdr2.events).toEqual([]);
+  });
+
   it('meldet UNVERIFIABLE in VDR-001 und VDR-002 bei fehlenden AC-Zuleitungsmaßen', () => {
     const plan: FixturePlan = {
       nodes: [
@@ -933,6 +1178,9 @@ describe('lib/verify/powerPath — 230-V-AC-Zuleitungen und kumulierte AC-Pfade 
     expect(
       findLowestDropPathToComponent(ctx, portGraph, 'inv1', 'AC_LV')?.steps.map((s) => s.cable.edgeId)
     ).toEqual(['e-shore-inv']);
+    expect(findAcModePathsToComponent(ctx, portGraph, 'inv1').map((m) => m.mode)).toEqual(['shore']);
+    expect(findAcModePathsToComponent(ctx, portGraph, 'acLoad').map((m) => m.mode)).toEqual(['inverter']);
+    expect(findAcModePathsToComponent(ctx, portGraph, 'bat1')).toEqual([]);
 
     const vdr2 = checkVoltageDropPath(ctx);
     expect(vdr2.status).toBe('FAIL');
