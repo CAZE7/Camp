@@ -63,6 +63,7 @@ interface ApplianceRow {
   wattsRaw: string;
   loadCategory: InverterLoadCategory;
   customMultiplierRaw: string;
+  pending?: boolean;
 }
 
 const INITIAL_APPLIANCES: readonly ApplianceRow[] = [
@@ -142,12 +143,10 @@ export function WechselrichterRechner() {
 
     if (!allEmpty) {
       for (const row of appliances) {
-        const wattsError = calculatorFieldError(
-          row.wattsRaw,
-          'Die Verbraucherleistung',
-          INVERTER_BOUNDS.watts,
-          'W'
-        );
+        const isPendingEmptyWatts = row.pending === true && row.wattsRaw.trim() === '';
+        const wattsError = isPendingEmptyWatts
+          ? undefined
+          : calculatorFieldError(row.wattsRaw, 'Die Verbraucherleistung', INVERTER_BOUNDS.watts, 'W');
         const multiplierError =
           row.customMultiplierRaw.trim() !== ''
             ? calculatorFieldError(
@@ -230,6 +229,10 @@ export function WechselrichterRechner() {
 
   const addAppliance = (preset?: { name: string; watts: string; loadCategory: InverterLoadCategory }) => {
     preserveLastValid();
+    const nextFocusRowId = appliances.reduce((max, row) => Math.max(max, row.id), 0) + 1;
+    if (!preset) {
+      pendingFocusRef.current = { kind: 'name', rowId: nextFocusRowId };
+    }
     setAppliances((prev) => {
       const current = prev ?? [...appliances];
       const nextId = current.reduce((max, row) => Math.max(max, row.id), 0) + 1;
@@ -241,6 +244,7 @@ export function WechselrichterRechner() {
           wattsRaw: preset?.watts ?? '',
           loadCategory: preset?.loadCategory ?? 'resistive',
           customMultiplierRaw: '',
+          pending: !preset,
         },
       ];
     });
@@ -393,7 +397,10 @@ export function WechselrichterRechner() {
                             max={INVERTER_BOUNDS.watts.max}
                             step="10"
                             value={row.wattsRaw}
-                            onChange={(value) => updateAppliance(row.id, { wattsRaw: value })}
+                            onChange={(value) => updateAppliance(row.id, { wattsRaw: value, pending: false })}
+                            onBlur={() => {
+                              if (row.pending) updateAppliance(row.id, { pending: false });
+                            }}
                             error={errorsForRow?.watts}
                             placeholder="z. B. 120"
                             spacing="compact"

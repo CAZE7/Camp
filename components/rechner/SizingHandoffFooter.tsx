@@ -33,6 +33,8 @@ export interface SizingHandoffFooterProps {
     label: string;
     href: string;
     onTransfer?: () => void;
+    /** Sperrt die Sekundäraktion ebenfalls bei `transferDisabled` (Standard: `true`). */
+    disableWhenTransferDisabled?: boolean;
   };
   /** Serialisierte Query-Parameter (`?…`) zum Kopieren eines Direktlinks. */
   shareQuery?: string;
@@ -78,6 +80,13 @@ export function SizingHandoffFooter({
       {ARROW_ICON}
     </>
   );
+  const secondaryDisabled = transferDisabled && secondaryAction?.disableWhenTransferDisabled !== false;
+  const secondaryContent = secondaryAction && (
+    <>
+      {secondaryAction.label}
+      {ARROW_ICON}
+    </>
+  );
 
   return (
     <div className="border-t border-rule pt-3">
@@ -95,16 +104,20 @@ export function SizingHandoffFooter({
             {primaryContent}
           </Link>
         )}
-        {secondaryAction && (
-          <Link
-            href={secondaryAction.href}
-            onClick={secondaryAction.onTransfer ?? onTransfer}
-            className={OUTLINE_CLASS}
-          >
-            {secondaryAction.label}
-            {ARROW_ICON}
-          </Link>
-        )}
+        {secondaryAction &&
+          (secondaryDisabled ? (
+            <button type="button" disabled className={OUTLINE_CLASS}>
+              {secondaryContent}
+            </button>
+          ) : (
+            <Link
+              href={secondaryAction.href}
+              onClick={secondaryAction.onTransfer ?? onTransfer}
+              className={OUTLINE_CLASS}
+            >
+              {secondaryContent}
+            </Link>
+          ))}
         {shareQuery !== undefined && (
           <button type="button" onClick={handleCopyLink} className={OUTLINE_CLASS}>
             <CopyIcon className={ICON_CLASS} aria-hidden="true" />

@@ -93,6 +93,16 @@ describe('Eingabebereiche der Rechner', () => {
     expect(status().textContent).not.toContain('1.666,7 A');
     expect(screen.getByTestId('solar-monthly-coverage')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Auf dem Dach planen/i })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: /Auf dem Dach planen/i })).not.toBeInTheDocument();
+
+    // Nach Korrektur sind beide Übergabe-Links wieder aktiv.
+    fireEvent.change(screen.getByLabelText('Panel in Wp'), { target: { value: '200' } });
+    expect(screen.getByRole('link', { name: /In den Schaltplan übernehmen/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Auf dem Dach planen/i })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/tools\/dach\/?$/)
+    );
   });
 
   it('meldet einen spezifischen Ertrag außerhalb des Bereichs inline am Feld', () => {
@@ -918,6 +928,66 @@ describe('ARIA-Fehlerzustände in allen sechs Rechnern', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
     const group3 = screen.getByRole('group', { name: /Verbraucher 3/ });
     expect(group3.firstElementChild?.tagName).toBe('LEGEND');
+  });
+
+  it('WechselrichterRechner verzögert die Validierung neuer leerer Zeilen bis Eingabe oder Blur und hält das Ergebnis gültig', () => {
+    const { container } = render(<WechselrichterRechner />);
+
+    // Ausgangszustand: 220 W Dauerleistung, 700 W Spitze, keine Alerts.
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(status().textContent).toContain('220 W');
+
+    // Klick auf „Gerät hinzufügen“ hängt eine leere Zeile an ohne sofortige Fehlermeldung oder Stale-Zustand.
+    fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
+
+    const newNameInput = container.querySelector<HTMLInputElement>('#wechselrichter-name-3');
+    const newWattsInput = container.querySelector<HTMLInputElement>('#wechselrichter-leistung-3');
+    expect(newNameInput).toBeInTheDocument();
+    expect(newWattsInput).toBeInTheDocument();
+    expect(document.activeElement).toBe(newNameInput);
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(
+      screen.queryByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /In den Schaltplan übernehmen/i })).toBeInTheDocument();
+    expect(newWattsInput).not.toHaveAttribute('aria-invalid');
+    expect(status().textContent).toContain('220 W');
+    expect(status().querySelector('.text-2xl')).toHaveClass('text-ink');
+
+    // Erst beim Verlassen (Blur) des leeren Watt-Felds greift die normale Validierung.
+    fireEvent.blur(newWattsInput!);
+    const watts3Error = container.querySelector('#wechselrichter-leistung-3-fehler');
+    expect(watts3Error).toBeInTheDocument();
+    expect(watts3Error).toHaveAttribute('role', 'alert');
+    expect(newWattsInput).toHaveAttribute('aria-invalid', 'true');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+    expect(status().querySelector('.text-2xl')).toHaveClass('text-ink-soft');
+    expect(screen.getByRole('button', { name: /In den Schaltplan übernehmen/i })).toBeDisabled();
+
+    // Eine gültige Eingabe hebt den Fehler auf und rechnet sofort neu (220 + 500 = 720 W).
+    fireEvent.change(newWattsInput!, { target: { value: '500' } });
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(newWattsInput).not.toHaveAttribute('aria-invalid');
+    expect(status().textContent).toContain('720 W');
+    expect(screen.getByRole('link', { name: /In den Schaltplan übernehmen/i })).toBeInTheDocument();
+
+    // Bei einer weiteren neuen Zeile löst eine ungültige Eingabe sofort Validierung aus.
+    fireEvent.click(screen.getByRole('button', { name: 'Gerät hinzufügen' }));
+    const fourthWattsInput = container.querySelector<HTMLInputElement>('#wechselrichter-leistung-4');
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    fireEvent.change(fourthWattsInput!, { target: { value: '0' } });
+    expect(container.querySelector('#wechselrichter-leistung-4-fehler')).toHaveAttribute('role', 'alert');
+    expect(status().textContent).toContain('Letztes gültiges Ergebnis — Eingabe vervollständigen.');
+
+    // Entfernen der ungültigen Zeile stellt den gültigen Zustand wieder her, Preset-Zeilen rechnen sofort ohne Fehler.
+    fireEvent.click(screen.getByRole('button', { name: 'Verbraucher 4 entfernen' }));
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: '+ Kaffeemaschine (1.000 W, 1×)' }));
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(
+      screen.queryByText('Letztes gültiges Ergebnis — Eingabe vervollständigen.')
+    ).not.toBeInTheDocument();
+    expect(status().textContent).toContain('1.720 W');
   });
 
   it('WechselrichterRechner setzt Fokus beim Entfernen von Zeile 1 von 2 auf das verbleibende Bezeichnungsfeld', () => {
