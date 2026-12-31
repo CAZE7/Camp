@@ -489,9 +489,9 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
       'Zielmonat manuell (2,00 kWh/kWp/Tag) · übrige Monate: Flachdach'
     );
     expect(screen.getByTestId('solar-selected-month-readout')).toHaveTextContent(
-      'Dezember (Manuell): 104 % Deckung · 1.200 Wh/Tag'
+      'Dezember (Manuell): 116 % Deckung · 1.330 Wh/Tag'
     );
-    expect(status().textContent).toContain('600 Wp');
+    expect(status().textContent).toContain('700 Wp');
 
     const chart = screen.getByTestId('solar-monthly-coverage');
     const decBar = chart.querySelector('button[data-month="12"]') as HTMLButtonElement;
@@ -505,12 +505,12 @@ describe('Systemspannung 12 V / 24 V / 48 V in allen vier Rechnern', () => {
     expect(screen.getByTestId('solar-manual-badge')).toBeInTheDocument();
     expect(screen.getByTestId('solar-manual-chart-note')).toBeInTheDocument();
     expect(screen.getByTestId('solar-selected-month-readout')).toHaveTextContent(
-      'November (Manuell): 104 % Deckung · 1.200 Wh/Tag'
+      'November (Manuell): 116 % Deckung · 1.330 Wh/Tag'
     );
     expect(novBar).toHaveAttribute('data-status', 'self_sustaining');
     expect(novBar).toHaveAttribute('data-manual', 'true');
     expect(decBar).not.toHaveAttribute('data-manual');
-    expect(status().textContent).toContain('600 Wp');
+    expect(status().textContent).toContain('700 Wp');
 
     // Explizites Zurücksetzen über „Regionswert nutzen“ hebt den manuellen Ertrag auf.
     fireEvent.click(screen.getByRole('button', { name: /Regionswert nutzen/i }));

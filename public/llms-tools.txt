@@ -959,9 +959,9 @@ Vier Angaben treiben die Rechnung: der Tagesbedarf in Wattstunden, der spezifisc
 
 Der Rechner rundet anschließend auf ganze Panels auf — eine halbe Platte gibt es nicht. Der erwartete MPPT-Ladestrom auf der Batterieseite ergibt sich aus der installierten Modulleistung mal 95 % Reglerwirkungsgrad geteilt durch die nominale Batteriespannung (12,8 V bei 12-V-Systemen, 400 Wp ≈ 30 A); die Reglerauslegung orientiert sich an diesem batterieseitigen Ausgangsstrom.
 
-**Formel:** `P_erf = (Bedarf_Wh / Ertrag_Wh_je_kWp) · 1000 Wp · 1,15`
+**Formel:** `P_erf = (Bedarf_Wh / (Ertrag_Wh_je_kWp · η_MPPT)) · 1000 Wp · 1,15`
 
-Der Faktor 1.15 ist der Ladezeit-Aufschlag des Modells (CC/CV, Wärme, Alterung).
+Der Faktor 1.15 ist der Ladezeit-Aufschlag des Modells (CC/CV, Wärme, Alterung); η_MPPT = 0,95 berücksichtigt den MPPT-Reglerwirkungsgrad.
 
 ### Beispiel: 1 000 Wh Tagesbedarf
 
@@ -971,8 +971,8 @@ Das ist keine Schwäche des Rechners, sondern die Physik: Im Winter steht die So
 
 | Jahreszeit | Nötige Leistung | Empfehlung | MPPT-Ladestrom (12,8 V) |
 | --- | --- | --- | --- |
-| Sommer (Juni) | 274 Wp | 300 Wp (3 Panels) | 22 A |
-| Winter (Dezember) | 1825 Wp | 1900 Wp (19 Panels) | 141 A |
+| Sommer (Juni) | 288 Wp | 300 Wp (3 Panels) | 22 A |
+| Winter (Dezember) | 1921 Wp | 2000 Wp (20 Panels) | 148 A |
 
 Hinweis zur Tabelle: Der Winterfall fordert das 6,7-Fache der Sommerleistung — auf den meisten Camper-Dächern ist das nicht unterzubringen.
 
@@ -1002,7 +1002,7 @@ Hinweis zur Tabelle: Der Winterfall fordert das 6,7-Fache der Sommerleistung —
 
 #### Wie viel Watt Solar brauche ich für den Camper?
 
-Das ergibt sich aus dem Tagesbedarf: Bei 1 000 Wh auf einem Flachdach in Mitteleuropa fordert die Rechnung im Juni (4,20 kWh/kWp/Tag) 300 Wp (3 × 100-Wp-Panels), im Dezember (0,63 kWh/kWp/Tag) 1900 Wp. Der Winterwert übersteigt die Dachfläche der meisten Fahrzeuge — dort helfen Landstrom oder Laden während der Fahrt.
+Das ergibt sich aus dem Tagesbedarf: Bei 1 000 Wh auf einem Flachdach in Mitteleuropa fordert die Rechnung im Juni (4,20 kWh/kWp/Tag) 300 Wp (3 × 100-Wp-Panels), im Dezember (0,63 kWh/kWp/Tag) 2000 Wp. Der Winterwert übersteigt die Dachfläche der meisten Fahrzeuge — dort helfen Landstrom oder Laden während der Fahrt.
 
 #### Was ist ein realistischer spezifischer Ertrag?
 
