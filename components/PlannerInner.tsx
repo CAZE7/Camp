@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { ReactFlowProvider } from '@xyflow/react';
 import { usePlannerDarkMode } from './planner/hooks/usePlannerTheme';
@@ -678,6 +678,7 @@ function PlannerShell() {
   }, [focusMode]);
 
   const canvasSearchOpenRef = useRef(false);
+  const canvasInertRef = useRef(false);
   const kabelplanTriggerRef = useRef<HTMLElement | null>(null);
   const shouldRestoreKabelplanFocusRef = useRef(false);
 
@@ -693,8 +694,9 @@ function PlannerShell() {
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const hasOpenDialog = () => document.querySelector('[role="dialog"]') !== null;
+      const isCanvasShortcutBlocked = () => canvasInertRef.current || hasOpenDialog();
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
-        if (hasOpenDialog()) return;
+        if (isCanvasShortcutBlocked()) return;
         event.preventDefault();
         window.dispatchEvent(new CustomEvent(OPEN_CANVAS_SEARCH_EVENT));
         return;
@@ -704,36 +706,36 @@ function PlannerShell() {
       const target = event.target as HTMLElement | null;
       if (target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'z') {
-        if (hasOpenDialog()) return;
+        if (isCanvasShortcutBlocked()) return;
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand(event.shiftKey ? 'redo' : 'undo');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'y') {
-        if (hasOpenDialog()) return;
+        if (isCanvasShortcutBlocked()) return;
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canMutatePlan) return;
         event.preventDefault();
         executePlannerEditCommand('redo');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
-        if (hasOpenDialog()) return;
+        if (isCanvasShortcutBlocked()) return;
         // Der Plan wird ohnehin laufend lokal gespeichert; Ctrl+S bestätigt das
         // nur sichtbar, statt den Browser-Speichern-Dialog zu öffnen.
         event.preventDefault();
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canSaveLocally) return;
         window.dispatchEvent(new CustomEvent('planner-save'));
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd') {
+        if (isCanvasShortcutBlocked()) return;
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
-        if (hasOpenDialog()) return;
         event.preventDefault();
         executePlannerEditCommand('duplicate');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
+        if (isCanvasShortcutBlocked()) return;
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
-        if (hasOpenDialog()) return;
         if (window.getSelection()?.toString()) return;
         event.preventDefault();
         executePlannerEditCommand('copy');
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
+        if (isCanvasShortcutBlocked()) return;
         if (!selectPlannerCapabilities(usePlannerStore.getState()).canEditGraphElements) return;
-        if (hasOpenDialog()) return;
         event.preventDefault();
         executePlannerEditCommand('paste');
       } else if (event.key === 'Escape') {
@@ -752,16 +754,15 @@ function PlannerShell() {
           window.dispatchEvent(new CustomEvent(CLOSE_CANVAS_SEARCH_EVENT));
           return;
         }
-        if (state.focusMode) {
-          state.setFocusMode(false);
-          return;
-        }
-        if (state.isKabelplanOpen && state.viewMode === 'electric' && state.planView !== 'circuits') {
+        const kabelplanDrawerEl =
+          state.isKabelplanOpen && state.viewMode === 'electric' && state.planView !== 'circuits'
+            ? document.querySelector('[data-testid="kabelplan-drawer"]')
+            : null;
+        if (kabelplanDrawerEl) {
           event.preventDefault();
-          const drawerEl = document.querySelector('[data-testid="kabelplan-drawer"]');
           const activeEl = document.activeElement;
           const focusWasInsideDrawer = Boolean(
-            drawerEl && activeEl instanceof Node && drawerEl.contains(activeEl)
+            activeEl instanceof Node && kabelplanDrawerEl.contains(activeEl)
           );
           if (focusWasInsideDrawer) {
             const restored = restoreKabelplanTriggerFocus(kabelplanTriggerRef);
@@ -772,6 +773,11 @@ function PlannerShell() {
           state.setKabelplanOpen?.(false);
           return;
         }
+        if (state.focusMode) {
+          state.setFocusMode(false);
+          return;
+        }
+        if (canvasInertRef.current) return;
         // Escape hebt zuerst die Auswahl auf (Standard-Bedeutung). Der
         // Inspector schließt dadurch auf allen Geräteklassen über den
         // Auswahl-Effekt — die dritte Spalte selbst bleibt am Desktop als
@@ -780,7 +786,7 @@ function PlannerShell() {
         state.setSelectedEdges([]);
         state.setInspectorOpen(false);
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (hasOpenDialog()) return;
+        if (isCanvasShortcutBlocked()) return;
         const state = usePlannerStore.getState();
         if (!selectPlannerCapabilities(state).canEditGraphElements) return;
         if (state.selectedNodes.length > 0 || state.selectedEdges.length > 0) {
@@ -958,6 +964,11 @@ function PlannerShell() {
   const canShowKabelplan =
     Boolean(isKabelplanOpen) && viewMode === 'electric' && !focusMode && planView !== 'circuits';
   const phoneKabelplanOpen = phoneChrome && canShowKabelplan;
+  const canvasInert =
+    phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen || phoneKabelplanOpen);
+  useLayoutEffect(() => {
+    canvasInertRef.current = canvasInert;
+  }, [canvasInert]);
   const prevCanShowKabelplanRef = useRef(canShowKabelplan);
 
   useEffect(() => {
@@ -1207,16 +1218,8 @@ function PlannerShell() {
               }
               data-testid="planner-canvas-surface"
               className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
-              inert={
-                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen || phoneKabelplanOpen)
-                  ? true
-                  : undefined
-              }
-              aria-hidden={
-                phoneChrome && (phoneView !== 'schaltplan' || sheetOpen || expertOpen || phoneKabelplanOpen)
-                  ? true
-                  : undefined
-              }
+              inert={canvasInert ? true : undefined}
+              aria-hidden={canvasInert ? true : undefined}
             >
               <React.Suspense fallback={<CanvasSkeleton />}>
                 {/* Fehlergrenze: Ein Werfen in einer Node-/Routing-Komponente
