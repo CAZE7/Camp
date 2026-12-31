@@ -32,7 +32,7 @@ Auch die drei Flaggschiff-Werkzeuge übernehmen URL-Query-Parameter beim Laden �
 - **Dach-Planer:** `https://12v-planer.de/tools/dach/?vehicle={vehicle}` (Werte: [/data/heater-catalog.json](https://12v-planer.de/data/heater-catalog.json)) — Beispiel: [Dach-Planer öffnen](https://12v-planer.de/tools/dach/?vehicle=ducato-l2h2)
 
 ## Einstieg
-- [Camper-Ausbau planen: Elektrik, Dach und Heizlast](https://12v-planer.de/): Camper-Elektrik & 12V/24V/48V-Schaltplan kostenlos planen: 8 Vorlagen, 6 Elektro-Rechner, Dach-Planer und Heizlast-Rechner nach DIN VDE 0298-4 im Browser. ([Markdown](https://12v-planer.de/index.md))
+- [12V-Planer – Camper-Elektrik, 12V-Schaltplan & Elektroplaner](https://12v-planer.de/): 12V-Planer: Camper-Elektrik & 12V/24V/48V-Schaltplan kostenlos planen – 8 Vorlagen, 6 Elektro-Rechner, Dach-Planer & Heizlast nach DIN VDE 0298-4 im Browser. ([Markdown](https://12v-planer.de/index.md))
 
 ## Werkzeuge
 - [Kostenloses Programm: Camper-Schaltplan](https://12v-planer.de/planer/): Kostenloser Camper-Schaltplan-Planer für 12V, 24V, 48V & 230V: 105 Hardware-Presets, 40 Prüfregeln nach DIN VDE 0298-4, Auto-Verdrahtung und Stückliste. ([Markdown](https://12v-planer.de/planer.md))

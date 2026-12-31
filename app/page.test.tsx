@@ -12,12 +12,18 @@ describe('Home Page', () => {
   it('renders the main sections', () => {
     render(<Home />);
 
-    expect(
-      screen.getByRole('heading', { name: /Camper-Elektrik & 12V-Schaltplan/i, level: 1 })
-    ).toBeInTheDocument();
+    const heading = screen.getByRole('heading', {
+      name: /12V-Planer: Camper-Elektrik, 12V-Schaltplan & Wohnmobil-Elektroplaner/i,
+      level: 1,
+    });
+    expect(heading).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Fokus-Themen/i, level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Wissen für den Ausbau/i, level: 2 })).toBeInTheDocument();
-    expect(screen.getByText(/Dach, Elektrik, Heizung und Sicherheit an einem Ort\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /12V-Planer ist dein Camper-Elektroplaner: Dach, Elektrik, Heizung und Sicherheit an einem Ort\./
+      )
+    ).toBeInTheDocument();
   });
 
   it('keeps one H1, enforces the image contract, and shows page index and quick navigation', () => {
