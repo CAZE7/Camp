@@ -393,4 +393,50 @@ describe('EblRetrofitWizard', () => {
     fireEvent.click(screen.getByTestId('ebl-wizard-back'));
     expect(errorBanner).toHaveAttribute('data-empty', 'true');
   });
+
+  it('übergibt den Tastaturfokus beim Schließen der Inline-Fehlermeldung an die Schritt-Überschrift im Dialog', async () => {
+    usePlannerStore.setState({
+      nodes: [
+        { id: 'b1', type: 'battery', position: { x: 0, y: 0 }, data: { label: 'Batterie' } },
+        { id: 'c1', type: 'consumer', position: { x: 200, y: 0 }, data: { label: 'Licht', watts: 20 } },
+      ] as never,
+      edges: [
+        {
+          id: 'e-locked',
+          source: 'b1',
+          target: 'c1',
+          sourceHandle: 'plus',
+          targetHandle: 'plus',
+          data: { intent: 'locked', length: 1, crossSection: 2.5 },
+        },
+      ] as never,
+    });
+
+    render(
+      <>
+        <EblRetrofitWizard open onClose={vi.fn()} initialStep={4} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const errorBanner = screen.getByTestId('ebl-action-error');
+    fireEvent.click(screen.getByTestId('ebl-wizard-generate'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortfahren' }));
+
+    await waitFor(() => {
+      expect(errorBanner).toHaveAttribute('data-empty', 'false');
+    });
+
+    const dismissButton = screen.getByRole('button', { name: 'Fehlermeldung schließen' });
+    dismissButton.focus();
+    expect(document.activeElement).toBe(dismissButton);
+
+    fireEvent.click(dismissButton);
+
+    expect(errorBanner).toHaveAttribute('data-empty', 'true');
+    const dialog = screen.getByRole('dialog', { name: 'EBL-Umrüstung planen' });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.tagName).toBe('H2');
+  });
 });

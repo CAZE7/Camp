@@ -1241,6 +1241,71 @@ describe('Inspector Component', () => {
       }
     });
 
+    it('hält die Status-Live-Region dauerhaft im DOM und steuert den Tastaturfokus im Eigene-Modelle-Workflow', () => {
+      window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+      resetCustomPresetsCacheForTests();
+
+      try {
+        const shuntNode: PlannerFlowNode = {
+          id: 'shunt-focus',
+          type: 'shunt',
+          position: { x: 0, y: 0 },
+          data: { label: 'Mein Shunt 500A', rating: 500 },
+        };
+
+        render(<Inspector selectedNode={shuntNode} nodes={[shuntNode]} onUpdateNodeData={vi.fn()} />);
+
+        // Persistente Live-Region existiert bereits vor dem Speichern (WCAG 2.2 SC 4.1.3)
+        const liveRegion = screen.getByTestId('inspector-save-custom-preset-live-region');
+        expect(liveRegion).toHaveAttribute('role', 'status');
+        expect(liveRegion).toHaveAttribute('aria-live', 'polite');
+        expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
+        expect(liveRegion).toHaveAttribute('data-empty', 'true');
+        expect(screen.queryByTestId('inspector-save-custom-preset-status')).not.toBeInTheDocument();
+
+        // 1) Formular öffnen fokussiert das Modellname-Eingabefeld
+        const openButton = screen.getByTestId('inspector-save-custom-preset');
+        openButton.focus();
+        fireEvent.click(openButton);
+        const labelInput = document.getElementById('shunt-focus-preset-label');
+        expect(labelInput).toBeInstanceOf(HTMLInputElement);
+        expect(document.activeElement).toBe(labelInput);
+
+        // 2) Abbrechen gibt den Fokus an den Speichern-Auslöser zurück
+        const cancelButton = screen.getByRole('button', { name: 'Abbrechen' });
+        cancelButton.focus();
+        fireEvent.click(cancelButton);
+        expect(document.activeElement).toBe(screen.getByTestId('inspector-save-custom-preset'));
+
+        // 3) Erneut öffnen + Speichern gibt den Fokus an den Auslöser zurück, nicht ins Statusbanner
+        fireEvent.click(screen.getByTestId('inspector-save-custom-preset'));
+        expect(document.activeElement).toBe(document.getElementById('shunt-focus-preset-label'));
+
+        const submitButton = screen.getByTestId('inspector-save-custom-preset-submit');
+        submitButton.focus();
+        fireEvent.click(submitButton);
+
+        expect(liveRegion).toHaveAttribute('data-empty', 'false');
+        expect(screen.getByTestId('inspector-save-custom-preset-status')).toHaveTextContent(
+          '„Mein Shunt 500A“ unter Eigene Modelle gespeichert.'
+        );
+        expect(document.activeElement).toBe(screen.getByTestId('inspector-save-custom-preset'));
+
+        // 4) Schließen des Statusbanners gibt den Fokus deterministisch zurück
+        const dismissButton = screen.getByTestId('inspector-save-custom-preset-status-dismiss');
+        dismissButton.focus();
+        fireEvent.click(dismissButton);
+
+        expect(liveRegion).toBeInTheDocument();
+        expect(liveRegion).toHaveAttribute('data-empty', 'true');
+        expect(screen.queryByTestId('inspector-save-custom-preset-status')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(screen.getByTestId('inspector-save-custom-preset'));
+      } finally {
+        window.localStorage.removeItem(CUSTOM_PRESETS_STORAGE_KEY);
+        resetCustomPresetsCacheForTests();
+      }
+    });
+
     it('zeigt ein beständiges Bestätigungsbanner nach Zurücksetzen auf Modellwerte und löscht es erst bei Knotenwechsel', () => {
       let currentNode: PlannerFlowNode = {
         id: 'mppt-reset-banner',
