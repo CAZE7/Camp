@@ -507,6 +507,105 @@ describe('lib/verify/autoFixPlan', () => {
     expect(manual?.remedy).toContain('32 V');
   });
 
+  it('verweigert Sicherungs-Hochstufung auf 3S-PV-String (76,39 V Kalt-Voc) mit 10-A-MRBF-Sicherung (voltage-exceeded)', () => {
+    const nodes: Node[] = [
+      fixtureNode('bat1', 'battery', {
+        label: 'Aufbaubatterie',
+        role: 'house',
+        capacity: 200,
+        chemistry: 'LiFePO4',
+        nominalVoltage: 12.8,
+        internalResistance: 4,
+      }),
+      fixtureNode('pv1', 'solar', { label: 'PV 1', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+      fixtureNode('pv2', 'solar', { label: 'PV 2', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+      fixtureNode('pv3', 'solar', { label: 'PV 3', watts: 200, vmp: 18, voc: 22, isc: 11.7 }),
+      fixtureNode('mppt1', 'mpptController', { label: 'MPPT 100/50', amps: 50, maxPvVoltage: 100 }),
+    ];
+    // 3S-String: Vmp = 54 V (< 58 V MRBF), aber Kalt-Voc = 76,39 V (> 58 V MRBF).
+    // 10-A-MRBF verletzt AMP-001 (I_b > 10 A) — AutoFix darf NICHT auf 30 A MRBF hochstufen.
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-s1', 'pv1', 'plus', 'pv2', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 0.5,
+      }),
+      fixtureEdge('e-s2', 'pv2', 'plus', 'pv3', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 0.5,
+      }),
+      fixtureEdge('e-pv', 'pv3', 'plus', 'mppt1', 'plus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 3,
+        fuseSize: 10,
+        fuseType: 'mrbf',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-pv-neg', 'mppt1', 'minus', 'pv1', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 3,
+      }),
+      fixtureEdge('e-bat-pos', 'mppt1', 'out', 'bat1', 'plus', {
+        crossSection: 16,
+        length: 1,
+        fuseSize: 60,
+        fuseType: 'mrbf',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-bat-neg', 'bat1', 'minus', 'mppt1', 'out_minus', {
+        crossSection: 16,
+        length: 1,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const pvDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pv');
+
+    expect(pvDiff?.proposed.fuseSize).toBeUndefined();
+    const manual = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-pv'
+    );
+    expect(manual).toBeDefined();
+    expect(manual?.remedy).toContain('58 V');
+    expect(manual?.remedy).toContain('76,39 V');
+    expect(manual?.remedy).toContain('PV-Kalt-Leerlaufspannung');
+  });
+
+  it('blockiert automatische Sicherungsanpassung auf PV-Kabel bei fehlender Modul-Voc (Regel M)', () => {
+    const nodes: Node[] = [
+      fixtureNode('pv1', 'solar', { label: 'PV ohne Voc', watts: 200, vmp: 18, isc: 11.7 }),
+      fixtureNode('mppt1', 'mpptController', { label: 'MPPT', amps: 30, maxPvVoltage: 100 }),
+    ];
+    const edges: PlanEdge[] = [
+      fixtureEdge('e-pv', 'pv1', 'plus', 'mppt1', 'plus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 3,
+        fuseSize: 5,
+        fuseType: 'ato',
+        fuseOffset: 0.1,
+      }),
+      fixtureEdge('e-pv-neg', 'mppt1', 'minus', 'pv1', 'minus', {
+        edgeDomain: 'Solar',
+        crossSection: 4,
+        length: 3,
+      }),
+    ];
+
+    const plan = computeAutoFixPlan(nodes, edges, PRACTICE_OPTIONS);
+    const pvDiff = plan.edgeDiffs.find((diff) => diff.edgeId === 'e-pv');
+
+    expect(pvDiff?.proposed.fuseSize).toBeUndefined();
+    const manual = plan.remainingManualItems.find(
+      (item) => item.ruleId === 'AMP-001-ib-in-iz' && item.entityId === 'e-pv'
+    );
+    expect(manual).toBeDefined();
+    expect(manual?.remedy).toContain('Modul-Voc fehlt');
+  });
+
   it('Fall 2 (230 V, 2760 W, 45 m AC): wählt niemals 15 A und führt keine CRITICAL_SAFETY RCD-005-Regression ein', () => {
     const nodes: Node[] = [
       fixtureNode('shore1', 'shorePower', {

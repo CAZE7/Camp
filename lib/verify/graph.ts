@@ -39,7 +39,7 @@ import { deriveBatteryBanks } from '../electricalGraph/batteryBank';
 import { edgeDomainOf, getCableCurrents } from '../electricalGraph/currentFlow';
 import { resolveDcVoltageIslands } from '../electricalGraph/dcVoltageIslands';
 import { isFuseType, type FuseType } from '../shortCircuit';
-import { solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
+import { resolveSolarEdgeFuseContext, solarArrayTopologyOf, solarDropBasisVoltageOf } from '../solar';
 import { safeText } from '../safeText';
 import { parseDecimalString, parseQuantity, mm2, meters, toNumber } from '../units';
 import {
@@ -772,6 +772,11 @@ export function buildConductionGraph(
             )
         : undefined;
 
+    const solarFuseContext =
+      carrier === 'solar'
+        ? resolveSolarEdgeFuseContext(edge, sourceNode, targetNode, solarTopology)
+        : undefined;
+
     let cableProtections: ProtectionPlacement[];
     if (!isAc) {
       const effectiveProtection = resolveEffectiveDcEdgeProtection(edge, sourceNode, targetNode);
@@ -825,6 +830,7 @@ export function buildConductionGraph(
       sourceDomain: edgeDomain,
       carrier,
       ...(solarBasisVoltageV !== undefined ? { solarBasisVoltageV } : {}),
+      ...(solarFuseContext !== undefined ? { solarFuseContext } : {}),
       ...(dcIsland !== undefined
         ? {
             dcIslandVoltageV: dcIsland.nominalVoltageV,

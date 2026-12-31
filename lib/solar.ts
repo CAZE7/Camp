@@ -837,3 +837,125 @@ export function solarEdgeFuseFloorOf(
 ): Amps {
   return amps(solarEdgeTotalIscOf(nodes, edge, edges, topology) * SOLAR_FUSE_ISC_FACTOR);
 }
+
+/** Auflösungsstatus des PV-Sicherungskontexts (Kalt-Voc & Isc) einer Solar-Kante. */
+export type SolarEdgeFuseStatus =
+  'resolved' | 'missing-voc' | 'uncomputable-voc' | 'missing-isc' | 'unresolved-topology';
+
+/**
+ * Einheitliche Quelle für PV-Sicherungsprüfungen (AutoWire, AMP-004, AutoFix):
+ * - Spannung = kalte Leerlaufspannung (`coldVocV`, Modellannahme −20 °C, Standard-TK −0,35 %/K)
+ * - Fehlerstrom = String- bzw. Array-Kurzschlussstrom (`faultCurrentA` = I_sc)
+ *
+ * Regel M: Fehlende oder unberechenbare Modul-`Voc` fällt niemals still auf `Vmp`
+ * oder einen Default zurück, sondern liefert einen expliziten Status.
+ */
+export type SolarEdgeFuseContext =
+  | {
+      status: 'resolved';
+      coldVocV: Volts;
+      faultCurrentA: Amps;
+      scope: 'string' | 'mppt' | 'array';
+    }
+  | {
+      status: Exclude<SolarEdgeFuseStatus, 'resolved'>;
+      coldVocV: null;
+      faultCurrentA: Amps | null;
+      scope: 'string' | 'mppt' | 'array' | 'none';
+    };
+
+/**
+ * Löst die prüfrelevante PV-Spannung (Kalt-Voc) und den Fehlerstrom (I_sc)
+ * für eine Solar-Kante aus der bereits berechneten `SolarArrayTopology` auf.
+ */
+export function resolveSolarEdgeFuseContext(
+  edge: Pick<Edge, 'source' | 'target'>,
+  sourceNode: Node | undefined,
+  targetNode: Node | undefined,
+  solarTopology: SolarArrayTopology
+): SolarEdgeFuseContext {
+  const panel = solarPanelEndOf(sourceNode, targetNode);
+  if (panel) {
+    const str = solarTopology.stringByPanelId.get(panel.id);
+    if (!str) {
+      return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
+    }
+    if (str.missingVoc) {
+      return {
+        status: 'missing-voc',
+        coldVocV: null,
+        faultCurrentA: str.isc > 0 ? str.isc : null,
+        scope: 'string',
+      };
+    }
+    if (str.uncomputableVoc || !(str.coldVoc > 0)) {
+      return {
+        status: 'uncomputable-voc',
+        coldVocV: null,
+        faultCurrentA: str.isc > 0 ? str.isc : null,
+        scope: 'string',
+      };
+    }
+    if (!(str.isc > 0)) {
+      return { status: 'missing-isc', coldVocV: null, faultCurrentA: null, scope: 'string' };
+    }
+    return { status: 'resolved', coldVocV: str.coldVoc, faultCurrentA: str.isc, scope: 'string' };
+  }
+
+  const mppt = solarTopology.byMpptId.get(edge.target) ?? solarTopology.byMpptId.get(edge.source);
+  if (mppt) {
+    if (mppt.strings.length === 0) {
+      return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
+    }
+    if (mppt.missingVoc) {
+      return {
+        status: 'missing-voc',
+        coldVocV: null,
+        faultCurrentA: mppt.combinedIsc > 0 ? mppt.combinedIsc : null,
+        scope: 'mppt',
+      };
+    }
+    if (mppt.uncomputableVoc || !(mppt.maxColdVoc > 0)) {
+      return {
+        status: 'uncomputable-voc',
+        coldVocV: null,
+        faultCurrentA: mppt.combinedIsc > 0 ? mppt.combinedIsc : null,
+        scope: 'mppt',
+      };
+    }
+    if (!(mppt.combinedIsc > 0)) {
+      return { status: 'missing-isc', coldVocV: null, faultCurrentA: null, scope: 'mppt' };
+    }
+    return { status: 'resolved', coldVocV: mppt.maxColdVoc, faultCurrentA: mppt.combinedIsc, scope: 'mppt' };
+  }
+
+  if (solarTopology.strings.length > 0) {
+    if (solarTopology.missingVoc) {
+      return {
+        status: 'missing-voc',
+        coldVocV: null,
+        faultCurrentA: solarTopology.arrayIsc > 0 ? solarTopology.arrayIsc : null,
+        scope: 'array',
+      };
+    }
+    if (solarTopology.uncomputableVoc || !(solarTopology.maxColdVoc > 0)) {
+      return {
+        status: 'uncomputable-voc',
+        coldVocV: null,
+        faultCurrentA: solarTopology.arrayIsc > 0 ? solarTopology.arrayIsc : null,
+        scope: 'array',
+      };
+    }
+    if (!(solarTopology.arrayIsc > 0)) {
+      return { status: 'missing-isc', coldVocV: null, faultCurrentA: null, scope: 'array' };
+    }
+    return {
+      status: 'resolved',
+      coldVocV: solarTopology.maxColdVoc,
+      faultCurrentA: solarTopology.arrayIsc,
+      scope: 'array',
+    };
+  }
+
+  return { status: 'unresolved-topology', coldVocV: null, faultCurrentA: null, scope: 'none' };
+}

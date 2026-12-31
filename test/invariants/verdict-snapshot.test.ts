@@ -90,15 +90,17 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // Richtungsunabhängiges `upstreamChain` erreicht nun auch über die Plus-Schiene
     // der MPPT-Ladeleitung (`e-auto-10`) die Aufbaubatterie, sodass AMP-005 diese
     // 15-A/15-A-Kaskade zusätzlich als UNVERIFIABLE bewertet (2 → 3).
+    // AMP-004 prüft nun auch geschützte PV-Leitungen gegen Kalt-Voc & I_sc: auf `e-auto-8`
+    // (200W Solar → MPPT) fehlt Modul-Voc → ehrlich UNVERIFIABLE (6 → 7).
     verdict: 'NON_COMPLIANT',
-    certificateHash: '585812fcae872bc5',
+    certificateHash: '8d8166fd3dd82704',
     decisionRatio: 0.8181818181818182,
     coverage: { passed: 17, failed: 1, unprovable: 4, notApplicable: 18 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 10,
-      // Katalog-Nennstromgrenzen & PV-Kalt-Voc in applyFuseTypes: 5/15/25-A-Kanten
-      // erhalten keine nicht existierende ANL-Bauform mehr (UNVERIFIABLE: 1 → 6).
-      'AMP-004-breaking-capacity|UNVERIFIABLE': 6,
+      // Katalog-Nennstromgrenzen & PV-Kalt-Voc: 5/15/25-A-Kanten ohne Bauform +
+      // PV-Kante `e-auto-8` ohne Modul-Voc (UNVERIFIABLE: 6 → 7).
+      'AMP-004-breaking-capacity|UNVERIFIABLE': 7,
       'AMP-005-selectivity|UNVERIFIABLE': 3,
       'PWR-001-energy-balance|UNVERIFIABLE': 1,
       'VDR-002-voltage-drop-path|VIOLATION': 1,
@@ -177,13 +179,16 @@ const SNAPSHOT: Readonly<Record<string, PlanSnapshot>> = {
     // Richtungsunabhängiges `upstreamChain` prüft in AMP-005 nun auch Ladeleitungen
     // zur Plus-Schiene gegen die Batteriezuleitung (evaluatedEntities steigt;
     // Verdikt, Abdeckung und Befunde unverändert).
+    // AMP-004 prüft nun auch geschützte PV-Leitungen gegen Kalt-Voc & I_sc: auf
+    // `e-solar-charger` (400W Solar → MPPT, Kalt-Voc 42,83 V) überschreitet die
+    // 25-A-ATO-Sicherung ihre 32-V-DC-Grenze → VIOLATION (2 → 3).
     verdict: 'NON_COMPLIANT',
-    certificateHash: 'ea2ce814c4d46fdd',
+    certificateHash: 'c2c2eed526a4083c',
     decisionRatio: 0.9032258064516129,
     coverage: { passed: 26, failed: 2, unprovable: 3, notApplicable: 9 },
     eventCounts: {
       'AMP-002-i2-vs-iz|UNVERIFIABLE': 4,
-      'AMP-004-breaking-capacity|VIOLATION': 2,
+      'AMP-004-breaking-capacity|VIOLATION': 3,
       'GND-001-chassis-bond-cross-section|VIOLATION': 1,
       'NET-003-ac-model-scope|UNVERIFIABLE': 3,
       'RCD-005-loop-impedance|UNVERIFIABLE': 1,
